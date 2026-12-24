@@ -34,6 +34,7 @@ import { UploadTooLargeError } from '../../errors/content/upload-too-large';
 import { BinaryVersionMismatchError } from '../../errors/content/binary-version-mismatch';
 import { UploadValidation } from './upload-validation';
 import { createHash, randomUUID } from 'crypto';
+import { removeUnrecordedFile } from '../remove-unrecorded-file';
 
 /** The checks every binary upload passes, shared with every other writer of uploaded bytes. */
 export interface UploadContentChecks {
@@ -161,7 +162,7 @@ export class UploadAssetUseCase {
       await this.record(actorId, projectId, AUDIT_FILE_UPLOADED, fileNodeId, storagePath, bytes, context);
       return { success: true, value: { fileNodeId, storagePath } };
     } catch (error) {
-      await this.fileStore.remove(projectId, filePath);
+      await removeUnrecordedFile(this.fileStore, projectId, filePath, this.logger);
       throw error;
     }
   }

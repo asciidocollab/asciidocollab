@@ -56,6 +56,7 @@ import { findSymbolUsages, renameSymbol } from '@/lib/api/projects';
 import { useProjectEditorState } from '@/app/(dashboard)/dashboard/projects/[id]/use-project-editor-state';
 import { useManagedCollab } from '@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab';
 import { COLLAB_YTEXT_KEY } from '@/lib/editor-config';
+import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { SessionRefusedNotice } from '@/components/editor/session-refused-notice';
 import { useEditorNavigation } from '@/app/(dashboard)/dashboard/projects/[id]/use-editor-navigation';
 import { useEditorRestoration } from '@/app/(dashboard)/dashboard/projects/[id]/use-editor-restoration';
@@ -228,6 +229,7 @@ export function ProjectEditorLayout({
   // props (research D6 / EditorMode).
   const {
     presenceByFile,
+    projectDeleted,
     editorCollab,
     collabUnavailable,
     editorCanEdit,
@@ -246,6 +248,8 @@ export function ProjectEditorLayout({
     gitProgress: gitOperation ? `${gitOperation.id}:${gitOperation.state}` : null,
     savedRevision: changedFileNodeId === selectedFile?.nodeId ? renameRefreshNonce : 0,
   });
+  // For copying what nothing can save any more.
+  const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
   const openConflicts = useCallback(() => git.setConflictPanelOpen(true), [git.setConflictPanelOpen]);
 
   // ── Review comments & tasks (feature 038) ──────────────────────────────────────────────────
@@ -690,6 +694,20 @@ export function ProjectEditorLayout({
       )}
 
       <EditorStatusBanners git={git} pipeline={pipeline} />
+      {projectDeleted && (
+        <ConnectionBanner
+          connectionState="refused"
+          refusalNotice={
+            <SessionRefusedNotice
+              refusal="project-deleted"
+              operationKind={null}
+              awaitsDecision={false}
+              keepsTyping={editorKeepsTyping}
+              getText={getEditorText}
+            />
+          }
+        />
+      )}
 
       {/* Body: sidebar + content + preview */}
       <div className="flex flex-1 overflow-hidden">
@@ -813,7 +831,7 @@ export function ProjectEditorLayout({
                       gitOperation ? gitOperation.state === 'AWAITING_CONFLICT' : git.gitStatus?.syncStatus === 'CONFLICTED'
                     }
                     keepsTyping={editorKeepsTyping}
-                    getText={editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined}
+                    getText={getEditorText}
                     // The same people who may pull, switch and resolve.
                     onOpenConflicts={canEdit ? openConflicts : undefined}
                   />
