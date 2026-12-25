@@ -41,6 +41,7 @@ export {
   evaluateConditional,
   conditionalLineKind,
   ConditionalRegionStack,
+  singleLineConditional,
   lineAsRead,
   includeAsRead,
 } from './conditional-regions';
