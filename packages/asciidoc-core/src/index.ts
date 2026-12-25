@@ -42,6 +42,7 @@ export {
   conditionalLineKind,
   ConditionalRegionStack,
   lineAsRead,
+  includeAsRead,
 } from './conditional-regions';
 // The reference/symbol/include-graph extraction engine (its own barrel + concern sub-modules).
 export * from './extraction';
