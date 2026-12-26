@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { nextFileToReview, type FileToReview } from '@/lib/review/files-with-review-items';
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import { hasUnsentText } from '@/lib/review/unsent-text';
 import { useFileTreeEvents } from './use-file-tree-events';
 import type { ReviewThreadsStatus } from './use-review-items';
@@ -14,7 +15,13 @@ export interface ReviewWalkOptions {
   fileId: string | null;
   /** The shared document in the editor, or null while the open file has none yet. */
   documentId: string | null;
-  /** The ids of the document's comments and suggestions, in document order. */
+  /** What the person goes through; the steps pass over the rest. */
+  filter: ReviewFilter;
+  /** That person. */
+  userId: string;
+  /** The ids of all the document's comments and suggestions, in document order. */
+  allThreadIds: readonly string[];
+  /** Those of them that pass the filter, in the same order. */
   threadIds: readonly string[];
   /** Whether they are all known, each with its place in the text; until then their order is not final. */
   status: ReviewThreadsStatus;
@@ -93,7 +100,7 @@ function firstOf(threadIds: readonly string[], delta: number): string | undefine
  * @returns The step and what is known of it.
  */
 export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
-  const { projectId, fileId, documentId, threadIds, status, activeThreadId, activePlaced, onFocus } = options;
+  const { projectId, fileId, documentId, filter, allThreadIds, threadIds, status, activeThreadId, activePlaced, onFocus } = options;
   const [nothing, setNothing] = useState(false);
   const [problem, setProblem] = useState<ReviewWalkProblem | null>(null);
   const [pending, setPending] = useState<PendingStep | null>(null);
@@ -103,14 +110,14 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     now.current = options;
   });
   // What stood before and after the selected one, to go on from there once it was decided and left the list,
-  // perhaps with others. Accepting takes its passage out of the text first, which moves it to the end of the list
+  // perhaps with others. All count, as it may be one the filter hides. Accepting takes its passage out of the text first, which moves it to the end of the list
   // before it leaves, so its place is not taken anew then.
   const lastPlace = useRef<{ id: string; before: readonly string[]; after: readonly string[] } | null>(null);
   useEffect(() => {
     if (activeThreadId === null || (lastPlace.current?.id === activeThreadId && !activePlaced)) return;
-    const index = threadIds.indexOf(activeThreadId);
-    if (index !== -1) lastPlace.current = { id: activeThreadId, before: threadIds.slice(0, index), after: threadIds.slice(index + 1) };
-  }, [activeThreadId, activePlaced, threadIds]);
+    const index = allThreadIds.indexOf(activeThreadId);
+    if (index !== -1) lastPlace.current = { id: activeThreadId, before: allThreadIds.slice(0, index), after: allThreadIds.slice(index + 1) };
+  }, [activeThreadId, activePlaced, allThreadIds]);
   // Counts the searches, so the answer to one the person has moved on from opens no file.
   const latest = useRef(0);
 
@@ -129,17 +136,23 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     latest.current += 1;
     setPending(null);
   }, [activeThreadId]);
+  // Another filter asks another question.
+  useEffect(() => {
+    latest.current += 1;
+    setNothing(false);
+    setPending(null);
+  }, [filter]);
   // Whatever was added while the event stream was down is not told afterwards.
   const maybeSomething = () => setNothing(false);
   useFileTreeEvents(projectId, { onReviewItemsChanged: maybeSomething, onConnected: maybeSomething });
 
   const leaveFile = useCallback(async (delta: number) => {
-    const { projectId: project, fileId: here, documentId: from } = now.current;
+    const { projectId: project, fileId: here, documentId: from, filter: wanted, userId } = now.current;
     if (here === null) return;
     const search = ++latest.current;
     const refocus = document.activeElement !== null && document.activeElement === stepButton(delta);
     try {
-      const next = await nextFileToReview(project, here, delta);
+      const next = await nextFileToReview({ projectId: project, fileId: here, delta, filter: wanted, userId });
       if (search !== latest.current) return;
       if (next === null) {
         const startOver = firstOf(now.current.threadIds, delta);
@@ -181,8 +194,8 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     let target = firstOf(at.threadIds, delta);
     if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
       const { before, after } = lastPlace.current;
-      const isLeft = (id: string) => at.threadIds.includes(id);
-      target = delta > 0 ? after.find(isLeft) : before.findLast(isLeft);
+      const counts = (id: string) => at.threadIds.includes(id);
+      target = delta > 0 ? after.find(counts) : before.findLast(counts);
     }
     if (target === undefined) void leaveFile(delta);
     else at.onFocus(target);

@@ -12,6 +12,7 @@ import {
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Toolbar } from '@/components/ui/toolbar';
+import { INCLUDE_RESOLVED, IncludeResolvedButton, ReviewFilterMenu } from '@/components/review/review-filter-controls';
 import { FontSizeStepper, THEME_OPTIONS, fontSizeSteps } from '@/components/editor/editor-settings-panel';
 import { useWidthOf } from '@/hooks/use-element-width';
 import { useKeyBindings } from '@/hooks/use-key-bindings';
@@ -19,9 +20,10 @@ import { useRibbonEditorState } from '@/hooks/use-ribbon-editor-state';
 import type { EditorThemeValue } from '@/hooks/use-editor-preferences';
 import type { ToolbarRowsValue } from '@asciidocollab/primitives';
 import { commentTargetRange } from '@/lib/codemirror/review-interaction';
+import { nothingToReview, REVIEW_CHOICES, type ReviewFilter } from '@/lib/review/review-filter';
 import { symbolAtCursor, type CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
 import { useRibbonChoice } from './ribbon-choice';
-import { fitRibbon, lineCut, type FitItem, type FitState } from './fit-ribbon';
+import { fitRibbon, groupCut, type FitItem, type FitState } from './fit-ribbon';
 import { RibbonMoreMenu, type MoreEntry } from './ribbon-more-menu';
 import {
   shortcutLabel, toolGroups, tooltipText, type RibbonCommandTool, type RibbonMenuTool, type RibbonTab, type RibbonTool,
@@ -114,7 +116,15 @@ export interface RibbonReview {
    * @param to - Offset just past it.
    */
   onSuggest: (from: number, to: number) => void;
-  /** Whether the project may have comments or suggestions to go through. */
+  /** What the person goes through: the steps stop at it and the comments panel lists it. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
+  /** Whether the project may have any of it. */
   canStep: boolean;
   /**
    * Goes to another comment or suggestion, in document order and then into the next file.
@@ -149,6 +159,8 @@ interface RowItem {
   id: string;
   nameRank?: number;
   keepRank?: number;
+  /** Whether the group's second line starts after it. */
+  endsLine?: boolean;
   render: (named: boolean) => ReactNode;
   more: readonly MoreEntry[];
 }
@@ -187,8 +199,6 @@ function SymbolActions({ onGoToSymbol, onRefactor }: { onGoToSymbol?: () => void
     </>
   );
 }
-
-const NOTHING_TO_STEP = 'No comments, tasks or suggestions in this project';
 
 /** The two steps through the project's comments and suggestions. */
 const REVIEW_STEPS = [
@@ -430,7 +440,7 @@ function FittedRow({
     .filter((entries) => entries.length > 0);
   const lines = (group: readonly RowItem[]): RowItem[][] => {
     if (rows === 1 || group.length < 2) return [[...group]];
-    const cut = lineCut(group.map((item) => {
+    const cut = groupCut(group, group.map((item) => {
       const width = widths.get(item.id);
       return (states.get(item.id) === 'named' ? width?.named : width?.bare) ?? 0;
     }), GAP);
@@ -466,7 +476,7 @@ function FittedRow({
 function fit(groups: readonly (readonly RowItem[])[], widths: Widths, available: number | null, rows: ToolbarRowsValue) {
   const fitGroups: FitItem[][] = groups.map((group) =>
     group.map((item) => ({
-      id: item.id, nameRank: item.nameRank, keepRank: item.keepRank,
+      id: item.id, nameRank: item.nameRank, keepRank: item.keepRank, endsLine: item.endsLine,
       named: widths.get(item.id)?.named ?? 0, bare: widths.get(item.id)?.bare ?? 0,
     })),
   );
@@ -583,16 +593,32 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
     const wait = decisions?.busy === true && 'Another decision is on its way';
     const passage = [
       reviewItem({
-        id: 'comment', name: 'Comment', icon: <MessageSquarePlus />, nameRank: 4, keepRank: 98, reason: loading, act: onPassage(review.onComment),
+        id: 'comment', name: 'Comment', icon: <MessageSquarePlus />, nameRank: 4, keepRank: 99, reason: loading, act: onPassage(review.onComment),
         tooltip: tooltipText('Comment on the selection or line', shortcutLabel('editor:review-comment', bindings)),
       }),
       reviewItem({
-        id: 'suggest-change', name: 'Suggest a change', icon: <MessageSquareDiff />, nameRank: 4, keepRank: 99, reason: loading, act: onPassage(review.onSuggest),
+        id: 'suggest-change', name: 'Suggest a change', icon: <MessageSquareDiff />, nameRank: 4, keepRank: 100, reason: loading, act: onPassage(review.onSuggest),
         tooltip: tooltipText('Suggest a change to the selection or line', shortcutLabel('editor:suggest-change', bindings)),
       }),
     ];
+    const { filter, onFilterChange } = review;
+    const filterItems: RowItem[] = [
+      {
+        id: 'review-filter', nameRank: 5, keepRank: 97, endsLine: true,
+        render: (named) => <ReviewFilterMenu filter={filter} onFilterChange={onFilterChange} size="toolbar" named={named} closeSignal={available} />,
+        more: [{ kind: 'choice', id: 'review-filter', name: 'Show', value: filter.show, options: REVIEW_CHOICES, onValueChange: (value) => {
+          const chosen = REVIEW_CHOICES.find((choice) => choice.value === value);
+          if (chosen !== undefined) onFilterChange({ ...filter, show: chosen.value });
+        } }],
+      },
+      {
+        id: 'include-resolved', nameRank: 1, keepRank: 94,
+        render: (named) => <IncludeResolvedButton filter={filter} onFilterChange={onFilterChange} size="toolbar" named={named} />,
+        more: [{ kind: 'toggle', id: 'include-resolved', name: INCLUDE_RESOLVED, checked: filter.includeResolved, onCheckedChange: (includeResolved) => onFilterChange({ ...filter, includeResolved }) }],
+      },
+    ];
     const steps = REVIEW_STEPS.map(({ id, name, tooltip, delta, Icon }) =>
-      reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 97, delta, reason: !review.canStep && NOTHING_TO_STEP, act: () => review.onStep(delta) }));
+      reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 98, delta, reason: !review.canStep && nothingToReview(filter, 'project'), act: () => review.onStep(delta) }));
     const bulkItem = (id: string, name: string, icon: ReactNode, keepRank: number, entries: readonly DecideAllEntry[]): RowItem => ({
       id, nameRank: 3, keepRank,
       render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} />,
@@ -613,7 +639,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
         { key: 'project', name: IN_PROJECT, reason: null, act: decisions.onRejectProject },
       ]),
     ];
-    return [passage, steps, bulk].filter((group) => group.length > 0);
+    return [passage, [...filterItems, ...steps], bulk].filter((group) => group.length > 0);
   };
 
   const tableGroups = (): RowItem[][] => {
@@ -756,7 +782,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
             <span className="flex-1" />
             <SymbolActions onGoToSymbol={onGoToSymbol} onRefactor={onRefactor && refactorAtCursor} />
             {!canEdit && review !== undefined && REVIEW_STEPS.map(({ id, tooltip, delta, Icon }) => (
-              <IconButton key={id} size="toolbar" label={tooltip} icon={<Icon />} disabledReason={!review.canStep && NOTHING_TO_STEP} data-review-step={delta} onClick={() => review.onStep(delta)} />
+              <IconButton key={id} size="toolbar" label={tooltip} icon={<Icon />} disabledReason={!review.canStep && nothingToReview(review.filter, 'project')} data-review-step={delta} onClick={() => review.onStep(delta)} />
             ))}
             {!canEdit && (
               <IconButton

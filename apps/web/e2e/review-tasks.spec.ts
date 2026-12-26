@@ -16,7 +16,7 @@ import {
 // query and can be resolved.
 //
 // NOTE: the wired task surface today is the in-document CommentRail (its ReviewTaskControls +
-// Tasks filter). The standalone project-wide TaskPanel component (data-testid="task-panel") exists
+// the filter for one's own tasks). The standalone project-wide TaskPanel component (data-testid="task-panel") exists
 // but is not yet mounted into the editor shell, so the "assigned to me" projection it renders is
 // asserted here at the API boundary it consumes (listProjectReviewItems with assigneeId), while the
 // convert/assign/status/resolve interactions are driven entirely through the real rail UI.
@@ -93,11 +93,13 @@ test.describe('Review tasks — convert, assign, status, assigned-to-me', () => 
       const mine = mineBody.data.items as Array<{ id: string }>;
       expect(mine.some((item) => item.id === task!.id), 'the task is assigned to the second editor').toBeTruthy();
 
-      // The assignee opens the document, switches the rail to Tasks, sees the task and resolves it.
+      // The assignee opens the document, chooses their own tasks, sees the task and resolves it.
       await openFileInEditor(pageB, projectId, fileName);
       await ensureCommentsPanelOpen(pageB);
       const railB = pageB.getByTestId('comment-rail');
-      await railB.getByRole('tab', { name: 'Tasks' }).click();
+      await railB.getByRole('button', { name: 'Show: Everything' }).click();
+      await pageB.getByRole('menuitemradio', { name: 'My tasks' }).click();
+      await railB.getByRole('button', { name: 'Include resolved' }).click();
 
       const cardB = railB.getByTestId('review-thread-card').first();
       await expect(cardB).toContainText('Rework this section.', { timeout: 15_000 });

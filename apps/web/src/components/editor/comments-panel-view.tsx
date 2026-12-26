@@ -2,6 +2,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type * as Y from 'yjs';
 import type { CollabAuthRole, CreateAnchorInput, ReviewItemDto } from '@asciidocollab/shared';
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import { IconButton } from '@/components/ui/button';
 import { CommentRail, TaskPanel, type PassageAnswer, type SuggestionTarget, type TaskMember } from '@/components/review';
 import { ReviewQueueCount } from '@/components/agents/review-queue-count';
@@ -33,6 +34,14 @@ interface CommentsPanelViewProperties {
    * @param delta - +1 for the next thread, -1 for the previous one.
    */
   onStepThread: (delta: number) => void;
+  /** What the person goes through, which this file's list shows. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
   /** The owning project id. */
   projectId: string;
   /** The open document's id. */
@@ -104,6 +113,8 @@ export function CommentsPanelView({
   onViewChange,
   canStepThreads,
   onStepThread,
+  filter,
+  onFilterChange,
   projectId,
   documentId,
   ydoc,
@@ -140,6 +151,8 @@ export function CommentsPanelView({
       <div className="min-h-0 flex-1 overflow-hidden">
         {view === 'threads' ? (
           <CommentRail
+            filter={filter}
+            onFilterChange={onFilterChange}
             projectId={projectId}
             documentId={documentId}
             ydoc={ydoc}

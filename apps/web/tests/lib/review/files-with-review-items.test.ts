@@ -1,14 +1,19 @@
 import type { ReviewItemDto, SuggestionDto } from '@asciidocollab/shared';
 import type { FileTreeNode } from '@/components/file-tree/types';
 import { neighbourFile, nextFileToReview } from '@/lib/review/files-with-review-items';
+import { FIRST_REVIEW_FILTER, type ReviewFilter } from '@/lib/review/review-filter';
 import { suggestionDto } from '../../helpers/suggestions';
 
 const fetchMock = jest.fn();
 
-function item(id: string, fileNodeId?: string): ReviewItemDto {
+function next(fileId: string, delta: number, filter: Partial<ReviewFilter> = {}) {
+  return nextFileToReview({ projectId: 'p1', fileId, delta, filter: { ...FIRST_REVIEW_FILTER, ...filter }, userId: 'me' });
+}
+
+function item(id: string, fileNodeId?: string, changes: Partial<ReviewItemDto> = {}): ReviewItemDto {
   return {
     id, projectId: 'p1', documentId: `d-${id}`, fileNodeId, kind: 'task', author: null, body: 'Hello', reactions: [],
-    createdAt: '2026-12-20T12:00:00.000Z', updatedAt: '2026-12-20T12:00:00.000Z',
+    createdAt: '2026-12-20T12:00:00.000Z', updatedAt: '2026-12-20T12:00:00.000Z', ...changes,
   };
 }
 
@@ -40,26 +45,55 @@ beforeEach(() => {
 describe('nextFileToReview', () => {
   it('finds files with a comment, a task or a suggestion, over all pages', async () => {
     serve([item('i1', 'f1'), item('i2', 'f2'), item('i3')], [[suggestionDto({ fileId: 'f1' })], [suggestionDto({ id: 's2', fileId: 'f4' })]]);
-    expect(await nextFileToReview('p1', 'f1', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
+    expect(await next('f1', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
     serve([item('i1', 'f1'), item('i2', 'f2'), item('i3')], [[suggestionDto({ fileId: 'f1' })], [suggestionDto({ id: 's2', fileId: 'f4' })]]);
-    expect(await nextFileToReview('p1', 'f1', -1)).toEqual({ id: 'f4', name: 'd.adoc', path: '/part/d.adoc' });
+    expect(await next('f1', -1)).toEqual({ id: 'f4', name: 'd.adoc', path: '/part/d.adoc' });
   });
 
   it('leaves out what has no place in a text: whole files and deleted ones', async () => {
     serve([item('i1', 'gone')], [[suggestionDto({ op: 'REPLACE_BINARY', fileId: 'f2' }), suggestionDto({ id: 's2', fileId: null })]]);
-    expect(await nextFileToReview('p1', 'f1', 1)).toBeNull();
+    expect(await next('f1', 1)).toBeNull();
   });
 
   it('goes on from the start when the open file is no longer in the project', async () => {
     serve([item('i2', 'f2'), item('i4', 'f4')], [[]]);
-    expect(await nextFileToReview('p1', 'gone', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
+    expect(await next('gone', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
+  });
+
+  const me = { id: 'me', displayName: 'Me', avatarKey: null };
+  it.each([
+    ['everything', false, 'f2'],
+    ['tasks', false, 'f2'],
+    ['tasks', true, 'f2'],
+    ['mine', false, 'f3'],
+    ['mine', true, 'f2'],
+    ['suggestions', false, 'f4'],
+  ] as const)('stops for %s, resolved ones %s, first at %s', async (show, includeResolved, id) => {
+    const resolvedAt = '2026-12-21T12:00:00.000Z';
+    serve([item('i1', 'f2'), item('i2', 'f2', { assignee: me, resolvedAt }), item('i3', 'f3', { assignee: me })], [[suggestionDto({ fileId: 'f4' })]]);
+    expect(await next('f1', 1, { show, includeResolved })).toMatchObject({ id });
+  });
+
+  it('does not take a reply for a comment', async () => {
+    serve([item('i1', 'f2', { kind: 'comment', parentId: 'gone' }), item('i2', 'f3', { kind: 'comment' })], [[]]);
+    expect(await next('f1', 1, { show: 'comments' })).toMatchObject({ id: 'f3' });
+  });
+
+  it('asks only for the lists the filter needs', async () => {
+    const asked = () => fetchMock.mock.calls.map(([url]) => String(url)).join(' ');
+    serve([], [[]]);
+    await next('f1', 1, { show: 'suggestions' });
+    expect(asked()).not.toContain('/review-items');
+    fetchMock.mockClear();
+    await next('f1', 1, { show: 'mine' });
+    expect(asked()).not.toContain('/review-queue');
   });
 
   it.each(['/files', '/review-items', '/review-queue'])('fails when %s cannot be read', async (part) => {
     serve([item('i2', 'f2')], [[]]);
     const answer = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async (url: string) => (url.includes(part) ? { ok: false, status: 500, json: async () => ({}) } : answer?.(url)));
-    await expect(nextFileToReview('p1', 'f1', 1)).rejects.toThrow();
+    await expect(next('f1', 1)).rejects.toThrow();
   });
 });
 

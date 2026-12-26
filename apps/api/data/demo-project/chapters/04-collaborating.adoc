@@ -77,7 +77,9 @@ words that go and the words that come, and an editor or owner accepts it with on
 click or rejects it. <<ai-suggestions,AI agents>> use the same suggestions.
 
 *Previous* and *Next* on the same tab go through the comments, tasks and
-suggestions of every file in the project. With *Accept all* and *Reject all*
+suggestions of every file in the project. The menu above them narrows that to
+comments, all tasks, your own tasks or suggestions, and *Include resolved* adds
+what is already done. The comments panel lists the same selection. With *Accept all* and *Reject all*
 you choose between this file and the whole project.
 
 You have now met the collaboration model. The next chapter covers getting your

@@ -12,9 +12,11 @@ function thread(id: string, suggestion?: SuggestionDto): ThreadDto {
 }
 
 const onStep = jest.fn();
+const onFilterChange = jest.fn();
+const filter = { show: 'mine', includeResolved: true } as const;
 
 function start(changes: Partial<ReviewToolsOptions> = {}) {
-  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], busy: false, canDecide: true, canStep: true, onStep, ...changes }));
+  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], busy: false, canDecide: true, filter, onFilterChange, canStep: true, onStep, ...changes }));
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -50,7 +52,7 @@ describe('useReviewTools', () => {
 
   it('offers a reader the steps and no decisions', () => {
     const { result } = start({ threads, canDecide: false });
-    expect(result.current.tools).toEqual({ canStep: true, onStep, decisions: undefined });
+    expect(result.current.tools).toEqual({ filter, onFilterChange, canStep: true, onStep, decisions: undefined });
   });
 
   it('passes on that there is nothing to step through', () => {

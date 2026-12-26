@@ -28,7 +28,7 @@ image::review-task.webp["A comment turned into a task, with Peter as its assigne
 
 One list holds the comments and tasks of every file. Filter it by status, by document, or to what is assigned to you. Selecting an entry opens the file at that passage.
 
-*Previous* and *Next* on the *Review* tab take you through them one by one, from file to file, suggestions included.
+*Previous* and *Next* on the *Review* tab take you through them one by one, from file to file, suggestions included. The menu above them narrows this to comments, all tasks, your own tasks or suggestions, and the comments panel lists the same selection. Resolved items are left out until you press *Include resolved*.
 
 image::review-list.webp["The list of comments and tasks across the project, with filters above it.",315,450]
 

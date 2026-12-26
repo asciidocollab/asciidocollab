@@ -64,6 +64,22 @@ test('the Review tab goes through every task and suggestion of the project, and 
     await expect(editorContent(page)).toContainText('Press the red button.');
     await expect(selected(page)).toContainText('green');
 
+    // With only tasks chosen the walk passes over the suggestions, and the panel lists no others.
+    const toolbar = page.getByRole('toolbar', { name: 'Review tools' });
+    const choose = async (from: string, to: string) => {
+      await toolbar.getByRole('button', { name: `Show: ${from}` }).click();
+      await page.getByRole('menuitemradio', { name: to }).click();
+      await expect(toolbar.getByRole('button', { name: `Show: ${to}` })).toBeVisible();
+    };
+    await choose('Everything', 'All tasks');
+    await next.click();
+    await expect(selected(page)).toContainText('Which one is it?');
+    await expect(page.getByTestId('comment-rail').getByTestId('suggestion-card')).toHaveCount(0);
+    await choose('All tasks', 'My tasks');
+    await next.click();
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await choose('My tasks', 'Everything');
+
     await page.getByRole('button', { name: 'Accept all', exact: true }).click();
     await page.getByRole('menuitem', { name: 'In the whole project' }).click();
     const list = page.getByRole('dialog', { name: 'Accept all suggestions in the whole project?' });

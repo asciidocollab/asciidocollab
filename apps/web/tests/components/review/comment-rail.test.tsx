@@ -2,7 +2,8 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ReviewItemDto, ThreadDto } from '@asciidocollab/shared';
 import type { UseReviewItemsResult } from '@/hooks/use-review-items';
-import { CommentRail } from '@/components/review/comment-rail';
+import { CommentRail as FilteredRail, type CommentRailProperties } from '@/components/review/comment-rail';
+import { FIRST_REVIEW_FILTER, type ReviewFilter } from '@/lib/review/review-filter';
 import { ReviewViewStateProvider } from '@/components/review/view-state';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { recordAnimations } from '../../helpers/motion';
@@ -31,10 +32,17 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuRadioGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuRadioItem: ({ children, onSelect }: { children: React.ReactNode; onSelect: () => void }) => <button type="button" onClick={onSelect}>{children}</button>,
 }));
 
+/** The rail with a page around it that keeps the filter. */
+function CommentRail(properties: Omit<CommentRailProperties, 'filter' | 'onFilterChange'>) {
+  const [filter, setFilter] = React.useState<ReviewFilter>(FIRST_REVIEW_FILTER);
+  return <FilteredRail {...properties} filter={filter} onFilterChange={setFilter} />;
+}
+
 const mockHook = useReviewItems as jest.MockedFunction<typeof useReviewItems>;
-const setIncludeResolved = jest.fn();
 
 const item = (overrides: Partial<ReviewItemDto> = {}): ReviewItemDto => ({
   id: 'r1',
@@ -60,9 +68,7 @@ function primeHook(threads: ThreadDto[], overrides: Partial<UseReviewItemsResult
     loading: false,
     error: null,
     refetch: jest.fn(),
-    includeResolved: false,
     status: 'ready' as const,
-    setIncludeResolved,
     ...overrides,
   } satisfies UseReviewItemsResult);
 }
@@ -70,9 +76,10 @@ function primeHook(threads: ThreadDto[], overrides: Partial<UseReviewItemsResult
 const renderRail = () =>
   render(<CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" />);
 
+const shown = () => screen.queryAllByTestId('review-thread-card').map((card) => card.dataset.itemId);
+
 describe('CommentRail', () => {
   beforeEach(() => {
-    setIncludeResolved.mockReset();
     mockHook.mockReset();
   });
 
@@ -83,44 +90,59 @@ describe('CommentRail', () => {
     expect(screen.getByTestId('comment-rail-count')).toHaveTextContent('2');
   });
 
-  test('defaults to Open (excludes resolved) on mount', () => {
-    primeHook([]);
+  const RESOLVED = '2026-12-20T12:00:00.000Z';
+
+  test('hides resolved items until they are asked for', () => {
+    primeHook([thread({ id: 'c1' }), thread({ id: 'done', resolvedAt: RESOLVED })]);
     renderRail();
-    // The Open→All→Tasks effect runs on mount with mode=open.
-    expect(setIncludeResolved).toHaveBeenLastCalledWith(false);
+    expect(shown()).toEqual(['c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Include resolved' }));
+    expect(shown()).toEqual(['c1', 'done']);
+    expect(screen.getByRole('button', { name: 'Include resolved' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('the All filter includes resolved items', () => {
-    primeHook([thread({ id: 'c1' })]);
-    renderRail();
-    fireEvent.click(screen.getByRole('tab', { name: 'All' }));
-    expect(setIncludeResolved).toHaveBeenLastCalledWith(true);
-  });
-
-  test('shows all when one the filter hides is selected, but keeps the filter when the selected one leaves', () => {
+  test('shows one the filter hides while it was selected in the editor, until the filter changes', () => {
+    const threads = [thread({ id: 'c1' }), thread({ id: 'done', resolvedAt: RESOLVED })];
     const rail = (activeThreadId: string | null) => (
       <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId={activeThreadId} setActiveThreadId={jest.fn()} />
     );
     primeHook([thread({ id: 'c1' })]);
-    const { rerender } = render(rail('c1'));
-    primeHook([]);
+    const { rerender } = render(rail(null));
+    // Selected before the panel has read it.
+    rerender(rail('done'));
+    expect(shown()).toEqual(['c1']);
+    primeHook(threads);
+    rerender(rail('done'));
+    expect(shown()).toEqual(['c1', 'done']);
     rerender(rail('c1'));
-    expect(screen.getByRole('tab', { name: 'Open' })).toHaveAttribute('aria-selected', 'true');
-    primeHook([], { status: 'loading' });
-    rerender(rail('resolved'));
-    expect(screen.getByRole('tab', { name: 'Open' })).toHaveAttribute('aria-selected', 'true');
-    primeHook([thread({ id: 'c1' })]);
-    rerender(rail('resolved'));
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
+    expect(shown()).toEqual(['c1', 'done']);
+    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
+    expect(shown()).toEqual(['c1']);
   });
 
-  test('the Tasks filter shows only task threads', () => {
-    primeHook([thread({ id: 'c1', kind: 'comment', body: 'a comment' }), thread({ id: 't1', kind: 'task', status: 'open', body: 'a task' })]);
-    renderRail();
-    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }));
-    expect(screen.getByText('a task')).toBeInTheDocument();
-    expect(screen.queryByText('a comment')).not.toBeInTheDocument();
-    expect(screen.getByTestId('comment-rail-count')).toHaveTextContent('1');
+  test('lets go of the selected card when it is resolved', () => {
+    const rail = <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId="c1" setActiveThreadId={jest.fn()} />;
+    primeHook([thread({ id: 'c1' })]);
+    const { rerender } = render(rail);
+    expect(shown()).toEqual(['c1']);
+    primeHook([thread({ id: 'c1', resolvedAt: RESOLVED })]);
+    rerender(<CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId="c1" setActiveThreadId={jest.fn()} />);
+    expect(shown()).toEqual([]);
+  });
+
+  test('lists only the kind that is chosen', () => {
+    primeHook([
+      thread({ id: 'c1' }),
+      thread({ id: 't1', kind: 'task', status: 'open' }),
+      thread({ id: 't2', kind: 'task', status: 'open', assignee: { id: 'me', displayName: 'Me', avatarKey: null } }),
+    ]);
+    render(<CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" currentUserId="me" />);
+    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
+    expect(shown()).toEqual(['t1', 't2']);
+    expect(screen.getByTestId('comment-rail-count')).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: 'Show: All tasks' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'My tasks' }));
+    expect(shown()).toEqual(['t2']);
   });
 
   test('shows the empty state when there are no threads', () => {
@@ -211,13 +233,13 @@ describe('CommentRail', () => {
     expect(ids).toEqual(['located', 'unresolved']);
   });
 
-  test('shows a tasks-specific empty state under the Tasks filter', () => {
+  test('says what the file has none of', () => {
     primeHook([thread({ id: 'c1', kind: 'comment' })]);
     renderRail();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
 
-    expect(screen.getByTestId('comment-rail-empty')).toHaveTextContent('No tasks yet.');
+    expect(screen.getByTestId('comment-rail-empty')).toHaveTextContent('No open tasks in this file.');
   });
 
   test('submitting the pinned composer refreshes the rail and notifies the layout', async () => {
@@ -417,7 +439,7 @@ describe('suggested changes on the rail', () => {
     primeHook([suggested('s1', 'A'), suggested('s2', 'B')]);
     renderWithDecisions();
     expect(screen.getByRole('button', { name: 'Accept 2' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
     expect(screen.queryByTestId('suggestion-bulk-bar')).toBeNull();
   });
 

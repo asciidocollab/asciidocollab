@@ -178,7 +178,7 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
 
   // A list across files is wide enough for the buttons beside the author; the narrow rail keeps them last.
   const decisions = canDecide && withDecisions && (
-    <div className={cn('flex items-center gap-1', showFile && 'ml-auto')} onClick={(event) => event.stopPropagation()}>
+    <div className={cn('flex flex-wrap items-center gap-1', showFile && 'ml-auto')} onClick={(event) => event.stopPropagation()}>
       <DecisionButtons
         accept={canAccept || accepting ? { label: 'Accept suggestion', testId: 'suggestion-accept', onClick: () => decide(() => accept([suggestion])) } : null}
         reject={{ label: 'Reject suggestion', testId: 'suggestion-reject', onClick: () => decide(() => reject([suggestion])) }}

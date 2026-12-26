@@ -1,3 +1,4 @@
+import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -503,7 +504,7 @@ function decisions(changes: Partial<RibbonSuggestionDecisions> = {}): RibbonSugg
 }
 
 function review(changes: Partial<RibbonReview> = {}): RibbonReview {
-  return { onComment: jest.fn(), onSuggest: jest.fn(), canStep: true, onStep: jest.fn(), decisions: decisions(), ...changes };
+  return { onComment: jest.fn(), onSuggest: jest.fn(), filter: FIRST_REVIEW_FILTER, onFilterChange: jest.fn(), canStep: true, onStep: jest.fn(), decisions: decisions(), ...changes };
 }
 
 describe('EditorRibbon: reviewing', () => {
@@ -541,6 +542,17 @@ describe('EditorRibbon: reviewing', () => {
     expect(offered.onStep).toHaveBeenNthCalledWith(2, -1);
     rerender(<EditorRibbon {...settings({ review: review({ canStep: false }) })} />);
     expect(tool('Next')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('chooses what the steps stop at', () => {
+    const offered = review({ filter: { show: 'mine', includeResolved: false } });
+    showReview(offered);
+    openMenu('Show: My tasks');
+    expect(screen.getByRole('menuitemradio', { name: 'My tasks' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Suggestions' }));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'suggestions', includeResolved: false });
+    fireEvent.click(tool('Include resolved'));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'mine', includeResolved: true });
   });
 
   test.each([

@@ -1,3 +1,4 @@
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import type { SuggestionDto } from '@asciidocollab/shared';
 import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { suggestionDto } from '../../../../helpers/suggestions';
@@ -111,7 +112,9 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
 // Comment/writing panel stubs exposing every callback the layout supplies as a button.
 jest.mock('@/components/editor/comments-panel-view', () => ({
   CommentsPanelView: ({ onStepThread, onNavigateToItem, onReattach, onPendingResolved, pendingAnchor,
-    pendingSuggestion, activeThreadId, view, onViewChange, canStepThreads }: {
+    pendingSuggestion, activeThreadId, view, onViewChange, canStepThreads, filter, onFilterChange }: {
+    filter: ReviewFilter;
+    onFilterChange: (filter: ReviewFilter) => void;
     onStepThread: (delta: number) => void;
     onNavigateToItem: (item: { id: string; documentId: string; fileNodeId: string | null }) => void;
     onReattach: (itemId: string) => void;
@@ -130,10 +133,13 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
       data-view={view}
       data-pending-suggestion={JSON.stringify(pendingSuggestion)}
       data-can-step={String(canStepThreads)}
+      data-filter={JSON.stringify(filter)}
     >
       <button onClick={() => onStepThread(1)}>next thread</button>
       <button onClick={() => onStepThread(-1)}>previous thread</button>
       <button onClick={() => onViewChange('tasks')}>show tasks</button>
+      <button onClick={() => onFilterChange({ ...filter, includeResolved: !filter.includeResolved })}>switch resolved</button>
+      <button onClick={() => onFilterChange({ ...filter, show: 'suggestions' })}>only suggestions</button>
       <button onClick={() => onNavigateToItem({ id: 't2', documentId: 'doc-1', fileNodeId: 'f1' })}>
         navigate to local item
       </button>
@@ -207,8 +213,6 @@ jest.mock('@/hooks/use-review-items', () => ({
     loading: false,
     error: null,
     refetch: mockRefetchReview,
-    includeResolved: true,
-    setIncludeResolved: jest.fn(),
     status: documentId === '' ? 'loading' : 'ready',
   }),
 }));
@@ -452,15 +456,45 @@ describe('ProjectEditorLayout — a passage while the last one is still being wr
   });
 });
 
+const panel = () => screen.getByTestId('comments-panel-view');
+
+describe('ProjectEditorLayout — choosing what to go through', () => {
+  afterEach(() => document.querySelector('[data-thread]')?.remove());
+
+  test('the steps pass over resolved ones until they are asked for', () => {
+    mockThreads = [thread('t1', '2026-12-20T12:00:00.000Z'), thread('t2')];
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    fireEvent.click(screen.getByRole('button', { name: /next thread/i }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't2');
+    fireEvent.click(screen.getByRole('button', { name: 'switch resolved' }));
+    fireEvent.click(screen.getByRole('button', { name: /previous thread/i }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+  });
+
+  test('a card under which a reply is being written is not taken away', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    document.body.insertAdjacentHTML('beforeend', '<div data-thread="t1"><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'only suggestions' }));
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    expect(panel().dataset.filter).toContain('everything');
+    // This one leaves the card where it is.
+    fireEvent.click(screen.getByRole('button', { name: 'switch resolved' }));
+    expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument();
+    expect(panel().dataset.filter).toContain('true');
+  });
+});
+
 describe('ProjectEditorLayout — stepping through threads', () => {
-  test('the first step forwards lands on the first thread and the first step back on the last', async () => {
+  test('the first step forwards lands on the first open thread and the first step back on the last', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     fireEvent.click(screen.getByRole('button', { name: /next thread/i }));
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't1');
 
     fireEvent.click(screen.getByRole('button', { name: /previous thread/i }));
-    await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3'));
+    await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't2'));
   });
 
   test('takes a decided suggestion out of the panel’s selection, and goes on from its place', () => {
@@ -476,14 +510,13 @@ describe('ProjectEditorLayout — stepping through threads', () => {
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3');
   });
 
-  test('starts again after the last thread when no other file has any', async () => {
+  test('starts again after the last open thread when no other file has any', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     const next = screen.getByRole('button', { name: /next thread/i });
     fireEvent.click(next);
     fireEvent.click(next);
-    fireEvent.click(next);
-    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3');
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't2');
     fireEvent.click(next);
     await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't1'));
   });

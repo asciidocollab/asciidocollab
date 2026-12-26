@@ -110,7 +110,7 @@ test('a comment or a task asks an agent for work, and its answer comes back to t
       await card.getByTestId('suggestion-accept').click();
       await expect(editorContent(page)).toContainText('To install it, use the command.');
       await expect(thread).toHaveCount(0);
-      await page.getByTestId('comment-rail').getByRole('tab', { name: 'All' }).click();
+      await page.getByTestId('comment-rail').getByRole('button', { name: 'Include resolved' }).click();
       await expect(thread.getByTestId('task-controls-status')).toHaveAccessibleName('Status: Resolved');
     });
 

@@ -50,13 +50,6 @@ export interface UseReviewItemsOptions {
   /** When false, the hook fetches nothing and resolves no ranges (defaults to true). */
   enabled?: boolean;
   /**
-   * Initial value for whether resolved items are fetched (defaults to false). The layout's shared
-   * instance passes true so the editor has anchor ranges for resolved passages — otherwise navigating
-   * to a resolved thread (reachable via the rail's "All"/"Tasks" filter and the Reopen affordance)
-   * would set the active id but find no range to scroll to.
-   */
-  includeResolved?: boolean;
-  /**
    * Optional structural fallback: resolves a section symbol id to its live offset range so an item
    * whose passage was deleted can degrade to `section` rather than `detached` (T040). Left undefined
    * by default; the editor-wiring task injects the document's section resolver.
@@ -69,7 +62,7 @@ export interface UseReviewItemsOptions {
 
 /** The live review state for a document: threads, their resolved decoration ranges, and controls. */
 export interface UseReviewItemsResult {
-  /** The document's review threads (root + replies) as loaded from the server. */
+  /** The document's review threads (root + replies), resolved ones included; who shows them filters. */
   threads: ThreadDto[];
   /** The resolved decoration ranges (unresolvable anchors are omitted) for the highlight layer. */
   ranges: ReviewAnchorRange[];
@@ -93,14 +86,6 @@ export interface UseReviewItemsResult {
   error: Error | null;
   /** Re-fetches the document's threads (for example, after a mutation). */
   refetch: () => void;
-  /** Whether resolved items are included in the fetched threads. */
-  includeResolved: boolean;
-  /**
-   * Toggles inclusion of resolved items (triggers a re-fetch).
-   *
-   * @param value - True to include resolved items in the fetched threads.
-   */
-  setIncludeResolved: (value: boolean) => void;
 }
 
 /**
@@ -111,13 +96,10 @@ export interface UseReviewItemsResult {
  * every Yjs transaction so highlights follow collaborators' edits between fetches.
  *
  * @param options - The project/document ids, the live Y.Doc, and an optional `enabled` gate.
- * @returns The live threads, decoration ranges, loading/error state, and re-fetch/filter controls.
+ * @returns The live threads, decoration ranges, loading/error state, and a re-fetch control.
  */
 export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsResult {
   const { projectId, documentId, ydoc, enabled = true, findSectionRange } = options;
-
-  // Ref-held so the fetch reads it live without re-subscribing; seeds the includeResolved state below.
-  const initialIncludeResolvedReference = useRef(options.includeResolved ?? false);
 
   const [threads, setThreads] = useState<ThreadDto[]>([]);
   const [ranges, setRanges] = useState<ReviewAnchorRange[]>([]);
@@ -127,7 +109,6 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
   const [error, setError] = useState<Error | null>(null);
   // Names its document, so the answer for one is never taken for the next one's.
   const [answered, setAnswered] = useState<{ documentId: string; failed: boolean } | null>(null);
-  const [includeResolved, setIncludeResolved] = useState(initialIncludeResolvedReference.current);
 
   // The latest threads, read by the Yjs observer without re-subscribing on every fetch.
   const threadsReference = useRef<ThreadDto[]>([]);
@@ -179,7 +160,7 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     setError(null);
     setAnswered((previous) => (previous?.failed ? null : previous));
     try {
-      const result = await listDocumentReviewItems(projectId, documentId, { includeResolved });
+      const result = await listDocumentReviewItems(projectId, documentId, { includeResolved: true });
       if (requestId !== requestIdReference.current) return; // A newer fetch superseded this one.
       threadsReference.current = result;
       setThreads(result);
@@ -192,7 +173,7 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     } finally {
       if (requestId === requestIdReference.current) setLoading(false);
     }
-  }, [enabled, projectId, documentId, includeResolved, recomputeRanges]);
+  }, [enabled, projectId, documentId, recomputeRanges]);
 
   // On a document (or project) switch, immediately drop the previous document's threads/ranges so its
   // anchors are never painted against the newly-opened document while the fresh fetch is in flight.
@@ -206,7 +187,7 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     setAnswered(null);
   }, [projectId, documentId]);
 
-  // Initial load and re-load whenever the identity/filter/gate changes.
+  // Initial load and re-load whenever the identity or gate changes.
   useEffect(() => {
     void fetchThreads();
   }, [fetchThreads]);
@@ -248,5 +229,5 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
 
   let status: ReviewThreadsStatus = 'loading';
   if (answered?.documentId === documentId) status = answered.failed ? 'failed' : 'ready';
-  return { threads, ranges, anchorStates, currentTexts, status, loading, error, refetch, includeResolved, setIncludeResolved };
+  return { threads, ranges, anchorStates, currentTexts, status, loading, error, refetch };
 }

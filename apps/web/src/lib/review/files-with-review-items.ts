@@ -7,12 +7,19 @@ import type { FileTreeNode } from '@/components/file-tree/types';
 import { fetchProjectFileTree } from '@/lib/api/file-tree';
 import { listProjectReviewItems } from '@/lib/api/review';
 import { reviewQueueApi } from '@/lib/api/review-queue';
+import { matchesReviewFilter, wantsDiscussion, wantsSuggestions, type ReviewFilter } from './review-filter';
 
 /** The largest page the review queue gives. */
 const PAGE_SIZE = 100;
 
 /** Suggestions about a whole file; they have no place in a document's text to go to. */
 const WHOLE_FILE_OPERATIONS: ReadonlySet<SuggestionDto['op']> = new Set(['CREATE_FILE', 'ADD_BINARY', 'REPLACE_BINARY']);
+
+async function filesWithDiscussion(projectId: string, filter: ReviewFilter, userId: string): Promise<string[]> {
+  const items = await listProjectReviewItems(projectId);
+  // The list holds replies too, which say nothing about the kind of what they answer.
+  return items.flatMap((item) => (item.parentId === undefined && matchesReviewFilter(item, filter, userId) ? item.fileNodeId ?? [] : []));
+}
 
 async function filesWithSuggestions(projectId: string): Promise<string[]> {
   const files: string[] = [];
@@ -56,22 +63,36 @@ function filesOf(node: FileTreeNode): FileToReview[] {
   return node.type === 'file' ? [{ id: node.id, name: node.name, path: node.path }] : node.children.flatMap(filesOf);
 }
 
+/** Where to look for the next file, and for what. */
+export interface FileSearch {
+  /** The project to look in. */
+  projectId: string;
+  /** The file to go on from, which is never the answer. */
+  fileId: string;
+  /** 1 for the file after it, -1 for the one before. */
+  delta: number;
+  /** What the person goes through. */
+  filter: ReviewFilter;
+  /** That person. */
+  userId: string;
+}
+
 /**
- * Finds the file before or after another that has a comment, a task or a suggested change in its text, resolved
- * ones included. The paths come from the server too, as the page may not know all of them yet.
+ * Finds the file before or after another that has something the person goes through. The paths come from the
+ * server too, as the page may not know all of them yet.
  *
- * @param projectId - The project to look in.
- * @param fileId - The file to go on from, which is never the answer.
- * @param delta - 1 for the file after it, -1 for the one before.
+ * @param search - Where to look, and for what.
  * @returns The file, or null when no other has any.
  * @throws {Error} When a list could not be read: half an answer would skip files unnoticed.
  */
-export async function nextFileToReview(projectId: string, fileId: string, delta: number): Promise<FileToReview | null> {
-  const [tree, items, suggested] = await Promise.all([
-    fetchProjectFileTree(projectId), listProjectReviewItems(projectId), filesWithSuggestions(projectId),
+export async function nextFileToReview({ projectId, fileId, delta, filter, userId }: FileSearch): Promise<FileToReview | null> {
+  const [tree, discussed, suggested] = await Promise.all([
+    fetchProjectFileTree(projectId),
+    wantsDiscussion(filter) ? filesWithDiscussion(projectId, filter, userId) : [],
+    wantsSuggestions(filter) ? filesWithSuggestions(projectId) : [],
   ]);
   const files = filesOf(tree);
-  const ids = new Set([...items.flatMap(({ fileNodeId }) => fileNodeId ?? []), ...suggested]);
+  const ids = new Set([...discussed, ...suggested]);
   const here = files.find(({ id }) => id === fileId);
   return neighbourFile(files.filter(({ id }) => ids.has(id)), here?.path ?? '', delta);
 }

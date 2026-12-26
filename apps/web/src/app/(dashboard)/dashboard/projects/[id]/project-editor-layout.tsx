@@ -36,7 +36,8 @@ import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
-import { hasUnsentText, PASSAGE_FORM } from '@/lib/review/unsent-text';
+import { FIRST_REVIEW_FILTER, matchesReviewFilter, type ReviewFilter } from '@/lib/review/review-filter';
+import { hasUnsentText, PASSAGE_FORM, threadsWithUnsentText } from '@/lib/review/unsent-text';
 import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
 import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
@@ -251,10 +252,6 @@ export function ProjectEditorLayout({
     documentId: editorCollab?.documentId ?? '',
     ydoc: editorCollab?.doc ?? null,
     enabled: commentsAvailable,
-    // Include resolved items so the editor has anchor ranges for them: the rail can navigate to a
-    // resolved thread (via its "All"/"Tasks" filter or the Reopen affordance), and the scroll effect
-    // needs a range to reveal. Open-count/prev-next re-filter resolved out separately.
-    includeResolved: true,
   });
 
   // One set of accept, reject and undo for the editor, the rail and the project's review list.
@@ -271,9 +268,11 @@ export function ProjectEditorLayout({
   const [pendingAnchor, setPendingAnchor] = useState<CreateAnchorInput | null>(null);
   // The same passage as a change to it can be suggested, and which of the two the author started.
   const [pendingSuggestion, setPendingSuggestion] = useState<{ target: SuggestionTarget; answer: PassageAnswer } | null>(null);
-  // Whether a new passage was refused because the form of the last one holds unsent text.
-  const [passageKept, setPassageKept] = useState(false);
-  useEffect(() => setPassageKept(false), [pendingAnchor]);
+  // What the person goes through, for the toolbar's steps and the panel alike; it stays while files are opened.
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(FIRST_REVIEW_FILTER);
+  // Whether something was refused because it would take a form with unsent text away.
+  const [writingKept, setWritingKept] = useState(false);
+  useEffect(() => setWritingKept(false), [pendingAnchor]);
   // While set, the next captured selection reattaches this detached item instead of creating one.
   const [reattachItemId, setReattachItemId] = useState<string | null>(null);
   // A cross-document jump requested from the project-wide list: the target file + thread to focus once
@@ -306,15 +305,24 @@ export function ProjectEditorLayout({
     return () => { cancelled = true; };
   }, [projectId, userId]);
 
-  // Every root in document order — the sequence Previous and Next walk within this file. Resolved threads are
-  // included: the arrows step through ALL comments, so a resolved one is never skipped over.
-  // It shares the rail's ordering rule so the arrows visit the cards in exactly the order they appear
-  // in the rail (including where a detached thread lands).
-  const threadIdsInOrder = useMemo(
-    () =>
-      sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
+  // Every root in document order. It shares the rail's ordering rule so the arrows visit the cards in exactly the
+  // order they appear in the rail (including where a detached thread lands).
+  const allThreadIds = useMemo(
+    () => sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
     [reviewItems.threads, reviewItems.ranges],
   );
+  // Those of them Previous and Next stop at.
+  const threadIdsInOrder = useMemo(() => {
+    const counted = new Set(reviewItems.threads.filter(({ root }) => matchesReviewFilter(root, reviewFilter, userId)).map(({ root }) => root.id));
+    return allThreadIds.filter((id) => counted.has(id));
+  }, [allThreadIds, reviewItems.threads, reviewFilter, userId]);
+  // The filter takes cards out of the panel, and a half-written reply would go with its card.
+  const changeReviewFilter = useCallback((next: ReviewFilter) => {
+    const writing = new Set(threadsWithUnsentText());
+    const hides = reviewItems.threads.some(({ root }) => writing.has(root.id) && !matchesReviewFilter(root, next, userId));
+    setWritingKept(hides);
+    if (!hides) setReviewFilter(next);
+  }, [reviewItems.threads, userId]);
   // The badge counts only what still needs attention, so it stays a count of OPEN comments.
   const openCount = useMemo(
     () => reviewItems.threads.filter((thread) => !thread.root.resolvedAt).length,
@@ -347,7 +355,7 @@ export function ProjectEditorLayout({
     // The form for this passage would replace the open one, with whatever is written in it.
     if (hasUnsentText(PASSAGE_FORM)) {
       showThreads();
-      setPassageKept(true);
+      setWritingKept(true);
       return;
     }
     // Choosing Comment is what reattaches; suggesting a change instead ends the wait, so a comment made later
@@ -379,8 +387,8 @@ export function ProjectEditorLayout({
   }, [showThreads]);
   const threadsSettled = useMemo(() => {
     const placed = new Set(reviewItems.ranges.map(({ id }) => id));
-    return threadIdsInOrder.every((id) => placed.has(id) || reviewItems.anchorStates.get(id) === 'detached');
-  }, [threadIdsInOrder, reviewItems.ranges, reviewItems.anchorStates]);
+    return allThreadIds.every((id) => placed.has(id) || reviewItems.anchorStates.get(id) === 'detached');
+  }, [allThreadIds, reviewItems.ranges, reviewItems.anchorStates]);
 
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
@@ -400,6 +408,9 @@ export function ProjectEditorLayout({
     projectId,
     fileId: selectedFile?.nodeId ?? null,
     documentId: editorCollab?.documentId ?? null,
+    filter: reviewFilter,
+    userId,
+    allThreadIds,
     threadIds: threadIdsInOrder,
     status: withoutSession ? 'failed' : settledStatus,
     activeThreadId,
@@ -410,9 +421,9 @@ export function ProjectEditorLayout({
   });
 
   const walkProblem = reviewWalk.problem === null ? null : REVIEW_WALK_PROBLEMS[reviewWalk.problem];
-  const reviewProblem = passageKept ? 'Send or cancel what you are writing first.' : walkProblem;
+  const reviewProblem = writingKept ? 'Send or cancel what you are writing first.' : walkProblem;
   const dismissReviewProblem = () => {
-    setPassageKept(false);
+    setWritingKept(false);
     reviewWalk.dismissProblem();
   };
 
@@ -421,6 +432,8 @@ export function ProjectEditorLayout({
     threads: reviewItems.status === 'ready' ? reviewItems.threads : null,
     busy: suggestionDecisions.busy,
     canDecide: canEdit,
+    filter: reviewFilter,
+    onFilterChange: changeReviewFilter,
     canStep: reviewWalk.canStep,
     onStep: reviewWalk.step,
   });
@@ -940,6 +953,8 @@ export function ProjectEditorLayout({
                       // An AsciiDoc file has the steps in its toolbar; other text files have no such toolbar.
                       canStepThreads={reviewWalk.canStep && !(selectedFile !== null && isAsciiDocFile(selectedFile.nodeName))}
                       onStepThread={reviewWalk.step}
+                      filter={reviewFilter}
+                      onFilterChange={changeReviewFilter}
                       projectId={projectId}
                       documentId={editorCollab.documentId}
                       ydoc={editorCollab.doc}
@@ -954,7 +969,7 @@ export function ProjectEditorLayout({
                       hoveredItemId={hoveredItemId}
                       setHoveredItemId={setHoveredItemId}
                       // A decided suggestion stays selected for the next step, but the list no longer has it.
-                      activeThreadId={activeThreadId !== null && threadIdsInOrder.includes(activeThreadId) ? activeThreadId : null}
+                      activeThreadId={activeThreadId !== null && allThreadIds.includes(activeThreadId) ? activeThreadId : null}
                       setActiveThreadId={setActiveThreadId}
                       onReattach={(itemId) => { setCommentsPanelOpen(true); setReattachItemId(itemId); }}
                       onMutated={reviewItems.refetch}

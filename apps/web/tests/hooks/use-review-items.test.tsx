@@ -88,7 +88,7 @@ describe('useReviewItems', () => {
 
   test('fetches with the default (unresolved) filter on mount', async () => {
     renderHook(() => useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null }));
-    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: false }));
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: true }));
   });
 
   test('says whether the threads are those of this document yet', async () => {
@@ -128,13 +128,6 @@ describe('useReviewItems', () => {
     mockList.mockRejectedValue(new Error('offline'));
     const { result } = renderHook(() => useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null }));
     await waitFor(() => expect(result.current.error?.message).toBe('offline'));
-  });
-
-  test('honours an explicit includeResolved seed', async () => {
-    renderHook(() =>
-      useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null, includeResolved: true }),
-    );
-    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: true }));
   });
 
   test('exposes a refetch control that re-runs the fetch', async () => {

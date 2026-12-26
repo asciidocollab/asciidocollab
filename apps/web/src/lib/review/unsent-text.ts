@@ -11,3 +11,12 @@ export function hasUnsentText(within = ''): boolean {
 
 /** The place in the comments panel of the form for a new passage; the next passage replaces it. */
 export const PASSAGE_FORM = '[data-passage-form]';
+
+/**
+ * Finds the comments and suggestions of the panel under which something is written but not sent, such as a reply.
+ *
+ * @returns The ids of those whose text would be lost with their card.
+ */
+export function threadsWithUnsentText(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('[data-thread]:has([data-unsent])')].flatMap(({ dataset }) => dataset.thread ?? []);
+}

@@ -8,6 +8,7 @@ import { MessagesSquare } from 'lucide-react';
 import type { CollabAuthRole, CreateAnchorInput, SuggestionDto, ThreadDto } from '@asciidocollab/shared';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { useFlipOnRemoval } from '@/hooks/use-flip-on-removal';
+import { matchesReviewFilter, nothingToReview, type ReviewFilter } from '@/lib/review/review-filter';
 import { sortThreadsByDocumentOrder } from '@/lib/review/order';
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import {
 import { CommentComposer } from './composer';
 import { ReviewThreadCard } from './thread-card';
 import { ReviewStatusControl, ReviewTaskControls, RevertTaskAction, type TaskMember } from './task-controls';
+import { IncludeResolvedButton, ReviewFilterMenu } from './review-filter-controls';
 import { DetachedTray, type DetachedTrayEntry } from './detached-tray';
 import { SuggestionBulkBar } from './suggestion-bulk-bar';
 import { SuggestionCard } from './suggestion-card';
@@ -24,15 +26,6 @@ import { SuggestionComposer, type SuggestionTarget } from './suggestion-composer
 import { BulkDeleteDocumentAction, DeleteItemAction } from './delete-controls';
 import { useReviewViewStateOptional } from './view-state';
 
-/** The three mutually-exclusive rail filters. Open is the default. */
-type FilterMode = 'open' | 'all' | 'tasks';
-
-/** The ordered filter tabs with their user-facing labels. */
-const FILTERS: readonly { mode: FilterMode; label: string }[] = [
-  { mode: 'open', label: 'Open' },
-  { mode: 'all', label: 'All' },
-  { mode: 'tasks', label: 'Tasks' },
-];
 
 /** What a person writes about a selected passage: a comment on it, or a change to it. */
 export type PassageAnswer = 'comment' | 'suggestion';
@@ -44,6 +37,14 @@ const PASSAGE_ANSWERS: readonly { value: PassageAnswer; label: string }[] = [
 
 /** Properties for {@link CommentRail}. */
 export interface CommentRailProperties {
+  /** What the person goes through, which the list shows. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
   /** The owning project id. */
   projectId: string;
   /** The document whose review threads to show. */
@@ -108,22 +109,17 @@ function threadKey(thread: ThreadDto): string {
   return thread.root.id;
 }
 
-/** Applies the current filter to the fetched threads (server already handles resolved). */
-function filterThreads(threads: ThreadDto[], mode: FilterMode): ThreadDto[] {
-  if (mode === 'tasks') return threads.filter((thread) => thread.root.kind === 'task');
-  return threads;
-}
-
 /**
  * The slim right-side review rail: the open document's threads under a single toolbar row holding an
- * Open / All / Tasks segmented filter (wired to the hook's `includeResolved` plus a tasks-only view),
- * the live item count, and the document-scope overflow menu. It renders no title of its own — the
+ * filter it shares with the Review tab's steps, the live item count, and the document-scope overflow menu. It renders no title of its own — the
  * Comments view's panel header names it once — so the rail is all list and no chrome. When a
  * `pendingAnchor` is supplied it pins a new-comment composer at the top. It consumes
  * {@link useReviewItems} for data and links to the editor via the ambient
  * {@link useReviewViewStateOptional} view-state (overridable by props).
  */
 export function CommentRail({
+  filter,
+  onFilterChange,
   projectId,
   documentId,
   ydoc,
@@ -143,7 +139,7 @@ export function CommentRail({
   onMutated,
 }: CommentRailProperties) {
   const readOnly = role === 'observer';
-  const { threads, ranges, anchorStates, currentTexts, status, loading, error, refetch, setIncludeResolved } = useReviewItems({
+  const { threads, ranges, anchorStates, currentTexts, loading, error, refetch } = useReviewItems({
     projectId,
     documentId,
     ydoc,
@@ -157,15 +153,9 @@ export function CommentRail({
     onMutated?.();
   }, [refetch, onMutated]);
 
-  const [mode, setMode] = useState<FilterMode>('open');
   const [answer, setAnswer] = useState<PassageAnswer>(pendingAnswer);
   // A new passage starts with what the person asked for, whatever the last one ended with.
   useEffect(() => setAnswer(pendingAnswer), [pendingAnchor, pendingAnswer]);
-
-  // Only the "Open" view hides resolved items; All and Tasks include them.
-  useEffect(() => {
-    setIncludeResolved(mode !== 'open');
-  }, [mode, setIncludeResolved]);
 
   // Resolve view-state: explicit props win, then ambient context, then local fallback.
   const ambient = useReviewViewStateOptional();
@@ -176,19 +166,27 @@ export function CommentRail({
   const effectiveActive = activeThreadId ?? ambient?.activeThreadId ?? localActive;
   const effectiveSetActive = setActiveThreadId ?? ambient?.setActiveThreadId ?? setLocalActive;
 
-  // One selected from the editor or its toolbar may be hidden by the filter, such as a resolved one. Only a new
-  // selection counts, so a card that is resolved here leaves the list as before.
+  // One selected in the editor may be hidden by the filter, such as a resolved one; it then shows beside the rest
+  // until the filter changes. Only a new selection counts, so a card that is resolved here still leaves the list.
+  const [besides, setBesides] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setBesides((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
   const lookedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (effectiveActive === lookedFor.current || (effectiveActive !== null && status !== 'ready')) return;
+    if (effectiveActive === lookedFor.current) return;
+    const selected = threads.find(({ root }) => root.id === effectiveActive);
+    if (effectiveActive !== null && selected === undefined) return;
     lookedFor.current = effectiveActive;
-    if (effectiveActive !== null && !filterThreads(threads, mode).some(({ root }) => root.id === effectiveActive)) setMode('all');
-  }, [effectiveActive, status, threads, mode]);
+    if (selected === undefined || matchesReviewFilter(selected.root, filter, currentUserId)) return;
+    setBesides((previous) => new Set([...previous, selected.root.id]));
+  }, [effectiveActive, threads, filter, currentUserId]);
 
   // Document order, not creation order: the rail reads top-to-bottom like the document does. The rule
   // is shared with the cross-file panel and the prev/next thread walk (see `@/lib/review/order`), and
   // the split below preserves it in both the card list and the detached tray.
-  const visible = sortThreadsByDocumentOrder(filterThreads(threads, mode), ranges);
+  const visible = sortThreadsByDocumentOrder(
+    threads.filter(({ root }) => besides.has(root.id) || matchesReviewFilter(root, filter, currentUserId)),
+    ranges,
+  );
 
   // Detached items can't be pinned in the document, so they surface in the tray instead of the list;
   // section-degraded items stay in the list with an inline indicator (T040).
@@ -224,42 +222,39 @@ export function CommentRail({
       aria-label="Comments and tasks"
       className="flex h-full min-w-0 flex-col bg-background"
     >
-      {/* Toolbar: filters, the live count and the document-scope ⋯ menu on ONE row. The list carries
+      {/* Toolbar: the filter, the live count and the document-scope ⋯ menu on one row, or two where the
+          panel is too narrow for the name of the choice. The list carries
           no title of its own — the Comments view's panel header names it once, above this rail. */}
-      <div className="flex items-center gap-1 border-b px-2 py-1">
-        <div className="min-w-0 flex-1">
-          <SegmentedControl
-            kind="tabs"
-            label="Filter comments"
-            layout="fill"
-            options={FILTERS.map((filter) => ({ value: filter.mode, label: filter.label }))}
-            value={mode}
-            onChange={setMode}
-          />
+      <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1">
+        <div className="shrink-0">
+          <ReviewFilterMenu filter={filter} onFilterChange={onFilterChange} size="compact" named />
         </div>
-        <span
-          className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
-          data-testid="comment-rail-count"
-        >
-          {visible.length}
-        </span>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton size="compact" label="Comment options" opens="menu" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {readOnly ? (
-              <div className="px-2 py-1.5 text-sm text-muted-foreground">No actions</div>
-            ) : (
-              <BulkDeleteDocumentAction
-                projectId={projectId}
-                documentId={documentId}
-                count={threads.filter(({ root }) => root.suggestion === undefined).length}
-                onDeleted={handleRefetch}
-              />
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="ml-auto flex items-center gap-1">
+          <span
+            className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+            data-testid="comment-rail-count"
+          >
+            {visible.length}
+          </span>
+          <IncludeResolvedButton filter={filter} onFilterChange={onFilterChange} size="compact" named={false} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="compact" label="Comment options" opens="menu" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {readOnly ? (
+                <div className="px-2 py-1.5 text-sm text-muted-foreground">No actions</div>
+              ) : (
+                <BulkDeleteDocumentAction
+                  projectId={projectId}
+                  documentId={documentId}
+                  count={threads.filter(({ root }) => root.suggestion === undefined).length}
+                  onDeleted={handleRefetch}
+                />
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {/* Body. */}
@@ -306,7 +301,7 @@ export function CommentRail({
             data-testid="comment-rail-empty"
           >
             <MessagesSquare className="h-6 w-6" aria-hidden="true" />
-            <p>{mode === 'tasks' ? 'No tasks yet.' : 'No comments yet.'}</p>
+            <p>{nothingToReview(filter, 'file')}.</p>
             {!readOnly && !pendingAnchor && (
               <p className="text-[11px]">Select text in the document to start a thread.</p>
             )}
@@ -331,7 +326,7 @@ export function CommentRail({
 
         <div ref={cardList} className="flex flex-col gap-2">
           {shownCards.map((thread) => (
-            <div key={thread.root.id} data-flip-key={thread.root.id}>
+            <div key={thread.root.id} data-flip-key={thread.root.id} data-thread={thread.root.id}>
               {thread.root.suggestion ? (
                 <SuggestionCard
                   suggestion={thread.root.suggestion}

@@ -9,6 +9,8 @@ export interface FitItem {
   nameRank?: number;
   /** Tools move into More lowest rank first; without one the tool never moves. */
   keepRank?: number;
+  /** Whether the second line of its group starts after it; without such a tool the group splits by width. */
+  endsLine?: boolean;
   /** Width in px with its name. */
   named: number;
   /** Width in px as its icon only. */
@@ -53,15 +55,29 @@ export function lineCut(widths: readonly number[], gap: number): number {
   return best;
 }
 
+/**
+ * Where a group splits into two lines: after the tool that asks for it, else by width.
+ *
+ * @param items - The group's tools that show.
+ * @param widths - Their widths as they show, in the same order.
+ * @param gap - Px between two tools.
+ * @returns How many tools go on the first line.
+ */
+export function groupCut(items: readonly { endsLine?: boolean }[], widths: readonly number[], gap: number): number {
+  const asked = items.findIndex(({ endsLine }) => endsLine) + 1;
+  return asked > 0 && asked < items.length ? asked : lineCut(widths, gap);
+}
+
 function rowWidth(groups: readonly (readonly FitItem[])[], states: ReadonlyMap<string, FitState>, options: FitOptions): number {
   const widths: number[] = [];
   for (const group of groups) {
-    const shown = group.filter((item) => states.get(item.id) !== 'more').map((item) => (states.get(item.id) === 'named' ? item.named : item.bare));
+    const items = group.filter((item) => states.get(item.id) !== 'more');
+    const shown = items.map((item) => (states.get(item.id) === 'named' ? item.named : item.bare));
     if (shown.length === 0) continue;
     if (options.rows === 1) {
       widths.push(sum(shown, options.gap));
     } else {
-      const cut = lineCut(shown, options.gap);
+      const cut = groupCut(items, shown, options.gap);
       widths.push(Math.max(sum(shown.slice(0, cut), options.gap), sum(shown.slice(cut), options.gap)));
     }
   }

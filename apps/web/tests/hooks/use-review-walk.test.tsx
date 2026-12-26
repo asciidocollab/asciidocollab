@@ -1,15 +1,16 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { FileToReview } from '@/lib/review/files-with-review-items';
+import type { FileSearch, FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewWalk, type ReviewWalkOptions } from '@/hooks/use-review-walk';
+import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import type { ProjectEventHandlers } from '@/hooks/use-file-tree-events';
 
 let events: ProjectEventHandlers = {};
 jest.mock('@/hooks/use-file-tree-events', () => ({
   useFileTreeEvents: (_projectId: string, handlers: ProjectEventHandlers) => { events = handlers; },
 }));
-const mockNext = jest.fn<Promise<FileToReview | null>, [string, string, number]>();
+const mockNext = jest.fn<Promise<FileToReview | null>, [FileSearch]>();
 jest.mock('@/lib/review/files-with-review-items', () => ({
-  nextFileToReview: (...asked: [string, string, number]) => mockNext(...asked),
+  nextFileToReview: (search: FileSearch) => mockNext(search),
 }));
 
 const B: FileToReview = { id: 'f2', name: 'b.adoc', path: '/b.adoc' };
@@ -17,12 +18,17 @@ const onFocus = jest.fn();
 const onOpenFile = jest.fn();
 const onReload = jest.fn();
 
+/** Without a list of all of them, the filter lets every one through. */
+function withAll(options: Omit<ReviewWalkOptions, 'allThreadIds'> & Partial<ReviewWalkOptions>): ReviewWalkOptions {
+  return { ...options, allThreadIds: options.allThreadIds ?? options.threadIds };
+}
+
 function start(changes: Partial<ReviewWalkOptions> = {}) {
-  const first: ReviewWalkOptions = {
-    projectId: 'p1', fileId: 'f1', documentId: 'd1', threadIds: ['t1', 't2'], status: 'ready', activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
+  const first = {
+    projectId: 'p1', fileId: 'f1', documentId: 'd1', filter: FIRST_REVIEW_FILTER, userId: 'me', threadIds: ['t1', 't2'], status: 'ready' as const, activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
   };
-  const hook = renderHook((options: ReviewWalkOptions) => useReviewWalk(options), { initialProps: first });
-  return { ...hook, change: (next: Partial<ReviewWalkOptions>) => hook.rerender({ ...first, ...next }) };
+  const hook = renderHook((options: ReviewWalkOptions) => useReviewWalk(options), { initialProps: withAll(first) });
+  return { ...hook, change: (next: Partial<ReviewWalkOptions>) => hook.rerender(withAll({ ...first, ...next })) };
 }
 
 beforeEach(() => {
@@ -51,7 +57,7 @@ describe('useReviewWalk', () => {
     const fileId = B.id;
     const { result, change } = start({ activeThreadId });
     await act(async () => result.current.step(delta));
-    expect(mockNext).toHaveBeenCalledWith('p1', 'f1', delta);
+    expect(mockNext).toHaveBeenCalledWith({ projectId: 'p1', fileId: 'f1', delta, filter: FIRST_REVIEW_FILTER, userId: 'me' });
     expect(onOpenFile).toHaveBeenCalledWith(B);
     // The page still shows the document that was left, then the new one before its places are known.
     change({ fileId });
@@ -224,6 +230,32 @@ describe('useReviewWalk', () => {
     act(() => result.current.step(delta));
     expect(onFocus).toHaveBeenCalledTimes(2);
     expect(onFocus).toHaveBeenLastCalledWith(target);
+  });
+
+  it.each([
+    [1, 't4'],
+    [-1, 't1'],
+  ])('goes on by %i from one the filter hides to the nearest it does not', (delta, target) => {
+    const filter = { show: 'tasks', includeResolved: false } as const;
+    const { result } = start({ filter, allThreadIds: ['t1', 'c2', 'c3', 't4'], threadIds: ['t1', 't4'], activeThreadId: 'c2' });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenCalledWith(target);
+  });
+
+  it('drops a search, and that there was nothing, when the filter changes', async () => {
+    const filter = { show: 'mine', includeResolved: false } as const;
+    const search = Promise.withResolvers<FileToReview | null>();
+    mockNext.mockReturnValueOnce(search.promise).mockResolvedValue(null);
+    const { result, change } = start({ threadIds: [] });
+    act(() => result.current.step(1));
+    change({ threadIds: [], filter });
+    await act(async () => search.resolve(B));
+    expect(onOpenFile).not.toHaveBeenCalled();
+    await act(async () => result.current.step(1));
+    expect(mockNext).toHaveBeenLastCalledWith(expect.objectContaining({ filter }));
+    expect(result.current.canStep).toBe(false);
+    change({ threadIds: [], filter: { ...filter, includeResolved: true } });
+    expect(result.current.canStep).toBe(true);
   });
 
   it('goes on into the next file when the last one of this file is decided and gone', async () => {

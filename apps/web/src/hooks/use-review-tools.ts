@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { SuggestionDto } from '@asciidocollab/shared';
 import type { DecideAllQuestion } from '@/components/review';
 import type { RibbonReview } from '@/components/editor/ribbon/editor-ribbon';
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import type { UseReviewItemsResult } from './use-review-items';
 
 /** What the toolbar's Review tab does beyond starting a comment, and the list it asks to look at first. */
@@ -26,6 +27,14 @@ export interface ReviewToolsOptions {
   busy: boolean;
   /** Whether the person may accept and reject. */
   canDecide: boolean;
+  /** What the person goes through. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
   /** Whether there may be comments or suggestions to go through. */
   canStep: boolean;
   /**
@@ -44,12 +53,14 @@ export interface ReviewToolsOptions {
  * @param options - The open file, its threads and what a press does.
  * @returns What the toolbar needs, and the question to show.
  */
-export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onStep }: ReviewToolsOptions): ReviewTools {
+export function useReviewTools({ fileId, threads, busy, canDecide, filter, onFilterChange, canStep, onStep }: ReviewToolsOptions): ReviewTools {
   const [question, setQuestion] = useState<DecideAllQuestion | null>(null);
   const suggestions = useMemo<SuggestionDto[] | null>(() => threads?.flatMap(({ root }) => root.suggestion ?? []) ?? null, [threads]);
 
   const tools = useMemo(() => {
     return {
+      filter,
+      onFilterChange,
       canStep,
       onStep,
       decisions: canDecide
@@ -64,7 +75,7 @@ export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onSt
           }
         : undefined,
     };
-  }, [suggestions, canStep, onStep, canDecide, busy, fileId]);
+  }, [suggestions, filter, onFilterChange, canStep, onStep, canDecide, busy, fileId]);
 
   const closeQuestion = useCallback(() => setQuestion(null), []);
   return { tools, question, closeQuestion };

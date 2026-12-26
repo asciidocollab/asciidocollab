@@ -1,4 +1,4 @@
-import { fitRibbon, lineCut, type FitItem, type FitOptions } from '@/components/editor/ribbon/fit-ribbon';
+import { fitRibbon, groupCut, lineCut, type FitItem, type FitOptions } from '@/components/editor/ribbon/fit-ribbon';
 
 /** A tool 100 px wide with its name, 30 px without. */
 function tool(id: string, nameRank: number | undefined, keepRank: number | undefined): FitItem {
@@ -73,5 +73,22 @@ describe('lineCut', () => {
     expect(lineCut([60, 10, 10, 10, 30], 0)).toBe(1);
     expect(lineCut([30, 10, 10, 10, 60], 0)).toBe(4);
     expect(lineCut([10], 0)).toBe(1);
+  });
+});
+
+describe('groupCut', () => {
+  test('starts the second line after the tool that ends the first, whatever the widths', () => {
+    expect(groupCut([{ endsLine: true }, {}, {}, {}], [100, 100, 60, 60], 0)).toBe(1);
+  });
+
+  test('splits by width without such a tool, or when nothing follows it', () => {
+    expect(groupCut([{}, {}, {}, {}], [10, 10, 10, 10], 0)).toBe(2);
+    expect(groupCut([{ endsLine: true }], [10], 0)).toBe(1);
+  });
+
+  test('gives the longer second line its room', () => {
+    const group = [{ ...tool('menu', 5, 9), endsLine: true }, tool('a', 1, 8), tool('b', 1, 7), tool('c', 1, 6)];
+    expect(fit(300, { ...ONE_ROW, rows: 2 }, [group])).toMatchObject({ menu: 'named', a: 'named' });
+    expect(fit(299, { ...ONE_ROW, rows: 2 }, [group])).toMatchObject({ menu: 'named', a: 'bare' });
   });
 });

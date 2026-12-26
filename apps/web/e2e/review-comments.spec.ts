@@ -93,11 +93,11 @@ test.describe('Review comments — thread lifecycle across two sessions', () => 
       await page.getByTestId('review-toggle').click();
       await expect(railA).toBeVisible({ timeout: 10_000 });
 
-      // ── A resolves the thread: it leaves the default Open filter and returns under All ───────
+      // ── A resolves the thread: it leaves the list until resolved ones are asked for ─────────
       await railA.getByTestId('review-thread-card').first().getByTestId('review-resolve').click();
       await expect(railA).not.toContainText('Please clarify this passage.', { timeout: 15_000 });
 
-      await railA.getByRole('tab', { name: 'All' }).click();
+      await railA.getByRole('button', { name: 'Include resolved' }).click();
       await expect(railA).toContainText('Please clarify this passage.', { timeout: 15_000 });
 
       // Every open comment is resolved, so the rail's open-count badge disappears.

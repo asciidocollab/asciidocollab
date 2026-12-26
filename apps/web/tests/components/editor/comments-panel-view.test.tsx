@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import { CommentsPanelView } from '@/components/editor/comments-panel-view';
 
 jest.mock('@/components/review', () => ({
@@ -20,6 +21,8 @@ function renderView(overrides: Partial<React.ComponentProps<typeof CommentsPanel
     onViewChange: jest.fn(),
     canStepThreads: false,
     onStepThread: jest.fn(),
+    filter: FIRST_REVIEW_FILTER,
+    onFilterChange: noop,
     projectId: 'p1',
     documentId: 'd1',
     ydoc: null,
