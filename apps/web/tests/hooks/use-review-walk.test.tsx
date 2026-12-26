@@ -106,6 +106,19 @@ describe('useReviewWalk', () => {
     expect(result.current.canStep).toBe(true);
   });
 
+  it.each<[string, boolean, readonly string[], number, string]>([
+    ['before one that never had a place', false, ['t1', 'new', 't2'], -1, 'new'],
+    ['after one that never had a place', false, ['t1', 't2', 'new'], 1, 'new'],
+    ['before one that lost its place', true, ['t0', 'new', 't3', 't2'], -1, 'new'],
+    ['after one that lost its place, past the last known', true, ['t1', 'new', 't2'], 1, 'new'],
+  ])('reaches a comment added %s', (_what, placed, threadIds, delta, target) => {
+    const first = placed && delta < 0 ? ['t0', 't2', 't3'] : ['t1', 't2'];
+    const { result, change } = start({ activeThreadId: 't2', activePlaced: placed, threadIds: first });
+    change({ activeThreadId: 't2', activePlaced: false, threadIds });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenCalledWith(target);
+  });
+
   it('searches again when something was added while it found nothing', async () => {
     const search = Promise.withResolvers<FileToReview | null>();
     mockNext.mockReturnValueOnce(search.promise);

@@ -10,6 +10,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { changeOf } from '@/lib/review/suggestion-diff';
 import { cn } from '@/lib/utilities';
+import { onControl } from './card-clicks';
 import { AskedBy } from './asked-by';
 import { DecisionButtons } from './decision-buttons';
 import { focusNeighbour } from './focus-neighbour';
@@ -211,7 +212,9 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
       data-active={active || undefined}
       onMouseEnter={() => onHover?.(id)}
       onMouseLeave={() => onHover?.(null)}
-      onClick={() => onSelect?.(id)}
+      onClick={(event) => {
+        if (!active || !onControl(event)) onSelect?.(id);
+      }}
       className={cn(
         'flex flex-col gap-1.5 rounded-lg border bg-card p-2.5 text-card-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         hovered && 'border-primary bg-primary/5',

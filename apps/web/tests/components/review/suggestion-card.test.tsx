@@ -69,6 +69,15 @@ describe('SuggestionCard', () => {
     expect(screen.getByRole('img', { name: 'Right-to-left override (U+202E)' })).toHaveTextContent('RLO');
   });
 
+  it.each([[false, 1], [true, 0]])('is selected by its own buttons only when it is not yet (selected: %s)', (active, times) => {
+    const onSelect = jest.fn();
+    show(suggestionDto({ expected: untrusted('a\nb\nc\nd'), text: untrusted('a\nB\nc\nd\nlast') }), { active, onSelect });
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(onSelect).toHaveBeenCalledTimes(times);
+    fireEvent.click(screen.getByTestId('suggestion-card'));
+    expect(onSelect).toHaveBeenCalledTimes(times + 1);
+  });
+
   it('collapses a change over three lines to its size and first lines until it is opened', () => {
     show(suggestionDto({ expected: untrusted('a\nb\nc\nd'), text: untrusted('a\nB\nc\nd\nlast') }));
     expect(screen.getByText('Replaces 4 lines with 5')).toBeInTheDocument();

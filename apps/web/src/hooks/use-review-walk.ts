@@ -117,14 +117,15 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   useLayoutEffect(() => {
     now.current = options;
   });
-  // What stood before and after the selected one, to go on from there once it was decided and left the list,
-  // perhaps with others. All count, as it may be one the filter hides. Accepting takes its passage out of the text first, which moves it to the end of the list
-  // before it leaves, so its place is not taken anew then.
-  const lastPlace = useRef<{ id: string; before: readonly string[]; after: readonly string[] } | null>(null);
+  // What stood before and after the selected one, to go on from there once it was decided and left the list, perhaps
+  // with others. All count, as it may be one the filter hides. Accepting takes its passage out of the text first, which
+  // moves it to the end of the list before it leaves, so the place of one that had a passage is not taken anew then.
+  const lastPlace = useRef<{ id: string; placed: boolean; before: readonly string[]; after: readonly string[] } | null>(null);
   useEffect(() => {
-    if (activeThreadId === null || (lastPlace.current?.id === activeThreadId && !activePlaced)) return;
+    if (activeThreadId === null || (lastPlace.current?.id === activeThreadId && lastPlace.current.placed && !activePlaced)) return;
     const index = allThreadIds.indexOf(activeThreadId);
-    if (index !== -1) lastPlace.current = { id: activeThreadId, before: allThreadIds.slice(0, index), after: allThreadIds.slice(index + 1) };
+    if (index === -1) return;
+    lastPlace.current = { id: activeThreadId, placed: activePlaced, before: allThreadIds.slice(0, index), after: allThreadIds.slice(index + 1) };
   }, [activeThreadId, activePlaced, allThreadIds]);
   // Counts the searches, so the answer to one the person has moved on from opens no file.
   const latest = useRef(0);
@@ -213,9 +214,13 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     setPending(null);
     let target = firstOf(at.threadIds, delta);
     if (at.selected !== null && lastPlace.current?.id === at.selected.id) {
-      const { before, after } = lastPlace.current;
+      const { id: left, before, after } = lastPlace.current;
+      // Its place in the list as it is now, which may hold some that were added since.
+      const others = at.allThreadIds.filter((id) => id !== left);
+      const following = others.findIndex((id) => after.includes(id));
+      const place = following === -1 ? others.findLastIndex((id) => before.includes(id)) + 1 : following;
       const counts = (id: string) => at.threadIds.includes(id);
-      target = delta > 0 ? after.find(counts) : before.findLast(counts);
+      target = delta > 0 ? others.slice(place).find(counts) : others.slice(0, place).findLast(counts);
     }
     if (target === undefined) void leaveFile(delta);
     else at.onFocus(target);

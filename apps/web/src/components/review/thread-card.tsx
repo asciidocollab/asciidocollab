@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckCircle2, Link2, Pencil, Reply, RotateCcw } from 'lucide-react';
 import type {
   AnchorState,
@@ -22,13 +22,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { AgentRequestLine } from './agent-request-line';
+import { onControl } from './card-clicks';
 import { CommentComposer } from './composer';
 import { ReactionBar } from './reaction-bar';
-
-/** Whether a click was on something in the card that does more than select it, or in a menu it opened. */
-function onControl({ target, currentTarget }: MouseEvent<HTMLElement>): boolean {
-  return target instanceof Element && (!currentTarget.contains(target) || target.closest('button, a') !== null);
-}
 
 /** The display name shown for an item whose author/resolver was deleted. */
 const DELETED_USER_LABEL = 'Deleted user';
