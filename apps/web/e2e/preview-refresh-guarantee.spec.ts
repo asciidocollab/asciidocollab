@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test, expect, type Page } from '@playwright/test';
-import { PREVIEW_DEBOUNCE_MS, PREVIEW_MAX_WAIT_MS } from '@/lib/editor-config';
+import { PREVIEW_ADAPTIVE_MIN_MS, PREVIEW_DEBOUNCE_MS, PREVIEW_MAX_WAIT_MS } from '@/lib/editor-config';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import {
@@ -45,28 +46,29 @@ const PAGE_PREVIEW_MISSING =
 const pagePreviewRenderable = existsSync(ENGINE_WASM_PATH) && existsSync(PDF_WORKER_PATH);
 
 /**
- * How often a character is typed during a burst.
+ * The shortest trailing delay the preview can be using for each kind of document here.
  *
- * A fifth of the trailing delay, so the debounce is restarted four times over before it could ever
- * elapse: the burst is uninterrupted by the only measure that matters here, and every refresh observed
- * during it was forced by the cap rather than granted by a pause. Derived from the configured delay so
- * the cadence follows it if it is retuned.
+ * The delay is derived from what the last render cost, so a cheap document is refreshed after a pause
+ * far shorter than the configured ceiling. Each figure is stated rather than derived from a timed
+ * refresh: one stall while timing would read as a longer delay, and the refreshes granted by ordinary
+ * pauses would then be taken for forced ones. An ordinary document can be as cheap as the floor. The
+ * slow one is asserted to outlast the cap, and a page-formatted render costs over a second, so neither
+ * is ever refreshed after a pause shorter than the web preview's ceiling.
  */
-const KEYSTROKE_INTERVAL_MS = Math.round(PREVIEW_DEBOUNCE_MS / 5);
+const CHEAP_DOCUMENT_DELAY_MS = PREVIEW_ADAPTIVE_MIN_MS;
+const EXPENSIVE_DOCUMENT_DELAY_MS = PREVIEW_DEBOUNCE_MS;
+
+/** Slowest pace a burst is typed at; a document whose trailing delay is short is typed into faster. */
+const MAX_KEYSTROKE_INTERVAL_MS = 100;
 
 /** Marker word typed into the document, e.g. `mk007 `; its trailing space separates it from the next. */
 const MARKER_LENGTH = 6;
-/** Finds a COMPLETE marker in previewed text; a half-typed one has no three digits and never matches. */
-const MARKER_PATTERN = String.raw`mk(\d{3})`;
 
-/**
- * How many refresh cycles a burst should span.
- *
- * One cycle is the cap interval, or one render when the document takes longer than that to render.
- * Five leaves ample room to observe several refreshes mid-burst without making the burst so long that
- * a slow document's test outgrows its budget.
- */
-const BURST_REFRESH_CYCLES = 5;
+/** Allowance on the unbroken typing a burst needs, for renders slower than the one that was timed. */
+const UNBROKEN_MARGIN = 1.2;
+
+/** The longest single pause a burst leaves room for. */
+const PAUSE_ALLOWANCE_MS = 1000;
 
 /** Upper bound on a single burst, so an unexpectedly slow render cannot stretch a test indefinitely. */
 const MAX_BURST_MS = 30_000;
@@ -93,8 +95,8 @@ const RECORDER_TEARDOWN_KEY = 'previewRefreshRecorderTeardown';
  * a GC pause, another worker landing on the same core — says nothing about the preview. Retrying makes
  * the setup deterministic instead of probabilistic. It is deliberately NOT a way to tolerate a busy
  * main thread: a thread genuinely too busy for the author to type is one of the failures this feature
- * exists to prevent, so exhausting every attempt still FAILS, loudly and with every attempt's widest
- * gap in the message.
+ * exists to prevent, so exhausting every attempt still FAILS, loudly and with every attempt's longest
+ * unbroken stretch in the message.
  */
 const SUSTAINED_BURST_ATTEMPTS = 3;
 
@@ -104,12 +106,12 @@ const REFRESH_TIMER_KEY = 'previewRefreshCostTiming';
 /**
  * Words typed to time one refresh.
  *
- * Deliberately nothing like a marker: they are left in the document when the burst starts, and a
- * word matching {@link MARKER_PATTERN} would be counted as one and wreck the marker sequence the
- * burst is judged on.
+ * Deliberately nothing like a marker: they are left in the document when the burst starts, and the
+ * burst's text is found in the preview by the text it was typed after.
  */
 const FIRST_PROBE_WORD = 'refreshprobealpha';
 const SECOND_PROBE_WORD = 'refreshprobebeta';
+const FINAL_PROBE_WORD = 'refreshprobegamma';
 
 /**
  * Size of the deliberately slow document, as a number of source blocks.
@@ -212,8 +214,8 @@ const SEED_DOCUMENT = [
 interface PreviewRefresh {
   /** Page-clock milliseconds at which the refresh landed. */
   readonly at: number;
-  /** Highest complete marker number the preview showed, or 0 before any marker was rendered. */
-  readonly marker: number;
+  /** How many of the burst's characters, whitespace aside, the preview showed. */
+  readonly shown: number;
 }
 
 /** What the in-page recorder saw during a burst. */
@@ -222,6 +224,16 @@ interface Recording {
   readonly refreshes: readonly PreviewRefresh[];
   /** Page-clock milliseconds of each keystroke the browser received. */
   readonly keystrokes: readonly number[];
+}
+
+/** A run of keystrokes with no pause long enough for the trailing delay to elapse. */
+interface Stretch {
+  /** Page-clock milliseconds of its first keystroke. */
+  readonly first: number;
+  /** Page-clock milliseconds of its last keystroke. */
+  readonly last: number;
+  /** Whether it began with the burst, and so with no pause before it. */
+  readonly startsBurst: boolean;
 }
 
 /** The file name of one included part of the slow document. */
@@ -275,11 +287,12 @@ function slowDocumentMain(): string {
  * The text typed during a burst: numbered marker words, one keystroke at a time, enough of them to
  * keep typing for `durationMs`.
  *
- * @param durationMs - Roughly how long the burst should last.
+ * @param durationMs - The least time the burst should last.
+ * @param keystrokeIntervalMs - The pause between two characters.
  * @returns The string to type.
  */
-function burstText(durationMs: number): string {
-  const markerCount = Math.max(2, Math.ceil(durationMs / (KEYSTROKE_INTERVAL_MS * MARKER_LENGTH)));
+function burstText(durationMs: number, keystrokeIntervalMs: number): string {
+  const markerCount = Math.max(2, Math.ceil(durationMs / (keystrokeIntervalMs * MARKER_LENGTH)));
   const markers: string[] = [];
   for (let index = 1; index <= markerCount; index += 1) {
     markers.push(`mk${String(index).padStart(3, '0')} `);
@@ -288,41 +301,51 @@ function burstText(durationMs: number): string {
 }
 
 /**
- * Start watching a preview surface: record the page-clock time and marker progress of every distinct
- * previewed text, plus the time of every keystroke the browser receives.
+ * Start watching a preview surface: record when every distinct previewed text appeared and how much of
+ * the burst it showed, plus the time of every keystroke the browser receives.
+ *
+ * Progress is counted in characters rather than in whole markers. A refresh may land after any
+ * keystroke, so two in a row can both fall inside one marker and still each show new text.
  *
  * Reading the surface's own text is what makes this an observation rather than an assumption about the
  * scheduler — the only thing asserted on is what an author would have seen on screen, and when.
  *
  * @param page - The Playwright page.
  * @param containerSelector - The element whose text is the rendered preview.
+ * @param precedingText - The document's last line, which the burst is typed directly after.
+ * @param typed - The text the burst will type.
  */
-async function startRecording(page: Page, containerSelector: string): Promise<void> {
+async function startRecording(
+  page: Page,
+  containerSelector: string,
+  precedingText: string,
+  typed: string,
+): Promise<void> {
   await page.evaluate(
     (options) => {
       const container = document.querySelector(options.containerSelector);
       if (container === null) {
         throw new Error(`nothing matches ${options.containerSelector} to observe`);
       }
-      const refreshes: { at: number; marker: number }[] = [];
+      const refreshes: { at: number; shown: number }[] = [];
       const keystrokes: number[] = [];
       Reflect.set(globalThis, options.key, { refreshes, keystrokes });
 
-      const highestMarker = (text: string): number => {
-        let highest = 0;
-        for (const match of text.matchAll(new RegExp(options.markerPattern, 'g'))) {
-          const value = Number(match[1]);
-          if (value > highest) highest = value;
-        }
-        return highest;
+      const charactersShown = (text: string): number => {
+        const start = text.lastIndexOf(options.preceding);
+        if (start === -1) return 0;
+        const after = text.slice(start + options.preceding.length);
+        let count = 0;
+        while (count < options.burst.length && after[count] === options.burst[count]) count += 1;
+        return count;
       };
 
       let previous: string | null = null;
       const sample = (): void => {
-        const text = container.textContent ?? '';
+        const text = (container.textContent ?? '').replaceAll(/\s+/g, '');
         if (text === previous) return;
         previous = text;
-        refreshes.push({ at: performance.now(), marker: highestMarker(text) });
+        refreshes.push({ at: performance.now(), shown: charactersShown(text) });
       };
       sample(); // the pre-burst baseline, so the first real refresh is recognisable as a change
       // Tear down any previous installation first: a burst may be retried, and a stacked observer /
@@ -340,7 +363,14 @@ async function startRecording(page: Page, containerSelector: string): Promise<vo
         document.removeEventListener('keydown', onKeydown, true);
       });
     },
-    { containerSelector, key: RECORDER_KEY, teardownKey: RECORDER_TEARDOWN_KEY, markerPattern: MARKER_PATTERN },
+    // Whitespace is left out: rendering collapses it, and laid-out pages break lines of their own.
+    {
+      containerSelector,
+      preceding: precedingText.replaceAll(/\s+/g, ''),
+      burst: typed.replaceAll(/\s+/g, ''),
+      key: RECORDER_KEY,
+      teardownKey: RECORDER_TEARDOWN_KEY,
+    },
   );
 }
 
@@ -362,7 +392,7 @@ async function readRecording(page: Page): Promise<Recording> {
   }
   const refreshes: PreviewRefresh[] = [];
   for (const entry of rawRefreshes) {
-    refreshes.push({ at: Number(Reflect.get(entry, 'at')), marker: Number(Reflect.get(entry, 'marker')) });
+    refreshes.push({ at: Number(Reflect.get(entry, 'at')), shown: Number(Reflect.get(entry, 'shown')) });
   }
   return { refreshes, keystrokes: rawKeystrokes.map(Number) };
 }
@@ -387,7 +417,8 @@ async function readRecording(page: Page): Promise<Recording> {
  * {@link PREVIEW_DEBOUNCE_MS} — that is the ceiling of the adaptive delay, and a document slow
  * enough to matter here is clamped to exactly it. Subtracting the ceiling can therefore only ever
  * understate the render, never flatter it, which is the direction a guard that must not be talked
- * out of firing needs to err in.
+ * out of firing needs to err in. The page-formatted preview's delay has a higher ceiling, so there the
+ * figure can read high instead; it only sizes that burst, which is then longer than it had to be.
  *
  * @param page - The Playwright page, with the document open and its preview settled.
  * @param containerSelector - The element whose text is the rendered preview.
@@ -472,33 +503,61 @@ function report(line: string): void {
 }
 
 /**
- * How long a burst should last to span {@link BURST_REFRESH_CYCLES} refreshes.
+ * The runs of keystrokes in a burst during which the trailing delay could never elapse.
  *
- * A refresh cycle is the cap interval, or one whole render when the document takes longer than the cap
- * to render — the cap yields to a render already in flight, so a slow document refreshes at the pace it
- * can be rendered, not faster.
+ * @param recording - What the recorder saw.
+ * @param trailingDelayMs - The shortest trailing delay the schedule may be using for this document.
+ * @returns Every such stretch, longest first.
+ */
+function unbrokenStretches(recording: Recording, trailingDelayMs: number): readonly Stretch[] {
+  const [burstStart] = recording.keystrokes;
+  if (burstStart === undefined) throw new Error('no keystroke reached the browser');
+  const stretches: Stretch[] = [];
+  let current: Stretch = { first: burstStart, last: burstStart, startsBurst: true };
+  for (const at of recording.keystrokes.slice(1)) {
+    if (at - current.last < trailingDelayMs) {
+      current = { ...current, last: at };
+    } else {
+      stretches.push(current);
+      current = { first: at, last: at, startsBurst: false };
+    }
+  }
+  stretches.push(current);
+  return stretches.toSorted((one, other) => other.last - other.first - (one.last - one.first));
+}
+
+/**
+ * How long a stretch has to be for two forced refreshes to land in it and be counted.
+ *
+ * Each takes a refresh cycle to come due, and the last also has to be rendered. After a pause the first
+ * refresh in the stretch is not counted ({@link forcedRefreshes}), so there has to be room for one more.
+ * That one is either forced as well, or the one the pause granted, which can take two renders to land
+ * when it was queued behind another.
+ *
+ * @param startsBurst - Whether the stretch began with the burst, and so with no pause before it.
+ * @param renderCostMs - What one render of this document was measured to cost.
+ * @returns The least duration in milliseconds.
+ */
+function requiredStretchMs(startsBurst: boolean, renderCostMs: number): number {
+  const cycle = Math.max(PREVIEW_MAX_WAIT_MS, renderCostMs);
+  const uncounted = startsBurst ? 0 : Math.max(cycle, 2 * renderCostMs);
+  return UNBROKEN_MARGIN * (uncounted + 2 * cycle + renderCostMs);
+}
+
+/**
+ * How long a burst should last so that one pause of up to {@link PAUSE_ALLOWANCE_MS} cannot spoil it:
+ * wherever the pause falls, the typing before it or the typing after it is a long enough stretch.
+ *
+ * A document so slow that this passes {@link MAX_BURST_MS} is typed into for that long instead, and a
+ * pause can then cost it the attempt.
  *
  * @param renderCostMs - What one render of this document was measured to cost.
  * @returns The burst duration in milliseconds.
  */
 function burstDurationMs(renderCostMs: number): number {
-  const cycle = Math.max(PREVIEW_MAX_WAIT_MS, renderCostMs);
-  return Math.min(MAX_BURST_MS, BURST_REFRESH_CYCLES * cycle);
-}
-
-/**
- * The longest pause between two consecutive keystrokes of a burst.
- *
- * @param recording - What the recorder saw.
- * @returns The widest gap in milliseconds, or 0 when fewer than two keystrokes were seen.
- */
-function widestKeystrokeGapMs(recording: Recording): number {
-  let widest = 0;
-  for (let index = 1; index < recording.keystrokes.length; index += 1) {
-    const gap = recording.keystrokes[index] - recording.keystrokes[index - 1];
-    if (gap > widest) widest = gap;
-  }
-  return widest;
+  const fromStart = requiredStretchMs(true, renderCostMs);
+  const afterPause = requiredStretchMs(false, renderCostMs);
+  return Math.min(MAX_BURST_MS, fromStart + PAUSE_ALLOWANCE_MS + afterPause);
 }
 
 /**
@@ -554,13 +613,39 @@ async function restoreDocument(page: Page, pristine: string, maxDeletions: numbe
 }
 
 /**
- * Type a burst into the open document and return what the preview did during it, retrying until the
- * burst was genuinely uninterrupted.
+ * Type text at a steady pace, however slow the machine is.
  *
- * A burst only proves something about SUSTAINED typing if no two consecutive keystrokes were far
- * enough apart for the trailing debounce to elapse between them — otherwise a refresh observed during
- * it shows only that the ordinary trailing debounce works. That precondition is the harness's job to
- * establish, so it is retried rather than asserted once and hoped for.
+ * `keyboard.type` waits for the browser to answer each key before it starts the pause to the next, so
+ * on a slow machine every key adds a round trip to its gap, and the gaps can outgrow the trailing
+ * delay. Here each key has its time on a fixed schedule, and the wait for the browser comes out of the
+ * pause. No key is sent before the last one was answered: the browser puts keys ahead of timers, so a
+ * backlog of them would keep a slow page from ever getting to its refresh.
+ *
+ * @param page - The Playwright page, with the editor focused.
+ * @param text - The text to type.
+ * @param intervalMs - The time between two keys.
+ */
+async function typeSteadily(page: Page, text: string, intervalMs: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const startedAt = performance.now();
+  for (const [index, key] of [...text].entries()) {
+    const earlyMs = startedAt + index * intervalMs - performance.now();
+    if (earlyMs > 0) await sleep(earlyMs);
+    await session.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await session.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+  }
+  await session.detach();
+}
+
+/**
+ * Type a burst into the open document and return what the preview did during it, retrying until
+ * enough of it was genuinely uninterrupted.
+ *
+ * A burst only proves something about SUSTAINED typing over the stretch in which no two consecutive
+ * keystrokes were far enough apart for the trailing delay to elapse between them — a refresh observed
+ * after a pause shows only that the ordinary trailing delay works. A stray pause is expected on a busy
+ * machine, so the burst does not have to be unbroken from end to end; it has to contain a stretch long
+ * enough to judge.
  *
  * Exhausting the attempts is a FAILURE, never a skip: the preview being unable to keep up with an
  * author is precisely the fault this spec guards, and skipping on it would hide the regression while
@@ -574,91 +659,98 @@ async function restoreDocument(page: Page, pristine: string, maxDeletions: numbe
  * @param page - The Playwright page with the document open and its preview showing.
  * @param containerSelector - The preview surface to observe.
  * @param renderCostMs - One measured refresh of this document, which sizes the burst.
- * @returns The recording of the sustained burst and the text that produced it.
+ * @param trailingDelayMs - The shortest trailing delay the preview can be using for this document.
+ * @returns The recording of the burst and the longest stretch of it that can be judged.
  */
 async function recordSustainedBurst(
   page: Page,
   containerSelector: string,
   renderCostMs: number,
-): Promise<{ recording: Recording; typed: string }> {
+  trailingDelayMs: number,
+): Promise<{ recording: Recording; stretch: Stretch }> {
   const attempts: string[] = [];
+  // Half the delay or less: a key can arrive that much late and the debounce is still restarted in time.
+  // Faster typing would not be safer, because a slow page would have no time left for anything but keys.
+  const keystrokeIntervalMs = Math.min(MAX_KEYSTROKE_INTERVAL_MS, Math.round(trailingDelayMs / 2));
+  const typed = burstText(burstDurationMs(renderCostMs), keystrokeIntervalMs);
   // The document as the caller measured it — captured once, before anything is typed, so every attempt
   // is restored to the same text rather than to whatever the previous attempt left behind.
   const pristine = await getEditorText(page);
-  let typedLastAttempt = 0;
+  const lastLine = pristine.split('\n').at(-1) ?? '';
   for (let attempt = 1; attempt <= SUSTAINED_BURST_ATTEMPTS; attempt += 1) {
-    if (typedLastAttempt > 0) await restoreDocument(page, pristine, typedLastAttempt);
-    await startRecording(page, containerSelector);
-    const typed = burstText(burstDurationMs(renderCostMs));
-    typedLastAttempt = typed.length;
-    await page.keyboard.type(typed, { delay: KEYSTROKE_INTERVAL_MS });
-    const recording = await readRecording(page);
-    const receivedEveryCharacter = recording.keystrokes.length >= typed.length;
-    const widestGapMs = widestKeystrokeGapMs(recording);
-    if (receivedEveryCharacter && widestGapMs < PREVIEW_DEBOUNCE_MS) {
-      return { recording, typed };
+    if (attempt > 1) {
+      await restoreDocument(page, pristine, typed.length);
+      // The previous attempt's text has to leave the preview too, or this one starts from it.
+      await expect(page.locator(containerSelector)).not.toContainText(`${lastLine}${typed[0]}`, {
+        timeout: SLOW_FIRST_RENDER_TIMEOUT_MS,
+      });
     }
+    await startRecording(page, containerSelector, lastLine, typed);
+    await typeSteadily(page, typed, keystrokeIntervalMs);
+    const recording = await readRecording(page);
+    const stretches = unbrokenStretches(recording, trailingDelayMs);
+    // An uninterrupted burst counts whatever its length; a part of one has to be long enough. The
+    // longest part is not always the one that is: one that follows a pause needs more.
+    const stretch = stretches.find(
+      (candidate) =>
+        stretches.length === 1 ||
+        candidate.last - candidate.first >= requiredStretchMs(candidate.startsBurst, renderCostMs),
+    );
+    if (recording.keystrokes.length >= typed.length && stretch !== undefined) {
+      return { recording, stretch };
+    }
+    const [longest] = stretches;
     attempts.push(
       `attempt ${attempt}: ${recording.keystrokes.length}/${typed.length} keystrokes, ` +
-        `widest pause ${Math.round(widestGapMs)} ms`,
+        `${Math.round(longest.last - longest.first)} ms unbroken of the ` +
+        `${Math.round(requiredStretchMs(longest.startsBurst, renderCostMs))} ms needed`,
     );
   }
   throw new Error(
-    `could not type a sustained burst in ${SUSTAINED_BURST_ATTEMPTS} attempts — every one paused ` +
-      `longer than the ${PREVIEW_DEBOUNCE_MS} ms trailing delay, so the preview never kept up with ` +
-      `the typing (${attempts.join('; ')})`,
+    `could not type a sustained burst in ${SUSTAINED_BURST_ATTEMPTS} attempts — every one kept ` +
+      `pausing for the ${trailingDelayMs} ms trailing delay, so the page never kept up with the ` +
+      `typing (${attempts.join('; ')})`,
   );
 }
 
 /**
- * When the burst started and stopped, taken from the first and last keystroke the browser received.
+ * The refreshes only the maximum wait can have released: those that landed inside the unbroken
+ * stretch, strictly between its first and last keystroke, so one released by the burst ending does
+ * not count. When a pause preceded the stretch, the first refresh in it may be the one that pause
+ * granted, still rendering when the typing resumed, so it does not count either.
  *
  * @param recording - What the recorder saw.
- * @returns The page-clock milliseconds bounding the burst.
+ * @param stretch - The unbroken stretch being judged.
+ * @returns The forced refreshes, in order.
  */
-function burstWindow(recording: Recording): { readonly first: number; readonly last: number } {
-  const first = recording.keystrokes[0];
-  const last = recording.keystrokes.at(-1);
-  if (first === undefined || last === undefined) throw new Error('no keystroke reached the browser');
-  return { first, last };
+function forcedRefreshes(recording: Recording, stretch: Stretch): readonly PreviewRefresh[] {
+  const landed = recording.refreshes.filter(
+    (refresh) => refresh.at > stretch.first && refresh.at < stretch.last,
+  );
+  return stretch.startsBurst ? landed : landed.slice(1);
 }
 
 /**
- * The refreshes that landed while the typing was still going on — strictly between the first and last
- * keystroke, so a refresh released by the burst ending does not count.
- *
- * @param recording - What the recorder saw.
- * @returns The mid-burst refreshes, in order.
- */
-function refreshesDuringTyping(recording: Recording): readonly PreviewRefresh[] {
-  const { first, last } = burstWindow(recording);
-  return recording.refreshes.filter((refresh) => refresh.at > first && refresh.at < last);
-}
-
-/**
- * Assert the preview kept up with the typing: it refreshed repeatedly while the burst was still
- * running, and each of those refreshes showed a marker typed after the previous refresh had landed.
+ * Assert the preview kept up with the typing: it was refreshed repeatedly while the author never
+ * paused, and every refresh of the burst showed text typed after the previous one had landed.
  *
  * The second half of that is what separates a real refresh from a re-paint of the same text: a preview
  * that only ever showed what was already on screen before the burst would satisfy a bare "it changed".
  *
- * @param during - The refreshes observed while typing continued.
+ * @param recording - What the recorder saw, its first entry being the preview before the burst.
+ * @param stretch - The unbroken stretch being judged.
  * @param format - How to name this preview format in a failure message.
  */
-function expectRefreshedWhileTyping(during: readonly PreviewRefresh[], format: string): void {
+function expectRefreshedWhileTyping(recording: Recording, stretch: Stretch, format: string): void {
   expect(
-    during.length,
+    forcedRefreshes(recording, stretch).length,
     `the ${format} preview must refresh while the typing continues, not only once it stops`,
   ).toBeGreaterThanOrEqual(2);
-  expect(
-    during[0].marker,
-    `the first mid-burst ${format} refresh must show text typed during the burst`,
-  ).toBeGreaterThanOrEqual(1);
-  for (let index = 1; index < during.length; index += 1) {
+  for (let index = 1; index < recording.refreshes.length; index += 1) {
     expect(
-      during[index].marker,
+      recording.refreshes[index].shown,
       `each ${format} refresh must show text entered after the previous refresh`,
-    ).toBeGreaterThan(during[index - 1].marker);
+    ).toBeGreaterThan(recording.refreshes[index - 1].shown);
   }
 }
 
@@ -702,13 +794,14 @@ test.describe('preview refresh during sustained typing', () => {
       REFRESH_MEASUREMENT_TIMEOUT_MS,
     );
 
-    const { recording } = await recordSustainedBurst(
+    const { recording, stretch } = await recordSustainedBurst(
       page,
       '[data-testid="preview-scroll-container"]',
       renderCostMs,
+      CHEAP_DOCUMENT_DELAY_MS,
     );
 
-    expectRefreshedWhileTyping(refreshesDuringTyping(recording), 'web-formatted');
+    expectRefreshedWhileTyping(recording, stretch, 'web-formatted');
   });
 
   test('the page-formatted preview refreshes while the author keeps typing', async ({ page }) => {
@@ -738,13 +831,14 @@ test.describe('preview refresh during sustained typing', () => {
       PAGE_RENDER_SETTLE_TIMEOUT_MS,
     );
 
-    const { recording } = await recordSustainedBurst(
+    const { recording, stretch } = await recordSustainedBurst(
       page,
       '[aria-label="Rendered PDF pages"]',
       renderCostMs,
+      EXPENSIVE_DOCUMENT_DELAY_MS,
     );
 
-    expectRefreshedWhileTyping(refreshesDuringTyping(recording), 'page-formatted');
+    expectRefreshedWhileTyping(recording, stretch, 'page-formatted');
   });
 
   test('a slow document refreshes one render at a time and keeps refreshing', async ({ page }) => {
@@ -808,10 +902,11 @@ test.describe('preview refresh during sustained typing', () => {
         `${PREVIEW_MAX_WAIT_MS} ms cap interval — enlarge the document so renders genuinely outlast the cap`,
     ).toBeGreaterThan(PREVIEW_MAX_WAIT_MS);
 
-    const { recording } = await recordSustainedBurst(
+    const { recording, stretch } = await recordSustainedBurst(
       page,
       '[data-testid="preview-scroll-container"]',
       renderCostMs,
+      EXPENSIVE_DOCUMENT_DELAY_MS,
     );
 
 
@@ -819,13 +914,12 @@ test.describe('preview refresh during sustained typing', () => {
     // result was still current when it arrived. A schedule that released a refresh on every cap expiry
     // regardless of the one already running would have several renders outstanding at once; every
     // result but the last is then superseded before it lands and is discarded, so this preview would
-    // have sat unchanged for the whole burst instead of showing the marker sequence advance.
-    const during = refreshesDuringTyping(recording);
-    expectRefreshedWhileTyping(during, 'web-formatted');
+    // have sat unchanged for the whole burst instead of showing the typed text advance.
+    expectRefreshedWhileTyping(recording, stretch, 'web-formatted');
+    const during = forcedRefreshes(recording, stretch);
 
-    // Still refreshing at the end of the burst, not just at the start of it.
-    const { first, last } = burstWindow(recording);
-    const midpoint = first + (last - first) / 2;
+    // Still refreshing at the end of the typing, not just at the start of it.
+    const midpoint = stretch.first + (stretch.last - stretch.first) / 2;
     expect(
       during.filter((refresh) => refresh.at > midpoint).length,
       'refreshes must keep coming for as long as the typing does, not stop after the first one',
@@ -833,14 +927,23 @@ test.describe('preview refresh during sustained typing', () => {
 
     // No two refreshes landed closer together than a single render of this document takes, which is
     // what serialised renders look like from outside: each one had to finish before the next began.
-    // The floor is the cheaper of the two timings taken above, with a margin for the few percent one
-    // render of the same document moves from the next. Two renders overlapping would halve the
-    // interval, nowhere near that margin.
+    // The floor is the cheapest of the two timings taken above and one more taken now, because a
+    // machine that was busy only while the first two were taken would set it above what the renders of
+    // the burst cost. A margin covers the few percent one render moves from the next. Two renders
+    // overlapping would halve the interval, nowhere near that margin.
+    await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: SLOW_FIRST_RENDER_TIMEOUT_MS });
+    const finalTimingMs = await measuredRenderCostMs(
+      page,
+      outputSelector,
+      FINAL_PROBE_WORD,
+      SLOW_FIRST_RENDER_TIMEOUT_MS,
+    );
+    const cheapestRenderMs = Math.min(renderCostMs, finalTimingMs);
     for (let index = 1; index < during.length; index += 1) {
       expect(
         during[index].at - during[index - 1].at,
         'two refreshes landed closer together than one render of this document takes',
-      ).toBeGreaterThanOrEqual(renderCostMs * SERIAL_REFRESH_MARGIN);
+      ).toBeGreaterThanOrEqual(cheapestRenderMs * SERIAL_REFRESH_MARGIN);
     }
   });
 });
