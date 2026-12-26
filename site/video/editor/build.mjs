@@ -6,7 +6,7 @@
 //
 // Input, per clip: ../build/public/<clip>/timeline.json and the recordings it names, written by the
 // recorder (apps/web/e2e/demo/site/recorder.ts); the narration in ../build/audio/<clip>/; the music
-// in ../build/music.mp3 (or MUSIC_FILE).
+// in ../music/calm-currents.mp3 (or MUSIC_FILE).
 // Output: ../build/hf/<clip>/, an index.html plus its assets.
 //
 // The composition is plain HTML. Everything timed (the recordings, each caption, each line of
@@ -75,7 +75,7 @@ function buildClip(clip) {
 
   for (const actor of timeline.actors) cpSync(path.join(source, actor.video), path.join(out, 'assets', actor.video));
   for (const font of ['literata-latin-wght-normal.woff2']) cpSync(path.join(FONTS, font), path.join(out, 'assets', 'fonts', font));
-  const music = process.env.MUSIC_FILE ?? path.join(BUILD, 'music.mp3');
+  const music = process.env.MUSIC_FILE ?? path.resolve(HERE, '../music/calm-currents.mp3');
   cpSync(music, path.join(out, 'assets', 'music.mp3'));
   for (const step of timeline.steps) {
     if (step.audio) cpSync(path.join(BUILD, step.audio), path.join(out, 'assets', step.audio));
