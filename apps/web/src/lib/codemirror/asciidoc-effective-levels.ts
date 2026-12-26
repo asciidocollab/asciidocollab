@@ -15,7 +15,7 @@
 
 import {
   hasIncludeLevelOffsetOption,
-  includedLines,
+  includeEffect,
   applyLevelOffsetEntry,
   applyLineAttributes,
   flatGatingScope,
@@ -408,7 +408,7 @@ export function computeHeadingLevels(
             // the current offset). The OPTION form scopes only the OFFSET (restored after the include),
             // so its returned offset is discarded; the attribute form persists, so it is adopted. Either
             // way the child's attributes persist (the option scopes the offset, not other attributes).
-            const included = includedLines({ place: levelPlace, isBelowHeader: standing?.isBelowHeader === true }, attributeList);
+            const included = includeEffect({ place: levelPlace, isBelowHeader: standing?.isBelowHeader === true }, attributeList);
             const end = tracePersistedLevelOffset({
               fileId: childId,
               baseOffset: offset + included.offset,

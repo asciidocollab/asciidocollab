@@ -41,3 +41,10 @@ The preview differs from that of an older source build:
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
   the PDF export still obeys it there.
 - The preview no longer freezes on some input.
+- An included file brings exactly its own lines, in the preview and in the PDF. An empty line no longer appears around
+  it, so a paragraph, a list or a table goes on through an include, and a listing shows no extra line. **Leave an empty
+  line between two includes of chapters:** without one, the title of the second can become part of the text above it.
+- `leveloffset=1` on an include sets the level, and only `+1` or `-1` adds to the level above. A level offset in the
+  project settings counts as well.
+- `indent=` on an include works. An include directive behind a space is text, as in Asciidoctor.
+- A missing file included with `opts=optional` leaves no message.

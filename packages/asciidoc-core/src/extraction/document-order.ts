@@ -72,14 +72,15 @@ interface WrappedValue {
  * @param first - What stands of it on the line of the entry.
  * @param lines - The lines of the file.
  * @param index - The index of that line.
+ * @param endsAbove - Whether a line stops the value above it; none does by default.
  * @returns The whole value, and where it ends.
  */
-export function wrappedValue(first: string, lines: readonly string[], index: number): WrappedValue {
+export function wrappedValue(first: string, lines: readonly string[], index: number, endsAbove = (_line: string): boolean => false): WrappedValue {
   const parts: string[] = [];
   let part = first;
   let last = index;
   // Only the last part is looked at, so that a value over many lines takes no longer than its length.
-  while (VALUE_CONTINUATION_RE.test(part) && last + 1 < lines.length) {
+  while (VALUE_CONTINUATION_RE.test(part) && last + 1 < lines.length && !endsAbove(lines[last + 1])) {
     const kept = part.replace(VALUE_CONTINUATION_RE, '').trim();
     if (kept !== '') parts.push(kept);
     last += 1;

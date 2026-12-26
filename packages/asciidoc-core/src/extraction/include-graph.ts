@@ -12,7 +12,7 @@ import { ConditionalRegionStack } from '../conditional-regions';
 import { rangeOf } from './text-ranges';
 import { documentOrderEvents, applyAttributeEvent, stripReservedAttributes } from './document-order';
 import { gatingScope } from '../render-intrinsics';
-import { includedLines } from './level-offset';
+import { includeEffect } from './level-offset';
 import { DOCUMENT_START, type LineStart } from './paragraph-scope';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
 import { selectIncludedPart } from './include-selectors';
@@ -210,7 +210,7 @@ export function buildIncludeGraphWithInheritance(
         unresolved.push({ fromFile: fileId, target: rawTarget, range, ...shown });
         continue;
       }
-      const included = includedLines(event.standing, match[2]);
+      const included = includeEffect(event.standing, match[2]);
       const isListed = isReadAgain && edges.some((edge) => edge.from === fileId && edge.to === resolved && edge.includeDirectiveRange.from === range.from);
       if (!isListed) edges.push({ from: fileId, to: resolved, includeDirectiveRange: range, leveloffset: included.offset, ...shown });
       // A file still being walked is an ancestor: the render refuses that include as a cycle, and it

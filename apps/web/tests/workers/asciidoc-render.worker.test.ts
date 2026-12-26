@@ -1542,17 +1542,9 @@ describe('asciidoc-render.worker', () => {
       },
     });
     const rendered = mockLoad.mock.calls[0][0] as string;
-    // The child is wrapped with an absolute set (1) before it and an absolute restore (0) after, so
-    // Asciidoctor shifts its title to level 1 and the parent returns to the base offset.
-    expect(rendered).toContain(':leveloffset: 1');
-    expect(rendered).toContain('= Chapter Title');
-    // The parent's own section sits AFTER the restoring `:leveloffset: 0` entry — offset restored.
-    const setIndex = rendered.indexOf(':leveloffset: 1');
-    const chapterIndex = rendered.indexOf('= Chapter Title');
-    const restoreIndex = rendered.indexOf(':leveloffset: 0');
-    expect(chapterIndex).toBeGreaterThan(setIndex);
-    expect(restoreIndex).toBeGreaterThan(chapterIndex);
-    expect(rendered.indexOf('== Parent Section')).toBeGreaterThan(restoreIndex);
+    // The entry above the child shifts its title to level 1, and the one below it unsets the offset for the
+    // parent's own section.
+    expect(rendered).toBe('= Book\n\n:leveloffset: +1\n\n= Chapter Title\n\n:leveloffset!:\n\n== Parent Section\n');
   });
 
   // (u2) an attribute-form :leveloffset: set inside a child persists into the sibling include
@@ -1581,10 +1573,9 @@ describe('asciidoc-render.worker', () => {
   });
 
   // (u3) previewing a NON-ROOT child that itself contains an option include: the assembled source's
-  // absolute set/restore lines must compose with the child's include-point offset (seeded globally),
-  // not clobber it. Ground truth (real Asciidoctor S2): Top=h3, G=h4, Bottom=h3 — so the assembler must
-  // emit `:leveloffset: 2` (base 1 + option 1) around G and restore to `:leveloffset: 1` (the base),
-  // never `:leveloffset: 0`, while the global seed remains `1@`.
+  // entries must compose with the child's include-point offset (seeded globally), not clobber it. Ground
+  // truth (real Asciidoctor S2): Top=h3, G=h4, Bottom=h3 — so below G the assembler must return to
+  // `:leveloffset: 1` (the base), and not unset it, while the global seed remains `1@`.
   it('composes the assembler offset with the seeded include-point base for a non-root open file', async () => {
     mockFindBy.mockReturnValueOnce([]);
     require('@/workers/asciidoc-render.worker');
@@ -1602,16 +1593,7 @@ describe('asciidoc-render.worker', () => {
     const rendered = mockLoad.mock.calls[0][0] as string;
     const options = mockLoad.mock.calls[0][1] as { attributes: Record<string, string> };
     expect(options.attributes.leveloffset).toBe('1@'); // child's include-point offset seeded globally
-    expect(rendered).toContain(':leveloffset: 2'); // base 1 + option 1 around G
-    expect(rendered).toContain(':leveloffset: 1'); // restore to the base, not 0
-    expect(rendered).not.toContain(':leveloffset: 0'); // must not reset below the inherited base
-    const setIndex = rendered.indexOf(':leveloffset: 2');
-    const gIndex = rendered.indexOf('== G');
-    const restoreIndex = rendered.lastIndexOf(':leveloffset: 1');
-    const bottomIndex = rendered.indexOf('== Bottom');
-    expect(gIndex).toBeGreaterThan(setIndex);
-    expect(restoreIndex).toBeGreaterThan(gIndex);
-    expect(bottomIndex).toBeGreaterThan(restoreIndex);
+    expect(rendered).toBe('== Top\n\n:leveloffset: +1\n\n== G\n\n:leveloffset: 1\n\n== Bottom\n');
   });
 
   // ── inline {set:} & wrapped attribute values in the assembled source ─
@@ -1911,8 +1893,8 @@ describe('asciidoc-render.worker', () => {
 
   // (y4) two leveloffset=+1 chapters assemble with offset-adjusted headings so native numbering/TOC
   // sees a continuous, offset-consistent structure: `:sectnums:` is enabled at the document level,
-  // each chapter's level-0 title is shifted to level 1 by the wrapping `:leveloffset: 1` entries, and
-  // the offset is restored (0) between chapters so they sit at the SAME effective depth (sequential
+  // each chapter's level-0 title is shifted to level 1 by the `:leveloffset: +1` entry above it, and the
+  // offset is unset between chapters so they sit at the SAME effective depth (sequential
   // numbering 1, 2). The assembled source is what Asciidoctor numbers/TOCs natively.
   it('assembles two leveloffset=+1 chapters with offset-adjusted headings for native numbering/TOC', async () => {
     mockFindBy.mockReturnValueOnce([]);
@@ -1931,19 +1913,13 @@ describe('asciidoc-render.worker', () => {
       },
     });
     const rendered = mockLoad.mock.calls[0][0] as string;
-    // Both chapter titles are present, each wrapped by an absolute set (1) before and a restore (0)
-    // after, so Asciidoctor shifts both to level 1 — siblings at the SAME depth (continuous numbering).
-    expect(rendered).toContain('= First Chapter');
-    expect(rendered).toContain('= Second Chapter');
-    const ch1 = rendered.indexOf('= First Chapter');
-    const ch2 = rendered.indexOf('= Second Chapter');
-    expect(ch1).toBeGreaterThan(-1);
-    expect(ch2).toBeGreaterThan(ch1);
-    // A `:leveloffset: 1` precedes each chapter title and a `:leveloffset: 0` restore sits between
-    // them, so the two chapters number consistently at the offset level.
-    expect(rendered.slice(0, ch1)).toMatch(/:leveloffset: 1/);
-    expect(rendered.slice(ch1, ch2)).toMatch(/:leveloffset: 0/);
-    expect(rendered.slice(ch1, ch2)).toMatch(/:leveloffset: 1/);
+    // `+1` counts from none for both chapters, so Asciidoctor shifts both to level 1 — siblings at the SAME
+    // depth (continuous numbering).
+    expect(rendered).toBe(
+      '= Book\n:sectnums:\n:toc:\n\n' +
+        ':leveloffset: +1\n\n= First Chapter\n\nText one.\n\n:leveloffset!:\n\n' +
+        ':leveloffset: +1\n\n= Second Chapter\n\nText two.\n\n:leveloffset!:\n',
+    );
   });
 
   // ── remaining rendering-completeness constructs ──────────────────

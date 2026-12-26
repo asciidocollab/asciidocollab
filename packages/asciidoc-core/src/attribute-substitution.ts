@@ -54,12 +54,16 @@ export function builtInCharacterAttribute(name: string): string | undefined {
   return BUILT_IN_CHARACTER_ATTRIBUTES.get(name.toLowerCase());
 }
 
+/** The longest value kept, and the most text that references may bring into one line; a single one may bring more. */
+export const MAX_VALUE_LENGTH = 65_536;
+
 /**
  * Replace `{name}` attribute references with their values, resolving nested references up to
  * `maxDepth` passes (a self-referential value therefore cannot loop forever). Names are
  * case-insensitive (Asciidoctor downcases them); Asciidoctor's built-in character attributes
  * (`{startsb}`, `{sp}`, …) apply unless `attributes` overrides them; unknown references are left
- * verbatim so the target simply fails to resolve rather than silently changing.
+ * verbatim so the target simply fails to resolve rather than silently changing, and so are references
+ * below the first one that would bring in more than {@link MAX_VALUE_LENGTH} characters.
  *
  * This is the single authority for `{ref}` expansion, shared by the include/image path resolvers
  * (web + domain) and `ifeval` operand resolution so the rule cannot drift between sites.
@@ -75,12 +79,14 @@ export function substitutePathAttributes(
   maxDepth = 10,
 ): string {
   let result = target;
+  let brought = 0;
   for (let depth = 0; depth < maxDepth; depth += 1) {
     let changed = false;
     result = result.replaceAll(ATTR_REF_RE, (whole, name: string) => {
       const key = name.toLowerCase();
       const value = attributes.get(key) ?? BUILT_IN_CHARACTER_ATTRIBUTES.get(key);
-      if (value === undefined) return whole;
+      if (value === undefined || (brought > 0 && brought + value.length > MAX_VALUE_LENGTH)) return whole;
+      brought += value.length;
       changed = true;
       return value;
     });

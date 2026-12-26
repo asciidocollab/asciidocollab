@@ -1,4 +1,4 @@
-import { builtInCharacterAttribute } from '../attribute-substitution';
+import { builtInCharacterAttribute, MAX_VALUE_LENGTH } from '../attribute-substitution';
 import { MAX_INCLUDE_DEPTH } from './include-selection';
 import { AttributeValues } from './attribute-values';
 import { changeBackend, changeDoctype, DEFAULT_DOCTYPE, defaultsBeside, MAN_PAGE } from './output-attributes';
@@ -38,9 +38,6 @@ export interface StoredAttribute {
   /** Null where it was unset. */
   readonly value: string | null;
 }
-
-/** Longer values are cut, as Asciidoctor can be told to: entries that double each other would fill the memory. */
-const MAX_VALUE_LENGTH = 65_536;
 
 const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
 const REFERENCE = new RegExp(String.raw`(\\)?\{([${WORD}][${WORD}\-]*)(\\)?\}`, 'uy');

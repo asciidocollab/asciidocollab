@@ -110,12 +110,14 @@ jest.mock('@/components/pdf-preview-panel', () => ({
 }));
 
 jest.mock('@/components/editor/asciidoc-editor', () => ({
-  AsciiDocEditor: ({ content, revealRequest, onChange }: {
-    content: string; revealRequest?: { line: number } | null; onChange?: (value: string) => void;
+  AsciiDocEditor: ({ content, revealRequest, onChange, onLineClick }: {
+    content: string; revealRequest?: { line: number } | null; onChange?: (value: string) => void; onLineClick?: (line: number) => void;
   }) => (
     <div>
       <div data-testid="asciidoc-editor" data-reveal-line={revealRequest?.line ?? ''}>{content}</div>
       <button onClick={() => onChange?.('== Typed\n')}>type in the editor</button>
+      <button onClick={() => onLineClick?.(1)}>click line 1 in the editor</button>
+      <button onClick={() => onLineClick?.(5)}>click line 5 in the editor</button>
     </div>
   ),
 }));
@@ -419,6 +421,25 @@ describe('ProjectEditorLayout — page-formatted preview', () => {
     // The engine's map is lifted to block starts and handed on; a raw pass-through would keep both
     // entries unchanged, so its presence is what the panel is asserted to have received.
     expect(panel.dataset.sourceMapSize).not.toBe('');
+  });
+
+  test('scrolls the pages to the line clicked in the editor, below an include that brings nothing', () => {
+    mockRenderedSnapshot = snapshotOf({ 'main.adoc': MAIN, 'other.adoc': '' });
+    mockSourceMap = [{ line: 1, page: 1, yFraction: 0 }];
+    render(<ProjectEditorLayout {...defaultProps} />);
+    switchToPdfPreview();
+    fireEvent.click(screen.getByRole('button', { name: 'click line 5 in the editor' }));
+    expect(screen.getByTestId('pdf-preview-panel')).toHaveAttribute('data-assembled-line', '4');
+  });
+
+  test('scrolls the pages to where an empty chapter stands', () => {
+    mockSelectedFile = { nodeId: 'other', nodeName: 'other.adoc', path: 'other.adoc', nodeType: 'file' };
+    mockRenderedSnapshot = { ...snapshotOf({ 'main.adoc': MAIN, 'other.adoc': '' }), openPath: 'other.adoc' };
+    mockSourceMap = [{ line: 1, page: 1, yFraction: 0 }];
+    render(<ProjectEditorLayout {...defaultProps} />);
+    switchToPdfPreview();
+    fireEvent.click(screen.getByRole('button', { name: 'click line 1 in the editor' }));
+    expect(screen.getByTestId('pdf-preview-panel')).toHaveAttribute('data-assembled-line', '3');
   });
 
   test('says whether the pages on screen belong to the document being previewed', () => {

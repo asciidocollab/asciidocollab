@@ -48,7 +48,7 @@ model {
       }
 
       assembly -> extraction 'reads directives with'
-      assembly -> reader 'takes the part of an include from'
+      assembly -> reader 'takes the lines of an include, and the rules for lists and styles, from'
       assembly -> attributes 'decides regions with'
       extraction -> reader 'takes the rules for styles and includes from'
       extraction -> attributes 'decides regions with'

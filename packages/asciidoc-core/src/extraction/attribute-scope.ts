@@ -10,7 +10,7 @@ import type { ResolvedAttributeScope } from '../types';
 import { ATTR_REF_RE } from './grammar';
 import { rangesWithoutMarkup, isCommentStyle, isInRanges } from './text-ranges';
 import { documentOrderEvents, eventsBefore, applyAttributeEvent, applyOwnAttributes, ownAttributeFold, attributeEntryValueRanges, stripReservedAttributes, RESERVED_LEVELOFFSET, type RegionDecisions, type RegionWalk, type WalkEvent } from './document-order';
-import { includedLines } from './level-offset';
+import { includeEffect } from './level-offset';
 import { IncludedPart } from './included-part';
 import { blocksDependOnRegions, LineScope } from './line-scope';
 import type { LineStart } from './paragraph-scope';
@@ -436,7 +436,7 @@ function attributeFolder(
         cutOff();
         return;
       }
-      const part = parsedParts.partOf(includedId, event.match[2], includedLines(event.standing, event.match[2]).start, includes.readContent);
+      const part = parsedParts.partOf(includedId, event.match[2], includeEffect(event.standing, event.match[2]).start, includes.readContent);
       // The render expands no file it cannot read, and counts none against its limits.
       if (part === null) return;
       if (shown && includes.renderMayDropIncludes === true) unaffordable = true;

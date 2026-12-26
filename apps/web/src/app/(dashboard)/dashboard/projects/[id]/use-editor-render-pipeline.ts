@@ -659,7 +659,6 @@ export function useEditorRenderPipeline({
     if (previewSourceMap === undefined || previewSourceMap.length === 0) return null;
     return buildAssembledScrollContext(previewRenderedSnapshot);
   }, [pdfPreviewActive, scrollSyncEnabled, previewRenderedSnapshot, previewSourceMap]);
-  const assembledLineToSource = assembledScrollContext?.lineToSource ?? null;
 
   // Lift the engine source map to block visual-start lines (title/attribute lines above each delimiter),
   // the PDF-side twin of the HTML preview's data-source-line adjustment, so a click on a block's title
@@ -675,11 +674,11 @@ export function useEditorRenderPipeline({
   // the source map is keyed in. A fresh scrollRequest object recomputes this so the panel scrolls to the
   // exact rendered block; undefined when no mapping is available (the panel falls back to proportional).
   const assembledScrollLine = useMemo<number | undefined>(() => {
-    if (assembledLineToSource === null || scrollRequest === null || previewOpenPath === undefined) {
+    if (assembledScrollContext === null || scrollRequest === null || previewOpenPath === undefined) {
       return undefined;
     }
-    return openLineToAssembledLine(assembledLineToSource, previewOpenPath, scrollRequest.line);
-  }, [assembledLineToSource, scrollRequest, previewOpenPath]);
+    return openLineToAssembledLine(assembledScrollContext, previewOpenPath, scrollRequest.line);
+  }, [assembledScrollContext, scrollRequest, previewOpenPath]);
 
   // Reveal a diagnostic's source location, reusing the file/line navigation seam: in-place when it
   // is the open file, otherwise switch to its file and reveal the line once the new editor mounts.

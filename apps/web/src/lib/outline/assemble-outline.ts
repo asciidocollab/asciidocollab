@@ -166,16 +166,16 @@ export function assembleOutline(input: AssembleOutlineInput): AssembledOutline {
 
   // Assemble the full document with a source map to track provenance.
   // The includes the assembly expands are decided from the same start as the regions below.
-  const { content, unresolved, sourceMap } = assembleIncludes(rootPath, readFile, { withSourceMap: true, seedAttributes: rootStart });
-  const lineToSource = sourceMap?.lineToSource ?? [];
+  const { content, unresolved, sourceMap, files } = assembleIncludes(rootPath, readFile, { withSourceMap: true, seedAttributes: rootStart });
 
-  // Check if the open file is reachable (any source map entry points to it).
-  const isReachable = lineToSource.some((sourceEntry) => sourceEntry.path === openFilePath);
-  if (!isReachable) return currentFileOutline();
+  // The open file belongs to the document also where it brings no line of its own.
+  if (sourceMap === undefined || !files.has(openFilePath)) return currentFileOutline();
+  const { lineToSource } = sourceMap;
 
   // Full scope: extract headings over the assembled text with provenance from the source map.
   const rootFileId = fileIdForPath(rootPath);
-  const entries = extractHeadingsFromText(content, scope, rootStart, 0, DOCUMENT_START, (assembledLine) => {
+  const levelOffset = Number.parseInt(rootStart.get('leveloffset') ?? '0', 10) || 0;
+  const entries = extractHeadingsFromText(content, scope, rootStart, levelOffset, DOCUMENT_START, (assembledLine) => {
     const entry = lineToSource[assembledLine - 1];
     if (entry === undefined) {
       return { sourceFileId: openFileId, sourcePath: openFilePath, sourceLine: assembledLine, isOpenFile: true };

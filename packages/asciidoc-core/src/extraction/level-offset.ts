@@ -41,7 +41,7 @@ export function hasIncludeLevelOffsetOption(attributeList: string): boolean {
  * @param attributeList - The directive's attribute list.
  * @returns The shift of the headings brought in, and where the first line stands.
  */
-export function includedLines({ place, isBelowHeader }: LineStart, attributeList: string): { offset: number; start: LineStart } {
+export function includeEffect({ place, isBelowHeader }: LineStart, attributeList: string): { offset: number; start: LineStart } {
   if (!hasIncludeLevelOffsetOption(attributeList)) return { offset: 0, start: { place, isBelowHeader } };
   return { offset: place === 'text' ? 0 : parseIncludeLevelOffset(attributeList), start: { place: 'start', isBelowHeader } };
 }
@@ -311,7 +311,7 @@ function walkLevelOffset(
       // The fan-out budget is charged inside the recursive call, only once the child clears the
       // depth/cycle/not-found guards — so a dead include here never consumes it (see the child).
       const includeAttributeList = event.match[2];
-      const included = includedLines(event.standing, includeAttributeList);
+      const included = includeEffect(event.standing, includeAttributeList);
       const childEnd = walkLevelOffset(resolved, offset + included.offset, context, included.start, includeAttributeList, depth + 1);
       scope.readIncluded(childEnd.place);
       // The `leveloffset=` OPTION is include-scoped: the child's changes are contained, so the

@@ -78,8 +78,9 @@ export class ParagraphScope {
   /**
    * @param place - Where the first line stands.
    * @param isBelowHeader - Whether the header of the document is over there.
+   * @param hasTildeFence - Whether `~~~~` opens a block, as in Asciidoctor.js. In Asciidoctor, which makes the PDF, it is text.
    */
-  constructor(private place: LinePlace = 'start', isBelowHeader = false) {
+  constructor(private place: LinePlace, isBelowHeader = false, private readonly hasTildeFence = true) {
     if (isBelowHeader) this.header = 'over';
   }
 
@@ -108,7 +109,7 @@ export class ParagraphScope {
    * @returns A follower whose reading leaves this one where it is.
    */
   copy(): ParagraphScope {
-    return Object.assign(new ParagraphScope(), this);
+    return Object.assign(new ParagraphScope(this.place), this);
   }
 
   /**
@@ -185,7 +186,7 @@ export class ParagraphScope {
     if (line === '') this.place = 'start';
     else if (this.place === 'unknown') return;
     else if (underlined === 0) this.place = 'unknown';
-    else if (underlined !== null || FENCE_RE.test(line)) this.place = 'start';
+    else if (underlined !== null || (FENCE_RE.test(line) && (this.hasTildeFence || !line.startsWith('~')))) this.place = 'start';
     else if (this.place === 'start') this.startBlock(line);
     else if (BLOCK_ATTRIBUTES_RE.test(line)) this.place = 'start';
     // In a list item, a block of its own, under which an entry counts.
@@ -212,8 +213,18 @@ export class ParagraphScope {
   private startBlock(line: string): void {
     if (ENTRY_RE.test(line)) this.isWrapped = VALUE_CONTINUATION_RE.test(line);
     else if (DOCUMENT_TITLE_RE.test(line) || mayEndInBlockStart(line)) this.place = 'unknown';
-    else if (!BLOCK_ATTRIBUTES_RE.test(line) && !BLOCK_MACRO_RE.test(line) && !SINGLE_LINE_BLOCK_RE.test(line)) this.place = 'text';
+    else if (isPlainText(line)) this.place = 'text';
   }
+}
+
+/**
+ * Whether a line where a block may start is the text of a paragraph, or an item of a list.
+ *
+ * @param line - The line, without the blanks at its end, which is no fence.
+ * @returns `false` for anything that is a block of its own, or stands above one.
+ */
+export function isPlainText(line: string): boolean {
+  return ![ENTRY_RE, DOCUMENT_TITLE_RE, BLOCK_ATTRIBUTES_RE, BLOCK_MACRO_RE, SINGLE_LINE_BLOCK_RE].some((rule) => rule.test(line));
 }
 
 /** Whether an entry may count right under a line of text: the term of a description list, or an empty table cell. */

@@ -24,6 +24,12 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['diagrams/flow.png', 'icons/logo.svg']);
     });
 
+    it('asks for no file for a picture that an attribute holds, however large', () => {
+      const logo = `data:image/png;base64,${'A'.repeat(70_000)}`;
+      const files = { 'main.adoc': `:logo: ${logo}\n\nimage::{logo}[]` };
+      expect(collectReferencedAssetPaths({ files, attributes: attributes({ logo }) })).toEqual([]);
+    });
+
     it('asks for no picture named in a file the document only shows as it is', () => {
       const paths = collectReferencedAssetPaths({
         files: { 'main.adoc': '----\ninclude::card.js[]\n----\n', 'card.js': 'const card = { image: photos[0] };\n' },

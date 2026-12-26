@@ -24,6 +24,8 @@ export interface AssembledScrollContext {
   readonly lineToSource: AssembledLineToSource;
   /** The assembled document split into lines (0-based array of 1-based source lines). */
   readonly assembledLines: readonly string[];
+  /** The assembled line at which each file of the document starts, one that brings no line among them. */
+  readonly fileStarts: ReadonlyMap<string, number>;
 }
 
 /**
@@ -42,7 +44,7 @@ export function buildAssembledScrollContext(snapshot: ProjectSnapshot): Assemble
   );
   const lineToSource = assembled.sourceMap?.lineToSource;
   if (lineToSource === undefined) return null;
-  return { lineToSource, assembledLines: assembled.content.split('\n') };
+  return { lineToSource, assembledLines: assembled.content.split('\n'), fileStarts: assembled.files };
 }
 
 /**
@@ -57,8 +59,8 @@ export function buildAssembledLineToSource(snapshot: ProjectSnapshot): Assembled
 }
 
 /**
- * Whether a target file is part of the include tree rooted at `rootPath`: it IS the root, or the
- * assembled document (include-expanded from the root) contains at least one line originating in it. Used
+ * Whether a target file is part of the include tree rooted at `rootPath`: it IS the root, or it was read
+ * for the document assembled from the root, be it an empty file that brings no line. Used
  * to decide whether the open file belongs to the configured main document — if it does not, the preview
  * renders it on its own instead of showing the unrelated main document. The renderers open different
  * conditional regions, so a file can belong to the tree of one and not of the other.
@@ -76,9 +78,7 @@ export function isPathInAssembledTree(
   seedAttributes: ReadonlyMap<string, string>,
 ): boolean {
   if (targetPath === rootPath) return true;
-  const assembled = assembleIncludes(rootPath, readFile, { seedAttributes, withSourceMap: true });
-  const lineToSource = assembled.sourceMap?.lineToSource;
-  return lineToSource !== undefined && lineToSource.some((entry) => entry.path === targetPath);
+  return assembleIncludes(rootPath, readFile, { seedAttributes }).files.has(targetPath);
 }
 
 /**
@@ -128,16 +128,16 @@ export function liftSourceMapToBlockStarts(
  * Translate an open-file line into the assembled-document line the engine source map is keyed in: the
  * assembled line whose provenance is the GREATEST source line at or before the target within the open
  * file (so a blank or filtered target line still resolves to the nearest preceding mapped line, and
- * entries from other files are ignored). Returns undefined when the open file contributes no assembled
- * line at or before the target.
+ * entries from other files are ignored). Where the open file contributes no assembled line at or before the
+ * target, as an empty one, it is the line at which that file starts.
  *
- * @param lineToSource - The assembled-line→source provenance map.
+ * @param context - The provenance map of the assembled document, and where its files start.
  * @param openPath - The project-relative path of the open file the target line belongs to.
  * @param openLine - The 1-based line within the open file to translate.
- * @returns The 1-based assembled-document line, or undefined when none maps.
+ * @returns The 1-based assembled-document line, or undefined when the file is no part of the document.
  */
 export function openLineToAssembledLine(
-  lineToSource: AssembledLineToSource,
+  { lineToSource, fileStarts }: Pick<AssembledScrollContext, 'lineToSource' | 'fileStarts'>,
   openPath: string,
   openLine: number,
 ): number | undefined {
@@ -149,5 +149,5 @@ export function openLineToAssembledLine(
       bestAssembledLine = index + 1;
     }
   }
-  return bestAssembledLine;
+  return bestAssembledLine ?? fileStarts.get(openPath);
 }

@@ -31,7 +31,7 @@ export { verbatimRanges, literalInlineRanges } from './text-ranges';
 export {
   parseIncludeLevelOffset,
   hasIncludeLevelOffsetOption,
-  includedLines,
+  includeEffect,
   applyLevelOffsetEntry,
   inheritedLevelOffset,
   effectiveLevelOffset,

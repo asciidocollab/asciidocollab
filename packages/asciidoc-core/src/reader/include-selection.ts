@@ -76,7 +76,7 @@ export const TAG_MARKER_RE = /\b(tag|end)::((?:(?!tag::|end::)[^\s[\]])+)\[\](?=
  * @param selectors - The names, in the order they are given.
  * @returns The lines that are asked for.
  */
-export function selectTaggedLines(lines: readonly NumberedLine[], selectors: readonly string[]): NumberedLine[] {
+export function selectTaggedLines<Line extends NumberedLine>(lines: readonly Line[], selectors: readonly string[]): Line[] {
   // Parse selectors into name→include directives (last write wins); `!name` ⇒ false.
   const directives = new Map<string, boolean>();
   for (const token of selectors) {
@@ -112,9 +112,9 @@ export function selectTaggedLines(lines: readonly NumberedLine[], selectors: rea
   // Stack of [tagName, selectWhileOpen]; restoring on `end::` reproduces include-scoped nesting.
   const stack: Array<[string, boolean]> = [];
   let activeTag: string | null = null;
-  const kept: NumberedLine[] = [];
+  const kept: Line[] = [];
   for (const line of lines) {
-    const marker = TAG_MARKER_RE.exec(line.text);
+    const marker = line.text.includes('::') ? TAG_MARKER_RE.exec(line.text) : null;
     if (marker !== null) {
       const name = marker[2];
       if (marker[1] === 'tag') {

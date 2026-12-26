@@ -82,7 +82,7 @@ function shippedSources() {
     source: readFileSync(join(SHIPPED_EXTENSIONS_DIR, name, 'extension.rb'), 'utf8'),
   }));
 }
-const { assembleIncludes } = requirePkg('@asciidocollab/asciidoc-core');
+const { assembleIncludes, PDF_RENDER_INTRINSIC_ATTRIBUTES } = requirePkg('@asciidocollab/asciidoc-core');
 
 const requireWeb = createRequire(join(WEB_MODULES, 'placeholder.js'));
 
@@ -174,7 +174,7 @@ function buildSnapshot(fixtureDir, manifest) {
   const assembled = assembleIncludes(
     rootPath,
     { readFile, resolveSandboxedPath, buildPlaceholder: () => '' },
-    { seedAttributes: new Map(Object.entries(render.attributes ?? {})) },
+    { seedAttributes: new Map([...PDF_RENDER_INTRINSIC_ATTRIBUTES, ...Object.entries(render.attributes ?? {})]) },
   );
   // The engine sees ONE local document at the root path: the fully-inlined assembly.
   const mergedFiles = { ...files, [rootPath]: assembled.content };

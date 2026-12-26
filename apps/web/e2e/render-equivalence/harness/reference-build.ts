@@ -201,7 +201,6 @@ export function assembledSourceFor(document: CorpusDocument): string {
   return assembleIncludes(document.relativePath, readFile, {
     showIncludes: true,
     seedAttributes: assemblerSeed(appRenderAttributes()),
-    baseOffset: 0,
     withSourceMap: true,
   }).content;
 }

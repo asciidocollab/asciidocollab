@@ -34,9 +34,9 @@ function seedAttributesFromScope(
   openFileId: string | undefined,
   files: Record<string, string> | undefined,
   projectAttributes: Readonly<Record<string, string>> = {},
-): { attributes: Record<string, string>; baseOffset: number } {
+): Record<string, string> {
   if (rootFileId === undefined || rootFileId === null || openFileId === undefined || files === undefined) {
-    return { attributes: {}, baseOffset: 0 };
+    return {};
   }
   const readContent = (path: string): string | null => files[path] ?? null;
   const resolveInclude = (from: string, target: string): string | null => {
@@ -52,7 +52,7 @@ function seedAttributesFromScope(
   const scope = resolveAttributeScope({ rootFileId, fileId: openFileId, readContent, resolveInclude, seedAttributes: gating });
   // The root file's own header attributes are parsed by Asciidoctor from the rendered source, so only
   // a genuinely inherited scope needs seeding. Seed nothing for the root (origin 'root') / standalone.
-  if (scope.origin !== 'inherited') return { attributes: {}, baseOffset: 0 };
+  if (scope.origin !== 'inherited') return {};
   const seeded: Record<string, string> = {};
   // `leveloffset` is NOT part of `scope.values` (it is engine-reserved — stripped at the value
   // boundary): the resolved scope holds a file's END-of-document attribute state, but `:leveloffset:`
@@ -63,19 +63,18 @@ function seedAttributesFromScope(
   // — combining include-EDGE `leveloffset=` options AND the attribute-form `:leveloffset:` (relative
   // `+N`/`-N` OR absolute `N`) an ancestor declares above the include, with the same conditional
   // gating the assembler uses. The result is an ABSOLUTE integer: the total offset already in effect at
-  // the include point. It is returned as `baseOffset` so the include assembler emits its absolute
-  // `:leveloffset:` set/restore lines RELATIVE to it (composing with — not clobbering — this seed), and
-  // seeded as a global attribute so the open file's OWN top-level sections (which the assembler passes
-  // through unwrapped) render at that inherited depth. The file's own in-document `:leveloffset:`
-  // entries then shift further, relative to this base, in document order. Marked overridable (`@`).
-  const baseOffset = effectiveLevelOffset({
+  // the include point. It is seeded as a global attribute, so the open file's OWN top-level sections
+  // render at that inherited depth, and the include assembler returns to it below an include with a level
+  // offset. The file's own in-document `:leveloffset:` entries then shift further, in document order.
+  // Marked overridable (`@`).
+  const inheritedOffset = effectiveLevelOffset({
     rootFileId,
     fileId: openFileId,
     readContent,
     resolveInclude,
     seedAttributes: gating,
   });
-  if (baseOffset !== 0) seeded.leveloffset = `${baseOffset}${SOFT_DEFAULT_SUFFIX}`;
+  if (inheritedOffset !== 0) seeded.leveloffset = `${inheritedOffset}${SOFT_DEFAULT_SUFFIX}`;
   // Seed the WHOLE resolved scope with no allow-list filtering, so the full inherited family flows
   // through as native document attributes: `idprefix`/`idseparator` (auto-ID generation),
   // `xrefstyle` (cross-reference text), and the caption/label/signifier family — `table-caption`,
@@ -90,7 +89,7 @@ function seedAttributesFromScope(
   for (const [name, value] of scope.values) {
     seeded[name] = value + SOFT_DEFAULT_SUFFIX;
   }
-  return { attributes: seeded, baseOffset };
+  return seeded;
 }
 
 // Diagram block styles that render natively on-screen (main thread), mapped to the engine name the
@@ -1033,7 +1032,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Section numbering & TOC across includes: `sectnums`/`sectnumlevels`
     // and `toc`/`toclevels` are NOT special-cased here — they ride through the full inherited-scope
     // seeding below (`seedAttributesFromScope`, no allow-list filtering). Combined with the assembler's
-    // absolute `:leveloffset:` set/restore entries, Asciidoctor natively numbers sections and builds the
+    // `:leveloffset:` set/restore entries, Asciidoctor natively numbers sections and builds the
     // TOC over the ASSEMBLED, offset-adjusted structure: two `leveloffset=+1` chapters number
     // continuously (1, 2) and the TOC lists them at their effective (offset) levels. Embedded output
     // (`showtitle`, no header/footer) still emits the `<div id="toc">` block when `toc` is set as a
@@ -1047,11 +1046,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // or the inherited scope), so both engines share one image base. The resulting project-relative
     // `<img src>` targets are mapped onto the authenticated image endpoint after conversion (see
     // `rewriteImageSources`). Empty seed ⇒ current standalone/root behavior preserved.
-    // The open file's inherited scope, plus the include-point offset (`baseOffset`) that its content is
-    // rendered at when previewed on its own — seeded globally as `:leveloffset:` for the file's own
-    // sections AND passed to the assembler so its absolute `:leveloffset:` set/restore lines compose
-    // with it. 0 / empty for a root or standalone document (current behavior preserved).
-    const { attributes: scopeSeed, baseOffset } = seedAttributesFromScope(rootFileId, openFileId, files, projectAttributes);
+    // The open file's inherited scope, with the level offset of its include point as `:leveloffset:`, at
+    // which its content is rendered when previewed on its own. Empty for a root or standalone document.
+    const scopeSeed = seedAttributesFromScope(rootFileId, openFileId, files, projectAttributes);
     // The project's render options sit at the base, so the inherited scope and the document's header both
     // override them. The checks that expand includes outside this worker build theirs the same way.
     const attributes = htmlRenderAttributes(projectAttributes, scopeSeed);
@@ -1083,7 +1080,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         ? assembleIncludes(openFilePath, readFile, {
             showIncludes,
             seedAttributes: htmlIncludeSeed(attributes),
-            baseOffset,
             // Only built when the hints are wanted: an export asks for neither, and the map is a parallel
             // array the length of the assembled document.
             withSourceMap: wantSourceLineHints,

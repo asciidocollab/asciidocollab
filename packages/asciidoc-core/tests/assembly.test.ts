@@ -124,7 +124,7 @@ describe('assembleIncludes shared primitive', () => {
       'main.adoc': 'include::child.adoc[leveloffset=+1]\nAfter',
       'child.adoc': '== Child',
     }));
-    expect(result.content).toBe(':leveloffset: 1\n== Child\n:leveloffset: 0\nAfter');
+    expect(result.content).toBe(':leveloffset: +1\n\n== Child\n\n:leveloffset!:\nAfter');
   });
 
   it('gates an include inside an inactive conditional region (target never read)', () => {
@@ -542,6 +542,16 @@ describe('assembleIncludes hide mode (showIncludes:false)', () => {
     expect(result.sourceMap!.lineToSource).toHaveLength(result.content.split('\n').length);
   });
 
+  it('keeps held placeholders in the order of their includes below an entry whose value goes on at the end', () => {
+    const result = assembleIncludes('main.adoc', deps({
+      'main.adoc': 'include::a.adoc[]\ninclude::b.adoc[]\n\n:description: one \\',
+      'a.adoc': 'Body',
+      'b.adoc': 'More',
+    }), hide);
+    expect(result.content).toBe('\n:description: one \\\n[placeholder a.adoc]\n[placeholder b.adoc]');
+    expect(result.sourceMap!.lineToSource.map((entry) => entry.sourceLine)).toEqual([3, 4, 1, 2]);
+  });
+
   it('never parts a wrapped entry of the root from its value', () => {
     const result = assembleIncludes('main.adoc', deps({
       'main.adoc': 'include::a.adoc[]\n:description: one \\\n  two\n\nText',
@@ -670,14 +680,10 @@ describe('assembleIncludes hide mode (showIncludes:false)', () => {
   it('preserves the child\'s attribute state and scoped leveloffset behind the placeholder', () => {
     const result = assembleIncludes('main.adoc', deps({
       'main.adoc': 'include::child.adoc[leveloffset=+1]\nAfter',
-      'child.adoc': ':foo: bar\n== Child',
+      'child.adoc': ':foo: bar\n:leveloffset: 3\n== Child',
     }), hide);
-    // Body suppressed, but the placeholder, the attribute entry, and the scoped offset set/restore survive.
-    expect(result.content).toContain('[placeholder child.adoc]');
-    expect(result.content).toContain(':foo: bar');
-    expect(result.content).toContain(':leveloffset: 1');
-    expect(result.content).toContain(':leveloffset: 0');
-    expect(result.content).not.toContain('== Child');
+    // Of the file only its entries are left, and the level offset returns below them.
+    expect(result.content).toBe(':foo: bar\n:leveloffset: 3\n:leveloffset!:\n[placeholder child.adoc]\nAfter');
     expect(result.sourceMap!.lineToSource).toHaveLength(result.content.split('\n').length);
   });
 
@@ -734,9 +740,9 @@ describe('assembleIncludes inline conditional include (ifdef::flag[include::…]
       'main.adoc': 'Above\n\nifdef::flag[include::child.adoc[leveloffset=+1]]\n\nBelow',
       'child.adoc': '== One\n\n== Two',
     }), { seedAttributes: flag, withSourceMap: true });
-    expect(content).toBe('Above\n\n:leveloffset: 1\n== One\n\n== Two\n:leveloffset: 0\n\nBelow');
+    expect(content).toBe('Above\n\n:leveloffset: +1\n\n== One\n\n== Two\n\n:leveloffset!:\n\nBelow');
     expect(sourceMap!.lineToSource.map(({ path, sourceLine }) => `${path}:${sourceLine}`)).toEqual([
-      'main.adoc:1', 'main.adoc:2', 'main.adoc:3', 'child.adoc:1', 'child.adoc:2', 'child.adoc:3', 'main.adoc:3', 'main.adoc:4', 'main.adoc:5',
+      'main.adoc:1', 'main.adoc:2', 'main.adoc:3', 'main.adoc:3', 'child.adoc:1', 'child.adoc:2', 'child.adoc:3', 'main.adoc:3', 'main.adoc:3', 'main.adoc:4', 'main.adoc:5',
     ]);
   });
 
@@ -787,14 +793,13 @@ describe('assembleIncludes attribute-value continuation', () => {
   });
 });
 
-describe('assembleIncludes base leveloffset', () => {
-  it('computes emitted offsets relative to an inherited baseOffset', () => {
+describe('assembleIncludes with a level offset the render starts with', () => {
+  it('returns to it below an include with a level offset', () => {
     const result = assembleIncludes('main.adoc', deps({
       'main.adoc': 'include::child.adoc[leveloffset=+1]',
       'child.adoc': '== Child',
-    }), { baseOffset: 2 });
-    // base 2 + include option +1 → absolute 3, restored to the base 2 afterwards.
-    expect(result.content).toBe(':leveloffset: 3\n== Child\n:leveloffset: 2');
+    }), { seedAttributes: new Map([['leveloffset', '2']]) });
+    expect(result.content).toBe(':leveloffset: +1\n\n== Child\n\n:leveloffset: 2');
   });
 });
 
@@ -844,10 +849,12 @@ describe('assembleIncludes source map over rejected, gated, and offset-shifting 
       'main.adoc': 'include::child.adoc[leveloffset=+1]\nAfter',
       'child.adoc': '== Child',
     }), withMap);
-    expect(result.content).toBe(':leveloffset: 1\n== Child\n:leveloffset: 0\nAfter');
+    expect(result.content).toBe(':leveloffset: +1\n\n== Child\n\n:leveloffset!:\nAfter');
     expect(result.sourceMap!.lineToSource).toEqual([
       { path: 'main.adoc', sourceLine: 1 },
+      { path: 'main.adoc', sourceLine: 1 },
       { path: 'child.adoc', sourceLine: 1 },
+      { path: 'main.adoc', sourceLine: 1 },
       { path: 'main.adoc', sourceLine: 1 },
       { path: 'main.adoc', sourceLine: 2 },
     ]);
@@ -947,13 +954,9 @@ describe('assembleIncludes hide mode over a nested include subtree', () => {
       'a.adoc': ':a: 1\ninclude::b.adoc[leveloffset=+1]',
       'b.adoc': ':b: 2',
     }), hide);
-    // One placeholder for the visible include; the hidden grandchild contributes attribute state and
-    // the scoped offset set/restore only.
-    expect(result.content.match(/\[placeholder/g)).toHaveLength(1);
-    expect(result.content).toContain(':a: 1');
-    expect(result.content).toContain(':b: 2');
-    expect(result.content).toContain(':leveloffset: 1');
-    expect(result.content).toContain(':leveloffset: 0');
+    // One placeholder for the visible include; the hidden grandchild contributes its entries and the one
+    // that returns to the level offset only.
+    expect(result.content).toBe(':a: 1\n:b: 2\n:leveloffset!:\n[placeholder a.adoc]');
   });
 
   it('drops a rejected or missing directive inside the hidden subtree entirely', () => {
@@ -1157,7 +1160,7 @@ describe('assembleIncludes reads no directive in a comment block', () => {
   it('keeps an open block styled as a comment as written', () => {
     const comment = '[comment.note]\n.Why\n[#id]\n\n--\n:name: b\n:leveloffset: 2\nifdef::nope[]\ninclude::missing.adoc[]\n--';
     const { content, unresolved } = assemble(`:name: a\n\n${comment}\n\ninclude::{name}.adoc[leveloffset=+1]`);
-    expect(content).toBe(`:name: a\n\n${comment}\n\n:leveloffset: 1\nAAA\n\n:leveloffset: 0`);
+    expect(content).toBe(`:name: a\n\n${comment}\n\n:leveloffset: +1\n\nAAA\n\n:leveloffset!:`);
     expect(unresolved).toEqual([]);
   });
 
@@ -1176,7 +1179,7 @@ describe('assembleIncludes reads no directive in a comment block', () => {
 
   it('an offset in a comment moves nothing', () => {
     const { content } = assemble('////\n:leveloffset: 2\n////\n\ninclude::a.adoc[leveloffset=+1]');
-    expect(content).toBe('////\n:leveloffset: 2\n////\n\n:leveloffset: 1\nAAA\n\n:leveloffset: 0');
+    expect(content).toBe('////\n:leveloffset: 2\n////\n\n:leveloffset: +1\n\nAAA\n\n:leveloffset!:');
   });
 
   it.each([
@@ -1254,7 +1257,7 @@ describe('assembleIncludes reads no directive in a comment block', () => {
     ['a fence that is the author line', '= Guide\n----\n\n----\n////\nINCLUDE\n////\n----'],
     ['a fence that underlines a list item', '* item\n------\n\n------\n////\nINCLUDE\n////\n------'],
   ])('an include between lines of slashes is expanded in %s', (_name, main) => {
-    const listing = ':leveloffset: 1\n\n----\n:leveloffset: 0';
+    const listing = ':leveloffset: +1\n\n----\n\n:leveloffset!:';
     expect(assemble(main.replace('INCLUDE', 'include::a.adoc[]')).content)
       .toBe(main.replace('INCLUDE', 'AAA').replace('include::listing.adoc[leveloffset=+1]', listing));
   });
@@ -1419,7 +1422,7 @@ describe('assembleIncludes: an attribute entry that is text', () => {
     ['a paragraph', 'Text\n:leveloffset: 2'],
   ])('shifts no heading below it in %s', (_where, block) => {
     const { content } = assemble(`${block}\n\ninclude::src/ch.adoc[leveloffset=+1]`);
-    expect(content.endsWith('\n\n:leveloffset: 1\nChapter\n\n:leveloffset: 0')).toBe(true);
+    expect(content.endsWith('\n\n:leveloffset: +1\n\nChapter\n\n:leveloffset!:')).toBe(true);
   });
 
   it('is shown as written in a listing with includes hidden, as is a reference there', () => {
@@ -1431,8 +1434,8 @@ describe('assembleIncludes: an attribute entry that is text', () => {
     const main = ':dir: src\n\ninclude::ends.adoc[leveloffset=+1]\n:dir: other\n\ninclude::{dir}/ch.adoc[]';
     files['ends.adoc'] = '== Title\n\nText';
     const { content, sourceMap } = assemble(main, { withSourceMap: true });
-    expect(content).toBe(':dir: src\n\n:leveloffset: 1\n== Title\n\nText\n\n:leveloffset: 0\n:dir: other\n\nWrong');
-    expect(sourceMap?.lineToSource.slice(5, 9)).toEqual([
+    expect(content).toBe(':dir: src\n\n:leveloffset: +1\n\n== Title\n\nText\n\n:leveloffset!:\n:dir: other\n\nWrong');
+    expect(sourceMap?.lineToSource.slice(6, 10)).toEqual([
       { path: 'ends.adoc', sourceLine: 3 },
       { path: 'main.adoc', sourceLine: 3 },
       { path: 'main.adoc', sourceLine: 3 },
@@ -1458,13 +1461,13 @@ describe('assembleIncludes: an attribute entry that is text', () => {
     ['a pipe', 'ls -l |'],
   ])('restores the heading level under a chapter that ends in %s', (_what, chapter) => {
     files['ends.adoc'] = chapter;
-    expect(assemble('include::ends.adoc[leveloffset=+1]').content).toBe(`:leveloffset: 1\n${chapter}\n\n:leveloffset: 0`);
+    expect(assemble('include::ends.adoc[leveloffset=+1]').content).toBe(`:leveloffset: +1\n\n${chapter}\n\n:leveloffset!:`);
   });
 
   it('shifts no heading in a file included right under a paragraph line, where its level is text', () => {
     files['nested.adoc'] = 'include::src/ch.adoc[leveloffset=+1]';
     expect(assemble('Text\ninclude::nested.adoc[leveloffset=+1]').content)
-      .toBe('Text\n:leveloffset: 1\n\n:leveloffset: 1\nChapter\n\n:leveloffset: 0\n:leveloffset: 0');
+      .toBe('Text\n:leveloffset: +1\n\n:leveloffset: +1\n\nChapter\n\n:leveloffset!:\n\n:leveloffset!:');
   });
 
   it('leaves the directives beside it in the listing in force', () => {
@@ -1552,6 +1555,289 @@ describe('assembleIncludes with an attribute set in a conditional on one line', 
 
   it('returns to the heading level it sets after an include that moves it', () => {
     const { content } = assemble('ifndef::x[:leveloffset: 1]\n\ninclude::ch.adoc[leveloffset=+1]');
-    expect(content).toBe('ifndef::x[:leveloffset: 1]\n\n:leveloffset: 2\nChapter\n\n:leveloffset: 1');
+    expect(content).toBe('ifndef::x[:leveloffset: 1]\n\n:leveloffset: +1\n\nChapter\n\n:leveloffset: 1');
+  });
+});
+
+/** Assembles a document that can include the files beside it. */
+const assembleText = (text: string, files: Record<string, string>, options: AssembleIncludesOptions = {}) =>
+  assembleIncludes('main.adoc', deps({ ...files, 'main.adoc': text }), { withSourceMap: true, ...options });
+
+/** What an include of a file with one title brings with `leveloffset=+1`, which returns by an entry. */
+const shiftedPart = (reset: string): string => `:leveloffset: +1\n\n== Part\n\n${reset}`;
+
+describe('assembleIncludes: the lines an include brings', () => {
+  const PDF = new Map([['backend', 'pdf']]);
+  const HTML = new Map([['backend', 'html5']]);
+
+  it('are none for the line break at the end of the file, which blank lines above it stay without', () => {
+    const text = 'Before\ninclude::part.adoc[]\nafter';
+    expect(assembleText(text, { 'part.adoc': 'part\n' }).content).toBe('Before\npart\nafter');
+    expect(assembleText(text, { 'part.adoc': 'part\r\n' }).content).toBe('Before\npart\nafter');
+    expect(assembleText(text, { 'part.adoc': 'part\n\n\n' }).content).toBe('Before\npart\n\n\nafter');
+    expect(assembleText(text, { 'part.adoc': '\n' }).content).toBe('Before\n\nafter');
+  });
+
+  it.each([
+    ['an empty file', 'include::part.adoc[]', ''],
+    ['a tag that is not in the file', 'include::part.adoc[tag=b]', 'text\n'],
+    ['line numbers behind its end', 'include::part.adoc[lines=9..]', 'text\n'],
+    ['an empty file with a level offset', 'include::part.adoc[leveloffset=+1]', ''],
+  ])('are none at all for %s', (_what, directive, part) => {
+    const { content, unresolved, sourceMap } = assembleText(`Before\n${directive}\nafter`, { 'part.adoc': part });
+    expect(content).toBe('Before\nafter');
+    expect(unresolved).toEqual([]);
+    expect(sourceMap?.lineToSource).toEqual([{ path: 'main.adoc', sourceLine: 1 }, { path: 'main.adoc', sourceLine: 3 }]);
+  });
+
+  it('are those `lines` asks for where a tag is given too, indented as `indent` asks', () => {
+    const files = { 'part.rb': 'class App\n  # tag::a[]\n  def hello\n    puts "hi"\n  end\n  # end::a[]\nend\n' };
+    expect(assembleText('----\ninclude::part.rb[tag=a,indent=0]\n----', files).content).toBe('----\ndef hello\n  puts "hi"\nend\n----');
+    expect(assembleText('----\ninclude::part.rb[tag=a,lines=1]\n----', files).content).toBe('----\nclass App\n----');
+  });
+
+  it('leave out front matter where Asciidoctor.js reads the document, and keep it in the PDF', () => {
+    const files = { 'part.adoc': '---\nx: 1\n---\ntext\n' };
+    const text = 'include::part.adoc[opts=skip-front-matter]';
+    expect(assembleText(text, files, { seedAttributes: HTML }).content).toBe('text');
+    expect(assembleText(text, files, { seedAttributes: PDF }).content).toBe('---\nx: 1\n---\ntext');
+  });
+
+  it('take the values of attributes for what the directive asks for', () => {
+    expect(assembleText(':part: b\n\ninclude::part.adoc[tag={part}]', { 'part.adoc': 'a\n// tag::b[]\nb\n// end::b[]\n' }).content).toBe(':part: b\n\nb');
+  });
+
+  it('are none for a missing file that may be missing, which is reported all the same', () => {
+    const { content, unresolved } = assembleText('Before\ninclude::gone.adoc[opts=optional]\nafter', {});
+    expect(content).toBe('Before\nafter');
+    expect(unresolved).toEqual([{ from: 'main.adoc', target: 'gone.adoc', reason: 'not-found' }]);
+  });
+
+  it('count against the limit as they are, not as the file they come from', () => {
+    const files = { 'part.adoc': `// tag::a[]\n${'a'.repeat(100)}\n// end::a[]\n${'b'.repeat(1000)}\n` };
+    const text = 'include::part.adoc[tag=a]\n\ninclude::part.adoc[tag=a]\n\ninclude::part.adoc[tag=a]';
+    const { content, unresolved } = assembleText(text, files, { maxIncludedCharacters: 250 });
+    expect(content).toBe(`${'a'.repeat(100)}\n\n${'a'.repeat(100)}\n\nUnresolved directive in main.adoc - include::part.adoc[]`);
+    expect(unresolved).toEqual([{ from: 'main.adoc', target: 'part.adoc', reason: 'limit' }]);
+  });
+
+  it('come with the file and the line each of them stands in', () => {
+    const files = { 'one.adoc': '== One\n\n----\ncode\n----\n', 'two.adoc': 'x\n// tag::a[]\nText of two.\n// end::a[]\n' };
+    const { content, sourceMap } = assembleText('include::one.adoc[]\ninclude::two.adoc[tag=a]\n', files);
+    expect(content.split('\n').map((line, index) => [line, sourceMap?.lineToSource[index]])).toEqual([
+      ['== One', { path: 'one.adoc', sourceLine: 1 }],
+      ['', { path: 'one.adoc', sourceLine: 2 }],
+      ['----', { path: 'one.adoc', sourceLine: 3 }],
+      ['code', { path: 'one.adoc', sourceLine: 4 }],
+      ['----', { path: 'one.adoc', sourceLine: 5 }],
+      ['Text of two.', { path: 'two.adoc', sourceLine: 3 }],
+      ['', { path: 'main.adoc', sourceLine: 3 }],
+    ]);
+  });
+
+  it('are known by file, with the line where each file starts, one without a line among them', () => {
+    const files = { 'empty.adoc': '', 'outer.adoc': 'include::empty.adoc[]\ninclude::inner.adoc[]\n', 'inner.adoc': 'inner\n', 'other.adoc': 'other' };
+    const { files: starts } = assembleText('First\ninclude::outer.adoc[]\ninclude::inner.adoc[]\nifdef::x[]\ninclude::other.adoc[]\nendif::[]\ninclude::gone.adoc[]', files);
+    expect([...starts]).toEqual([['main.adoc', 1], ['outer.adoc', 2], ['empty.adoc', 2], ['inner.adoc', 2]]);
+    expect(assembleIncludes('gone.adoc', deps({})).files.size).toBe(0);
+  });
+
+  it('leave a mark of an encoding below them where it is text', () => {
+    const { content } = assembleText('include::empty.adoc[]\n\uFEFFText', { 'empty.adoc': '' });
+    expect(content).toBe('\uFEFF\uFEFFText');
+    expect(assembleText('\uFEFFText', {}).content).toBe('Text');
+  });
+
+  it.each(['----\ncode\n  include::part.adoc[]\n----', 'Before\n include::part.adoc[]\nafter.', 'Before\n\tinclude::part.adoc[]', 'Before\ninclude::part.adoc[]\u00A0'])('are none for a directive with a blank before it, or an odd one behind it, which is text: %j', (text) => {
+    expect(assembleText(text, { 'part.adoc': 'part' })).toMatchObject({ content: text, unresolved: [] });
+  });
+
+  it('are those of a directive with an odd blank behind it in a table cell, which the PDF shows as text', () => {
+    const text = '|===\na|\ninclude::part.adoc[]\u00A0\n|===';
+    expect(assembleText(text, { 'part.adoc': 'part' }, { seedAttributes: HTML }).content).toBe('|===\na|\npart\n|===');
+    expect(assembleText(text, { 'part.adoc': 'part' }, { seedAttributes: PDF }).content).toBe(text);
+  });
+
+  describe('with a level offset', () => {
+    const chapter = { 'part.adoc': '== Part\n' };
+
+    it.each([
+      ['none', 'Text', ':leveloffset!:'],
+      ['that of an entry', ':leveloffset: 2', ':leveloffset: 2'],
+      ['0, as an entry sets it', ':leveloffset: 0', ':leveloffset: 0'],
+      ['none, once an entry unset it', ':leveloffset: 2\n:leveloffset!:', ':leveloffset!:'],
+    ])('return to the offset above: %s', (_what, above, reset) => {
+      expect(assembleText(`${above}\n\ninclude::part.adoc[leveloffset=+1]`, chapter).content).toBe(`${above}\n\n${shiftedPart(reset)}`);
+    });
+
+    it.each([
+      ['a listing', '----', '----'],
+      ['an example', '====\n:leveloffset: 1\n', '===='],
+      ['a list item', '* item\n+\n--\n:leveloffset: 1\n', '--'],
+      ['a table', '|===\na|\n:leveloffset: 1\n', '|==='],
+    ])('return in %s to the offset above it, as Asciidoctor reads it to its end first', (_where, open, close) => {
+      expect(assembleText(`${open}\ninclude::part.adoc[leveloffset=+1]\n${close}`, chapter).content).toBe(`${open}\n${shiftedPart(':leveloffset!:')}\n${close}`);
+    });
+
+    it.each([
+      ['a list item, whose text it is', '* item\n:leveloffset: 1\n\nNext.', ':leveloffset!:'],
+      ['attributes, which end a term', 'term:: text\n[.lead]\n:leveloffset: 1', ':leveloffset: 1'],
+      ['attributes of a block joined to a term', 'term:: text\n+\n[.lead]\n:leveloffset: 1', ':leveloffset!:'],
+      ['a listing, which ends a list item', '* item\n\n----\ncode\n----\n:leveloffset: 1', ':leveloffset: 1'],
+      ['a rule that looks like an item', '- - -\n:leveloffset: 1', ':leveloffset: 1'],
+    ])('return to the offset an entry sets, or not, below %s', (_where, above, reset) => {
+      expect(assembleText(`${above}\n\ninclude::part.adoc[leveloffset=+1]`, chapter).content).toBe(`${above}\n\n${shiftedPart(reset)}`);
+    });
+
+    it.each([
+      ['a block, which returns to the offset above it,', HTML, ':leveloffset!:', ':leveloffset: 1'],
+      ['text, below which an entry goes on with it,', PDF, ':leveloffset: 1', ':leveloffset!:'],
+    ])('take a line of tildes for %s with the attributes of that render', (_what, seedAttributes, inside, below) => {
+      const open = '~~~~\n\n:leveloffset: 1\n\n';
+      expect(assembleText(`${open}include::part.adoc[leveloffset=+1]\n\n~~~~`, chapter, { seedAttributes }).content).toBe(`${open}${shiftedPart(inside)}\n\n~~~~`);
+      const closed = 'Some text\n~~~~\ntext\n~~~~\n:leveloffset: 1\n\n';
+      expect(assembleText(`${closed}include::part.adoc[leveloffset=+1]`, chapter, { seedAttributes }).content).toBe(`${closed}${shiftedPart(below)}`);
+    });
+
+    /** An entry sets a level below `above`, and a chapter comes one level lower below it. */
+    const levelBelow = (above: string, seedAttributes: ReadonlyMap<string, string>): string => {
+      const text = `First.\n\n${above}\n:leveloffset: 1\n\n`;
+      const { content } = assembleText(`${text}include::part.adoc[leveloffset=+1]`, chapter, { seedAttributes });
+      expect(content.startsWith(text)).toBe(true);
+      return content.slice(text.length);
+    };
+
+    it.each([
+      '* item\n+\n\n', '* item\n+\n\n\n', '* item\n----\ncode\n----', 'term:: text\n[.lead]', 'term:: text\n* item\n[.lead]', 'term::\n[.lead]', '+\n* no item\n[.lead]', "'''", '<<<',
+      'image::a.png[]', '  indented\n----\ncode\n----', '[source]\ntext\n----', '[quote]\ntext\n----\ncode\n----', '[verse]\n--\n* item\n--', '|===\n|text\n|===', '* item\n------',
+      '[source]\n* item\n------', '[.lead]\nterm:: a\n--------', '  text\n[.lead]\n* item\n------',
+    ])('return to that of an entry below %j', (above) => {
+      expect(levelBelow(above, HTML)).toBe(shiftedPart(':leveloffset: 1'));
+    });
+
+    // The entry is text there, or counts only once the include is read as well.
+    it.each([
+      '* item\nmore\n[.lead]', '* item\nimage::a.png[]', '* item\n+\n  indented\n[.lead]', '* item\n+\n----\ncode\n----', '. item\nterm:: text\n* nested\n[.lead]', 'term:: text',
+      'term:: text\n.Title', '* item', '* item\nmore', '* item\n[.lead]', '* item\n// note\n[.lead]', '* item\n.Title', '* item\nmore\nimage::a.png[]', "* item\n'''", '* item\n+\n+',
+      '* item\n+\n  indented', '* item\n\n  indented', '* item\n** nested\n[.lead]', 'term:: text\nmore', 'term:: text\n[.lead]\n* item', 'term:: text\n[.lead]\ntext', 'term::', 'term::\n',
+      'term::\n// note', 'term::\nword::', 'term:: text\nword:::', 'term::\n\ntext', 'term::\n  indented', 'text\n+', '+', '+\n// note', '  indented', 'text\nterm::', '= Part\ntext',
+      '[source]\n* no item', '[verse]\ntext\n[.lead]', '[literal]\ntext\n+', '[custom]\n* item', '["source",ruby]\ntext\n[.lead]', '|===\na|text', '* item\n[.lead]\n+', '* item\n+',
+      '* item\n+\n[.lead]', '* item\n\n+', '* item\n\n. nested\n+', '* item\n- nested\n\n\n+\n.Title', 'term:: text\n[.lead]\n\n* item\n+', 'term::\n\n\ntext\n+', '[quote]\n* item\n+',
+      '[verse]\n[custom]\n* item\n+', '[verse]\n--\ntext', '[verse]\n____\n\ntext\n\n', '[quote]\n____\ntext\n\n', '* item\n+\n[verse]\ntext\n+',
+    ])('return to none below %j', (above) => {
+      expect(levelBelow(above, HTML)).toBe(shiftedPart(':leveloffset!:'));
+    });
+
+    it('take an indented line with a line separator in it for a paragraph of the item in the PDF alone', () => {
+      const above = '* item\n\n indented\u2028text\n[.lead]';
+      expect(levelBelow(above, HTML)).toBe(shiftedPart(':leveloffset: 1'));
+      expect(levelBelow(above, PDF)).toBe(shiftedPart(':leveloffset!:'));
+    });
+
+    it('return below a styled title to the level of the entry under it, which is its header in the PDF alone', () => {
+      const text = '[colophon]\n= Guide\nAda\n:leveloffset: 1\n\ninclude::part.adoc[leveloffset=+1]';
+      expect(assembleText(text, chapter, { seedAttributes: HTML }).content.endsWith(':leveloffset!:')).toBe(true);
+      expect(assembleText(text, chapter, { seedAttributes: PDF }).content.endsWith(':leveloffset: 1')).toBe(true);
+    });
+
+    it.each([
+      ['* one', '* two'], ['. one', '. two'], ['<1> one', '<2> two'], ['one:: text', 'two:: text'], ['* out\n** one', '** two'], ['* out\n.. one', '* two'],
+    ])('return in the item below %j to the level that one sets', (one, two) => {
+      const text = `${one}\n+\n:leveloffset: 1\n\n${two}\n+\n`;
+      const isNested = text.startsWith('* out');
+      expect(assembleText(`${text}include::part.adoc[leveloffset=+1]`, chapter).content).toBe(`${text}${shiftedPart(isNested && two !== '* two' ? ':leveloffset!:' : ':leveloffset: 1')}`);
+    });
+
+    it('go on from the level that a file sets without one of its own', () => {
+      const files = { ...chapter, 'level.adoc': ':leveloffset: 1' };
+      expect(assembleText('include::level.adoc[]\n\ninclude::part.adoc[leveloffset=+1]', files).content).toBe(`:leveloffset: 1\n\n${shiftedPart(':leveloffset: 1')}`);
+    });
+
+    it('return below a table to the level above it, where a cell sets one over two lines', () => {
+      const table = '|===\na|\n:leveloffset: 1 \\\n  2\n|===\n\n';
+      expect(assembleText(`${table}include::part.adoc[leveloffset=+1]`, chapter).content).toBe(`${table}${shiftedPart(':leveloffset: 0')}`);
+    });
+
+    it('return to the level above a value that goes on, whatever level the next file seems to set', () => {
+      const files = { ...chapter, 'wrapped.adoc': ':v: a \\\n  b \\', 'level.adoc': ':leveloffset: 1' };
+      const text = 'include::wrapped.adoc[]\ninclude::level.adoc[]\n\ninclude::part.adoc[leveloffset=+1]';
+      expect(assembleText(text, files).content).toBe(`:v: a \\\n  b \\\n:leveloffset: 1\n\n${shiftedPart(':leveloffset!:')}`);
+    });
+
+    it('return below a block to the level above it, where a file seems to set one in there', () => {
+      const text = '====\nterm::\ninclude::level.adoc[]\n====\n\ninclude::part.adoc[leveloffset=+1]';
+      expect(assembleText(text, { ...chapter, 'level.adoc': ':leveloffset: 1' }).content.endsWith(shiftedPart(':leveloffset: 0'))).toBe(true);
+    });
+
+    it('return below a table to the level above it, whatever a cell sets', () => {
+      const files = { ...chapter, 'level.adoc': ':leveloffset: 1' };
+      const table = '|===\na|\n:leveloffset: 1\n|===\n\n';
+      expect(assembleText(`${table}include::part.adoc[leveloffset=+1]`, files).content).toBe(`${table}${shiftedPart(':leveloffset: 0')}`);
+      expect(assembleText('|===\na|\ninclude::level.adoc[]\n|===\n\ninclude::part.adoc[leveloffset=+1]', files).content).toBe(`${table}${shiftedPart(':leveloffset: 0')}`);
+    });
+
+    it('go on from an offset below 0, which an entry can only lower further', () => {
+      const text = ':leveloffset: -1\n\ninclude::part.adoc[leveloffset=-1]\n\ninclude::part.adoc[leveloffset=1]';
+      expect(assembleText(text, chapter).content)
+        .toBe(':leveloffset: -1\n\n:leveloffset: -1\n\n== Part\n\n:leveloffset: -1\n\n:leveloffset: 1\n\n== Part\n\n:leveloffset: -3');
+    });
+  });
+
+  describe('below `[comment]`', () => {
+    it('end in a line that Asciidoctor drops, as it does not look further for the underline of a title', () => {
+      const { content, sourceMap } = assembleText('[comment]\ninclude::part.adoc[]\n----\nText', { 'part.adoc': 'Old\n' });
+      expect(content).toBe('[comment]\nOld\nifndef::backend[//]\n----\nText');
+      expect(sourceMap?.lineToSource[2]).toEqual({ path: 'main.adoc', sourceLine: 2 });
+      expect(assembleText('[comment]\n\n[#a]\ninclude::part.adoc[]\nText', { 'part.adoc': 'Old' }).content).toBe('[comment]\n\n[#a]\nOld\nifndef::backend[//]\nText');
+      expect(assembleText('[comment]\nOne\nTwo\ninclude::part.adoc[]\nText', { 'part.adoc': 'Old' }).content).toBe('[comment]\nOne\nTwo\nOld\nText');
+    });
+
+    it('show from the first blank line on, below text of the comment', () => {
+      const { content } = assembleText('[comment]\nNot needed now.\ninclude::old.adoc[]', { 'old.adoc': 'Old first.\n\nOld second.' });
+      expect(content).toBe('[comment]\nNot needed now.\nOld first.\n\nOld second.\nifndef::backend[//]');
+    });
+  });
+
+  it('end in such a line at the end of the document, where they are blank', () => {
+    expect(assembleText('----\ninclude::part.adoc[]\n\n', { 'part.adoc': 'code\n\n' }).content).toBe('----\ncode\n\nifndef::backend[//]\n\n');
+    expect(assembleText('----\ninclude::part.adoc[]\n----\n', { 'part.adoc': 'code\n\n' }).content).toBe('----\ncode\n\n----\n');
+    expect(assembleText('include::part.adoc[]', { 'part.adoc': '' }).content).toBe('');
+  });
+
+  describe('of a hidden file', () => {
+    const hide = { showIncludes: false };
+
+    it('return to the level offset below its entries, whatever block it leaves open', () => {
+      const files = { 'part.adoc': ':a: 1\n\n----\ncode\n', 'inner.adoc': '== Inner' };
+      expect(assembleText('Text\n\ninclude::part.adoc[leveloffset=+1]\n\ninclude::inner.adoc[]\n\n{a}', files, hide).content)
+        .toBe('Text\n\n[placeholder part.adoc]\n:a: 1\n:leveloffset!:\n\n[placeholder inner.adoc]\n\n1');
+    });
+
+    it('stand between the entries of its level where the level above is below 0, to which one entry does not return', () => {
+      const seedAttributes = new Map([['leveloffset', '-1']]);
+      expect(assembleText('Text\n\ninclude::part.adoc[leveloffset=1]\n\n=== After', { 'part.adoc': 'text' }, { ...hide, seedAttributes }).content)
+        .toBe('Text\n\n[placeholder part.adoc]\n:leveloffset: 1\n:leveloffset: -1\n\n=== After');
+    });
+
+    it('are no part of the value of an attribute above it, which ends there', () => {
+      const files = { 'part.adoc': 'part' };
+      expect(assembleText('Text\n\n:v: a \\\n  b \\  \\\t\ninclude::part.adoc[]\n\n{v}.', files, hide).content)
+        .toBe('Text\n\n:v: a \\\n  b\n[placeholder part.adoc]\n\na b.');
+      expect(assembleText('Text\n\n:v: a \\\ninclude::part.adoc[]\n\n{v}', files).content).toBe('Text\n\n:v: a \\\npart\n\n{v}');
+    });
+
+    it('end a value it leaves open, which would take in the line below the include', () => {
+      expect(assembleText('Text\n\ninclude::part.adoc[]\nNext {v}', { 'part.adoc': ':v: a \\\n' }, hide).content)
+        .toBe('Text\n\n[placeholder part.adoc]\n:v: a\nNext a');
+    });
+
+    it('leave a value as it is that nothing follows', () => {
+      expect(assembleText('Text\n\ninclude::part.adoc[]\n\n:v: a \\', { 'part.adoc': 'part' }, hide).content).toBe('Text\n\n[placeholder part.adoc]\n\n:v: a \\');
+    });
+
+    it('stop no value at a condition, whose lines the render reads', () => {
+      const text = 'Text\n\n:v: a \\\nifdef::x[]\nb\nendif::[]\n\ninclude::part.adoc[]';
+      expect(assembleText(text, { 'part.adoc': 'part' }, hide).content).toBe('Text\n\n:v: a \\\nifdef::x[]\nb\nendif::[]\n\n[placeholder part.adoc]');
+    });
   });
 });

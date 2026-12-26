@@ -345,6 +345,26 @@ function loadOutlineWith(result: unknown) {
   return require('@/lib/outline/assemble-outline').assembleOutline;
 }
 
+describe('assembleOutline for an open file that brings no line', () => {
+  test.each([
+    ['is still empty', 'include::part.adoc[]', ''],
+    ['holds nothing but another include', 'include::part.adoc[]', 'include::text.adoc[]\n'],
+    ['has none of the lines the main file asks for', 'include::part.adoc[tag=intro]', 'Text.\n'],
+  ])('lists the whole document where the file %s', (_what, directive, part) => {
+    const files = { 'main.adoc': `= Doc\n\n${directive}\n\n== Last\n`, 'part.adoc': part, 'text.adoc': 'Text.\n' };
+    const result = assembleOutline({
+      rootPath: 'main.adoc',
+      openFilePath: 'part.adoc',
+      openFileId: 'id-part',
+      readFile: makeReader(files),
+      fileIdForPath: makeFileIdForPath({ 'main.adoc': 'id-main', 'part.adoc': 'id-part' }),
+      scopePreference: 'full',
+    });
+    expect(result.scope).toBe('full');
+    expect(result.entries.map(({ title }) => title)).toEqual(['Doc', 'Last']);
+  });
+});
+
 describe('assembleOutline — degraded assembly results', () => {
   afterEach(() => {
     jest.dontMock('@/workers/assemble-includes');
@@ -352,7 +372,7 @@ describe('assembleOutline — degraded assembly results', () => {
   });
 
   test('falls back to the current file when the assembler returns no source map', () => {
-    const assemble = loadOutlineWith({ content: '= Doc\n\n== Section\n', unresolved: [] });
+    const assemble = loadOutlineWith({ content: '= Doc\n\n== Section\n', unresolved: [], files: new Map([['main.adoc', 1]]) });
     const files = { 'main.adoc': '= Doc\n\n== Section\n' };
     const result = assemble({
       rootPath: 'main.adoc',
@@ -370,6 +390,7 @@ describe('assembleOutline — degraded assembly results', () => {
     const assemble = loadOutlineWith({
       content: '= Doc\n\n== Beyond The Map\n',
       unresolved: [],
+      files: new Map([['main.adoc', 1]]),
       // Deliberately shorter than the assembled content: assembled line 3 has no provenance.
       sourceMap: { lineToSource: [{ path: 'main.adoc', sourceLine: 1 }] },
     });
@@ -406,6 +427,20 @@ test('assembleOutline lists a two-line title and reads the entries under it, its
 });
 
 describe('assembleOutline levels headings by the regions it keeps them by', () => {
+  test('starts from the level offset of the project, to which it returns below an included file', () => {
+    const files = { 'main.adoc': '== Before\n\ninclude::ch.adoc[leveloffset=+1]\n\n== After\n', 'ch.adoc': '== Chapter\n' };
+    const result = assembleOutline({
+      rootPath: 'main.adoc',
+      openFilePath: 'main.adoc',
+      openFileId: 'id-main',
+      readFile: makeReader(files),
+      fileIdForPath: makeFileIdForPath({ 'main.adoc': 'id-main', 'ch.adoc': 'id-ch' }),
+      scopePreference: 'full',
+      gatingAttributes: new Map([['leveloffset', '1']]),
+    });
+    expect(result.entries.map(({ title, level }) => [title, level])).toEqual([['Before', 2], ['Chapter', 3], ['After', 2]]);
+  });
+
   test('a :leveloffset: in a region its scope closes moves no heading', () => {
     const files = { 'main.adoc': '= Doc\n\nifdef::print-only[]\n:leveloffset: +1\nendif::[]\n\n== After\n' };
     const result = assembleOutline({

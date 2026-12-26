@@ -64,8 +64,6 @@ export interface IncludeAssemblyOptions {
    * substitution agree with the eventual render.
    */
   readonly seedAttributes?: ReadonlyMap<string, string>;
-  /** The `:leveloffset:` already in effect where the root is included in the wider document. */
-  readonly baseOffset?: number;
   /**
    * When true, the assembler also returns a line→source provenance map ({@link AssembledDocument.sourceMap}):
    * for each assembled line, the origin file + source line. Used by preview renders so a click on a rendered

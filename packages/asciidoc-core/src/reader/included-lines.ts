@@ -10,8 +10,9 @@ const MAX_INDENT = 100;
  * lone `\r` as a character like any other.
  */
 function countedLines(content: string, file: string): readonly SourceLine[] {
-  const counted: SourceLine[] = [];
-  for (const line of linesOf(content, file, false)) {
+  const all = linesOf(content, file, false);
+  const counted: SourceLine[] = content.includes('\r') ? [] : all;
+  for (const line of counted === all ? [] : all) {
     const above = counted.at(-1);
     if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: content.slice(above.from, line.from + line.text.length) };
     else counted.push(line);
@@ -28,9 +29,7 @@ function selectedLines(content: string, file: string, attributes: ListedAttribut
   const tag = textOf(attributes, 'tag');
   const names = (tag === undefined ? partsOf(textOf(attributes, 'tags') ?? '') : [tag]).filter((name) => name !== '' && name !== '!');
   if (names.length === 0) return null;
-  const lines = countedLines(content, file);
-  const selected = new Set(selectTaggedLines(lines, names).map((line) => line.number));
-  return lines.filter((line) => selected.has(line.number));
+  return selectTaggedLines(countedLines(content, file), names);
 }
 
 /**

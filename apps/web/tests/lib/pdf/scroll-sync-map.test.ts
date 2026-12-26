@@ -67,6 +67,16 @@ describe('isPathInAssembledTree', () => {
     expect(isPathInAssembledTree('main.adoc', read(files), 'orphan.adoc', HTML_SEED)).toBe(false);
   });
 
+  it.each([
+    ['is still empty', 'include::part.adoc[]\n', ''],
+    ['holds nothing but another include', 'include::part.adoc[]\n', 'include::text.adoc[]\n'],
+    ['has none of the lines the root asks for', 'include::part.adoc[tag=intro]\n', 'Text.\n'],
+  ])('is true for an included file that %s', (_what, main, part) => {
+    const files = { 'main.adoc': main, 'part.adoc': part, 'text.adoc': 'Text.\n' };
+    expect(isPathInAssembledTree('main.adoc', read(files), 'part.adoc', HTML_SEED)).toBe(true);
+    expect(isPathInAssembledTree('main.adoc', read(files), 'part.adoc', PDF_SEED)).toBe(true);
+  });
+
   it('follows the renderer through a region only one of them opens', () => {
     const files = {
       'main.adoc': 'ifdef::backend-html5[]\ninclude::web.adoc[]\nendif::[]\nifdef::backend-pdf[]\ninclude::print.adoc[]\nendif::[]\n',
@@ -156,6 +166,14 @@ describe('buildAssembledScrollContext', () => {
     // The assembled lines mirror the source; the first line is the document title.
     expect(context?.assembledLines[0]).toBe('= Title');
   });
+
+  it('knows where a file starts that brings no line, so that the PDF can be scrolled there', () => {
+    const files = { 'main.adoc': '= Title\n\ninclude::one.adoc[]\n\ninclude::new.adoc[]\n\nLast.\n', 'one.adoc': 'One.\nTwo.\n', 'new.adoc': '' };
+    const context = buildAssembledScrollContext(snapshot({ files }));
+
+    expect(context?.assembledLines).toEqual(['= Title', '', 'One.', 'Two.', '', '', 'Last.', '']);
+    expect(context === null ? undefined : openLineToAssembledLine(context, 'new.adoc', 1)).toBe(6);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -225,6 +243,7 @@ describe('liftSourceMapToBlockStarts', () => {
 // ---------------------------------------------------------------------------
 
 describe('openLineToAssembledLine', () => {
+  const fileStarts = new Map([['main.adoc', 1], ['child.adoc', 3], ['empty.adoc', 5]]);
   const lineToSource: SourceMapEntry[] = [
     entry('main.adoc', 1),
     entry('main.adoc', 2),
@@ -235,27 +254,31 @@ describe('openLineToAssembledLine', () => {
 
   it('maps an exact open-file line to its assembled line (1-based index)', () => {
     // main.adoc line 4 is the 5th assembled line.
-    expect(openLineToAssembledLine(lineToSource, 'main.adoc', 4)).toBe(5);
+    expect(openLineToAssembledLine({ lineToSource, fileStarts }, 'main.adoc', 4)).toBe(5);
   });
 
   it('resolves to the nearest preceding source line within the open file', () => {
     // main.adoc has no source line 3; the greatest ≤ 3 is line 2 → assembled line 2.
-    expect(openLineToAssembledLine(lineToSource, 'main.adoc', 3)).toBe(2);
+    expect(openLineToAssembledLine({ lineToSource, fileStarts }, 'main.adoc', 3)).toBe(2);
   });
 
   it('ignores entries that belong to a different file', () => {
     // Only child.adoc lines count; line 2 is the 4th assembled line.
-    expect(openLineToAssembledLine(lineToSource, 'child.adoc', 2)).toBe(4);
+    expect(openLineToAssembledLine({ lineToSource, fileStarts }, 'child.adoc', 2)).toBe(4);
   });
 
-  it('returns undefined when the open file contributes no line at or before the target', () => {
-    // The first main.adoc source line is 1, so a target of 0 has nothing at or before it.
-    expect(openLineToAssembledLine(lineToSource, 'main.adoc', 0)).toBeUndefined();
-    // A file absent from the map maps nothing.
-    expect(openLineToAssembledLine(lineToSource, 'other.adoc', 10)).toBeUndefined();
+  it('resolves to the start of the file where it contributes no line at or before the target', () => {
+    // The root takes the second line of tagged.adoc only, and none of empty.adoc.
+    const tagged = { lineToSource: [entry('main.adoc', 1), entry('tagged.adoc', 2)], fileStarts: new Map([['main.adoc', 1], ['tagged.adoc', 2]]) };
+    expect(openLineToAssembledLine(tagged, 'tagged.adoc', 1)).toBe(2);
+    expect(openLineToAssembledLine({ lineToSource, fileStarts }, 'empty.adoc', 1)).toBe(5);
+  });
+
+  it('returns undefined for a file that is no part of the document', () => {
+    expect(openLineToAssembledLine({ lineToSource, fileStarts }, 'other.adoc', 10)).toBeUndefined();
   });
 
   it('returns undefined for an empty provenance map', () => {
-    expect(openLineToAssembledLine([], 'main.adoc', 5)).toBeUndefined();
+    expect(openLineToAssembledLine({ lineToSource: [], fileStarts: new Map() }, 'main.adoc', 5)).toBeUndefined();
   });
 });
