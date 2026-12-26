@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
-import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { createAdocFile, setMainFile, openProject, openFile, expandPreview, typeAtEnd } from './helpers/editor';
 
 // Regression: a NON-ROOT file that defines its OWN attribute-form `:leveloffset:` (as opposed to the
 // include-OPTION form covered by preview-leveloffset-cross-file.spec.ts) must still render its section
@@ -98,5 +98,19 @@ test.describe('leveloffset attribute-form in a non-root file', () => {
     await expect(output.locator('h3', { hasText: 'Top' })).toHaveCount(1, { timeout: 15_000 });
     await expect(output.locator('h4', { hasText: 'G' })).toHaveCount(1); // base 1 + option 1
     await expect(output.locator('h3', { hasText: 'Bottom' })).toHaveCount(1); // restored to the base, not 0
+  });
+
+  test('the preview goes on while a :leveloffset: is typed that has a sign and no number yet', async ({ page }) => {
+    await createAdocFile(page, projectId, 'main.adoc', '= Book\n\nFirst words.\n');
+    await openProject(page, projectId);
+    await openFile(page, 'main.adoc', 'First words.');
+    await expandPreview(page);
+    const output = page.getByTestId('asciidoc-output');
+    await expect(output).toContainText('First words.', { timeout: 15_000 });
+
+    await typeAtEnd(page, '\nSecond words.\n\n:leveloffset: +');
+    await expect(output).toContainText('Second words.', { timeout: 15_000 });
+    await typeAtEnd(page, '\n\n== Third words');
+    await expect(output.locator('h2', { hasText: 'Third words' })).toHaveCount(1, { timeout: 15_000 });
   });
 });

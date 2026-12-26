@@ -120,9 +120,9 @@ describe('include directives', () => {
   it.each([
     ['2..3', '23'], ['4..', '45'], ['4..-1', '45'], ['1;4', '14'], ['"1,4..5"', '145'], ['"4, 1"', '14'], ['3..;5', '35'], ['4..99', '45'], ['99', ''], ['99..', ''],
     // Asciidoctor waits for the lowest number, so that one no line has keeps out all others.
-    ['0..3', ''], ['-1;2', ''], ['x', ''], ['1;x;2', '1'],
+    ['0..3', ''], ['-1;2', ''], ['x', ''], ['1;x;2', ''], ['..3', ''],
     // What asks for no line at all is no question.
-    ['3..1', '12345'], ['..3', '12345'],
+    ['3..1', '12345'], ['2..x', '12345'],
   ])('take the lines that `lines=%s` asks for', (list, shown) => {
     expect(shownTextsOf(`include::a.adoc[lines=${list}]`, { files: { 'a.adoc': '1\n2\n3\n4\n5' } }).join('')).toBe(shown);
   });

@@ -49,7 +49,7 @@ const CALLS = {
   'reader.js': [
     [/if \(this\.#skipping\) \{\n(?=\s+super\._shift\(\))/g, 3, (text) => `${text}globalThis.asciidoctorWatch.skips(this)\n`],
     [/if \(await this\.#preprocessIncludeDirective\(target, /g, 1, (text) => `globalThis.asciidoctorWatch.includes(this, target)\n${text}`],
-    [/_fsp\.readFile\(incPath, 'utf8'\)/g, 3, (text) => `globalThis.asciidoctorWatch.reads(${text}, relpath)`],
+    [/\bfsp\.readFile\(incPath, 'utf8'\)/g, 3, (text) => `globalThis.asciidoctorWatch.reads(${text}, relpath)`],
     [/ {8}this\._lines\.push\(''\)\n/g, 1, (text) => `${text}this.lineno--\n`],
   ],
   'parser.js': [[/ {4}\/\/ Pre-process pass macros with full async subs/g, 1, (text) => `globalThis.asciidoctorWatch.stores(match[1], value)\n${text}`]],

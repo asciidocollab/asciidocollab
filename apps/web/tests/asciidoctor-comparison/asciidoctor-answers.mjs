@@ -27,16 +27,6 @@ console.warn = (message) => {
   unclosedOnConsole.push(...(UNCLOSED.exec(String(message?.text ?? message))?.slice(1) ?? []));
 };
 
-/**
- * Asciidoctor.js shows nothing of an AsciiDoc cell in a description list: it walks the blocks of a document to render
- * such cells and does not know that this list keeps its items in pairs. Asciidoctor itself, which makes the PDF, shows
- * them. The answers are those without this fault, so that it stands in the way of no other difference.
- */
-const renderCells = Document.prototype._convertAsciiDocCells;
-Document.prototype._convertAsciiDocCells = function renderAllCells(block = this) {
-  return renderCells.call(this, block.blocks?.some((child) => Array.isArray(child)) ? { blocks: block.blocks.flat(2).filter(Boolean) } : block);
-};
-
 /** The closing line Asciidoctor last looked for, which is the fence of the block it then calls never closed. */
 let fence = '';
 const readLinesUntil = Reader.prototype.readLinesUntil;
@@ -84,12 +74,6 @@ Document.create = async function noteCell(...args) {
   if (document.parentDocument) cellDocuments.push(document);
   return document;
 };
-
-/**
- * A level offset without a number. Asciidoctor.js counts on with the "not a number" it reads and never comes to the
- * end of a document with a section below it, so such a document has no answer.
- */
-const ENDLESS_LEVEL_OFFSET = /(?::leveloffset:[ \t]+|\bleveloffset=)(?![+-]?[ \t]*\d)\S/;
 
 const sorted = (names) => [...new Set(names)].sort();
 
@@ -213,7 +197,6 @@ function shownEntries(html) {
  * @returns The measures, or why Asciidoctor has no answer.
  */
 export async function answer(document, folder) {
-  if ([document.text, ...Object.values(document.files)].some((text) => ENDLESS_LEVEL_OFFSET.test(text))) return { crash: 'a level offset without a number' };
   if ([document.text, ...Object.values(document.files)].some((text) => ESCAPE_BELOW_DISCRETE_TITLE.test(text))) return { crash: 'an escaped directive below a title of no section' };
   cellDocuments = [];
   messages.clear();

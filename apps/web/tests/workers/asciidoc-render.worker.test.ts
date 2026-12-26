@@ -362,7 +362,7 @@ describe('asciidoc-render.worker', () => {
   });
 
   it('shows no picture for an address the editor and the PDF export refuse', async () => {
-    // Asciidoctor.js 4.0.8, through the preview's converter, writes `image::50% off%20.png[]` under
+    // Asciidoctor.js 4.4.0, through the preview's converter, writes `image::50% off%20.png[]` under
     // imagesdir `pics` as this address; it reads back to the target as written, which holds an escape.
     mockConvert.mockResolvedValueOnce('<img src="pics/50%25%20off%2520.png" alt="50% off%20">');
     mockFindBy.mockReturnValueOnce([]);
@@ -662,6 +662,23 @@ describe('asciidoc-render.worker', () => {
     expect(result.ok).toBe(true);
     expect(result.html).toContain('<h1 data-source-line="1">Doc Title</h1>');
     expect(level0Section.setId).not.toHaveBeenCalled();
+  });
+
+  it('tells where a document title with a role stands, but takes no part of a book for the title', async () => {
+    const title = makeBlock({ lineNumber: 2, id: null, context: 'section', level: 0 });
+    mockFindBy.mockReturnValueOnce([title]).mockReturnValueOnce([title]).mockReturnValueOnce([title]);
+    mockConvert
+      .mockResolvedValueOnce('<h1 class="lead">Doc</h1>')
+      .mockResolvedValueOnce('<h1 id="top" class="lead">Doc</h1>')
+      .mockResolvedValueOnce('<h1 class="sect0">Part</h1>');
+    require('@/workers/asciidoc-render.worker');
+    for (const requestId of [1, 2, 3]) await sendMessage({ requestId, content: '[.lead]\n= Doc' });
+
+    expect(postMessageMock.mock.calls.map(([result]) => result.html)).toEqual([
+      '<h1 data-source-line="2" class="lead">Doc</h1>',
+      '<h1 id="top" data-source-line="2" class="lead">Doc</h1>',
+      '<h1 class="sect0">Part</h1>',
+    ]);
   });
 
   // (l) docTitleLineNum is injected even when the converted HTML starts with a leading newline

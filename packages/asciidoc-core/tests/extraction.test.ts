@@ -14,12 +14,12 @@ import {
   resolveRenderedAttributeScopesAt,
   resolveRenderedPositionsAt,
   parseIncludeTags,
-  parseIncludeLines,
   headingToId,
   parseIncludeLevelOffset,
   type ProjectSymbol,
   type Reference,
 } from '../src/index';
+import { selectIncludedPart } from '../src/extraction/include-selectors';
 import path from 'node:path';
 
 /** An in-memory `readContent` fake: maps a file id to its content, or null when absent. */
@@ -536,38 +536,19 @@ describe('parseIncludeTags', () => {
   });
 });
 
-describe('parseIncludeLines', () => {
-  test('returns null when no line selector is present', () => {
-    expect(parseIncludeLines('tags=foo')).toBeNull();
-    expect(parseIncludeLines('')).toBeNull();
-  });
-
-  test('a single line becomes a [n, n] range', () => {
-    expect(parseIncludeLines('lines=2')).toEqual([[2, 2]]);
-  });
-
-  test('a closed range parses both endpoints', () => {
-    expect(parseIncludeLines('lines=2..4')).toEqual([[2, 4]]);
-  });
-
-  test('multiple ranges separated by `;` or `,`', () => {
-    expect(parseIncludeLines('lines=1;3..4')).toEqual([
-      [1, 1],
-      [3, 4],
-    ]);
-    expect(parseIncludeLines('lines="1,3..4"')).toEqual([
-      [1, 1],
-      [3, 4],
-    ]);
-  });
-
-  test('an open-ended range (`5..`, `5..-1`) reaches end of file (null end)', () => {
-    expect(parseIncludeLines('lines=5..')).toEqual([[5, null]]);
-    expect(parseIncludeLines('lines=5..-1')).toEqual([[5, null]]);
-  });
-
-  test('skips tokens with a non-numeric start and ignores blanks', () => {
-    expect(parseIncludeLines('lines=x..4; ;6')).toEqual([[6, 6]]);
+describe('the lines an include takes', () => {
+  test.each([
+    ['lines=2', '2'], ['lines=2..3', '23'], ['lines=1;3..4', '134'], ['lines="1,3..4"', '134'], ['lines= 2', '2'], ['lines=1 ;3', '13'],
+    ['lines=2..', '234'], ['lines=2.. ,role=x', '234'], ['lines=2..-1', '234'], ['lines=4..;1', '14'], ['lines=9', ''],
+    // A number no line has keeps out what stands behind it, and what is no number counts as 0.
+    ['lines=..2', ''], ['lines=x..2', ''], ['lines=0..2', ''], ['lines=-3..2', ''], ['lines=x', ''], ['lines=1;x', ''], ['lines=;2', ''], ['lines="1,,3"', ''],
+    // Ranges that all end before they start ask for nothing, and so for the whole file.
+    ['lines=2..x', '1234'], ['lines=3..1', '1234'], ['lines=""', '1234'], ['lines=" 2.. "', '1234'], ['lines=1;3..1', '1'],
+    // Lines are looked at before tags.
+    ['lines=2,tags=a', '2'], ['tags=a', '3'], ['', '1234'],
+  ])('with [%s] are %j, as Asciidoctor takes them', (attributes, taken) => {
+    const file = attributes.startsWith('tags') ? '1\n2\n// tag::a[]\n3\n// end::a[]\n4\n' : '1\n2\n3\n4\n';
+    expect(selectIncludedPart(file, attributes).text.replaceAll('\n', '')).toBe(taken);
   });
 });
 
@@ -1543,12 +1524,6 @@ describe('resolveReference for an unknown attribute', () => {
     const reference: Reference = { kind: 'attributeRef', target: 'missing', fileId: 'f1', range: { from: 0, to: 9 } };
     const symbols: ProjectSymbol[] = [{ kind: 'anchor', name: 'missing', fileId: 'f1', range: { from: 0, to: 1 } }];
     expect(resolveReference(reference, symbols)).toBe('unresolved');
-  });
-});
-
-describe('parseIncludeLines with a non-numeric single token', () => {
-  test('a token that is not a number and not a range is skipped', () => {
-    expect(parseIncludeLines('lines=abc;6')).toEqual([[6, 6]]);
   });
 });
 

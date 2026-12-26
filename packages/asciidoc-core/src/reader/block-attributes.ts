@@ -117,19 +117,21 @@ export class BlockAttributes {
    * @param attributes - The attributes that text can refer to.
    */
   setAnchor(line: SourceLine, { id, reference }: BlockAnchor, attributes: DocumentAttributes): void {
-    this.setId(line, 2, id);
+    this.setId(line, 2, id || null);
     if (reference !== '') this.listed.set('reftext', { text: attributes.substitute(reference), start: 0 });
   }
 
   /**
-   * Gives the block an id, or with none takes the id away.
+   * Gives the block an id, or with null takes the id away. An empty one names nothing, but keeps the title from having one.
    *
    * @param line - The line it stands on.
    * @param start - Where it stands, or null where an attribute reference made it.
    * @param id - What a cross reference is to name.
    */
   setId(line: SourceLine, start: number | null, id: string | null): void {
-    this.id = id ? { id, place: start !== null && line.text.startsWith(id, start) ? placeOf(line, start, start + id.length) : placeOf(line) } : null;
+    if (id === null) this.id = null;
+    else if (id === '') this.id = { id, place: null };
+    else this.id = { id, place: start !== null && line.text.startsWith(id, start) ? placeOf(line, start, start + id.length) : placeOf(line) };
   }
 
   /** The style in `style#id.role%option`; sets the id, the roles and the options (`Parser.parseStyleAttribute`). */

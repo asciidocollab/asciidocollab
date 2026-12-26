@@ -424,7 +424,7 @@ describe('buildProjectSymbolIndex attribute scopes', () => {
   });
 
   test('an imagesdir the main file unsets above the include unsets the project render option too', () => {
-    // Asciidoctor.js 4.0.8 with the render option `imagesdir=proj@` renders the chapter's
+    // Asciidoctor.js 4.4.0 with the render option `imagesdir=proj@` renders the chapter's
     // `image::x.png[]` as `src="x.png"` when main.adoc unsets imagesdir above the include.
     const files: Record<string, string> = { main: ':imagesdir!:\n\ninclude::chapter1.adoc[]\n', chapter1: 'image::x.png[]\n' };
     const index = buildProjectSymbolIndex(

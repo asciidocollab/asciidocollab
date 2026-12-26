@@ -1427,6 +1427,19 @@ describe('AsciiDoc Lezer Grammar', () => {
     expect(collectNodes(parseDocument('* a\n+\n  text\n* b\n'), 'VerbatimParagraph')).toEqual([{ from: 6, to: 17 }]);
   });
 
+  // `appendix` and `lead` are styles, but no paragraph has them.
+  test.each(['foo', 'lead', 'appendix', 'horizontal'])('an indented paragraph below [%s] is literal, wherever a block may start', (style) => {
+    const block = `[${style}]\n  text *b*\n`;
+    for (const above of ['', '* a\n+\n', '|===\na|x\n\n', '====\n', 'Term:: y\n+\n']) {
+      expect(hasNode(parseDocument(above + block), 'VerbatimParagraph')).toBe(true);
+    }
+    expect(hasNode(parseDocument(`[${style}]\ntext *b*\n`), 'VerbatimParagraph')).toBe(false);
+  });
+
+  test.each(['normal', 'quote', 'verse', 'abstract', 'example', 'NOTE'])('an indented paragraph below [%s] is one of that style', (style) => {
+    expect(collectNodes(parseDocument(`[${style}]\n  text\n\n[foo]\n  text\n`), 'VerbatimParagraph')).toHaveLength(1);
+  });
+
   test.each(['  text', 'NOTE: text', '.Text', 'text'])('the line %j below a bare term and a blank line is its definition', (line) => {
     const source = `Term::\n\n${line}\n+\nmore\n`;
     const tree = parseDocument(source);

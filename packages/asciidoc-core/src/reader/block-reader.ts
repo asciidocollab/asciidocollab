@@ -1,5 +1,6 @@
 import { anchorLabelsIn, leadingAnchorOf } from './anchor-labels';
 import { BlockAttributes } from './block-attributes';
+import { ADMONITIONS, isParagraphStyle, VERBATIM_STYLES } from './block-styles';
 import type { DocumentAttributes } from './document-attributes';
 import { HeaderReader } from './header-reader';
 import { Introductions } from './introductions';
@@ -42,10 +43,6 @@ interface BlockPosition {
 
 const ANYWHERE: BlockPosition = { isTextOnly: false, list: null, foldsInto: null };
 
-const VERBATIM_STYLES = new Set(['literal', 'listing', 'source', 'verse']);
-const ADMONITIONS = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
-/** The styles that make a paragraph a block of another kind, besides those of code. */
-const PARAGRAPH_STYLES = new Set(['comment', 'example', 'open', 'pass', 'quote', 'sidebar', 'abstract', 'partintro', ...ADMONITIONS]);
 const ADMONITION_START = /^(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+/;
 
 /** What the lines of a block are, and what is usually done to their text. */
@@ -140,8 +137,11 @@ export class BlockReader {
   /** Reads the title of a section (`Parser.initializeSection`). A block title above it goes to the block below it. */
   private readSectionTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes): BlockAttributes {
     const { attributes } = this.context;
-    const isSpecial = attributes.doctype === 'book' && !/^(?:abstract|sect\d)?$/.test(above.style ?? '');
-    const level = Math.max(isSpecial ? 1 : 0, title.level + attributes.levelOffset);
+    const { style } = above;
+    const shifted = Math.max(0, title.level + attributes.levelOffset);
+    const isChapter = style === 'abstract' && attributes.doctype === 'book';
+    const isSpecial = style !== null && !/^sect\d$/.test(style);
+    const level = isChapter ? 1 : Math.max(isSpecial ? 1 : 0, shifted);
     this.introductions.startSection(level);
     this.startBlock(above, { title: 'below' });
     this.linesAbove.readTitle(reader, title, above, 'section', level);
@@ -208,7 +208,7 @@ export class BlockReader {
       return 'other';
     }
     if (this.readsDiscreteTitle(reader, line, above)) return 'other';
-    if (style !== null && PARAGRAPH_STYLES.has(style)) return this.readStyled(reader, above, style);
+    if (style !== null && isParagraphStyle(style)) return this.readStyled(reader, above, style);
     return this.readParagraph(reader, line, above, { ...position, isTextOnly, list: skipped.length === 0 ? position.list : null });
   }
 
@@ -294,7 +294,7 @@ export class BlockReader {
   }
 
   private readParagraph(reader: LineReader, first: SourceLine, above: BlockAttributes, { isTextOnly, list, foldsInto }: BlockPosition): ReadBlock {
-    if (isIndented(first.text) && !above.style) {
+    if (isIndented(first.text) && above.style !== 'normal') {
       const { lines } = this.takeParagraph(reader, list, { keepsComments: !isTextOnly });
       const isText = isTextOnly || list === 'dlist';
       this.finishParagraph(lines, above, isText ? TEXT : CODE, isText ? foldsInto : null);

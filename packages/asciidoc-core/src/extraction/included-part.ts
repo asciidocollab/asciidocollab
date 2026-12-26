@@ -4,7 +4,7 @@
  */
 import { documentOrderEvents, type RegionDecisions, type WalkEvent } from './document-order';
 import { blocksDependOnRegions } from './line-scope';
-import type { LinePlace } from './paragraph-scope';
+import type { LineStart } from './paragraph-scope';
 
 /** The events of the part for one set of decisions: whether the render read on after each region event. */
 interface PartReading {
@@ -28,15 +28,15 @@ export class IncludedPart {
 
   /**
    * @param text - The lines the include takes.
-   * @param firstPlace - Where the first of them stands.
+   * @param start - Where the first of them stands.
    */
   constructor(
     private readonly text: string,
-    private readonly firstPlace: LinePlace,
+    private readonly start: LineStart,
   ) {
     this.characters = text.length;
     this.lines = text.split('\n').length;
-    this.plain = [...documentOrderEvents(text, { firstPlace })];
+    this.plain = [...documentOrderEvents(text, { start })];
     this.isFixed = !blocksDependOnRegions(text);
   }
 
@@ -78,7 +78,7 @@ export class IncludedPart {
     if (reading !== undefined || (given > 0 && !mayParse())) return;
     const parsed: PartReading = { events: [], decisions: [] };
     let isActive = true;
-    for (const event of documentOrderEvents(this.text, { regions: { isActive: () => isActive }, firstPlace: this.firstPlace })) {
+    for (const event of documentOrderEvents(this.text, { regions: { isActive: () => isActive }, start: this.start })) {
       parsed.events.push(event);
       const isNew = parsed.events.length > given;
       if (isNew) yield event;

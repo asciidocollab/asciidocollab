@@ -124,12 +124,12 @@ export function revisionAttributes(text: string): ReadonlyMap<string, string> | 
     // A comma before the colon belongs to neither, unless the line starts with it.
     const before = colon === -1 ? inked : inked.slice(0, colon);
     const date = (colon === -1 || (colon === 1 && inked.length === text.length) ? before : before.replace(/,$/, '')).trim();
-    const remark = colon === -1 ? '' : inked.slice(colon + 1).trim();
+    const remark = colon === -1 ? undefined : inked.slice(colon + 1).trim();
     const found = new Map<string, string>();
-    if (number !== undefined && number !== '') found.set('revnumber', number.trimEnd());
-    if (!number && date.startsWith('v')) found.set('revnumber', date.slice(1));
+    if (number !== undefined) found.set('revnumber', number.trimEnd());
+    if (number === undefined && date.startsWith('v')) found.set('revnumber', date.slice(1));
     else if (date !== '') found.set('revdate', date);
-    if (remark !== '') found.set('revremark', remark);
+    if (remark !== undefined) found.set('revremark', remark);
     return found;
   }
   return null;

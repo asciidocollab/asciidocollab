@@ -5,10 +5,12 @@
  * The single authority for both — the symbol extractor and completions reuse it rather than
  * re-deriving headings/ids. The single copy shared by the server (@asciidocollab/domain) and the editor (apps/web).
  */
-import { singleLineConditional } from '../conditional-regions';
+import { conditionalLineKind, singleLineConditional } from '../conditional-regions';
 import { DELIMITER_LINE_RE, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, VALUE_CONTINUATION_RE, isBoundaryBlockConstruct, isListItemLine } from './grammar';
 import { HeaderScope } from './header-scope';
 import { ListScope, keepsBlockAttributes } from './list-scope';
+import { StyleAbove } from './style-above';
+import { BYTE_ORDER_MARK } from '../reader/source-line';
 
 /** Asciidoctor's built-in defaults for the id-generation attributes. */
 export const DEFAULT_ID_PREFIX = '_';
@@ -58,7 +60,7 @@ export interface SectionTitle {
 export const DISCRETE_TITLE_RE = /^\[(?:discrete|float)(?=[\],.#%])[^\]]*\][ \t]*$/;
 
 // A title behind its marker, AsciiDoc's `=` or Markdown's `#`. Group 2 starts at the first non-space, so it and the separator never compete for the same spaces.
-const MARKED_TITLE_RE = /^(={1,6}|#{1,6})\s+(\S.*)$/;
+const MARKED_TITLE_RE = /^(={1,6}|#{1,6})[ \t]+([^ \t].*)$/;
 
 /**
  * Read the section title a line starts, in any of the three forms Asciidoctor knows: `== Title`, `## Title`,
@@ -108,9 +110,11 @@ export function realSectionTitles(content: string): Map<number, SectionTitle & {
   let cursor = 0;
   let openDelimiter: string | null = null;
   let inParagraph = false;
-  let isDiscrete = false; // a `[discrete]` above makes the title a heading of its own, which an item may hold
+  let isVerbatim = false; // the paragraph shows attribute lines as they are
+  const above = new StyleAbove(); // a `[discrete]` makes the title a heading of its own, which an item may hold
   const list = new ListScope();
   const header = new HeaderScope();
+  const isBook = (): boolean => header.doctype() === 'book';
   // Right under a document title Asciidoctor takes a title for the author, but under the title of a chapter that
   // an include moves down it is one. Nothing here tells the two apart, so it counts, except below an entry that
   // unsets or whose value goes on over lines.
@@ -119,7 +123,8 @@ export function realSectionTitles(content: string): Map<number, SectionTitle & {
   let isValue = false; // the entry above goes on over this line
   const lines = content.split('\n');
   for (const [index, physical] of lines.entries()) {
-    const { text: line, start: column } = lineForTitles(physical);
+    const { text, start: column } = lineForTitles(physical);
+    const line = index === 0 ? withoutByteOrderMark(text) : text;
     const trimmed = line.trim();
     const start = cursor + column;
     cursor += physical.length + 1;
@@ -138,6 +143,7 @@ export function realSectionTitles(content: string): Map<number, SectionTitle & {
     }
     if (trimmed === '') {
       inParagraph = false;
+      isVerbatim = false;
       list.read(line);
       header.readBlank();
       continue;
@@ -147,37 +153,45 @@ export function realSectionTitles(content: string): Map<number, SectionTitle & {
     if (isFence || FENCED_CODE_RE.test(line)) {
       openDelimiter = isFence ? line.trimEnd() : '```';
       inParagraph = false;
-      isDiscrete = false;
+      if (!openDelimiter.startsWith('/')) above.clear();
       list.openBlock();
       header.readFence(openDelimiter);
       continue;
     }
+    if (inParagraph && isVerbatim) {
+      isVerbatim = line.trimEnd() !== '+';
+      continue;
+    }
     const isInItem = list.read(line);
     // An absorbed paragraph line starts no block, but block attributes end the paragraph.
-    if (inParagraph && !BLOCK_ATTRIBUTES_RE.test(line)) continue;
+    const isAttributes = BLOCK_ATTRIBUTES_RE.test(line);
+    if (inParagraph && !isAttributes) continue;
     inParagraph = false;
+    const isInHeader = header.takesLine(line);
     if (header.readRevision(line)) {
       // A revision names a number, a date or an attribute; other text goes on with a paragraph of a chapter.
       inParagraph = !/[\d{]/.test(line);
       continue;
     }
-    if (DISCRETE_TITLE_RE.test(line)) {
-      isDiscrete = true;
-      continue;
-    }
+    if (isAttributes && ((list.isLeft() && !isInHeader) || DISCRETE_TITLE_RE.test(line))) above.add(line);
     const isItem = isListItemLine(line);
     const title = sectionTitleAt(line, lines[index + 1]);
     const isAuthor = isTitleAuthor && header.isAuthorNext();
-    if (title !== null && !isAuthor && (!isInItem || (isDiscrete && !isItem))) {
-      titles.set(start, { ...title, length: line.length });
+    if (title !== null && !isAuthor && (!isInItem || (above.isDiscrete() && !isItem))) {
+      const level = above.levelOf(title.level, header.isTitleNext(), isBook);
+      titles.set(start, { ...title, level, length: line.length });
       isUnderline = title.underlined;
-      header.readTitle(title.level === 0 && !isDiscrete);
+      header.readTitle(level === 0 && !above.isDiscrete());
       list.passBlock();
-      isDiscrete = false;
+      above.clear();
       continue;
     }
-    if (!keepsBlockAttributes(line)) isDiscrete = false;
-    if (isBoundaryBlockConstruct(line)) {
+    isVerbatim = !isInItem && above.opensVerbatim(line);
+    if (isVerbatim) {
+      inParagraph = true;
+      header.readText();
+      list.passBlock();
+    } else if (isBoundaryBlockConstruct(line)) {
       isValue = line.startsWith(':') && VALUE_CONTINUATION_RE.test(line);
       if (header.isAuthorNext() && (isValue || line.startsWith(':!'))) isTitleAuthor = true;
     } else if (header.readText()) {
@@ -185,9 +199,22 @@ export function realSectionTitles(content: string): Map<number, SectionTitle & {
     } else {
       inParagraph = true;
     }
-    if (!isInItem) list.startBlock(line);
+    if (!isInItem && !isVerbatim) list.startBlock(line);
+    if (!keepsBlockAttributes(line)) above.clear();
   }
   return titles;
+}
+
+/**
+ * Takes the byte order mark off the first line of a file, where it hides attributes or a condition. In front of
+ * other text it stays, as places in the text are counted with it.
+ *
+ * @param line - The first line.
+ * @returns The line to read.
+ */
+export function withoutByteOrderMark(line: string): string {
+  const bare = line.startsWith(BYTE_ORDER_MARK) ? line.slice(1) : line;
+  return BLOCK_ATTRIBUTES_RE.test(bare) || conditionalLineKind(bare) !== null ? bare : line;
 }
 
 /** Escapes a string for literal use inside a `RegExp`. */

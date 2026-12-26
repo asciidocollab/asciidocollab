@@ -73,14 +73,14 @@ export class HeaderReader {
     const { attributes, recorder, isNested } = this.context;
     if (above.id?.place) recorder.add({ type: 'anchor', id: above.id.id, place: above.id.place, isTarget: true, isNested });
     const text = this.linesAbove.readTitle(reader, title, above, 'document', 0);
-    const shown = attributes.get('doctitle') || attributes.substitute(withEntities(text));
+    const shown = attributes.get('doctitle') || attributes.substitute(withEntities(text), 'keep');
     attributes.setFromHeader('doctitle', shown);
     if (title.isUnderlined && !attributes.isLocked('compat-mode')) attributes.setFromHeader('compat-mode', '');
     const separator = above.get('separator');
-    if (separator && !attributes.isLocked('title-separator')) attributes.setFromHeader('title-separator', separator);
+    if (separator !== undefined && !attributes.isLocked('title-separator')) attributes.setFromHeader('title-separator', separator);
     for (const name of ['role', 'reftext']) {
       const value = above.get(name);
-      if (value) attributes.setFromHeader(name, value);
+      if (value !== undefined) attributes.setFromHeader(name, value);
     }
     this.readLinesBelowTitle(reader);
     // An entry can change the title as attributes show it, but not take it away.
@@ -128,7 +128,7 @@ export class HeaderReader {
     let found: ReadonlyMap<string, string>;
     if (author !== undefined && isChanged('author')) {
       const own = new Map(authorAttributes([author], 'attribute'));
-      if (line === null || isChanged('authorinitials')) own.delete('authorinitials');
+      if (isChanged('authorinitials')) own.delete('authorinitials');
       found = own;
     } else if (authors !== undefined && isChanged('authors')) {
       found = authorAttributes(splitAuthors(authors), 'attribute');
@@ -174,13 +174,14 @@ export class HeaderReader {
    */
   private readNameSection(reader: LineReader, above: BlockAttributes): void {
     const { attributes, recorder } = this.context;
-    const title = attributes.get('doctitle') ?? '';
+    const written = attributes.get('doctitle');
+    const title = written ?? '';
     const open = title.endsWith(')') ? title.indexOf('(', 1) : -1;
-    const fallback = attributes.get('docname') || DEFAULT_COMMAND;
-    attributes.setFromHeader('mantitle', open === -1 ? title || fallback : attributes.substitute(title.slice(0, open).trimEnd()).toLowerCase());
+    const fallback = attributes.get('docname') ?? DEFAULT_COMMAND;
+    attributes.setFromHeader('mantitle', open === -1 ? written ?? fallback : attributes.substitute(title.slice(0, open).trimEnd()).toLowerCase());
     attributes.setFromHeader('manvolnum', open === -1 ? '1' : title.slice(open + 1, -1).trim());
     const name = attributes.get('manname');
-    if (name && attributes.get('manpurpose')) {
+    if (name !== undefined && attributes.has('manpurpose')) {
       if (!attributes.has('manname-title')) attributes.setFromHeader('manname-title', 'Name');
       attributes.setFromHeader('mannames', name);
       return;

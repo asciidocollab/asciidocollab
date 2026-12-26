@@ -951,7 +951,7 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
   });
 
   it('takes an imagesdir the main file unsets above the include as unsetting the project imagesdir too', async () => {
-    // Asciidoctor.js 4.0.8 with the render option `imagesdir=assets@`: main.adoc `:imagesdir!:` then
+    // Asciidoctor.js 4.4.0 with the render option `imagesdir=assets@`: main.adoc `:imagesdir!:` then
     // the include renders the chapter's `image::logo.png[]` as `src="logo.png"`, from the project root.
     await setProjectImagesdir('assets');
     await useMainFile();

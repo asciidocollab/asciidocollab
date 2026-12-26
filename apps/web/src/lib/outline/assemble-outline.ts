@@ -1,4 +1,4 @@
-import type { LinePlace } from '@asciidocollab/asciidoc-core';
+import { DOCUMENT_START, type LineStart } from '@asciidocollab/asciidoc-core';
 import { assembleIncludes, type UnresolvedInclude } from '@/workers/assemble-includes';
 import { regionLines, withRenderGating } from '@/lib/asciidoc/region-scope';
 import { computeHeadingLevels, headingTitle } from '@/lib/codemirror/asciidoc-effective-levels';
@@ -84,14 +84,14 @@ function extractHeadingsFromText(
   scope: ReadonlyMap<string, string>,
   regionStart: ReadonlyMap<string, string>,
   inheritedOffset: number,
-  firstPlace: LinePlace,
+  firstLine: LineStart | undefined,
   getProvenance: (lineNumber: number) => { sourceFileId: string; sourcePath: string; sourceLine: number; isOpenFile: boolean },
 ): SectionOutlineEntry[] {
   const entries: SectionOutlineEntry[] = [];
   const lines = documentText.split('\n');
   // Regions and levels decide in document order from what is in effect at the top of the text. An attribute
   // entry in a verbatim or comment block, or in the middle of a paragraph, is text.
-  const { inactive: inactiveLines, read, literal, places } = regionLines(documentText, regionStart, firstPlace);
+  const { inactive: inactiveLines, read, literal, places } = regionLines(documentText, regionStart, firstLine);
   // Index headings by 1-based line so each title can resolve against the attribute scope accumulated
   // up to that point as we walk the document in order.
   const headingByLine = new Map<number, ReturnType<typeof computeHeadingLevels>[number]>();
@@ -149,7 +149,7 @@ export function assembleOutline(input: AssembleOutlineInput): AssembledOutline {
     const content = readFile(openFilePath);
     const entries = content === null
       ? []
-      : extractHeadingsFromText(content, scope, fileStart, 0, isIncluded ? 'unknown' : 'start', (line) => ({
+      : extractHeadingsFromText(content, scope, fileStart, 0, isIncluded ? undefined : DOCUMENT_START, (line) => ({
           sourceFileId: openFileId,
           sourcePath: openFilePath,
           sourceLine: line,
@@ -175,7 +175,7 @@ export function assembleOutline(input: AssembleOutlineInput): AssembledOutline {
 
   // Full scope: extract headings over the assembled text with provenance from the source map.
   const rootFileId = fileIdForPath(rootPath);
-  const entries = extractHeadingsFromText(content, scope, rootStart, 0, 'start', (assembledLine) => {
+  const entries = extractHeadingsFromText(content, scope, rootStart, 0, DOCUMENT_START, (assembledLine) => {
     const entry = lineToSource[assembledLine - 1];
     if (entry === undefined) {
       return { sourceFileId: openFileId, sourcePath: openFilePath, sourceLine: assembledLine, isOpenFile: true };

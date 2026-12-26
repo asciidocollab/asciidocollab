@@ -437,7 +437,7 @@ describe('createLinkHandler — attribute and imagesdir resolution', () => {
 });
 
 describe('createLinkHandler — an image resolves where Asciidoctor renders it', () => {
-  // Asciidoctor.js 4.0.8 renders main.adoc (`:imagesdir: a`, include ch.adoc, `:imagesdir: b`, include
+  // Asciidoctor.js 4.4.0 renders main.adoc (`:imagesdir: a`, include ch.adoc, `:imagesdir: b`, include
   // ch.adoc) with ch.adoc (`image::x.png[]`, `:imagesdir: c`, `image::y.png[]`) as a/x.png, c/y.png,
   // b/x.png, c/y.png; with the render option `imagesdir=proj@` and no line in the document, as proj/x.png.
   const PATH_OF: Record<string, string> = { main: 'main.adoc', chapter: 'ch.adoc' };

@@ -13,6 +13,7 @@
 // written to do — so this file stands apart from it, with no module mock in sight.
 
 import DOMPurify from 'dompurify';
+import { renderWithAsciidoctor } from '../helpers/render-with-asciidoctor';
 
 /** The sanitizer configuration the preview boundary applies, shared by both call shapes below. */
 const PREVIEW_PROFILE = { USE_PROFILES: { html: true } } as const;
@@ -179,6 +180,20 @@ describe('preview sanitization — the same verdict whether it returns markup or
       for (const attribute of element.attributes) {
         expect(attribute.name.startsWith('on')).toBe(false);
         expect(attribute.value.replaceAll(/\s/g, '').toLowerCase()).not.toContain('javascript:');
+      }
+    }
+  });
+
+  it('takes the handler out of HTML that a document hands through, in the preview and in the export', () => {
+    // An empty list of steps and a `pass` macro leave the text as it is written.
+    const content = 'pass:[<img src="x" onerror="alert(1)">]\n\n[subs=]\n<img src="y" onerror="alert(2)">\n';
+    const rendered = renderWithAsciidoctor([{ content }, { content, sourceLineHints: false }]);
+
+    for (const html of rendered) {
+      expect(html.match(/onerror/g)).toHaveLength(2);
+      for (const clean of [sanitizeToMarkup(html), sanitizeToNodesThenRead(html)]) {
+        expect(clean.match(/<img src="[xy]">/g)).toHaveLength(2);
+        expect(clean).not.toContain('onerror');
       }
     }
   });

@@ -4,9 +4,12 @@
  * inside a verbatim range so code samples documenting AsciiDoc do not produce false references,
  * anchors, or attribute definitions. The single copy shared by the server (@asciidocollab/domain) and the editor (apps/web).
  */
-import { VERBATIM_FENCE_RE, COMPOUND_FENCE_RE, DELIMITER_LINE_RE, isBoundaryBlockConstruct, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, isListItemLine } from './grammar';
-import { setextTitleLevel } from './headings';
-import { keepsBlockAttributes, PARAGRAPH_STYLES, STYLE_RE } from './list-scope';
+import { VERBATIM_FENCE_RE, COMPOUND_FENCE_RE, DELIMITER_LINE_RE, isBoundaryBlockConstruct, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, VALUE_CONTINUATION_RE, INLINE_SET_RE, isListItemLine, isTermLine } from './grammar';
+import { withoutByteOrderMark, setextTitleLevel } from './headings';
+import { cutStyle, keepsBlockAttributes, STYLE_RE } from './list-scope';
+import { StyleAbove } from './style-above';
+import { VERBATIM_STYLES } from '../reader/block-styles';
+import { isBreak, isIndented } from '../reader/line-grammar';
 
 /** A section title written with its own marker, which no underline turns into another. */
 const MARKED_TITLE_RE = /^(?:={1,6}|#{1,6})[ \t]+\S/;
@@ -33,7 +36,15 @@ export function rangeOf(match: RegExpMatchArray): TextSpan {
 
 /** Whether `pos` falls inside any of the (ascending, non-overlapping) ranges. */
 export function isInRanges(pos: number, ranges: readonly TextSpan[]): boolean {
-  return ranges.some((range) => pos >= range.from && pos < range.to);
+  // Files hold thousands of ranges and of positions to look for, so half of what is left is ruled out at a time.
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ranges[middle].to <= pos) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low].from <= pos;
 }
 
 /** The style that makes an open block a comment. */
@@ -43,6 +54,15 @@ const COMMENT_STYLE = 'comment';
 export function isCommentStyle(line: string): boolean {
   return BLOCK_ATTRIBUTES_RE.test(line) && STYLE_RE.exec(line)?.[1] === COMMENT_STYLE;
 }
+
+/** The style an attribute line names, or undefined without one. */
+function styleNamedOn(line: string): string | undefined {
+  const named = STYLE_RE.exec(line);
+  return named === null ? undefined : cutStyle(named[1]);
+}
+
+/** What the fence of a table starts with. */
+const TABLE_START_RE = /^[|,:!]/;
 
 /** The fence of an open block. */
 const OPEN_BLOCK_FENCE = '--';
@@ -66,6 +86,14 @@ export class VerbatimScope {
   private inHeader = false;
   /** In a paragraph its style shows as it is, up to a blank line: an attribute line there is text. */
   private isShown = false;
+  /** What the attribute lines above say of a paragraph, which can also stand in a list item. */
+  private above = new StyleAbove();
+  /** In a paragraph no markup counts in, up to a blank line. */
+  private hidesMarkup = false;
+  /** Right under the first line of a list item, whose text an attribute line goes on with. */
+  private isUnderItem = false;
+  /** The value of the entry above goes on. */
+  private isValueNext = false;
 
   /**
    * A follower of its own that starts where this one is.
@@ -73,7 +101,7 @@ export class VerbatimScope {
    * @returns A follower whose reading leaves this one where it is.
    */
   copy(): VerbatimScope {
-    return Object.assign(new VerbatimScope(), this);
+    return Object.assign(new VerbatimScope(), this, { above: this.above.copy() });
   }
 
   /**
@@ -83,6 +111,15 @@ export class VerbatimScope {
    */
   isOpen(): boolean {
     return this.closing !== null;
+  }
+
+  /**
+   * Whether the line read last is a paragraph's in which neither references nor macros count, though it is text to read.
+   *
+   * @returns `true` where the attributes above the paragraph say so.
+   */
+  isWithoutMarkup(): boolean {
+    return this.hidesMarkup;
   }
 
   /**
@@ -109,7 +146,7 @@ export class VerbatimScope {
    * @returns A text that is the same where every line below stands the same.
    */
   standing(): string {
-    return JSON.stringify([this.openBlocks(), this.blockStartLine, this.atBlockStart, this.inList, this.style, this.inHeader, this.isShown]);
+    return JSON.stringify([this.openBlocks(), this.blockStartLine, this.atBlockStart, this.inList, this.style, this.inHeader, this.isShown, this.above, this.hidesMarkup, this.isUnderItem, this.isValueNext]);
   }
 
   /**
@@ -126,34 +163,39 @@ export class VerbatimScope {
    * Takes the next line in.
    *
    * @param line - The line, without its newline.
+   * @param below - The line below it, for a caller that knows it, as that can make the line a title.
    * @returns Whether it is in a block, the fences included, or is a comment line.
    */
-  read(line: string): boolean {
+  read(line: string, below = ''): boolean {
     if (this.closing !== null) {
       // A verbatim block ends only on a fence equal to the one that opened it.
       if (line.trimEnd() === this.closing) this.closing = null;
       return true;
     }
     const titleLine = this.blockStartLine;
+    const mayBeItem = this.inList || this.atBlockStart;
     const blank = line.trim() === '';
     const isItem = isListItemLine(line);
     const mayBeTitle = this.enclosing.length === 0 && !(this.inList && isItem) && !MARKED_TITLE_RE.test(line);
     this.blockStartLine = this.atBlockStart && !blank && mayBeTitle ? line : null;
     if (!blank && (isItem || this.atBlockStart)) this.inList = isItem;
-    this.inHeader = !blank && (this.inHeader || DOCUMENT_TITLE_RE.test(line));
+    this.inHeader = !blank && (this.inHeader || (DOCUMENT_TITLE_RE.test(line) && !this.above.isStyled()));
     this.atBlockStart = blank ||
-      (this.atBlockStart && (isBoundaryBlockConstruct(line) || SECTION_TITLE_RE.test(line))) || (!this.inList && BLOCK_ATTRIBUTES_RE.test(line));
+      (this.atBlockStart && (isBoundaryBlockConstruct(line) || SECTION_TITLE_RE.test(line) || (this.above.isStyled() && DOCUMENT_TITLE_RE.test(line)))) || (!this.inList && BLOCK_ATTRIBUTES_RE.test(line));
     const { style } = this;
     // Right under a list item, an attribute line is text of the item.
-    if (BLOCK_ATTRIBUTES_RE.test(line)) this.style = this.atBlockStart && !this.inHeader && !this.isShown ? STYLE_RE.exec(line)?.[1] ?? style : undefined;
+    if (BLOCK_ATTRIBUTES_RE.test(line)) this.style = this.atBlockStart && !this.inHeader && !this.isShown ? styleNamedOn(line) ?? style : undefined;
     else if (!blank && !keepsBlockAttributes(line)) this.style = undefined;
-    const isStyledText = style !== undefined && PARAGRAPH_STYLES.has(style) && !keepsBlockAttributes(line);
-    this.isShown = !blank && (this.isShown || isStyledText);
+    const isTitle = this.enclosing.length === 0 && (MARKED_TITLE_RE.test(line) || setextTitleLevel(this.blockStartLine ?? '', below) !== null);
+    this.followMarkup(line, isItem && mayBeItem && !isBreak(line.trimEnd()), isTitle);
+    const isStyledText = style !== undefined && VERBATIM_STYLES.has(style) && !keepsBlockAttributes(line) && !isTitle;
+    this.isShown = !blank && line.trimEnd() !== '+' && (this.isShown || isStyledText);
     // Match the RAW line (not trimmed): fences and `//` comments are only recognized at column 0.
     // The underline of a two-line section title is no fence.
     const titleLevel = titleLine === null ? null : setextTitleLevel(titleLine, line);
     if (titleLevel !== null) {
       this.inHeader = titleLevel === 0;
+      this.hidesMarkup = false;
       this.blockStartLine = null;
       this.atBlockStart = true;
       return false;
@@ -167,6 +209,7 @@ export class VerbatimScope {
     if (fence !== null || isCommentBlock) {
       this.closing = fence ?? OPEN_BLOCK_FENCE;
       this.isShown = false;
+      this.hidesMarkup = false;
       // The line below the block starts another, and the fence is no title for it to underline.
       this.blockStartLine = null;
       this.atBlockStart = true;
@@ -174,6 +217,7 @@ export class VerbatimScope {
     }
     if (compound !== undefined) {
       this.isShown = false;
+      this.hidesMarkup = false;
       const opened = this.enclosing.lastIndexOf(compound);
       this.enclosing = opened === -1 ? [...this.enclosing, compound] : this.enclosing.slice(0, opened);
       this.atBlockStart = true;
@@ -181,6 +225,26 @@ export class VerbatimScope {
     }
     // `//` line comment at column 0 (a 4+ `////` fence was already handled as a block delimiter).
     return line.startsWith('//');
+  }
+
+  /** Follows the paragraphs in which no markup counts. */
+  private followMarkup(line: string, isItem: boolean, isTitle: boolean): void {
+    const isText = this.isUnderItem || this.isShown || this.inHeader || this.enclosing.some((fence) => TABLE_START_RE.test(fence));
+    // Attribute lines right under an item are text of it, the second as the first.
+    this.isUnderItem = (isItem && !isTermLine(line)) || (this.isUnderItem && BLOCK_ATTRIBUTES_RE.test(line));
+    const isValue = this.isValueNext && line.trim() !== '';
+    this.isValueNext = (isValue || line.startsWith(':')) && VALUE_CONTINUATION_RE.test(line);
+    if (isValue) return;
+    if (BLOCK_ATTRIBUTES_RE.test(line)) {
+      this.hidesMarkup = false;
+      if (!isText) this.above.add(line);
+    } else if (line.trim() === '' || line.trimEnd() === '+' || isItem) {
+      this.hidesMarkup = false;
+      if (isItem) this.above.clear();
+    } else if (!keepsBlockAttributes(line)) {
+      this.hidesMarkup ||= (isIndented(line) || !isBoundaryBlockConstruct(line)) && !isTitle && this.above.hidesMarkup(line);
+      this.above.clear();
+    }
   }
 }
 
@@ -193,17 +257,34 @@ export class VerbatimScope {
  * region counts, as nothing here says which the render reads.
  */
 export function verbatimRanges(content: string): TextSpan[] {
+  return rangesOf(content, () => false);
+}
+
+/**
+ * The ranges in which neither references nor macros count: the {@link verbatimRanges}, and the paragraphs whose
+ * attributes ask for that (`[subs=quotes]`), which are text to read all the same.
+ *
+ * @param content - The file's full text.
+ * @returns The ranges, in document order.
+ */
+export function rangesWithoutMarkup(content: string): TextSpan[] {
+  return rangesOf(content, (scope) => scope.isWithoutMarkup());
+}
+
+/** The lines in blocks and comments, and those `isTaken` says of once a follower has read them. */
+function rangesOf(content: string, isTaken: (scope: VerbatimScope) => boolean): TextSpan[] {
   const ranges: TextSpan[] = [];
   const scope = new VerbatimScope();
   let cursor = 0;
   let open: number | null = null;
-  for (const line of content.split('\n')) {
+  const lines = content.split('\n');
+  for (const [index, line] of lines.entries()) {
     const start = cursor;
     cursor += line.length + 1; // account for the consumed newline
-    const isLiteral = scope.read(line);
+    const isLiteral = scope.read(index === 0 ? withoutByteOrderMark(line) : line, lines[index + 1]);
     if (scope.isOpen()) {
       open ??= start;
-    } else if (isLiteral) {
+    } else if (isLiteral || isTaken(scope)) {
       ranges.push({ from: open ?? start, to: start + line.length });
       open = null;
     }
@@ -473,4 +554,21 @@ function scanBlock(content: string, from: number, to: number, ranges: LiteralSpa
     }
     index++;
   }
+}
+
+/**
+ * The inline assignments of a text (`{set:name:value}`), without those a `pass:` macro shows as they are.
+ *
+ * @param content - The text.
+ * @returns The matches of {@link INLINE_SET_RE}, in order.
+ */
+export function inlineSetsIn(content: string): RegExpExecArray[] {
+  const sets = [...content.matchAll(INLINE_SET_RE)];
+  if (sets.length === 0) return sets;
+  const literal = literalInlineSpans(content, []).filter((span) => content.startsWith('pass:', span.from) && !span.live.includes('attributes'));
+  let next = 0;
+  return sets.filter(({ index }) => {
+    while (next < literal.length && literal[next].to <= index) next++;
+    return next === literal.length || index < literal[next].from;
+  });
 }

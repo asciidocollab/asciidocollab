@@ -34,7 +34,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('resolves each target under the imagesdir in effect at its macro', () => {
-      // Asciidoctor.js 4.0.8 renders main.adoc (`:imagesdir: a`, include ch.adoc) with ch.adoc
+      // Asciidoctor.js 4.4.0 renders main.adoc (`:imagesdir: a`, include ch.adoc) with ch.adoc
       // (`image::x.png[]`, `:imagesdir: c`, `image::y.png[]`) as a/x.png then c/y.png.
       const inherited: Record<string, ReadonlyMap<string, string>> = { 'ch.adoc': attributes({ imagesdir: 'a' }) };
       const paths = collectReferencedAssetPaths({

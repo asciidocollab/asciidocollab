@@ -81,8 +81,10 @@ describe('evaluateConditional', () => {
     expect(evaluateConditional(parseConditional('ifeval::[2 != 3]')!, scope({}))).toBe(true);
   });
 
-  test('ifeval ordering with a non-numeric operand compares as strings', () => {
-    expect(evaluateConditional(parseConditional('ifeval::[{x} < beta]')!, scope({ x: '3' }))).toBe(true); // "3" < "beta"
+  test('ifeval compares quoted operands as strings, and takes text without quotes for 0', () => {
+    expect(evaluateConditional(parseConditional('ifeval::["{x}" < "beta"]')!, scope({ x: '3' }))).toBe(true);
+    expect(evaluateConditional(parseConditional('ifeval::[{x} < beta]')!, scope({ x: '3' }))).toBe(false);
+    expect(evaluateConditional(parseConditional('ifeval::[{x} > beta]')!, scope({ x: '3' }))).toBe(true);
   });
 
   test('ifeval with an unknown operator is false', () => {

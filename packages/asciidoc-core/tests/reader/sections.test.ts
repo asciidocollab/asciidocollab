@@ -51,12 +51,14 @@ describe('the parts of a book', () => {
     expect(titlesOf(`${BOOK}= Part\n\n== Chapter\n\n[appendix]\n= Extra\n\n[colophon]\n= Made by\n\n[dedication]\n== To you`)).toEqual(['document 0 Guide', 'section 0 Part', 'section 1 Chapter', 'section 1 Extra', 'section 1 Made by', 'section 1 To you']);
   });
 
-  it('stay level 0 in an article', () => {
-    expect(titlesOf('= Guide\n\n[appendix]\n= Extra')).toEqual(['document 0 Guide', 'section 0 Extra']);
+  it('are none in an article, where a special section has level 1 as well', () => {
+    expect(titlesOf('= Guide\n\n= Part\n\n[appendix]\n= Extra')).toEqual(['document 0 Guide', 'section 0 Part', 'section 1 Extra']);
   });
 
-  it('keep the doctype of the header', () => {
-    expect(titlesOf('= Guide\n\n:doctype: book\n\n[appendix]\n= Extra')).toEqual(['document 0 Guide', 'section 0 Extra']);
+  it('keep the doctype of the header, which tells how deep an abstract is', () => {
+    expect(titlesOf('= Guide\n\n:doctype: book\n\n[appendix]\n= Extra')).toEqual(['document 0 Guide', 'section 1 Extra']);
+    expect(titlesOf('= Guide\n\n:doctype: book\n\n[abstract]\n=== Short')).toEqual(['document 0 Guide', 'section 2 Short']);
+    expect(titlesOf(`${BOOK}[abstract]\n=== Short`)).toEqual(['document 0 Guide', 'section 1 Short']);
   });
 
   it('show an introduction only at their start', () => {

@@ -248,9 +248,9 @@ function unescapeHtml(value: string): string {
 // attribute, so `AttributeList` reads it as everything up to the next comma — or, quoted, as
 // everything up to the closing quote, commas included (`attribute_list.js`, `#parseAttribute` /
 // `#parseAttributeValue`) — and `convert_listing` interpolates whatever that was straight into
-// `class="language-${lang}" data-lang="${lang}"` with no escaping at all (`converter/html5.js:904`).
+// `class="language-${lang}" data-lang="${lang}"` with no escaping at all (`converter/html5.js:903`).
 // A fenced block is the same story from the other end: the fence's tail up to a comma, trimmed
-// (`parser.js`, the `fenced_code` case). Rendered against 4.0.8, `[source,foo bar]` emits
+// (`parser.js`, the `fenced_code` case). Rendered against 4.4.0, `[source,foo bar]` emits
 // `class="language-foo bar"`, `[source,"a\"b"]` emits `class="language-a"b"` — an attribute the engine
 // itself has already broken — and `[source,rubisé]` emits the accented name verbatim.
 //
@@ -1279,10 +1279,10 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     }
 
     // Say where the title came from, so a click on it works. The title's <h1> has an id only when the
-    // author gave it one, and no class, which tells it from a level-0 section's.
+    // author gave it one, and a class only for a role, which tells it from a level-0 section's.
     if (wantSourceLineHints && documentTitleOrigin !== null) {
       const hint = sourceAttributes(documentTitleOrigin);
-      html = html.replace(/<h1( id="[^"]*")?>/, (_, id: string | undefined) => `<h1${id ?? ''}${hint}>`);
+      html = html.replace(/<h1((?: id="[^"]*")?)((?: class="(?!sect0")[^"]*")?)>/, (_, id: string, role: string) => `<h1${id}${hint}${role}>`);
     }
 
     const finishedAt = performance.now();

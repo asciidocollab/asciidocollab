@@ -1,50 +1,9 @@
-import { selectTaggedLines } from '../extraction/include-selectors';
+import { partsOf, selectNumberedLines, selectTaggedLines } from './include-selection';
 import { textOf, type ListedAttributes } from './attribute-list';
 import { BYTE_ORDER_MARK, linesOf, offsetIn, partOf, withoutTrailingBlanks, type SourceLine } from './source-line';
 
 /** Wider indents than anybody writes are cut, so that one number cannot fill the memory. */
 const MAX_INDENT = 100;
-
-/** The names or ranges in a value, which stand between commas, or where there are none between semicolons. */
-const partsOf = (value: string): string[] => value.split(value.includes(',') ? ',' : ';');
-
-/**
- * The lines whose numbers a value of `lines` names, or null for a value without any number, which asks for nothing.
- * Asciidoctor goes through the file once and waits for the lowest number that is left. A number no line has keeps out
- * what stands behind it.
- */
-function linesNumbered(lines: readonly SourceLine[], value: string): readonly SourceLine[] | null {
-  const starts = new Map<number, number>();
-  const add = (first: number, last: number): void => {
-    // The number behind that of the last line stands for all that no line has.
-    const from = Math.min(Math.max(0, first), lines.length + 1);
-    starts.set(from, Math.max(starts.get(from) ?? 0, Math.min(last, lines.length + 1)));
-  };
-  let isOpen = false;
-  for (const part of partsOf(value)) {
-    const at = part.indexOf('..');
-    const first = Number.parseInt(part, 10);
-    const last = at === -1 ? first : Number.parseInt(part.slice(at + 2), 10);
-    const goesOn = at !== -1 && (part.length === at + 2 || last < 0);
-    if (Number.isNaN(first) && (at === -1 || goesOn)) {
-      // What is no number is waited for in vain.
-      if (starts.size === 0) return [];
-      break;
-    }
-    if (goesOn) add(first, first);
-    else if (first <= last) add(first, last);
-    isOpen ||= goesOn;
-  }
-  if (starts.size === 0) return null;
-  if (starts.has(0)) return [];
-  let covered = 0;
-  let highest = 0;
-  for (const last of starts.values()) highest = Math.max(highest, last);
-  return lines.filter((_, index) => {
-    covered = Math.max(covered, starts.get(index + 1) ?? 0);
-    return index < covered || (isOpen && index >= highest);
-  });
-}
 
 /**
  * The lines of a file as a selection counts them: with the blanks at their ends, by which a tag may be none, and with a
@@ -57,13 +16,15 @@ function countedLines(content: string, file: string): readonly SourceLine[] {
     if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: content.slice(above.from, line.from + line.text.length) };
     else counted.push(line);
   }
+  if (counted.at(-1)?.text === '') counted.pop();
   return counted;
 }
 
 /** The lines an include asks for by number or tag, or null where it asks for all of them. */
 function selectedLines(content: string, file: string, attributes: ListedAttributes): readonly SourceLine[] | null {
   const numbers = textOf(attributes, 'lines');
-  if (numbers) return linesNumbered(countedLines(content, file), numbers);
+  // A selection by number that names none still keeps one by tag from being asked for.
+  if (numbers !== undefined) return selectNumberedLines(countedLines(content, file), numbers);
   const tag = textOf(attributes, 'tag');
   const names = (tag === undefined ? partsOf(textOf(attributes, 'tags') ?? '') : [tag]).filter((name) => name !== '' && name !== '!');
   if (names.length === 0) return null;

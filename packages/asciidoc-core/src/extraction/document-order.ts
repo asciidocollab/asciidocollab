@@ -11,10 +11,10 @@ import type { DocumentOrderEvent } from '../types';
 import { substitutePathAttributes } from '../attribute-substitution';
 import { conditionalLineKind, ConditionalRegionStack, singleLineConditional, type SingleLineConditional } from '../conditional-regions';
 import { gatingScope } from '../render-intrinsics';
-import { ATTR_ENTRY_LINE_RE, INLINE_SET_RE, INCLUDE_RE, VALUE_CONTINUATION_RE, SOFT_SET_SUFFIX } from './grammar';
-import { LineScope } from './line-scope';
-import type { LinePlace } from './paragraph-scope';
-import { isInRanges, type TextSpan } from './text-ranges';
+import { ATTR_ENTRY_LINE_RE, INCLUDE_RE, VALUE_CONTINUATION_RE, SOFT_SET_SUFFIX } from './grammar';
+import { LineScope, type LineStanding } from './line-scope';
+import { HEADER_ATTRIBUTE, HEADER_ENTRY_RE, type LineStart } from './paragraph-scope';
+import { inlineSetsIn, isInRanges, type TextSpan } from './text-ranges';
 
 /**
  * The one attribute whose resolved VALUE is owned exclusively by `level-offset.ts` (it is
@@ -54,9 +54,40 @@ export function stripReservedAttributes(attributes: ReadonlyMap<string, string>)
  */
 export type WalkEvent =
   | Exclude<DocumentOrderEvent, { kind: 'include' }>
-  | (Extract<DocumentOrderEvent, { kind: 'include' }> & { place: LinePlace })
+  | (Extract<DocumentOrderEvent, { kind: 'include' }> & { standing: LineStart })
   | { kind: 'region-open'; pos: number; line: string; isLine?: true }
   | { kind: 'region-close'; pos: number };
+
+/** The value of an attribute entry with the lines it goes on over. */
+interface WrappedValue {
+  /** The lines joined by single spaces, a soft-set mark at the end included. */
+  readonly value: string;
+  /** The index of the last line it takes in. */
+  readonly last: number;
+}
+
+/**
+ * Joins the value of an attribute entry with the lines below it that it goes on over.
+ *
+ * @param first - What stands of it on the line of the entry.
+ * @param lines - The lines of the file.
+ * @param index - The index of that line.
+ * @returns The whole value, and where it ends.
+ */
+export function wrappedValue(first: string, lines: readonly string[], index: number): WrappedValue {
+  const parts: string[] = [];
+  let part = first;
+  let last = index;
+  // Only the last part is looked at, so that a value over many lines takes no longer than its length.
+  while (VALUE_CONTINUATION_RE.test(part) && last + 1 < lines.length) {
+    const kept = part.replace(VALUE_CONTINUATION_RE, '').trim();
+    if (kept !== '') parts.push(kept);
+    last += 1;
+    // The space in front of it makes a lone backslash go on too.
+    part = ` ${lines[last].trim()}`;
+  }
+  return { value: [...parts, last === index ? part : part.slice(1)].join(' '), last };
+}
 
 /** One attribute-entry line and the characters it occupies, as scanned by {@link attributeEntrySpans}. */
 interface AttributeEntrySpan {
@@ -88,7 +119,8 @@ function attributeEntrySpans(content: string): AttributeEntrySpan[] {
     const start = cursor;
     cursor += lines[index].length + 1;
     const { place, isLiteral } = scope.read(lines[index]);
-    if (place === 'text' || isLiteral) continue;
+    // One that Asciidoctor ignores below the header is an entry all the same, and its line shows nowhere.
+    if ((place === 'text' && !HEADER_ENTRY_RE.test(lines[index])) || isLiteral) continue;
     const held = singleLineConditional(lines[index]);
     const from = start + (held?.start ?? 0);
     let to = held === null ? cursor : from + held.text.length;
@@ -99,9 +131,8 @@ function attributeEntrySpans(content: string): AttributeEntrySpan[] {
       entries.push({ span: { from, to }, isSet: false });
       continue;
     }
-    let raw = match[2];
-    while (VALUE_CONTINUATION_RE.test(raw) && index + 1 < lines.length) {
-      raw = raw.replace(VALUE_CONTINUATION_RE, '').trimEnd() + ' ' + lines[index + 1].trim();
+    const { last } = wrappedValue(match[2], lines, index);
+    while (index < last) {
       index += 1;
       scope.read(lines[index]);
       cursor += lines[index].length + 1;
@@ -145,7 +176,7 @@ export function attributeEntryLineRanges(content: string): TextSpan[] {
 /** An `include::` directive of a file, and whether what it brings is shown as it is. */
 export interface IncludeDirective {
   /** The match of the grammar's include pattern: group 1 is the target, group 2 the attribute list. */
-  readonly match: RegExpMatchArray;
+  readonly match: RegExpExecArray;
   /** True inside a listing, literal or passthrough block. */
   readonly verbatim: boolean;
 }
@@ -190,6 +221,12 @@ function includesOnLine(line: string, start: number, held: SingleLineConditional
   return directives;
 }
 
+/** Where a line of a file stands that is shown as it is. */
+const SHOWN: LineStanding = { place: 'unknown', isLiteral: true, isWithoutMarkup: false, isBelowHeader: false };
+
+/** Whether an attribute is one that only the header of a document sets. */
+const isOfHeader = (name: string): boolean => name.toLowerCase() === HEADER_ATTRIBUTE;
+
 /** What a walk decides the conditional regions of a file with, as it follows the events. */
 export interface RegionDecisions {
   /**
@@ -224,7 +261,7 @@ export interface FileReading {
    * Where the first line of the file stands: as the include that brings it tells, or a block's start for the
    * main document. By default a file on its own, which says less.
    */
-  readonly firstPlace?: LinePlace;
+  readonly start?: LineStart;
   /**
    * Follows the lines from the file's first one, for a caller that tells it more or asks where the file ends.
    * It says itself where the first line stands.
@@ -254,14 +291,14 @@ export interface FileReading {
  * @param reading - How the file is read.
  * @returns The events, in document order.
  */
-export function* documentOrderEvents(content: string, { regions, isVerbatim = false, firstPlace, scope: follower }: FileReading = {}): Generator<WalkEvent, undefined> {
+export function* documentOrderEvents(content: string, { regions, isVerbatim = false, start: firstLine, scope: follower }: FileReading = {}): Generator<WalkEvent, undefined> {
   if (isVerbatim && !content.includes('include::')) return;
   // Verbatim/comment regions (listing/literal/passthrough/comment blocks + `//` lines): an
   // attribute-looking line or `{set:}` INSIDE one is literal sample text, so a code sample documenting
   // AsciiDoc cannot pollute scope. The preprocessor still reads the conditional and include directives
   // there, before any block is parsed, except in a comment block. A file shown as it is has no blocks.
-  const scope = isVerbatim ? null : follower ?? new LineScope(firstPlace);
-  const inlineSets = isVerbatim ? [] : [...content.matchAll(INLINE_SET_RE)];
+  const scope = isVerbatim ? null : follower ?? new LineScope(firstLine);
+  const inlineSets = isVerbatim ? [] : inlineSetsIn(content);
   let nextSet = 0;
   const lines = content.split('\n');
   let cursor = 0;
@@ -282,15 +319,16 @@ export function* documentOrderEvents(content: string, { regions, isVerbatim = fa
     const isDirectiveless = scope?.isInComment() === true;
     const held = isDirectiveless ? null : singleLineConditional(line);
     if (held !== null) yield { kind: 'region-open', pos: start, line: held.opener, isLine: true };
-    const { place, isLiteral } = scope?.read(line, regions?.isActive()) ?? { place: 'unknown', isLiteral: true };
+    const standing: LineStanding = scope?.read(line, regions?.isActive()) ?? SHOWN;
+    const { place, isLiteral, isWithoutMarkup } = standing;
     const text = held?.text ?? line;
     const textStart = start + (held?.start ?? 0);
     // In a verbatim/comment block or a paragraph an entry is literal text.
-    const entry = isLiteral || place === 'text' ? null : ATTR_ENTRY_LINE_RE.exec(text);
+    const entry = isLiteral || isWithoutMarkup || place === 'text' ? null : ATTR_ENTRY_LINE_RE.exec(text);
     if (entry === null) {
       if (!isDirectiveless && line.includes('include::')) {
         for (const { match } of includesOnLine(line, start, held, isLiteral)) {
-          yield { kind: 'include', pos: match.index ?? 0, match, place, ...(isLiteral ? { verbatim: true } : {}) };
+          yield { kind: 'include', pos: match.index, match, standing, ...(isLiteral ? { verbatim: true } : {}) };
         }
       }
     } else {
@@ -299,21 +337,21 @@ export function* documentOrderEvents(content: string, { regions, isVerbatim = fa
         // A set entry: join `\`-continued lines into a single value. An `include::` on a continuation line is
         // value TEXT, not a directive. The raw value (soft-set `@` marker still attached) is carried through;
         // precedence is applied in applyAttributeEvent.
-        value = entry[2];
-        while (VALUE_CONTINUATION_RE.test(value) && index + 1 < lines.length) {
+        const wrapped = wrappedValue(entry[2], lines, index);
+        while (index < wrapped.last) {
           index += 1;
-          value = value.replace(VALUE_CONTINUATION_RE, '').trimEnd() + ' ' + lines[index].trim();
           scope?.read(lines[index]);
           cursor += lines[index].length + 1;
         }
-        value = value.trimEnd();
+        value = wrapped.value.trimEnd();
       }
       yield { kind: 'attribute', pos: textStart, name: (entry[1] ?? entry[3] ?? entry[4]).toLowerCase(), value };
     }
     // Inline `{set:}` assignments, but for those in a value or a verbatim block.
     for (; nextSet < inlineSets.length && inlineSets[nextSet].index < cursor; nextSet += 1) {
       const { index: pos, 1: name, 2: value = null } = inlineSets[nextSet];
-      if (!isLiteral && entry?.[2] === undefined) yield { kind: 'inline-set', pos, name: name.toLowerCase(), value };
+      if (isLiteral || isWithoutMarkup || entry?.[2] !== undefined || (standing.isBelowHeader && isOfHeader(name))) continue;
+      yield { kind: 'inline-set', pos, name: name.toLowerCase(), value };
     }
     if (held !== null) yield { kind: 'region-close', pos: textStart + text.length };
   }
@@ -377,8 +415,9 @@ export function applyAttributeEvent(
  * @param line - One physical line of content.
  * @param attributes - The accumulator, mutated in place.
  * @param isText - True when the line goes on with a paragraph, where only its inline assignments count.
+ * @param isBelowHeader - True when the header of the document is over, as {@link LineStanding} tells.
  */
-export function applyLineAttributes(line: string, attributes: Map<string, string>, isText = false): void {
+export function applyLineAttributes(line: string, attributes: Map<string, string>, isText = false, isBelowHeader = false): void {
   const entry = isText ? null : ATTR_ENTRY_LINE_RE.exec(line);
   if (entry !== null) {
     const unsetName = entry[3] ?? entry[4];
@@ -389,7 +428,8 @@ export function applyLineAttributes(line: string, attributes: Map<string, string
     }
   }
   // Inline `{set:name:value}` / `{set:name!}` assignments anywhere on the line.
-  for (const match of line.matchAll(INLINE_SET_RE)) {
+  for (const match of inlineSetsIn(line)) {
+    if (isBelowHeader && isOfHeader(match[1])) continue;
     const value = match[2] === undefined ? null : match[2];
     applyAttributeEvent({ kind: 'inline-set', pos: 0, name: match[1].toLowerCase(), value }, attributes);
   }

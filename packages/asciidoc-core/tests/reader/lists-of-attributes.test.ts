@@ -59,7 +59,7 @@ describe('the steps a text goes through', () => {
   const usual: readonly Substitution[] = ['specialcharacters', 'callouts'];
 
   it.each<[string | undefined, readonly Substitution[]]>([
-    [undefined, usual], ['', usual], ['none', []], ['quotes, macros', ['quotes', 'macros']], ['+quotes', ['specialcharacters', 'callouts', 'quotes']], ['quotes+', ['quotes', 'specialcharacters', 'callouts']],
+    [undefined, usual], ['', []], ['none', []], ['quotes, macros', ['quotes', 'macros']], ['+quotes', ['specialcharacters', 'callouts', 'quotes']], ['quotes+', ['quotes', 'specialcharacters', 'callouts']],
     ['-callouts', ['specialcharacters']], ['nope', []], ['verbatim,specialchars', ['specialcharacters', 'callouts']], ['normal', ['specialcharacters', 'quotes', 'attributes', 'replacements', 'macros', 'post_replacements']],
   ])('are those that `subs` asks for with %j', (written, expected) => {
     expect(resolveSubstitutions(written, usual)).toEqual(expected);

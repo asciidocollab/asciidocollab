@@ -55,6 +55,17 @@ describe('assembleIncludes shared primitive', () => {
     expect(result.unresolved).toEqual([{ from: 'main.adoc', target: 'gone.adoc', reason: 'not-found' }]);
   });
 
+  it.each([
+    ['in the title of the document', '= Doc {set:compat-mode:}', 'Child body'],
+    ['in the title of a section, as Asciidoctor does', '= Doc\n\n== One {set:compat-mode:}', 'include::child.adoc[]'],
+  ])('decides an include by an assignment of compat-mode %s', (_where, above, last) => {
+    const { content } = assembleIncludes('main.adoc', deps({
+      'main.adoc': `${above}\n\nifdef::compat-mode[]\ninclude::child.adoc[]\nendif::[]`,
+      'child.adoc': 'Child body',
+    }));
+    expect(content.split('\n').at(-2)).toBe(last);
+  });
+
   it('rejects a remote target via the injected sandbox boundary', () => {
     const result = assembleIncludes('main.adoc', deps({ 'main.adoc': 'include::https://evil/x.adoc[]' }));
     expect(result.unresolved[0].reason).toBe('remote');
@@ -1082,7 +1093,7 @@ describe('assembleIncludes decides doctype regions by the document\'s doctype', 
   });
 });
 
-// Each expectation is what Asciidoctor 4.0.8 does with the same files.
+// Each expectation is what Asciidoctor 4.4.0 does with the same files.
 describe('assembleIncludes reads no directive in a comment block', () => {
   const files = {
     'a.adoc': 'AAA',

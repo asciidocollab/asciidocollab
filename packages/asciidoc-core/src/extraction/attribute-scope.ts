@@ -8,17 +8,18 @@
  */
 import type { ResolvedAttributeScope } from '../types';
 import { ATTR_REF_RE } from './grammar';
-import { verbatimRanges, isCommentStyle, isInRanges } from './text-ranges';
+import { rangesWithoutMarkup, isCommentStyle, isInRanges } from './text-ranges';
 import { documentOrderEvents, eventsBefore, applyAttributeEvent, applyOwnAttributes, ownAttributeFold, attributeEntryValueRanges, stripReservedAttributes, RESERVED_LEVELOFFSET, type RegionDecisions, type RegionWalk, type WalkEvent } from './document-order';
 import { includedLines } from './level-offset';
 import { IncludedPart } from './included-part';
 import { blocksDependOnRegions, LineScope } from './line-scope';
-import type { LinePlace } from './paragraph-scope';
+import type { LineStart } from './paragraph-scope';
 import { conditionalLineKind, ConditionalRegionStack } from '../conditional-regions';
 import { substitutePathAttributes } from '../attribute-substitution';
 import { buildIncludeGraphWithInheritance } from './include-graph';
 import { gatingScope } from '../render-intrinsics';
-import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, selectIncludedLines } from './include-selectors';
+import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS } from '../reader/include-selection';
+import { selectIncludedLines } from './include-selectors';
 
 /** Options shared by the project-aware resolvers that walk the include graph from a root file. */
 interface ProjectScopeArguments {
@@ -135,16 +136,16 @@ export function resolveAttributeReferences(
   const attributes = new Map<string, string>();
   for (const [name, value] of seed) attributes.set(name.toLowerCase(), value);
 
-  const verbatim = verbatimRanges(content);
+  const unmarked = rangesWithoutMarkup(content);
   const valueSpans = attributeEntryValueRanges(content);
   const applyBefore = eventsBefore(documentOrderEvents(content), ownAttributeFold(attributes, start));
 
-  // Reference tokens, excluding those in verbatim/comment blocks or inside an attribute entry's own
+  // Reference tokens, excluding those where no markup counts or inside an attribute entry's own
   // value span (a `{ref}` there is substituted into the stored value by applyAttributeEvent).
   const references: Array<{ pos: number; length: number; name: string }> = [];
   for (const match of content.matchAll(ATTR_REF_RE)) {
     const pos = match.index ?? 0;
-    if (isInRanges(pos, verbatim) || isInRanges(pos, valueSpans)) continue;
+    if (isInRanges(pos, unmarked) || isInRanges(pos, valueSpans)) continue;
     references.push({ pos, length: match[0].length, name: match[1].toLowerCase() });
   }
 
@@ -284,8 +285,8 @@ export class IncludedPartsCache {
    * @returns The part, null for a file that cannot be read, or `refused` when the
    *   budget cannot cover reading the part.
    */
-  partOf(fileId: string, attributeList: string, start: LinePlace, read: (fileId: string) => string | null): IncludedPart | null | 'refused' {
-    const key = `${fileId}\n${attributeList}\n${start}`;
+  partOf(fileId: string, attributeList: string, start: LineStart, read: (fileId: string) => string | null): IncludedPart | null | 'refused' {
+    const key = `${fileId}\n${attributeList}\n${start.place} ${start.isBelowHeader}`;
     const known = this.parts.get(key);
     if (known !== undefined) return known;
     if (this.refused.has(fileId)) return 'refused';
@@ -435,7 +436,7 @@ function attributeFolder(
         cutOff();
         return;
       }
-      const part = parsedParts.partOf(includedId, event.match[2], includedLines(event.place, event.match[2]).start, includes.readContent);
+      const part = parsedParts.partOf(includedId, event.match[2], includedLines(event.standing, event.match[2]).start, includes.readContent);
       // The render expands no file it cannot read, and counts none against its limits.
       if (part === null) return;
       if (shown && includes.renderMayDropIncludes === true) unaffordable = true;

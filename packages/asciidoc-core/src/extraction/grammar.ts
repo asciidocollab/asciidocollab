@@ -96,7 +96,7 @@ export const BLOCK_ATTRIBUTES_RE = /^\[(?:|[\p{L}\p{N}_.#%{,"'].*|\[(?:|[\p{L}_:
 const LIST_MARKER_RE = /^[ \t]*(?:[*-]+|\.+|\d+\.|[A-Za-z]\.|[ivxIVX]+\)|<(?:\d+|\.)>)[ \t]+\S/;
 
 // The separator after a description-list term.
-const TERM_SEPARATOR_RE = /[^:\s]:{2,4}(?:[ \t]|$)|[^;\s];;(?:[ \t]|$)/;
+const TERM_SEPARATOR_RE = /[^:\s](:{2,4})(?:[ \t]|$)|[^;\s];;(?:[ \t]|$)/;
 
 /** Whether a line starts a list item of any kind, a description-list entry included. */
 export function isListItemLine(line: string): boolean {
@@ -106,7 +106,23 @@ export function isListItemLine(line: string): boolean {
 // A Markdown code fence line: three backticks and an optional language. A bare one closes the block.
 export const FENCED_CODE_RE = /^```[^`]*$/;
 
+/**
+ * What stands between a term and its text. A term with another separator than the one above it opens a list in that list.
+ *
+ * @param line - A line for which {@link isTermLine} holds.
+ * @returns Two to four colons, or two semicolons.
+ */
+export function termSeparator(line: string): string {
+  return TERM_SEPARATOR_RE.exec(line)?.[1] ?? ';;';
+}
+
 /** Whether a list item line is a description list's, which a block attribute line right under it ends. */
 export function isTermLine(line: string): boolean {
   return !LIST_MARKER_RE.test(line) && TERM_SEPARATOR_RE.test(line);
 }
+
+/** An attribute line that names no style: below one that does, a title is a section's, not the document's. */
+export const UNSTYLED_ATTRIBUTES_RE = /^\[(?:[[.#%]|""|[\w-]+=)/;
+
+/** A line that may stand in the header of a document and above its title: an entry, a comment or a directive. */
+export const IN_ANY_HEADER_RE = /^(?::!?[\p{L}\p{N}_][^:]*:|\/\/|(?:ifn?def|ifeval|endif|include)::)/u;

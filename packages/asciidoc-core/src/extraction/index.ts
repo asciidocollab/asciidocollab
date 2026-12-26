@@ -13,12 +13,13 @@
  * are exported directly from the package root (the conditional-regions authority).
  */
 
-export { realSectionTitles, lineForTitles, headingToId, setextTitleLevel, sectionTitleAt, DISCRETE_TITLE_RE, type SectionTitle } from './headings';
+export { realSectionTitles, withoutByteOrderMark, lineForTitles, headingToId, setextTitleLevel, sectionTitleAt, DISCRETE_TITLE_RE, type SectionTitle } from './headings';
 export { LEVELOFFSET_ENTRY_RE, DELIMITER_LINE_RE, VERBATIM_FENCE_RE, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, VALUE_CONTINUATION_RE, isListItemLine, isTermLine, isBoundaryBlockConstruct } from './grammar';
 export { ListScope, keepsBlockAttributes } from './list-scope';
+export { StyleAbove } from './style-above';
 export { HeaderScope } from './header-scope';
 export { LineScope, type LineStanding } from './line-scope';
-export type { LinePlace } from './paragraph-scope';
+export { DOCUMENT_START, type LinePlace, type LineStart } from './paragraph-scope';
 // The anchor pattern and its id accessor, so the editor's cursor detection recognises exactly the
 // anchors extraction does (a second copy had drifted: it knew no `[[[id,label]]]` or `[[id,reftext]]`).
 export { ANCHOR_RE, anchorId } from './grammar';
@@ -59,4 +60,5 @@ export {
   buildIncludeGraphWithInheritance,
   type IncludeGraphResult,
 } from './include-graph';
-export { parseIncludeTags, parseIncludeLines, MAX_INCLUDE_EXPANSIONS } from './include-selectors';
+export { parseIncludeTags } from './include-selectors';
+export { MAX_INCLUDE_EXPANSIONS } from '../reader/include-selection';

@@ -388,7 +388,7 @@ describe('computeHeadingLevels open-file walk matches the preview', () => {
 
   test('a conditional directive inside a listing block opens a gating region, as the preprocessor reads it', () => {
     // Asciidoctor's preprocessor reads directives before any block, a listing's lines included: real
-    // Asciidoctor 4.0.8 reports this `ifdef` as unterminated and renders nothing after it. So the
+    // Asciidoctor 4.4.0 reports this `ifdef` as unterminated and renders nothing after it. So the
     // include below it is gated off and `:leveloffset: +2` never applies.
     const files = {
       'main.adoc': '----\nifdef::env-github[]\n----\n\ninclude::shifter.adoc[]\n\n== After\n',
@@ -676,6 +676,22 @@ describe('a level offset under a document header or a paragraph', () => {
     expect(levels('Text\ninclude::child.adoc[lines=1]\n\n== After\n', 'more\n\n:leveloffset: +1\n')).toEqual([[4, 1]]);
   });
 
+  test('in a file that a file with an include in a paragraph without markup includes', () => {
+    const files: Record<string, string> = { 'part.adoc': '[subs=quotes]\nSome text\ninclude::settings.adoc[]\n', 'settings.adoc': '\n:leveloffset: +1\n' };
+    const context = { fileId: 'main.adoc', getContent: (id: string) => files[id] ?? null, resolveInclude: (_from: string, target: string) => target };
+    expect(computeHeadingLevels('= Doc\n\ninclude::part.adoc[]\n\n== After\n', 0, context).map(({ effectiveLevel }) => effectiveLevel)).toEqual([0, 2]);
+  });
+
+  test.each([
+    ['an included chapter', 'include::child.adoc[]\n\n', 1],
+    ['the title of a section', '== One {set:compat-mode:}\n\n', 1],
+    ['a paragraph below [subs=quotes], which assigns nothing', '[subs=quotes]\n{set:flag:}\n\n', 1],
+    ['the title of a section, to another name', '== One {set:flag:}\n\n', 2],
+  ])('in a region decided by an attribute set in %s', (_where, setter, level) => {
+    const source = `= Doc\n\n${setter}ifdef::compat-mode,flag[]\n:leveloffset: +1\nendif::[]\n\n== After\n`;
+    expect(levels(source, ':compat-mode:\n').at(-1)?.[1]).toBe(level);
+  });
+
   test('in a file included under the author', () => {
     expect(levels('= Doc\nAna Rita\ninclude::child.adoc[]\n\n== After\n', ':leveloffset: +1\n')).toEqual([[1, 0], [5, 2]]);
   });
@@ -762,5 +778,77 @@ describe('a heading that a conditional holds on its line', () => {
   test('is text under other text that its line brings, and none is where the condition fails', () => {
     expect(headings('ifdef::draft[Draft version.]\n== No\n\n== Yes\n')).toEqual([[4, 1, 'Yes']]);
     expect(headings('ifndef::draft[Final version.]\n== Yes\n')).toEqual([[2, 1, 'Yes']]);
+  });
+});
+
+/** The levels of the headings of a text, in order. */
+const levelsOf = (text: string, base = 0, context?: IncludeResolutionContext, seed?: ReadonlyMap<string, string>): number[] =>
+  computeHeadingLevels(text, base, context, seed).map(({ effectiveLevel }) => effectiveLevel);
+
+describe('the level of a title below attribute lines', () => {
+  test.each([
+    ['= Doc\n\n[appendix]\n= Extra\n', [0, 1]],
+    ['= Doc\n\n[appendix]\n=== Extra\n', [0, 2]],
+    ['= Doc\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['= Doc\n:doctype: book\n\n[abstract]\n=== Short\n', [0, 1]],
+    ['= Doc\nAna\nv1\n:doctype: book\n[abstract]\n=== Short\n', [0, 1]],
+    // Only the header says what kind of document this is.
+    ['= Doc\n\n----\n:doctype: book\n----\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['= Doc\n\n:doctype: book\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['.About\n[source]\n:doctype: book\n\n[abstract]\n=== Short\n', [1]],
+    ['[source]\ntext\n\n:doctype: book\n\n[abstract]\n=== Short\n', [2]],
+    ['= Doc\n\n[id=top]\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n----\n----\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n====\n====\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n////\n////\n= Part\n', [0, 1]],
+    // The style and the brackets above count for the lines the render reads, not for those it leaves out.
+    [':x:\n\nifndef::x[]\n[appendix]\nendif::[]\n= Part\n', [0]],
+    ['\u{FEFF}ifdef::x[]\n[source]\na\nendif::[]\n[#b]\n== Title\n', [1]],
+  ])('of %j is %j', (text, levels) => {
+    expect(levelsOf(text, 0, undefined, new Map())).toEqual(levels);
+  });
+
+  test('is that of a special section after a level offset, but no less than 1', () => {
+    expect(levelsOf(':leveloffset: -1\n\ntext\n\n[appendix]\n== Extra\n')).toEqual([1]);
+    expect(levelsOf('text\n\n[appendix]\n== Extra\n', 1)).toEqual([2]);
+  });
+
+  test('is that of an abstract where the project says that the document is a book', () => {
+    const text = 'ifdef::x[]\nendif::[]\n\n[abstract]\n=== Short\n';
+    expect(levelsOf(text, 0, undefined, new Map([['doctype', 'book']]))).toEqual([1]);
+    expect(levelsOf('a\n\n[abstract]\n=== Short\n', 0, undefined, new Map([['doctype', 'book']]))).toEqual([1]);
+  });
+
+  test.each(['', 'ifdef::x[]\nendif::[]\n\n'])('is that of an abstract in an article where the header says so against the project, with %j below it', (region) => {
+    const book = new Map([['doctype', 'book']]);
+    expect(levelsOf(`= Doc\n:doctype: article\n\n${region}[abstract]\n=== Short\n`, 0, undefined, book)).toEqual([0, 2]);
+    expect(levelsOf(`= Doc\n\n:doctype: article\n\n${region}[abstract]\n=== Short\n`, 0, undefined, book)).toEqual([0, 1]);
+  });
+
+  test('is that of an abstract in a book where a file included in the header says so', () => {
+    const context = { fileId: 'main.adoc', getContent: () => ':doctype: book\n', resolveInclude: (_from: string, target: string) => target };
+    expect(levelsOf('= Doc\ninclude::settings.adoc[]\n\n[abstract]\n=== Short\n', 0, context)).toEqual([0, 1]);
+  });
+
+  test.each([
+    ['takes no line', 'include::a.adoc[lines=9]', [1]],
+    ['takes a line', 'include::a.adoc[]', [0]],
+  ])('waits for the title below an include that %s', (_label, include, levels) => {
+    const files = { 'main.adoc': `text\n\n[appendix]\n${include}\n\n= Part\n`, 'a.adoc': 'a\n' };
+    expect(levelsOf(files['main.adoc'], 0, makeIncludeContext(files, 'main.adoc'))).toEqual(levels);
+  });
+
+  test.each([
+    ['ends a listing paragraph with its blank line', 'x\n\n', [1]],
+    ['goes on with it', 'x\n', []],
+  ])('is none in a paragraph below an include that %s', (_label, included, levels) => {
+    const files = { 'main.adoc': '[source]\n$ q\ninclude::a.adoc[]\n[appendix]\n== Title\n', 'a.adoc': included };
+    expect(levelsOf(files['main.adoc'], 0, makeIncludeContext(files, 'main.adoc'))).toEqual(levels);
+  });
+
+  test('is none in a paragraph that shows its lines as they are, up to a blank line or a list continuation', () => {
+    expect(levelsOf('[source]\n$ q\n[appendix]\n== Not\n')).toEqual([]);
+    expect(levelsOf('[source]\n$ q\n\n[appendix]\n== Title\n')).toEqual([1]);
+    expect(levelsOf('[source]\n$ q\n+\n[appendix]\n== Title\n')).toEqual([1]);
   });
 });

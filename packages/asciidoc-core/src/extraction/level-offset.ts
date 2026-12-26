@@ -12,7 +12,7 @@ import { LEVELOFFSET_ENTRY_RE } from './grammar';
 import { documentOrderEvents, applyAttributeEvent } from './document-order';
 import { selectIncludedPart } from './include-selectors';
 import { LineScope } from './line-scope';
-import type { LinePlace } from './paragraph-scope';
+import { DOCUMENT_START, type LinePlace, type LineStart } from './paragraph-scope';
 
 /** Parse `leveloffset=+N` / `-N` / `N` from an include directive's attribute list. */
 export function parseIncludeLevelOffset(attributes: string): number {
@@ -37,13 +37,13 @@ export function hasIncludeLevelOffsetOption(attributeList: string): boolean {
  * an entry and a blank line: right under a paragraph line the entry is text and shifts nothing, and the lines
  * start a block all the same. Without the option they go on where the include stands.
  *
- * @param place - Where the include directive stands.
+ * @param standing - Where the include directive stands.
  * @param attributeList - The directive's attribute list.
  * @returns The shift of the headings brought in, and where the first line stands.
  */
-export function includedLines(place: LinePlace, attributeList: string): { offset: number; start: LinePlace } {
-  if (!hasIncludeLevelOffsetOption(attributeList)) return { offset: 0, start: place };
-  return { offset: place === 'text' ? 0 : parseIncludeLevelOffset(attributeList), start: 'start' };
+export function includedLines({ place, isBelowHeader }: LineStart, attributeList: string): { offset: number; start: LineStart } {
+  if (!hasIncludeLevelOffsetOption(attributeList)) return { offset: 0, start: { place, isBelowHeader } };
+  return { offset: place === 'text' ? 0 : parseIncludeLevelOffset(attributeList), start: { place: 'start', isBelowHeader } };
 }
 
 /**
@@ -70,10 +70,10 @@ function applyLevelOffsetValue(value: string | null, current: number, base: numb
   if (value === null || value === '') return base;
   if (value.startsWith('+') || value.startsWith('-')) {
     const delta = Number.parseInt(value, 10);
-    return Number.isNaN(delta) ? base : current + delta;
+    return Number.isNaN(delta) ? current : current + delta;
   }
   const absolute = Number.parseInt(value, 10);
-  return Number.isNaN(absolute) ? base : absolute;
+  return Number.isNaN(absolute) ? 0 : absolute;
 }
 
 /**
@@ -152,7 +152,7 @@ export function effectiveLevelOffset(arguments_: {
     stack: new Set<string>(),
     budget: { expansions: 0 },
     captured,
-  }, 'start');
+  }, DOCUMENT_START);
   return captured.get(fileId) ?? 0;
 }
 
@@ -202,6 +202,8 @@ export interface IncludeEnd {
   readonly offset: number;
   /** Where the line below the include stands: `start` when no paragraph goes on from its lines. */
   readonly place: LinePlace;
+  /** Whether it brings no line at all, so that attribute lines above it belong to the block below. */
+  readonly isEmpty: boolean;
 }
 
 /** The lines an include takes of a file, without the newline that ends the last one, or `null` for none. */
@@ -230,12 +232,12 @@ function walkLevelOffset(
   currentFileId: string,
   base: number,
   context: LevelOffsetWalkContext,
-  start: LinePlace,
+  start: LineStart,
   attributeList = '',
   depth = 0,
 ): IncludeEnd {
   // What is not expanded leaves a line of text about it, and what brings no line leaves all as it is.
-  const refused: IncludeEnd = { offset: base, place: start === 'text' ? 'text' : 'unknown' };
+  const refused: IncludeEnd = { offset: base, place: start.place === 'text' ? 'text' : 'unknown', isEmpty: false };
   // Beyond the nesting cap the file is not expanded (matching the assembler), so it is neither captured
   // nor walked — this bounds recursion so a pathologically deep chain cannot overflow the stack.
   if (depth > MAX_INCLUDE_DEPTH) return refused;
@@ -274,7 +276,7 @@ function walkLevelOffset(
     const conditionals = new ConditionalRegionStack();
     const conditionScope = flatGatingScope(context.attributes);
     const lines = linesTaken(content, attributeList);
-    if (lines === null) return refused;
+    if (lines === null) return { ...refused, isEmpty: !hasIncludeLevelOffsetOption(attributeList) };
     const scope = new LineScope(start);
     for (const event of documentOrderEvents(lines, { regions: conditionals, scope })) {
       if (event.kind === 'region-open') {
@@ -309,7 +311,7 @@ function walkLevelOffset(
       // The fan-out budget is charged inside the recursive call, only once the child clears the
       // depth/cycle/not-found guards — so a dead include here never consumes it (see the child).
       const includeAttributeList = event.match[2];
-      const included = includedLines(event.place, includeAttributeList);
+      const included = includedLines(event.standing, includeAttributeList);
       const childEnd = walkLevelOffset(resolved, offset + included.offset, context, included.start, includeAttributeList, depth + 1);
       scope.readIncluded(childEnd.place);
       // The `leveloffset=` OPTION is include-scoped: the child's changes are contained, so the
@@ -320,7 +322,7 @@ function walkLevelOffset(
       }
     }
     // Asciidoctor ends the lines of an include with the option by an entry of its own.
-    return { offset, place: hasIncludeLevelOffsetOption(attributeList) ? 'start' : scope.nextPlace() };
+    return { offset, place: hasIncludeLevelOffsetOption(attributeList) ? 'start' : scope.nextPlace(), isEmpty: false };
   } finally {
     // Pop on exit so the file can be re-entered along a different sibling path (diamond), matching the
     // assembler's per-occurrence expansion — the guard is a path stack, not a permanent visited set.
@@ -362,7 +364,7 @@ export function tracePersistedLevelOffset(arguments_: {
   attributes: Map<string, string>;
   stack: Set<string>;
   budget: { expansions: number };
-  start?: LinePlace;
+  start?: LineStart;
   attributeList?: string;
 }): IncludeEnd {
   return walkLevelOffset(arguments_.fileId, arguments_.baseOffset, {
@@ -371,5 +373,5 @@ export function tracePersistedLevelOffset(arguments_: {
     attributes: arguments_.attributes,
     stack: arguments_.stack,
     budget: arguments_.budget,
-  }, arguments_.start ?? 'unknown', arguments_.attributeList);
+  }, arguments_.start ?? { place: 'unknown', isBelowHeader: false }, arguments_.attributeList);
 }

@@ -79,8 +79,7 @@ function markedIn(text: string, isCompatible: boolean): Finder {
       const to = closeOf(']', end);
       if (to === -1) return null;
       if (slash) return { end: to + 1, taken: null, backslash: { at: index, listFrom: index } };
-      // Without a list of steps `pass:[]` takes the usual ones in Asciidoctor.js, although its documentation says none.
-      return { end: to + 1, taken: { from: index, text: [end, to], steps: stepsIn(steps, NORMAL_SUBSTITUTIONS) }, backslash: null };
+      return { end: to + 1, taken: { from: index, text: [end, to], steps: stepsIn(steps, []) }, backslash: null };
     }
     const start = end - marks.length;
     // Three marks that nothing closes are two and one that belongs to the text.

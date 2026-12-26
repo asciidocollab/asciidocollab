@@ -37,6 +37,10 @@ describe('extractProseSegments', () => {
     }
   });
 
+  test.each(['quotes', 'none', '"quotes,replacements"', 'normal', '"{steps}"'])('keeps a paragraph whose references do not count below [subs=%s]', (steps) => {
+    expect(segmentTexts(`[subs=${steps}]\nThis sentense has a tpyo.\n`)).toEqual(['This sentense has a tpyo.']);
+  });
+
   test('splits two paragraphs separated by a blank line into two segments', () => {
     expect(segmentTexts('First paragraph here.\n\nSecond paragraph here.\n')).toEqual([
       'First paragraph here.',

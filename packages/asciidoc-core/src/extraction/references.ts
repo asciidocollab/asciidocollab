@@ -7,8 +7,8 @@
  * `realSectionTitles` authority. The single copy shared by the server (@asciidocollab/domain) and the editor (apps/web).
  */
 import type { ProjectSymbol, Reference } from '../types';
-import { XREF_RE, IMAGE_RE, ATTR_REF_RE, ANCHOR_RE, anchorId, ATTR_DEF_RE, INLINE_SET_RE, SECTION_ID_ATTR_RE } from './grammar';
-import { verbatimRanges, directivelessRanges, literalInlineSpans, isInRanges, rangeOf } from './text-ranges';
+import { XREF_RE, IMAGE_RE, ATTR_REF_RE, ANCHOR_RE, anchorId, ATTR_DEF_RE, SECTION_ID_ATTR_RE } from './grammar';
+import { verbatimRanges, rangesWithoutMarkup, directivelessRanges, literalInlineSpans, inlineSetsIn, isInRanges, rangeOf } from './text-ranges';
 import { realSectionTitles, headingToId, DEFAULT_ID_PREFIX, DEFAULT_ID_SEPARATOR } from './headings';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../render-intrinsics';
 import { documentOrderEvents, eventsBefore, includeDirectives, ownAttributeFold, attributeEntryValueRanges, attributeEntryLineRanges } from './document-order';
@@ -25,20 +25,21 @@ export function extractReferences(fileId: string, content: string): Reference[] 
   const references: Reference[] = [];
   const verbatim = verbatimRanges(content);
   const includes = includeDirectives(content, verbatim, directivelessRanges(content, verbatim));
-  const shownIncludes = includes.filter((include) => include.verbatim).map(({ match }) => rangeOf(match));
-  const skip = (match: RegExpMatchArray) => isInRanges(match.index ?? 0, verbatim);
+  const directives = includes.map(({ match }) => rangeOf(match));
+  const unmarked = rangesWithoutMarkup(content);
+  const skip = (match: RegExpExecArray) => isInRanges(match.index, unmarked);
   // Inline formulas and passthroughs substitute nothing, so an xref, image or `{name}` inside one is
   // literal text, unless a `pass:` macro's subs read it. The include directive is a whole line, or all a
   // single-line conditional holds, and so never sits inside one.
-  const spans = literalInlineSpans(content, [...verbatim, ...attributeEntryLineRanges(content)]);
+  const spans = literalInlineSpans(content, [...unmarked, ...attributeEntryLineRanges(content)]);
   const literal = {
     attributes: spans.filter((span) => !span.live.includes('attributes')),
     macros: spans.filter((span) => !span.live.includes('macros')),
     shorthand: spans.filter((span) => !span.live.includes('shorthand')),
   };
   // A backslash escapes a macro or an attribute reference: Asciidoctor prints it literally.
-  const escaped = (match: RegExpMatchArray) => content[(match.index ?? 0) - 1] === '\\';
-  const skipInline = (match: RegExpMatchArray, kind: keyof typeof literal) => skip(match) || isInRanges(match.index ?? 0, literal[kind]);
+  const escaped = (match: RegExpExecArray) => content[match.index - 1] === '\\';
+  const skipInline = (match: RegExpExecArray, kind: keyof typeof literal) => skip(match) || isInRanges(match.index, literal[kind]);
 
   for (const match of content.matchAll(XREF_RE)) {
     if (escaped(match) || skipInline(match, match[0].startsWith('<<') ? 'shorthand' : 'macros')) continue;
@@ -53,8 +54,8 @@ export function extractReferences(fileId: string, content: string): Reference[] 
     references.push({ kind: 'image', target: match[1].trim(), fileId, range: rangeOf(match) });
   }
   for (const match of content.matchAll(ATTR_REF_RE)) {
-    // Asciidoctor replaces the attributes of an include directive in a block too.
-    const inInclude = isInRanges(match.index ?? 0, shownIncludes);
+    // Asciidoctor replaces the attributes of an include directive wherever it stands.
+    const inInclude = isInRanges(match.index, directives);
     if ((!inInclude && skipInline(match, 'attributes')) || escaped(match)) continue;
     references.push({ kind: 'attributeRef', target: match[1], fileId, range: rangeOf(match) });
   }
@@ -87,8 +88,8 @@ function explicitSectionId(content: string, headingStart: number): string | null
  */
 export function extractSymbols(fileId: string, content: string, seed?: ReadonlyMap<string, string>): ProjectSymbol[] {
   const symbols: ProjectSymbol[] = [];
-  const verbatim = verbatimRanges(content);
-  const skip = (match: RegExpMatchArray) => isInRanges(match.index ?? 0, verbatim);
+  const unmarked = rangesWithoutMarkup(content);
+  const skip = (match: RegExpExecArray) => isInRanges(match.index, unmarked);
 
   // A heading's auto-generated id depends on `idprefix`/`idseparator`/`sectids` — ordinary attributes,
   // so they are resolved LINE-AWARE from the SAME document-order event stream the include-graph
@@ -120,9 +121,9 @@ export function extractSymbols(fileId: string, content: string, seed?: ReadonlyM
     }
   }
   const entries = attributeEntryLineRanges(content);
-  const literal = literalInlineSpans(content, [...verbatim, ...entries]);
+  const literal = literalInlineSpans(content, [...unmarked, ...entries]);
   for (const match of content.matchAll(ANCHOR_RE)) {
-    if (skip(match) || isInRanges(match.index ?? 0, literal)) continue;
+    if (skip(match) || isInRanges(match.index, literal)) continue;
     const name = anchorId(match);
     if (name) symbols.push({ kind: 'anchor', name, fileId, range: rangeOf(match) });
   }
@@ -139,8 +140,8 @@ export function extractSymbols(fileId: string, content: string, seed?: ReadonlyM
   // a `:name: value` entry is not a real assignment (Asciidoctor only runs it if `{name}` is rendered),
   // so attribute-entry value spans are skipped too — otherwise a phantom symbol leaks.
   const attributeValueSpans = attributeEntryValueRanges(content);
-  for (const match of content.matchAll(INLINE_SET_RE)) {
-    if (skip(match) || isInRanges(match.index ?? 0, attributeValueSpans)) continue;
+  for (const match of inlineSetsIn(content)) {
+    if (skip(match) || isInRanges(match.index, attributeValueSpans)) continue;
     if (match[2] !== undefined) symbols.push({ kind: 'attribute', name: match[1], fileId, range: rangeOf(match) });
   }
   return symbols;

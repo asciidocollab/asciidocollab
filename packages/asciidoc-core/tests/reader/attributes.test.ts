@@ -108,6 +108,10 @@ describe('attributes as the text sees them', () => {
     }
   });
 
+  it('are set to nothing by a `{set:}` with a name alone', () => {
+    expect(read('{set:x}').shownAttributes.get('x')).toBe('');
+  });
+
   it('are set by `{set:}` in a title for conditions too', () => {
     expect(titlesOf('== One {set:x:1}\n\nifdef::x[== Two]')).toEqual(['section 1 One {set:x:1}', 'section 1 Two']);
     expect(read('.One {set:x:1}\ntext').attributes.get('x')).toBe('1');
@@ -129,6 +133,8 @@ describe('attributes as the text sees them', () => {
     expect(shownTextsOf(':attribute-missing: drop-line\n\n.T\nimage::{x}[]')).toEqual([]);
     expect(shownTextsOf('.T\nimage::{set:x!}[]')).toEqual([]);
     expect(shownTextsOf(':attribute-undefined: drop\n\n.T\nimage::{set:x!}[]')).toEqual(['T']);
+    expect(shownTextsOf(':attribute-undefined:\n\n.T\nimage::{set:x!}[]')).toEqual(['T']);
+    expect(shownTextsOf(':attribute-undefined!:\n\n.T\nimage::{set:x!}[]')).toEqual([]);
   });
 
   it('drop a line with an unknown reference where the document says so', () => {
@@ -188,9 +194,9 @@ describe('attributes as the text sees them', () => {
     expect(shownTextsOf(':attribute-missing: drop-line\n\n`a {x}`\nb')).toEqual(['b']);
   });
 
-  it('are set and counted last in a passthrough whose references are replaced', () => {
+  it('are set last in a passthrough whose references are replaced, and not counted in one without', () => {
     const shown = read('pass:a[{set:x:1}] pass:[{counter:y}] stem:a[{set:z:1}] {set:x:2}\n{set:y:4}').shownAttributes;
-    expect(['x', 'y', 'z'].map((name) => shown.get(name))).toEqual(['1', '5', '1']);
+    expect(['x', 'y', 'z'].map((name) => shown.get(name))).toEqual(['1', '4', '1']);
     expect(read('[subs=-attributes]\npass:a[{set:x:1}] {set:y:1}').shownAttributes.has('x')).toBe(true);
     expect(read('[subs=-attributes]\npass:a[{set:x:1}] {set:y:1}').shownAttributes.has('y')).toBe(false);
     expect(read('[subs=attributes]\n+{set:x:1}+').shownAttributes.has('x')).toBe(true);
@@ -240,8 +246,9 @@ describe('attributes as the text sees them', () => {
     expect(titlesOf(text, { attributes: { 'figure-caption': 'Fig.' }, unset: ['figure-caption'] })).toEqual(['section 1 Yes']);
   });
 
-  it('drop the line that unsets one as long as nothing else is asked for', () => {
-    expect(shownTextsOf(':attribute-undefined:\n\na {set:x!}\nb')).toEqual(['b']);
+  it('drop the line that unsets one unless something else is asked for, if only by an empty value', () => {
+    expect(shownTextsOf('a {set:x!}\nb')).toEqual(['b']);
+    expect(shownTextsOf(':attribute-undefined:\n\na {set:x!}\nb')).toEqual(['a {set:x!}', 'b']);
     expect(shownTextsOf(':attribute-undefined: drop\n\na {set:x!}\nb')).toEqual(['a {set:x!}', 'b']);
   });
 
@@ -313,6 +320,10 @@ describe('attributes nobody writes', () => {
     [':toc: >', { 'toc': '', 'toc-position': 'right', 'toc-class': 'toc2' }],
     [':toc: macro', { 'toc': '', 'toc-position': 'content', 'toc-placement': 'macro', 'toc-class': undefined }],
     [':toc:\n:toc-placement: preamble', { 'toc': '', 'toc-position': 'content', 'toc-placement': 'preamble', 'toc-class': undefined }],
+    // An empty placement does not ask for the side either.
+    [':toc:\n:toc-placement:\n:toc-position: right', { 'toc': '', 'toc-position': 'right', 'toc-placement': '', 'toc-class': undefined }],
+    [':toc: left\n:toc-placement:\n:toc-position: right', { 'toc': '', 'toc-position': 'left', 'toc-placement': 'auto', 'toc-class': 'toc2' }],
+    [':toc:\n:toc-placement: auto\n:toc-position: right', { 'toc': '', 'toc-position': 'right', 'toc-placement': 'auto', 'toc-class': 'toc2' }],
     [':toc:\n:toc-placement!:', { 'toc': '', 'toc-position': 'content', 'toc-placement': 'macro' }],
     [':toc:\n:toc-position: right\n:toc-class: mine', { 'toc': '', 'toc-position': 'right', 'toc-class': 'mine' }],
     [':toc: foo', { 'toc': '', 'toc-position': undefined, 'toc-placement': 'auto', 'toc-class': undefined }],
@@ -435,8 +446,8 @@ describe('attributes as the render writes them', () => {
     expect(shownTextsOf(`:doctitle: Y\n${abstract}`)).toEqual(['x']);
   });
 
-  it('drop the title of the document as they drop any line', () => {
-    expect(read('= Doc {nope}', { attributes: { 'attribute-missing': 'drop-line' } }).attributes.get('doctitle')).toBe('');
+  it('leave the title of the document, whatever drops a line of the text', () => {
+    expect(read('= Doc {nope}', { attributes: { 'attribute-missing': 'drop-line' } }).attributes.get('doctitle')).toBe('Doc {nope}');
     expect(read('= Doc {nope}').attributes.get('doctitle')).toBe('Doc {nope}');
   });
 });

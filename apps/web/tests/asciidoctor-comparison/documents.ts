@@ -105,8 +105,17 @@ const FILES: Readonly<Record<string, string>> = {
   'returns.adoc': 'x\r\r== Child\r\n:c3: v\r:c4: v\n\n:c5: v\r\r\n\n== Child\r\ry',
   'indented.adoc': '\n[\u{2028}[x]]',
   'marked.adoc': '// tag::a[]\n\u{FEFF}== Child\n// end::a[]',
+  'object-names.adoc': '// tag::constructor[]\n:c1: v\n// end::constructor[]\n// tag::__proto__[]\n:c2: v\n// end::__proto__[]\n// tag::toString[]\n:c3: v\n// end::toString[]\n:c4: v\n',
   'emoji.adoc': '\u{1F469}\u{200D}\u{1F4BB} <<cr>>\n\n== Child \u{1F389}\n\n\u{1F44D}+1 {c1}',
 };
+
+/** What an include asks for: lines by number or tag, a level offset, an indent, and values that name nothing or make no sense. */
+const INCLUDE_OPTIONS = [
+  'leveloffset=+1', 'leveloffset=1', 'lines=1', 'opts=optional', 'lines=2..', 'lines=1;3..4', 'depth=x', 'tags="a;b"', 'tag="a;b"', 'tags="a; b"', 'tag=!a', 'opts=skip-front-matter', 'lines=',
+  'lines=,tag=a', 'lines=","', 'lines=x', 'lines=2;', 'lines=..2', 'lines="1,,3"', 'lines=3..x', 'lines=x..2', 'lines=2..-1', 'lines="2, 3"', 'lines=;2', 'tags=a;', 'tags=', 'tag=', 'tags=;',
+  'tags=constructor', 'tags=__proto__', 'tags=!toString', 'tags=**;!b', 'leveloffset=+', 'leveloffset=', 'leveloffset=abc', 'leveloffset=-', 'leveloffset=+x', 'indent=0', 'indent=2', 'indent=x',
+  'indent=', 'lines=1..3,indent=1', 'depth=', 'depth=0',
+];
 
 /** Characters that take two units or stand for no blank, and tabs, next to what gives them something to break. */
 const ODD_CHARACTERS = [
@@ -145,13 +154,40 @@ const RARE = [
   // What stands between single quotes, roles and texts of anchors, repeated cells, and marks behind a backslash or of the old form.
   "[quote,Ada,'Book <<r#>>']\ntext", "[verse,'Ada <<r#>>',\"B <<r9#>>\"]\n____\nx\n____", "[attribution='A <<r#>>']\n> x", '[[a#,T {set:k1:v}]]\nText', '[[a#,T {counter:k#}]]\n== H#', '|===\n2*a|{counter:k1}\n|===', '[cols=2]\n|===\n3*a|x {counter:k1} <<r#>>\n|===', '[cols=2]\n|===\n0+|a <<r#>> |b\n|===', '|===\n2*a|.T {counter:k1}\nx\n|===',
   String.raw`\$$ {set:k#:v} $$`, String.raw`\pass:[{set:k#:v}]`, String.raw`\+a {set:k#:v}+`, String.raw`\stem:[{counter:k1}]`, '[x-]+{set:k#:v}+', '[a x-]++{set:k1:v}++', '[a]+{set:k#:v}+', 'pass:n[+{set:k1:v}+ {set:k#:v}]', '+a+{set:k#:v}+ b+',
-  'ifdef::docyear+outfilesuffix+stylesdir+iconsdir+user-home[]\n== H#\nendif::[]', 'ifeval::["{asciidoctor-version}" == "4.0.8"]\n== H#\nendif::[]', 'ifeval::["{toc}" == "left"]\n== H#\nendif::[]', 'ifdef::toc-class,icontype,toc2[]\n== H#\nendif::[]', 'ifdef::doctype-article+basebackend-html-doctype-article[]\n== H#\nendif::[]',
+  'ifdef::docyear+outfilesuffix+stylesdir+iconsdir+user-home[]\n== H#\nendif::[]', 'ifeval::["{asciidoctor-version}" == "4.4.0"]\n== H#\nendif::[]', 'ifeval::["{toc}" == "left"]\n== H#\nendif::[]', 'ifdef::toc-class,icontype,toc2[]\n== H#\nendif::[]', 'ifdef::doctype-article+basebackend-html-doctype-article[]\n== H#\nendif::[]',
+  // Special sections, and what an unknown style, an empty one or none makes of the lines below.
+  '[abstract]\n= Part H#', '[abstract]\n== H#', '[appendix]\n= H#', '[preface]\n= H#', '[sect1]\n= H#', '[sect9x]\n= H#', '[""]\n= H#', '[quote]\n= H#', ':leveloffset: -1\n\n[appendix]\n== H#', ':leveloffset: -1\n\n[abstract]\n== H#',
+  '[preface]\n  indented <<r#>>', '[""]\n  x <<r#>>', '[normal]\n  x <<r#>>', '["",yaml]\nfoo <<r#>>', '[,""]\nfoo <<r#>>', '[""]\n----\nx <<r#>>\n----', '[""]\n--\nx <<r#>>\n--', '[horizontal]\n  x <<r#>>\n  y', '* a\n[foo]\n  b <<r#>>', 'a::\n[foo]\n  b <<r#>>', '* a\n+\n[foo]\n  b <<r#>>\n* c', '[foo]\n  b <<r#>>\n* c <<r9#>>', '[foo]\n  // c\n  b <<r#>>', '[foo]\n b\n// c\n b <<r#>>', '[foo#a#]\n  b', '[.foo]\n  b <<r#>>', '[NOTE]\n  b <<r#>>', '[foo]\n  NOTE: b <<r#>>', '[foo]\n  > b <<r#>>', '[foo]\n  "b <<r#>>\n  c"\n-- d',
+  // The markup of older versions, which only a header can turn on.
+  ':compat-mode:', ':compat-mode!:', '{set:compat-mode:x}', '{set:compat-mode!}', 'ifdef::compat-mode[]\n[[a#]]\nendif::[]', '`{set:k#:v}` <<r#>>', '++{set:k#:v}++', '|===\na|:compat-mode:\n\n`{set:k1:v}`\n|===', '|===\na|x `{set:k#:v}`\n|===',
+  // Lists of steps that are empty or name nothing.
+  '[subs=]\nfoo <<r#>> {set:k#:v}', '[subs=","]\nfoo <<r#>> {set:k#:v}', '[subs="attributes,"]\nfoo {set:k#:v} <<r9#>>', '[subs=" "]\nfoo <<r#>>', '[subs=]\n----\n{set:k#:v} <<r#>>\n----', '[subs=macros;]\nfoo <<r#>>', '[subs=","]\n----\n<<r#>>\n----', '[subs=+]\nfoo <<r#>>', '[subs=-]\nfoo <<r#>>', '[subs=" , "]\nfoo <<r#>>',
+  // What is done about an attribute that is not set, and level offsets without a number.
+  ':attribute-undefined:', ':attribute-undefined: drop', 'x {set:k1!} <<r#>>', ':attribute-missing:', 'x {nope} <<r#>>', ':leveloffset:', ':leveloffset: +', ':leveloffset: -', ':leveloffset: abc', ':leveloffset: +x', ':leveloffset: {nope}', ':leveloffset: 1x', 'ifdef::leveloffset[]\n[[a#]]\nendif::[]', '{set:leveloffset:+}',
+  // Comparisons with text that stands in no quotes.
+  'ifeval::[x == 0]\n[[a#]]\nendif::[]', 'ifeval::[{nope} == 0]\n[[a#]]\nendif::[]', 'ifeval::[a < 1]\n[[a#]]\nendif::[]', 'ifeval::[a. == 0]\n[[a#]]\nendif::[]', 'ifeval::[a == b]\n[[a#]]\nendif::[]', 'ifeval::["a" == 0]\n[[a#]]\nendif::[]', 'ifeval::["{k1}" < 1]\n[[a#]]\nendif::[]', 'ifeval::[a != b]\n[[a#]]\nendif::[]', 'ifeval::["1" > 0]\n[[a#]]\nendif::[]', 'ifeval::[{nope} < 1]\n[[a#]]\nendif::[]', 'ifeval::[true > 0]\n[[a#]]\nendif::[]',
+  // Ids and titles without a text.
+  '[id=]\n== H# [[a#]]', '[id=]\n.T {set:k1:v}\nfoo', '[title=]\nfoo <<r#>>', '[title=]\nimage::a.png[]', '[[]]\n== H# [[a#]]', '[id=]\n[[a#]]\nfoo', '[id=""]\nfoo',
+  // Passthroughs that ask for no step.
+  'pass:[<<r#>>]', 'pass:[{set:k#:v}] {k#}', 'pass:[{nope}] <<r#>>', ':attribute-missing: drop-line', 'a pass:[x\ny {set:k#:v}] b', '[.r]pass:[<<r#>>]', 'pass:c[{set:k#:v}]', 'pass:n[<<r#>>]', 'pass:,[<<r#>>]',
+  // What stands in a block of its own, or below a list.
+  '[quote,"",x]\nfoo <<r#>>', '[bibliography]\n== H#\n\n* [[[a#]]] foo', '[bibliography]\n= H#\n\n[""]\n* [[[a#]]] foo', '[start=x]\n. foo <<r#>>', '[start=]\n. foo', '[partintro]\n== H#', '= Part H#\n\n[abstract]\n--\nx <<r#>>\n--', '= Part H#\n\n[foo]\n--\nx <<r#>>\n--',
+  '<1> a\n<2> b <<r#>>', 'x footnote:[a <<r#>>]', '* x footnote:[a <<r#>>]\n* y footnote:[{set:k#:v}]', 'a:: b\n+\n|===\na|{counter:k1} [[a#]]\n|===',
 ];
 
 const RARE_HEADERS = [
   '= Doc\n:toc: left\n:icons: svg\n\n', '= Doc\n:toc2:\n:k1: v\n\n', '= Doc\n:toc:\n:toc-placement: preamble\n\n', '[.k1]\n= Doc\n:k1: {role}\n\n', '[[a0,v]]\n= Doc\n:k1: {reftext}\n\n',
   '= Doc\n// c\n:k1: v\nAna B <a@b.c>\n:k2: v\nv1.0, 2026: note\n:k3: v\n\n', '= Doc\nAna B\n2026-12-25\n\n', '= Doc\n\nAna B\n:k1: v\n', '[[a0]]\n= Doc [[a1]]\n', '.T\n= Doc\n\n', '[abstract]\n= Doc\n\n', 'Doc\n===\nAna\n\n', ':leveloffset: -1\n== Doc\n:k1: v\n\n', '= Doc\nifdef::x[]\nAna\nendif::[]\n:k1: v\n\n', '= Doc {k1}\n:k1: v\n:k1!:\n\n', '= Doc\n////\nx\n////\nAna\n\n', '\n\n// c\n\n= Doc\n:k1: v\nfoo\n',
   '= cmd(8)\n:doctype: manpage\n\n[[a0]]\n== NAME\n\ncmd, two - does <<r0>>\nit\n\n', '= cmd(8)\n:doctype: manpage\n\n== NAME\n\ncmd does it\n\n', '= cmd\n:doctype: manpage\n\n:k1: v\n\ntext <<r0>>\n\n', '= cmd(8)\n:doctype: manpage\n:manname: a\n:manpurpose: b\n\n== NAME\n\nx\n\n', '= cmd(8)\n:doctype: manpage\n\n=== NAME\n\ncmd - x\n\n', '= cmd(1)\n:doctype: manpage\n\nName\n----\n:k1: v\ncmd - x\n// c\ny\n\n== H0\n\n',
+  // An id in the title, values without a text, and lines an author would not write.
+  '= Doc [[a1]]\n\n', '[[a0]]\n= Doc [[a1]]\n\n', '[id=]\n= Doc [[a1]]\n\n', 'Doc [[a1]]\n---------\n\n', 'Doc [[a1]]\n==========\n\n', '= Doc\n:compat-mode:\n\n', '= Doc\n:compat-mode!:\n\n', ':compat-mode:\n= Doc\n\n', ':compat-mode!:\nDoc\n===\n\n', 'Doc\n===\n:compat-mode!:\n\n', ':compat-mode:\n\n', '= Doc\n{set:compat-mode:}\n\n',
+  '= Doc\n:author: Ana B\n\n:k1: {authorinitials}|{firstname}\n\n', '= Doc\n:author:\n\n:k1: {authorinitials}|{authorcount}\n\n', ':author:\n\n:k1: {authorinitials}|{authorcount}|{authors}\n\n', '= Doc\n:authors:\n\n:k1: {authorinitials}|{authorcount}\n\n', ':authors:\n\n:k1: {authorinitials}|{authorcount}\n\n', ':author: Ana B\n:authorinitials:\n\n:k1: {authorinitials}|{authorcount}\n\n', '= Doc\n:author: Ana B\n:authorinitials: X\n\n:k1: {authorinitials}|{authorcount}\n\n', '= Doc\n:author: Ana B\n:authorinitials:\n\n:k1: {authorinitials}|{authorcount}\n\n', '= Doc\nEva C\n:author: Ana B\n\n:k1: {authorinitials}|{authorcount}\n\n', '= Doc\nEva C\n:author: Ana B\n:authorinitials: X\n\n:k1: {authorinitials}|{authorcount}\n\n', ':author_1: Ana B\n= Doc\n\n:k1: {authorinitials}|{authorcount}\n\n', '= Doc\nEva C\n:author:\n\n:k1: {authorinitials}|{authorcount}|{author}\n\n',
+  '= Doc\nAna\n,2026\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\n, 2026: x\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nv1,2026:\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nv,v2026: x\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nv1:\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nv1.0,\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nabc: \n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\n2026:\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\nx,v2:\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n', '= Doc\nAna\n,v2\n\n:k1: {revnumber}|{revdate}|{revremark}\n\n',
+  '[role=]\n= Doc\n\n:k1: r{role}\n\n', '[reftext=]\n= Doc\n\n:k1: r{reftext}\n\n', '[separator=]\n= Doc\n\n:k1: r{title-separator}\n\n', '["",separator=x]\n= Doc\n\n', '[""]\n= Doc\n\n', '[title=]\n= Doc\n\n', '[style=]\n= Doc\n\n',
+  '= Doc\n:title:\n\n:k1: r{doctitle}\n\n', ':title:\n\n:k1: r{doctitle}\n\n', ':doctitle:\n\n:k1: r{doctitle}\n\n', ':doctitle:\n= Doc\n\n:k1: r{doctitle}\n\n', '= Doc\n:doctitle:\n\n:k1: r{doctitle}\n\n', '= Doc {nope}\n\n:k1: r{doctitle}\n\n', ':attribute-missing: drop-line\n= Doc {nope}\n\n:k1: r{doctitle}\n\n', ':title: T\n\n:k1: r{doctitle}\n\n', '= Doc\n:title: T\n\n:k1: r{doctitle}\n\n',
+  ':toc:\n:toc-placement:\n\n:k1: r{toc}|{toc-placement}|{toc-position}|{toc-class}\n\n', ':toc: left\n:toc-placement:\n\n:k1: r{toc}|{toc-placement}|{toc-position}|{toc-class}\n\n', ':toc:\n:toc-placement:\n:toc-position: right\n\n:k1: r{toc}|{toc-placement}|{toc-position}|{toc-class}\n\n', ':toc:\n:toc-position:\n\n:k1: r{toc}|{toc-placement}|{toc-position}|{toc-class}\n\n', ':toc-placement!:\n:toc:\n\n:k1: r{toc}|{toc-placement}|{toc-position}|{toc-class}\n\n',
+  ':compat-mode:\n:language: ruby\n\n:k1: r{source-language}\n\n', ':language: ruby\n\n:compat-mode:\n\n:k1: r{source-language}\n\n', 'Doc\n===\n:language: ruby\n\n:k1: r{source-language}\n\n',
+  '= cmd\n:doctype: manpage\n\n:k1: {mantitle}|{manname}\n\n', '= cmd(8)\n:doctype: manpage\n:manname:\n:manpurpose:\n\n:k1: {mantitle}|{manname}|{manname-title}\n\n== NAME\n\ncmd - x\n\n', '= cmd(8)\n:doctype: manpage\n:docname:\n\n:k1: {mantitle}|{manname}\n\n', ':doctype: manpage\n:docname:\n\n:k1: r{mantitle}|{manname}\n\n', ':doctype: manpage\n:doctitle:\n\n:k1: r{mantitle}|{manname}\n\n', '= cmd\n:doctype: manpage\n:docname:\n\n== NAME\n\nx\n\n:k1: r{mantitle}|{manname}\n\n', '= cmd {nope}\n:doctype: manpage\n\n:k1: r{mantitle}\n\n', ':doctype: manpage\n:title: abc\n\n:k1: r{mantitle}|{manname}\n\n',
 ];
 
 const WRAPPING_FENCES = ['=====', '****', '--', '|===', '////', '======', '____'];
@@ -181,8 +217,8 @@ function oneOf(dice: Dice, pieces: readonly string[]): string {
 }
 
 function includeLine(dice: Dice): string {
-  const file = oneOf(dice, Object.keys(FILES));
-  return `include::${file}[${oneOf(dice, ['', '', '', '', 'leveloffset=+1', 'leveloffset=1', 'lines=1', 'opts=optional', 'lines=2..', 'lines=1;3..4', 'depth=x', 'tags="a;b"', 'tag="a;b"', 'tags="a; b"', 'tag=!a', 'opts=skip-front-matter'])}]`;
+  // Half of the includes take the file as it is.
+  return `include::${oneOf(dice, Object.keys(FILES))}[${dice(2) === 0 ? '' : oneOf(dice, INCLUDE_OPTIONS)}]`;
 }
 
 function piece(dice: Dice, kind: DocumentKind): string {

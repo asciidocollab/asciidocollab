@@ -11,9 +11,11 @@ import {
   applyLevelOffsetEntry,
 } from '../extraction';
 import { TopLevelBlocks } from './top-level-blocks';
-import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives, selectIncludedPart } from '../extraction/include-selectors';
+import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
+import { selectIncludedPart } from '../extraction/include-selectors';
+import { wrappedValue } from '../extraction/document-order';
 
-export { MAX_INCLUDED_CHARACTERS } from '../extraction/include-selectors';
+export { MAX_INCLUDED_CHARACTERS } from '../reader/include-selection';
 
 import {
   ConditionalRegionStack,
@@ -525,7 +527,7 @@ export function assembleIncludes(
       // verbatim `:leveloffset: +N` entry) leave the offset shifted for subsequent content.
       const hasLevelOffsetOption = hasIncludeLevelOffsetOption(attributeList);
       const setOffset = offset + parseIncludeLevelOffset(attributeList);
-      const childOffset = offset + includedLines(blocks.nextPlace(), attributeList).offset;
+      const childOffset = offset + includedLines({ place: blocks.nextPlace(), isBelowHeader: blocks.isBelowHeader() }, attributeList).offset;
 
       const offsetEntry = (value: number): string => {
         const entry = `:leveloffset: ${absolute(value)}`;
@@ -633,7 +635,7 @@ export function assembleIncludes(
       const match = includeAsRead(line, text);
       // An attribute entry in a listing, literal or passthrough block, or in the middle of a paragraph, is text.
       const isShown = blocks.isInVerbatim();
-      const isText = isShown || blocks.nextPlace() === 'text';
+      const isText = isShown || blocks.nextPlace(text ?? '') === 'text';
       if (match === null && text !== null) blocks.read(text);
       if (!match) {
         if (text === null) {
@@ -660,16 +662,15 @@ export function assembleIncludes(
           // there its text stands in its place.
           out.push(emit ? line : text);
           if (sources !== null) sources.push({ path, sourceLine: fileLine(lineIndex) });
-          let joined = setEntry[2];
-          while (VALUE_CONTINUATION_RE.test(joined) && lineIndex + 1 < lines.length) {
+          const { value, last } = wrappedValue(setEntry[2], lines, lineIndex);
+          while (lineIndex < last) {
             lineIndex += 1;
             const continuation = lines[lineIndex];
             out.push(continuation);
             blocks.read(continuation);
             if (sources !== null) sources.push({ path, sourceLine: fileLine(lineIndex) });
-            joined = joined.replace(VALUE_CONTINUATION_RE, '').trimEnd() + ' ' + continuation.trim();
           }
-          applyLineAttributes(`:${setEntry[1]}: ${joined.trimEnd()}`, attributes);
+          applyLineAttributes(`:${setEntry[1]}: ${value.trimEnd()}`, attributes);
           offset = applyLevelOffsetEntry(text, offset, baseOffset);
           continue;
         }
@@ -678,7 +679,7 @@ export function assembleIncludes(
         // `{set:}` all count, with soft-set precedence. A parent's definitions persist into its
         // includes, but an attribute defined (or unset) after an include is not in scope for it.
         if (emit) {
-          if (!isShown) applyLineAttributes(text, attributes, isText);
+          if (!isShown) applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
           // Track the attribute-form `:leveloffset:` in effect so a later include's restoration knows
           // the enclosing offset to return to. The line itself is still emitted for the renderer.
           if (!isText) offset = applyLevelOffsetEntry(text, offset, baseOffset);
@@ -700,7 +701,7 @@ export function assembleIncludes(
           if (isShown) continue;
           const isAttributeEntry = !isText && ATTR_ENTRY_RE.test(text);
           const previousSnapshot = isAttributeEntry ? null : new Map(attributes);
-          applyLineAttributes(text, attributes, isText);
+          applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
           if (!isText) offset = applyLevelOffsetEntry(text, offset, baseOffset);
           if (isAttributeEntry) {
             // Attribute-entry lines are always emitted so the renderer sees them in document order.

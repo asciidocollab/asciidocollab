@@ -41,15 +41,19 @@ function stepsOf(name: string, place: 'block' | 'inline'): readonly Substitution
  * @returns The steps, in order.
  */
 export function resolveSubstitutions(written: string | undefined, usual: readonly Substitution[], place: 'block' | 'inline' = 'block'): readonly Substitution[] {
-  if (written === undefined || written === '') return usual;
-  let steps: Substitution[] | null = null;
-  for (const name of written.replaceAll(' ', '').split(',')) {
-    if (name.startsWith('+')) steps = [...(steps ?? usual), ...stepsOf(name.slice(1), place)];
-    else if (name.startsWith('-')) steps = (steps ?? [...usual]).filter((step) => !stepsOf(name.slice(1), place).includes(step));
-    else if (name.endsWith('+')) steps = [...stepsOf(name.slice(0, -1), place), ...(steps ?? usual)];
-    else steps = [...(steps ?? []), ...stepsOf(name, place)];
+  if (written === undefined) return usual;
+  let steps: readonly Substitution[] = [];
+  for (const [index, name] of written.replaceAll(' ', '').split(',').entries()) {
+    const above = index === 0 ? usual : steps;
+    let next: readonly Substitution[];
+    if (name.startsWith('+')) next = [...above, ...stepsOf(name.slice(1), place)];
+    else if (name.startsWith('-')) next = above.filter((step) => !stepsOf(name.slice(1), place).includes(step));
+    else if (name.endsWith('+')) next = [...stepsOf(name.slice(0, -1), place), ...above];
+    else next = [...steps, ...stepsOf(name, place)];
+    // Each step stands once at any time, so that a long list of names takes no longer than its length.
+    steps = [...new Set(next)];
   }
-  return [...new Set(steps)];
+  return steps;
 }
 
 /**

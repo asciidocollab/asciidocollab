@@ -97,10 +97,20 @@ export class TopLevelBlocks {
   /**
    * Where the next line stands, in whichever block; an attribute entry in a paragraph is text.
    *
+   * @param line - The line, when it may be an entry that Asciidoctor ignores.
    * @returns Whether a block may start there, a paragraph goes on, or neither is certain.
    */
-  nextPlace(): LinePlace {
-    return this.text.nextPlace();
+  nextPlace(line?: string): LinePlace {
+    return this.text.nextPlace(line);
+  }
+
+  /**
+   * Whether the header of the document is over.
+   *
+   * @returns `true` below the line that ended it.
+   */
+  isBelowHeader(): boolean {
+    return this.text.isBelowHeader();
   }
 
   /**

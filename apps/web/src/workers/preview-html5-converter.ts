@@ -1,10 +1,12 @@
-import { Block, Html5Converter, Inline } from 'asciidoctor';
+import { Block, Document, Html5Converter, Inline } from 'asciidoctor';
 import { unambiguousImageTarget } from '../lib/asciidoc/image-source';
 
 /** The attribute that holds a block image's target. */
 const TARGET = 'target';
 /** The attribute Asciidoctor joins in front of an image target. */
 const IMAGES_DIRECTORY = 'imagesdir';
+/** What Asciidoctor writes on both sides of a name that stands for the number of a footnote until it knows that. */
+const FOOTNOTE_MARK = '\u0001\u0001';
 
 /**
  * The `imagesdir` in effect at a node: its own, else the document's.
@@ -41,6 +43,8 @@ async function withoutImagesDirectory(node: Block | Inline, convert: () => Promi
  * `%` escaped, so the address in the preview reads back to the target as written and the preview shows
  * the file the editor and the PDF export resolve, or none where they refuse it. The address Asciidoctor
  * writes otherwise encodes only spaces, and `image::50% off%20.png[]` would read back as `50% off .png`.
+ *
+ * It also numbers the footnotes that Asciidoctor leaves without a number.
  */
 export class PreviewHtml5Converter extends Html5Converter {
   /**
@@ -85,5 +89,27 @@ export class PreviewHtml5Converter extends Html5Converter {
         node.target = target;
       }
     });
+  }
+
+  /**
+   * Converts the body of a document, or of a table cell that holds one, and gives every footnote used again in a
+   * list or a table its number. Asciidoctor reads such text before it counts the footnotes, so it writes a name in
+   * place of the number and looks the footnote up by that name later. The first use replaces the name by the number,
+   * and the next one finds nothing and shows the name.
+   *
+   * This can go once Asciidoctor numbers them all itself. Until then it changes nothing where no name is left.
+   *
+   * @param node - The document node.
+   * @returns The body's HTML.
+   */
+  override async convert_embedded(node: unknown): Promise<string> {
+    if (!(node instanceof Document)) return super.convert_embedded(node);
+    const waiting = node.footnotes
+      .map((footnote) => ({ footnote, name: String(footnote.index) }))
+      .filter(({ name }) => name.startsWith(FOOTNOTE_MARK));
+    const html = await super.convert_embedded(node);
+    if (waiting.length === 0) return html;
+    const numbers = new Map(waiting.map(({ footnote, name }) => [name.replaceAll(FOOTNOTE_MARK, ''), String(footnote.index)]));
+    return html.split(FOOTNOTE_MARK).map((part) => numbers.get(part) ?? part).join('');
   }
 }

@@ -1,4 +1,4 @@
-import { applyLineAttributes, flatGatingScope, lineAsRead, LineScope, type LinePlace } from '@asciidocollab/asciidoc-core';
+import { applyLineAttributes, flatGatingScope, lineAsRead, LineScope, type LinePlace, type LineStart } from '@asciidocollab/asciidoc-core';
 import { ConditionalRegionStack } from './conditional-regions';
 import { RENDER_INTRINSIC_ATTRIBUTES } from './render-intrinsics';
 
@@ -56,17 +56,17 @@ export interface RegionLines {
  * @param text - The file's full text.
  * @param start - The attributes in effect at the top of the file: what it inherits, over
  *   {@link withRenderGating}'s renderer attributes and render options.
- * @param place - Where the first line stands; by default the file may go on with the text of another.
+ * @param firstLine - Where the first line stands; by default the file may go on with the text of another.
  * @returns The skipped and the directive lines, what the render reads of each line, and where each stands.
  */
-export function regionLines(text: string, start: ReadonlyMap<string, string>, place: LinePlace = 'unknown'): RegionLines {
+export function regionLines(text: string, start: ReadonlyMap<string, string>, firstLine?: LineStart): RegionLines {
   const lines = text.split('\n');
   const inactive: boolean[] = Array.from({ length: lines.length + 1 }, () => false);
   const directive: boolean[] = Array.from({ length: lines.length + 1 }, () => false);
   const read: Array<string | null> = Array.from({ length: lines.length + 1 }, () => null);
   const literal: boolean[] = Array.from({ length: lines.length + 1 }, () => false);
   const places: LinePlace[] = Array.from({ length: lines.length + 1 }, () => 'unknown');
-  const scope = new LineScope(place);
+  const scope = new LineScope(firstLine);
   const attributes = new Map(start);
   const conditionScope = flatGatingScope(attributes);
   const stack = new ConditionalRegionStack();
@@ -82,7 +82,7 @@ export function regionLines(text: string, start: ReadonlyMap<string, string>, pl
     const standing = scope.read(line, content !== null);
     literal[number] = standing.isLiteral;
     places[number] = standing.place;
-    if (!standing.isLiteral && content !== null) applyLineAttributes(content, attributes, standing.place === 'text');
+    if (!standing.isLiteral && !standing.isWithoutMarkup && content !== null) applyLineAttributes(content, attributes, standing.place === 'text', standing.isBelowHeader);
     inactive[number] = !stack.isActive();
   }
   return { inactive, directive, read, literal, places };

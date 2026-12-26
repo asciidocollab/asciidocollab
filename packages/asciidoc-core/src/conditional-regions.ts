@@ -1,6 +1,9 @@
 import type { ConditionalExpr } from './types';
 import { substitutePathAttributes } from './attribute-substitution';
 
+/** A reference to an attribute, which is empty in a comparison when nothing sets it. */
+const ANY_REFERENCE_RE = /\{[A-Za-z0-9][\w-]*\}/g;
+
 /**
  * The single authority for AsciiDoc conditional preprocessor regions
  * (`ifdef`/`ifndef`/`ifeval` … `endif`) shared by every consumer that must gate content the same
@@ -140,62 +143,51 @@ export function parseConditional(line: string): ConditionalExpr | null {
 export function evaluateConditional(expr: ConditionalExpr, scope: ReadonlyMap<string, string>): boolean {
   if (expr.kind === 'ifeval') {
     if (expr.expr === null) return false;
-    const lhs = substitutePathAttributes(expr.expr.lhs, scope);
-    const rhs = substitutePathAttributes(expr.expr.rhs, scope);
-    return compareIfeval(lhs, expr.expr.op, rhs);
+    const valueOf = (side: string): Operand => operandOf(side, (text) => substitutePathAttributes(text, scope).replaceAll(ANY_REFERENCE_RE, ''));
+    return compare(valueOf(expr.expr.lhs), expr.expr.op, valueOf(expr.expr.rhs));
   }
   const defined = (name: string) => scope.has(name);
   const present = expr.op === 'and' ? expr.attrs.every(defined) : expr.attrs.some(defined);
   return expr.kind === 'ifdef' ? present : !present;
 }
 
+/** What one side of a comparison stands for: text in quotes, a number, true, false or nothing. */
+export type Operand = string | number | boolean | null;
+
 /**
- * Compare two resolved `ifeval` operands over the fixed operator set, WITHOUT `eval` (Constitution
- * IX): equality keeps the typed values (a quoted "2" is not the numeric 2); ordering compares
- * NUMERICALLY only when BOTH operands are numbers, otherwise as STRINGS — so `{x} < beta` with `x=3`
- * compares "3" < "beta" rather than coercing the string to NaN. Returns false for an unknown operator.
+ * Reads one side of a comparison. Text without quotes that is no number is 0, as Ruby reads it.
+ *
+ * @param side - What stands on that side, without the spaces around it.
+ * @param substitute - Replaces the attribute references in a text, and leaves out those of attributes that are not set.
+ * @returns What it stands for.
  */
-function compareIfeval(lhs: string, op: string, rhs: string): boolean {
-  const a = ifevalOperand(lhs);
-  const b = ifevalOperand(rhs);
-  if (op === '==') return a === b;
-  if (op === '!=') return a !== b;
-  const bothNumeric = typeof a === 'number' && typeof b === 'number';
-  const x: string | number = bothNumeric ? a : String(a);
-  const y: string | number = bothNumeric ? b : String(b);
-  switch (op) {
-    case '<': {
-      return x < y;
-    }
-    case '<=': {
-      return x <= y;
-    }
-    case '>': {
-      return x > y;
-    }
-    case '>=': {
-      return x >= y;
-    }
-    default: {
-      return false;
-    }
-  }
+export function operandOf(side: string, substitute: (text: string) => string): Operand {
+  const isQuoted = (side[0] === '"' || side[0] === "'") && side.endsWith(side[0]);
+  const text = substitute(isQuoted ? side.slice(1, -1) : side);
+  if (isQuoted) return text;
+  if (text === '') return null;
+  if (text === 'true' || text === 'false') return text === 'true';
+  if (text.trimEnd() === '') return ' ';
+  return (text.includes('.') ? Number.parseFloat(text) : Number.parseInt(text, 10)) || 0;
 }
 
 /**
- * An ifeval operand's typed value. A quoted operand is ALWAYS a string (Asciidoctor's quoted-is-a-
- * string rule), so `"2"` is the string "2"; an unquoted operand that parses as a finite number is a
- * number, so `2` is the integer 2 — and `"2" == 2` is therefore false. Everything else is its trimmed
- * text. Typing per operand (instead of unquoting both then deciding) preserves the string-vs-number
- * distinction the comparison depends on.
+ * Compares two sides as Ruby does, where text and a number are never equal.
+ *
+ * @param left - The side before the operator.
+ * @param operator - One of `==`, `!=`, `<=`, `>=`, `<` and `>`.
+ * @param right - The side behind it.
+ * @returns Whether the comparison holds.
  */
-function ifevalOperand(value: string): string | number {
-  const trimmed = value.trim();
-  if (trimmed.length >= 2 && (trimmed[0] === '"' || trimmed[0] === "'") && trimmed.at(-1) === trimmed[0]) {
-    return trimmed.slice(1, -1);
-  }
-  const numeric = Number(trimmed);
-  return trimmed !== '' && !Number.isNaN(numeric) ? numeric : trimmed;
+export function compare(left: Operand, operator: string, right: Operand): boolean {
+  if ((typeof left === 'boolean') !== (typeof right === 'boolean')) return false;
+  if (operator === '==') return left === right;
+  if (operator === '!=') return left !== right;
+  const isText = typeof left === 'string' && typeof right === 'string';
+  const [low, high] = isText ? [left, right] : [Number(left), Number(right)];
+  if (operator === '<') return low < high;
+  if (operator === '>') return low > high;
+  return operator === '<=' ? low <= high : low >= high;
 }
 
 /**

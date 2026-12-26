@@ -3,8 +3,8 @@
  * region it skips before it looks for blocks, so a fence in one opens and closes nothing below it.
  */
 import { conditionalLineKind, INCLUDE_LINE_RE, singleLineConditional } from '../conditional-regions';
-import { TAG_MARKER_RE } from './include-selectors';
-import { ParagraphScope, type LinePlace } from './paragraph-scope';
+import { TAG_MARKER_RE } from '../reader/include-selection';
+import { ParagraphScope, type LinePlace, type LineStart } from './paragraph-scope';
 import { VerbatimScope } from './text-ranges';
 
 /** Where a line of a file stands. */
@@ -13,6 +13,10 @@ export interface LineStanding {
   readonly place: LinePlace;
   /** Whether it is in a listing, literal, passthrough or comment block, the fences included, or is a comment line. */
   readonly isLiteral: boolean;
+  /** Whether it is a paragraph's in which neither references nor macros count, though it is text to read. */
+  readonly isWithoutMarkup: boolean;
+  /** Whether the header of the document is over, so that an assignment in the line sets nothing only a header can. */
+  readonly isBelowHeader: boolean;
 }
 
 /** The blocks and the paragraph a line stands in. */
@@ -35,11 +39,11 @@ export class LineScope {
   private isFirst = true;
 
   /**
-   * @param place - Where the first line stands. A file on its own may go on with the header of a document
+   * @param start - Where the first line stands. A file on its own may go on with the header of a document
    *   that includes it, so by default its first block is not certain to be a paragraph.
    */
-  constructor(place: LinePlace = 'unknown') {
-    this.standing = { blocks: new VerbatimScope(), paragraph: new ParagraphScope(place) };
+  constructor(start?: LineStart) {
+    this.standing = { blocks: new VerbatimScope(), paragraph: new ParagraphScope(start?.place ?? 'unknown', start?.isBelowHeader) };
   }
 
   /**
@@ -124,9 +128,9 @@ export class LineScope {
    */
   read(line: string, isHeldRead = false): LineStanding {
     const { blocks, paragraph } = this.standing;
-    const place = paragraph.nextPlace();
     const kind = conditionalLineKind(line);
     const held = blocks.isInComment() ? null : singleLineConditional(line);
+    const place = paragraph.nextPlace(held?.text ?? line);
     const heldFence = held !== null && isHeldRead && movesBlocks(blocks, held.text) ? held.text : null;
     // An include may take a tagged part without the text above it.
     const isUnknown = kind === 'endif' || INCLUDE_LINE_RE.test(held?.text ?? line) || TAG_MARKER_RE.test(line);
@@ -140,7 +144,7 @@ export class LineScope {
     const wasOpen = blocks.isOpen();
     const isLiteral = blocks.read(heldFence ?? line);
     if (wasOpen && !blocks.isOpen()) paragraph.endBlock();
-    return { place, isLiteral };
+    return { place, isLiteral, isWithoutMarkup: blocks.isWithoutMarkup(), isBelowHeader: paragraph.isBelowHeader() };
   }
 }
 

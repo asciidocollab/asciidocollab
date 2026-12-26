@@ -19,7 +19,7 @@ import {
   verbatimRanges,
   setextTitleLevel,
 } from '../src/index';
-import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS } from '../src/extraction/include-selectors';
+import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS } from '../src/reader/include-selection';
 
 // Direct coverage for the public helpers the domain/editor callers use but the higher-level extraction
 // tests exercise only indirectly (the include assembler's offset/attribute tracking and the editor's
@@ -58,9 +58,10 @@ describe('applyLevelOffsetEntry', () => {
     expect(applyLevelOffsetEntry('== Heading', 3, 0)).toBe(3);
   });
 
-  test('a non-numeric value — relative-looking or absolute-looking — returns to the base', () => {
-    expect(applyLevelOffsetEntry(':leveloffset: +x', 3, 1)).toBe(1);
-    expect(applyLevelOffsetEntry(':leveloffset: two', 3, 1)).toBe(1);
+  test('a value that is no number counts as 0: no shift behind a sign, and no offset without one', () => {
+    expect(applyLevelOffsetEntry(':leveloffset: +x', 3, 1)).toBe(3);
+    expect(applyLevelOffsetEntry(':leveloffset: +', 3, 1)).toBe(3);
+    expect(applyLevelOffsetEntry(':leveloffset: two', 3, 1)).toBe(0);
   });
 });
 
@@ -112,10 +113,20 @@ describe('tracePersistedLevelOffset', () => {
       readContent: (id) => files[id] ?? null,
       resolveInclude: (_from, target) => target,
       ...walkState(),
-      start: 'text',
+      start: { place: 'text', isBelowHeader: true },
       attributeList,
     });
     expect(end.place).toBe(place);
+  });
+
+  test.each([
+    ['no line of the part it takes', 'more\n', 'lines=7', true],
+    ['no line, but the entry Asciidoctor adds for an option', 'more\n', 'lines=7,leveloffset=+1', false],
+    ['a line', 'more\n', '', false],
+    ['a file that does not exist', null, '', false],
+  ])('an include tells whether anything stands in its place, with %s', (_label, child, attributeList, isEmpty) => {
+    const end = tracePersistedLevelOffset({ fileId: 'child.adoc', baseOffset: 0, readContent: () => child, resolveInclude: () => null, ...walkState(), attributeList });
+    expect(end.isEmpty).toBe(isEmpty);
   });
 });
 
@@ -324,7 +335,7 @@ function scopeAfter(files: Record<string, string>): string | undefined {
 }
 
 describe('resolveRenderedAttributeScopesAt', () => {
-  // Asciidoctor.js 4.0.8, render option `imagesdir=proj@`, main.adoc `:imagesdir: a`, include of
+  // Asciidoctor.js 4.4.0, render option `imagesdir=proj@`, main.adoc `:imagesdir: a`, include of
   // ch.adoc, which holds `image::x.png[]`, `:imagesdir: c`, `image::y.png[]`: the sources are
   // `a/x.png` then `c/y.png`; with no `:imagesdir:` in main.adoc they are `proj/x.png` then `c/y.png`.
   const chapter = 'image::x.png[]\n\n:imagesdir: c\n\nimage::y.png[]\n';
@@ -345,7 +356,7 @@ describe('resolveRenderedAttributeScopesAt', () => {
   });
 
   test.each([
-    // Asciidoctor.js 4.0.8, render option `imagesdir=proj@`, main.adoc then include of ch.adoc holding
+    // Asciidoctor.js 4.4.0, render option `imagesdir=proj@`, main.adoc then include of ch.adoc holding
     // `image::x.png[]`: the source is the one each case names.
     [':imagesdir!:\n\ninclude::ch.adoc[]\n', undefined],
     ['= T\n:imagesdir!:\n\ninclude::ch.adoc[]\n', undefined],

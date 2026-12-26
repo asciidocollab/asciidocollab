@@ -123,6 +123,7 @@ describe('the lines above a block', () => {
     expect(idsOf('[[a]]\n[#b]\ntext')).toEqual(['b']);
     expect(idsOf('[[a,Label]]\ntext\n\n[quote#b.r%o]\ntext\n\n[id=c]\ntext\n\n[id="d"]\ntext\n\n[#e,Label]\ntext')).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(idsOf('[[a]]\n[id=""]\ntext')).toEqual([]);
+    expect(idsOf('[[a]]\n[[]]\ntext')).toEqual([]);
   });
 
   it('belong to nothing at the end of the text or above a comment block', () => {

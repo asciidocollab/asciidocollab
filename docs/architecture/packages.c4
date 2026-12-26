@@ -48,8 +48,11 @@ model {
       }
 
       assembly -> extraction 'reads directives with'
-      reader -> extraction 'selects the lines of an include with'
-      reader -> attributes 'takes the characters with a name from'
+      assembly -> reader 'takes the part of an include from'
+      assembly -> attributes 'decides regions with'
+      extraction -> reader 'takes the rules for styles and includes from'
+      extraction -> attributes 'decides regions with'
+      reader -> attributes 'compares values and takes the characters with a name from'
     }
 
     primitives = package 'primitives' {

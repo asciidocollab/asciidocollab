@@ -1,4 +1,4 @@
-import { isAsciiDocument } from '../extraction/include-selectors';
+import { isAsciiDocument } from './include-selection';
 import type { ConditionAnswers } from './conditions';
 import { directiveOf } from './line-grammar';
 import { keyOf, kindsIn, MAX_LINES_READ, readEveryRegion, readsLine, readWith, unsureLines, type Reading, type ReadOptions } from './read-structure';

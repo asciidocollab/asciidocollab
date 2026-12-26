@@ -19,7 +19,7 @@ import {
 const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
 const ID = String.raw`[\p{Alphabetic}_:][${WORD}\-:.]*`;
 
-/** The patterns of Asciidoctor 4.0.8 (`rx.js`), which the functions must answer like. */
+/** The patterns of Asciidoctor (`rx.js`), which the functions must answer like. */
 const TITLE = /^(=={0,5}|##{0,5})[ \t]+(.+?)(?:[ \t]+\1)?$/;
 const UNDERLINED = /^((?!\.).*?[\p{Alphabetic}\p{N}].*)$/u;
 const TITLE_ANCHOR = new RegExp(String.raw` (\\)?\[\[(${ID})(?:, *(.+?))?\]\]$`, 'u');
@@ -113,15 +113,16 @@ function foundDirective(text: string): unknown {
 function expectedRevision(text: string): unknown {
   const match = REVISION.exec(text);
   if (match === null) return null;
-  const [, number = '', date = '', remark = ''] = match;
-  const isNumber = number === '' && date.trim().startsWith('v');
-  return [isNumber ? date.trim().slice(1) : number.trimEnd(), isNumber ? '' : date.trim(), remark.trimEnd()];
+  const [, number, written = '', remark] = match;
+  const date = written.trim();
+  const isNumber = number === undefined && date.startsWith('v');
+  return [isNumber ? date.slice(1) : number?.trimEnd(), isNumber || date === '' ? undefined : date, remark?.trimEnd()];
 }
 
 /** The same by the function. */
 function foundRevision(text: string): unknown {
   const found = revisionAttributes(text);
-  return found && ['revnumber', 'revdate', 'revremark'].map((name) => found.get(name) ?? '');
+  return found && ['revnumber', 'revdate', 'revremark'].map((name) => found.get(name));
 }
 
 describe('one line taken by itself, compared with the patterns of Asciidoctor', () => {

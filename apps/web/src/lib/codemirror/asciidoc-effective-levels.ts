@@ -39,11 +39,13 @@ import {
   LineScope,
   ListScope,
   sectionTitleAt,
+  withoutByteOrderMark,
+  StyleAbove,
 } from '@asciidocollab/asciidoc-core';
 import { ConditionalRegionStack } from '../asciidoc/conditional-regions';
 
 /** A line that may open a conditional region: whether the walk must track regions at all. */
-const CONDITIONAL_REGION_RE = /^[ \t]*if(?:n?def|eval)::/m;
+const CONDITIONAL_REGION_RE = /^\u{FEFF}?[ \t]*if(?:n?def|eval)::/mu;
 
 export { isBoundaryBlockConstruct } from '@asciidocollab/asciidoc-core';
 
@@ -203,9 +205,10 @@ export function computeHeadingLevels(
   // verbatim region.
   let openVerbatim: string | null = null;
   let openStructural: string | null = null;
-  let pendingDiscrete = false;
+  let above = new StyleAbove(); // what attribute lines above make of a title
   let list = new ListScope(); // no section title stands in a list item
   let isContinued = false; // this line belongs to the one above: it underlines a title or goes on with an entry's value
+  let isVerbatim = false; // the open paragraph shows attribute lines as they are
   let inParagraph = false; // inside an open paragraph that absorbs following lines until a blank
   let isUnderTermText = false; // the paragraph's last line is a term with its text, right under which an entry counts
   let header = new HeaderScope();
@@ -239,11 +242,16 @@ export function computeHeadingLevels(
   const tracingConditionals = trackGating ? new ConditionalRegionStack() : null;
   // What its conditions read: `attributes`, with the doctype flags following the doctype in effect.
   const conditionScope = attributes ? flatGatingScope(attributes) : null;
+  // The kind of the document, which nothing below its header changes.
+  let doctype = seed?.get('doctype');
+  const isBook = (): boolean => (conditionScope === null ? header.doctype() ?? doctype : doctype) === 'book';
   // Puts back what stands above the region the render skips, while the walk is in one.
   let leaveSkippedRegion: (() => void) | null = null;
 
-  for (const [index, physical] of lines.entries()) {
-    const next = cursor + physical.length + 1;
+  for (const [index, written] of lines.entries()) {
+    const next = cursor + written.length + 1;
+    if (conditionScope !== null && !header.isOver()) doctype = conditionScope.get('doctype');
+    const physical = index === 0 ? withoutByteOrderMark(written) : written;
     // Preprocessor: track conditional regions against the real attribute state, before any block, so also in
     // a listing, though not in a comment block. An `ifdef::x[]` opener is evaluated against attributes
     // established ABOVE it.
@@ -255,8 +263,8 @@ export function computeHeadingLevels(
       if (wasActive && !isActive) {
         // The titles of a skipped region are leveled as if the render read them, but the lines below it go on
         // from what stands above it: a fence in the region is none there.
-        const above = { openVerbatim, openStructural, pendingDiscrete, list: list.copy(), inParagraph, isUnderTermText, header: header.copy(), isContinued };
-        leaveSkippedRegion = () => ({ openVerbatim, openStructural, pendingDiscrete, list, inParagraph, isUnderTermText, header, isContinued } = above);
+        const before = { openVerbatim, openStructural, above: above.copy(), list: list.copy(), inParagraph, isVerbatim, isUnderTermText, header: header.copy(), isContinued };
+        leaveSkippedRegion = () => ({ openVerbatim, openStructural, above, list, inParagraph, isVerbatim, isUnderTermText, header, isContinued } = before);
       } else if (!wasActive && isActive) {
         leaveSkippedRegion?.();
         leaveSkippedRegion = null;
@@ -317,8 +325,8 @@ export function computeHeadingLevels(
 
     // Fold this line's own attribute effects in document order so a later include/conditional sees them. It
     // DOES run inside a structural block (example/open/sidebar/quote/table), which the preview also processes.
-    if (attributes && isActive && !isComment) {
-      applyLineAttributes(line, attributes, place === 'text');
+    if (attributes && isActive && !isComment && standing?.isWithoutMarkup !== true) {
+      applyLineAttributes(line, attributes, place === 'text', standing?.isBelowHeader);
     }
 
     if (trimmed === '') {
@@ -326,6 +334,7 @@ export function computeHeadingLevels(
       // content and must not touch the document-level paragraph state.
       if (!inStructuralBody) {
         inParagraph = false;
+        isVerbatim = false;
         list.read(line);
         header.readBlank();
       }
@@ -347,14 +356,14 @@ export function computeHeadingLevels(
           inParagraph = false;
           list.openBlock();
         }
-        pendingDiscrete = false;
+        if (!fence.startsWith('/')) above.clear();
         cursor = next;
         continue;
       }
       if (!inStructuralBody) {
         openStructural = fence;
         inParagraph = false;
-        pendingDiscrete = false;
+        above.clear();
         list.openBlock();
         cursor = next;
         continue;
@@ -364,8 +373,14 @@ export function computeHeadingLevels(
     // Inside a paragraph every non-blank line is absorbed (even one shaped like a heading), so it can start no block construct — exactly as the grammar / Asciidoctor parse it.
     // Paragraph absorption is a top-level flow rule; it does not apply inside a structural block body.
     // Block attributes end it, though.
+    if (!inStructuralBody && inParagraph && isVerbatim && !line.startsWith('include::')) {
+      isVerbatim = line.trimEnd() !== '+';
+      cursor = next;
+      continue;
+    }
     const isInItem = !inStructuralBody && list.read(line);
-    if (!inStructuralBody && inParagraph && BLOCK_ATTRIBUTES_RE.test(line)) inParagraph = false;
+    const isAttributes = BLOCK_ATTRIBUTES_RE.test(line);
+    if (!inStructuralBody && inParagraph && isAttributes) inParagraph = false;
 
     // Within-file attribute-form `:leveloffset:` shifts the running offset via the shared primitive
     // (relative `+N`/`-N` cumulative, absolute `N`, unset back to the inherited base) — the single
@@ -383,6 +398,7 @@ export function computeHeadingLevels(
       const includeMatch = includeAsRead(physical, line);
       if (includeMatch) {
         const attributeList = includeMatch[2] ?? '';
+        let isGone = false; // nothing stands in its place
         if (isActive) {
           const childId = includeContext.resolveInclude(includeContext.fileId, includeMatch[1].trim());
           if (childId) {
@@ -392,7 +408,7 @@ export function computeHeadingLevels(
             // the current offset). The OPTION form scopes only the OFFSET (restored after the include),
             // so its returned offset is discarded; the attribute form persists, so it is adopted. Either
             // way the child's attributes persist (the option scopes the offset, not other attributes).
-            const included = includedLines(levelPlace, attributeList);
+            const included = includedLines({ place: levelPlace, isBelowHeader: standing?.isBelowHeader === true }, attributeList);
             const end = tracePersistedLevelOffset({
               fileId: childId,
               baseOffset: offset + included.offset,
@@ -406,6 +422,8 @@ export function computeHeadingLevels(
             });
             if (!hasIncludeLevelOffsetOption(attributeList)) offset = end.offset;
             lineScope?.readIncluded(end.place);
+            isGone = end.isEmpty;
+            if (end.place !== 'text') isVerbatim = false;
             isUnderTermText = false;
             // Under the title, where nothing is certain, only a blank line or a block tells of a new start.
             if (end.place === 'start') header.readBlank();
@@ -416,8 +434,10 @@ export function computeHeadingLevels(
             }
           }
         }
-        pendingDiscrete = false;
-        list.passBlock();
+        if (!isGone) {
+          above.clear();
+          list.passBlock();
+        }
         cursor = next;
         continue;
       }
@@ -437,35 +457,31 @@ export function computeHeadingLevels(
       continue;
     }
 
+    const isInHeader = header.takesLine(line);
     if (header.readRevision(line)) {
       cursor = next;
       continue;
     }
 
-    if (DISCRETE_TITLE_RE.test(line)) {
-      pendingDiscrete = true;
-      cursor = next;
-      continue;
-    }
-
+    if (isAttributes && ((list.isLeft() && !isInHeader) || DISCRETE_TITLE_RE.test(line))) above.add(line);
     const isItem = isListItemLine(line);
     const heading = sectionTitleAt(line, lines[index + 1]);
-    if (heading !== null && (!isInItem || (pendingDiscrete && !isItem))) {
+    if (heading !== null && (!isInItem || (above.isDiscrete() && !isItem))) {
       const rawLevel = heading.level;
-      const effectiveLevel = rawLevel + offset;
+      const effectiveLevel = above.levelOf(rawLevel + offset, header.isTitleNext(), isBook);
       result.push({
         line: index + 1,
         from: cursor,
         rawLevel,
         effectiveLevel,
-        discrete: pendingDiscrete,
+        discrete: above.isDiscrete(),
         beyondMax: effectiveLevel > MAX_HEADING_LEVEL || effectiveLevel < 0,
         ...(heading.underlined ? { underlined: true } : {}),
       });
       isContinued = heading.underlined;
-      header.readTitle(effectiveLevel === 0 && !pendingDiscrete);
+      header.readTitle(effectiveLevel === 0 && !above.isDiscrete());
       list.passBlock();
-      pendingDiscrete = false;
+      above.clear();
       cursor = next;
       continue;
     }
@@ -473,8 +489,13 @@ export function computeHeadingLevels(
     // A non-blank line that began no block construct opens a paragraph (so a heading glued
     // below it is absorbed) — unless it is itself a single-line block construct, which leaves
     // the next line at a boundary where a heading is still recognised.
-    if (!keepsBlockAttributes(line)) pendingDiscrete = false;
-    if (isBoundaryBlockConstruct(trimmed)) {
+    isVerbatim = !isInItem && above.opensVerbatim(line);
+    if (isVerbatim) {
+      inParagraph = true;
+      isUnderTermText = false;
+      header.readText();
+      list.passBlock();
+    } else if (isBoundaryBlockConstruct(trimmed)) {
       isContinued = ATTR_ENTRY_LINE_RE.test(line) && VALUE_CONTINUATION_RE.test(line);
       if (!isInItem) list.startBlock(line);
     } else if (!header.readText()) {
@@ -482,6 +503,7 @@ export function computeHeadingLevels(
       inParagraph = true;
       isUnderTermText = endsBeforeEntry(line, list);
     }
+    if (!keepsBlockAttributes(line)) above.clear();
     cursor = next;
   }
 

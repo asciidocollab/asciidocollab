@@ -48,9 +48,9 @@ describe('the header of a document', () => {
     expect(titlesOf(':leveloffset: -1\n== Guide\n\n== Not deeper')).toEqual(['document 0 Guide', 'section 0 Not deeper']);
   });
 
-  it('knows the id above the title, and none at its end', () => {
+  it('knows the id above the title, and the one at its end', () => {
     expect(idsOf('[[top]]\n= Guide')).toEqual(['top']);
-    expect(eventsOf('anchor', '= Guide [[end]]')).toMatchObject([{ id: 'end', isTarget: false }]);
+    expect(eventsOf('anchor', '= Guide [[end]]')).toMatchObject([{ id: 'end', isTarget: true }]);
     expect(titlesOf('= Guide [[end]]')).toEqual(['document 0 Guide']);
   });
 
@@ -84,7 +84,7 @@ describe('the author line', () => {
   });
 
   it('gives way to an entry', () => {
-    expect(attributesOf('= Guide\n:author: Ana Maria da Lima', 'author', 'firstname', 'middlename', 'lastname')).toEqual({ author: 'Ana Maria da Lima', authors: 'Ana Maria da Lima', authorcount: '1', firstname: 'Ana', middlename: 'Maria', lastname: 'da Lima' });
+    expect(attributesOf('= Guide\n:author: Ana Maria da Lima', 'author', 'firstname', 'middlename', 'lastname')).toEqual({ author: 'Ana Maria da Lima', authors: 'Ana Maria da Lima', authorcount: '1', firstname: 'Ana', middlename: 'Maria', lastname: 'da Lima', authorinitials: 'AMd' });
     expect(attributesOf('= Guide\nAna Lima\n:author: Bo Reis', 'author')).toEqual({ author: 'Bo Reis', authors: 'Bo Reis', authorcount: '1', authorinitials: 'BR' });
     expect(attributesOf('= Guide\nAna Lima\n:author: Bo Reis\n:authorinitials: X', 'authorinitials')).toEqual({ authorinitials: 'X' });
     expect(attributesOf('= Guide\n:authors: Ana; Bo', 'author_', 'authorcount', 'authorinitials')).toMatchObject({ author_1: 'Ana', author_2: 'Bo', authorcount: '2', authorinitials: 'A' });
@@ -125,7 +125,8 @@ describe('the revision line', () => {
     ['v1.0, 2026-01-02', { revnumber: '1.0', revdate: '2026-01-02' }],
     ['Version 1.0, 2026-01-02: The first, and only', { revnumber: '1.0', revdate: '2026-01-02', revremark: 'The first, and only' }],
     ['v1.0: ready', { revnumber: '1.0', revremark: 'ready' }],
-    ['March, spring', { revdate: 'spring' }],
+    ['March, spring', { revnumber: '', revdate: 'spring' }],
+    ['v1.0:', { revnumber: '1.0', revremark: '' }],
   ])('reads %s', (line, expected) => {
     expect(attributesOf(`= Guide\nAna\n${line}\n`, 'rev')).toEqual(expected);
   });

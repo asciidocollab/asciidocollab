@@ -1,4 +1,4 @@
-import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../extraction/include-selectors';
+import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from './include-selection';
 import { readAttributeList, textOf, type ListedAttributes } from './attribute-list';
 import { conditionOf, type ConditionAnswers } from './conditions';
 import { withCharacters, type DocumentAttributes } from './document-attributes';
@@ -288,7 +288,7 @@ export class Preprocessor implements LineSource {
       const current = this.context.attributes.get('leveloffset');
       const own = (text: string): SourceLine => ({ text, file: null, number: line.number, from: 0 });
       lines.unshift(own(`:leveloffset: ${offset}`), own(''));
-      lines.push(own(''), own(current ? `:leveloffset: ${current}` : ':leveloffset!:'));
+      lines.push(own(''), own(current === undefined ? ':leveloffset!:' : `:leveloffset: ${current}`));
     }
     if (lines.length === 0) return;
     this.filesAround.push(this.file);

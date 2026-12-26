@@ -1,5 +1,5 @@
 import { builtInCharacterAttribute } from '../attribute-substitution';
-import { MAX_INCLUDE_DEPTH } from '../extraction/include-selectors';
+import { MAX_INCLUDE_DEPTH } from './include-selection';
 import { AttributeValues } from './attribute-values';
 import { changeBackend, changeDoctype, DEFAULT_DOCTYPE, defaultsBeside, MAN_PAGE } from './output-attributes';
 import { passthroughsIn, rangeAt } from './passthroughs';
@@ -74,7 +74,7 @@ const DEFAULTS: ReadonlyMap<string, string> = new Map([
   ['appendix-caption', 'Appendix'], ['appendix-refsig', 'Appendix'], ['caution-caption', 'Caution'], ['chapter-refsig', 'Chapter'], ['example-caption', 'Example'], ['figure-caption', 'Figure'],
   ['important-caption', 'Important'], ['last-update-label', 'Last updated'], ['note-caption', 'Note'], ['part-refsig', 'Part'], ['section-refsig', 'Section'], ['table-caption', 'Table'],
   ['tip-caption', 'Tip'], ['toc-title', 'Table of Contents'], ['untitled-label', 'Untitled'], ['version-label', 'Version'], ['warning-caption', 'Warning'],
-  ['asciidoctor-version', '4.0.8'], ['max-include-depth', String(MAX_INCLUDE_DEPTH)], ['stylesdir', '.'],
+  ['asciidoctor-version', '4.4.0'], ['max-include-depth', String(MAX_INCLUDE_DEPTH)], ['stylesdir', '.'],
   // What the machine and the moment of the render decide. They are there without a value unless the host gives one.
   ...['docdir', 'user-home', 'docdate', 'doctime', 'docdatetime', 'docyear', 'localdate', 'localtime', 'localdatetime', 'localyear'].map((name) => [name, ''] as const),
 ]);
@@ -313,7 +313,7 @@ export class DocumentAttributes {
     if (asked === undefined) return;
     values.delete('toc2');
     const placement = values.get('toc-placement') ?? 'macro';
-    const position = (placement === 'auto' ? '' : placement) || values.get('toc-position') || asked;
+    const position = (placement === 'auto' ? values.get('toc-position') : placement) || asked;
     values.set('toc', '');
     if (position === '') return;
     const side = CONTENTS_SIDES.get(position);
@@ -387,7 +387,7 @@ export class DocumentAttributes {
   store(written: string, value: string): StoredAttribute | null {
     const { name, isUnset } = readKeptName(written);
     if (name === 'showtitle') this.store(isUnset ? 'notitle' : 'notitle!', '');
-    if (this.locked.has(name)) return null;
+    if (this.locked.has(name) || (name === 'compat-mode' && !this.isInHeader)) return null;
     this.body?.set.add(name);
     if (isUnset) {
       this.values.delete(name);
@@ -549,7 +549,7 @@ export class DocumentAttributes {
       const [name, value] = content.split(':', 2);
       if (directive[2] === 'set') {
         const isUnset = this.setInText(name, value ?? '', trial);
-        isDropped ||= isUnset && (this.values.get('attribute-undefined') || 'drop-line') === 'drop-line';
+        isDropped ||= isUnset && (this.values.get('attribute-undefined') ?? 'drop-line') === 'drop-line';
       }
       const count = directive[2] === 'set' ? '' : this.count(name, value, trial);
       replace(start, close + 1, directive[2] === 'counter' ? count : '');

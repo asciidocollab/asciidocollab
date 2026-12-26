@@ -2,7 +2,8 @@
  * Which lines a list item takes in. Asciidoctor cuts an item's lines out before it reads the blocks in
  * them, and it looks for section titles only outside every item, so a title line inside one is text.
  */
-import { BLOCK_ATTRIBUTES_RE, isListItemLine, isTermLine } from './grammar';
+import { BLOCK_ATTRIBUTES_RE, isListItemLine, isTermLine, termSeparator } from './grammar';
+import { VERBATIM_STYLES } from '../reader/block-styles';
 
 /**
  * Where a line stands to the list item above it:
@@ -20,7 +21,7 @@ type Place = 'outside' | 'inside' | 'term' | 'termComment' | 'attaching' | 'atta
 /** A block's title, attribute line or anchor, or an attribute entry: it leads up to the block a `+` attaches. */
 const LEADS_BLOCK_RE = /^(?:\.[^\s.[]|:!?[\p{L}\p{N}_][\p{L}\p{N}_-]*!?:(?:[ \t]|$))/u;
 
-const DIRECTIVE_RE = /^(?:ifn?def|ifeval|endif)::/;
+const DIRECTIVE_RE = /^(?:ifn?def|ifeval|endif)::.*\][ \t]*$/;
 
 /**
  * Whether the block attributes above a line still wait for their block below it: at another metadata line,
@@ -39,14 +40,22 @@ const BLOCK_MACRO_RE = /^(?:(?:image|video|audio)::[^\s[][^[]*|toc::|include::[^
 /** The style an attribute line names; a later line's replaces it. */
 export const STYLE_RE = /^\[([A-Za-z][\w-]*)(?=[\],.#%])/;
 
-/** The styles that make the paragraph below one block, whatever its lines look like. */
-export const PARAGRAPH_STYLES = new Set(['source', 'listing', 'literal', 'verse']);
+/** Longer than every style that means something. */
+const MAX_STYLE_LENGTH = 40;
+
+/**
+ * A style as a follower keeps it. A long one means nothing, and would be compared again for every line below.
+ *
+ * @param style - The style as written.
+ * @returns What tells it from every style that means something.
+ */
+export const cutStyle = (style: string): string => style.slice(0, MAX_STYLE_LENGTH);
 
 /** Follows a document line by line and tells the lines a list item holds from those after every list. */
 export class ListScope {
   private place: Place = 'outside';
-  /** Whether the outermost list open is a description list, which an attribute line ends. */
-  private isUnderTerm = false;
+  /** The separator of the outermost list open when it is a description list, which an attribute line ends. */
+  private separator: string | null = null;
   /** Whether an attribute line above makes the next block a paragraph even where a list marker opens it. */
   private isParagraphNext = false;
 
@@ -69,6 +78,15 @@ export class ListScope {
   }
 
   /**
+   * Whether an attribute line taken in last belongs to the block below the list.
+   *
+   * @returns `false` where it is part of an item.
+   */
+  isLeft(): boolean {
+    return this.place === 'outside' || this.place === 'attributes';
+  }
+
+  /**
    * Take the next line outside every delimited block in.
    *
    * @param line - The line, without its newline.
@@ -76,9 +94,9 @@ export class ListScope {
    */
   read(line: string): boolean {
     if (this.place !== 'outside') this.place = this.placeAfter(line);
-    if (this.place === 'outside' || this.place === 'attributes') {
+    if (this.isLeft()) {
       const style = BLOCK_ATTRIBUTES_RE.test(line) ? STYLE_RE.exec(line)?.[1] : undefined;
-      if (style !== undefined) this.isParagraphNext = PARAGRAPH_STYLES.has(style);
+      if (style !== undefined) this.isParagraphNext = VERBATIM_STYLES.has(style);
     } else {
       this.isParagraphNext = false;
     }
@@ -94,7 +112,7 @@ export class ListScope {
   startBlock(line: string): void {
     if (keepsBlockAttributes(line)) return;
     if (!this.isParagraphNext && isListItemLine(line) && !BLOCK_MACRO_RE.test(line)) {
-      this.isUnderTerm = isTermLine(line);
+      this.separator = isTermLine(line) ? termSeparator(line) : null;
       this.place = placeInItem(line);
     }
     this.isParagraphNext = false;
@@ -119,8 +137,8 @@ export class ListScope {
       if (place === 'attributes') return 'outside';
       return place === 'attaching' ? 'inside' : 'attaching';
     }
-    // Below the style of a paragraph that ended a description list, a line like a term is that paragraph.
-    if (place === 'attributes' && this.isParagraphNext && isTermLine(line)) return 'outside';
+    // Below the style of a paragraph that ended a description list, a line like a term of it is that paragraph.
+    if (place === 'attributes' && this.isParagraphNext && isTermLine(line) && termSeparator(line) === this.separator) return 'outside';
     if (isListItemLine(line)) return placeInItem(line);
     const isAttributes = BLOCK_ATTRIBUTES_RE.test(line);
     switch (place) {
@@ -138,7 +156,7 @@ export class ListScope {
         return /^[ \t]/.test(line) ? 'inside' : 'outside';
       }
       default: {
-        if (isAttributes && this.isUnderTerm) return 'attributes';
+        if (isAttributes && this.separator !== null) return 'attributes';
         if (place === 'term' && DIRECTIVE_RE.test(line)) return place;
         return isBare(place) && line.startsWith('//') ? 'termComment' : 'inside';
       }

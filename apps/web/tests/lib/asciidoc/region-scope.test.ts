@@ -33,6 +33,16 @@ describe('regionLines', () => {
     expect(regionLines(text, new Map()).inactive[5]).toBe(true);
   });
 
+  test.each([
+    ['of compat-mode below the header', '= Doc\n\n== One {set:compat-mode:}\n\n', true],
+    ['of compat-mode in the title of the document', '= Doc {set:compat-mode:}\n\n\n\n', false],
+    ['in a paragraph without markup', '= Doc\n\n[subs=quotes]\n{set:flag:}\n', true],
+  ])('follows an assignment %s as the render does', (_where, above, isSkipped) => {
+    const text = `${above}\nifdef::compat-mode,flag[]\nheld\nendif::[]\n`;
+    const { inactive } = regionLines(text, new Map());
+    expect(inactive[text.split('\n').indexOf('held') + 1]).toBe(isSkipped);
+  });
+
   test('reads no entry inside a verbatim block', () => {
     const text = '----\n:flag:\n----\nifdef::flag[]\nskipped\nendif::[]\nshown\n';
     const { inactive } = regionLines(text, new Map());

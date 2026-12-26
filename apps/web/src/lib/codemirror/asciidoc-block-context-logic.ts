@@ -645,7 +645,7 @@ function isTermSeparator(marker: string): boolean {
 }
 
 /** The styles that make the paragraph below them a block; under any other it is an item's text. */
-const BLOCK_STYLES = new Set(['quote', 'verse', 'abstract', 'partintro', 'example', 'sidebar', 'open', 'source', 'listing',
+export const BLOCK_STYLES: ReadonlySet<string> = new Set(['quote', 'verse', 'abstract', 'partintro', 'example', 'sidebar', 'open', 'source', 'listing',
   'literal', 'pass', 'comment', 'normal', 'NOTE', 'TIP', 'WARNING', 'IMPORTANT', 'CAUTION']);
 
 /**

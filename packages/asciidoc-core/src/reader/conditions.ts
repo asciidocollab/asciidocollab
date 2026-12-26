@@ -1,3 +1,4 @@
+import { compare, operandOf, type Operand } from '../conditional-regions';
 import type { DocumentAttributes } from './document-attributes';
 import type { Directive } from './line-grammar';
 
@@ -36,33 +37,10 @@ function comparisonOf(text: string): readonly [string, string, string] | null {
 /** Decides a condition with the attributes at its line, and with what it finds in place of what is there. */
 export type Condition = (attributes: DocumentAttributes, answers: ConditionAnswers) => ConditionOutcome;
 
-type Operand = string | number | boolean | null;
-
-/** What one side of a comparison stands for: text in quotes, a number, true, false or nothing. */
-function operandOf(side: string, attributes: DocumentAttributes): Operand {
-  const isQuoted = (side[0] === '"' || side[0] === "'") && side.endsWith(side[0]);
-  const text = attributes.substitute(isQuoted ? side.slice(1, -1) : side, 'drop');
-  if (isQuoted) return text;
-  if (text === '') return null;
-  if (text === 'true' || text === 'false') return text === 'true';
-  if (text.trimEnd() === '') return ' ';
-  return text.includes('.') ? Number.parseFloat(text) : Number.parseInt(text, 10);
-}
-
-function compare(left: Operand, operator: string, right: Operand): boolean {
-  if ((typeof left === 'boolean') !== (typeof right === 'boolean')) return false;
-  if (operator === '==') return left === right;
-  if (operator === '!=') return left !== right;
-  const isText = typeof left === 'string' && typeof right === 'string';
-  const [low, high] = isText ? [left, right] : [Number(left), Number(right)];
-  if (operator === '<') return low < high;
-  if (operator === '>') return low > high;
-  return operator === '<=' ? low <= high : low >= high;
-}
-
 /** The condition of an `ifeval`. */
 const byComparison = (comparison: string, [left, operator, right]: readonly [string, string, string]): Condition => (attributes, answers) => {
-  const isMet = answers.get(comparison) ?? compare(operandOf(left, attributes), operator, operandOf(right, attributes));
+  const valueOf = (side: string): Operand => operandOf(side, (text) => attributes.substitute(text, 'drop'));
+  const isMet = answers.get(comparison) ?? compare(valueOf(left), operator, valueOf(right));
   return { isMet, opposite: new Map([[comparison, !isMet]]) };
 };
 

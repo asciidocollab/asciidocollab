@@ -786,7 +786,7 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
 
     test('a sliced partial include still wraps in absolute :leveloffset: set/restore', () => {
       const files = {
-        'main.adoc': 'include::child.adoc[lines=1;leveloffset=+1]\n',
+        'main.adoc': 'include::child.adoc[lines=1,leveloffset=+1]\n',
         'child.adoc': '== Section\n\nBody.\n',
       };
       const { content } = assembleIncludes('main.adoc', reader(files));

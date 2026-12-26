@@ -35,3 +35,9 @@ removes what earlier failed imports left behind; [the number of days can be chan
 
 When a folder moves while an AI assistant creates, uploads or moves a file into it, the assistant gets an error and no
 file appears at the folder's new place. An assistant also moves or renames a file only from where it found it.
+
+The preview differs from that of an older source build:
+
+- `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
+  the PDF export still obeys it there.
+- The preview no longer freezes on some input.

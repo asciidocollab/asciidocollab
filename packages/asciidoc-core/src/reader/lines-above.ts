@@ -95,12 +95,12 @@ export class LinesAboveReader {
     const text = anchor?.title ?? title.text;
     const place = placeOf(line, title.start, title.start + text.length);
     if (place === null) return text;
-    const id = above.id?.id ?? (role === 'document' ? null : (anchor?.id ?? null));
+    const id = above.id?.id ?? anchor?.id ?? null;
     recorder.add({ type: 'heading', role, level, writtenLevel: title.level, title: text, place, isUnderlined: title.isUnderlined, id, isNested });
     const written = [partOf(line, title.start, title.start + text.length)];
     recorder.addMarkup(role === 'document' ? written : attributes.linesShown(written), TITLE_SUBSTITUTIONS, isNested);
     const idPlace = anchor === null ? null : placeOf(line, title.start + anchor.start, title.start + anchor.start + anchor.id.length);
-    if (anchor !== null && idPlace !== null) recorder.add({ type: 'anchor', id: anchor.id, place: idPlace, isTarget: role !== 'document', isNested });
+    if (anchor !== null && idPlace !== null) recorder.add({ type: 'anchor', id: anchor.id, place: idPlace, isTarget: role !== 'document' || above.id === null, isNested });
     // The render replaces the references of a title at once, so that a `{set:}` in it counts for the lines below.
     // One of a section waits when nobody needs an id made of it.
     const isReadAtOnce = role === 'discrete' || (role === 'section' && (id === null ? attributes.has('sectids') : id !== ''));
