@@ -641,6 +641,24 @@ describe('EditorRibbon: reviewing', () => {
     expect(menuOpen).toBe(false);
     jest.restoreAllMocks();
   });
+
+  test('offers what to step through and Include resolved in More tools when they do not fit', () => {
+    mockWidth.value = 40;
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
+      const width = this.dataset.mode === 'named' ? 120 : 32;
+      return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
+    });
+    const offered = review({ filter: { show: 'mine', includeResolved: false } });
+    showReview(offered);
+    fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
+    expect(screen.getByRole('menuitemradio', { name: 'My tasks' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Suggestions' }));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'suggestions', includeResolved: false });
+    if (screen.queryByRole('menu') === null) fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Include resolved' }));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'mine', includeResolved: true });
+    jest.restoreAllMocks();
+  });
 });
 
 describe('EditorRibbon: opening another file', () => {

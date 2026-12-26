@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { CircleCheck, ListChecks, MessageSquare, MessageSquareDiff, MessagesSquare, UserCheck, type LucideIcon } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { REVIEW_CHOICES, type ReviewChoice, type ReviewFilter } from '@/lib/review/review-filter';
+import { REVIEW_CHOICE_NAMES, REVIEW_CHOICES, type ReviewChoice, type ReviewFilter } from '@/lib/review/review-filter';
 
 const CHOICE_ICONS: Readonly<Record<ReviewChoice, LucideIcon>> = {
   everything: MessagesSquare, comments: MessageSquare, tasks: ListChecks, mine: UserCheck, suggestions: MessageSquareDiff,
@@ -41,7 +41,7 @@ export function ReviewFilterMenu({ filter, onFilterChange, size, named, closeSig
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [closeSignal]);
   const Current = CHOICE_ICONS[filter.show];
-  const current = REVIEW_CHOICES.find(({ value }) => value === filter.show)?.label ?? '';
+  const current = REVIEW_CHOICE_NAMES[filter.show];
   const label = `Show: ${current}`;
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
