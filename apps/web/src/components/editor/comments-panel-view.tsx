@@ -128,8 +128,8 @@ export function CommentsPanelView({
       <PanelViewHeader title="Comments">
         {canStepThreads && (
           <>
-            <IconButton size="compact" label="Previous comment or suggestion" icon={<ChevronUp />} onClick={() => onStepThread(-1)} />
-            <IconButton size="compact" label="Next comment or suggestion" icon={<ChevronDown />} onClick={() => onStepThread(1)} />
+            <IconButton size="compact" label="Previous comment, task or suggestion" icon={<ChevronUp />} onClick={() => onStepThread(-1)} />
+            <IconButton size="compact" label="Next comment, task or suggestion" icon={<ChevronDown />} onClick={() => onStepThread(1)} />
           </>
         )}
         <ReviewQueueCount projectId={projectId} size="compact" />

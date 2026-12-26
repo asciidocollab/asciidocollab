@@ -70,10 +70,15 @@ they discuss, so a conversation stays pinned to the exact sentence it is about â
 even as the surrounding document changes. Type `@` in a comment to name a member,
 who is then notified.
 
-To propose other wording without changing the text, select the passage, start a
-comment and switch to *Suggest a change*. The suggestion marks the words
-that go and the words that come, and an editor or owner accepts it with one click
-or rejects it. <<ai-suggestions,AI agents>> use the same suggestions.
+To propose other wording without changing the text, select the passage and choose
+*Suggest a change* on the toolbar's *Review* tab. The form starts with the
+original text, so you edit it into what you would write. The suggestion marks the
+words that go and the words that come, and an editor or owner accepts it with one
+click or rejects it. <<ai-suggestions,AI agents>> use the same suggestions.
+
+*Previous* and *Next* on the same tab go through the comments, tasks and
+suggestions of every file in the project. With *Accept all* and *Reject all*
+you choose between this file and the whole project.
 
 You have now met the collaboration model. The next chapter covers getting your
 work out of the browser: <<exporting,exporting and themes>>.

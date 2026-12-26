@@ -188,12 +188,12 @@ function SymbolActions({ onGoToSymbol, onRefactor }: { onGoToSymbol?: () => void
   );
 }
 
-const NOTHING_TO_STEP = 'No comments or suggestions in this project';
+const NOTHING_TO_STEP = 'No comments, tasks or suggestions in this project';
 
 /** The two steps through the project's comments and suggestions. */
 const REVIEW_STEPS = [
-  { id: 'previous-review', name: 'Previous', tooltip: 'Previous comment or suggestion', delta: -1, Icon: ChevronUp },
-  { id: 'next-review', name: 'Next', tooltip: 'Next comment or suggestion', delta: 1, Icon: ChevronDown },
+  { id: 'previous-review', name: 'Previous', tooltip: 'Previous comment, task or suggestion', delta: -1, Icon: ChevronUp },
+  { id: 'next-review', name: 'Next', tooltip: 'Next comment, task or suggestion', delta: 1, Icon: ChevronDown },
 ] as const;
 
 const ROW_OPTIONS: ReadonlyArray<SegmentedOption<'1' | '2'>> = [

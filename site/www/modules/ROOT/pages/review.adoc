@@ -16,7 +16,7 @@ image::review-thread.webp["A highlighted passage in the editor with its comment 
 
 == Suggest other words
 
-To propose a change, start a comment and switch to *Suggest a change*. The suggestion marks the words that go and the words that come, and an editor or owner accepts or rejects it.
+To propose a change, select the passage and choose *Suggest a change* on the *Review* tab. The form starts with the original text. The suggestion marks the words that go and the words that come, and an editor or owner accepts or rejects it.
 
 == Turn a comment into a task
 
@@ -27,6 +27,8 @@ image::review-task.webp["A comment turned into a task, with Peter as its assigne
 == Know what is left
 
 One list holds the comments and tasks of every file. Filter it by status, by document, or to what is assigned to you. Selecting an entry opens the file at that passage.
+
+*Previous* and *Next* on the *Review* tab take you through them one by one, from file to file, suggestions included.
 
 image::review-list.webp["The list of comments and tasks across the project, with filters above it.",315,450]
 

@@ -604,7 +604,7 @@ describe('EditorRibbon: reviewing', () => {
   test('gives a reader the steps beside the settings', () => {
     const offered = review({ decisions: undefined });
     render(<EditorRibbon {...settings({ canEdit: false, review: offered })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Next comment or suggestion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next comment, task or suggestion' }));
     expect(offered.onStep).toHaveBeenCalledWith(1);
     expect(screen.queryByRole('tab')).toBeNull();
   });
