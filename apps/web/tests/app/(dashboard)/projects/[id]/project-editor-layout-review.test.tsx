@@ -67,11 +67,11 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
         </>
       )}
       {properties.onCreateCommentFromSelection && (
-        <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: 'q', start: 0, end: 1 }, 'whole passage', 'comment')}>
+        <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: { prefix: '', exact: 'q', suffix: '' }, lineHint: 1 }, 'whole passage', 'comment')}>
           comment on selection
         </button>
       )}
-      <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: 'q', start: 0, end: 1 }, 'whole passage', 'suggestion')}>
+      <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: { prefix: '', exact: 'q', suffix: '' }, lineHint: 1 }, 'whole passage', 'suggestion')}>
         suggest for selection
       </button>
       <span data-testid="shown-suggestions">{JSON.stringify(properties.suggestions ?? null)}</span>
@@ -369,6 +369,16 @@ describe('ProjectEditorLayout — editor to rail linkage', () => {
     fireEvent.click(screen.getByRole('button', { name: /click marker/i }));
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't2');
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-view', 'threads');
+  });
+
+  test('pressing in the passage that is already selected leaves the editor where it is', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    const editor = screen.getByTestId('asciidoc-editor');
+    fireEvent.click(screen.getByText('click marker'));
+    expect(editor).toHaveAttribute('data-scroll-review', 't2');
+    fireEvent.click(screen.getByText('click marker'));
+    expect(editor).toHaveAttribute('data-scroll-review', '');
+    expect(editor).toHaveAttribute('data-active-review', 't2');
   });
 
   test('hovering a marker emphasises it and clearing the hover falls back to the focused thread', () => {

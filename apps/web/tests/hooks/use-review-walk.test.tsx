@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { FileSearch, FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewWalk, type ReviewWalkOptions } from '@/hooks/use-review-walk';
+import type { SelectedThread } from '@/components/review/view-state';
 import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import type { ProjectEventHandlers } from '@/hooks/use-file-tree-events';
 
@@ -18,17 +19,32 @@ const onFocus = jest.fn();
 const onOpenFile = jest.fn();
 const onReload = jest.fn();
 
-/** Without a list of all of them, the filter lets every one through. */
-function withAll(options: Omit<ReviewWalkOptions, 'allThreadIds'> & Partial<ReviewWalkOptions>): ReviewWalkOptions {
-  return { ...options, allThreadIds: options.allThreadIds ?? options.threadIds };
+/** What a test sets: the selected one by its id. */
+type Given = Partial<ReviewWalkOptions> & { activeThreadId?: string | null };
+
+const selections = new Map<string, SelectedThread>();
+/** The same object for the same id, as when nobody selects again. */
+function selection(id: string): SelectedThread {
+  const known = selections.get(id) ?? { id };
+  selections.set(id, known);
+  return known;
 }
 
-function start(changes: Partial<ReviewWalkOptions> = {}) {
+/** Without a list of all of them, the filter lets every one through. */
+function withAll({ activeThreadId = null, ...options }: Omit<ReviewWalkOptions, 'allThreadIds' | 'selected'> & Given): ReviewWalkOptions {
+  return {
+    ...options,
+    selected: options.selected ?? (activeThreadId === null ? null : selection(activeThreadId)),
+    allThreadIds: options.allThreadIds ?? options.threadIds,
+  };
+}
+
+function start(changes: Given = {}) {
   const first = {
-    projectId: 'p1', fileId: 'f1', documentId: 'd1', filter: FIRST_REVIEW_FILTER, userId: 'me', threadIds: ['t1', 't2'], status: 'ready' as const, activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
+    projectId: 'p1', fileId: 'f1', documentId: 'd1', filter: FIRST_REVIEW_FILTER, userId: 'me', threadIds: ['t1', 't2'], status: 'ready' as const, passage: null, activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
   };
   const hook = renderHook((options: ReviewWalkOptions) => useReviewWalk(options), { initialProps: withAll(first) });
-  return { ...hook, change: (next: Partial<ReviewWalkOptions>) => hook.rerender(withAll({ ...first, ...next })) };
+  return { ...hook, change: (next: Given) => hook.rerender(withAll({ ...first, ...next })) };
 }
 
 beforeEach(() => {
@@ -97,6 +113,19 @@ describe('useReviewWalk', () => {
     expect(result.current.problem).toBe('unreadable');
     act(() => result.current.dismissProblem());
     expect(result.current.problem).toBeNull();
+  });
+
+  it.each<[string, Given]>([
+    ['the same one was selected again', { selected: { id: 't2' } }],
+    ['someone started to answer a passage', { passage: {} }],
+  ])('drops a search that ends after %s', async (_what, happened) => {
+    const search = Promise.withResolvers<FileToReview | null>();
+    mockNext.mockReturnValue(search.promise);
+    const { result, change } = start({ activeThreadId: 't2' });
+    act(() => result.current.step(1));
+    change(happened);
+    await act(async () => search.resolve(B));
+    expect(onOpenFile).not.toHaveBeenCalled();
   });
 
   it.each(['resolves', 'rejects'])('drops a search that %s after another file was opened', async (how) => {

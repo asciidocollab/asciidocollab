@@ -19,6 +19,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+/** Why nothing can be commented on where there is only white space: a comment is found again by its words. */
+export const NO_WORDS = 'There are no words here to comment on';
+
 /** Fields shared by both composer modes. */
 interface CommonComposerProperties {
   /**
@@ -120,7 +123,8 @@ export function CommentComposer(props: CommentComposerProperties) {
   }, [autoFocus, anchor]);
 
   const trimmed = body.trim();
-  const canSubmit = trimmed.length > 0 && trimmed.length <= REVIEW_BODY_MAX_LEN && !submitting;
+  const nothingThere = anchor !== null && anchor.quote.exact.trim() === '';
+  const canSubmit = !nothingThere && trimmed.length > 0 && trimmed.length <= REVIEW_BODY_MAX_LEN && !submitting;
 
   const insertEmoji = (emoji: string) => {
     const element = textareaReference.current;
@@ -211,6 +215,7 @@ export function CommentComposer(props: CommentComposerProperties) {
       />
 
       {mentions.popup}
+      {nothingThere && <p className="text-xs text-muted-foreground">{NO_WORDS}.</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       <div className="flex items-center gap-1">
@@ -254,7 +259,7 @@ export function CommentComposer(props: CommentComposerProperties) {
         )}
         <Button
           size="compact"
-          disabledReason={!canSubmit && 'Write something first'}
+          disabledReason={nothingThere ? NO_WORDS : !canSubmit && 'Write something first'}
           data-testid="review-composer-submit"
           onClick={() => void submit()}
         >

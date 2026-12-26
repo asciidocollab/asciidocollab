@@ -111,6 +111,7 @@ export function RibbonMoreMenu({ groups, closeSignal, onRan }: RibbonMoreMenuPro
   const [open, setOpen] = useState(false);
   // A ref, not state: the menu closes and calls `onCloseAutoFocus` in the same render the entry ran in.
   const afterClose = useRef<{ run: () => void; leavesEditor: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [closeSignal]);
 
   const runAndClose = ({ onSelect, leavesEditor = false }: MoreAction) => {
@@ -120,7 +121,7 @@ export function RibbonMoreMenu({ groups, closeSignal, onRan }: RibbonMoreMenuPro
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild ref={button}>
         <IconButton size="toolbar" label="More tools" opens="menu" aria-expanded={open} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -128,8 +129,10 @@ export function RibbonMoreMenu({ groups, closeSignal, onRan }: RibbonMoreMenuPro
         onCloseAutoFocus={(event) => {
           const next = afterClose.current;
           if (next === null) return;
-          if (!next.leavesEditor) event.preventDefault();
+          event.preventDefault();
           afterClose.current = null;
+          // Before the action, which may open something that takes the focus, or give it back here later.
+          if (next.leavesEditor) button.current?.focus();
           next.run();
         }}
       >

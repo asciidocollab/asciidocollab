@@ -40,7 +40,7 @@ afterEach(() => {
 describe('ribbonEditorState', () => {
   test('reads the heading level, the active styles and the table context of one state', () => {
     const state = editor('== Title *bo', 10).state;
-    expect(ribbonEditorState(state)).toEqual({ tableContext: null, tableText: null, headingLevel: 2, activeFormats: [] });
+    expect(ribbonEditorState(state)).toEqual({ tableContext: null, tableText: null, headingLevel: 2, activeFormats: [], blankPassage: false });
     const view = editor(TABLE, 0);
     moveTo(view, TABLE.indexOf('| b') + 2);
     expect(ribbonEditorState(view.state).tableContext).toMatchObject({ cursorColumnIndex: 1, isInHeader: true });
@@ -64,7 +64,7 @@ describe('ribbonEditorState', () => {
 describe('useRibbonEditorState', () => {
   test('is empty while there is no view', () => {
     const { result } = renderHook(() => useRibbonEditorState(null));
-    expect(result.current).toEqual({ tableContext: null, tableText: null, headingLevel: 0, activeFormats: [] });
+    expect(result.current).toEqual({ tableContext: null, tableText: null, headingLevel: 0, activeFormats: [], blankPassage: false });
   });
 
   test('reads the view on mount and follows selection changes', () => {
@@ -76,7 +76,7 @@ describe('useRibbonEditorState', () => {
     expect(result.current.tableContext).toMatchObject({ cursorRowIndex: 0, isInHeader: false });
 
     moveTo(view, TABLE.indexOf('bold') + 1);
-    expect(result.current).toEqual({ tableContext: null, tableText: null, headingLevel: 0, activeFormats: ['bold'] });
+    expect(result.current).toEqual({ tableContext: null, tableText: null, headingLevel: 0, activeFormats: ['bold'], blankPassage: false });
   });
 
   test('follows document changes', () => {

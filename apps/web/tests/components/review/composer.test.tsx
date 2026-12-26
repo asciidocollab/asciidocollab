@@ -44,6 +44,16 @@ describe('CommentComposer', () => {
     expect(textarea).toHaveValue('');
   });
 
+  test('says that a passage without words cannot be commented on, however it is sent', () => {
+    render(<CommentComposer mode="new" projectId="p1" documentId="d1" anchor={{ ...anchor, quote: { ...anchor.quote, exact: ' ' } }} />);
+    const textarea = screen.getByTestId('comment-composer').querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: 'about nothing' } });
+    expect(screen.getByText('There are no words here to comment on.')).toBeInTheDocument();
+    expect(screen.getByTestId('review-composer-submit')).toBeDisabled();
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(api.createReviewItem).not.toHaveBeenCalled();
+  });
+
   test('new mode honours an explicit kind (task)', async () => {
     render(<CommentComposer mode="new" projectId="p1" documentId="d1" anchor={anchor} kind="task" />);
     const textarea = screen.getByTestId('comment-composer').querySelector('textarea')!;

@@ -6,6 +6,8 @@ import { createContext, createElement, useContext, useMemo, useState, type React
 export interface SelectedThread {
   /** The id of its first item. */
   readonly id: string;
+  /** Whether it was selected again by pressing in its own passage, which the editor then need not scroll to. */
+  readonly inView?: boolean;
 }
 
 /**

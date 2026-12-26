@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { StateEffect, type EditorState } from '@codemirror/state';
 import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { tableContextField, tableSource, type TableContext } from '@/lib/codemirror/asciidoc-table-context';
+import { isCommentTargetBlank } from '@/lib/codemirror/review-interaction';
 import { headingLevelAt } from '@/lib/codemirror/asciidoc-heading-toggle';
 import { activeInlineFormats, type InlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 
@@ -17,9 +18,11 @@ export interface RibbonEditorState {
   headingLevel: number;
   /** The inline styles the selection lies inside, sorted. */
   activeFormats: readonly InlineFormat[];
+  /** Whether the selection, or else the cursor's line, has no words a comment could be about. */
+  blankPassage: boolean;
 }
 
-const EMPTY: RibbonEditorState = { tableContext: null, tableText: null, headingLevel: 0, activeFormats: [] };
+const EMPTY: RibbonEditorState = { tableContext: null, tableText: null, headingLevel: 0, activeFormats: [], blankPassage: false };
 
 /**
  * The ribbon's view of one editor state, computed from a single parse of the cursor line.
@@ -33,12 +36,14 @@ const EMPTY: RibbonEditorState = { tableContext: null, tableText: null, headingL
 export function ribbonEditorState(state: EditorState): RibbonEditorState {
   const tableContext = state.field(tableContextField, false) ?? null;
   const tableText = tableContext === null ? null : tableSource(state, tableContext);
-  if (!syntaxTreeAvailable(state, state.doc.lineAt(state.selection.main.head).to)) return { ...EMPTY, tableContext, tableText };
+  const blankPassage = isCommentTargetBlank(state);
+  if (!syntaxTreeAvailable(state, state.doc.lineAt(state.selection.main.head).to)) return { ...EMPTY, tableContext, tableText, blankPassage };
   return {
     tableContext,
     tableText,
     headingLevel: headingLevelAt(state),
     activeFormats: [...activeInlineFormats(state)].toSorted(),
+    blankPassage,
   };
 }
 
@@ -62,6 +67,7 @@ function sameTable(a: TableContext | null, b: TableContext | null): boolean {
 function sameState(a: RibbonEditorState, b: RibbonEditorState): boolean {
   return (
     a.headingLevel === b.headingLevel &&
+    a.blankPassage === b.blankPassage &&
     a.activeFormats.join(',') === b.activeFormats.join(',') &&
     sameTable(a.tableContext, b.tableContext) &&
     // An edit that keeps the table's length and shape can still change a cell span, and with it an action's reason.

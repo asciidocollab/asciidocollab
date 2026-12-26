@@ -19,6 +19,7 @@ import { useKeyBindings } from '@/hooks/use-key-bindings';
 import { useRibbonEditorState } from '@/hooks/use-ribbon-editor-state';
 import type { EditorThemeValue } from '@/hooks/use-editor-preferences';
 import type { ToolbarRowsValue } from '@asciidocollab/primitives';
+import { NO_WORDS } from '@/components/review/composer';
 import { commentTargetRange } from '@/lib/codemirror/review-interaction';
 import { nothingToReview, REVIEW_CHOICES, type ReviewFilter } from '@/lib/review/review-filter';
 import { symbolAtCursor, type CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
@@ -621,7 +622,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
     const wait = decisions?.busy === true && 'Another decision is on its way';
     const passage = [
       reviewItem({
-        id: 'comment', name: 'Comment', icon: <MessageSquarePlus />, nameRank: 4, keepRank: 99, reason: loading, act: onPassage(review.onComment),
+        id: 'comment', name: 'Comment', icon: <MessageSquarePlus />, nameRank: 4, keepRank: 99, reason: loading || (editorState.blankPassage && NO_WORDS), act: onPassage(review.onComment),
         tooltip: tooltipText('Comment on the selection or line', shortcutLabel('editor:review-comment', bindings)),
       }),
       reviewItem({

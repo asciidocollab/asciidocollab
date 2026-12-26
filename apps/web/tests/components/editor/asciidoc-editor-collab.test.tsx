@@ -66,7 +66,7 @@ jest.mock('@codemirror/language', () => ({ codeFolding: () => ({}), foldGutter: 
 // The language module is stubbed above, so the ribbon cannot read the cursor's heading or styles here; what it
 // reads is covered by the ribbon's own suites.
 jest.mock('@/hooks/use-ribbon-editor-state', () => ({
-  useRibbonEditorState: () => ({ tableContext: null, headingLevel: 0, activeFormats: [] }),
+  useRibbonEditorState: () => ({ tableContext: null, headingLevel: 0, activeFormats: [], blankPassage: false }),
 }));
 jest.mock('@codemirror/search', () => ({ search: () => ({}), searchKeymap: [] }));
 jest.mock('@codemirror/autocomplete', () => ({ autocompletion: () => ({}), completionKeymap: [] }));

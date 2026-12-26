@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { SelectedThread } from '@/components/review/view-state';
 import { nextFileToReview, type FileToReview } from '@/lib/review/files-with-review-items';
 import type { ReviewFilter } from '@/lib/review/review-filter';
 import { hasUnsentText, watchUnsentText } from '@/lib/review/unsent-text';
@@ -25,8 +26,10 @@ export interface ReviewWalkOptions {
   threadIds: readonly string[];
   /** Whether they are all known, each with its place in the text; until then their order is not final. */
   status: ReviewThreadsStatus;
-  /** The one selected now, or null. */
-  activeThreadId: string | null;
+  /** The one selected now, or null; a new object for each selection. */
+  selected: SelectedThread | null;
+  /** The passage someone is about to answer in a form, or null; a new object for each. */
+  passage: object | null;
   /** Whether the selected one has a place in the text now; without one it is listed last. */
   activePlaced: boolean;
   /**
@@ -104,7 +107,8 @@ function firstOf(threadIds: readonly string[], delta: number): string | undefine
  * @returns The step and what is known of it.
  */
 export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
-  const { projectId, fileId, documentId, filter, allThreadIds, threadIds, status, activeThreadId, activePlaced, onFocus } = options;
+  const { projectId, fileId, documentId, filter, allThreadIds, threadIds, status, selected, passage, activePlaced, onFocus } = options;
+  const activeThreadId = selected?.id ?? null;
   const [nothing, setNothing] = useState(false);
   const [problem, setProblem] = useState<ReviewWalkProblem | null>(null);
   const [pending, setPending] = useState<PendingStep | null>(null);
@@ -134,12 +138,12 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
       latest.current += 1;
     };
   }, [projectId, fileId]);
-  // Selecting one, by a step or by hand, ends whatever step still waits.
+  // Selecting one, by a step or by hand, or starting to answer a passage ends whatever step still waits.
   useEffect(() => {
-    if (activeThreadId === null) return;
+    if (selected === null && passage === null) return;
     latest.current += 1;
     setPending(null);
-  }, [activeThreadId]);
+  }, [selected, passage]);
   // Another filter asks another question.
   useEffect(() => {
     latest.current += 1;
@@ -198,7 +202,7 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     }
     setPending(null);
     let target = firstOf(at.threadIds, delta);
-    if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
+    if (at.selected !== null && lastPlace.current?.id === at.selected.id) {
       const { before, after } = lastPlace.current;
       const counts = (id: string) => at.threadIds.includes(id);
       target = delta > 0 ? after.find(counts) : before.findLast(counts);

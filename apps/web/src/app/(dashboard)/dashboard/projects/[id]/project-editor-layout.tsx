@@ -343,7 +343,8 @@ export function ProjectEditorLayout({
   // (the marker belongs to this file), and focus that thread.
   const handleReviewMarkerClick = useCallback((id: string) => {
     showThreads();
-    setActiveThreadId(id);
+    // Pressing in the passage that is already selected places the cursor or starts a drag, which scrolling would spoil.
+    setSelectedThread((previous) => ({ id, inView: previous?.id === id }));
   }, [showThreads]);
 
   // What a form of the panel does once its text is stored, which may be after another file was opened: the comment is
@@ -428,7 +429,8 @@ export function ProjectEditorLayout({
     allThreadIds,
     threadIds: threadIdsInOrder,
     status: withoutSession ? 'failed' : settledStatus,
-    activeThreadId,
+    selected: selectedThread,
+    passage: pendingAnchor,
     activePlaced: reviewItems.ranges.some(({ id }) => id === activeThreadId),
     onFocus: focusThread,
     onReload: reviewItems.refetch,
@@ -814,7 +816,7 @@ export function ProjectEditorLayout({
               // the emphasis when nothing is hovered. Emphasis never scrolls.
               activeReviewId={commentsAvailable ? (hoveredItemId ?? activeThreadId) : null}
               // Only an explicit navigation (click / prev-next / marker) scrolls to + flashes the passage.
-              scrollToReview={commentsAvailable ? selectedThread : null}
+              scrollToReview={commentsAvailable && selectedThread?.inView !== true ? selectedThread : null}
               onReviewMarkerClick={commentsAvailable ? handleReviewMarkerClick : undefined}
               onReviewMarkerHover={commentsAvailable ? setHoveredItemId : undefined}
               onCreateCommentFromSelection={commentsAvailable ? handleCreateCommentFromSelection : undefined}

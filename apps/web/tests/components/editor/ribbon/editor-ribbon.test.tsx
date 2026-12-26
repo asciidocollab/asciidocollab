@@ -627,6 +627,16 @@ describe('EditorRibbon: reviewing', () => {
     expect(screen.queryByRole('tab')).toBeNull();
   });
 
+  test('offers no comment on a line without words, but a change to it', () => {
+    const offered = review();
+    showReview(offered, { view: editor('One\n‸  \ntwo') });
+    expect(tool('Comment')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(tool('Comment'));
+    expect(offered.onComment).not.toHaveBeenCalled();
+    fireEvent.click(tool('Suggest a change'));
+    expect(offered.onSuggest).toHaveBeenCalledWith(4, 6);
+  });
+
   test('runs an entry of More tools that opens something once the menu has closed', async () => {
     mockWidth.value = 40;
     jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
@@ -634,12 +644,18 @@ describe('EditorRibbon: reviewing', () => {
       return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
     });
     let menuOpen: boolean | null = null;
-    const offered = review({ decisions: decisions({ onRejectProject: jest.fn(() => { menuOpen = screen.queryByRole('menu') !== null; }) }) });
+    let focused: Element | null = null;
+    const offered = review({ decisions: decisions({ onRejectProject: jest.fn(() => {
+      menuOpen = screen.queryByRole('menu') !== null;
+      focused = document.activeElement;
+    }) }) });
     showReview(offered);
     fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reject all in the whole project' }));
     await waitFor(() => expect(offered.decisions?.onRejectProject).toHaveBeenCalledTimes(1));
     expect(menuOpen).toBe(false);
+    // What it opens gives the focus back to where it was.
+    expect(focused).toBe(tool('More tools'));
     jest.restoreAllMocks();
   });
 
