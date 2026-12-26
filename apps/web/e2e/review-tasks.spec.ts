@@ -62,12 +62,12 @@ test.describe('Review tasks — convert, assign, status, assigned-to-me', () => 
 
     // Assign to the second editor.
     await cardA.getByTestId('task-controls-assignee').click();
-    await page.getByRole('menuitem', { name: ASSIGNEE_NAME }).click();
+    await page.getByRole('menuitemradio', { name: ASSIGNEE_NAME }).click();
     await expect(cardA.getByTestId('task-controls-assignee')).toContainText(ASSIGNEE_NAME, { timeout: 10_000 });
 
     // Set status In progress.
     await cardA.getByTestId('task-controls-status').click();
-    await page.getByRole('menuitem', { name: 'In progress' }).click();
+    await page.getByRole('menuitemradio', { name: 'In progress' }).click();
     await expect(cardA).toContainText('In progress', { timeout: 10_000 });
 
     // The project-wide list now reports the task as an In-progress task with the expected assignee.
@@ -106,7 +106,7 @@ test.describe('Review tasks — convert, assign, status, assigned-to-me', () => 
       await expect(cardB).toContainText('In progress', { timeout: 10_000 });
 
       await cardB.getByTestId('task-controls-status').click();
-      await pageB.getByRole('menuitem', { name: 'Resolved' }).click();
+      await pageB.getByRole('menuitemradio', { name: 'Resolved' }).click();
       await expect(cardB).toContainText('Resolved', { timeout: 10_000 });
     } finally {
       await contextB.close();

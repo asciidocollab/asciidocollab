@@ -520,7 +520,7 @@ async function confirmBranchSwitchIfAsked(page: Page, branchName: string): Promi
  */
 export async function switchBranchViaUi(page: Page, branchName: string): Promise<void> {
   await page.getByRole('button', { name: 'Switch branch' }).click();
-  await page.getByRole('menuitem', { name: branchName, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: branchName, exact: true }).click();
   await confirmBranchSwitchIfAsked(page, branchName);
 }
 

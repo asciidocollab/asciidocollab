@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { BulkDeleteResultDto } from '@asciidocollab/shared';
 import { bulkDeleteDocument, bulkDeleteProject, deleteReviewItem } from '@/lib/api/review';
@@ -37,6 +37,10 @@ function ConfirmDelete({
   testId?: string;
 }) {
   const [armed, setArmed] = useState(false);
+  // What it deletes may change while the question is open, such as when a collaborator resolves a comment.
+  useEffect(() => {
+    if (disabled) setArmed(false);
+  }, [disabled]);
   const [pending, setPending] = useState(false);
 
   const confirm = async () => {
@@ -50,7 +54,7 @@ function ConfirmDelete({
     }
   };
 
-  if (!armed) {
+  if (!armed || disabled) {
     return (
       <>
       <Pressable

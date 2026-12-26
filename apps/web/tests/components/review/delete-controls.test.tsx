@@ -88,6 +88,16 @@ describe('BulkDeleteDocumentAction', () => {
     expect(screen.getByTestId('bulk-delete-document')).toBeDisabled();
   });
 
+  test('takes the question back when the list starts to hide some of what it deletes', () => {
+    const { rerender } = render(<BulkDeleteDocumentAction projectId="p1" documentId="d1" count={3} />);
+    fireEvent.click(screen.getByTestId('bulk-delete-document'));
+    rerender(<BulkDeleteDocumentAction projectId="p1" documentId="d1" count={3} hidden={1} />);
+    expect(screen.queryByTestId('bulk-delete-document-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bulk-delete-document')).toBeDisabled();
+    rerender(<BulkDeleteDocumentAction projectId="p1" documentId="d1" count={3} />);
+    expect(screen.queryByTestId('bulk-delete-document-confirm')).not.toBeInTheDocument();
+  });
+
   test('hidden when readOnly', () => {
     render(<BulkDeleteDocumentAction projectId="p1" documentId="d1" count={3} readOnly />);
     expect(screen.queryByTestId('bulk-delete-document')).not.toBeInTheDocument();

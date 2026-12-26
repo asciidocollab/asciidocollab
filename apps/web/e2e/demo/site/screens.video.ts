@@ -204,7 +204,7 @@ test('review', async ({ browser }) => {
   await task.getByText('Can we link a list').click();
   await task.getByTestId('task-controls-convert').click();
   await task.getByTestId('task-controls-assignee').click();
-  await ana.getByRole('menuitem', { name: 'Peter' }).click();
+  await ana.getByRole('menuitemradio', { name: 'Peter' }).click();
   // Three weeks ahead of the recording, so the task is never shown overdue.
   const due = new Date(Date.now() + 21 * 24 * 3600 * 1000);
   await task.getByTestId('task-controls-due-date').fill(due.toISOString().slice(0, 10));

@@ -20,7 +20,7 @@ function threadWith(page: Page, text: string): Locator {
 async function assignToAgent(page: Page, thread: Locator, agentLabel: string): Promise<void> {
   await thread.getByTestId('task-controls-convert').click();
   await thread.getByTestId('task-controls-assignee').click();
-  await page.getByRole('group', { name: 'AI agents' }).getByRole('menuitem', { name: agentLabel }).click();
+  await page.getByRole('group', { name: 'AI agents' }).getByRole('menuitemradio', { name: agentLabel }).click();
 }
 
 test('a comment or a task asks an agent for work, and its answer comes back to the thread', async ({ page, browser }) => {
@@ -130,7 +130,7 @@ test('a comment or a task asks an agent for work, and its answer comes back to t
         const outcomes = task.getByTestId('agent-request');
         await expect(outcomes).toHaveText([/was not asked, because it takes requests only from Admin User \(asked by Review editor\)/]);
         await task.getByTestId('task-controls-assignee').click();
-        await editorPage.getByRole('menuitem', { name: `${openName} for Admin User` }).click();
+        await editorPage.getByRole('menuitemradio', { name: `${openName} for Admin User` }).click();
         await expect(outcomes.filter({ hasText: openName })).toContainText('was asked by Review editor');
       } finally {
         await editorContext.close();

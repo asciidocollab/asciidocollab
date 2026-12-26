@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { createContext, useContext, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { RibbonTab } from './ribbon-tools';
 
 /** What a person last chose in the editor's toolbar. */
@@ -27,7 +27,9 @@ const RibbonChoiceContext = createContext<RibbonChoiceState | null>(null);
  * @returns That part, sharing one choice.
  */
 export function RibbonChoiceProvider({ children }: { children: ReactNode }) {
-  const state = useState(FIRST_CHOICE);
+  const [choice, setChoice] = useState(FIRST_CHOICE);
+  // `useState` returns a new array each time, which would draw the toolbar again whenever the page renders.
+  const state = useMemo<RibbonChoiceState>(() => [choice, setChoice], [choice]);
   return <RibbonChoiceContext.Provider value={state}>{children}</RibbonChoiceContext.Provider>;
 }
 

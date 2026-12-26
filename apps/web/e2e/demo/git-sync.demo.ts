@@ -553,7 +553,7 @@ test('G04 a compact header at 1440 px', async ({ setup, record }) => {
 async function switchTo(demo: Narrator, branch: string, narrate?: (dialog: Locator) => Promise<void>): Promise<void> {
   const page = demo.page;
   await demo.click(page.getByRole('button', { name: 'Switch branch' }));
-  await demo.click(page.getByRole('menuitem', { name: branch, exact: true }));
+  await demo.click(page.getByRole('menuitemradio', { name: branch, exact: true }));
   await confirmSwitch(demo, branch, narrate);
 }
 

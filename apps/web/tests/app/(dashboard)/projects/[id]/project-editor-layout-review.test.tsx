@@ -484,6 +484,18 @@ describe('ProjectEditorLayout — choosing what to go through', () => {
     expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument();
     expect(panel().dataset.filter).toContain('true');
   });
+
+  test('the reason it gives goes once the reply is sent or cancelled', async () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    document.body.insertAdjacentHTML('beforeend', '<div data-thread="t1"><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'only suggestions' }));
+    document.querySelector('[data-thread]')?.append('still writing');
+    await act(async () => {});
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    document.querySelector('[data-thread] form')?.removeAttribute('data-unsent');
+    await waitFor(() => expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument());
+  });
 });
 
 describe('ProjectEditorLayout — stepping through threads', () => {

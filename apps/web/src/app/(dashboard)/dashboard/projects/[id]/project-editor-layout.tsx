@@ -37,7 +37,7 @@ import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider }
 import type { PassageAnswer, SelectedThread, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { FIRST_REVIEW_FILTER, matchesReviewFilter, type ReviewFilter } from '@/lib/review/review-filter';
-import { hasUnsentText, PASSAGE_FORM, threadsWithUnsentText } from '@/lib/review/unsent-text';
+import { hasUnsentText, PASSAGE_FORM, threadsWithUnsentText, watchUnsentText } from '@/lib/review/unsent-text';
 import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
 import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
@@ -274,7 +274,7 @@ export function ProjectEditorLayout({
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(FIRST_REVIEW_FILTER);
   // Whether something was refused because it would take a form with unsent text away.
   const [writingKept, setWritingKept] = useState(false);
-  useEffect(() => setWritingKept(false), [pendingAnchor]);
+  useEffect(() => (writingKept ? watchUnsentText(() => setWritingKept(false)) : undefined), [writingKept]);
   // While set, the next captured selection reattaches this detached item instead of creating one.
   const [reattachItemId, setReattachItemId] = useState<string | null>(null);
   // A cross-document jump requested from the project-wide list: the target file + thread to focus once

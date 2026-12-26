@@ -20,3 +20,17 @@ export const PASSAGE_FORM = '[data-passage-form]';
 export function threadsWithUnsentText(): string[] {
   return [...document.querySelectorAll<HTMLElement>('[data-thread]:has([data-unsent])')].flatMap(({ dataset }) => dataset.thread ?? []);
 }
+
+/**
+ * Waits until nothing written on the page is unsent any more: sent, cancelled, or gone with its form.
+ *
+ * @param onGone - Called each time the page changes and holds no unsent text.
+ * @returns Stops waiting.
+ */
+export function watchUnsentText(onGone: () => void): () => void {
+  const observer = new MutationObserver(() => {
+    if (!hasUnsentText()) onGone();
+  });
+  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-unsent'] });
+  return () => observer.disconnect();
+}

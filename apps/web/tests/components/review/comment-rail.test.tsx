@@ -459,7 +459,7 @@ const suggested = (id: string, author: string): ThreadDto =>
 describe('a card selected from elsewhere', () => {
   test('comes into view, a comment as well as a suggestion', () => {
     const scrolled: (string | undefined)[] = [];
-    Element.prototype.scrollIntoView = function scroll(this: Element) {
+    Element.prototype.scrollIntoView = function scroll(this: HTMLElement) {
       scrolled.push(this.dataset.testid ?? undefined);
     };
     primeHook([thread({ id: 'c1' }), suggested('s1', 'Robo')]);
