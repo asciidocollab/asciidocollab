@@ -170,7 +170,7 @@ export function CommentComposer(props: CommentComposerProperties) {
   const submitLabel = { new: 'Comment', reply: 'Reply', edit: 'Save' }[props.mode];
 
   return (
-    <div className="flex flex-col gap-1.5" data-testid="comment-composer">
+    <div className="flex flex-col gap-1.5" data-testid="comment-composer" data-unsent={trimmed !== (props.mode === 'edit' ? props.initialBody.trim() : '') || undefined}>
       <textarea
         ref={textareaReference}
         value={body}

@@ -37,7 +37,7 @@ import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider }
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
-import { useReviewWalk } from '@/hooks/use-review-walk';
+import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
 import { useSuggestionAccept } from '@/hooks/use-suggestion-accept';
 import { useAgentFileNotice } from '@/hooks/use-agent-file-notice';
 import { useAgentChanges } from '@/hooks/use-agent-changes';
@@ -102,6 +102,12 @@ function exportUnavailable(openPath: string | null, configurationReady: boolean)
 
 /** How much of the width beside the file tree the Comments and Writing panel starts with, in percent. */
 const RIGHT_PANEL_SIZE = 30;
+
+/** What the person is told when Previous or Next in the Review tab went nowhere. */
+const REVIEW_WALK_PROBLEMS: Readonly<Record<ReviewWalkProblem, string>> = {
+  unreadable: 'Could not load the comments of the project. Try again in a moment.',
+  unsent: 'The next one is in another file. Send or cancel what you are writing first.',
+};
 
 /** Three-panel editor layout: collapsible file tree, CM6 editor, AsciiDoc preview. */
 export function ProjectEditorLayout({
@@ -369,10 +375,10 @@ export function ProjectEditorLayout({
     fileId: selectedFile?.nodeId ?? null,
     documentId: editorCollab?.documentId ?? null,
     threadIds: threadIdsInOrder,
-    settled: threadsSettled,
+    status: reviewItems.status === 'ready' && !threadsSettled ? 'loading' : reviewItems.status,
     activeThreadId,
     onFocus: focusThread,
-    pathOf: symbolPathOf,
+    onReload: reviewItems.refetch,
     onOpenFile: handleNavigateToFile,
   });
 
@@ -609,10 +615,10 @@ export function ProjectEditorLayout({
         </div>
       )}
 
-      {reviewWalk.failed && (
+      {reviewWalk.problem !== null && (
         <div className="flex items-center gap-3 border-b bg-destructive/10 px-3 py-1.5 text-xs text-foreground shrink-0" role="alert">
-          <span>Could not find out which other files have comments. Try again in a moment.</span>
-          <Button size="toolbar" variant="outline" layout="end" onClick={reviewWalk.dismissFailure}>
+          <span>{REVIEW_WALK_PROBLEMS[reviewWalk.problem]}</span>
+          <Button size="toolbar" variant="outline" layout="end" onClick={reviewWalk.dismissProblem}>
             Dismiss
           </Button>
         </div>

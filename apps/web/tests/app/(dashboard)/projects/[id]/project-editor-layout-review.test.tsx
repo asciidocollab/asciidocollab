@@ -1,4 +1,5 @@
 import type { SuggestionDto } from '@asciidocollab/shared';
+import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { suggestionDto } from '../../../../helpers/suggestions';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -206,7 +207,7 @@ jest.mock('@/hooks/use-review-items', () => ({
     error: null,
     refetch: mockRefetchReview,
     includeResolved: true,
-    setIncludeResolved: jest.fn(),
+    setIncludeResolved: jest.fn(), status: 'ready',
   }),
 }));
 const mockAgentChanges = jest.fn();
@@ -215,10 +216,9 @@ jest.mock('@/hooks/use-agent-changes', () => ({ useAgentChanges: (...asked: unkn
 jest.mock('@/lib/review/order', () => ({
   sortThreadsByDocumentOrder: (threads: { root: { id: string } }[]) => threads,
 }));
-const mockFilesWithReviewItems = jest.fn<Promise<string[]>, []>();
+const mockNextFile = jest.fn<Promise<FileToReview | null>, []>();
 jest.mock('@/lib/review/files-with-review-items', () => ({
-  ...jest.requireActual<object>('@/lib/review/files-with-review-items'),
-  filesWithReviewItems: () => mockFilesWithReviewItems(),
+  nextFileToReview: () => mockNextFile(),
 }));
 const mockReanchor = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/lib/api/review', () => ({
@@ -309,11 +309,11 @@ beforeEach(() => {
   mockManaged = { editorCollab: { documentId: 'doc-1', doc: {}, awareness: {}, role: 'editor' } };
   mockThreads = [thread('t1'), thread('t2'), thread('t3', '2026-01-01T00:00:00.000Z')];
   mockRanges = [{ id: 't1' }, { id: 't2' }];
-  mockAnchorStates = new Map<string, string>();
+  mockAnchorStates = new Map([['t3', 'detached']]);
   mockMembersResponse = Promise.resolve({ data: { members: [] } });
   mockAgentChanges.mockReset().mockReturnValue([]);
   mockRefetchReview.mockClear();
-  mockFilesWithReviewItems.mockReset().mockResolvedValue(['f1']);
+  mockNextFile.mockReset().mockResolvedValue(null);
   mockReanchor.mockClear();
   sessionStorage.clear();
 });
@@ -460,7 +460,7 @@ describe('ProjectEditorLayout — stepping through threads', () => {
 
   test('goes on into the next file, waiting until its threads are placed', async () => {
     mockThreads = [thread('t1')];
-    mockFilesWithReviewItems.mockResolvedValue(['f1', 'f2']);
+    mockNextFile.mockResolvedValue({ id: 'f2', path: '/f2.adoc' });
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     fireEvent.click(screen.getByText('toolbar next'));
@@ -481,12 +481,12 @@ describe('ProjectEditorLayout — stepping through threads', () => {
   test('says when the other files could not be read, until it is dismissed', async () => {
     mockThreads = [];
     mockRanges = [];
-    mockFilesWithReviewItems.mockRejectedValue(new Error('offline'));
+    mockNextFile.mockRejectedValue(new Error('offline'));
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByText('toolbar next'));
-    expect(await screen.findByText(/Could not find out which other files have comments/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load the comments of the project/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/Could not find out/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the comments/)).not.toBeInTheDocument();
   });
 });
 

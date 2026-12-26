@@ -99,6 +99,7 @@ describe('SuggestionCard', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reject with a reason' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason for the agent' }), { target: { value: 'Keep the old name.' } });
+    expect(document.querySelector('[data-unsent]')).not.toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Reject' })));
     expect(sent()).toMatchObject({ reason: 'Keep the old name.' });
   });

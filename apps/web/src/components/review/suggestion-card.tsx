@@ -269,6 +269,7 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
       {reason !== null && (
         <form
           className="flex w-full items-center gap-1"
+          data-unsent={reason !== '' || undefined}
           onClick={(event) => event.stopPropagation()}
           onSubmit={(event) => {
             event.preventDefault();

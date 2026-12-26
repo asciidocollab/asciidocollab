@@ -68,7 +68,7 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
   };
 
   return (
-    <form className="flex flex-col gap-1.5" data-testid="suggestion-composer" onSubmit={(event) => void submit(event)} onKeyDown={handleKey}>
+    <form className="flex flex-col gap-1.5" data-testid="suggestion-composer" data-unsent={text !== anchor.quote.exact || rationale !== '' || undefined} onSubmit={(event) => void submit(event)} onKeyDown={handleKey}>
       <textarea
         aria-label="Suggested text"
         placeholder={adding ? 'Text to add on this blank line' : undefined}

@@ -137,6 +137,14 @@ describe('CommentComposer', () => {
     expect(textarea).toHaveFocus();
   });
 
+  test('tells the page while it holds text that is not sent', () => {
+    render(<CommentComposer mode="edit" projectId="p1" itemId="i1" initialBody="Before" />);
+    const composer = screen.getByTestId('comment-composer');
+    expect(composer).not.toHaveAttribute('data-unsent');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'After' } });
+    expect(composer).toHaveAttribute('data-unsent');
+  });
+
   test('Cancel and Escape invoke onCancel', () => {
     const onCancel = jest.fn();
     render(<CommentComposer mode="reply" projectId="p1" rootId="root-1" onCancel={onCancel} />);

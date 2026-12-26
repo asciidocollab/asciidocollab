@@ -3,8 +3,10 @@
  * changes from another, so the question is asked here once for everybody who goes from file to file.
  */
 import type { SuggestionDto } from '@asciidocollab/shared';
+import { fetchProjectFileTree } from '@/lib/api/file-tree';
 import { listProjectReviewItems } from '@/lib/api/review';
 import { reviewQueueApi } from '@/lib/api/review-queue';
+import { buildFilePathIndex } from '@/lib/codemirror/file-path-index';
 
 /** The largest page the review queue gives. */
 const PAGE_SIZE = 100;
@@ -27,18 +29,6 @@ async function filesWithSuggestions(projectId: string): Promise<string[]> {
 }
 
 /**
- * Finds the files with a comment, a task or a suggested change in their text, resolved ones included.
- *
- * @param projectId - The project to look in.
- * @returns The ids of the files, each once, in no particular order.
- * @throws {Error} When either list could not be read: half an answer would skip files unnoticed.
- */
-export async function filesWithReviewItems(projectId: string): Promise<string[]> {
-  const [items, suggested] = await Promise.all([listProjectReviewItems(projectId), filesWithSuggestions(projectId)]);
-  return [...new Set([...items.flatMap(({ fileNodeId }) => fileNodeId ?? []), ...suggested])];
-}
-
-/**
  * Picks the file a walk through the project goes to next, by path, starting again at the other end.
  *
  * @param files - The files to go through, with their paths.
@@ -50,4 +40,35 @@ export function neighbourFile<T extends { path: string }>(files: readonly T[], f
   const others = files.filter(({ path }) => path !== from).toSorted((a, b) => (a.path < b.path ? -1 : 1));
   if (delta > 0) return others.find(({ path }) => path > from) ?? others.at(0) ?? null;
   return others.findLast(({ path }) => path < from) ?? others.at(-1) ?? null;
+}
+
+/** A file with something to review. */
+export interface FileToReview {
+  /** Its id in the project's tree. */
+  id: string;
+  /** Where it is in the project. */
+  path: string;
+}
+
+/**
+ * Finds the file before or after another that has a comment, a task or a suggested change in its text, resolved
+ * ones included. The paths come from the server too, as the page may not know all of them yet.
+ *
+ * @param projectId - The project to look in.
+ * @param fileId - The file to go on from, which is never the answer.
+ * @param delta - 1 for the file after it, -1 for the one before.
+ * @returns The file, or null when no other has any.
+ * @throws {Error} When a list could not be read: half an answer would skip files unnoticed.
+ */
+export async function nextFileToReview(projectId: string, fileId: string, delta: number): Promise<FileToReview | null> {
+  const [tree, items, suggested] = await Promise.all([
+    fetchProjectFileTree(projectId), listProjectReviewItems(projectId), filesWithSuggestions(projectId),
+  ]);
+  const { pathById } = buildFilePathIndex(tree);
+  const ids = new Set([...items.flatMap(({ fileNodeId }) => fileNodeId ?? []), ...suggested]);
+  const files = [...ids].flatMap((id) => {
+    const path = pathById.get(id);
+    return path === undefined ? [] : [{ id, path }];
+  });
+  return neighbourFile(files, pathById.get(fileId) ?? '', delta);
 }

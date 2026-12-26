@@ -619,7 +619,7 @@ describe('EditorRibbon: reviewing', () => {
     const offered = review({ decisions: decisions({ onRejectProject: jest.fn(() => { menuOpen = screen.queryByRole('menu') !== null; }) }) });
     showReview(offered);
     fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
-    fireEvent.click(screen.getAllByRole('menuitem', { name: 'In the whole project' })[1]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reject all in the whole project' }));
     await waitFor(() => expect(offered.decisions?.onRejectProject).toHaveBeenCalledTimes(1));
     expect(menuOpen).toBe(false);
     jest.restoreAllMocks();

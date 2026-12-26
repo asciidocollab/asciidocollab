@@ -606,9 +606,9 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
       id, nameRank: 3, keepRank,
       render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} onRan={focusEditor} />,
       more: [
-        { kind: 'label', id: `${id}-label`, name },
+        // Named in full: a heading above them would not tell a screen reader which of the two each belongs to.
         ...entries.map(({ key, name: entryName, reason, opens, act }): MoreEntry => ({
-          kind: 'action', id: `${id}-${key}`, name: entryName, reason: wait || reason, opens, leavesEditor: opens === 'dialog', onSelect: act,
+          kind: 'action', id: `${id}-${key}`, name: `${name} ${entryName.charAt(0).toLowerCase()}${entryName.slice(1)}`, reason: wait || reason, opens, leavesEditor: opens === 'dialog', onSelect: act,
         })),
       ],
     });

@@ -61,6 +61,7 @@ function primeHook(threads: ThreadDto[], overrides: Partial<UseReviewItemsResult
     error: null,
     refetch: jest.fn(),
     includeResolved: false,
+    status: 'ready' as const,
     setIncludeResolved,
     ...overrides,
   } satisfies UseReviewItemsResult);

@@ -91,6 +91,26 @@ describe('useReviewItems', () => {
     await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: false }));
   });
 
+  test('says whether the threads are those of this document yet', async () => {
+    mockList.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([thread('r1')]);
+    const { result, rerender } = renderHook(({ documentId }) => useReviewItems({ projectId: 'p1', documentId, ydoc: null }), { initialProps: { documentId: 'd1' } });
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+
+    act(() => result.current.refetch());
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    mockList.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => result.current.refetch());
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.status).toBe('ready'); // The threads it had are still shown.
+
+    rerender({ documentId: 'd2' });
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+  });
+
   test('re-resolves ranges as the document changes', async () => {
     mockList.mockResolvedValue([thread('r1')]);
     const ydoc = ydocWithText('start');

@@ -33,6 +33,12 @@ function currentTextsEqual(a: ReadonlyMap<string, string | null>, b: ReadonlyMap
   return a.size === b.size && [...a].every(([id, text]) => b.has(id) && b.get(id) === text);
 }
 
+/**
+ * How far the first read of a document's threads is; a later one that fails keeps `ready`, as the threads
+ * it had stay.
+ */
+export type ReviewThreadsStatus = 'loading' | 'failed' | 'ready';
+
 /** Inputs for {@link useReviewItems}. */
 export interface UseReviewItemsOptions {
   /** The owning project id. */
@@ -79,6 +85,8 @@ export interface UseReviewItemsResult {
    * gone. A suggestion whose text differs from the one it expects cannot be accepted any more.
    */
   currentTexts: ReadonlyMap<string, string | null>;
+  /** Whether `threads` are those of this document yet: an empty list alone does not say it has none. */
+  status: ReviewThreadsStatus;
   /** True while a fetch is in flight. */
   loading: boolean;
   /** The last fetch error, or null. */
@@ -117,6 +125,8 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
   const [currentTexts, setCurrentTexts] = useState<ReadonlyMap<string, string | null>>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  // Names its document, so the answer for one is never taken for the next one's.
+  const [answered, setAnswered] = useState<{ documentId: string; failed: boolean } | null>(null);
   const [includeResolved, setIncludeResolved] = useState(initialIncludeResolvedReference.current);
 
   // The latest threads, read by the Yjs observer without re-subscribing on every fetch.
@@ -167,15 +177,18 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     const requestId = ++requestIdReference.current;
     setLoading(true);
     setError(null);
+    setAnswered((previous) => (previous?.failed ? null : previous));
     try {
       const result = await listDocumentReviewItems(projectId, documentId, { includeResolved });
       if (requestId !== requestIdReference.current) return; // A newer fetch superseded this one.
       threadsReference.current = result;
       setThreads(result);
+      setAnswered({ documentId, failed: false });
       recomputeRanges(result);
     } catch (error_) {
       if (requestId !== requestIdReference.current) return;
       setError(error_ instanceof Error ? error_ : new Error('Failed to load review items'));
+      setAnswered((previous) => previous ?? { documentId, failed: true });
     } finally {
       if (requestId === requestIdReference.current) setLoading(false);
     }
@@ -190,6 +203,7 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     setRanges([]);
     setAnchorStates(new Map());
     setCurrentTexts(new Map());
+    setAnswered(null);
   }, [projectId, documentId]);
 
   // Initial load and re-load whenever the identity/filter/gate changes.
@@ -232,5 +246,7 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     void fetchThreads();
   }, [fetchThreads]);
 
-  return { threads, ranges, anchorStates, currentTexts, loading, error, refetch, includeResolved, setIncludeResolved };
+  let status: ReviewThreadsStatus = 'loading';
+  if (answered?.documentId === documentId) status = answered.failed ? 'failed' : 'ready';
+  return { threads, ranges, anchorStates, currentTexts, status, loading, error, refetch, includeResolved, setIncludeResolved };
 }

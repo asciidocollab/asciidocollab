@@ -67,6 +67,13 @@ describe('SuggestionComposer', () => {
     expect(screen.getByTestId('suggestion-composer-submit')).not.toHaveAttribute('aria-disabled', 'true');
   });
 
+  it.each([[/Suggested text/, 'new'], [/Reason/, 'Clearer.']])('tells the page once %s holds something that is not sent', (name, value) => {
+    const composer = screen.getByTestId('suggestion-composer');
+    expect(composer).not.toHaveAttribute('data-unsent');
+    write(name, value);
+    expect(composer).toHaveAttribute('data-unsent');
+  });
+
   it('closes with Escape', () => {
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Suggested text' }), { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(1);
