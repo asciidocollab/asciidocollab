@@ -185,7 +185,7 @@ export function DetachedTray({
       {open && (
         <ul ref={list} className="flex flex-col gap-1.5 p-2 pt-0">
           {entries.map((entry) => entry.item.suggestion ? (
-            <li key={entry.item.id}>
+            <li key={entry.item.id} data-thread={entry.item.id}>
               {/* A change has no other place to go to: it is rejected here, or replaced by its agent. */}
               <SuggestionCard suggestion={entry.item.suggestion} currentText={null} replies={entry.replies} active={entry.item.id === selected} />
             </li>

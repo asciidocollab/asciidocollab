@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { COLLAB_EDIT_TEST_TIMEOUT, createAdocFile, editorContent, openFile, openProject, waitCollabSynced } from './helpers/editor';
+import { pickOption } from './helpers/select';
 import { commentOnPassage, ensureCommentsPanelOpen, selectLineWithText } from './helpers/review';
 import { cleanupProject, createProject } from './helpers/test-project';
 import { ensureTestUser, loginAdminViaApi } from './helpers/test-user';
@@ -66,19 +67,15 @@ test('the Review tab goes through every task and suggestion of the project, and 
 
     // With only tasks chosen the walk passes over the suggestions, and the panel lists no others.
     const toolbar = page.getByRole('toolbar', { name: 'Review tools' });
-    const choose = async (from: string, to: string) => {
-      await toolbar.getByRole('button', { name: `Show: ${from}` }).click();
-      await page.getByRole('menuitemradio', { name: to }).click();
-      await expect(toolbar.getByRole('button', { name: `Show: ${to}` })).toBeVisible();
-    };
-    await choose('Everything', 'All tasks');
+    const show = toolbar.getByRole('combobox', { name: 'Show' });
+    await pickOption(show, 'All tasks');
     await next.click();
     await expect(selected(page)).toContainText('Which one is it?');
     await expect(page.getByTestId('comment-rail').getByTestId('suggestion-card')).toHaveCount(0);
-    await choose('All tasks', 'My tasks');
+    await pickOption(show, 'My tasks');
     await next.click();
     await expect(next).toHaveAttribute('aria-disabled', 'true');
-    await choose('My tasks', 'Everything');
+    await pickOption(show, 'Everything');
 
     await page.getByRole('button', { name: 'Accept all', exact: true }).click();
     await page.getByRole('menuitem', { name: 'In the whole project' }).click();

@@ -1,12 +1,14 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { ReviewItemDto, ThreadDto } from '@asciidocollab/shared';
 import type { UseReviewItemsResult } from '@/hooks/use-review-items';
 import { CommentRail as FilteredRail, type CommentRailProperties } from '@/components/review/comment-rail';
 import { FIRST_REVIEW_FILTER, type ReviewFilter } from '@/lib/review/review-filter';
-import { ReviewViewStateProvider } from '@/components/review/view-state';
+import { ReviewViewStateProvider, type SelectedThread } from '@/components/review/view-state';
 import { useReviewItems } from '@/hooks/use-review-items';
+import { chosenOption, pickOption } from '../../helpers/select';
 import { recordAnimations } from '../../helpers/motion';
+import { threadsWithUnsentText } from '@/lib/review/unsent-text';
 import { suggestionsApi } from '@/lib/api/suggestions';
 import { DecisionsPage, suggestionDto, untrusted } from '../../helpers/suggestions';
 
@@ -32,8 +34,6 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DropdownMenuRadioGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DropdownMenuRadioItem: ({ children, onSelect }: { children: React.ReactNode; onSelect: () => void }) => <button type="button" onClick={onSelect}>{children}</button>,
 }));
 
 /** The rail with a page around it that keeps the filter. */
@@ -104,7 +104,7 @@ describe('CommentRail', () => {
   test('shows one the filter hides while it was selected in the editor, until the filter changes', () => {
     const threads = [thread({ id: 'c1' }), thread({ id: 'done', resolvedAt: RESOLVED })];
     const rail = (activeThreadId: string | null) => (
-      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId={activeThreadId} setActiveThreadId={jest.fn()} />
+      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" selectedThread={activeThreadId === null ? null : { id: activeThreadId }} setActiveThreadId={jest.fn()} />
     );
     primeHook([thread({ id: 'c1' })]);
     const { rerender } = render(rail(null));
@@ -116,18 +116,27 @@ describe('CommentRail', () => {
     expect(shown()).toEqual(['c1', 'done']);
     rerender(rail('c1'));
     expect(shown()).toEqual(['c1', 'done']);
-    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
+    pickOption(screen.getByRole('combobox', { name: 'Show' }), 'Comments');
     expect(shown()).toEqual(['c1']);
   });
 
-  test('lets go of the selected card when it is resolved', () => {
-    const rail = <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId="c1" setActiveThreadId={jest.fn()} />;
+  test('lets go of the selected card when it is resolved, and shows it again when it is selected again', () => {
+    const rail = (selectedThread: SelectedThread) => (
+      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" selectedThread={selectedThread} setActiveThreadId={jest.fn()} />
+    );
+    const first = { id: 'c1' };
     primeHook([thread({ id: 'c1' })]);
-    const { rerender } = render(rail);
+    const { rerender } = render(rail(first));
     expect(shown()).toEqual(['c1']);
     primeHook([thread({ id: 'c1', resolvedAt: RESOLVED })]);
-    rerender(<CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId="c1" setActiveThreadId={jest.fn()} />);
+    rerender(rail(first));
     expect(shown()).toEqual([]);
+    rerender(rail({ id: 'c1' }));
+    expect(shown()).toEqual(['c1']);
+    pickOption(screen.getByRole('combobox', { name: 'Show' }), 'Comments');
+    expect(shown()).toEqual([]);
+    rerender(rail({ id: 'c1' }));
+    expect(shown()).toEqual(['c1']);
   });
 
   test('lists only the kind that is chosen', () => {
@@ -137,11 +146,12 @@ describe('CommentRail', () => {
       thread({ id: 't2', kind: 'task', status: 'open', assignee: { id: 'me', displayName: 'Me', avatarKey: null } }),
     ]);
     render(<CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" currentUserId="me" />);
-    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    pickOption(show, 'All tasks');
     expect(shown()).toEqual(['t1', 't2']);
     expect(screen.getByTestId('comment-rail-count')).toHaveTextContent('2');
-    expect(screen.getByRole('button', { name: 'Show: All tasks' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'My tasks' }));
+    expect(chosenOption(show)).toBe('All tasks');
+    pickOption(show, 'My tasks');
     expect(shown()).toEqual(['t2']);
   });
 
@@ -237,7 +247,8 @@ describe('CommentRail', () => {
     primeHook([thread({ id: 'c1', kind: 'comment' })]);
     renderRail();
 
-    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    pickOption(show, 'All tasks');
 
     expect(screen.getByTestId('comment-rail-empty')).toHaveTextContent('No open tasks in this file.');
   });
@@ -351,7 +362,7 @@ describe('CommentRail', () => {
           role="editor"
           hoveredItemId="c1"
           setHoveredItemId={setHoveredItemId}
-          activeThreadId="c1"
+          selectedThread={{ id: 'c1' }}
           setActiveThreadId={setActiveThreadId}
         />
       </ReviewViewStateProvider>,
@@ -439,7 +450,8 @@ describe('suggested changes on the rail', () => {
     primeHook([suggested('s1', 'A'), suggested('s2', 'B')]);
     renderWithDecisions();
     expect(screen.getByRole('button', { name: 'Accept 2' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'All tasks' }));
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    pickOption(show, 'All tasks');
     expect(screen.queryByTestId('suggestion-bulk-bar')).toBeNull();
   });
 
@@ -474,6 +486,15 @@ describe('suggested changes on the rail', () => {
     await waitFor(() => expect(onPendingResolved).toHaveBeenCalled());
     expect(suggestionsApi.create).toHaveBeenCalledWith('p1', { ...target, text: 'new' });
     expect(refetch).toHaveBeenCalled();
+  });
+
+  test('knows of a half-written reason on a suggestion that lost its place', () => {
+    primeHook([suggested('s1', 'Robo')], { anchorStates: new Map([['s1', 'detached']]) });
+    renderWithDecisions();
+    fireEvent.click(within(screen.getByTestId('detached-tray')).getByRole('button', { name: 'Reject with a reason' }));
+    expect(threadsWithUnsentText()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep the old name' } });
+    expect(threadsWithUnsentText()).toEqual(['s1']);
   });
 
   test('show viewers what is suggested, without a way to decide', () => {

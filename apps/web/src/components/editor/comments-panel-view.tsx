@@ -4,7 +4,7 @@ import type * as Y from 'yjs';
 import type { CollabAuthRole, CreateAnchorInput, ReviewItemDto } from '@asciidocollab/shared';
 import type { ReviewFilter } from '@/lib/review/review-filter';
 import { IconButton } from '@/components/ui/button';
-import { CommentRail, TaskPanel, type PassageAnswer, type SuggestionTarget, type TaskMember } from '@/components/review';
+import { CommentRail, TaskPanel, type PassageAnswer, type SelectedThread, type SuggestionTarget, type TaskMember } from '@/components/review';
 import { ReviewQueueCount } from '@/components/agents/review-queue-count';
 import { PanelViewHeader } from './panel-view-header';
 import { PanelViewTabs, type PanelViewTab } from './panel-view-tabs';
@@ -72,10 +72,10 @@ interface CommentsPanelViewProperties {
    * @param id - The item id to mark hovered, or null to clear it.
    */
   setHoveredItemId: (id: string | null) => void;
-  /** The active thread id, shared with the editor's highlights. */
-  activeThreadId: string | null;
+  /** The selected thread, shared with the editor's highlights. */
+  selectedThread: SelectedThread | null;
   /**
-   * Setter paired with {@link CommentsPanelViewProperties.activeThreadId}.
+   * Setter paired with {@link CommentsPanelViewProperties.selectedThread}.
    *
    * @param id - The thread root id to activate, or null to clear it.
    */
@@ -128,7 +128,7 @@ export function CommentsPanelView({
   onPendingResolved,
   hoveredItemId,
   setHoveredItemId,
-  activeThreadId,
+  selectedThread,
   setActiveThreadId,
   onReattach,
   onMutated,
@@ -166,7 +166,7 @@ export function CommentsPanelView({
             onPendingResolved={onPendingResolved}
             hoveredItemId={hoveredItemId}
             setHoveredItemId={setHoveredItemId}
-            activeThreadId={activeThreadId}
+            selectedThread={selectedThread}
             setActiveThreadId={setActiveThreadId}
             onReattach={onReattach}
             onMutated={onMutated}

@@ -35,7 +35,7 @@ function renderView(overrides: Partial<React.ComponentProps<typeof CommentsPanel
     onPendingResolved: noop,
     hoveredItemId: null,
     setHoveredItemId: noop,
-    activeThreadId: null,
+    selectedThread: null,
     setActiveThreadId: noop,
     onReattach: noop,
     onMutated: noop,

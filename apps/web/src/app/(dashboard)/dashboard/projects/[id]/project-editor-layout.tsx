@@ -34,7 +34,7 @@ import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { NonLiveIndicator } from '@/components/editor/non-live-indicator';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
-import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
+import type { PassageAnswer, SelectedThread, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { FIRST_REVIEW_FILTER, matchesReviewFilter, type ReviewFilter } from '@/lib/review/review-filter';
 import { hasUnsentText, PASSAGE_FORM, threadsWithUnsentText } from '@/lib/review/unsent-text';
@@ -262,7 +262,9 @@ export function ProjectEditorLayout({
 
   // Two-way editor↔rail linkage state, owned here so both the rail (explicit props) and the editor
   // decorations (activeReviewId prop) read the same active/hovered ids.
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [selectedThread, setSelectedThread] = useState<SelectedThread | null>(null);
+  const activeThreadId = selectedThread?.id ?? null;
+  const setActiveThreadId = useCallback((id: string | null) => setSelectedThread(id === null ? null : { id }), []);
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   // A captured selection anchor pinned as the rail's new-comment composer.
   const [pendingAnchor, setPendingAnchor] = useState<CreateAnchorInput | null>(null);
@@ -969,7 +971,7 @@ export function ProjectEditorLayout({
                       hoveredItemId={hoveredItemId}
                       setHoveredItemId={setHoveredItemId}
                       // A decided suggestion stays selected for the next step, but the list no longer has it.
-                      activeThreadId={activeThreadId !== null && allThreadIds.includes(activeThreadId) ? activeThreadId : null}
+                      selectedThread={selectedThread !== null && allThreadIds.includes(selectedThread.id) ? selectedThread : null}
                       setActiveThreadId={setActiveThreadId}
                       onReattach={(itemId) => { setCommentsPanelOpen(true); setReattachItemId(itemId); }}
                       onMutated={reviewItems.refetch}

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { pickOption } from './helpers/select';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import {
@@ -97,8 +98,7 @@ test.describe('Review tasks — convert, assign, status, assigned-to-me', () => 
       await openFileInEditor(pageB, projectId, fileName);
       await ensureCommentsPanelOpen(pageB);
       const railB = pageB.getByTestId('comment-rail');
-      await railB.getByRole('button', { name: 'Show: Everything' }).click();
-      await pageB.getByRole('menuitemradio', { name: 'My tasks' }).click();
+      await pickOption(railB.getByRole('combobox', { name: 'Show' }), 'My tasks');
       await railB.getByRole('button', { name: 'Include resolved' }).click();
 
       const cardB = railB.getByTestId('review-thread-card').first();

@@ -8,6 +8,7 @@ import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { asciidocTestLanguage } from '../../../lib/codemirror/helpers/asciidoc-test-language';
 import { tooltipOf } from '../../../helpers/tooltip';
+import { chosenOption, pickOption } from '../../../helpers/select';
 
 const mockKeyBindingReads = jest.fn();
 jest.mock('@/hooks/use-key-bindings', () => ({
@@ -547,9 +548,9 @@ describe('EditorRibbon: reviewing', () => {
   test('chooses what the steps stop at', () => {
     const offered = review({ filter: { show: 'mine', includeResolved: false } });
     showReview(offered);
-    openMenu('Show: My tasks');
-    expect(screen.getByRole('menuitemradio', { name: 'My tasks' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Suggestions' }));
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    expect(chosenOption(show)).toBe('My tasks');
+    pickOption(show, 'Suggestions');
     expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'suggestions', includeResolved: false });
     fireEvent.click(tool('Include resolved'));
     expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'mine', includeResolved: true });

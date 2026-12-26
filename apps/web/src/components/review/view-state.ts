@@ -2,6 +2,12 @@
 
 import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react';
 
+/** A thread someone selected: a new object for each selection, so that selecting the same one again can be told. */
+export interface SelectedThread {
+  /** The id of its first item. */
+  readonly id: string;
+}
+
 /**
  * The tiny shared view-state that links the comment rail to the editor's review
  * decorations. Two independent signals drive FR-028 (hover emphasis) and FR-005

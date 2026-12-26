@@ -5,6 +5,7 @@ export {
   useReviewViewState,
   useReviewViewStateOptional,
   type ReviewViewState,
+  type SelectedThread,
 } from './view-state';
 export { ReactionBar, type ReactionBarProperties } from './reaction-bar';
 export { ReviewThreadCard, ReviewAvatar, type ReviewThreadCardProperties } from './thread-card';
@@ -15,7 +16,7 @@ export {
   type ReplyComposerProperties,
 } from './composer';
 export { CommentRail, type CommentRailProperties, type PassageAnswer } from './comment-rail';
-export { IncludeResolvedButton, ReviewFilterMenu, type ReviewFilterControlProperties } from './review-filter-controls';
+export { IncludeResolvedButton, ReviewFilterSelect, type IncludeResolvedProperties, type ReviewFilterControlProperties } from './review-filter-controls';
 export { SuggestionCard, type SuggestionCardProperties } from './suggestion-card';
 export { PendingActionCard, type PendingActionCardProperties, type PendingActionNotice } from './pending-action-card';
 export { DecideAllDialog, type DecideAllDialogProperties, type DecideAllQuestion } from './decide-all-dialog';

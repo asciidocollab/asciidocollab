@@ -112,7 +112,7 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
 // Comment/writing panel stubs exposing every callback the layout supplies as a button.
 jest.mock('@/components/editor/comments-panel-view', () => ({
   CommentsPanelView: ({ onStepThread, onNavigateToItem, onReattach, onPendingResolved, pendingAnchor,
-    pendingSuggestion, activeThreadId, view, onViewChange, canStepThreads, filter, onFilterChange }: {
+    pendingSuggestion, selectedThread, view, onViewChange, canStepThreads, filter, onFilterChange }: {
     filter: ReviewFilter;
     onFilterChange: (filter: ReviewFilter) => void;
     onStepThread: (delta: number) => void;
@@ -121,14 +121,14 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
     onPendingResolved: () => void;
     pendingAnchor: unknown;
     pendingSuggestion: unknown;
-    activeThreadId: string | null;
+    selectedThread: { id: string } | null;
     view: string;
     onViewChange: (view: string) => void;
     canStepThreads: boolean;
   }) => (
     <div
       data-testid="comments-panel-view"
-      data-active-thread={activeThreadId ?? ''}
+      data-active-thread={selectedThread?.id ?? ''}
       data-pending-anchor={pendingAnchor === null ? 'none' : 'set'}
       data-view={view}
       data-pending-suggestion={JSON.stringify(pendingSuggestion)}

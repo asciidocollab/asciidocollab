@@ -12,7 +12,7 @@ import {
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Toolbar } from '@/components/ui/toolbar';
-import { INCLUDE_RESOLVED, IncludeResolvedButton, ReviewFilterMenu } from '@/components/review/review-filter-controls';
+import { INCLUDE_RESOLVED, IncludeResolvedButton, ReviewFilterSelect } from '@/components/review/review-filter-controls';
 import { FontSizeStepper, THEME_OPTIONS, fontSizeSteps } from '@/components/editor/editor-settings-panel';
 import { useWidthOf } from '@/hooks/use-element-width';
 import { useKeyBindings } from '@/hooks/use-key-bindings';
@@ -604,8 +604,8 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
     const { filter, onFilterChange } = review;
     const filterItems: RowItem[] = [
       {
-        id: 'review-filter', nameRank: 5, keepRank: 97, endsLine: true,
-        render: (named) => <ReviewFilterMenu filter={filter} onFilterChange={onFilterChange} size="toolbar" named={named} closeSignal={available} />,
+        id: 'review-filter', keepRank: 97, endsLine: true,
+        render: () => <ReviewFilterSelect filter={filter} onFilterChange={onFilterChange} size="toolbar" />,
         more: [{ kind: 'choice', id: 'review-filter', name: 'Show', value: filter.show, options: REVIEW_CHOICES, onValueChange: (value) => {
           const chosen = REVIEW_CHOICES.find((choice) => choice.value === value);
           if (chosen !== undefined) onFilterChange({ ...filter, show: chosen.value });

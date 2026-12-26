@@ -18,15 +18,14 @@ export interface ReviewFilter {
 /** What a project starts with. */
 export const FIRST_REVIEW_FILTER: ReviewFilter = { show: 'everything', includeResolved: false };
 
-/** The name people read for each choice. */
-export const REVIEW_CHOICE_NAMES: Readonly<Record<ReviewChoice, string>> = {
-  everything: 'Everything', comments: 'Comments', tasks: 'All tasks', mine: 'My tasks', suggestions: 'Suggestions',
-};
-
-const MENU_ORDER = ['everything', 'comments', 'tasks', 'mine', 'suggestions'] as const satisfies readonly ReviewChoice[];
-
-/** The choices in menu order. */
-export const REVIEW_CHOICES: readonly { value: ReviewChoice; label: string }[] = MENU_ORDER.map((value) => ({ value, label: REVIEW_CHOICE_NAMES[value] }));
+/** The choices in menu order, with the name people read. */
+export const REVIEW_CHOICES: readonly { value: ReviewChoice; label: string }[] = [
+  { value: 'everything', label: 'Everything' },
+  { value: 'comments', label: 'Comments' },
+  { value: 'tasks', label: 'All tasks' },
+  { value: 'mine', label: 'My tasks' },
+  { value: 'suggestions', label: 'Suggestions' },
+];
 
 /** Whether the filter can let a comment or a task through; both come from another list than suggestions. */
 export function wantsDiscussion({ show }: ReviewFilter): boolean {

@@ -18,7 +18,8 @@ import {
 import { CommentComposer } from './composer';
 import { ReviewThreadCard } from './thread-card';
 import { ReviewStatusControl, ReviewTaskControls, RevertTaskAction, type TaskMember } from './task-controls';
-import { IncludeResolvedButton, ReviewFilterMenu } from './review-filter-controls';
+import type { SelectedThread } from './view-state';
+import { IncludeResolvedButton, ReviewFilterSelect } from './review-filter-controls';
 import { DetachedTray, type DetachedTrayEntry } from './detached-tray';
 import { SuggestionBulkBar } from './suggestion-bulk-bar';
 import { SuggestionCard } from './suggestion-card';
@@ -76,10 +77,10 @@ export interface CommentRailProperties {
    * @param id - The item id to mark hovered, or null to clear it.
    */
   setHoveredItemId?: (id: string | null) => void;
-  /** Active thread id override; falls back to ambient view-state then local state. */
-  activeThreadId?: string | null;
+  /** The selected thread; falls back to ambient view-state then local state. */
+  selectedThread?: SelectedThread | null;
   /**
-   * Setter paired with {@link CommentRailProperties.activeThreadId}.
+   * Setter paired with {@link CommentRailProperties.selectedThread}.
    *
    * @param id - The thread root id to activate, or null to clear it.
    */
@@ -110,7 +111,7 @@ function threadKey(thread: ThreadDto): string {
 }
 
 /**
- * The slim right-side review rail: the open document's threads under a single toolbar row holding an
+ * The slim right-side review rail: the open document's threads under a single toolbar row holding the
  * filter it shares with the Review tab's steps, the live item count, and the document-scope overflow menu. It renders no title of its own — the
  * Comments view's panel header names it once — so the rail is all list and no chrome. When a
  * `pendingAnchor` is supplied it pins a new-comment composer at the top. It consumes
@@ -132,7 +133,7 @@ export function CommentRail({
   onPendingResolved,
   hoveredItemId,
   setHoveredItemId,
-  activeThreadId,
+  selectedThread,
   setActiveThreadId,
   members = [],
   onReattach,
@@ -163,22 +164,24 @@ export function CommentRail({
   const [localActive, setLocalActive] = useState<string | null>(null);
   const effectiveHovered = hoveredItemId ?? ambient?.hoveredItemId ?? localHovered;
   const effectiveSetHovered = setHoveredItemId ?? ambient?.setHoveredItemId ?? setLocalHovered;
-  const effectiveActive = activeThreadId ?? ambient?.activeThreadId ?? localActive;
+  const effectiveActive = selectedThread?.id ?? ambient?.activeThreadId ?? localActive;
   const effectiveSetActive = setActiveThreadId ?? ambient?.setActiveThreadId ?? setLocalActive;
 
   // One selected in the editor may be hidden by the filter, such as a resolved one; it then shows beside the rest
-  // until the filter changes. Only a new selection counts, so a card that is resolved here still leaves the list.
+  // until the filter changes. Each selection counts once, also of the same one again: a card that is resolved here
+  // leaves the list, and comes back when its passage is clicked.
   const [besides, setBesides] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setBesides((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
-  const lookedFor = useRef<string | null>(null);
+  const selection = selectedThread ?? effectiveActive;
+  const lookedFor = useRef<SelectedThread | string | null>(null);
   useEffect(() => {
-    if (effectiveActive === lookedFor.current) return;
+    if (selection === lookedFor.current) return;
     const selected = threads.find(({ root }) => root.id === effectiveActive);
     if (effectiveActive !== null && selected === undefined) return;
-    lookedFor.current = effectiveActive;
+    lookedFor.current = selection;
     if (selected === undefined || matchesReviewFilter(selected.root, filter, currentUserId)) return;
     setBesides((previous) => new Set([...previous, selected.root.id]));
-  }, [effectiveActive, threads, filter, currentUserId]);
+  }, [selection, effectiveActive, threads, filter, currentUserId]);
 
   // Document order, not creation order: the rail reads top-to-bottom like the document does. The rule
   // is shared with the cross-file panel and the prev/next thread walk (see `@/lib/review/order`), and
@@ -226,9 +229,7 @@ export function CommentRail({
           panel is too narrow for the name of the choice. The list carries
           no title of its own — the Comments view's panel header names it once, above this rail. */}
       <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1">
-        <div className="shrink-0">
-          <ReviewFilterMenu filter={filter} onFilterChange={onFilterChange} size="compact" named />
-        </div>
+        <ReviewFilterSelect filter={filter} onFilterChange={onFilterChange} size="compact" />
         <div className="ml-auto flex items-center gap-1">
           <span
             className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
