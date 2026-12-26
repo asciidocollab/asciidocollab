@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { CheckCircle2, Link2, Pencil, Reply, RotateCcw } from 'lucide-react';
 import type {
   AnchorState,
@@ -24,6 +24,11 @@ import {
 import { AgentRequestLine } from './agent-request-line';
 import { CommentComposer } from './composer';
 import { ReactionBar } from './reaction-bar';
+
+/** Whether a click was on something in the card that does more than select it, or in a menu it opened. */
+function onControl({ target, currentTarget }: MouseEvent<HTMLElement>): boolean {
+  return target instanceof Element && (!currentTarget.contains(target) || target.closest('button, a') !== null);
+}
 
 /** The display name shown for an item whose author/resolver was deleted. */
 const DELETED_USER_LABEL = 'Deleted user';
@@ -227,6 +232,11 @@ export function ReviewThreadCard({
     ) : null;
 
   const isActive = activeThreadId === root.id;
+  // Working in the card selects it, but only once: selecting it again would take the editor back to its passage while
+  // the person reads on elsewhere.
+  const selectOnce = () => {
+    if (!isActive) setActiveThreadId?.(root.id);
+  };
   const isHovered = hoveredItemId === root.id;
 
   // When this card becomes the hovered one — including hover originating in the editor passage — pull
@@ -264,7 +274,7 @@ export function ReviewThreadCard({
       data-hovered={isHovered || undefined}
       onMouseEnter={() => setHoveredItemId?.(root.id)}
       onMouseLeave={() => setHoveredItemId?.(null)}
-      onClick={() => setActiveThreadId?.(root.id)}
+      onClick={(event) => (onControl(event) ? selectOnce() : setActiveThreadId?.(root.id))}
       className={cn(
         'rounded-lg border bg-card text-card-foreground shadow-sm transition-colors',
         isHovered && 'border-primary bg-primary/5',
@@ -411,7 +421,7 @@ export function ReviewThreadCard({
               rootId={root.id}
               autoFocus
               placeholder="Write a reply…"
-              setActiveThreadId={setActiveThreadId}
+              setActiveThreadId={selectOnce}
               onSubmitted={() => {
                 setReplying(false);
                 onChanged?.();

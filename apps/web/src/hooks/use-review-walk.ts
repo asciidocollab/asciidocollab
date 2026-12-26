@@ -153,7 +153,11 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   }, [filter]);
   useEffect(() => (problem === 'unsent' ? watchUnsentText(() => setProblem(null)) : undefined), [problem]);
   // Whatever was added while the event stream was down is not told afterwards.
-  const maybeSomething = () => setNothing(false);
+  const news = useRef(0);
+  const maybeSomething = () => {
+    news.current += 1;
+    setNothing(false);
+  };
   useFileTreeEvents(projectId, { onReviewItemsChanged: maybeSomething, onConnected: maybeSomething });
 
   const leaveFile = useCallback(async (delta: number) => {
@@ -162,8 +166,14 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     const search = ++latest.current;
     const refocus = document.activeElement !== null && document.activeElement === stepButton(delta);
     try {
-      const next = await nextFileToReview({ projectId: project, fileId: here, delta, filter: wanted, userId });
-      if (search !== latest.current) return;
+      let next: FileToReview | null;
+      let known: number;
+      // What was added during a search may be missing from its answer, so finding nothing then does not count.
+      do {
+        known = news.current;
+        next = await nextFileToReview({ projectId: project, fileId: here, delta, filter: wanted, userId });
+        if (search !== latest.current) return;
+      } while (next === null && known !== news.current);
       if (next === null) {
         const startOver = firstOf(now.current.threadIds, delta);
         if (startOver === undefined) setNothing(true);

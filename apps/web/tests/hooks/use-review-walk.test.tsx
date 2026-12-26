@@ -106,6 +106,18 @@ describe('useReviewWalk', () => {
     expect(result.current.canStep).toBe(true);
   });
 
+  it('searches again when something was added while it found nothing', async () => {
+    const search = Promise.withResolvers<FileToReview | null>();
+    mockNext.mockReturnValueOnce(search.promise);
+    const { result } = start({ threadIds: [] });
+    act(() => result.current.step(1));
+    act(() => events.onReviewItemsChanged?.({ type: 'review-items-changed', documentId: null }));
+    await act(async () => search.resolve(null));
+    expect(mockNext).toHaveBeenCalledTimes(2);
+    expect(onOpenFile).toHaveBeenCalledWith(B);
+    expect(result.current.canStep).toBe(true);
+  });
+
   it('says when the other files could not be read', async () => {
     mockNext.mockRejectedValue(new Error('offline'));
     const { result } = start({ activeThreadId: 't2' });
