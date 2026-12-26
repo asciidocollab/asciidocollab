@@ -12,7 +12,7 @@ jest.mock('@/lib/review/files-with-review-items', () => ({
   nextFileToReview: (...asked: [string, string, number]) => mockNext(...asked),
 }));
 
-const B: FileToReview = { id: 'f2', path: 'b.adoc' };
+const B: FileToReview = { id: 'f2', name: 'b.adoc', path: '/b.adoc' };
 const onFocus = jest.fn();
 const onOpenFile = jest.fn();
 const onReload = jest.fn();
@@ -52,7 +52,7 @@ describe('useReviewWalk', () => {
     const { result, change } = start({ activeThreadId });
     await act(async () => result.current.step(delta));
     expect(mockNext).toHaveBeenCalledWith('p1', 'f1', delta);
-    expect(onOpenFile).toHaveBeenCalledWith('b.adoc');
+    expect(onOpenFile).toHaveBeenCalledWith(B);
     // The page still shows the document that was left, then the new one before its places are known.
     change({ fileId });
     change({ fileId, documentId: null, threadIds: [], status: 'loading' });
@@ -132,7 +132,7 @@ describe('useReviewWalk', () => {
     const { result, change } = start({ threadIds: [], status: 'loading' });
     act(() => result.current.step(1));
     await act(async () => change({ threadIds: [], status: 'ready' }));
-    expect(onOpenFile).toHaveBeenCalledWith('b.adoc');
+    expect(onOpenFile).toHaveBeenCalledWith(B);
   });
 
   it('reads the comments of the file again when that had failed, and says when it fails again', () => {
@@ -175,9 +175,35 @@ describe('useReviewWalk', () => {
     const { result } = start({ activeThreadId: 't2' });
     await act(async () => result.current.step(1));
     expect(result.current.problem).toBe('unsent');
-    expect(mockNext).not.toHaveBeenCalled();
+    expect(onOpenFile).not.toHaveBeenCalled();
     act(() => result.current.step(-1));
     expect(result.current.problem).toBeNull();
+  });
+
+  it('still goes round within the file over what is being written, when no other has any', async () => {
+    mockNext.mockResolvedValue(null);
+    document.body.innerHTML = '<form data-unsent="true"></form>';
+    const { result } = start({ activeThreadId: 't2' });
+    await act(async () => result.current.step(1));
+    expect(result.current.problem).toBeNull();
+    expect(onFocus).toHaveBeenCalledWith('t1');
+  });
+
+  it.each([
+    [1, 't3'],
+    [-1, 't1'],
+  ])('goes on by %i from where the selected one was once it is decided and gone', (delta, target) => {
+    const { result, change } = start({ threadIds: ['t1', 't2', 't3'], activeThreadId: 't2' });
+    change({ threadIds: ['t1', 't3'], activeThreadId: 't2' });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenCalledWith(target);
+  });
+
+  it('goes on into the next file when the last one of this file is decided and gone', async () => {
+    const { result, change } = start({ activeThreadId: 't2' });
+    change({ threadIds: ['t1'], activeThreadId: 't2' });
+    await act(async () => result.current.step(1));
+    expect(onOpenFile).toHaveBeenCalledWith(B);
   });
 
   it('stays when the writing started during the search', async () => {

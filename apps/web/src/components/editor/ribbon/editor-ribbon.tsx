@@ -88,7 +88,7 @@ export interface RibbonSuggestionDecisions {
   rejectable: number;
   /** Whether a decision is on its way; another one waits for it. */
   busy: boolean;
-  /** Accepts those of the open document. */
+  /** Shows those of the open document and asks whether to accept them. */
   onAcceptFile: () => void;
   /** Shows those of the open document and asks whether to reject them. */
   onRejectFile: () => void;
@@ -340,22 +340,20 @@ interface DecideAllEntry {
   name: string;
   /** Why it cannot be chosen now, or null. */
   reason: string | null;
-  opens?: 'dialog';
   act: () => void;
 }
 
 /**
- * Accept all or Reject all: a menu of what "all" reaches. An entry that opens a dialog runs once the menu has closed,
- * so the dialog hands the focus back to this button; after the others it goes to the editor through `onRan`.
+ * Accept all or Reject all: a menu of what "all" reaches. Each entry opens a dialog, once the menu has closed, so the
+ * dialog hands the focus back to this button.
  */
-function DecideAllMenu({ name, icon, named, reason, entries, closeSignal, onRan }: {
+function DecideAllMenu({ name, icon, named, reason, entries, closeSignal }: {
   name: string;
   icon: ReactNode;
   named: boolean;
   reason: string | false;
   entries: readonly DecideAllEntry[];
   closeSignal: unknown;
-  onRan: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const chosen = useRef<DecideAllEntry | null>(null);
@@ -372,22 +370,16 @@ function DecideAllMenu({ name, icon, named, reason, entries, closeSignal, onRan 
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        onCloseAutoFocus={(event) => {
+        onCloseAutoFocus={() => {
           const entry = chosen.current;
-          if (entry === null) return;
           chosen.current = null;
-          if (entry.opens === 'dialog') {
-            entry.act();
-            return;
-          }
-          event.preventDefault();
-          onRan();
+          entry?.act();
         }}
       >
         {entries.map((entry) => (
           <DropdownMenuItem
             key={entry.key}
-            opens={entry.opens}
+            opens="dialog"
             aria-disabled={entry.reason !== null || undefined}
             hint={entry.reason ?? undefined}
             onSelect={(event) => {
@@ -396,7 +388,6 @@ function DecideAllMenu({ name, icon, named, reason, entries, closeSignal, onRan 
                 return;
               }
               chosen.current = entry;
-              if (entry.opens === undefined) entry.act();
             }}
           >
             {entry.name}
@@ -604,22 +595,22 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
       reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 97, delta, reason: !review.canStep && NOTHING_TO_STEP, act: () => review.onStep(delta) }));
     const bulkItem = (id: string, name: string, icon: ReactNode, keepRank: number, entries: readonly DecideAllEntry[]): RowItem => ({
       id, nameRank: 3, keepRank,
-      render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} onRan={focusEditor} />,
+      render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} />,
       more: [
         // Named in full: a heading above them would not tell a screen reader which of the two each belongs to.
-        ...entries.map(({ key, name: entryName, reason, opens, act }): MoreEntry => ({
-          kind: 'action', id: `${id}-${key}`, name: `${name} ${entryName.charAt(0).toLowerCase()}${entryName.slice(1)}`, reason: wait || reason, opens, leavesEditor: opens === 'dialog', onSelect: act,
+        ...entries.map(({ key, name: entryName, reason, act }): MoreEntry => ({
+          kind: 'action', id: `${id}-${key}`, name: `${name} ${entryName.charAt(0).toLowerCase()}${entryName.slice(1)}`, reason: wait || reason, opens: 'dialog', leavesEditor: true, onSelect: act,
         })),
       ],
     });
     const bulk = decisions === undefined ? [] : [
       bulkItem('accept-all', 'Accept all', <CheckCheck />, 96, [
         { key: 'file', name: inThisFile(decisions.acceptable), reason: decisions.acceptable === 0 ? NOTHING_TO_DECIDE : null, act: decisions.onAcceptFile },
-        { key: 'project', name: IN_PROJECT, reason: null, opens: 'dialog', act: decisions.onAcceptProject },
+        { key: 'project', name: IN_PROJECT, reason: null, act: decisions.onAcceptProject },
       ]),
       bulkItem('reject-all', 'Reject all', <ListX />, 95, [
-        { key: 'file', name: inThisFile(decisions.rejectable), reason: decisions.rejectable === 0 ? NOTHING_TO_DECIDE : null, opens: 'dialog', act: decisions.onRejectFile },
-        { key: 'project', name: IN_PROJECT, reason: null, opens: 'dialog', act: decisions.onRejectProject },
+        { key: 'file', name: inThisFile(decisions.rejectable), reason: decisions.rejectable === 0 ? NOTHING_TO_DECIDE : null, act: decisions.onRejectFile },
+        { key: 'project', name: IN_PROJECT, reason: null, act: decisions.onRejectProject },
       ]),
     ];
     return [passage, steps, bulk].filter((group) => group.length > 0);

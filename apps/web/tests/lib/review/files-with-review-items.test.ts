@@ -13,7 +13,7 @@ function item(id: string, fileNodeId?: string): ReviewItemDto {
 }
 
 function file(id: string, path: string): FileTreeNode {
-  return { id, name: path, type: 'file', path, parentId: 'root', children: [] };
+  return { id, name: path.split('/').at(-1) ?? path, type: 'file', path, parentId: 'root', children: [] };
 }
 
 const TREE: FileTreeNode = {
@@ -40,9 +40,9 @@ beforeEach(() => {
 describe('nextFileToReview', () => {
   it('finds files with a comment, a task or a suggestion, over all pages', async () => {
     serve([item('i1', 'f1'), item('i2', 'f2'), item('i3')], [[suggestionDto({ fileId: 'f1' })], [suggestionDto({ id: 's2', fileId: 'f4' })]]);
-    expect(await nextFileToReview('p1', 'f1', 1)).toEqual({ id: 'f2', path: 'b.adoc' });
+    expect(await nextFileToReview('p1', 'f1', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
     serve([item('i1', 'f1'), item('i2', 'f2'), item('i3')], [[suggestionDto({ fileId: 'f1' })], [suggestionDto({ id: 's2', fileId: 'f4' })]]);
-    expect(await nextFileToReview('p1', 'f1', -1)).toEqual({ id: 'f4', path: 'part/d.adoc' });
+    expect(await nextFileToReview('p1', 'f1', -1)).toEqual({ id: 'f4', name: 'd.adoc', path: '/part/d.adoc' });
   });
 
   it('leaves out what has no place in a text: whole files and deleted ones', async () => {
@@ -52,7 +52,7 @@ describe('nextFileToReview', () => {
 
   it('goes on from the start when the open file is no longer in the project', async () => {
     serve([item('i2', 'f2'), item('i4', 'f4')], [[]]);
-    expect(await nextFileToReview('p1', 'gone', 1)).toEqual({ id: 'f2', path: 'b.adoc' });
+    expect(await nextFileToReview('p1', 'gone', 1)).toEqual({ id: 'f2', name: 'b.adoc', path: '/b.adoc' });
   });
 
   it.each(['/files', '/review-items', '/review-queue'])('fails when %s cannot be read', async (part) => {

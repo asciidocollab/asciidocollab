@@ -560,15 +560,14 @@ describe('EditorRibbon: reviewing', () => {
     }
   });
 
-  test('gives the focus to the editor after accepting, and leaves the menu button when nothing was chosen', async () => {
-    const view = editor('One ‸line');
-    showReview(review(), { view });
+  test('gives the focus back to its button when the menu closes, for a dialog to return it there', async () => {
+    showReview(review());
     openMenu('Accept all');
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(tool('Accept all')).toHaveFocus());
     openMenu('Accept all');
     fireEvent.click(screen.getByRole('menuitem', { name: 'In this file (2)' }));
-    await waitFor(() => expect(view.hasFocus).toBe(true));
+    await waitFor(() => expect(tool('Accept all')).toHaveFocus());
   });
 
   test('keeps the project choice when this file has no suggestions', () => {

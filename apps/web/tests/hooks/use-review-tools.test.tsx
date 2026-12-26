@@ -11,11 +11,10 @@ function thread(id: string, suggestion?: SuggestionDto): ThreadDto {
   return { root, replies: [] };
 }
 
-const accept = jest.fn().mockResolvedValue(undefined);
 const onStep = jest.fn();
 
 function start(changes: Partial<ReviewToolsOptions> = {}) {
-  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], decisions: { accept, busy: false }, canDecide: true, canStep: true, onStep, ...changes }));
+  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], busy: false, canDecide: true, canStep: true, onStep, ...changes }));
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -31,15 +30,10 @@ describe('useReviewTools', () => {
     expect(result.current.tools).toMatchObject({ canStep: true, decisions: { acceptable: 1, rejectable: 2, busy: false } });
   });
 
-  it('accepts those of the open file at once', () => {
+  it('shows the list first for every decision', () => {
     const { result } = start({ threads });
     act(() => result.current.tools.decisions?.onAcceptFile());
-    expect(accept).toHaveBeenCalledWith([open]);
-    expect(result.current.question).toBeNull();
-  });
-
-  it('asks first about everything that is not in view or cannot be undone', () => {
-    const { result } = start({ threads });
+    expect(result.current.question).toEqual({ verdict: 'accept', fileId: 'f1' });
     act(() => result.current.tools.decisions?.onRejectFile());
     expect(result.current.question).toEqual({ verdict: 'reject', fileId: 'f1' });
     act(() => result.current.tools.decisions?.onAcceptProject());
@@ -48,7 +42,6 @@ describe('useReviewTools', () => {
     expect(result.current.question).toEqual({ verdict: 'reject', fileId: null });
     act(() => result.current.closeQuestion());
     expect(result.current.question).toBeNull();
-    expect(accept).not.toHaveBeenCalled();
   });
 
   it('offers a reader the steps and no decisions', () => {

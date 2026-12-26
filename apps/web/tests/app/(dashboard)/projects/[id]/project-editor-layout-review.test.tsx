@@ -178,6 +178,7 @@ jest.mock('@/hooks/use-file-tree-events', () => ({ useFileTreeEvents: () => {} }
 
 // Collaboration: a bound document by default, so the comments panel is available.
 type ManagedCollab = {
+  editorPending?: boolean;
   editorCollab: { documentId: string; doc: unknown; awareness: unknown; role: string } | null;
 };
 let mockManaged: ManagedCollab = { editorCollab: null };
@@ -189,7 +190,7 @@ jest.mock('@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab', () => 
     editorCanEdit: true,
     editorContentOverride: undefined,
     editorConnectionState: 'synced',
-    editorPending: false,
+    editorPending: mockManaged.editorPending ?? false,
   }),
 }));
 
@@ -249,11 +250,12 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
 }));
 
 let mockSelectedFile: { nodeId: string; nodeName: string; path: string; nodeType: 'file' } | null = null;
+const mockSelectFile = jest.fn();
 jest.mock('@/hooks/use-file-selection', () => ({
   useFileSelection: () => ({
     selectedFile: mockSelectedFile,
     contentState: { content: '= Doc', isLoading: false, error: null, isBinary: false, notFound: false },
-    selectFile: jest.fn(),
+    selectFile: mockSelectFile,
     clearSelection: jest.fn(),
   }),
 }));
@@ -315,6 +317,7 @@ beforeEach(() => {
   mockRefetchReview.mockClear();
   mockNextFile.mockReset().mockResolvedValue(null);
   mockReanchor.mockClear();
+  mockSelectFile.mockClear();
   sessionStorage.clear();
 });
 
@@ -460,12 +463,12 @@ describe('ProjectEditorLayout — stepping through threads', () => {
 
   test('goes on into the next file, waiting until its threads are placed', async () => {
     mockThreads = [thread('t1')];
-    mockNextFile.mockResolvedValue({ id: 'f2', path: '/f2.adoc' });
+    mockNextFile.mockResolvedValue({ id: 'f2', name: 'other.adoc', path: '/other.adoc' });
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     fireEvent.click(screen.getByText('toolbar next'));
     fireEvent.click(screen.getByText('toolbar next'));
-    await waitFor(() => expect(screen.getByTestId('file-tree')).toHaveAttribute('data-open-path', '/f2.adoc'));
+    await waitFor(() => expect(mockSelectFile).toHaveBeenCalledWith('f2', 'other.adoc', '/other.adoc', 'file'));
     mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
     mockManaged = { editorCollab: { documentId: 'doc-2', doc: {}, awareness: {}, role: 'editor' } };
     mockThreads = [thread('x1'), thread('x2')];
@@ -478,13 +481,29 @@ describe('ProjectEditorLayout — stepping through threads', () => {
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 'x1');
   });
 
+  test('says so when the next file opens without its shared document', async () => {
+    mockThreads = [];
+    mockRanges = [];
+    mockNextFile.mockResolvedValue({ id: 'f2', name: 'other.adoc', path: '/other.adoc' });
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('toolbar next'));
+    await waitFor(() => expect(mockSelectFile).toHaveBeenCalled());
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
+    mockManaged = { editorCollab: null, editorPending: true };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.queryByText(/Could not load the comments/)).not.toBeInTheDocument();
+    mockManaged = { editorCollab: null, editorPending: false };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByText(/Could not load the comments/)).toBeInTheDocument();
+  });
+
   test('says when the other files could not be read, until it is dismissed', async () => {
     mockThreads = [];
     mockRanges = [];
     mockNextFile.mockRejectedValue(new Error('offline'));
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByText('toolbar next'));
-    expect(await screen.findByText(/Could not load the comments of the project/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load the comments/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Could not load the comments/)).not.toBeInTheDocument();
   });

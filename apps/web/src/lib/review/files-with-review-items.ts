@@ -3,10 +3,10 @@
  * changes from another, so the question is asked here once for everybody who goes from file to file.
  */
 import type { SuggestionDto } from '@asciidocollab/shared';
+import type { FileTreeNode } from '@/components/file-tree/types';
 import { fetchProjectFileTree } from '@/lib/api/file-tree';
 import { listProjectReviewItems } from '@/lib/api/review';
 import { reviewQueueApi } from '@/lib/api/review-queue';
-import { buildFilePathIndex } from '@/lib/codemirror/file-path-index';
 
 /** The largest page the review queue gives. */
 const PAGE_SIZE = 100;
@@ -46,8 +46,14 @@ export function neighbourFile<T extends { path: string }>(files: readonly T[], f
 export interface FileToReview {
   /** Its id in the project's tree. */
   id: string;
+  /** Its name, without the folders. */
+  name: string;
   /** Where it is in the project. */
   path: string;
+}
+
+function filesOf(node: FileTreeNode): FileToReview[] {
+  return node.type === 'file' ? [{ id: node.id, name: node.name, path: node.path }] : node.children.flatMap(filesOf);
 }
 
 /**
@@ -64,11 +70,8 @@ export async function nextFileToReview(projectId: string, fileId: string, delta:
   const [tree, items, suggested] = await Promise.all([
     fetchProjectFileTree(projectId), listProjectReviewItems(projectId), filesWithSuggestions(projectId),
   ]);
-  const { pathById } = buildFilePathIndex(tree);
+  const files = filesOf(tree);
   const ids = new Set([...items.flatMap(({ fileNodeId }) => fileNodeId ?? []), ...suggested]);
-  const files = [...ids].flatMap((id) => {
-    const path = pathById.get(id);
-    return path === undefined ? [] : [{ id, path }];
-  });
-  return neighbourFile(files, pathById.get(fileId) ?? '', delta);
+  const here = files.find(({ id }) => id === fileId);
+  return neighbourFile(files.filter(({ id }) => ids.has(id)), here?.path ?? '', delta);
 }

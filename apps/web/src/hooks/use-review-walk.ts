@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { nextFileToReview } from '@/lib/review/files-with-review-items';
+import { nextFileToReview, type FileToReview } from '@/lib/review/files-with-review-items';
 import { useFileTreeEvents } from './use-file-tree-events';
 import type { ReviewThreadsStatus } from './use-review-items';
 
@@ -30,9 +30,9 @@ export interface ReviewWalkOptions {
   /**
    * Opens another file.
    *
-   * @param path - Where it is in the project.
+   * @param file - The file to open; the page's own file list may not have it yet.
    */
-  onOpenFile: (path: string) => void;
+  onOpenFile: (file: FileToReview) => void;
 }
 
 /**
@@ -104,6 +104,13 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   useLayoutEffect(() => {
     now.current = options;
   });
+  // Where the selected one stood, to go on from there once it was decided and left the list.
+  const lastPlace = useRef<{ id: string; index: number } | null>(null);
+  useEffect(() => {
+    if (activeThreadId === null) return;
+    const index = threadIds.indexOf(activeThreadId);
+    if (index !== -1) lastPlace.current = { id: activeThreadId, index };
+  }, [activeThreadId, threadIds]);
   // Counts the searches, so the answer to one the person has moved on from opens no file.
   const latest = useRef(0);
 
@@ -127,10 +134,6 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   const leaveFile = useCallback(async (delta: number) => {
     const { projectId: project, fileId: here, documentId: from } = now.current;
     if (here === null) return;
-    if (hasUnsentText()) {
-      setProblem('unsent');
-      return;
-    }
     const search = ++latest.current;
     const refocus = document.activeElement !== null && document.activeElement === stepButton(delta);
     try {
@@ -143,7 +146,7 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
       } else if (hasUnsentText()) setProblem('unsent');
       else {
         setPending({ delta, fileId: next.id, entering: { from, refocus } });
-        now.current.onOpenFile(next.path);
+        now.current.onOpenFile(next);
       }
     } catch {
       if (search === latest.current) setProblem('unreadable');
@@ -174,7 +177,12 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     }
     setPending(null);
     const current = at.activeThreadId === null ? -1 : at.threadIds.indexOf(at.activeThreadId);
-    const target = current === -1 ? firstOf(at.threadIds, delta) : at.threadIds[current + delta];
+    let target = firstOf(at.threadIds, delta);
+    if (current !== -1) target = at.threadIds[current + delta];
+    else if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
+      // The one after it has moved up into its place.
+      target = at.threadIds[delta > 0 ? lastPlace.current.index : lastPlace.current.index - 1];
+    }
     if (target === undefined) void leaveFile(delta);
     else at.onFocus(target);
   }, [leaveFile]);

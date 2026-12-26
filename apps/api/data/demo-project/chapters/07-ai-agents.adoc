@@ -174,7 +174,8 @@ agent why, so its next attempt can take that into account.
 Accept or reject several:: The bar above the cards decides on all the suggestions
 shown, or on one proposal. It covers only what is on your screen; a suggestion
 that arrives while you read is left alone. *Accept all* and *Reject all* on the
-toolbar's *Review* tab do the same for the open file or the whole project.
+toolbar's *Review* tab first list the suggestions of the open file or the whole
+project, and decide on exactly those.
 Undo:: After you accept, a notice offers *Undo* for 20 seconds. It puts the old
 text back; the suggestion stays closed.
 

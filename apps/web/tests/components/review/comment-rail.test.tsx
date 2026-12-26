@@ -97,6 +97,23 @@ describe('CommentRail', () => {
     expect(setIncludeResolved).toHaveBeenLastCalledWith(true);
   });
 
+  test('shows all when one the filter hides is selected, but keeps the filter when the selected one leaves', () => {
+    const rail = (activeThreadId: string | null) => (
+      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" activeThreadId={activeThreadId} setActiveThreadId={jest.fn()} />
+    );
+    primeHook([thread({ id: 'c1' })]);
+    const { rerender } = render(rail('c1'));
+    primeHook([]);
+    rerender(rail('c1'));
+    expect(screen.getByRole('tab', { name: 'Open' })).toHaveAttribute('aria-selected', 'true');
+    primeHook([], { status: 'loading' });
+    rerender(rail('resolved'));
+    expect(screen.getByRole('tab', { name: 'Open' })).toHaveAttribute('aria-selected', 'true');
+    primeHook([thread({ id: 'c1' })]);
+    rerender(rail('resolved'));
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('the Tasks filter shows only task threads', () => {
     primeHook([thread({ id: 'c1', kind: 'comment', body: 'a comment' }), thread({ id: 't1', kind: 'task', status: 'open', body: 'a task' })]);
     renderRail();

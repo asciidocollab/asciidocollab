@@ -36,6 +36,7 @@ import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
+import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
 import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
 import { useSuggestionAccept } from '@/hooks/use-suggestion-accept';
@@ -105,7 +106,7 @@ const RIGHT_PANEL_SIZE = 30;
 
 /** What the person is told when Previous or Next in the Review tab went nowhere. */
 const REVIEW_WALK_PROBLEMS: Readonly<Record<ReviewWalkProblem, string>> = {
-  unreadable: 'Could not load the comments of the project. Try again in a moment.',
+  unreadable: 'Could not load the comments. Try again in a moment.',
   unsent: 'The next one is in another file. Send or cancel what you are writing first.',
 };
 
@@ -370,31 +371,40 @@ export function ProjectEditorLayout({
     const placed = new Set(reviewItems.ranges.map(({ id }) => id));
     return threadIdsInOrder.every((id) => placed.has(id) || reviewItems.anchorStates.get(id) === 'detached');
   }, [threadIdsInOrder, reviewItems.ranges, reviewItems.anchorStates]);
-  const reviewWalk = useReviewWalk({
-    projectId,
-    fileId: selectedFile?.nodeId ?? null,
-    documentId: editorCollab?.documentId ?? null,
-    threadIds: threadIdsInOrder,
-    status: reviewItems.status === 'ready' && !threadsSettled ? 'loading' : reviewItems.status,
-    activeThreadId,
-    onFocus: focusThread,
-    onReload: reviewItems.refetch,
-    onOpenFile: handleNavigateToFile,
-  });
-
-  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
-    fileId: selectedFile?.nodeId ?? null,
-    threads: reviewItems.threads,
-    decisions: suggestionDecisions,
-    canDecide: canEdit,
-    canStep: reviewWalk.canStep,
-    onStep: reviewWalk.step,
-  });
 
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
   const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
     userId, projectId, selectedFile, contentState, selectFile, clearSelection, pendingXrefLine,
+  });
+
+  // The file opened without a shared document, so its comments will not come.
+  const withoutSession = selectedFile !== null && editorCollab === null && !editorPending && !contentState.isLoading;
+  const settledStatus = reviewItems.status === 'ready' && !threadsSettled ? 'loading' : reviewItems.status;
+  // Opened by its id: the file tree on the page may not know a file yet that was just added or renamed.
+  const openFileToReview = useCallback(
+    ({ id, name, path }: FileToReview) => handleSelectFile(id, name, path, 'file'),
+    [handleSelectFile],
+  );
+  const reviewWalk = useReviewWalk({
+    projectId,
+    fileId: selectedFile?.nodeId ?? null,
+    documentId: editorCollab?.documentId ?? null,
+    threadIds: threadIdsInOrder,
+    status: withoutSession ? 'failed' : settledStatus,
+    activeThreadId,
+    onFocus: focusThread,
+    onReload: reviewItems.refetch,
+    onOpenFile: openFileToReview,
+  });
+
+  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
+    fileId: selectedFile?.nodeId ?? null,
+    threads: reviewItems.threads,
+    busy: suggestionDecisions.busy,
+    canDecide: canEdit,
+    canStep: reviewWalk.canStep,
+    onStep: reviewWalk.step,
   });
 
   // Make file selection a real browser navigation: each opened file becomes a history entry, so the

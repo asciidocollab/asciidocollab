@@ -143,7 +143,7 @@ export function CommentRail({
   onMutated,
 }: CommentRailProperties) {
   const readOnly = role === 'observer';
-  const { threads, ranges, anchorStates, currentTexts, loading, error, refetch, setIncludeResolved } = useReviewItems({
+  const { threads, ranges, anchorStates, currentTexts, status, loading, error, refetch, setIncludeResolved } = useReviewItems({
     projectId,
     documentId,
     ydoc,
@@ -175,6 +175,15 @@ export function CommentRail({
   const effectiveSetHovered = setHoveredItemId ?? ambient?.setHoveredItemId ?? setLocalHovered;
   const effectiveActive = activeThreadId ?? ambient?.activeThreadId ?? localActive;
   const effectiveSetActive = setActiveThreadId ?? ambient?.setActiveThreadId ?? setLocalActive;
+
+  // One selected from the editor or its toolbar may be hidden by the filter, such as a resolved one. Only a new
+  // selection counts, so a card that is resolved here leaves the list as before.
+  const lookedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (effectiveActive === lookedFor.current || (effectiveActive !== null && status !== 'ready')) return;
+    lookedFor.current = effectiveActive;
+    if (effectiveActive !== null && !filterThreads(threads, mode).some(({ root }) => root.id === effectiveActive)) setMode('all');
+  }, [effectiveActive, status, threads, mode]);
 
   // Document order, not creation order: the rail reads top-to-bottom like the document does. The rule
   // is shared with the cross-file panel and the prev/next thread walk (see `@/lib/review/order`), and
