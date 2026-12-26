@@ -46,7 +46,7 @@ export interface ReviewToolsOptions {
  */
 export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onStep }: ReviewToolsOptions): ReviewTools {
   const [question, setQuestion] = useState<DecideAllQuestion | null>(null);
-  const suggestions = useMemo<SuggestionDto[] | null>(() => threads && threads.flatMap(({ root }) => root.suggestion ?? []), [threads]);
+  const suggestions = useMemo<SuggestionDto[] | null>(() => threads?.flatMap(({ root }) => root.suggestion ?? []) ?? null, [threads]);
 
   const tools = useMemo(() => {
     return {
@@ -54,8 +54,8 @@ export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onSt
       onStep,
       decisions: canDecide
         ? {
-            acceptable: suggestions && suggestions.filter(({ outcome }) => outcome === 'OPEN').length,
-            rejectable: suggestions && suggestions.filter(({ outcome }) => outcome !== 'ACCEPTING').length,
+            acceptable: suggestions?.filter(({ outcome }) => outcome === 'OPEN').length ?? null,
+            rejectable: suggestions?.filter(({ outcome }) => outcome !== 'ACCEPTING').length ?? null,
             busy,
             onAcceptFile: () => setQuestion({ verdict: 'accept', fileId }),
             onRejectFile: () => setQuestion({ verdict: 'reject', fileId }),

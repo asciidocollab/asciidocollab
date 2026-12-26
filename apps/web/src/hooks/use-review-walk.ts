@@ -104,12 +104,13 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   useLayoutEffect(() => {
     now.current = options;
   });
-  // Where the selected one stood, to go on from there once it was decided and left the list.
-  const lastPlace = useRef<{ id: string; index: number } | null>(null);
+  // What stood before and after the selected one, to go on from there once it was decided and left the list,
+  // perhaps with others.
+  const lastPlace = useRef<{ id: string; before: readonly string[]; after: readonly string[] } | null>(null);
   useEffect(() => {
     if (activeThreadId === null) return;
     const index = threadIds.indexOf(activeThreadId);
-    if (index !== -1) lastPlace.current = { id: activeThreadId, index };
+    if (index !== -1) lastPlace.current = { id: activeThreadId, before: threadIds.slice(0, index), after: threadIds.slice(index + 1) };
   }, [activeThreadId, threadIds]);
   // Counts the searches, so the answer to one the person has moved on from opens no file.
   const latest = useRef(0);
@@ -182,8 +183,9 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     let target = firstOf(at.threadIds, delta);
     if (current !== -1) target = at.threadIds[current + delta];
     else if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
-      // The one after it has moved up into its place.
-      target = at.threadIds[delta > 0 ? lastPlace.current.index : lastPlace.current.index - 1];
+      const { before, after } = lastPlace.current;
+      const isLeft = (id: string) => at.threadIds.includes(id);
+      target = delta > 0 ? after.find(isLeft) : before.findLast(isLeft);
     }
     if (target === undefined) void leaveFile(delta);
     else at.onFocus(target);

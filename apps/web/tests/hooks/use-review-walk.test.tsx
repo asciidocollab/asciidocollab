@@ -202,6 +202,16 @@ describe('useReviewWalk', () => {
     expect(onFocus).toHaveBeenCalledWith(target);
   });
 
+  it.each([
+    [1, 'c4'],
+    [-1, 'c0'],
+  ])('goes on by %i to what is left of the file when several were decided together', (delta, target) => {
+    const { result, change } = start({ threadIds: ['c0', 's1', 's2', 's3', 'c4'], activeThreadId: 's3' });
+    change({ threadIds: ['c0', 'c4'], activeThreadId: 's3' });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenCalledWith(target);
+  });
+
   it('goes on into the next file when the last one of this file is decided and gone', async () => {
     const { result, change } = start({ activeThreadId: 't2' });
     change({ threadIds: ['t1'], activeThreadId: 't2' });
