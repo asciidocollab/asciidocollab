@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import type { AnchorState, ThreadDto } from '@asciidocollab/shared';
 import { listDocumentReviewItems } from '@/lib/api/review';
@@ -178,6 +178,8 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
   // On a document (or project) switch, immediately drop the previous document's threads/ranges so its
   // anchors are never painted against the newly-opened document while the fresh fetch is in flight.
   useEffect(() => {
+    // The answer to a read of the last one would come after this.
+    requestIdReference.current += 1;
     threadsReference.current = [];
     rangesReference.current = [];
     setThreads([]);
@@ -223,9 +225,14 @@ export function useReviewItems(options: UseReviewItemsOptions): UseReviewItemsRe
     };
   }, [enabled, ydoc, recomputeRanges]);
 
-  const refetch = useCallback(() => {
-    void fetchThreads();
+  // Reads the document open when it is called: a slow action may end after another one was opened.
+  const latestFetch = useRef(fetchThreads);
+  useLayoutEffect(() => {
+    latestFetch.current = fetchThreads;
   }, [fetchThreads]);
+  const refetch = useCallback(() => {
+    void latestFetch.current();
+  }, []);
 
   let status: ReviewThreadsStatus = 'loading';
   if (answered?.documentId === documentId) status = answered.failed ? 'failed' : 'ready';

@@ -130,6 +130,20 @@ describe('useReviewItems', () => {
     await waitFor(() => expect(result.current.error?.message).toBe('offline'));
   });
 
+  test('a refresh asked for after another document was opened reads that one', async () => {
+    mockList.mockImplementation(async (_project, documentId) => [thread(`of-${documentId}`)]);
+    const { result, rerender } = renderHook(
+      ({ documentId }: { documentId: string }) => useReviewItems({ projectId: 'p1', documentId, ydoc: null }), { initialProps: { documentId: 'd1' } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const refetchOfFirst = result.current.refetch;
+    rerender({ documentId: 'd2' });
+    act(() => refetchOfFirst());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.threads.map(({ root }) => root.id)).toEqual(['of-d2']);
+    expect(mockList).toHaveBeenCalledTimes(3);
+  });
+
   test('exposes a refetch control that re-runs the fetch', async () => {
     const { result } = renderHook(() => useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null }));
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));

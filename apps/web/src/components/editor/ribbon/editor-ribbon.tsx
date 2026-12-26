@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import type { EditorView } from '@codemirror/view';
 import {
   ALargeSmall, CheckCheck, ChevronDown, ChevronUp, ListTree, ListX, Map as MapIcon, MessageSquareDiff, MessageSquarePlus, MessagesSquare,
@@ -425,6 +425,9 @@ function SettingToggle({ name, icon, on, named, onChange }: { name: string; icon
   );
 }
 
+/** Where the row keeps the More tools button among its tools' ids. */
+const MORE_TOOLS = 'more-tools';
+
 /**
  * Lays out a fitted row: groups between separators, each in one line or split into two lines, then More tools when
  * anything moved there.
@@ -452,8 +455,27 @@ function FittedRow({
     }), GAP);
     return [group.slice(0, cut), group.slice(cut)];
   };
+  // A tool drawn anew, with or without its name or in the other line, would leave the keyboard nowhere. React tells of
+  // no blur for an element it takes away, so the tool is still the focused one then.
+  const focused = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (focused.current === null || document.activeElement !== document.body) return;
+    const again = box.current?.querySelector<HTMLElement>(`[data-item="${focused.current}"] button`);
+    (again ?? box.current?.querySelector<HTMLElement>(`[data-item="${MORE_TOOLS}"] button`))?.focus();
+  });
+  const holds = (id: string) => ({
+    'data-item': id,
+    className: 'contents',
+    onFocus: (event: FocusEvent) => {
+      if (event.currentTarget.contains(event.target)) focused.current = id;
+    },
+    onBlur: () => {
+      focused.current = null;
+    },
+  });
   return (
-    <Toolbar label={label} className="h-full min-w-0 gap-0 overflow-hidden">
+    <Toolbar ref={box} label={label} className="h-full min-w-0 gap-0 overflow-hidden">
       {shown.map((group, index) => (
         <Fragment key={group[0]?.id}>
           {index > 0 && <div aria-hidden="true" className="mx-1 w-px self-stretch bg-border" />}
@@ -461,7 +483,7 @@ function FittedRow({
             {lines(group).map((line) => (
               <div key={line[0]?.id} className="flex items-center gap-0.5">
                 {line.map((item) => (
-                  <Fragment key={item.id}>{item.render(states.get(item.id) === 'named')}</Fragment>
+                  <div key={item.id} {...holds(item.id)}>{item.render(states.get(item.id) === 'named')}</div>
                 ))}
               </div>
             ))}
@@ -471,7 +493,7 @@ function FittedRow({
       {moved.length > 0 && (
         <>
           <div aria-hidden="true" className="mx-1 w-px self-stretch bg-border" />
-          <RibbonMoreMenu groups={moved} closeSignal={closeSignal} onRan={onRan} />
+          <div {...holds(MORE_TOOLS)}><RibbonMoreMenu groups={moved} closeSignal={closeSignal} onRan={onRan} /></div>
         </>
       )}
     </Toolbar>

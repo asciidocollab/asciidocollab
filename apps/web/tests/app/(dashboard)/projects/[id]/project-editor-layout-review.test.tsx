@@ -109,10 +109,14 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
   ),
 }));
 
+// What the panel does once a form of the file it shows is stored.
+let mockSent: (id: string) => void = () => {};
+
 // Comment/writing panel stubs exposing every callback the layout supplies as a button.
 jest.mock('@/components/editor/comments-panel-view', () => ({
   CommentsPanelView: ({ onStepThread, onNavigateToItem, onReattach, onPendingResolved, pendingAnchor,
-    pendingSuggestion, selectedThread, view, onViewChange, canStepThreads, filter, onFilterChange }: {
+    pendingSuggestion, selectedThread, view, onViewChange, canStepThreads, filter, onFilterChange, setActiveThreadId }: {
+    setActiveThreadId: (id: string | null) => void;
     filter: ReviewFilter;
     onFilterChange: (filter: ReviewFilter) => void;
     onStepThread: (delta: number) => void;
@@ -125,7 +129,7 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
     view: string;
     onViewChange: (view: string) => void;
     canStepThreads: boolean;
-  }) => (
+  }) => { mockSent = (id) => { setActiveThreadId(id); onPendingResolved(); }; return (
     <div
       data-testid="comments-panel-view"
       data-active-thread={selectedThread?.id ?? ''}
@@ -152,7 +156,7 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
       <button onClick={() => onReattach('t1')}>reattach t1</button>
       <button onClick={onPendingResolved}>resolve pending</button>
     </div>
-  ),
+  ); },
 }));
 jest.mock('@/components/editor/writing-panel-view', () => ({
   WritingPanelView: () => <div data-testid="writing-panel-view" />,
@@ -457,6 +461,25 @@ describe('ProjectEditorLayout — a passage while the last one is still being wr
 });
 
 const panel = () => screen.getByTestId('comments-panel-view');
+
+describe('ProjectEditorLayout — a comment stored after another file was opened', () => {
+  test('takes neither the selection nor the open form of that file', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    const sentFromFirst = mockSent;
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'suggest for selection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'next thread' }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+    act(() => sentFromFirst('t2'));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+    expect(panel()).toHaveAttribute('data-pending-anchor', 'set');
+    act(() => mockSent('t2'));
+    expect(panel()).toHaveAttribute('data-active-thread', 't2');
+    expect(panel()).toHaveAttribute('data-pending-anchor', 'none');
+  });
+});
 
 describe('ProjectEditorLayout — choosing what to go through', () => {
   afterEach(() => document.querySelector('[data-thread]')?.remove());

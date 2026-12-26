@@ -346,8 +346,21 @@ export function ProjectEditorLayout({
     setActiveThreadId(id);
   }, [showThreads]);
 
-  // A selection was turned into a comment (or a reattach target when one is pending).
+  // What a form of the panel does once its text is stored, which may be after another file was opened: the comment is
+  // then none of that file's, and a form open there is not the one that was sent.
   const openFileId = selectedFile?.nodeId;
+  const openFile = useRef(openFileId);
+  useLayoutEffect(() => {
+    openFile.current = openFileId;
+  }, [openFileId]);
+  const selectInFile = useCallback((id: string | null) => {
+    if (openFile.current === openFileId) setActiveThreadId(id);
+  }, [openFileId, setActiveThreadId]);
+  const endPassage = useCallback(() => {
+    if (openFile.current === openFileId) setPendingAnchor(null);
+  }, [openFileId]);
+
+  // A selection was turned into a comment (or a reattach target when one is pending).
   const handleCreateCommentFromSelection = useCallback((anchor: CreateAnchorInput, changed: CreateSuggestionInput['anchor'], answer: PassageAnswer) => {
     if (reattachItemId && answer === 'comment') {
       void reanchorReviewItem(projectId, reattachItemId, { anchor }).then(() => reviewItems.refetch());
@@ -967,12 +980,12 @@ export function ProjectEditorLayout({
                       members={members}
                       pendingAnchor={pendingAnchor}
                       pendingSuggestion={pendingSuggestion}
-                      onPendingResolved={() => setPendingAnchor(null)}
+                      onPendingResolved={endPassage}
                       hoveredItemId={hoveredItemId}
                       setHoveredItemId={setHoveredItemId}
                       // A decided suggestion stays selected for the next step, but the list no longer has it.
                       selectedThread={selectedThread !== null && allThreadIds.includes(selectedThread.id) ? selectedThread : null}
-                      setActiveThreadId={setActiveThreadId}
+                      setActiveThreadId={selectInFile}
                       onReattach={(itemId) => { setCommentsPanelOpen(true); setReattachItemId(itemId); }}
                       onMutated={reviewItems.refetch}
                       onNavigateToItem={handleNavigateToReviewItem}

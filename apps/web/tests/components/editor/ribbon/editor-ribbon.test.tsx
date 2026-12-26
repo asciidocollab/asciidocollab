@@ -643,6 +643,34 @@ describe('EditorRibbon: reviewing', () => {
     jest.restoreAllMocks();
   });
 
+  test('keeps the focus on a tool that loses its name or moves to More tools', () => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
+      const width = this.dataset.mode === 'named' ? 120 : 32;
+      return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
+    });
+    mockWidth.value = 2000;
+    const offered = review();
+    const view = editor('One ‸line');
+    const at = (width: number) => {
+      mockWidth.value = width;
+      return <EditorRibbon {...settings({ view, review: offered })} key="ribbon" fontSize={12 + (width % 7)} />;
+    };
+    const { rerender } = render(at(2000));
+    fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(tool('Next')).toHaveTextContent('Next');
+    act(() => tool('Next').focus());
+    rerender(at(420));
+    expect(tool('Next')).not.toHaveTextContent('Next');
+    expect(tool('Next')).toHaveFocus();
+    rerender(at(40));
+    expect(tool('More tools')).toHaveFocus();
+    // Someone who has gone elsewhere is not called back.
+    act(() => tool('More tools').blur());
+    rerender(at(2000));
+    expect(document.body).toHaveFocus();
+    jest.restoreAllMocks();
+  });
+
   test('offers what to step through and Include resolved in More tools when they do not fit', () => {
     mockWidth.value = 40;
     jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
