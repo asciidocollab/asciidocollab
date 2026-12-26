@@ -393,6 +393,7 @@ export function ProjectEditorLayout({
     threadIds: threadIdsInOrder,
     status: withoutSession ? 'failed' : settledStatus,
     activeThreadId,
+    activePlaced: reviewItems.ranges.some(({ id }) => id === activeThreadId),
     onFocus: focusThread,
     onReload: reviewItems.refetch,
     onOpenFile: openFileToReview,

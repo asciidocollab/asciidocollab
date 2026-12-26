@@ -40,12 +40,19 @@ test('the Review tab goes through every task and suggestion of the project, and 
     await commentOnPassage(page, 'Press the big button.', 'Which one is it?');
     await page.getByTestId('comment-rail').getByTestId('task-controls-convert').click();
     await expect(page.getByTestId('comment-rail').getByTestId('task-controls-status')).toBeVisible();
+    await suggest('Press the big button.', 'Press the red button.');
     await suggest('Wait for the light.', 'Wait for the green light.');
 
     const next = page.getByRole('button', { name: 'Next', exact: true });
     await next.click();
     await expect(selected(page)).toContainText('Which one is it?');
     await next.press('Enter');
+    await expect(selected(page)).toContainText('red');
+
+    // Accepting takes the selected one away; the next step goes on from where it was, not from an end of the file.
+    await selected(page).getByRole('button', { name: 'Accept suggestion' }).click();
+    await expect(editorContent(page)).toContainText('Press the red button.');
+    await next.click();
     await expect(selected(page)).toContainText('green');
 
     // Past the last one the walk starts again in the first file, over the one without any, and keeps the focus.
@@ -54,7 +61,7 @@ test('the Review tab goes through every task and suggestion of the project, and 
     await expect(selected(page)).toContainText('after');
     await expect(next).toBeFocused();
     await page.getByRole('button', { name: 'Previous', exact: true }).click();
-    await expect(editorContent(page)).toContainText('Press the big button.');
+    await expect(editorContent(page)).toContainText('Press the red button.');
     await expect(selected(page)).toContainText('green');
 
     await page.getByRole('button', { name: 'Accept all', exact: true }).click();

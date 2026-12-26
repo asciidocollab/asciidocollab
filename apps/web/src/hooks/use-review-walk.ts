@@ -19,6 +19,8 @@ export interface ReviewWalkOptions {
   status: ReviewThreadsStatus;
   /** The one selected now, or null. */
   activeThreadId: string | null;
+  /** Whether the selected one has a place in the text now; without one it is listed last. */
+  activePlaced: boolean;
   /**
    * Selects one in the open document.
    *
@@ -95,7 +97,7 @@ function firstOf(threadIds: readonly string[], delta: number): string | undefine
  * @returns The step and what is known of it.
  */
 export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
-  const { projectId, fileId, documentId, threadIds, status, activeThreadId, onFocus } = options;
+  const { projectId, fileId, documentId, threadIds, status, activeThreadId, activePlaced, onFocus } = options;
   const [nothing, setNothing] = useState(false);
   const [problem, setProblem] = useState<ReviewWalkProblem | null>(null);
   const [pending, setPending] = useState<PendingStep | null>(null);
@@ -105,13 +107,14 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     now.current = options;
   });
   // What stood before and after the selected one, to go on from there once it was decided and left the list,
-  // perhaps with others.
+  // perhaps with others. Accepting takes its passage out of the text first, which moves it to the end of the list
+  // before it leaves, so its place is not taken anew then.
   const lastPlace = useRef<{ id: string; before: readonly string[]; after: readonly string[] } | null>(null);
   useEffect(() => {
-    if (activeThreadId === null) return;
+    if (activeThreadId === null || (lastPlace.current?.id === activeThreadId && !activePlaced)) return;
     const index = threadIds.indexOf(activeThreadId);
     if (index !== -1) lastPlace.current = { id: activeThreadId, before: threadIds.slice(0, index), after: threadIds.slice(index + 1) };
-  }, [activeThreadId, threadIds]);
+  }, [activeThreadId, activePlaced, threadIds]);
   // Counts the searches, so the answer to one the person has moved on from opens no file.
   const latest = useRef(0);
 
@@ -179,10 +182,8 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
       return;
     }
     setPending(null);
-    const current = at.activeThreadId === null ? -1 : at.threadIds.indexOf(at.activeThreadId);
     let target = firstOf(at.threadIds, delta);
-    if (current !== -1) target = at.threadIds[current + delta];
-    else if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
+    if (at.activeThreadId !== null && lastPlace.current?.id === at.activeThreadId) {
       const { before, after } = lastPlace.current;
       const isLeft = (id: string) => at.threadIds.includes(id);
       target = delta > 0 ? after.find(isLeft) : before.findLast(isLeft);

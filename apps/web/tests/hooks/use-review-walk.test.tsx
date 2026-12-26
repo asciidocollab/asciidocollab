@@ -19,7 +19,7 @@ const onReload = jest.fn();
 
 function start(changes: Partial<ReviewWalkOptions> = {}) {
   const first: ReviewWalkOptions = {
-    projectId: 'p1', fileId: 'f1', documentId: 'd1', threadIds: ['t1', 't2'], status: 'ready', activeThreadId: null, onFocus, onReload, onOpenFile, ...changes,
+    projectId: 'p1', fileId: 'f1', documentId: 'd1', threadIds: ['t1', 't2'], status: 'ready', activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
   };
   const hook = renderHook((options: ReviewWalkOptions) => useReviewWalk(options), { initialProps: first });
   return { ...hook, change: (next: Partial<ReviewWalkOptions>) => hook.rerender({ ...first, ...next }) };
@@ -210,6 +210,20 @@ describe('useReviewWalk', () => {
     change({ threadIds: ['c0', 'c4'], activeThreadId: 's3' });
     act(() => result.current.step(delta));
     expect(onFocus).toHaveBeenCalledWith(target);
+  });
+
+  it.each([
+    [1, 'c3'],
+    [-1, 'c1'],
+  ])('goes on by %i from its old place while and after an accepted one leaves the text', (delta, target) => {
+    const { result, change } = start({ threadIds: ['c1', 's2', 'c3', 'c4'], activeThreadId: 's2' });
+    change({ threadIds: ['c1', 'c3', 'c4', 's2'], activeThreadId: 's2', activePlaced: false });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenLastCalledWith(target);
+    change({ threadIds: ['c1', 'c3', 'c4'], activeThreadId: 's2', activePlaced: false });
+    act(() => result.current.step(delta));
+    expect(onFocus).toHaveBeenCalledTimes(2);
+    expect(onFocus).toHaveBeenLastCalledWith(target);
   });
 
   it('goes on into the next file when the last one of this file is decided and gone', async () => {
