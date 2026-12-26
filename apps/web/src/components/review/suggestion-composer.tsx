@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { CreateSuggestionInput } from '@asciidocollab/shared';
 import { Button } from '@/components/ui/button';
 import { suggestionsApi } from '@/lib/api/suggestions';
@@ -51,6 +51,10 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
   const unchanged = text === anchor.quote.exact;
   const adding = anchor.quote.exact === '';
 
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Asking for the same passage again leads back to the open form.
+  useEffect(() => field.current?.focus(), [target]);
+
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
     if (unchanged || sending) return;
@@ -76,7 +80,7 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
       <textarea
         aria-label="Suggested text"
         placeholder={adding ? 'Text to add on this blank line' : undefined}
-        autoFocus
+        ref={field}
         rows={4}
         value={text}
         onChange={(event) => setText(event.target.value)}

@@ -38,7 +38,7 @@ jest.mock('@/hooks/use-project-render-config', () => ({
 type EditorProperties = {
   content: string;
   activeReviewId?: string | null;
-  scrollToReviewId?: string | null;
+  scrollToReview?: { id: string } | null;
   onReviewMarkerClick?: (id: string) => void;
   onReviewMarkerHover?: (id: string | null) => void;
   onCreateCommentFromSelection?: (anchor: unknown, changed: unknown, answer: 'comment' | 'suggestion') => void;
@@ -53,7 +53,7 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
     <div
       data-testid="asciidoc-editor"
       data-active-review={properties.activeReviewId ?? ''}
-      data-scroll-review={properties.scrollToReviewId ?? ''}
+      data-scroll-review={properties.scrollToReview?.id ?? ''}
     >
       {properties.onReviewMarkerClick && (
         <button onClick={() => properties.onReviewMarkerClick?.('t2')}>click marker</button>

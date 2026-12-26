@@ -128,6 +128,31 @@ describe('useReviewWalk', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('new'));
   });
 
+  it('gives the focus to More tools where its button has moved there', async () => {
+    document.body.innerHTML = '<button data-review-step="1">Next</button>';
+    document.querySelector('button')?.focus();
+    const { result, change } = start({ activeThreadId: 't2' });
+    await act(async () => result.current.step(1));
+    document.body.innerHTML = '<div data-item="more-tools"><button id="more">More tools</button></div>';
+    change({ fileId: 'f2', documentId: 'd2', threadIds: ['n1'] });
+    await waitFor(() => expect(document.activeElement?.id).toBe('more'));
+  });
+
+  it('stops saying that text is unsent once it was sent, or the filter changed', async () => {
+    document.body.innerHTML = '<form data-unsent="true"></form>';
+    const { result, change } = start({ activeThreadId: 't2' });
+    await act(async () => result.current.step(1));
+    expect(result.current.problem).toBe('unsent');
+    document.body.innerHTML = '';
+    await waitFor(() => expect(result.current.problem).toBeNull());
+
+    document.body.innerHTML = '<form data-unsent="true"></form>';
+    await act(async () => result.current.step(1));
+    expect(result.current.problem).toBe('unsent');
+    change({ activeThreadId: 't2', filter: { show: 'tasks', includeResolved: false } });
+    expect(result.current.problem).toBeNull();
+  });
+
   it('waits for the comments of the open file instead of skipping them', () => {
     const { result, change } = start({ threadIds: [], status: 'loading' });
     act(() => result.current.step(1));

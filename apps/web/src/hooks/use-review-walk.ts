@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { nextFileToReview, type FileToReview } from '@/lib/review/files-with-review-items';
 import type { ReviewFilter } from '@/lib/review/review-filter';
-import { hasUnsentText } from '@/lib/review/unsent-text';
+import { hasUnsentText, watchUnsentText } from '@/lib/review/unsent-text';
 import { useFileTreeEvents } from './use-file-tree-events';
 import type { ReviewThreadsStatus } from './use-review-items';
 
@@ -82,9 +82,13 @@ interface PendingStep {
   } | null;
 }
 
-/** Finds the button of a step in the toolbar; its copy for measuring is inert. */
+/**
+ * Finds what a step is started with: its button in the toolbar, or in the panel where the file has no such toolbar, or
+ * else the menu it moved to. The toolbar's copy for measuring is inert.
+ */
 function stepButton(delta: number): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[data-review-step="${delta}"]:not([inert] *)`);
+  return document.querySelector<HTMLElement>(`[data-review-step="${delta}"]:not([inert] *)`)
+    ?? document.querySelector<HTMLElement>('[data-item="more-tools"] button:not([inert] *)');
 }
 
 /** The first one a step reaches when it comes from outside the list. */
@@ -140,8 +144,10 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
   useEffect(() => {
     latest.current += 1;
     setNothing(false);
+    setProblem(null);
     setPending(null);
   }, [filter]);
+  useEffect(() => (problem === 'unsent' ? watchUnsentText(() => setProblem(null)) : undefined), [problem]);
   // Whatever was added while the event stream was down is not told afterwards.
   const maybeSomething = () => setNothing(false);
   useFileTreeEvents(projectId, { onReviewItemsChanged: maybeSomething, onConnected: maybeSomething });

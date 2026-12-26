@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { ReviewItemDto, ThreadDto } from '@asciidocollab/shared';
 import type { UseReviewItemsResult } from '@/hooks/use-review-items';
 import { CommentRail as FilteredRail, type CommentRailProperties } from '@/components/review/comment-rail';
@@ -187,6 +187,19 @@ describe('CommentRail', () => {
     primeHook([old, thread({ id: 'new' })]);
     rerender(rail());
     expect(shown()).toEqual(['new']);
+  });
+
+  test('puts the cursor back in the open form when another passage is chosen', () => {
+    primeHook([]);
+    const rail = (exact: string) => (
+      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" pendingAnchor={{ quote: { prefix: '', exact, suffix: '' }, lineHint: 1 }} />
+    );
+    const { rerender } = render(rail('one'));
+    const field = screen.getByPlaceholderText('Add a comment…');
+    act(() => field.blur());
+    expect(field).not.toHaveFocus();
+    rerender(rail('two'));
+    expect(field).toHaveFocus();
   });
 
   test('offers to delete everything only while everything is listed', () => {
@@ -460,7 +473,7 @@ describe('a card selected from elsewhere', () => {
   test('comes into view, a comment as well as a suggestion', () => {
     const scrolled: (string | undefined)[] = [];
     Element.prototype.scrollIntoView = function scroll(this: HTMLElement) {
-      scrolled.push(this.dataset.testid ?? undefined);
+      scrolled.push(this.dataset.thread);
     };
     primeHook([thread({ id: 'c1' }), suggested('s1', 'Robo')]);
     const rail = (id: string | null) => (
@@ -472,7 +485,10 @@ describe('a card selected from elsewhere', () => {
     expect(scrolled).toEqual([]);
     rerender(rail('c1'));
     rerender(rail('s1'));
-    expect(scrolled).toEqual(['review-thread-card', 'suggestion-card']);
+    expect(scrolled).toEqual(['c1', 's1']);
+    // The same one again, such as the only one a step can reach.
+    rerender(rail('s1'));
+    expect(scrolled).toEqual(['c1', 's1', 's1']);
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 });

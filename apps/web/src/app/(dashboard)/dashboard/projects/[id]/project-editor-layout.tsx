@@ -476,9 +476,9 @@ export function ProjectEditorLayout({
   }, [editorCollab, projectIndex, handleNavigateToFile, setCommentsPanelOpen]);
 
   // Apply a deferred cross-document jump once the target document is bound AND its anchor has resolved
-  // — not merely once the thread list loaded. Focusing on thread-load alone sets scrollToReviewId
+  // — not merely once the thread list loaded. Focusing on thread-load alone sets scrollToReview
   // before the freshly-bound doc has produced anchor ranges, so the editor's scroll effect (which keys
-  // only on scrollToReviewId) finds no range and never scrolls. Wait for a resolved range (located or
+  // only on scrollToReview) finds no range and never scrolls. Wait for a resolved range (located or
   // section); a detached item has no passage to scroll to, so focus it as soon as it is known detached.
   useEffect(() => {
     if (!pendingReviewFocus || !editorCollab || editorCollab.documentId !== pendingReviewFocus.documentId) return;
@@ -814,7 +814,7 @@ export function ProjectEditorLayout({
               // the emphasis when nothing is hovered. Emphasis never scrolls.
               activeReviewId={commentsAvailable ? (hoveredItemId ?? activeThreadId) : null}
               // Only an explicit navigation (click / prev-next / marker) scrolls to + flashes the passage.
-              scrollToReviewId={commentsAvailable ? activeThreadId : null}
+              scrollToReview={commentsAvailable ? selectedThread : null}
               onReviewMarkerClick={commentsAvailable ? handleReviewMarkerClick : undefined}
               onReviewMarkerHover={commentsAvailable ? setHoveredItemId : undefined}
               onCreateCommentFromSelection={commentsAvailable ? handleCreateCommentFromSelection : undefined}

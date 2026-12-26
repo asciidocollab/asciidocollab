@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SmilePlus } from 'lucide-react';
 import {
   REACTION_EMOJI_ALLOWLIST,
@@ -112,6 +112,12 @@ export function CommentComposer(props: CommentComposerProperties) {
     text: body,
     onText: (next) => setBody(next.slice(0, REVIEW_BODY_MAX_LEN)),
   });
+
+  // The form stays for the next passage, and whoever asked for it then writes here too.
+  const anchor = props.mode === 'new' ? props.anchor : null;
+  useEffect(() => {
+    if (autoFocus && anchor !== null) textareaReference.current?.focus();
+  }, [autoFocus, anchor]);
 
   const trimmed = body.trim();
   const canSubmit = trimmed.length > 0 && trimmed.length <= REVIEW_BODY_MAX_LEN && !submitting;

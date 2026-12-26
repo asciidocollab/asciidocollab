@@ -287,9 +287,10 @@ interface AsciiDocEditorProperties {
   activeReviewId?: string | null;
   /**
    * The review item the user just navigated to (clicking a card, prev/next, a marker). Unlike
-   * {@link activeReviewId}, this scrolls the passage into view and flashes it once.
+   * {@link activeReviewId}, this scrolls the passage into view and flashes it once. A new object scrolls again, also
+   * to the same item.
    */
-  scrollToReviewId?: string | null;
+  scrollToReview?: { readonly id: string } | null;
   /**
    * Called when a review highlight/gutter marker is clicked (feature 038, FR-005).
    *
@@ -387,7 +388,7 @@ export function AsciiDocEditor({
   onRefactor,
   reviewRanges,
   activeReviewId,
-  scrollToReviewId,
+  scrollToReview,
   onReviewMarkerClick,
   onReviewMarkerHover,
   onCreateCommentFromSelection,
@@ -693,7 +694,7 @@ export function AsciiDocEditor({
   useEffect(() => {
     const view = viewReference.current;
     if (!view) return;
-    const target = scrollToReviewId ?? null;
+    const target = scrollToReview?.id ?? null;
     if (target === null) return; // Any timer armed by a prior navigation still fires and clears the flash.
     const range = (reviewRangesReference.current ?? []).find((entry) => entry.id === target);
     if (!range) return;
@@ -707,7 +708,7 @@ export function AsciiDocEditor({
       viewReference.current?.dispatch({ effects: flashReviewEffect.of(null) });
       flashTimerReference.current = null;
     }, 700);
-  }, [scrollToReviewId, viewReference]);
+  }, [scrollToReview, viewReference]);
 
   // Clear any pending flash timer when the editor unmounts (document switch, unmount).
   useEffect(

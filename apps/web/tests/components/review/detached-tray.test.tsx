@@ -54,10 +54,10 @@ describe('DetachedTray', () => {
     const scrolled = jest.fn();
     Element.prototype.scrollIntoView = scrolled;
     const both = [...entries, { ...entries[0], item: item({ id: 'r2', body: 'Another one' }) }];
-    const { rerender } = render(<DetachedTray projectId="p1" entries={both} activeThreadId="elsewhere" />);
+    const { rerender } = render(<DetachedTray projectId="p1" entries={both} selectedThread={{ id: 'elsewhere' }} />);
     fireEvent.click(screen.getByRole('button', { name: /Detached/ }));
     expect(screen.queryByText('Another one')).not.toBeInTheDocument();
-    rerender(<DetachedTray projectId="p1" entries={both} activeThreadId="r2" />);
+    rerender(<DetachedTray projectId="p1" entries={both} selectedThread={{ id: 'r2' }} />);
     expect(screen.getByText('Another one').closest('li')).toHaveAttribute('data-active');
     expect(screen.getByText('Orphaned note').closest('li')).not.toHaveAttribute('data-active');
     expect(scrolled).toHaveBeenCalledTimes(1);

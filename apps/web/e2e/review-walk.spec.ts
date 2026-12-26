@@ -45,7 +45,12 @@ test('the Review tab goes through every task and suggestion of the project, and 
     await suggest('Wait for the light.', 'Wait for the green light.');
 
     const next = page.getByRole('button', { name: 'Next', exact: true });
-    await next.click();
+    // The one just written is selected, so the steps go on from it.
+    await expect(selected(page)).toContainText('green');
+    const previous = page.getByRole('button', { name: 'Previous', exact: true });
+    await previous.click();
+    await expect(selected(page)).toContainText('red');
+    await previous.click();
     await expect(selected(page)).toContainText('Which one is it?');
     await next.press('Enter');
     await expect(selected(page)).toContainText('red');
@@ -61,7 +66,7 @@ test('the Review tab goes through every task and suggestion of the project, and 
     await expect(editorContent(page)).toContainText('Rinse the pot');
     await expect(selected(page)).toContainText('after');
     await expect(next).toBeFocused();
-    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await previous.click();
     await expect(editorContent(page)).toContainText('Press the red button.');
     await expect(selected(page)).toContainText('green');
 

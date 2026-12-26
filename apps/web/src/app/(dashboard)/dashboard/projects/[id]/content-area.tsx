@@ -110,8 +110,8 @@ interface ContentAreaProperties {
   reviewRanges?: ReviewAnchorRange[];
   /** The emphasised review item id (hover ∪ selection); its highlight is strengthened, no scroll. */
   activeReviewId?: string | null;
-  /** The review item just navigated to; scrolls it into view and flashes it once. */
-  scrollToReviewId?: string | null;
+  /** The review item just navigated to; each new object scrolls it into view and flashes it once. */
+  scrollToReview?: { readonly id: string } | null;
   /**
    * Called when a review highlight/gutter marker is clicked (feature 038).
    *
@@ -182,7 +182,7 @@ export function ContentArea({
   onRefactor,
   reviewRanges,
   activeReviewId,
-  scrollToReviewId,
+  scrollToReview,
   onReviewMarkerClick,
   onReviewMarkerHover,
   onCreateCommentFromSelection,
@@ -290,7 +290,7 @@ export function ContentArea({
       reviewRanges={reviewRanges}
       activeReviewId={activeReviewId}
       onReviewMarkerHover={onReviewMarkerHover}
-      scrollToReviewId={scrollToReviewId}
+      scrollToReview={scrollToReview}
       onReviewMarkerClick={onReviewMarkerClick}
       onCreateCommentFromSelection={onCreateCommentFromSelection}
       suggestions={suggestions}

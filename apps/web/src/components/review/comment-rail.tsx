@@ -2,7 +2,7 @@
 
 import { IconButton } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { MessagesSquare } from 'lucide-react';
 import type { CollabAuthRole, CreateAnchorInput, SuggestionDto, ThreadDto } from '@asciidocollab/shared';
@@ -172,12 +172,16 @@ export function CommentRail({
   const effectiveActive = selectedThread?.id ?? ambient?.activeThreadId ?? localActive;
   const effectiveSetActive = setActiveThreadId ?? ambient?.setActiveThreadId ?? setLocalActive;
 
+  // Without a page that tells the selections apart, each id counts once.
+  const ownTarget = useMemo<SelectedThread | null>(() => (effectiveActive === null ? null : { id: effectiveActive }), [effectiveActive]);
+  const target = selectedThread ?? ownTarget;
+
   // One selected in the editor may be hidden by the filter, such as a resolved one; it then shows beside the rest
   // until the filter changes. Each selection counts once, also of the same one again: a card that is resolved here
   // leaves the list, and comes back when its passage is clicked.
   const [besides, setBesides] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setBesides((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
-  const selection = selectedThread ?? effectiveActive;
+  
   // An open one that stops counting while it is listed, such as a comment just turned into a task, stays until then too.
   const [listed, setListed] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setListed((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
@@ -185,15 +189,15 @@ export function CommentRail({
     const counted = threads.filter(({ root }) => matchesReviewFilter(root, filter, currentUserId)).map(({ root }) => root.id);
     setListed((previous) => (counted.every((id) => previous.has(id)) ? previous : new Set([...previous, ...counted])));
   }, [threads, filter, currentUserId]);
-  const lookedFor = useRef<SelectedThread | string | null>(null);
+  const lookedFor = useRef<SelectedThread | null>(null);
   useEffect(() => {
-    if (selection === lookedFor.current) return;
+    if (target === lookedFor.current) return;
     const selected = threads.find(({ root }) => root.id === effectiveActive);
     if (effectiveActive !== null && selected === undefined) return;
-    lookedFor.current = selection;
+    lookedFor.current = target;
     if (selected === undefined || matchesReviewFilter(selected.root, filter, currentUserId)) return;
     setBesides((previous) => new Set([...previous, selected.root.id]));
-  }, [selection, effectiveActive, threads, filter, currentUserId]);
+  }, [target, effectiveActive, threads, filter, currentUserId]);
 
   // Document order, not creation order: the rail reads top-to-bottom like the document does. The rule
   // is shared with the cross-file panel and the prev/next thread walk (see `@/lib/review/order`), and
@@ -218,6 +222,17 @@ export function CommentRail({
   // A resolved or deleted thread leaves the list; the cards below it slide up rather than jump.
   const cardList = useRef<HTMLDivElement>(null);
   const shownCards = useFlipOnRemoval(cardList, cards, threadKey);
+
+  // The one selected, brought into view each time: a step may reach a card far down the list. One in the tray is up to
+  // the tray, which may be folded.
+  const scrolledTo = useRef<SelectedThread | null>(null);
+  useEffect(() => {
+    if (target === scrolledTo.current) return;
+    const card = [...(cardList.current?.children ?? [])].find((child) => child instanceof HTMLElement && child.dataset.thread === target?.id);
+    if (target !== null && card === undefined) return;
+    scrolledTo.current = target;
+    card?.scrollIntoView?.({ block: 'nearest' });
+  });
 
   const suggestions = visible.flatMap(({ root }) => root.suggestion ?? []);
   const rootBodies = new Map(threads.map(({ root }) => [root.id, root.body]));
@@ -334,7 +349,7 @@ export function CommentRail({
         <DetachedTray
           projectId={projectId}
           entries={detached}
-          activeThreadId={effectiveActive}
+          selectedThread={target}
           readOnly={readOnly}
           onReattach={onReattach}
           onChanged={handleRefetch}

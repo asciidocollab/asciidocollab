@@ -164,15 +164,12 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
   const wait = accepting ? 'Somebody is accepting this suggestion' : busy && 'Another decision is on its way';
   const canAccept = outcome === 'OPEN' && !outdated;
 
-  // The same rule as for a comment card: a hover that settles brings the card into view, and so does selecting it.
+  // The same rule as for a comment card: a hover that settles brings the card into view.
   useEffect(() => {
     if (!hovered) return;
     const timer = setTimeout(() => card.current?.scrollIntoView?.({ block: 'nearest' }), 150);
     return () => clearTimeout(timer);
   }, [hovered]);
-  useEffect(() => {
-    if (active) card.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [active]);
 
   const decide = (run: () => Promise<void>) => {
     focusNeighbour(card.current);

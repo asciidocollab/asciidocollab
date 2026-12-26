@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { SelectedThread } from './view-state';
 import { CheckCircle2, ChevronDown, ChevronRight, Link2, Unlink } from 'lucide-react';
 import type { AnchorState, ReviewItemDto } from '@asciidocollab/shared';
 import { resolveReviewItem } from '@/lib/api/review';
@@ -26,8 +27,8 @@ export interface DetachedTrayProperties {
   projectId: string;
   /** The detached/section entries for the current document. */
   entries: DetachedTrayEntry[];
-  /** The selected thread's root id: the tray unfolds for it and brings it into view, as the text has no place to show. */
-  activeThreadId?: string | null;
+  /** The selected thread: the tray unfolds for it and brings it into view, as the text has no place to show. */
+  selectedThread?: SelectedThread | null;
   /** When true, hides Reattach/Resolve (viewer/observer mode, T043). */
   readOnly?: boolean;
   /**
@@ -142,21 +143,22 @@ function TrayRow({
 export function DetachedTray({
   projectId,
   entries,
-  activeThreadId = null,
+  selectedThread = null,
   readOnly = false,
   onReattach,
   onChanged,
 }: DetachedTrayProperties) {
   const [open, setOpen] = useState(true);
   const list = useRef<HTMLUListElement>(null);
-  const selected = entries.some(({ item }) => item.id === activeThreadId) ? activeThreadId : null;
+  const target = entries.some(({ item }) => item.id === selectedThread?.id) ? selectedThread : null;
+  const selected = target?.id ?? null;
 
   useEffect(() => {
-    if (selected !== null) setOpen(true);
-  }, [selected]);
+    if (target !== null) setOpen(true);
+  }, [target]);
   useEffect(() => {
-    if (selected !== null && open) list.current?.querySelector('[data-active]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [selected, open]);
+    if (target !== null && open) list.current?.querySelector('[data-active]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [target, open]);
 
   if (entries.length === 0) return null;
 
