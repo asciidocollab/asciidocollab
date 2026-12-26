@@ -967,8 +967,8 @@ export function ProjectEditorLayout({
                     <CommentsPanelView
                       view={commentsView}
                       onViewChange={setCommentsView}
-                      // An AsciiDoc file has the steps in its toolbar; other text files have no such toolbar.
-                      canStepThreads={reviewWalk.canStep && !(selectedFile !== null && isAsciiDocFile(selectedFile.nodeName))}
+                      hasToolbar={selectedFile !== null && isAsciiDocFile(selectedFile.nodeName)}
+                      canStepThreads={reviewWalk.canStep}
                       onStepThread={reviewWalk.step}
                       filter={reviewFilter}
                       onFilterChange={changeReviewFilter}

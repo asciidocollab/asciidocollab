@@ -26,7 +26,9 @@ interface CommentsPanelViewProperties {
    * @param view - The newly selected sub-view.
    */
   onViewChange: (view: CommentsSubView) => void;
-  /** Whether the header offers the prev/next walk: there is something to step through, and no toolbar that offers it. */
+  /** Whether the file's editor has a toolbar with the review tools, which the panel then does not repeat. */
+  hasToolbar: boolean;
+  /** Whether there is something to step through. */
   canStepThreads: boolean;
   /**
    * Step the active thread forwards or backwards through the document's threads.
@@ -111,6 +113,7 @@ interface CommentsPanelViewProperties {
 export function CommentsPanelView({
   view,
   onViewChange,
+  hasToolbar,
   canStepThreads,
   onStepThread,
   filter,
@@ -137,7 +140,7 @@ export function CommentsPanelView({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <PanelViewHeader title="Comments">
-        {canStepThreads && (
+        {canStepThreads && !hasToolbar && (
           <>
             <IconButton size="compact" label="Previous comment, task or suggestion" icon={<ChevronUp />} data-review-step={-1} onClick={() => onStepThread(-1)} />
             <IconButton size="compact" label="Next comment, task or suggestion" icon={<ChevronDown />} data-review-step={1} onClick={() => onStepThread(1)} />
@@ -153,6 +156,7 @@ export function CommentsPanelView({
           <CommentRail
             filter={filter}
             onFilterChange={onFilterChange}
+            hasToolbar={hasToolbar}
             projectId={projectId}
             documentId={documentId}
             ydoc={ydoc}

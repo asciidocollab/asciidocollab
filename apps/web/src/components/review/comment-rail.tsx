@@ -58,6 +58,8 @@ export interface CommentRailProperties {
   currentUserId?: string | null;
   /** Gates the underlying fetch (defaults to true). */
   enabled?: boolean;
+  /** Whether the file's editor has the toolbar that accepts or rejects all, which the list then does not repeat. */
+  hasToolbar?: boolean;
   /**
    * A captured selection anchor for a brand-new comment. When present, the rail
    * shows the new-comment composer pinned at the top. Owned by the editor-wiring task.
@@ -126,6 +128,7 @@ function threadKey(thread: ThreadDto): string {
 export function CommentRail({
   filter,
   onFilterChange,
+  hasToolbar = false,
   projectId,
   documentId,
   ydoc,
@@ -340,8 +343,8 @@ export function CommentRail({
         )}
 
         {suggestions.length > 1 && (
-          <div className="mb-2">
-            <SuggestionBulkBar suggestions={suggestions} />
+          <div className="mb-2 empty:hidden">
+            <SuggestionBulkBar suggestions={suggestions} proposalsOnly={hasToolbar} />
           </div>
         )}
 

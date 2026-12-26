@@ -19,6 +19,7 @@ function renderView(overrides: Partial<React.ComponentProps<typeof CommentsPanel
   const properties: React.ComponentProps<typeof CommentsPanelView> = {
     view: 'threads',
     onViewChange: jest.fn(),
+    hasToolbar: false,
     canStepThreads: false,
     onStepThread: jest.fn(),
     filter: FIRST_REVIEW_FILTER,
@@ -97,6 +98,11 @@ describe('CommentsPanelView', () => {
 
   test('hides the thread walk when there is nothing to step through', () => {
     renderView({ canStepThreads: false });
+    expect(screen.queryByRole('button', { name: 'Next comment, task or suggestion' })).toBeNull();
+  });
+
+  test('hides the thread walk where the toolbar offers it', () => {
+    renderView({ canStepThreads: true, hasToolbar: true });
     expect(screen.queryByRole('button', { name: 'Next comment, task or suggestion' })).toBeNull();
   });
 });

@@ -14,6 +14,8 @@ const EVERYTHING = 'all';
 export interface SuggestionBulkBarProperties {
   /** The suggestions the list shows under its current filter, exactly as shown. */
   suggestions: readonly SuggestionDto[];
+  /** Whether only the proposals of several suggestions are offered, where the toolbar decides on everything else. */
+  proposalsOnly?: boolean;
 }
 
 /**
@@ -21,10 +23,10 @@ export interface SuggestionBulkBarProperties {
  * It sends the ids and versions on screen, so a suggestion that arrived or changed meanwhile is never
  * decided unseen; that and Undo take the place of a confirmation.
  *
- * @param props - The suggestions shown.
+ * @param props - The suggestions shown, and whether to offer them all or by proposal only.
  * @returns The bar, or nothing when there is nothing to decide together.
  */
-export function SuggestionBulkBar({ suggestions }: SuggestionBulkBarProperties) {
+export function SuggestionBulkBar({ suggestions, proposalsOnly = false }: SuggestionBulkBarProperties) {
   const { canDecide, busy, accept, reject } = useSuggestionDecisions();
   const [scope, setScope] = useState(EVERYTHING);
 
@@ -34,18 +36,20 @@ export function SuggestionBulkBar({ suggestions }: SuggestionBulkBarProperties) 
       if (proposal === null) continue;
       titles.set(proposal.id, { title: proposal.title.text, count: (titles.get(proposal.id)?.count ?? 0) + 1 });
     }
-    return titles;
-  }, [suggestions]);
+    // One of a single suggestion is decided on its card.
+    return proposalsOnly ? new Map([...titles].filter(([, { count }]) => count > 1)) : titles;
+  }, [suggestions, proposalsOnly]);
 
-  if (!canDecide || suggestions.length < 2) return null;
+  const [first] = proposalsOnly ? proposals.keys() : [EVERYTHING];
+  if (!canDecide || suggestions.length < 2 || first === undefined) return null;
 
   // A proposal whose last suggestion was decided leaves the list, and the scope with it.
-  const chosen = proposals.has(scope) ? scope : EVERYTHING;
+  const chosen = proposals.has(scope) ? scope : first;
   const inScope = chosen === EVERYTHING ? suggestions : suggestions.filter(({ proposal }) => proposal?.id === chosen);
   const acceptable = inScope.filter(({ outcome }) => outcome === 'OPEN');
   const rejectable = inScope.filter(({ outcome }) => outcome !== 'ACCEPTING');
   const options: SelectOption[] = [
-    { value: EVERYTHING, label: `All shown (${suggestions.length})` },
+    ...(proposalsOnly ? [] : [{ value: EVERYTHING, label: `All shown (${suggestions.length})` }]),
     ...[...proposals].map(([id, { title, count }]) => ({ value: id, label: `${title} (${count})` })),
   ];
   const wait = busy && 'Another decision is on its way';

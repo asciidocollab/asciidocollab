@@ -4,7 +4,7 @@ import { SuggestionBulkBar } from '@/components/review/suggestion-bulk-bar';
 import { SuggestionCard, type SuggestionCardProperties } from '@/components/review/suggestion-card';
 import { HostedSuggestionNotice } from '@/components/review/suggestion-decisions';
 import { API_BASE_URL } from '@/lib/api/base-url';
-import { pickOption } from '../../helpers/select';
+import { optionNames, pickOption } from '../../helpers/select';
 import { DecisionsPage, suggestionDto, untrusted } from '../../helpers/suggestions';
 
 const RLO = String.fromCodePoint(0x20_2E);
@@ -314,10 +314,10 @@ describe('SuggestionBulkBar', () => {
     suggestionDto({ id: 's4', proposal: OTHER }),
   ];
 
-  function showBar(suggestions: SuggestionDto[], canDecide = true) {
+  function showBar(suggestions: SuggestionDto[], canDecide = true, proposalsOnly = false) {
     render(
       <DecisionsPage canDecide={canDecide}>
-        <SuggestionBulkBar suggestions={suggestions} />
+        <SuggestionBulkBar suggestions={suggestions} proposalsOnly={proposalsOnly} />
       </DecisionsPage>,
     );
   }
@@ -337,6 +337,20 @@ describe('SuggestionBulkBar', () => {
     pickOption(screen.getByRole('combobox', { name: 'Which suggestions' }), 'Shorter (2)');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Accept 1' })));
     expect(sentIds()).toEqual(['s4']);
+  });
+
+  it('offers only the proposals of several suggestions where the toolbar decides on the rest', async () => {
+    showBar([...SHOWN, suggestionDto({ id: 's5', proposal: { ...OTHER, id: 'pr3', title: untrusted('Alone') } })], true, true);
+    const scopes = screen.getByRole('combobox', { name: 'Which suggestions' });
+    expect(scopes).toHaveTextContent('Clearer words (2)');
+    expect(optionNames(scopes)).toEqual(['Clearer words (2)', 'Shorter (2)']);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Accept 2' })));
+    expect(sentIds()).toEqual(['s1', 's2']);
+  });
+
+  it('is not there for people’s own suggestions where the toolbar decides on them', () => {
+    showBar([suggestionDto({ id: 's1', proposal: null }), suggestionDto({ id: 's2', proposal: null })], true, true);
+    expect(screen.queryByTestId('suggestion-bulk-bar')).toBeNull();
   });
 
   it('is not there for viewers or for a single suggestion', () => {

@@ -115,7 +115,7 @@ let mockSent: (id: string) => void = () => {};
 // Comment/writing panel stubs exposing every callback the layout supplies as a button.
 jest.mock('@/components/editor/comments-panel-view', () => ({
   CommentsPanelView: ({ onStepThread, onNavigateToItem, onReattach, onPendingResolved, pendingAnchor,
-    pendingSuggestion, selectedThread, view, onViewChange, canStepThreads, filter, onFilterChange, setActiveThreadId }: {
+    pendingSuggestion, selectedThread, view, onViewChange, hasToolbar, canStepThreads, filter, onFilterChange, setActiveThreadId }: {
     setActiveThreadId: (id: string | null) => void;
     filter: ReviewFilter;
     onFilterChange: (filter: ReviewFilter) => void;
@@ -128,6 +128,7 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
     selectedThread: { id: string } | null;
     view: string;
     onViewChange: (view: string) => void;
+    hasToolbar: boolean;
     canStepThreads: boolean;
   }) => { mockSent = (id) => { setActiveThreadId(id); onPendingResolved(); }; return (
     <div
@@ -136,7 +137,7 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
       data-pending-anchor={pendingAnchor === null ? 'none' : 'set'}
       data-view={view}
       data-pending-suggestion={JSON.stringify(pendingSuggestion)}
-      data-can-step={String(canStepThreads)}
+      data-can-step={String(canStepThreads && !hasToolbar)}
       data-filter={JSON.stringify(filter)}
     >
       <button onClick={() => onStepThread(1)}>next thread</button>
