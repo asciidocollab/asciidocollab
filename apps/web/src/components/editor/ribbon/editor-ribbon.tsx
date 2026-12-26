@@ -20,6 +20,7 @@ import type { EditorThemeValue } from '@/hooks/use-editor-preferences';
 import type { ToolbarRowsValue } from '@asciidocollab/primitives';
 import { commentTargetRange } from '@/lib/codemirror/review-interaction';
 import { symbolAtCursor, type CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
+import { useRibbonChoice } from './ribbon-choice';
 import { fitRibbon, lineCut, type FitItem, type FitState } from './fit-ribbon';
 import { RibbonMoreMenu, type MoreEntry } from './ribbon-more-menu';
 import {
@@ -500,9 +501,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
   const baseId = useId();
   const bindings = useKeyBindings('editor');
   const editorState = useRibbonEditorState(view);
-  const [tab, setTab] = useState<RibbonTab>('write');
-  const [previousTab, setPreviousTab] = useState<RibbonTab>('write');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [{ tab, beforeTable, settingsOpen }, setChoice] = useRibbonChoice();
   // Elements, not ref objects: the tools row moves between the tab panel and a viewer's settings region, and a
   // viewer's exists only while open, so the width has to follow whichever element is there.
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null);
@@ -514,15 +513,14 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
 
   const tableShown = canEdit && view !== null && editorState.tableContext !== null;
   useEffect(() => {
-    if (!tableShown && tab === 'table') setTab(previousTab);
-  }, [tableShown, tab, previousTab]);
-  const chosenTab: RibbonTab = !tableShown && tab === 'table' ? previousTab : tab;
+    if (!tableShown && tab === 'table') setChoice((choice) => ({ ...choice, tab: choice.beforeTable }));
+  }, [tableShown, tab, setChoice]);
+  const chosenTab: RibbonTab = !tableShown && tab === 'table' ? beforeTable : tab;
   // A file without a shared document has no Review tab; the choice is kept for the next one that has.
   const shownTab: RibbonTab = chosenTab === 'review' && review === undefined ? 'write' : chosenTab;
 
   const chooseTab = (next: RibbonTab) => {
-    if (next !== 'table') setPreviousTab(next);
-    setTab(next);
+    setChoice((choice) => ({ ...choice, tab: next, beforeTable: next === 'table' ? choice.beforeTable : next }));
   };
 
   const run = useCallback((action: (view: EditorView) => void) => {
@@ -774,7 +772,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
                 size="toolbar" label="Editor settings" icon={<Settings />} aria-expanded={settingsOpen}
                 // Points only at a region that exists: the settings row is mounted while it is open.
                 aria-controls={settingsOpen ? regionId : undefined}
-                onClick={() => setSettingsOpen((open) => !open)}
+                onClick={() => setChoice((choice) => ({ ...choice, settingsOpen: !choice.settingsOpen }))}
               />
             )}
           </Toolbar>

@@ -3,6 +3,7 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorRibbon, type EditorRibbonProperties, type RibbonReview, type RibbonSuggestionDecisions } from '@/components/editor/ribbon/editor-ribbon';
+import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { asciidocTestLanguage } from '../../../lib/codemirror/helpers/asciidoc-test-language';
 import { tooltipOf } from '../../../helpers/tooltip';
@@ -622,5 +623,39 @@ describe('EditorRibbon: reviewing', () => {
     await waitFor(() => expect(offered.decisions?.onRejectProject).toHaveBeenCalledTimes(1));
     expect(menuOpen).toBe(false);
     jest.restoreAllMocks();
+  });
+});
+
+describe('EditorRibbon: opening another file', () => {
+  const TABLE = '|===\n|a‸ |b\n|===';
+
+  function file(name: string, source: string, changes: Partial<EditorRibbonProperties> = {}) {
+    return (
+      <RibbonChoiceProvider>
+        <EditorRibbon key={name} {...settings({ view: editor(source), ...changes })} />
+      </RibbonChoiceProvider>
+    );
+  }
+
+  test('keeps the chosen tab', () => {
+    const { rerender } = render(file('first', '‸'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    rerender(file('second', '‸'));
+    expect(screen.getByRole('tab', { name: 'Insert' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('goes back from Table to the tab before it when the cursor of the next file is in no table', () => {
+    const { rerender } = render(file('first', TABLE));
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Table' }));
+    rerender(file('second', '‸'));
+    expect(screen.getByRole('tab', { name: 'Insert' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('keeps a reader’s settings open', () => {
+    const { rerender } = render(file('first', '‸', { canEdit: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editor settings' }));
+    rerender(file('second', '‸', { canEdit: false }));
+    expect(screen.getByRole('region', { name: 'Editor settings' })).toBeInTheDocument();
   });
 });

@@ -30,6 +30,7 @@ import { OutlineView } from '@/components/editor/outline-view';
 import { CommentsPanelView, type CommentsSubView } from '@/components/editor/comments-panel-view';
 import { WritingPanelView, type WritingSubView } from '@/components/editor/writing-panel-view';
 import { SearchView } from '@/components/editor/search-view';
+import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { NonLiveIndicator } from '@/components/editor/non-live-indicator';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
@@ -673,6 +674,7 @@ export function ProjectEditorLayout({
             className="overflow-hidden flex flex-col"
             data-testid="content-panel"
           >
+            <RibbonChoiceProvider>
             <ContentArea
               selectedFile={selectedFile}
               contentState={contentState}
@@ -744,6 +746,7 @@ export function ProjectEditorLayout({
               onDismissAgentFileNotice={agentFileNotice.dismiss}
               onDecideSuggestion={decideSuggestion}
             />
+            </RibbonChoiceProvider>
           </Panel>
           {previewShown && (
             <>
