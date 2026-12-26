@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { nextFileToReview, type FileToReview } from '@/lib/review/files-with-review-items';
+import { hasUnsentText } from '@/lib/review/unsent-text';
 import { useFileTreeEvents } from './use-file-tree-events';
 import type { ReviewThreadsStatus } from './use-review-items';
 
@@ -77,11 +78,6 @@ interface PendingStep {
 /** Finds the button of a step in the toolbar; its copy for measuring is inert. */
 function stepButton(delta: number): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-review-step="${delta}"]:not([inert] *)`);
-}
-
-/** Whether a comment, a reply or a suggestion is written but not sent; opening another file throws it away. */
-function hasUnsentText(): boolean {
-  return document.querySelector('[data-unsent]') !== null;
 }
 
 /** The first one a step reaches when it comes from outside the list. */

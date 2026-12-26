@@ -266,7 +266,7 @@ export function CommentRail({
       <div className="flex-1 overflow-y-auto p-2">
         {/* New-comment composer for a captured selection. */}
         {!readOnly && pendingAnchor && (
-          <div className="mb-2 flex flex-col gap-2 rounded-lg border bg-card p-2">
+          <div className="mb-2 flex flex-col gap-2 rounded-lg border bg-card p-2" data-passage-form>
             {pendingSuggestion && (
               <SegmentedControl kind="tabs" label="Answer the passage with" layout="fill" options={PASSAGE_ANSWERS} value={answer} onChange={setAnswer} />
             )}
@@ -323,6 +323,7 @@ export function CommentRail({
         <DetachedTray
           projectId={projectId}
           entries={detached}
+          activeThreadId={effectiveActive}
           readOnly={readOnly}
           onReattach={onReattach}
           onChanged={handleRefetch}

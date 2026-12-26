@@ -439,6 +439,19 @@ describe('ProjectEditorLayout — the toolbar’s review tools', () => {
   });
 });
 
+describe('ProjectEditorLayout — a passage while the last one is still being written about', () => {
+  afterEach(() => document.querySelector('[data-passage-form]')?.remove());
+
+  test('keeps the open form and says why, until it is dismissed', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    document.body.insertAdjacentHTML('beforeend', '<div data-passage-form><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'suggest for selection' }));
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument();
+  });
+});
+
 describe('ProjectEditorLayout — stepping through threads', () => {
   test('the first step forwards lands on the first thread and the first step back on the last', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);

@@ -36,6 +36,7 @@ import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
+import { hasUnsentText, PASSAGE_FORM } from '@/lib/review/unsent-text';
 import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
 import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
@@ -270,6 +271,9 @@ export function ProjectEditorLayout({
   const [pendingAnchor, setPendingAnchor] = useState<CreateAnchorInput | null>(null);
   // The same passage as a change to it can be suggested, and which of the two the author started.
   const [pendingSuggestion, setPendingSuggestion] = useState<{ target: SuggestionTarget; answer: PassageAnswer } | null>(null);
+  // Whether a new passage was refused because the form of the last one holds unsent text.
+  const [passageKept, setPassageKept] = useState(false);
+  useEffect(() => setPassageKept(false), [pendingAnchor]);
   // While set, the next captured selection reattaches this detached item instead of creating one.
   const [reattachItemId, setReattachItemId] = useState<string | null>(null);
   // A cross-document jump requested from the project-wide list: the target file + thread to focus once
@@ -340,6 +344,12 @@ export function ProjectEditorLayout({
       setReattachItemId(null);
       return;
     }
+    // The form for this passage would replace the open one, with whatever is written in it.
+    if (hasUnsentText(PASSAGE_FORM)) {
+      showThreads();
+      setPassageKept(true);
+      return;
+    }
     // Choosing Comment is what reattaches; suggesting a change instead ends the wait, so a comment made later
     // never moves the lost one.
     setReattachItemId(null);
@@ -398,6 +408,13 @@ export function ProjectEditorLayout({
     onReload: reviewItems.refetch,
     onOpenFile: openFileToReview,
   });
+
+  const walkProblem = reviewWalk.problem === null ? null : REVIEW_WALK_PROBLEMS[reviewWalk.problem];
+  const reviewProblem = passageKept ? 'Send or cancel what you are writing first.' : walkProblem;
+  const dismissReviewProblem = () => {
+    setPassageKept(false);
+    reviewWalk.dismissProblem();
+  };
 
   const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
     fileId: selectedFile?.nodeId ?? null,
@@ -626,10 +643,10 @@ export function ProjectEditorLayout({
         </div>
       )}
 
-      {reviewWalk.problem !== null && (
+      {reviewProblem !== null && (
         <div className="flex items-center gap-3 border-b bg-destructive/10 px-3 py-1.5 text-xs text-foreground shrink-0" role="alert">
-          <span>{REVIEW_WALK_PROBLEMS[reviewWalk.problem]}</span>
-          <Button size="toolbar" variant="outline" layout="end" onClick={reviewWalk.dismissProblem}>
+          <span>{reviewProblem}</span>
+          <Button size="toolbar" variant="outline" layout="end" onClick={dismissReviewProblem}>
             Dismiss
           </Button>
         </div>
