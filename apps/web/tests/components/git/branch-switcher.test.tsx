@@ -19,6 +19,12 @@ jest.mock('@/lib/api/git', () => ({
 // pattern as `project-card.test.tsx`. The item forwards onSelect via a click, the way Radix would
 // choose it.
 jest.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenuRadioGroup: ({ children, value }: { children: React.ReactNode; value: string }) => <div data-testid="branches" data-value={value}>{children}</div>,
+  DropdownMenuRadioItem: ({ children, onSelect, disabled }: { children: React.ReactNode; onSelect: () => void; disabled?: boolean }) => (
+    <div role="menuitemradio" aria-checked={false} aria-disabled={disabled} onClick={() => { if (!disabled) onSelect(); }}>
+      {children}
+    </div>
+  ),
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -66,9 +72,9 @@ describe('a branch only the remote has', () => {
       />,
     );
 
-    const release = screen.getByRole('menuitem', { name: /release/ });
+    const release = screen.getByRole('menuitemradio', { name: /release/ });
     expect(release).toHaveTextContent('remote');
-    expect(screen.getByRole('menuitem', { name: 'dev' })).not.toHaveTextContent('remote');
+    expect(screen.getByRole('menuitemradio', { name: 'dev' })).not.toHaveTextContent('remote');
     fireEvent.click(release);
     expect(onSwitch).toHaveBeenCalledWith('release');
   });
@@ -145,34 +151,34 @@ describe('BranchSwitcher trigger', () => {
 describe('BranchSwitcher branch list', () => {
   test('lists every branch, indicating which one is current', () => {
     renderSwitcher();
-    const items = screen.getAllByRole('menuitem');
+    const items = screen.getAllByRole('menuitemradio');
     const mainItem = items.find((item) => item.textContent?.includes('main'));
     const developmentItem = items.find((item) => item.textContent?.includes('dev'));
     expect(mainItem).toBeDefined();
     expect(developmentItem).toBeDefined();
-    // The current branch's item is disabled (nothing to switch to) and carries a check indicator;
-    // the other branch's does not.
+    // The current branch's item is disabled (nothing to switch to) and is the chosen one.
     expect(mainItem).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('branches')).toHaveAttribute('data-value', 'main');
     expect(developmentItem).toHaveAttribute('aria-disabled', 'false');
   });
 
   test('an editor can trigger a switch by choosing a non-current branch', () => {
     const { onSwitch } = renderSwitcher();
-    const developmentItem = screen.getAllByRole('menuitem').find((item) => item.textContent?.includes('dev'));
+    const developmentItem = screen.getAllByRole('menuitemradio').find((item) => item.textContent?.includes('dev'));
     fireEvent.click(developmentItem!);
     expect(onSwitch).toHaveBeenCalledWith('dev');
   });
 
   test('choosing the current branch does not trigger a switch', () => {
     const { onSwitch } = renderSwitcher();
-    const mainItem = screen.getAllByRole('menuitem').find((item) => item.textContent?.includes('main'));
+    const mainItem = screen.getAllByRole('menuitemradio').find((item) => item.textContent?.includes('main'));
     fireEvent.click(mainItem!);
     expect(onSwitch).not.toHaveBeenCalled();
   });
 
   test('disables every switch action while a switch is pending', () => {
     renderSwitcher({ switchPending: true });
-    const developmentItem = screen.getAllByRole('menuitem').find((item) => item.textContent?.includes('dev'));
+    const developmentItem = screen.getAllByRole('menuitemradio').find((item) => item.textContent?.includes('dev'));
     expect(developmentItem).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: /switch branch/i })).toBeDisabled();
   });

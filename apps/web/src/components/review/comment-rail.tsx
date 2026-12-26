@@ -105,6 +105,11 @@ export interface CommentRailProperties {
   onMutated?: () => void;
 }
 
+/** Whether a thread is a comment or a task, which deleting everything takes; it leaves suggestions alone. */
+function isDiscussion({ root }: ThreadDto): boolean {
+  return root.suggestion === undefined;
+}
+
 /** The key a thread's card carries in the rail. */
 function threadKey(thread: ThreadDto): string {
   return thread.root.id;
@@ -173,6 +178,13 @@ export function CommentRail({
   const [besides, setBesides] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setBesides((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
   const selection = selectedThread ?? effectiveActive;
+  // An open one that stops counting while it is listed, such as a comment just turned into a task, stays until then too.
+  const [listed, setListed] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setListed((previous) => (previous.size === 0 ? previous : new Set())), [filter]);
+  useEffect(() => {
+    const counted = threads.filter(({ root }) => matchesReviewFilter(root, filter, currentUserId)).map(({ root }) => root.id);
+    setListed((previous) => (counted.every((id) => previous.has(id)) ? previous : new Set([...previous, ...counted])));
+  }, [threads, filter, currentUserId]);
   const lookedFor = useRef<SelectedThread | string | null>(null);
   useEffect(() => {
     if (selection === lookedFor.current) return;
@@ -187,7 +199,7 @@ export function CommentRail({
   // is shared with the cross-file panel and the prev/next thread walk (see `@/lib/review/order`), and
   // the split below preserves it in both the card list and the detached tray.
   const visible = sortThreadsByDocumentOrder(
-    threads.filter(({ root }) => besides.has(root.id) || matchesReviewFilter(root, filter, currentUserId)),
+    threads.filter(({ root }) => besides.has(root.id) || (listed.has(root.id) && !root.resolvedAt) || matchesReviewFilter(root, filter, currentUserId)),
     ranges,
   );
 
@@ -214,7 +226,9 @@ export function CommentRail({
     const body = id === null ? undefined : rootBodies.get(id);
     return id === null || body === undefined ? undefined : { id, body };
   };
-  const answered = () => {
+  // Selected, so that it shows whatever the filter lets through.
+  const answered = (id: string) => {
+    effectiveSetActive(id);
     handleRefetch();
     onPendingResolved?.();
   };
@@ -249,7 +263,8 @@ export function CommentRail({
                 <BulkDeleteDocumentAction
                   projectId={projectId}
                   documentId={documentId}
-                  count={threads.filter(({ root }) => root.suggestion === undefined).length}
+                  count={threads.filter(isDiscussion).length}
+                  hidden={threads.filter(isDiscussion).length - visible.filter(isDiscussion).length}
                   onDeleted={handleRefetch}
                 />
               )}

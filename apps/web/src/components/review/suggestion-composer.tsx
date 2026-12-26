@@ -25,8 +25,12 @@ export interface SuggestionComposerProperties {
   projectId: string;
   /** The selected passage. */
   target: SuggestionTarget;
-  /** Called once the suggestion is stored. */
-  onSubmitted: () => void;
+  /**
+   * Called once the suggestion is stored.
+   *
+   * @param id - Its id.
+   */
+  onSubmitted: (id: string) => void;
   /** Called when the person gives up. */
   onCancel: () => void;
 }
@@ -54,8 +58,8 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
     setError(null);
     try {
       const why = rationale.trim();
-      await suggestionsApi.create(projectId, { fileId, anchor, text, ...(why === '' ? {} : { rationale: why }) });
-      onSubmitted();
+      const { id } = await suggestionsApi.create(projectId, { fileId, anchor, text, ...(why === '' ? {} : { rationale: why }) });
+      onSubmitted(id);
     } catch (error_) {
       setError(error_ instanceof Error && error_.message !== '' ? error_.message : 'Could not send the suggestion.');
       setSending(false);

@@ -4,13 +4,13 @@
  * Editor-only header affordance: shows the project's current branch, lists every local branch and
  * those only the remote repository has in a dropdown with a switch action on each, and offers a "New branch…" dialog to create one — and, by
  * default, switch to it through the same `onSwitch` flow a picked branch takes. The
- * dropdown reuses `DropdownMenu` (there is no Select/Combobox in this app); the create dialog
+ * dropdown is a `DropdownMenu`, not a `Select`, because it also holds an action; the create dialog
  * mirrors the commit dialog's own-form-component pattern so a typed name/error never survives a
  * close/reopen. The switch confirm step (for the two synchronous `checkoutBranch` refusals) is a
  * separate `BranchSwitchDialog`, mounted independently — see `useBranches`.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, GitBranch, GitBranchPlus, Plus } from 'lucide-react';
+import { GitBranch, GitBranchPlus, Plus } from 'lucide-react';
 import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -18,6 +18,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -228,22 +230,19 @@ export function BranchSwitcher({
           {branches.length === 0 && (
             <div className="px-2 py-1.5 text-sm text-muted-foreground">No branches found.</div>
           )}
-          {branches.map((branch) => (
-            <DropdownMenuItem
-              key={branch.name}
-              disabled={branch.isCurrent || switchPending}
-              onSelect={() => {
-                if (!branch.isCurrent) onSwitch(branch.name);
-              }}
-              className="flex items-center gap-2"
-            >
-              <span className="flex h-4 w-4 items-center justify-center">
-                {branch.isCurrent && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
-              </span>
-              <span className="truncate">{branch.name}</span>
-              {branch.isRemoteOnly && <span className="ml-auto pl-2 text-xs text-muted-foreground">remote</span>}
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuRadioGroup value={branches.find(({ isCurrent }) => isCurrent)?.name ?? ''}>
+            {branches.map((branch) => (
+              <DropdownMenuRadioItem
+                key={branch.name}
+                value={branch.name}
+                disabled={branch.isCurrent || switchPending}
+                onSelect={() => onSwitch(branch.name)}
+              >
+                <span className="truncate">{branch.name}</span>
+                {branch.isRemoteOnly && <span className="ml-auto pl-2 text-xs text-muted-foreground">remote</span>}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem opens="dialog" onSelect={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" aria-hidden="true" />

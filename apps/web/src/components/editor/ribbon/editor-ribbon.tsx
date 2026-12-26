@@ -301,6 +301,12 @@ function ToolMenu({
   ) : (
     <IconButton size="toolbar" label={tool.name} opens="menu" icon={<Icon />} aria-expanded={open} disabledReason={view === null && LOADING} />
   );
+  const nameOf = ({ icon: EntryIcon, name }: RibbonMenuTool['entries'][number]) => (
+    <>
+      <EntryIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+      {name}
+    </>
+  );
   const isHeading = tool.entries.some((entry) => entry.headingLevel !== undefined);
   const select = (action: (view: EditorView) => void) => {
     ran.current = true;
@@ -321,14 +327,14 @@ function ToolMenu({
           <DropdownMenuRadioGroup value={String(headingLevel)}>
             {tool.entries.map((entry) => (
               <DropdownMenuRadioItem key={entry.id} value={String(entry.headingLevel)} hint={entry.markup} onSelect={() => select(entry.run)}>
-                {entry.name}
+                {nameOf(entry)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
         ) : (
           tool.entries.map((entry) => (
             <DropdownMenuItem key={entry.id} hint={entry.markup} onSelect={() => select(entry.run)}>
-              {entry.name}
+              {nameOf(entry)}
             </DropdownMenuItem>
           ))
         )}

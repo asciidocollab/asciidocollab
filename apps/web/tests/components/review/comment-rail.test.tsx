@@ -22,8 +22,8 @@ jest.mock('@/hooks/use-review-items', () => ({ useReviewItems: jest.fn() }));
 jest.mock('@/lib/api/review', () => ({
   reactToItem: jest.fn(),
   resolveReviewItem: jest.fn(),
-  createReviewItem: jest.fn(),
-  replyToThread: jest.fn(),
+  createReviewItem: jest.fn().mockResolvedValue({ id: 'new' }),
+  replyToThread: jest.fn().mockResolvedValue({ id: 'new' }),
   listMentionCandidates: jest.fn().mockResolvedValue({ members: [], agents: [] }),
 }));
 
@@ -34,6 +34,8 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuRadioGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuRadioItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 /** The rail with a page around it that keeps the filter. */
@@ -153,6 +155,48 @@ describe('CommentRail', () => {
     expect(chosenOption(show)).toBe('All tasks');
     pickOption(show, 'My tasks');
     expect(shown()).toEqual(['t2']);
+  });
+
+  test('keeps a comment that becomes a task in the list until the filter changes', () => {
+    primeHook([thread({ id: 'c1' }), thread({ id: 'c2' })]);
+    const rail = () => <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" />;
+    const { rerender } = render(rail());
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    pickOption(show, 'Comments');
+    primeHook([thread({ id: 'c1', kind: 'task', status: 'open' }), thread({ id: 'c2' })]);
+    rerender(rail());
+    expect(shown()).toEqual(['c1', 'c2']);
+    pickOption(show, 'My tasks');
+    expect(shown()).toEqual([]);
+    pickOption(show, 'Comments');
+    expect(shown()).toEqual(['c2']);
+  });
+
+  test('shows a comment just written, whatever the filter lets through', async () => {
+    const old = thread({ id: 'c1' });
+    primeHook([old]);
+    const rail = (pendingAnchor?: CommentRailProperties['pendingAnchor']) => (
+      <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" pendingAnchor={pendingAnchor} />
+    );
+    const { rerender } = render(rail({ quote: { prefix: '', exact: 'x', suffix: '' }, lineHint: 1 }));
+    pickOption(screen.getByRole('combobox', { name: 'Show' }), 'My tasks');
+    expect(shown()).toEqual([]);
+    fireEvent.change(screen.getByPlaceholderText('Add a comment…'), { target: { value: 'looks good' } });
+    fireEvent.click(screen.getByTestId('review-composer-submit'));
+    await waitFor(() => expect(screen.getByPlaceholderText('Add a comment…')).toHaveValue(''));
+    primeHook([old, thread({ id: 'new' })]);
+    rerender(rail());
+    expect(shown()).toEqual(['new']);
+  });
+
+  test('offers to delete everything only while everything is listed', () => {
+    primeHook([thread({ id: 'c1' }), thread({ id: 'done', resolvedAt: RESOLVED })]);
+    renderRail();
+    expect(screen.getByTestId('bulk-delete-document')).toBeDisabled();
+    expect(screen.getByText('1 of 2 hidden. Show Everything and Include resolved first.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Include resolved' }));
+    expect(screen.getByTestId('bulk-delete-document')).toBeEnabled();
+    expect(screen.queryByText(/hidden/)).not.toBeInTheDocument();
   });
 
   test('shows the empty state when there are no threads', () => {
@@ -411,6 +455,27 @@ describe('CommentRail', () => {
 
 const suggested = (id: string, author: string): ThreadDto =>
   thread({ id, kind: 'suggestion', body: '', suggestion: suggestionDto({ id, author: { displayName: author, kind: 'agent' } }) });
+
+describe('a card selected from elsewhere', () => {
+  test('comes into view, a comment as well as a suggestion', () => {
+    const scrolled: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function scroll(this: Element) {
+      scrolled.push(this.dataset.testid ?? undefined);
+    };
+    primeHook([thread({ id: 'c1' }), suggested('s1', 'Robo')]);
+    const rail = (id: string | null) => (
+      <DecisionsPage>
+        <CommentRail projectId="p1" documentId="d1" ydoc={null} role="editor" selectedThread={id === null ? null : { id }} setActiveThreadId={jest.fn()} />
+      </DecisionsPage>
+    );
+    const { rerender } = render(rail(null));
+    expect(scrolled).toEqual([]);
+    rerender(rail('c1'));
+    rerender(rail('s1'));
+    expect(scrolled).toEqual(['review-thread-card', 'suggestion-card']);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+});
 
 describe('suggested changes on the rail', () => {
   const renderWithDecisions = (properties: Partial<React.ComponentProps<typeof CommentRail>> = {}) =>

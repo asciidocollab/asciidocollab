@@ -21,8 +21,12 @@ import {
 
 /** Fields shared by both composer modes. */
 interface CommonComposerProperties {
-  /** Called after a successful create/reply so the owner can refetch. */
-  onSubmitted?: () => void;
+  /**
+   * Called once the text is stored, so the owner can refetch.
+   *
+   * @param id - The id of the new item, or of the edited one.
+   */
+  onSubmitted?: (id: string) => void;
   /** Called when the user dismisses the composer (Cancel). */
   onCancel?: () => void;
   /** Focuses the textarea on mount (used for the inline reply composer). */
@@ -137,24 +141,25 @@ export function CommentComposer(props: CommentComposerProperties) {
     const named = mentions.named();
     const addressed = named.length > 0 ? { mentions: named } : {};
     try {
+      let saved: { id: string };
       if (props.mode === 'new') {
-        await createReviewItem(props.projectId, props.documentId, {
+        saved = await createReviewItem(props.projectId, props.documentId, {
           kind: props.kind ?? 'comment',
           body: trimmed,
           anchor: props.anchor,
           ...addressed,
         });
       } else if (props.mode === 'reply') {
-        await replyToThread(props.projectId, props.rootId, { body: trimmed, ...addressed });
+        saved = await replyToThread(props.projectId, props.rootId, { body: trimmed, ...addressed });
       } else {
-        await editReviewItem(props.projectId, props.itemId, { body: trimmed });
+        saved = await editReviewItem(props.projectId, props.itemId, { body: trimmed });
       }
       // Keep the edited text in place; other modes clear for the next entry.
       if (props.mode !== 'edit') {
         setBody('');
         mentions.reset();
       }
-      onSubmitted?.();
+      onSubmitted?.(saved.id);
     } catch (error_) {
       setError(error_ instanceof Error ? error_.message : 'Failed to submit');
     } finally {

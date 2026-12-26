@@ -11,8 +11,8 @@ jest.mock('@/components/avatar', () => ({
 jest.mock('@/lib/api/review', () => ({
   reactToItem: jest.fn(),
   resolveReviewItem: jest.fn().mockResolvedValue({}),
-  createReviewItem: jest.fn(),
-  replyToThread: jest.fn(),
+  createReviewItem: jest.fn().mockResolvedValue({ id: 'new' }),
+  replyToThread: jest.fn().mockResolvedValue({ id: 'new' }),
   editReviewItem: jest.fn().mockResolvedValue({}),
 }));
 

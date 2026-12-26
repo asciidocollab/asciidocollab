@@ -15,11 +15,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
 /** The label shown when a task has no assignee. */
 const UNASSIGNED_LABEL = 'Unassigned';
+
+/** The assignee menu's value for it; ids are UUIDs, so none can be the same. */
+const NOBODY = 'nobody';
 
 /** A minimal project member reference for the assignee picker. */
 export interface TaskMember {
@@ -52,7 +57,7 @@ function agentLabel({ agentName, userName }: ReviewAgentDto): string {
 }
 
 /** The connected agents of the assignee menu, read when the menu opens. */
-function AgentAssignees({ projectId, assignedTo, onPick }: { projectId: string; assignedTo: string | null; onPick: (grantId: string) => void }) {
+function AgentAssignees({ projectId, onPick }: { projectId: string; onPick: (grantId: string) => void }) {
   const [agents, setAgents] = useState<ReviewAgentDto[] | 'failed'>([]);
 
   useEffect(() => {
@@ -80,9 +85,9 @@ function AgentAssignees({ projectId, assignedTo, onPick }: { projectId: string; 
         AI agents
       </span>
       {agents.map((agent) => (
-        <DropdownMenuItem key={agent.grantId} data-active={assignedTo === agent.grantId || undefined} onSelect={() => onPick(agent.grantId)}>
+        <DropdownMenuRadioItem key={agent.grantId} value={agent.grantId} onSelect={() => onPick(agent.grantId)}>
           {agentLabel(agent)}
-        </DropdownMenuItem>
+        </DropdownMenuRadioItem>
       ))}
     </div>
   );
@@ -233,22 +238,17 @@ export function ReviewTaskControls({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            data-active={(assigneeId === null && assigneeGrantId === null) || undefined}
-            onSelect={() => void handleAssign({ assigneeId: null })}
-          >
-            {UNASSIGNED_LABEL}
-          </DropdownMenuItem>
-          {members.map((member) => (
-            <DropdownMenuItem
-              key={member.id}
-              data-active={assigneeId === member.id || undefined}
-              onSelect={() => void handleAssign({ assigneeId: member.id })}
-            >
-              {member.displayName}
-            </DropdownMenuItem>
-          ))}
-          <AgentAssignees projectId={projectId} assignedTo={assigneeGrantId} onPick={(grantId) => void handleAssign({ assigneeId: null, assigneeGrantId: grantId })} />
+          <DropdownMenuRadioGroup value={assigneeId ?? assigneeGrantId ?? NOBODY}>
+            <DropdownMenuRadioItem value={NOBODY} onSelect={() => void handleAssign({ assigneeId: null })}>
+              {UNASSIGNED_LABEL}
+            </DropdownMenuRadioItem>
+            {members.map((member) => (
+              <DropdownMenuRadioItem key={member.id} value={member.id} onSelect={() => void handleAssign({ assigneeId: member.id })}>
+                {member.displayName}
+              </DropdownMenuRadioItem>
+            ))}
+            <AgentAssignees projectId={projectId} onPick={(grantId) => void handleAssign({ assigneeId: null, assigneeGrantId: grantId })} />
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -352,15 +352,13 @@ export function ReviewStatusControl({ projectId, item, readOnly = false, onChang
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {STATUS_OPTIONS.map((option) => (
-          <DropdownMenuItem
-            key={option}
-            data-active={status === option || undefined}
-            onSelect={() => void handleStatus(option)}
-          >
-            {STATUS_LABELS[option]}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuRadioGroup value={status}>
+          {STATUS_OPTIONS.map((option) => (
+            <DropdownMenuRadioItem key={option} value={option} onSelect={() => void handleStatus(option)}>
+              {STATUS_LABELS[option]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -243,6 +243,10 @@ export function ReviewThreadCard({
     }, 150);
     return () => clearTimeout(timer);
   }, [isHovered]);
+  // Selecting one, such as with Previous and Next, may reach a card far down the list.
+  useEffect(() => {
+    if (isActive) cardReference.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [isActive]);
 
   const handleResolve = async (reopen: boolean) => {
     if (resolving) return;

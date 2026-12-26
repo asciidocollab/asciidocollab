@@ -28,6 +28,9 @@ component cannot do what you need, extend it there; never add an exception.
   three light dots set apart from the name (never type "…" yourself: it reads as a name cut short), and a plain action
   has neither. Every button and menu entry that opens a dialog takes `opens="dialog"`; an icon-only one says it in its
   tooltip.
+- **The current choice has a tick at its right end**, in a `Select` and in a menu alike: `DropdownMenuRadioItem` for one
+  of several, `DropdownMenuCheckboxItem` for on or off. A choice whose list also holds actions, or whose button does more
+  than name it, is a menu; any other is a `Select`.
 - **Every button has a tooltip.** It defaults to the name; pass `tooltip` to say more. A native `title` on a
   control is a second tooltip.
 - **A disabled button says why**: `disabledReason="Enter a message first"`. Use `busy` while its own action

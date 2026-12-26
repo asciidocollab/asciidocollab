@@ -1,7 +1,7 @@
 'use client';
 import * as React from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { Check, Dot } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { cn } from '@/lib/utilities';
 import { OpensDialogMark } from './button';
 import { OVERLAY_MOTION } from './motion';
@@ -13,10 +13,11 @@ const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
 const DropdownMenuContent = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, sideOffset = 4, align = 'start', ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
+      align={align}
       sideOffset={sideOffset}
       className={cn(
         'z-50 min-w-[8rem] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto scroll-area rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
@@ -72,19 +73,24 @@ const DropdownMenuItem = React.forwardRef<
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
 
-/** An on/off entry; a check mark before its text shows it is on. */
+/** The tick at the end of an entry that is on, in the place the drop-down choice has it. */
+function Tick() {
+  return (
+    <DropdownMenuPrimitive.ItemIndicator className="absolute right-2">
+      <Check className="h-4 w-4" aria-hidden="true" />
+    </DropdownMenuPrimitive.ItemIndicator>
+  );
+}
+
+/** An on/off entry; a tick after its text shows it is on. */
 const DropdownMenuCheckboxItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.CheckboxItem>,
   Omit<React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem>, 'title'> & { hint?: string }
 >(({ className, hint, children, ...props }, ref) => (
-  <DropdownMenuPrimitive.CheckboxItem ref={ref} className={cn(ITEM_CLASS, 'pl-8', className)} {...props}>
-    <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
-      <DropdownMenuPrimitive.ItemIndicator>
-        <Check className="h-4 w-4" aria-hidden="true" />
-      </DropdownMenuPrimitive.ItemIndicator>
-    </span>
+  <DropdownMenuPrimitive.CheckboxItem ref={ref} className={cn(ITEM_CLASS, 'pr-8', className)} {...props}>
     {children}
     <Hint text={hint} />
+    <Tick />
   </DropdownMenuPrimitive.CheckboxItem>
 ));
 DropdownMenuCheckboxItem.displayName = 'DropdownMenuCheckboxItem';
@@ -92,19 +98,15 @@ DropdownMenuCheckboxItem.displayName = 'DropdownMenuCheckboxItem';
 /** Holds the entries of one single-choice list and its current value. */
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 
-/** One choice of a single-choice list; a mark before its text shows it is the current one. */
+/** One choice of a single-choice list; a tick after its text shows it is the current one. */
 const DropdownMenuRadioItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.RadioItem>,
   Omit<React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem>, 'title'> & { hint?: string }
 >(({ className, hint, children, ...props }, ref) => (
-  <DropdownMenuPrimitive.RadioItem ref={ref} className={cn(ITEM_CLASS, 'pl-8', className)} {...props}>
-    <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
-      <DropdownMenuPrimitive.ItemIndicator>
-        <Dot className="h-4 w-4 stroke-[6]" aria-hidden="true" />
-      </DropdownMenuPrimitive.ItemIndicator>
-    </span>
+  <DropdownMenuPrimitive.RadioItem ref={ref} className={cn(ITEM_CLASS, 'pr-8', className)} {...props}>
     {children}
     <Hint text={hint} />
+    <Tick />
   </DropdownMenuPrimitive.RadioItem>
 ));
 DropdownMenuRadioItem.displayName = 'DropdownMenuRadioItem';

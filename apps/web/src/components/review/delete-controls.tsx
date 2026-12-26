@@ -17,6 +17,7 @@ function ConfirmDelete({
   confirmPrompt,
   confirmLabel,
   disabled,
+  reason,
   onConfirm,
   testId,
 }: {
@@ -28,6 +29,8 @@ function ConfirmDelete({
   confirmLabel: string;
   /** Disables the whole control while a delete is in flight. */
   disabled?: boolean;
+  /** Says below the trigger why it is disabled. */
+  reason?: string;
   /** Runs the destructive action; awaited so the control can show a pending state. */
   onConfirm: () => Promise<void>;
   /** Stable test id for the arming trigger. */
@@ -49,6 +52,7 @@ function ConfirmDelete({
 
   if (!armed) {
     return (
+      <>
       <Pressable
         disabled={disabled}
         data-testid={testId}
@@ -61,6 +65,8 @@ function ConfirmDelete({
         <Trash2 className="h-4 w-4" aria-hidden="true" />
         {triggerLabel}
       </Pressable>
+      {reason !== undefined && <p className="max-w-56 px-2 pb-1.5 text-xs text-muted-foreground">{reason}</p>}
+      </>
     );
   }
 
@@ -132,8 +138,10 @@ export interface BulkDeleteDocumentActionProperties {
   projectId: string;
   /** The document whose review items should all be deleted. */
   documentId: string;
-  /** The current item count, shown in the confirm and sent as the optimistic `expectedCount` guard. */
+  /** How many comments and tasks the document has. */
   count: number;
+  /** How many of them the list does not show now; while there are any, nothing can be deleted. */
+  hidden?: number;
   /** Hides the control entirely (viewer/observer mode, T043). */
   readOnly?: boolean;
   /**
@@ -147,14 +155,15 @@ export interface BulkDeleteDocumentActionProperties {
 /**
  * The "Delete all in this document" action for {@link CommentRail}'s document-scope `⋯` menu. It
  * removes every row on the document — roots, replies, and resolved threads alike — so it does NOT
- * send an `expectedCount` guard: `count` here is only the visible (filtered, roots-only) thread count,
- * which never matches the server's all-rows total and would 409 on any document with a reply or a
- * resolved thread. Hidden when `readOnly`; disabled when nothing is visible to delete.
+ * send an `expectedCount` guard: `count` has no replies, so it would not match the server's total and would
+ * 409 on any document with one. Hidden when `readOnly`; disabled when there is nothing to delete, and while the
+ * list hides any of what it deletes.
  */
 export function BulkDeleteDocumentAction({
   projectId,
   documentId,
   count,
+  hidden = 0,
   readOnly = false,
   onDeleted,
 }: BulkDeleteDocumentActionProperties) {
@@ -164,7 +173,8 @@ export function BulkDeleteDocumentAction({
       triggerLabel="Delete all in this document"
       confirmPrompt="Delete every comment and task in this document? This cannot be undone."
       confirmLabel="Delete all"
-      disabled={count === 0}
+      disabled={count === 0 || hidden > 0}
+      reason={hidden > 0 ? `${hidden} of ${count} hidden. Show Everything and Include resolved first.` : undefined}
       testId="bulk-delete-document"
       onConfirm={async () => {
         const result = await bulkDeleteDocument(projectId, documentId, { confirm: true });

@@ -3,8 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CommentComposer } from '@/components/review/composer';
 
 jest.mock('@/lib/api/review', () => ({
-  createReviewItem: jest.fn().mockResolvedValue({}),
-  replyToThread: jest.fn().mockResolvedValue({}),
+  createReviewItem: jest.fn().mockResolvedValue({ id: 'new' }),
+  replyToThread: jest.fn().mockResolvedValue({ id: 'new' }),
   editReviewItem: jest.fn().mockResolvedValue({}),
 }));
 
@@ -20,9 +20,9 @@ const api = jest.requireMock('@/lib/api/review');
 const anchor = { quote: { prefix: '', exact: 'x', suffix: '' }, lineHint: 1 };
 
 beforeEach(() => {
-  api.createReviewItem.mockClear().mockResolvedValue({});
-  api.replyToThread.mockClear().mockResolvedValue({});
-  api.editReviewItem.mockClear().mockResolvedValue({});
+  api.createReviewItem.mockClear().mockResolvedValue({ id: 'saved' });
+  api.replyToThread.mockClear().mockResolvedValue({ id: 'saved' });
+  api.editReviewItem.mockClear().mockResolvedValue({ id: 'saved' });
 });
 
 describe('CommentComposer', () => {
