@@ -6,9 +6,8 @@ import { defineConfig } from '@playwright/test';
  * a production build of the web app), and writes each clip's footage and timeline under
  * `site/video/build/public/`. `site/video/editor` turns those into the finished clips.
  *
- * It runs from `apps/web` with the stack up, `NEXT_PUBLIC_API_URL=http://localhost:4100`,
- * `ASCIIDOCOLLAB_DEV_GIT_REMOTE_PORT=4120`, `ASCIIDOCOLLAB_DEV_GIT_REMOTE_TOKEN=e2e-git-token` and
- * `MAILPIT_URL=http://localhost:8126`: `pnpm exec playwright test -c playwright.site-video.config.ts [clip]`.
+ * It runs from `apps/web` with the stack up. The environment variables it needs and the steps before and after it are
+ * in `site/video/README.md`.
  */
 export default defineConfig({
   testDir: './e2e/demo/site',
