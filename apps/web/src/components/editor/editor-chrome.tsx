@@ -4,7 +4,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import type { EditorThemeValue } from '@/hooks/use-editor-preferences';
 import type { ToolbarRowsValue } from '@asciidocollab/primitives';
 import type { CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
-import { EditorRibbon } from './ribbon/editor-ribbon';
+import { EditorRibbon, type RibbonReview } from './ribbon/editor-ribbon';
 import { EditorSettingsControl } from './editor-settings-control';
 import { AgentAnnouncements } from './agent-announcements';
 import { CollabPresenceBar } from './collab-presence-bar';
@@ -44,6 +44,8 @@ interface EditorChromeProperties {
    * Only rendered where the settings row is (non-AsciiDoc files).
    */
   trailing?: React.ReactNode;
+  /** Comments and suggested changes in the ribbon; omitted where the document has none. */
+  review?: RibbonReview;
   /** Opens the Go to Symbol palette. */
   onGoToSymbol?: () => void;
   // Opens the refactor dialog, seeded with the symbol under the cursor.
@@ -74,6 +76,7 @@ export function EditorChrome({
   awareness,
   yjsStateId,
   trailing,
+  review,
   onGoToSymbol,
   onRefactor,
 }: EditorChromeProperties) {
@@ -95,6 +98,7 @@ export function EditorChrome({
           setMinimapEnabled={setMinimapEnabled}
           setBlameEnabled={setBlameEnabled}
           setToolbarRows={setToolbarRows}
+          review={review}
           onGoToSymbol={onGoToSymbol}
           onRefactor={onRefactor}
         />

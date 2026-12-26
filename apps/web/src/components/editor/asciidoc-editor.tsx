@@ -46,6 +46,7 @@ import { EditorStatusBar } from './editor-status-bar';
 import { computeMetrics } from '@/lib/codemirror/asciidoc-metrics';
 import { isProseFile } from '@/lib/editor/prose-file';
 import { EditorChrome } from './editor-chrome';
+import type { RibbonReview } from './ribbon/editor-ribbon';
 
 /**
  * The whole-commit view a blame entry opens. Loaded on first use: it brings the merge view and the
@@ -315,6 +316,8 @@ interface AsciiDocEditorProperties {
   suggestions?: SuggestionsInView;
   /** Called when a suggestion shown in the text is accepted or rejected there. */
   onDecideSuggestion?: SuggestionDecider;
+  /** The steps through the document's comments and the decisions on all its suggestions, for the toolbar. */
+  reviewTools?: Omit<RibbonReview, 'onComment' | 'onSuggest'>;
   /** The text agents changed directly, marked with who changed it. */
   agentChanges?: readonly PlacedAgentChange[];
   /** That an agent deleted or moved this file without approval, or null. */
@@ -389,6 +392,7 @@ export function AsciiDocEditor({
   onReviewMarkerHover,
   onCreateCommentFromSelection,
   suggestions,
+  reviewTools,
   agentChanges,
   agentFileNotice,
   onDismissAgentFileNotice,
@@ -637,6 +641,14 @@ export function AsciiDocEditor({
       );
     };
   }, [collab, onCreateCommentFromSelection, viewReference]);
+
+  // One object that changes only with what it offers: the toolbar renders again when it does.
+  const canReview = onCreateCommentFromSelection !== undefined;
+  const ribbonReview = useMemo<RibbonReview | undefined>(() => (!canReview || reviewTools === undefined ? undefined : {
+    ...reviewTools,
+    onComment: (from, to) => commentFromSelectionReference.current(from, to, 'comment'),
+    onSuggest: (from, to) => commentFromSelectionReference.current(from, to, 'suggestion'),
+  }), [canReview, reviewTools]);
 
   // Push the resolved review ranges into the editor's decoration layer whenever they change
   // (feature 038). The ranges arrive out-of-band (SSE + Yjs re-resolution), so a dedicated effect
@@ -896,6 +908,7 @@ export function AsciiDocEditor({
         setToolbarRows={setToolbarRows}
         awareness={collab?.awareness}
         yjsStateId={collab?.yjsStateId}
+        review={ribbonReview}
         onGoToSymbol={onGoToSymbol}
         onRefactor={onRefactor}
       />

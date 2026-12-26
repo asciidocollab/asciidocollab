@@ -36,6 +36,8 @@ export interface SuggestionCardProperties {
   replies?: readonly ReviewItemDto[];
   /** Names the file and line, on a list that spans files. */
   showFile?: boolean;
+  /** Whether it offers Accept and Reject; false on a list that is decided as a whole. */
+  withDecisions?: boolean;
   /** Whether it is the item pointed at, here or in the editor. */
   hovered?: boolean;
   /** Whether it is the selected item. */
@@ -148,7 +150,7 @@ function FileChange({ suggestion, projectId, change }: { suggestion: SuggestionD
  * @param props - The suggestion and what is known about its place.
  * @returns The change with its author, reason and place, and the decisions its reader may take.
  */
-export function SuggestionCard({ suggestion, currentText: textInDocument, answers, replies = [], showFile = false, hovered = false, active = false, onHover, onSelect }: SuggestionCardProperties) {
+export function SuggestionCard({ suggestion, currentText: textInDocument, answers, replies = [], showFile = false, withDecisions = true, hovered = false, active = false, onHover, onSelect }: SuggestionCardProperties) {
   const { projectId, canDecide, busy, accept, reject, currentTexts } = useSuggestionDecisions();
   const { id, proposal, rationale, outcome, filePath, line, author } = suggestion;
   const change = useMemo(() => changeOf(suggestion), [suggestion]);
@@ -175,7 +177,7 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
   };
 
   // A list across files is wide enough for the buttons beside the author; the narrow rail keeps them last.
-  const decisions = canDecide && (
+  const decisions = canDecide && withDecisions && (
     <div className={cn('flex items-center gap-1', showFile && 'ml-auto')} onClick={(event) => event.stopPropagation()}>
       <DecisionButtons
         accept={canAccept || accepting ? { label: 'Accept suggestion', testId: 'suggestion-accept', onClick: () => decide(() => accept([suggestion])) } : null}

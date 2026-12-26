@@ -32,9 +32,10 @@ import { WritingPanelView, type WritingSubView } from '@/components/editor/writi
 import { SearchView } from '@/components/editor/search-view';
 import { NonLiveIndicator } from '@/components/editor/non-live-indicator';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
-import { ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
+import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
+import { useReviewTools } from '@/hooks/use-review-tools';
 import { useSuggestionAccept } from '@/hooks/use-suggestion-accept';
 import { useAgentFileNotice } from '@/hooks/use-agent-file-notice';
 import { useAgentChanges } from '@/hooks/use-agent-changes';
@@ -317,13 +318,34 @@ export function ProjectEditorLayout({
     setActiveThreadId(threadIdsInOrder[nextIndex]);
   }, [threadIdsInOrder, activeThreadId]);
 
+  // The right panel may be closed, on its Writing view, or on the project's list: whatever starts or points at a
+  // comment of this file has to show the file's list, or the form it opens stays out of sight.
+  const showThreads = useCallback(() => {
+    setCommentsPanelOpen(true);
+    setRightPanelTab('comments');
+    setCommentsView('threads');
+  }, [setCommentsPanelOpen, setRightPanelTab]);
+
+  // The toolbar's steps work with the panel closed, so they also open it on the comment they reach.
+  const stepFromToolbar = useCallback((delta: number) => {
+    showThreads();
+    stepActiveThread(delta);
+  }, [showThreads, stepActiveThread]);
+
+  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
+    fileId: selectedFile?.nodeId ?? null,
+    threads: reviewItems.threads,
+    decisions: suggestionDecisions,
+    canDecide: canEdit,
+    onStep: stepFromToolbar,
+  });
+
   // A review marker was clicked in the editor: open the panel, switch to the per-file threads view
   // (the marker belongs to this file), and focus that thread.
   const handleReviewMarkerClick = useCallback((id: string) => {
-    setCommentsPanelOpen(true);
-    setCommentsView('threads');
+    showThreads();
     setActiveThreadId(id);
-  }, [setCommentsPanelOpen]);
+  }, [showThreads]);
 
   // A selection was turned into a comment (or a reattach target when one is pending).
   const openFileId = selectedFile?.nodeId;
@@ -338,11 +360,10 @@ export function ProjectEditorLayout({
     setReattachItemId(null);
     // The new-comment composer lives in the per-file rail, so surface it even if the cross-file
     // list was showing.
-    setCommentsPanelOpen(true);
-    setCommentsView('threads');
+    showThreads();
     setPendingAnchor(anchor);
     setPendingSuggestion(canEdit && openFileId ? { target: { fileId: openFileId, anchor: changed }, answer } : null);
-  }, [reattachItemId, projectId, reviewItems, setCommentsPanelOpen, canEdit, openFileId]);
+  }, [reattachItemId, projectId, reviewItems, showThreads, canEdit, openFileId]);
 
   // File + cross-reference navigation, the go-to-symbol palette, and the refactor dialog.
   const {
@@ -717,6 +738,7 @@ export function ProjectEditorLayout({
               onReviewMarkerHover={commentsAvailable ? setHoveredItemId : undefined}
               onCreateCommentFromSelection={commentsAvailable ? handleCreateCommentFromSelection : undefined}
               suggestions={commentsAvailable ? suggestions : undefined}
+              reviewTools={commentsAvailable ? reviewTools : undefined}
               agentChanges={agentChanges}
               agentFileNotice={agentFileNotice.notice}
               onDismissAgentFileNotice={agentFileNotice.dismiss}
@@ -861,7 +883,8 @@ export function ProjectEditorLayout({
                     <CommentsPanelView
                       view={commentsView}
                       onViewChange={setCommentsView}
-                      canStepThreads={threadIdsInOrder.length > 0}
+                      // An AsciiDoc file has the steps in its toolbar; other text files have no such toolbar.
+                      canStepThreads={threadIdsInOrder.length > 0 && !(selectedFile !== null && isAsciiDocFile(selectedFile.nodeName))}
                       onStepThread={stepActiveThread}
                       projectId={projectId}
                       documentId={editorCollab.documentId}
@@ -905,6 +928,7 @@ export function ProjectEditorLayout({
           />
         )}
       </div>
+      {decideAllQuestion !== null && <DecideAllDialog question={decideAllQuestion} onClose={closeQuestion} />}
       <EditorGoToSymbol
         open={goToSymbolOpen}
         symbols={projectIndex?.symbols ?? []}

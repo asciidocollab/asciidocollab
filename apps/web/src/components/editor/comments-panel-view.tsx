@@ -25,7 +25,7 @@ interface CommentsPanelViewProperties {
    * @param view - The newly selected sub-view.
    */
   onViewChange: (view: CommentsSubView) => void;
-  /** Whether there is anything for the prev/next walk to step through. */
+  /** Whether the header offers the prev/next walk: there is something to step through, and no toolbar that offers it. */
   canStepThreads: boolean;
   /**
    * Step the active thread forwards or backwards through the document's threads.
@@ -88,8 +88,8 @@ interface CommentsPanelViewProperties {
 }
 
 /**
- * The right panel's Comments view: a "Comments" section header with the prev/next thread walk as its
- * header actions, a This file / All comments & tasks control row beneath it, and the selected list
+ * The right panel's Comments view: a "Comments" section header with the project's review count, and with the
+ * prev/next thread walk where the editor has no toolbar to hold it, a This file / All comments & tasks control row beneath it, and the selected list
  * filling the rest of the panel.
  *
  * It is the structural mirror of a left-panel view (Files, Outline, Search): the view owns its own
@@ -128,8 +128,8 @@ export function CommentsPanelView({
       <PanelViewHeader title="Comments">
         {canStepThreads && (
           <>
-            <IconButton size="compact" label="Previous comment" icon={<ChevronUp />} onClick={() => onStepThread(-1)} />
-            <IconButton size="compact" label="Next comment" icon={<ChevronDown />} onClick={() => onStepThread(1)} />
+            <IconButton size="compact" label="Previous comment or suggestion" icon={<ChevronUp />} onClick={() => onStepThread(-1)} />
+            <IconButton size="compact" label="Next comment or suggestion" icon={<ChevronDown />} onClick={() => onStepThread(1)} />
           </>
         )}
         <ReviewQueueCount projectId={projectId} size="compact" />

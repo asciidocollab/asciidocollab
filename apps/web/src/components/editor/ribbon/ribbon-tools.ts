@@ -14,7 +14,7 @@ import { setHeadingLevel } from '@/lib/codemirror/asciidoc-heading-toggle';
 import { toggleInlineFormat, type InlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 
 /** The ribbon's tabs. Table shows only while the cursor is in a table, and comes last so the other tabs never move. */
-export type RibbonTab = 'write' | 'insert' | 'table' | 'settings';
+export type RibbonTab = 'write' | 'insert' | 'review' | 'table' | 'settings';
 
 /** An icon component, as lucide exports them. */
 export type RibbonIcon = ComponentType<{

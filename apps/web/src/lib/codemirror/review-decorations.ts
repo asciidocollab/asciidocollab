@@ -237,7 +237,7 @@ class AddCommentGutterMarker extends GutterMarker {
   toDOM(): HTMLElement {
     const element = document.createElement('span');
     element.className = REVIEW_ADD_COMMENT_CLASS;
-    element.title = 'Comment';
+    element.title = 'Comment or suggest a change';
     // The keyboard shortcut (reviewCommentKeymap) is the accessible path; this glyph is mouse-only.
     element.setAttribute('aria-hidden', 'true');
     // A filled rounded chip holds the icon so it reads as a solid affordance, not a floating outline;

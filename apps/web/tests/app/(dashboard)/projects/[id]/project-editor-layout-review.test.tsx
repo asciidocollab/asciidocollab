@@ -44,6 +44,7 @@ type EditorProperties = {
   onDecideSuggestion?: (id: string, decision: 'accept' | 'reject') => void;
   agentChanges?: readonly { id: string }[];
   onGrammarStateChange?: (state: unknown) => void;
+  reviewTools?: { canStep: boolean; onStep: (delta: number) => void; decisions?: { onRejectProject: () => void } };
 };
 jest.mock('@/components/editor/asciidoc-editor', () => ({
   AsciiDocEditor: (properties: EditorProperties) => (
@@ -55,6 +56,8 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
       {properties.onReviewMarkerClick && (
         <button onClick={() => properties.onReviewMarkerClick?.('t2')}>click marker</button>
       )}
+      <button onClick={() => properties.reviewTools?.onStep(1)}>toolbar next</button>
+      <button onClick={() => properties.reviewTools?.decisions?.onRejectProject()}>toolbar reject project</button>
       {properties.onReviewMarkerHover && (
         <>
           <button onClick={() => properties.onReviewMarkerHover?.('t1')}>hover marker</button>
@@ -387,6 +390,42 @@ describe('ProjectEditorLayout — editor to rail linkage', () => {
     fireEvent.click(screen.getByRole('button', { name: /reattach t1/i }));
     fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
     expect(screen.queryByText(/Select the new passage/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectEditorLayout — the toolbar’s review tools', () => {
+  test.each([
+    ['toolbar next', 't1'],
+    ['click marker', 't2'],
+    ['comment on selection', ''],
+    ['suggest for selection', ''],
+  ])('"%s" shows this document’s comments even while the panel is on Writing', (action, active) => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('publish grammar state'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Writing' }));
+    expect(screen.getByRole('tab', { name: 'Writing' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByText(action));
+    expect(screen.getByRole('tab', { name: 'Comments' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-view', 'threads');
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', active);
+  });
+
+  test('keeps the steps in the panel only for files without a toolbar', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-can-step', 'false');
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'theme.yml', path: '/theme.yml', nodeType: 'file' };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-can-step', 'true');
+  });
+
+  test('asks before every suggestion of the project is rejected', () => {
+    globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('toolbar reject project'));
+    expect(screen.getByRole('dialog', { name: 'Reject all suggestions in the whole project?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

@@ -128,6 +128,8 @@ interface ContentAreaProperties {
   onCreateCommentFromSelection?: EditorReviewProperties['onCreateCommentFromSelection'];
   /** The document's suggested changes, shown in the text. */
   suggestions?: EditorReviewProperties['suggestions'];
+  /** The toolbar's steps through the comments and decisions on all suggestions. */
+  reviewTools?: EditorReviewProperties['reviewTools'];
   /** Called when a suggestion shown in the text is accepted or rejected there. */
   onDecideSuggestion?: EditorReviewProperties['onDecideSuggestion'];
   /** The text agents changed directly, marked with who changed it. */
@@ -185,6 +187,7 @@ export function ContentArea({
   onReviewMarkerHover,
   onCreateCommentFromSelection,
   suggestions,
+  reviewTools,
   agentChanges,
   agentFileNotice,
   onDismissAgentFileNotice,
@@ -291,6 +294,7 @@ export function ContentArea({
       onReviewMarkerClick={onReviewMarkerClick}
       onCreateCommentFromSelection={onCreateCommentFromSelection}
       suggestions={suggestions}
+      reviewTools={reviewTools}
       agentChanges={agentChanges}
       agentFileNotice={agentFileNotice}
       onDismissAgentFileNotice={onDismissAgentFileNotice}

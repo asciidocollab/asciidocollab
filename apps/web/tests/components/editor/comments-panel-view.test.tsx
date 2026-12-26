@@ -84,16 +84,16 @@ describe('CommentsPanelView', () => {
   test('puts the prev/next thread walk in the header, like the left panel puts its actions there', () => {
     const onStepThread = jest.fn();
     renderView({ canStepThreads: true, onStepThread });
-    const next = screen.getByRole('button', { name: 'Next comment' });
+    const next = screen.getByRole('button', { name: 'Next comment or suggestion' });
     expect(screen.getByText('Comments').parentElement).toBe(next.parentElement?.parentElement);
     fireEvent.click(next);
-    fireEvent.click(screen.getByRole('button', { name: 'Previous comment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous comment or suggestion' }));
     expect(onStepThread).toHaveBeenNthCalledWith(1, 1);
     expect(onStepThread).toHaveBeenNthCalledWith(2, -1);
   });
 
   test('hides the thread walk when there is nothing to step through', () => {
     renderView({ canStepThreads: false });
-    expect(screen.queryByRole('button', { name: 'Next comment' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next comment or suggestion' })).toBeNull();
   });
 });
