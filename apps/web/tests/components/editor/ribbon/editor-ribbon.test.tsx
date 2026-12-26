@@ -586,6 +586,12 @@ describe('EditorRibbon: reviewing', () => {
     expect(offered.onRejectFile).not.toHaveBeenCalled();
   });
 
+  test('leaves this file to choose while its suggestions are not known yet', () => {
+    showReview(review({ decisions: decisions({ acceptable: null, rejectable: null }) }));
+    openMenu('Reject all');
+    expect(screen.getByRole('menuitem', { name: 'In this file' })).not.toHaveAttribute('aria-disabled');
+  });
+
   test('waits while another decision is on its way', () => {
     showReview(review({ decisions: decisions({ busy: true }) }));
     expect(tool('Accept all')).toHaveAttribute('aria-disabled', 'true');

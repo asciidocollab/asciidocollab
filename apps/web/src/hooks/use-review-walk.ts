@@ -129,7 +129,9 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     latest.current += 1;
     setPending(null);
   }, [activeThreadId]);
-  useFileTreeEvents(projectId, { onReviewItemsChanged: () => setNothing(false) });
+  // Whatever was added while the event stream was down is not told afterwards.
+  const maybeSomething = () => setNothing(false);
+  useFileTreeEvents(projectId, { onReviewItemsChanged: maybeSomething, onConnected: maybeSomething });
 
   const leaveFile = useCallback(async (delta: number) => {
     const { projectId: project, fileId: here, documentId: from } = now.current;

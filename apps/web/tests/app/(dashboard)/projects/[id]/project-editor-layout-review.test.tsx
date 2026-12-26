@@ -450,6 +450,19 @@ describe('ProjectEditorLayout — stepping through threads', () => {
     await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3'));
   });
 
+  test('takes a decided suggestion out of the panel’s selection, and goes on from its place', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    const next = screen.getByRole('button', { name: /next thread/i });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    mockThreads = [thread('t1'), thread('t3')];
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', '');
+    fireEvent.click(next);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3');
+  });
+
   test('starts again after the last thread when no other file has any', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();

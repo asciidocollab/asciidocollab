@@ -400,7 +400,7 @@ export function ProjectEditorLayout({
 
   const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
     fileId: selectedFile?.nodeId ?? null,
-    threads: reviewItems.threads,
+    threads: reviewItems.status === 'ready' ? reviewItems.threads : null,
     busy: suggestionDecisions.busy,
     canDecide: canEdit,
     canStep: reviewWalk.canStep,
@@ -935,7 +935,8 @@ export function ProjectEditorLayout({
                       onPendingResolved={() => setPendingAnchor(null)}
                       hoveredItemId={hoveredItemId}
                       setHoveredItemId={setHoveredItemId}
-                      activeThreadId={activeThreadId}
+                      // A decided suggestion stays selected for the next step, but the list no longer has it.
+                      activeThreadId={activeThreadId !== null && threadIdsInOrder.includes(activeThreadId) ? activeThreadId : null}
                       setActiveThreadId={setActiveThreadId}
                       onReattach={(itemId) => { setCommentsPanelOpen(true); setReattachItemId(itemId); }}
                       onMutated={reviewItems.refetch}

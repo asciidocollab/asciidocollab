@@ -71,13 +71,16 @@ describe('useReviewWalk', () => {
     expect(onOpenFile).not.toHaveBeenCalled();
   });
 
-  it('says so when the project has none, until something may have been added', async () => {
+  it.each([
+    ['something changes', () => events.onReviewItemsChanged?.({ type: 'review-items-changed', documentId: null })],
+    ['the event stream is back', () => events.onConnected?.()],
+  ])('says so when the project has none, until %s', async (_what, happen) => {
     mockNext.mockResolvedValue(null);
     const { result } = start({ threadIds: [] });
     expect(result.current.canStep).toBe(true);
     await act(async () => result.current.step(-1));
     expect(result.current.canStep).toBe(false);
-    act(() => events.onReviewItemsChanged?.({ type: 'review-items-changed', documentId: null }));
+    act(happen);
     expect(result.current.canStep).toBe(true);
   });
 

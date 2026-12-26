@@ -20,8 +20,8 @@ export interface ReviewTools {
 export interface ReviewToolsOptions {
   /** The open file, or null while there is none. */
   fileId: string | null;
-  /** The document's review threads. */
-  threads: UseReviewItemsResult['threads'];
+  /** The document's review threads, or null while they are not known. */
+  threads: UseReviewItemsResult['threads'] | null;
   /** Whether a decision is on its way. */
   busy: boolean;
   /** Whether the person may accept and reject. */
@@ -46,7 +46,7 @@ export interface ReviewToolsOptions {
  */
 export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onStep }: ReviewToolsOptions): ReviewTools {
   const [question, setQuestion] = useState<DecideAllQuestion | null>(null);
-  const suggestions = useMemo<SuggestionDto[]>(() => threads.flatMap(({ root }) => root.suggestion ?? []), [threads]);
+  const suggestions = useMemo<SuggestionDto[] | null>(() => threads && threads.flatMap(({ root }) => root.suggestion ?? []), [threads]);
 
   const tools = useMemo(() => {
     return {
@@ -54,8 +54,8 @@ export function useReviewTools({ fileId, threads, busy, canDecide, canStep, onSt
       onStep,
       decisions: canDecide
         ? {
-            acceptable: suggestions.filter(({ outcome }) => outcome === 'OPEN').length,
-            rejectable: suggestions.filter(({ outcome }) => outcome !== 'ACCEPTING').length,
+            acceptable: suggestions && suggestions.filter(({ outcome }) => outcome === 'OPEN').length,
+            rejectable: suggestions && suggestions.filter(({ outcome }) => outcome !== 'ACCEPTING').length,
             busy,
             onAcceptFile: () => setQuestion({ verdict: 'accept', fileId }),
             onRejectFile: () => setQuestion({ verdict: 'reject', fileId }),

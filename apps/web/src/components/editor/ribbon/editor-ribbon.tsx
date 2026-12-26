@@ -82,10 +82,10 @@ export interface RibbonSettingsProperties {
 
 /** Accept and reject for every suggestion in the open document, or in the whole project. */
 export interface RibbonSuggestionDecisions {
-  /** How many in the open document can be accepted now. */
-  acceptable: number;
-  /** How many in the open document can be rejected now, outdated ones included. */
-  rejectable: number;
+  /** How many in the open document can be accepted now; null while that is not known. */
+  acceptable: number | null;
+  /** How many in the open document can be rejected now, outdated ones included; null while that is not known. */
+  rejectable: number | null;
   /** Whether a decision is on its way; another one waits for it. */
   busy: boolean;
   /** Shows those of the open document and asks whether to accept them. */
@@ -330,8 +330,8 @@ function ToolMenu({
 const NOTHING_TO_DECIDE = 'No suggestions here';
 const IN_PROJECT = 'In the whole project';
 
-function inThisFile(count: number): string {
-  return count === 0 ? 'In this file' : `In this file (${count})`;
+function inThisFile(count: number | null): string {
+  return count === null || count === 0 ? 'In this file' : `In this file (${count})`;
 }
 
 /** One reach of Accept all or Reject all. */

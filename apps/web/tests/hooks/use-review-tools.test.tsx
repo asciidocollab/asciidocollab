@@ -30,6 +30,10 @@ describe('useReviewTools', () => {
     expect(result.current.tools).toMatchObject({ canStep: true, decisions: { acceptable: 1, rejectable: 2, busy: false } });
   });
 
+  it('does not take comments it has not read for none', () => {
+    expect(start({ threads: null }).result.current.tools.decisions).toMatchObject({ acceptable: null, rejectable: null });
+  });
+
   it('shows the list first for every decision', () => {
     const { result } = start({ threads });
     act(() => result.current.tools.decisions?.onAcceptFile());
