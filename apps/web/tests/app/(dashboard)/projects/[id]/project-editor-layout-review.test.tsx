@@ -199,7 +199,7 @@ let mockThreads: { root: { id: string; resolvedAt: string | null; suggestion?: S
 let mockRanges: { id: string; from?: number; to?: number }[] = [];
 let mockAnchorStates = new Map<string, string>();
 jest.mock('@/hooks/use-review-items', () => ({
-  useReviewItems: () => ({
+  useReviewItems: ({ documentId }: { documentId: string }) => ({
     threads: mockThreads,
     ranges: mockRanges,
     anchorStates: mockAnchorStates,
@@ -208,7 +208,8 @@ jest.mock('@/hooks/use-review-items', () => ({
     error: null,
     refetch: mockRefetchReview,
     includeResolved: true,
-    setIncludeResolved: jest.fn(), status: 'ready',
+    setIncludeResolved: jest.fn(),
+    status: documentId === '' ? 'loading' : 'ready',
   }),
 }));
 const mockAgentChanges = jest.fn();
