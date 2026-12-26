@@ -2,6 +2,7 @@
 export { CreateProjectUseCase } from './project/create-project';
 export { RenameFileUseCase } from './file-tree/rename-file';
 export { DeleteFileUseCase } from './file-tree/delete-file';
+export { SettleSetAsideFilesUseCase, type SettledFiles } from './file-tree/settle-set-aside-files';
 export { AddMemberUseCase } from './members/add-member';
 export type { AddMemberInput } from './members/add-member';
 export { FindUsersToAddUseCase } from './members/find-users-to-add';
