@@ -37,6 +37,7 @@ import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider }
 import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
 import { useReviewTools } from '@/hooks/use-review-tools';
+import { useReviewWalk } from '@/hooks/use-review-walk';
 import { useSuggestionAccept } from '@/hooks/use-suggestion-accept';
 import { useAgentFileNotice } from '@/hooks/use-agent-file-notice';
 import { useAgentChanges } from '@/hooks/use-agent-changes';
@@ -294,7 +295,7 @@ export function ProjectEditorLayout({
     return () => { cancelled = true; };
   }, [projectId, userId]);
 
-  // Every root in document order — the sequence the prev/next arrows walk. Resolved threads are
+  // Every root in document order — the sequence Previous and Next walk within this file. Resolved threads are
   // included: the arrows step through ALL comments, so a resolved one is never skipped over.
   // It shares the rail's ordering rule so the arrows visit the cards in exactly the order they appear
   // in the rail (including where a detached thread lands).
@@ -309,16 +310,6 @@ export function ProjectEditorLayout({
     [reviewItems.threads],
   );
 
-  // Step the focused thread through every comment in document order, wrapping at both ends.
-  const stepActiveThread = useCallback((delta: number) => {
-    if (threadIdsInOrder.length === 0) return;
-    const current = activeThreadId ? threadIdsInOrder.indexOf(activeThreadId) : -1;
-    const nextIndex = current === -1
-      ? (delta > 0 ? 0 : threadIdsInOrder.length - 1)
-      : (current + delta + threadIdsInOrder.length) % threadIdsInOrder.length;
-    setActiveThreadId(threadIdsInOrder[nextIndex]);
-  }, [threadIdsInOrder, activeThreadId]);
-
   // The right panel may be closed, on its Writing view, or on the project's list: whatever starts or points at a
   // comment of this file has to show the file's list, or the form it opens stays out of sight.
   const showThreads = useCallback(() => {
@@ -326,20 +317,6 @@ export function ProjectEditorLayout({
     setRightPanelTab('comments');
     setCommentsView('threads');
   }, [setCommentsPanelOpen, setRightPanelTab]);
-
-  // The toolbar's steps work with the panel closed, so they also open it on the comment they reach.
-  const stepFromToolbar = useCallback((delta: number) => {
-    showThreads();
-    stepActiveThread(delta);
-  }, [showThreads, stepActiveThread]);
-
-  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
-    fileId: selectedFile?.nodeId ?? null,
-    threads: reviewItems.threads,
-    decisions: suggestionDecisions,
-    canDecide: canEdit,
-    onStep: stepFromToolbar,
-  });
 
   // A review marker was clicked in the editor: open the panel, switch to the per-file threads view
   // (the marker belongs to this file), and focus that thread.
@@ -376,6 +353,37 @@ export function ProjectEditorLayout({
   } = useEditorNavigation({ projectIndex, getProjectIndex, refreshProjectIndex });
   // Stable, like `openRefactor`: the memoized editor toolbar takes both.
   const openGoToSymbol = useCallback(() => setGoToSymbolOpen(true), [setGoToSymbolOpen]);
+
+  // Previous and Next go through the comments of the whole project. They also work with the panel closed, so they open
+  // it on the comment they reach.
+  const focusThread = useCallback((id: string) => {
+    showThreads();
+    setActiveThreadId(id);
+  }, [showThreads]);
+  const threadsSettled = useMemo(() => {
+    const placed = new Set(reviewItems.ranges.map(({ id }) => id));
+    return threadIdsInOrder.every((id) => placed.has(id) || reviewItems.anchorStates.get(id) === 'detached');
+  }, [threadIdsInOrder, reviewItems.ranges, reviewItems.anchorStates]);
+  const reviewWalk = useReviewWalk({
+    projectId,
+    fileId: selectedFile?.nodeId ?? null,
+    documentId: editorCollab?.documentId ?? null,
+    threadIds: threadIdsInOrder,
+    settled: threadsSettled,
+    activeThreadId,
+    onFocus: focusThread,
+    pathOf: symbolPathOf,
+    onOpenFile: handleNavigateToFile,
+  });
+
+  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
+    fileId: selectedFile?.nodeId ?? null,
+    threads: reviewItems.threads,
+    decisions: suggestionDecisions,
+    canDecide: canEdit,
+    canStep: reviewWalk.canStep,
+    onStep: reviewWalk.step,
+  });
 
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
@@ -597,6 +605,15 @@ export function ProjectEditorLayout({
           <span>Select the new passage in the editor, then choose <strong>Comment</strong> to reattach.</span>
           <Button size="toolbar" variant="outline" layout="end" onClick={() => setReattachItemId(null)}>
             Cancel
+          </Button>
+        </div>
+      )}
+
+      {reviewWalk.failed && (
+        <div className="flex items-center gap-3 border-b bg-destructive/10 px-3 py-1.5 text-xs text-foreground shrink-0" role="alert">
+          <span>Could not find out which other files have comments. Try again in a moment.</span>
+          <Button size="toolbar" variant="outline" layout="end" onClick={reviewWalk.dismissFailure}>
+            Dismiss
           </Button>
         </div>
       )}
@@ -887,8 +904,8 @@ export function ProjectEditorLayout({
                       view={commentsView}
                       onViewChange={setCommentsView}
                       // An AsciiDoc file has the steps in its toolbar; other text files have no such toolbar.
-                      canStepThreads={threadIdsInOrder.length > 0 && !(selectedFile !== null && isAsciiDocFile(selectedFile.nodeName))}
-                      onStepThread={stepActiveThread}
+                      canStepThreads={reviewWalk.canStep && !(selectedFile !== null && isAsciiDocFile(selectedFile.nodeName))}
+                      onStepThread={reviewWalk.step}
                       projectId={projectId}
                       documentId={editorCollab.documentId}
                       ydoc={editorCollab.doc}

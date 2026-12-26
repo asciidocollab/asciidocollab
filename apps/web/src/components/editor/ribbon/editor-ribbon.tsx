@@ -114,10 +114,10 @@ export interface RibbonReview {
    * @param to - Offset just past it.
    */
   onSuggest: (from: number, to: number) => void;
-  /** Whether the document has comments or suggestions to go through. */
+  /** Whether the project may have comments or suggestions to go through. */
   canStep: boolean;
   /**
-   * Goes to another comment or suggestion, in document order.
+   * Goes to another comment or suggestion, in document order and then into the next file.
    *
    * @param delta - 1 for the next one, -1 for the previous one.
    */
@@ -188,9 +188,9 @@ function SymbolActions({ onGoToSymbol, onRefactor }: { onGoToSymbol?: () => void
   );
 }
 
-const NOTHING_TO_STEP = 'No comments or suggestions in this document';
+const NOTHING_TO_STEP = 'No comments or suggestions in this project';
 
-/** The two steps through the document's comments and suggestions. */
+/** The two steps through the project's comments and suggestions. */
 const REVIEW_STEPS = [
   { id: 'previous-review', name: 'Previous', tooltip: 'Previous comment or suggestion', delta: -1, Icon: ChevronUp },
   { id: 'next-review', name: 'Next', tooltip: 'Next comment or suggestion', delta: 1, Icon: ChevronDown },
@@ -568,16 +568,16 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
   const reviewGroups = (): RowItem[][] => {
     if (review === undefined) return [];
     const reviewItem = (
-      { id, name, icon, tooltip, reason, nameRank, keepRank, act }:
-      { id: string; name: string; icon: ReactNode; tooltip: string; reason: string | false; nameRank: number; keepRank: number; act: () => void },
+      { id, name, icon, tooltip, reason, nameRank, keepRank, act, delta }:
+      { id: string; name: string; icon: ReactNode; tooltip: string; reason: string | false; nameRank: number; keepRank: number; act: () => void; delta?: number },
     ): RowItem => ({
       id, nameRank, keepRank,
       render: (named) => (named ? (
-        <Button size="toolbar" variant="ghost" icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} onClick={act}>
+        <Button size="toolbar" variant="ghost" icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} data-review-step={delta} onClick={act}>
           {name}
         </Button>
       ) : (
-        <IconButton size="toolbar" label={name} icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} onClick={act} />
+        <IconButton size="toolbar" label={name} icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} data-review-step={delta} onClick={act} />
       )),
       more: [{ kind: 'action', id, name, reason: reason || null, leavesEditor: true, onSelect: act }],
     });
@@ -601,7 +601,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
       }),
     ];
     const steps = REVIEW_STEPS.map(({ id, name, tooltip, delta, Icon }) =>
-      reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 97, reason: !review.canStep && NOTHING_TO_STEP, act: () => review.onStep(delta) }));
+      reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 97, delta, reason: !review.canStep && NOTHING_TO_STEP, act: () => review.onStep(delta) }));
     const bulkItem = (id: string, name: string, icon: ReactNode, keepRank: number, entries: readonly DecideAllEntry[]): RowItem => ({
       id, nameRank: 3, keepRank,
       render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} onRan={focusEditor} />,
@@ -765,7 +765,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
             <span className="flex-1" />
             <SymbolActions onGoToSymbol={onGoToSymbol} onRefactor={onRefactor && refactorAtCursor} />
             {!canEdit && review !== undefined && REVIEW_STEPS.map(({ id, tooltip, delta, Icon }) => (
-              <IconButton key={id} size="toolbar" label={tooltip} icon={<Icon />} disabledReason={!review.canStep && NOTHING_TO_STEP} onClick={() => review.onStep(delta)} />
+              <IconButton key={id} size="toolbar" label={tooltip} icon={<Icon />} disabledReason={!review.canStep && NOTHING_TO_STEP} data-review-step={delta} onClick={() => review.onStep(delta)} />
             ))}
             {!canEdit && (
               <IconButton

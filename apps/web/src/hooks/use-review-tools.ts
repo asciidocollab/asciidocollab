@@ -27,8 +27,10 @@ export interface ReviewToolsOptions {
   decisions: Pick<SuggestionDecisions, 'accept' | 'busy'>;
   /** Whether the person may accept and reject. */
   canDecide: boolean;
+  /** Whether there may be comments or suggestions to go through. */
+  canStep: boolean;
   /**
-   * Goes to another comment or suggestion, in document order.
+   * Goes to another comment or suggestion of the project.
    *
    * @param delta - 1 for the next one, -1 for the previous one.
    */
@@ -36,18 +38,17 @@ export interface ReviewToolsOptions {
 }
 
 /**
- * Prepares the Review tab: the steps through the document's comments, and accepting or rejecting all
+ * Prepares the Review tab: the steps through the project's comments, and accepting or rejecting all
  * suggestions of the file or of the project. Accepting those of the open file happens at once, since
  * they are in view and it can be undone; everything else shows its list first.
  *
  * @param options - The open file, its threads and what a press does.
  * @returns What the toolbar needs, and the question to show.
  */
-export function useReviewTools({ fileId, threads, decisions, canDecide, onStep }: ReviewToolsOptions): ReviewTools {
+export function useReviewTools({ fileId, threads, decisions, canDecide, canStep, onStep }: ReviewToolsOptions): ReviewTools {
   const { accept, busy } = decisions;
   const [question, setQuestion] = useState<DecideAllQuestion | null>(null);
   const suggestions = useMemo<SuggestionDto[]>(() => threads.flatMap(({ root }) => root.suggestion ?? []), [threads]);
-  const canStep = threads.length > 0;
 
   const tools = useMemo(() => {
     const acceptable = suggestions.filter(({ outcome }) => outcome === 'OPEN');

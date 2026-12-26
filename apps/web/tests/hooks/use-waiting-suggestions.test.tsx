@@ -87,4 +87,14 @@ describe('useWaitingSuggestions', () => {
     await act(async () => first.resolve(page([suggestionDto()])));
     expect(result.current.waiting).toEqual({ kind: 'ready', suggestions: [suggestionDto({ id: 's2' })] });
   });
+
+  it('drops a failure that comes after another file was asked for', async () => {
+    const first = Promise.withResolvers<Partial<Response>>();
+    fetchMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(page([suggestionDto({ id: 's2' })]));
+    const { result, rerender } = renderHook(({ file }) => useWaitingSuggestions('p1', file), { initialProps: { file: 'f1' } });
+    rerender({ file: 'f2' });
+    await waitFor(() => expect(result.current.waiting.kind).toBe('ready'));
+    await act(async () => first.reject(new Error('offline')));
+    expect(result.current.waiting.kind).toBe('ready');
+  });
 });

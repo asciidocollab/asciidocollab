@@ -15,7 +15,7 @@ const accept = jest.fn().mockResolvedValue(undefined);
 const onStep = jest.fn();
 
 function start(changes: Partial<ReviewToolsOptions> = {}) {
-  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], decisions: { accept, busy: false }, canDecide: true, onStep, ...changes }));
+  return renderHook(() => useReviewTools({ fileId: 'f1', threads: [], decisions: { accept, busy: false }, canDecide: true, canStep: true, onStep, ...changes }));
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -56,7 +56,7 @@ describe('useReviewTools', () => {
     expect(result.current.tools).toEqual({ canStep: true, onStep, decisions: undefined });
   });
 
-  it('has nothing to step through in a document without comments', () => {
-    expect(start().result.current.tools.canStep).toBe(false);
+  it('passes on that there is nothing to step through', () => {
+    expect(start({ canStep: false }).result.current.tools.canStep).toBe(false);
   });
 });
