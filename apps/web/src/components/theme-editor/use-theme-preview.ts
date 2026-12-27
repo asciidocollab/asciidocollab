@@ -307,7 +307,7 @@ function unresolvedThemeResources({ referenced, available, isAnswered, projectPa
  * cosmetic: `<1>` and `<2>` become indistinguishable, so the list below the block can no longer be
  * matched to the lines it annotates.
  *
- * Deliberately silent when the theme, or one it extends, declares a `font_catalog`: it may well name a font that
+ * Deliberately silent when the theme ends up with a `font_catalog`: it may well name a font that
  * has the glyphs, and this cannot know without reading the font file. Under-warning is the correct
  * failure here — see `theme-diagnostics.ts`, which is built around not crying wolf.
  *
@@ -321,7 +321,7 @@ function unresolvedThemeResources({ referenced, available, isAnswered, projectPa
 export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] {
   // The renderer drops a theme it cannot read completely, and its own default theme has the glyphs.
   if (chain.broken) return [];
-  if (chain.entries.some(({ theme }) => theme !== undefined && theme.fontFamilies.length > 0)) return [];
+  if (resolveThemeChain(chain).result.fontFamilies.length > 0) return [];
 
   return [
     {

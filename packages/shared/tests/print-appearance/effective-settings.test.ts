@@ -305,6 +305,20 @@ describe('a value that uses one set further down', () => {
     expect(judged('heading:\n  h2-font-size: $quote-font-size\nquote:\n  font-size: 40\n', 'heading.h2-font-size')).toMatchObject({ state: 'calculated' });
   });
 
+  it('is judged by the value of before when a line further down sets it again', () => {
+    const above = 'heading:\n  font-color: $base_font_color\nbase:\n  font-color: transparent\n';
+    expect(judged(above, 'heading.font-color')).toEqual({ state: 'calculated', result: '333333' });
+    const parent = { 'a.yml': 'brand:\n  main: bananas\n' };
+    const text = 'extends: ./a.yml\nheading:\n  font-color: $brand-main\nbrand:\n  main: FF0000\n';
+    const { judgement } = settingsOf(text, parent).get('heading.font-color') ?? {};
+    expect(judgement).toMatchObject({ state: 'not-accepted' });
+    expect(judgement).not.toHaveProperty('setLater');
+  });
+
+  it('is judged by the value of before when it calculates with itself', () => {
+    expect(judged('base:\n  font-size: $base_font_size * 2\n', 'base.font-size')).toEqual({ state: 'calculated', result: 21 });
+  });
+
   it('says nothing of an order when no line sets it', () => {
     const judgement = judged('heading:\n  h2-font-color: $brand-main\n', 'heading.h2-font-color');
     expect(judgement).toMatchObject({ state: 'not-accepted' });
@@ -349,3 +363,22 @@ it('takes eight times as long for eight times as many roles, and not the square 
   timeForRoles(250);
   expectWithinBudget(timeForRoles(2000) / timeForRoles(250), 16);
 }, 60_000);
+
+describe('a list of fonts', () => {
+  it.each(['font:\n  catalog: {}\n', 'font:\n  catalog:\n', 'font_catalog: ~\n'])('without fonts takes away the inherited ones: %j', (text) => {
+    const settings = settingsOf(`extends: default\n${text}`);
+    expect(settings.get('font.catalog')).toMatchObject({ state: 'defined', value: [], equalsInherited: false });
+    expect(settingsOf(`extends: default\n${text}base:\n  font-family: Noto Serif\n`).get('base.font-family')?.judgement).toMatchObject({ state: 'not-accepted' });
+  });
+
+  it('that only adds, and adds nothing, leaves them', () => {
+    const settings = settingsOf('extends: default\nfont:\n  catalog:\n    merge: true\n');
+    expect(settings.get('font.catalog')?.value).toContain('Noto Serif');
+  });
+});
+
+it('has the name that the renderer stores each setting under, with that of a role as written', () => {
+  const settings = settingsOf('extends: default\nrole:\n  big-red:\n    font-size: 20\n');
+  expect(settings.get('role.big-red.font-size')?.flat).toBe('role_big-red_font_size');
+  expect(settings.get('base.font-size')?.flat).toBe('base_font_size');
+});

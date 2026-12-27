@@ -99,6 +99,11 @@ describe('what a change does not reach', () => {
     expect(limits(settings, 'heading.font-color').join(' ')).not.toContain('evel 2');
   });
 
+  it('names a role with a hyphen in its name that is calculated from it further up', () => {
+    const settings = settingsOf('role:\n  big-red:\n    font-size: $base_font_size * 2\nbase:\n  font-size: 12\n');
+    expect(limits(settings, 'base.font-size').join(' ')).toMatch(/big-red.*calculated further up in the file/i);
+  });
+
   it('names what is calculated from it further up, which has the value of before', () => {
     const settings = settingsOf('heading:\n  h1-font-size: $base_font_size * 2\n  h2-font-size: $base_font_size\nbase:\n  font-size: 14\ncode:\n  font-size: $base_font_size\n');
     expect(limits(settings, 'base.font-size')).toContain('Headings › Level 1 › Size and Headings › Level 2 › Size are calculated further up in the file and will not change.');

@@ -386,11 +386,13 @@ class Planner {
   /** Take settings out of the file. Nothing may calculate with those that no other theme has. */
   private remove(keys: ReadonlySet<string>, lost: ReadonlySet<string>): Planned {
     const removed = this.source.definitions.filter(({ key }) => keys.has(key));
-    const shared = removed.find(({ indirect }) => indirect);
+    // A list of fonts takes away the inherited ones also with nothing in it.
+    const empty = keys.has(FONTS_KEY) ? this.source.blocks.filter(({ key, childColumn }) => childColumn === undefined && (key === FONTS_KEY || key.startsWith(`${FONTS_KEY}_`))) : [];
+    const shared = [...removed, ...empty].find(({ indirect }) => indirect);
     if (shared !== undefined) return { refused: { reason: 'shared', line: shared.line } };
     const users = this.source.definitions.filter((definition) => !keys.has(definition.key) && isInEffect(definition) && themeReferences(definition.value).some((name) => lost.has(name)));
     if (removed.length > 0 && users.length > 0) return { refused: { reason: 'used', lines: [...new Set(users.map(({ line }) => line))] } };
-    return { edits: this.file.remove(removed), keys };
+    return { edits: this.file.remove(removed, empty), keys };
   }
 
   /** Everything that the file says about a role or a kind of admonition, also what a later line replaces. */
@@ -515,7 +517,7 @@ function linesOf(definitions: readonly ThemeDefinition[]): string {
 /** Whether a file says the same as before with one name changed. */
 function holdsRenamed(source: ThemeSource, after: string, renaming: Renaming, text: string): boolean {
   const result = readThemeSource(after);
-  const rest = ({ families, mergesFamilies, parents, definitions }: ThemeSource, file: string): string => JSON.stringify([families, mergesFamilies, parents, commentsOf(file, definitions).map(({ from, to }) => file.slice(from, to))]);
+  const rest = ({ families, mergesFamilies, declaresFamilies, parents, definitions }: ThemeSource, file: string): string => JSON.stringify([families, mergesFamilies, declaresFamilies, parents, commentsOf(file, definitions).map(({ from, to }) => file.slice(from, to))]);
   return result.problem === undefined && linesRenamed(source.definitions, renaming) === linesOf(result.definitions) && rest(source, text) === rest(result, after);
 }
 
@@ -531,7 +533,7 @@ function untouched(text: string, source: ThemeSource, { keys, font, dropsFonts =
   return JSON.stringify([
     definitions.map(({ key, path, text: value, replacedBy }) => [key, path, value.trimEnd(), replacedBy === undefined]),
     dropsFonts ? [] : source.families.filter(({ name }) => name !== font?.name),
-    font === undefined && !dropsFonts && source.mergesFamilies,
+    font === undefined && !dropsFonts && [source.declaresFamilies, source.mergesFamilies],
     isExtendsChange ? [] : source.parents,
     commentsOf(text, source.definitions).map(({ from, to }) => text.slice(from, to)).toSorted(),
   ]);

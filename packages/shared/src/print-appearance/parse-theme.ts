@@ -98,6 +98,11 @@ export interface ParsedTheme {
    */
   readonly fontCatalogueMerges: boolean;
   /**
+   * Whether the document has a catalogue at all. One that names no family, or that is no mapping, still
+   * takes the place of the one it inherits (`theme_loader.rb:137`).
+   */
+  readonly declaresFontCatalogue: boolean;
+  /**
    * How many entries precede the document's font declarations in document order.
    *
    * The renderer expands the catalogue's paths against the values it has loaded up to the point the
@@ -3091,6 +3096,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
         fontFamilies: [],
         fontFallbacks: undefined,
         fontCatalogueMerges: false,
+        declaresFontCatalogue: false,
         fontCatalogueEntryIndex: 0,
         mappingKeys: new Set(),
         expandedOnlyStrings: [],
@@ -3154,6 +3160,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
       fontFamilies,
       fontFallbacks: notes.fontFallbacks,
       fontCatalogueMerges: notes.fontCatalogueMerges ?? false,
+      declaresFontCatalogue: notes.fontFamilies !== undefined,
       fontCatalogueEntryIndex: notes.at ?? entries.length,
       mappingKeys,
       expandedOnlyStrings: notes.expandedOnly ?? [],

@@ -23,10 +23,10 @@ import type { ThemeChain, ThemeChainEntry } from './theme-chain';
 function effectiveFontFamilies(
   inherited: readonly ThemeFontFamily[],
   own: readonly ThemeFontFamily[],
-  merges: boolean,
+  { declaresFontCatalogue, fontCatalogueMerges }: ParsedTheme,
 ): readonly ThemeFontFamily[] {
-  if (own.length === 0) return inherited;
-  if (!merges) return own;
+  if (!declaresFontCatalogue) return inherited;
+  if (!fontCatalogueMerges) return own;
   const byName = new Map(inherited.map((family) => [family.name, family]));
   for (const family of own) byName.set(family.name, family);
   return [...byName.values()];
@@ -276,7 +276,7 @@ export function applyTheme(theme: ParsedTheme, onto: ThemeState, budget: Expansi
   return {
     ...(refusal === undefined ? {} : { refusal }),
     values: afterCatalogue.values,
-    fontFamilies: effectiveFontFamilies(onto.fontFamilies, families, theme.fontCatalogueMerges),
+    fontFamilies: effectiveFontFamilies(onto.fontFamilies, families, theme),
     fontFallbacks: fallbacks === NEGATION_REFUSED || theme.fontFallbacks === undefined ? onto.fontFallbacks : fallbacks,
     unresolved: [...beforeCatalogue.unresolved, ...afterCatalogue.unresolved],
     oversized: [...beforeCatalogue.oversized, ...afterCatalogue.oversized],
@@ -318,7 +318,7 @@ export interface ResolvedChain {
 
 /** The font keys, which are no settings of the cascade, by the part of a theme that declares them. */
 const FONT_KEYS = [
-  ['font_catalog', ({ fontFamilies }: ParsedTheme) => fontFamilies.length > 0],
+  ['font_catalog', ({ declaresFontCatalogue }: ParsedTheme) => declaresFontCatalogue],
   ['font_fallbacks', ({ fontFallbacks }: ParsedTheme) => fontFallbacks !== undefined],
 ] as const;
 

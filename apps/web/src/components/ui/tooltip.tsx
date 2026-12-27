@@ -50,12 +50,20 @@ if (typeof document !== "undefined") {
 export function Tooltip({ content, children, side = "bottom", comesAndGoes = false }: TooltipProperties) {
   const provided = React.useContext(HasProvider);
   const [open, setOpen] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = React.useState<HTMLElement | null>(null);
   // Nobody says that it closes when its text goes. It must not come back by itself with the next text.
   if (open && !content) setOpen(false);
   if (!content && !comesAndGoes) return children;
+  const changeOpen = (next: boolean) => {
+    // The browser draws a panel in its top layer above everything else, so the tooltip has to be in the panel.
+    if (next) setPanel(trigger.current?.closest<HTMLElement>("[popover]") ?? null);
+    setOpen(next);
+  };
   const tooltip = (
-    <TooltipPrimitive.Root open={open && Boolean(content)} onOpenChange={setOpen}>
+    <TooltipPrimitive.Root open={open && Boolean(content)} onOpenChange={changeOpen}>
       <TooltipPrimitive.Trigger
+        ref={trigger}
         asChild
         onFocus={(event) => {
           if (!movingFocus) event.preventDefault();
@@ -63,7 +71,7 @@ export function Tooltip({ content, children, side = "bottom", comesAndGoes = fal
       >
         {children}
       </TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Portal container={panel}>
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}

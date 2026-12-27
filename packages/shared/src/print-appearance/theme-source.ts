@@ -95,6 +95,8 @@ export interface ThemeSource {
   readonly families: readonly ThemeFontFamily[];
   /** Whether the fonts of the themes it is based on stay available. */
   readonly mergesFamilies: boolean;
+  /** Whether it has a list of fonts, which can be empty and then takes away the inherited ones. */
+  readonly declaresFamilies: boolean;
   /** Settings and whole blocks that a later line replaces. */
   readonly repeated: readonly (ThemeDefinition | ThemeBlock)[];
   /** Settings the renderer does not know. */
@@ -314,7 +316,7 @@ class PlaceReader {
   }
 }
 
-const EMPTY: ThemeSource = { definitions: [], blocks: [], parents: [], families: [], mergesFamilies: false, repeated: [], unrecognised: [] };
+const EMPTY: ThemeSource = { definitions: [], blocks: [], parents: [], families: [], mergesFamilies: false, declaresFamilies: false, repeated: [], unrecognised: [] };
 
 /**
  * Read where a theme file writes its settings.
@@ -331,13 +333,14 @@ export function readThemeSource(text: string, facts?: readonly SettingFact[]): T
   reader.read(nodes.document.contents, { key: '', path: [], at: undefined, indirect: isMarked(nodes.document.contents), replacedBy: undefined });
   reader.settle();
   const { definitions, blocks } = reader;
-  const { extendsTargets, fontFamilies, fontCatalogueMerges } = result.theme;
+  const { extendsTargets, fontFamilies, fontCatalogueMerges, declaresFontCatalogue } = result.theme;
   return {
     definitions,
     blocks,
     parents: extendsTargets,
     families: fontFamilies,
     mergesFamilies: fontCatalogueMerges,
+    declaresFamilies: declaresFontCatalogue,
     repeated: [...definitions, ...blocks].filter(({ replacedBy }) => replacedBy !== undefined),
     unrecognised: definitions.filter(({ path }) => judgeKey(path.join('.'), facts).state !== 'known'),
   };

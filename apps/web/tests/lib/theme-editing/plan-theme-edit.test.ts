@@ -327,6 +327,11 @@ describe('the fonts a theme declares', () => {
     expect(change(`${OWN}  fallbacks: [M+ 1p Fallback]\n`, reset('font.catalog'))).toBe('extends: default\nfont:\n    # ours\n  fallbacks: [M+ 1p Fallback]\n');
     expect(change(OWN, reset('font.catalog'))).toBe('extends: default\n    # ours\n');
     expect(change('extends: default\nfont_catalog:\n  Brand: brand.ttf\n', reset('font.catalog'))).toBe('extends: default\n');
+    expect(change('extends: default\nfont:\n  catalog:\n', reset('font.catalog'))).toBe('extends: default\n');
+    expect(change('extends: default\nfont:\n  catalog: {}\n', reset('font.catalog'))).toBe('extends: default\n');
+    expect(change('extends: default\nfont:\n  catalog:\n    Brand: {}\n  fallbacks: []\n', reset('font.catalog'))).toBe('extends: default\nfont:\n  fallbacks: []\n');
+    expect(change('extends: default\nnone: &none {}\nfont:\n  catalog: *none\n', reset('font.catalog'))).toEqual({ reason: 'shared', line: 4 });
+    expect(change('extends: default\nfont_catalog: ~\n', reset('font.catalog'))).toBe('extends: default\n');
     expect(change('font_catalog:\n  Brand: brand.ttf\nbase:\n  font-size: 9\n', reset('font.catalog'))).toBe('base:\n  font-size: 9\n');
     expect(change('font_catalog:\n  Brand: brand.ttf\nbase:\n  font-family: Brand\n', reset('font.catalog'))).toEqual({ reason: 'font-used', lines: [4] });
   });

@@ -220,22 +220,6 @@ describe('populateProject', () => {
     expect(result.rootPresent).toBe(true);
   });
 
-  it('writes the themes again that the project theme may extend, since a render changes them too', () => {
-    const vfs = new FakeVfs();
-    const snapshot = makeSnapshot({
-      files: { 'main.adoc': '= V1\n', 'house-theme.yml': 'extends: ./fonts.yaml\n', 'fonts.yaml': 'font: {}\n' },
-      rootPath: 'main.adoc',
-      themePath: 'house-theme.yml',
-    });
-    populateProject(vfs, snapshot);
-
-    const result = populateProject(vfs, snapshot, { changedPaths: [] });
-
-    expect(result.written.toSorted()).toEqual(
-      ['fonts.yaml', 'house-theme.yml', 'main.adoc'].map((path) => `${PROJECT_ROOT}/${path}`),
-    );
-  });
-
   it('ignores the delta when the VFS holds a different project’s population', () => {
     const vfs = new FakeVfs();
     populateProject(vfs, makeSnapshot({ files: { 'book.adoc': '= Book\n' }, rootPath: 'book.adoc' }));

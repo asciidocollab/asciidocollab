@@ -210,10 +210,11 @@ export class ThemeText {
    * Take settings out, with every heading that has nothing left in it. Comments stay.
    *
    * @param definitions - The settings.
+   * @param empty - Headings to take out that had nothing in them before.
    * @returns The changes.
    */
-  remove(definitions: readonly ThemeDefinition[]): TextEdit[] {
-    const removed = new Set<Place>(definitions);
+  remove(definitions: readonly ThemeDefinition[], empty: readonly ThemeBlock[] = []): TextEdit[] {
+    const removed = new Set<Place>([...definitions, ...empty]);
     for (const block of this.source.blocks.toSorted((a, b) => b.path.length - a.path.length)) {
       const inside = this.places.filter(({ path, keyFrom }) => path.length === block.path.length + 1 && keyFrom > block.keyTo && keyFrom < block.to);
       if (inside.length > 0 && inside.every((place) => removed.has(place))) removed.add(block);

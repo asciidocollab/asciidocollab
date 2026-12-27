@@ -31,6 +31,8 @@ const CASES = [
   { id: 'with one file for every style', themePath: 'house-theme.yml', theme: themeWith('\n      normal: fonts/Brand.ttf\n      bold: fonts/Brand.ttf\n      italic: fonts/Brand.ttf\n      bold_italic: fonts/Brand.ttf') },
   { id: 'with a variable in its path', themePath: 'house-theme.yml', theme: `dir: fonts\n${themeWith('$dir/Brand.ttf')}` },
   // The decoded file is there in the place of the WOFF2 one.
+  { id: 'as a WOFF2 file', themePath: 'house-theme.yml', theme: themeWith('woff2/Brand-Bold.woff2') },
+  { id: 'as a WOFF2 file by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand-Bold.woff2') },
   { id: 'as a WOFF2 file whose name is put together from variables', themePath: 'house-theme.yml', theme: `dir: woff2\ntail: -Bold.woff2 # was old.woff2\n${themeWith('$dir/Brand$tail')}` },
   { id: 'with an escape for a space', themePath: 'house-theme.yml', theme: themeWith('my%20fonts/Brand%20Sans.ttf') },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },

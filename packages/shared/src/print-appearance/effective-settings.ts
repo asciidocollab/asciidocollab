@@ -35,6 +35,8 @@ export type SettingWinner = SettingOverride | { readonly option: string; readonl
 
 /** What is known about a setting in one theme. */
 export interface EffectiveSetting extends SettingValue {
+  /** The name the renderer stores it under, such as `role_big-red_font_color`. Definitions have it as their key. */
+  readonly flat: string;
   /** The setting. That of a role, an admonition or a font has a `<name>` in its key. */
   readonly fact: SettingFact;
   /** The name the author chose, for a setting of a role or an admonition. */
@@ -162,9 +164,10 @@ class EffectiveSettingsReader {
     const { broken, unresolved, inherited: before, result } = this.resolved;
     const [definition, ...rest] = this.definitions.get(flat) ?? [];
     const counts = definition !== undefined && definition.replacedBy === undefined;
-    const isCatalogue = flat === 'font_catalog' && source.families.length > 0;
+    const isCatalogue = flat === 'font_catalog' && source.declaresFamilies;
     const option = OPTION_SETTINGS.get(key);
     const common = {
+      flat,
       fact,
       ...(family === undefined ? {} : { family }),
       ineffective: counts || definition === undefined ? rest : [definition, ...rest],
@@ -180,7 +183,7 @@ class EffectiveSettingsReader {
     // Without the theme it refers to, what a value comes to cannot be told.
     const own = broken && unresolved.has(flat) ? {} : this.valueOf(subject);
     const inherited = broken ? undefined : (setIn(before, subject) ?? this.valueWithoutThemes(subject, this.filledWithout(flat)));
-    const judged = this.judge(subject, definition, own.value);
+    const judged = this.judge(subject, definition);
     return {
       ...common,
       state: 'defined',
@@ -192,15 +195,18 @@ class EffectiveSettingsReader {
   }
 
   /** Judge what this theme sets, with the values that the renderer has at that line. */
-  private judge({ flat, fact }: Subject, definition: ThemeDefinition | undefined, value: unknown): Judgement {
-    const { broken, unresolved, result } = this.resolved;
+  private judge({ flat, fact }: Subject, definition: ThemeDefinition | undefined): Judgement {
+    const { broken, unresolved, result, refusal } = this.resolved;
     const fonts = this.fonts;
     if (broken) return judgeValue(fact, definition?.value);
     const judged = judgeValue(fact, definition?.value, { fonts, values: result.values });
-    if (definition === undefined || judged.state !== 'calculated' || !unresolved.has(flat)) return judged;
-    // The renderer reads from the top down, and leaves the name of a setting that comes later as it is.
+    const value = fontValueOf(flat, result) ?? result.values.get(flat);
+    if (definition === undefined || value === undefined || refusal !== undefined || themeReferences(definition.value).length === 0) return judged;
+    // The renderer reads from the top down. A setting that is set again further down had another value at this
+    // line, and the name of one that has none yet is left as it is.
     const loaded = judgeValue(fact, value, { fonts, values: new Map() });
-    if (loaded.state !== 'not-accepted') return judged;
+    if (loaded.state !== 'not-accepted') return judged.state === 'calculated' ? judged : { state: 'calculated' };
+    if (!unresolved.has(flat)) return loaded;
     const [later] = [...new Set(themeReferences(definition.value))]
       .flatMap((name) => this.definitions.get(name)?.find(({ keyFrom }) => keyFrom > definition.keyFrom) ?? [])
       .toSorted((a, b) => a.keyFrom - b.keyFrom);

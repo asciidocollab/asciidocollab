@@ -145,60 +145,29 @@ describe('createMountAssetsStage', () => {
     expect(result.diagnostics ?? []).toEqual([]);
   });
 
-  it('repoints the project theme font catalogue from the .woff2 base name to the decoded .ttf', async () => {
-    // The theme references each font by base name within `pdf-fontsdir`; a stale `.woff2` catalogue
-    // entry would fail to embed (extension dispatch) even though the mounted bytes are TTF.
+  it('leaves every file with the name of a decoded font as written, as a theme can be shown in the document too', async () => {
     const woff2 = new Uint8Array([0x77, 0x4F, 0x46, 0x32]);
+    const files = {
+      'main.adoc': 'include::theme/brand.yml[]\n',
+      'theme/brand.yml': 'extends: ./fonts.yml\nfont:\n  catalog:\n    Brand: Brand-Regular.woff2\n',
+      'theme/fonts.yml': 'font:\n  catalog:\n    Other: Brand-Regular.woff2\n',
+      'example.yaml': 'font: Brand-Regular.woff2\n',
+    };
     const snapshot = makeSnapshot({
-      themePath: 'theme/brand.yml',
-      fontPaths: ['fonts/Brand-Regular.woff2', 'fonts/Brand-Bold.woff2'],
-      binaryAssets: {
-        'fonts/Brand-Regular.woff2': woff2,
-        'fonts/Brand-Bold.woff2': woff2,
-      },
-    });
-    const vfs = makeVfs();
-    // Simulate populate: the theme catalogue and both .woff2 fonts are already mounted under /project.
-    vfs.writeText(
-      '/project/theme/brand.yml',
-      'font:\n  catalog:\n    Brand:\n      normal: Brand-Regular.woff2\n      bold: Brand-Bold.woff2\n',
-    );
-    vfs.writeFile('/project/fonts/Brand-Regular.woff2', woff2);
-    vfs.writeFile('/project/fonts/Brand-Bold.woff2', woff2);
-
-    const result = await createMountAssetsStage({ fontConverter: makeFontConverter() }).run(makeContext(snapshot, vfs));
-
-    const theme = vfs.readText('/project/theme/brand.yml') ?? '';
-    expect(theme).toContain('Brand-Regular.ttf');
-    expect(theme).toContain('Brand-Bold.ttf');
-    expect(theme).not.toContain('.woff2');
-    // Both decoded fonts are materialized under their `.ttf` names; the `.woff2` assets are dropped.
-    expect(vfs.exists('/project/fonts/Brand-Regular.ttf')).toBe(true);
-    expect(vfs.exists('/project/fonts/Brand-Bold.ttf')).toBe(true);
-    expect(vfs.exists('/project/fonts/Brand-Regular.woff2')).toBe(false);
-    expect(result.diagnostics ?? []).toEqual([]);
-  });
-
-  it('repoints a font that only a theme the project theme extends names', async () => {
-    const woff2 = new Uint8Array([0x77, 0x4F, 0x46, 0x32]);
-    const snapshot = makeSnapshot({
-      files: {
-        'main.adoc': 'Brand-Regular.woff2',
-        'theme/brand.yml': 'extends: ./fonts.yml\n',
-        'theme/fonts.yml': 'font:\n  catalog:\n    Brand: Brand-Regular.woff2\n',
-      },
+      files,
       themePath: 'theme/brand.yml',
       fontPaths: ['theme/Brand-Regular.woff2'],
       binaryAssets: { 'theme/Brand-Regular.woff2': woff2 },
     });
     const vfs = makeVfs();
-    for (const [path, content] of Object.entries(snapshot.files)) vfs.writeText(`/project/${path}`, content);
+    for (const [path, content] of Object.entries(files)) vfs.writeText(`/project/${path}`, content);
+    vfs.writeFile('/project/theme/Brand-Regular.woff2', woff2);
 
     await createMountAssetsStage({ fontConverter: makeFontConverter() }).run(makeContext(snapshot, vfs));
 
-    expect(vfs.readText('/project/theme/fonts.yml')).toBe('font:\n  catalog:\n    Brand: Brand-Regular.ttf\n');
-    // A document that happens to name the file is not a theme.
-    expect(vfs.readText('/project/main.adoc')).toBe('Brand-Regular.woff2');
+    for (const [path, content] of Object.entries(files)) expect(vfs.readText(`/project/${path}`)).toBe(content);
+    expect(vfs.exists('/project/theme/Brand-Regular.ttf')).toBe(true);
+    expect(vfs.exists('/project/theme/Brand-Regular.woff2')).toBe(false);
   });
 
   it('leaves a theme that names no decoded font untouched', async () => {

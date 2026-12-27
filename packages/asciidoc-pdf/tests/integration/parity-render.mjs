@@ -201,10 +201,9 @@ function buildSnapshot(fixtureDir, manifest) {
 //
 // Asciidoctor-PDF/prawn embeds only TTF/OTF and dispatches on the file extension, so a project that
 // ships WOFF2 web fonts must have each WOFF2 losslessly decompressed back to the sfnt (TTF/OTF) it
-// wraps, materialized under a `.ttf` name, the `.woff2` dropped, and the theme's font catalogue
-// repointed to the `.ttf`. Rather than reimplement that here, this harness runs the app's OWN
+// wraps, materialized under a `.ttf` name, and the `.woff2` dropped. Rather than reimplement that here, this harness runs the app's OWN
 // `createMountAssetsStage` against the live VM VFS (exactly as the worker does, after populate and
-// before convert) so the `theme-fonts-woff2` fixture guards the real production decode/repoint path.
+// before convert) so the `theme-fonts-woff2` fixture guards the real production decode path.
 // The stage's injected `FontConverter` uses the same codec the app uses (fonteditor-core's WOFF2
 // module, whose wasm loads from a local file — no network). A fixture that ships no WOFF2 font never
 // invokes the decoder, so the TTF-only fixtures render through the unchanged path.
@@ -284,7 +283,7 @@ async function renderWithEngine(snapshot) {
   await vm.warmup();
   populateProject(vm, snapshot);
   // The shipping asset-mount stage: decode each WOFF2 already mounted under /project to the TTF it
-  // wraps, drop the `.woff2`, and repoint the theme catalogue — all in the VFS the convert reads.
+  // wraps, and drop the `.woff2` — all in the VFS the convert reads.
   await mountAssets(vm, snapshot);
 
   // Resolve the fixture's enabled extensions through the SAME registry a real render uses. Reading

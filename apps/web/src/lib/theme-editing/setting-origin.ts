@@ -116,8 +116,6 @@ function namesText(names: readonly string[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const flat = (key: string): string => key.replaceAll(/[.-]/g, '_');
-
 /**
  * Say what a change of a setting will not reach: more specific settings with a value of their own, what
  * other themes have already calculated from it, and exports for which the project decides.
@@ -139,16 +137,15 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
   }
   for (const winner of overriddenBy) {
     if ('option' in winner) texts.push(`This project’s PDF options set the ${lowerFirst(fact.label)} to ${valueLabel(fact.key, setting, winner.value === '' ? true : winner.value)}, so its exports use that. The sample does not show it.`);
-    else if (!follows.has(flat(winner.key))) (winner.when === 'prepress' ? forPress : always).add(winner.key);
+    else if (!follows.has(settings.get(winner.key)?.flat ?? '')) (winner.when === 'prepress' ? forPress : always).add(winner.key);
   }
   const early = new Set<string>();
   // Only then, as this is asked for every row after every change, and there are hundreds of both.
   if (calculatedByParents.length > 0 || above.size > 0) {
     const calculated = new Set(calculatedByParents);
-    for (const key of settings.keys()) {
-      const name = flat(key);
-      if (calculated.has(name)) always.add(key);
-      if (above.has(name)) early.add(key);
+    for (const [key, { flat }] of settings) {
+      if (calculated.has(flat)) always.add(key);
+      if (above.has(flat)) early.add(key);
     }
   }
   const isHere = (key: string) => settings.get(key)?.state === 'defined';

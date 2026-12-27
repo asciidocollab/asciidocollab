@@ -652,8 +652,7 @@ const READABLE_SHIM = [
 
 /**
  * Ruby prelude that finds the decoded file of a WOFF2 font. The asset stage puts a `.ttf` in the place of
- * the `.woff2` and changes the name in the theme, which it cannot do for a name that the theme puts together
- * from variables. Here the renderer has the finished name. A `.woff2` that is still there was not decoded.
+ * the `.woff2`, and the theme keeps the name it has. A `.woff2` that is still there was not decoded.
  */
 const DECODED_FONT_SHIM = [
   'module ::AsciidocollabDecodedFonts',

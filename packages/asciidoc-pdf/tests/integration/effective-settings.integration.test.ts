@@ -76,6 +76,11 @@ const CHAINS: readonly ThemeCase[] = [
   chain('an icon in two places', 'admonition:\n  icon:\n    tip: {size: 5, stroke-color: FF0000}\nadmonition_icon_tip:\n  size: 6\n'),
   chain('emptied settings', 'extends: default\nbase:\n  border-color: ~\nheading:\n  font-family: ~\ncode:\n  font-family: ~\ntable:\n  border-color: ~\nlist:\n  indent: false\n'),
   chain('old names', 'extends: default\nbase:\n  align: left\nblockquote:\n  font-size: 9\nliteral:\n  font-color: AA0000\nrole:\n  x: {align: center}\n'),
+  chain('a font list without fonts', 'extends: default\nfont:\n  catalog: {}\n'),
+  chain('a font list without a value', 'extends: default\nfont:\n  catalog:\n'),
+  chain('a flat font list without a value', 'extends: default\nfont_catalog: ~\n'),
+  chain('a font list that adds nothing', 'extends: default\nfont:\n  catalog:\n    merge: true\n'),
+  chain('a value from before another one of the same setting', 'extends: default\nheading:\n  font-color: $base_font_color\nbase:\n  font-color: transparent\n'),
   chain('repeated blocks', 'base:\n  font-size: 9\nheading:\n  font-size: 1\nbase:\n  font-color: 112233\n'),
   chain('merges and aliases', 'x: &x {font-size: 9, font-style: bold}\nbase:\n  <<: *x\n  font-size: 8\nheading: *x\n'),
   chain('every way to write a colour', 'base:\n  font-color: f00\nlink:\n  font-color: [0, 128, 255]\nheading:\n  font-color: "#ABC"\ncode:\n  font-color: 000000\nsidebar:\n  background-color: transparent\ntable:\n  border-color: [1, 2]\n'),
@@ -126,7 +131,7 @@ function loadedValue(table: Readonly<Record<string, unknown>>, key: string): unk
   // A role keeps its name as written.
   const role = /^role\.(.+)\.([a-z-]+)$/.exec(key);
   if (role) return table[`role_${role[1]}_${role[2].replaceAll('-', '_')}`];
-  if (flat === 'font_catalog') return table[flat] ? Object.keys(table[flat]) : undefined;
+  if (flat === 'font_catalog') return Object.keys(table[flat] ?? {});
   return withCharacters(table[flat]);
 }
 
@@ -139,7 +144,9 @@ function differences(theme: ThemeCase, table: Readonly<Record<string, unknown>>)
     const actual = loadedValue(table, key);
     // Following a more general setting is the converter's work, so the table has nothing or the same.
     if (follows && (actual === undefined || actual === null || actual === false)) return [];
-    return JSON.stringify(rounded(value)) === JSON.stringify(rounded(actual)) ? [] : [{ key, editor: value, renderer: actual }];
+    // No list of fonts and an empty one are the same.
+    const expected = key === 'font.catalog' ? (value ?? []) : value;
+    return JSON.stringify(rounded(expected)) === JSON.stringify(rounded(actual)) ? [] : [{ key, editor: value, renderer: actual }];
   });
 }
 

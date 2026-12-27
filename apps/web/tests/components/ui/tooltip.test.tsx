@@ -18,4 +18,17 @@ describe('Tooltip', () => {
     rerender(button('Not connected'));
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  it('is inside the panel of its control, as the browser draws a panel above everything outside it', () => {
+    render(
+      <div popover="manual" data-testid="panel">
+        <Tooltip content="Not available here">
+          <button type="button">Save</button>
+        </Tooltip>
+      </div>
+    );
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => screen.getByRole('button', { hidden: true }).focus());
+    expect(screen.getByTestId('panel')).toContainElement(screen.getByRole('tooltip', { hidden: true }));
+  });
 });

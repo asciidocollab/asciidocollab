@@ -127,7 +127,7 @@ export function settingsOfName(settings: ReadonlyMap<string, EffectiveSetting>, 
       .filter((fact) => familyOf(fact) === family)
       .map((fact) => {
         const key = fact.key.replace('<name>', name);
-        return [key, settings.get(key) ?? { ...NOT_SET, fact, family: name }];
+        return [key, settings.get(key) ?? { ...NOT_SET, flat: fact.key.split('<name>').map((part) => part.replaceAll(/[.-]/g, '_')).join(name), fact, family: name }];
       }),
   );
 }
