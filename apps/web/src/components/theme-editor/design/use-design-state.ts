@@ -14,6 +14,8 @@ export interface HeldRows {
   readonly keys: ReadonlySet<string>;
   /** Whether it is among the less common settings. */
   readonly inMore: boolean;
+  /** Whether it is where the same setting of all levels is side by side. */
+  readonly ofLevels: boolean;
 }
 
 /** What a member has opened and chosen in the Design view. None of it is in the file. */
@@ -74,7 +76,7 @@ export function heldRows(target: Element): HeldRows | undefined {
   if (target.closest('[data-control]') === null) return undefined;
   const { setting } = target.closest<HTMLElement>('[data-setting]')?.dataset ?? {};
   const { comparedWith } = target.closest<HTMLElement>('[data-compared-with]')?.dataset ?? {};
-  return { keys: new Set([setting, comparedWith].filter((key) => key !== undefined)), inMore: target.closest('[data-more]') !== null };
+  return { keys: new Set([setting, comparedWith].filter((key) => key !== undefined)), inMore: target.closest('[data-more]') !== null, ofLevels: target.closest('[data-levels]') !== null };
 }
 
 /**

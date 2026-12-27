@@ -94,7 +94,8 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
       data-testid={testId}
       style={place}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        // A list that was open in it has taken the key already, to close itself.
+        if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         anchor.current?.focus();
@@ -107,7 +108,8 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
       }}
       className={cn(
         SCROLL_AREA_CLASS,
-        "fixed m-0 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border bg-popover p-0 text-sm text-popover-foreground shadow-md focus:outline-none",
+        // An open list in it turns the pointer off for the whole page, and a press here is to close only the list.
+        "pointer-events-auto fixed m-0 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border bg-popover p-0 text-sm text-popover-foreground shadow-md focus:outline-none",
         width === "wide" ? "w-96" : "w-72"
       )}
     >

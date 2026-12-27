@@ -61,7 +61,7 @@ export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, pr
   const source = useMemo(() => (isNeeded ? readThemeSource(text, facts) : undefined), [text, facts, isNeeded]);
   // While somebody types, the text cannot be read at every moment.
   const lastRead = useRef(NOTHING_READ);
-  if (source !== undefined && source.problem === undefined) lastRead.current = { text, source };
+  if (source !== undefined && source.problem === undefined && source !== lastRead.current.source) lastRead.current = { text, source };
   const read = isNeeded ? lastRead.current : undefined;
 
   const worked = useMemo(() => {

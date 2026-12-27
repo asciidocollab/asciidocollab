@@ -82,9 +82,10 @@ interface SidesFieldProperties extends FieldBasics {
  */
 export function SidesField({ settingKey, form, shown, onAll, onSide, ...basics }: SidesFieldProperties) {
   const areEqual = shown.every(({ text }) => text === shown[0].text);
-  const [picked, setPicked] = useState<'all' | 'each'>();
-  // One field cannot show values that differ.
-  const mode = areEqual ? (picked ?? 'all') : 'each';
+  const [mode, setMode] = useState<'all' | 'each'>('all');
+  // One field cannot show values that differ. There stays one for each when they become the same, as the
+  // member can be on the way to another value in one of them.
+  if (!areEqual && mode === 'all') setMode('each');
   const many = form.order.length > 2;
   return (
     <div className="min-w-0 space-y-2">
@@ -93,7 +94,7 @@ export function SidesField({ settingKey, form, shown, onAll, onSide, ...basics }
         kind="radio"
         label={`${basics.label}: which sides`}
         value={mode}
-        onChange={setPicked}
+        onChange={setMode}
         options={[
           { value: 'all', label: many ? 'All sides' : 'Both', tooltip: areEqual ? undefined : 'These values differ' },
           { value: 'each', label: many ? 'Each side' : 'Each' },

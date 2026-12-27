@@ -28,7 +28,7 @@ export function ComparedParts({ entries, design, general }: PartsProperties & { 
 export function LevelsSideBySide({ entries, design }: PartsProperties): React.JSX.Element {
   const [{ setting: first }] = entries;
   return (
-    <div role="group" aria-label={`${first.fact.label} of each level`} className="space-y-1 px-3 py-1.5">
+    <div role="group" data-levels="" aria-label={`${first.fact.label} of each level`} className="space-y-1 px-3 py-1.5">
       <h4 className="text-sm">{first.fact.label} of each level</h4>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
         {entries.map(({ key, setting }) => (

@@ -129,6 +129,31 @@ test.describe('the controls in the YAML of a theme', () => {
     await expectFile(page, THEME.replace('page:\n  size: bananas', ''));
   });
 
+  test('choose one of several values in a list, which leaves the popup open', async ({ page }) => {
+    await openThemeToChange(page);
+    await editorContent(page).focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText('table:\n  grid-style: [dashed, solid]\n');
+    await change(page, 'Tables, Whole table, inner line style').click();
+    const columns = popup(page).getByRole('combobox', { name: /columns$/ });
+    await columns.click();
+    await expect(page.getByRole('option', { name: 'Dotted' })).toBeInViewport({ ratio: 1 });
+    // A press beside the list closes the list, and no more than that.
+    await popup(page).click({ position: { x: 5, y: 5 } });
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(popup(page)).toBeVisible();
+
+    await columns.click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(popup(page)).toBeVisible();
+
+    await columns.click();
+    await page.getByRole('option', { name: 'Dotted' }).click();
+    await expectFile(page, `${THEME}table:\n  grid-style: [dashed, dotted]\n`);
+    await expect(popup(page)).toBeVisible();
+  });
+
   test('let a viewer read a value and change nothing', async ({ page, browser }) => {
     const viewer = await createViewerInProject(page, projectId);
     const context = await browser.newContext();

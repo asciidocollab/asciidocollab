@@ -31,29 +31,34 @@ interface SettingGroupProperties {
 
 interface FrameProperties {
   group: Group;
-  state: DesignState;
+  /** What closes the group and opens it again. Without it, the group is always open. */
+  state?: DesignState;
   /** What can be done with the group as a whole, at the right of its heading. */
   action?: React.ReactNode;
   children: React.ReactNode;
 }
 
-/** The heading of a group, which opens and closes it. What is closed is not drawn. */
+/** The heading of a group, which can open and close it. What is closed is not drawn. */
 function GroupFrame({ group, state, action, children }: FrameProperties) {
   const id = useId();
-  const isOpen = !state.folded.has(group.id);
+  const isOpen = state === undefined || !state.folded.has(group.id);
   const Mark = isOpen ? ChevronDown : ChevronRight;
   return (
     <section aria-labelledby={id} data-group={group.id} className="border-b py-1.5">
       <div className="flex items-center gap-2 pr-3">
         <h3 className="min-w-0 flex-1">
-          <Pressable
-            aria-expanded={isOpen}
-            className="flex w-full items-center gap-1 rounded px-2 py-1 text-sm font-semibold"
-            onClick={() => state.choose((now) => ({ folded: toggled(now.folded, group.id) }))}
-          >
-            <Mark className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span id={id}>{group.label}</span>
-          </Pressable>
+          {state === undefined ? (
+            <span id={id} className="block px-3 py-1 text-sm font-semibold">{group.label}</span>
+          ) : (
+            <Pressable
+              aria-expanded={isOpen}
+              className="flex w-full items-center gap-1 rounded px-2 py-1 text-sm font-semibold"
+              onClick={() => state.choose((now) => ({ folded: toggled(now.folded, group.id) }))}
+            >
+              <Mark className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span id={id}>{group.label}</span>
+            </Pressable>
+          )}
         </h3>
         {action}
       </div>
@@ -117,7 +122,8 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
   const hasParts = parts.length > 0;
   const firstChanged = (names: readonly string[], isIn: (entry: NamedSetting, name: string) => boolean) => (showsAll ? undefined : names.find((name) => listed.some((entry) => isIn(entry, name))));
   const { part: heldPart, side: heldSide } = entries.find(({ key }) => held?.keys.has(key))?.setting.fact ?? {};
-  const chosen = state.parts[group.id] ?? heldPart;
+  // The sizes of all levels are shown with the first part, whichever level is being changed.
+  const chosen = state.parts[group.id] ?? (heldPart !== undefined && held?.ofLevels ? parts.at(0) : heldPart);
   const part = (chosen !== undefined && parts.includes(chosen) ? chosen : undefined) ?? firstChanged(parts, ({ setting }, name) => setting.fact.part === name) ?? parts.at(0) ?? '';
   const sides = group.sides ?? [];
   const side = state.side ?? heldSide ?? firstChanged(sides, ({ setting }, name) => isInPart(setting.fact, part, name)) ?? sides.at(0);
@@ -179,10 +185,10 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
   );
 }
 
-/** What a search found in one part of the document. */
+/** What a search found in one part of the document. It is shown also when the group is closed in the list. */
 export function FoundGroup(properties: Omit<SettingGroupProperties, 'showsAll'>): React.JSX.Element {
   return (
-    <GroupFrame group={properties.group} state={properties.state}>
+    <GroupFrame group={properties.group}>
       <FoundSettings {...properties} />
     </GroupFrame>
   );

@@ -474,6 +474,15 @@ describe('the parts of a group', () => {
     press('All levels');
     expect(within(screen.getByRole('group', { name: 'Size of each level' })).getAllByRole('spinbutton')).toHaveLength(1);
   });
+
+  it.each([true, false])('stays at the sizes of all levels while one of them is changed, with every setting listed: %s', (listsAll) => {
+    open('heading:\n  font-color: 111111\n  h3-font-size: 19\n');
+    if (listsAll) press('All settings');
+    const size = screen.getByRole('spinbutton', { name: 'Headings, Level 3, size' });
+    act(() => size.focus());
+    expect(size).toBeInTheDocument();
+    expect(size).toHaveFocus();
+  });
 });
 
 describe('the search', () => {
@@ -491,6 +500,16 @@ describe('the search', () => {
     open();
     search(query);
     expect(rows()).toContain('heading.h2-font-color');
+  });
+
+  it('shows what it finds in a group that is closed', () => {
+    open('page:\n  size: A5\n');
+    press('Page');
+    expect(rows()).toEqual([]);
+    search('page size');
+    expect(rows()).toContain('page.size');
+    search('');
+    expect(rows()).toEqual([]);
   });
 
   it('shows the first of many and the rest on request', () => {

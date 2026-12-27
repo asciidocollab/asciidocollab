@@ -322,6 +322,15 @@ describe('a setting with several sides', () => {
     expect(screen.getByRole('radio', { name: 'Each side' })).toBeChecked();
   });
 
+  it('keeps one field for each side when their values become the same, until one field is asked for', () => {
+    open('page.margin', 'page:\n  margin: [2in, 2in, 2in, 3in]\n');
+    const left = amount('Page, margins, left');
+    type(left, '2in');
+    expect(amount('Page, margins, left')).toBe(left);
+    fireEvent.click(screen.getByRole('radio', { name: 'All sides' }));
+    expect(amount('Page, margins')).toHaveValue('2in');
+  });
+
   it('has colours and words for sides too', () => {
     open('table.border-color', 'table:\n  border-color: [111111, 222222, 333333, 444444]\n');
     type(field(/bottom, code$/), 'none');

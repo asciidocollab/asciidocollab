@@ -57,6 +57,21 @@ describe('the control of a value in the YAML', () => {
     expect(within(popup()).queryByText(/not accepted/)).toBeNull();
   });
 
+  it('stays open for the list of one of several values', () => {
+    const view = open('extends: default\ntable:\n  grid-style: [dashed, solid]\n');
+    press('Tables, Whole table, inner line style');
+    const columns = within(popup()).getByRole('combobox', { name: /columns$/ });
+    act(() => columns.focus());
+    fireEvent.keyDown(columns, { key: 'Enter' });
+    // What is outside of the popup is drawn below it, and closes it when it gets the focus.
+    fireEvent.keyDown(within(popup()).getByRole('listbox'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.keyDown(within(popup()).getByRole('combobox', { name: /columns$/ }), { key: 'Enter' });
+    fireEvent.keyDown(within(popup()).getByRole('option', { name: 'Dotted' }), { key: 'Enter' });
+    expect(text(view)).toContain('grid-style: [dashed, dotted]');
+    expect(popup()).toBeInTheDocument();
+  });
+
   it('says beforehand what overrides it', () => {
     open(THEME, { projectOptions: { 'pdf-page-size': 'Letter' } });
     press('Page, size');

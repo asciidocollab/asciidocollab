@@ -141,6 +141,10 @@ export function Select<Value extends string>({
   "data-testid": testId,
 }: SelectProperties<Value>) {
   const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLSpanElement>(null);
+  // Inside a panel in the top layer, the list has to be in it too: it would be drawn under the panel
+  // otherwise, and the panel would close as the focus leaves it.
+  const [panel, setPanel] = React.useState<HTMLElement | null>(null);
   const chosen = options.find((option) => option.value === value);
   const reason = disabledReason || null;
   const closedKeys = useClosedKeys(options, value, (option) => onChange(option.value));
@@ -162,12 +166,15 @@ export function Select<Value extends string>({
   return (
     // The box to position the hidden native select in that Radix adds inside a form. Without it that
     // element sits at the end of the page and makes the page longer.
-    <span className={cn("relative", layout === "fill" ? "block w-full min-w-0" : "inline-block max-w-full shrink-0")}>
+    <span ref={box} className={cn("relative", layout === "fill" ? "block w-full min-w-0" : "inline-block max-w-full shrink-0")}>
       <SelectPrimitive.Root
         value={toKey(value)}
         disabled={disabled}
         open={open && !disabled && reason === null}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          setPanel(box.current?.closest<HTMLElement>("[popover]") ?? null);
+          setOpen(next);
+        }}
         onValueChange={(next) => {
           const picked = options.find((option) => toKey(option.value) === next);
           if (picked !== undefined) onChange(picked.value);
@@ -209,7 +216,7 @@ export function Select<Value extends string>({
             </SelectPrimitive.Icon>
           </SelectPrimitive.Trigger>
         </Tooltip>
-        <SelectPrimitive.Portal>
+        <SelectPrimitive.Portal container={panel}>
           <SelectPrimitive.Content
             position="popper"
             sideOffset={4}
