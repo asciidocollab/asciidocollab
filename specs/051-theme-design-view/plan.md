@@ -22,7 +22,7 @@ It is **one delivery: one branch and one pull request**. Inside it, work is orde
 
 **Project Type**: Web application in a pnpm monorepo
 
-**Performance Goals**: A control responds within 100 ms while the sample renders. Reading a theme and its chain, about 700 facts and a 300-line file, takes under 16 ms after an edit.
+**Performance Goals**: A control responds within 100 ms while the sample renders. Reading a theme and its chain, about 700 facts and a 300-line file, takes under 16 ms after an edit; this is a design goal, not a test.
 
 **Constraints**: Works offline from any server beyond today's. No text outside the changed value may differ. 96% coverage on new code.
 

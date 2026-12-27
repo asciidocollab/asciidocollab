@@ -45,7 +45,7 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 
 ## SettingFamily
 
-Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts.
+Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts. Roles and custom admonitions can be added and removed by members; fonts are declared through the font control; list markers have fixed names. A name that was added but has no value yet exists only in the open editor.
 
 ## SettingGroup
 
@@ -83,7 +83,7 @@ What a control shows.
 
 ## ThemeEdit
 
-`set value` · `set part` · `reset` · `follow parent` (several keys) · `set parents` · `use project font`. The result is a list of text edits or a refusal with a reason.
+`set value` · `set part` · `reset` · `remove name` · `follow parent` (several keys) · `set parents` · `use project font`. The result is a list of text edits or a refusal with a reason.
 
 **States of a setting**
 

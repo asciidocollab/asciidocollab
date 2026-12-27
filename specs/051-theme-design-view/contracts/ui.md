@@ -68,9 +68,17 @@ A group whose settings repeat for several parts has a switch. The chosen part sh
 - In "In this theme", a part without changes says "This theme sets nothing here", with "Show all settings".
 - **Compare**: opens the setting for every part, in place, in either list. Sizes of the six heading levels have no general value and are side by side under "All levels".
 
+## Roles and other names
+
+Roles and custom admonitions have the same switch, with one entry for each name in the theme or its parents. Under it are the way to use the chosen name, "Remove role" and "Add role".
+
+- **Add** asks for the name and shows how to use it: `[.warning]#text#`. The file does not change until the first value is set.
+- A name that exists, is empty, or cannot be used in a document is refused with the reason.
+- **Remove role** removes its settings from this file, as one undo step. It is offered only for names set in this theme, and says so when the parent still has it.
+
 ## Colour
 
-The colour area, a hue bar, a code field, the colours the theme already uses, and "None" where the setting accepts `transparent`. The swatch in the Design view opens it with one press. Print (CMYK) colours are shown as written until another colour is picked.
+The colour area, a hue bar, a code field, the colours the theme already uses, and "None" where the setting accepts `transparent`. The swatch in the Design view opens it with one press. While dragging, the swatch follows at once; the file and the sample change when the drag ends or pauses for 400 ms, as one undo step. Print (CMYK) colours are shown as written until another colour is picked.
 
 ## Rules
 
