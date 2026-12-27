@@ -16,11 +16,14 @@ export interface ParentOption {
   readonly path?: string;
 }
 
+/** The look that a document has without a theme, as `extends` names it. */
+export const DEFAULT_PARENT = 'default';
+
 const IMPORTANT = ' !important';
 
 /** The themes that come with the renderer, the usual one first. The two old names of others are left out. */
 const BUNDLED: readonly ParentOption[] = [
-  { value: 'default', label: 'Default theme', description: 'What the PDF looks like without a theme' },
+  { value: DEFAULT_PARENT, label: 'Default theme', description: 'What the PDF looks like without a theme' },
   { value: 'default-sans', label: 'Default theme, sans-serif', description: 'The default theme in Noto Sans' },
   { value: 'default-for-print', label: 'Default theme for print', description: 'In black and grey, for a printer' },
   { value: 'default-with-font-fallbacks', label: 'Default theme with more characters', description: 'Has fonts for more scripts and emoji' },

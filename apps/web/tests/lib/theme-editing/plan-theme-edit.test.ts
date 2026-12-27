@@ -64,8 +64,8 @@ describe('setting a value that the file has', () => {
 
 describe('setting a value that the file does not have', () => {
   it.each<Case>([
-    ['starts an empty file', '', set('base.font-size', 14), 'base:\n  font-size: 14\n'],
-    ['goes below the comments of a file without settings', '# mine', set('base.font-size', 14), '# mine\nbase:\n  font-size: 14\n'],
+    ['starts an empty file', '', set('base.font-size', 14), 'extends: default\nbase:\n  font-size: 14\n'],
+    ['goes below the comments of a file without settings', '# mine', set('base.font-size', 14), '# mine\nextends: default\nbase:\n  font-size: 14\n'],
     ['adds the heading it needs', 'extends: default\n', set('heading.h2-font-color', 'AA0000'), 'extends: default\nheading:\n  h2-font-color: AA0000\n'],
     ['adds it to a file whose last line has no end', 'extends: default', set('base.font-size', 14), 'extends: default\nbase:\n  font-size: 14'],
     ['goes under the heading that is there', 'base:\n  font-size: 12 # big\n\nlink:\n  font-color: 333333\n', set('base.font-color', '1A4E8A'), 'base:\n  font-size: 12 # big\n  font-color: 1A4E8A\n\nlink:\n  font-color: 333333\n'],
@@ -106,14 +106,14 @@ describe('setting one part of a value', () => {
     ['that is a colour, of one written as numbers', 'table:\n  grid-color: [1, 2, 3]\n', setPart('table.grid-color', 1, 'FF0000'), 'table:\n  grid-color: [[1, 2, 3], FF0000]\n'],
     ['of a page size in numbers', 'page:\n  size: [400, 600]\n', setPart('page.size', 1, 500), 'page:\n  size: [400, 500]\n'],
     ['of a value that comes from a parent', 'extends: default\n', setPart('page.margin', 3, 9), 'extends: default\npage:\n  margin: [36, 48.24, 48.24, 9]\n'],
-    ['of a length that nothing sets', '', setPart('abstract.padding', 0, 9), 'abstract:\n  padding: [9, 0, 0, 0]\n'],
-    ['of a colour that follows another setting', '', setPart('table.grid-color', 0, 'FF0000'), "table:\n  grid-color: [FF0000, '000000']\n"],
+    ['of a length that nothing sets', '', setPart('abstract.padding', 0, 9), 'extends: default\nabstract:\n  padding: [9, 0, 0, 0]\n'],
+    ['of a colour that follows another setting', '', setPart('table.grid-color', 0, 'FF0000'), "extends: default\ntable:\n  grid-color: [FF0000, '000000']\n"],
   ])('%s', (_label, before, edit, after) => {
     expect(change(before, edit)).toBe(after);
   });
 
   it('leaves the other parts empty when it is not known what they are', () => {
-    expect(planThemeEdit('', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 0, to: 0, insert: 'table:\n  grid-color: [FF0000, ~]\n' }] });
+    expect(planThemeEdit('', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 0, to: 0, insert: 'extends: default\ntable:\n  grid-color: [FF0000, ~]\n' }] });
   });
 
   it('changes nothing when the part has the value already', () => {

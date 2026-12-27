@@ -28,6 +28,7 @@ import {
 } from '@asciidocollab/shared/theme';
 import { FACE_STYLES } from '@/lib/print-preview/font-faces';
 import { distinctName, hasFiles, STYLE_KEYS, type DeclaredFont } from './project-fonts';
+import { DEFAULT_PARENT } from './parent-themes';
 import { nameIn, themeNames, type NameFamily } from './setting-names';
 import { definitionText, textOf } from './setting-input';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
@@ -459,10 +460,22 @@ function usesInheritedFont({ families }: ThemeSource, settings: ReadonlyMap<stri
   );
 }
 
-/**
- * Plan a setting together with the font it names. The changes are planned one after the other, each for
- * the text that those before it leave, and come out as changes to the text as it was.
- */
+/** Plan changes one after the other, each for the text that those before it leave, as changes to the text as it was. */
+function inOrder(text: string, steps: ReadonlyArray<(now: string) => ThemeEditPlan>): ThemeEditPlan {
+  let now = text;
+  let all = ChangeSet.empty(text.length);
+  for (const step of steps) {
+    const planned = step(now);
+    if ('refused' in planned) return planned;
+    all = all.compose(ChangeSet.of(planned.edits.map(({ from, to, insert }) => ({ from, to, insert })), now.length, LINE_END));
+    now = applyTextEdits(now, planned.edits);
+  }
+  const edits: TextEdit[] = [];
+  all.iterChanges((from, to, _fromNow, _toNow, inserted) => edits.push({ from, to, insert: inserted.toString() }));
+  return { edits };
+}
+
+/** Plan a setting together with the font it names. */
 function planFont(text: string, source: ThemeSource, { key, font }: Extract<ThemeEdit, { font: DeclaredFont }>, context: Required<ThemeEditContext>): Planned {
   const { facts, settings, families } = context;
   const setting = targetOf(key, facts);
@@ -478,26 +491,24 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
     ...FACE_STYLES.map((style) => [targetNamed(FONT_CATALOGUE, name, `.${STYLE_KEYS[style]}`), font.paths[style]] as const),
     [setting, name],
   ];
-  let now = text;
-  let all = ChangeSet.empty(text.length);
-  for (const [target, value] of changes) {
-    const planned = new Planner(now, readThemeSource(now, facts), facts, settings).write(target, value);
-    if ('refused' in planned) return planned;
-    all = all.compose(ChangeSet.of(planned.edits.map(({ from, to, insert }) => ({ from, to, insert })), now.length, LINE_END));
-    now = applyTextEdits(now, planned.edits);
-  }
-  const edits: TextEdit[] = [];
-  all.iterChanges((from, to, _fromNow, _toNow, inserted) => edits.push({ from, to, insert: inserted.toString() }));
+  const planned = inOrder(
+    text,
+    changes.map(([target, value]) => (now) => new Planner(now, readThemeSource(now, facts), facts, settings).write(target, value)),
+  );
+  if ('refused' in planned) return planned;
   return {
-    edits,
+    edits: planned.edits,
     keys: new Set(changes.map(([{ flat }]) => flat)),
     value: { key: setting.flat, is: name },
     font: { name, paths: font.paths, merges: source.mergesFamilies || needsMerge },
   };
 }
 
+/** The changes that put something into a file. */
+const SETS_VALUE: ReadonlySet<ThemeEdit['kind']> = new Set(['set-value', 'set-part', 'use-project-font']);
+
 /**
- * Plan a change to a theme file.
+ * Plan a change to a theme file. The first value in an empty file comes with the default theme to base it on.
  *
  * @param text - The file as it is now.
  * @param edit - What to change.
@@ -508,6 +519,10 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
 export function planThemeEdit(text: string, edit: ThemeEdit, context: ThemeEditContext = {}): ThemeEditPlan {
   const source = readThemeSource(text, context.facts);
   if (source.problem !== undefined) return { refused: { reason: 'unreadable' } };
+  // A theme that is based on nothing has no fonts and hardly a look, which nobody wants who sets one value.
+  if (SETS_VALUE.has(edit.kind) && source.definitions.length === 0 && source.blocks.length === 0) {
+    return inOrder(text, [(now) => planThemeEdit(now, { kind: 'set-parents', parents: [DEFAULT_PARENT] }, context), (now) => planThemeEdit(now, edit, context)]);
+  }
   const facts = context.facts ?? themeSettingFacts();
   const { settings = new Map<string, EffectiveSetting>(), families = [] } = context;
   const planned = edit.kind === 'use-project-font' ? planFont(text, source, edit, { facts, settings, families }) : new Planner(text, source, facts, settings).plan(edit);

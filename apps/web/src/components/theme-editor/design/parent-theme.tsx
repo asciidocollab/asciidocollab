@@ -7,15 +7,12 @@ import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
-import { chainProblem, circularParent, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
+import { DEFAULT_PARENT, chainProblem, circularParent, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
 import { refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
 import { ChangedValues, changeCountText } from './changed-values';
 import { Note } from './note';
-
-/** The theme that most others are based on. */
-export const DEFAULT_PARENT = 'default';
 
 /** The themes to choose from, those of the project apart. */
 function selectOptions(options: readonly ParentOption[]): SelectOption[] {

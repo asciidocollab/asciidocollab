@@ -30,7 +30,7 @@ describe('using a font of the project', () => {
 
   it('works in a file that has nothing yet, and under a name that needs quotes', () => {
     const after = use('', { font: { ...BRAND, name: 'No' } });
-    expect(after).toBe(`font:\n  catalog:\n    merge: true\n    'No':\n${STYLES}base:\n  font-family: 'No'\n`);
+    expect(after).toBe(`extends: default\nfont:\n  catalog:\n    merge: true\n    'No':\n${STYLES}base:\n  font-family: 'No'\n`);
   });
 
   it('adds it to a catalogue that keeps the fonts already', () => {

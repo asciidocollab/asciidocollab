@@ -14,7 +14,7 @@ import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { themeSeedContent } from '@/lib/pdf/theme-seed';
 import type { ProjectSnapshot } from '@asciidocollab/asciidoc-pdf';
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
-import type { ThemeChain } from '@asciidocollab/shared/theme';
+import { DEFAULT_THEME_YAML, type ThemeChain } from '@asciidocollab/shared/theme';
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import type { PreviewSnapshotSource } from '@/hooks/use-pdf-preview';
@@ -476,11 +476,11 @@ describe('unavailableCalloutGlyphs', () => {
   });
 
   it('says NOTHING about the content every new theme starts from', () => {
-    // The guard that matters most. `themeSeedContent()` is a copy of the gem's default theme, which
-    // declares its own font catalogue but has no `extends` key — so without the catalogue check this
-    // would fire on the first thing every author ever sees, about callouts that render correctly.
-    // That is precisely the cry-wolf failure this diagnostic is supposed to avoid.
+    // The guard that matters most: a warning about callouts that render correctly, on the first thing
+    // every author ever sees, is precisely the cry-wolf failure this diagnostic is supposed to avoid.
     expect(warns(themeSeedContent())).toBe(false);
+    // What new files were until now: a copy of the renderer's default theme, with fonts but no `extends`.
+    expect(warns(DEFAULT_THEME_YAML)).toBe(false);
   });
 
   it('says nothing about text that does not parse', () => {
