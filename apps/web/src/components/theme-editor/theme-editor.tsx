@@ -18,10 +18,15 @@
  *
  * Both are inherited rather than implemented; the tests assert the inheritance holds.
  */
-import { useMemo, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { EditorView } from '@codemirror/view';
+import { AlertTriangle, Code, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
+import { themeSettingFacts, type EffectiveSetting, type SettingFact } from '@asciidocollab/shared/theme';
+import { Button, IconButton } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { DesignView } from '@/components/theme-editor/design/design-view';
+import { useDesignState } from '@/components/theme-editor/design/use-design-state';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
 import { ThemeValuePopup } from '@/components/theme-editor/theme-value-popup';
@@ -36,8 +41,12 @@ import { EditorChrome } from '@/components/editor/editor-chrome';
 import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { EditorStatusBar } from '@/components/editor/editor-status-bar';
 import type { ConnectionState } from '@/hooks/use-collab-document';
-import { useEditorPreferences } from '@/hooks/use-editor-preferences';
-import { applyThemeEdit } from '@/lib/theme-editing/apply-theme-edit';
+import { useEditorPreferences, type ThemeEditorView } from '@/hooks/use-editor-preferences';
+import { useEditorUndo } from '@/hooks/use-editor-undo';
+import { applyThemeEdit, type ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
+import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { notAcceptedText, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
+import { cn } from '@/lib/utilities';
 
 interface ThemeEditorProperties {
   /** The project the theme belongs to; its converter extensions are read by it. */
@@ -103,6 +112,11 @@ function editorShellStyle(fontSize: number): EditorShellStyle {
   return { '--editor-font-size': `${fontSize}px` };
 }
 
+/** Why no PDF can be made with a value. */
+function stopText({ fact, definition, judgement }: EffectiveSetting): string {
+  return judgement?.state === 'not-accepted' ? notAcceptedText(fact, definition?.text.trim() ?? '', judgement) : '';
+}
+
 /** A YAML theme editor beside a live preview of the built-in sample document. */
 export function ThemeEditor({
   content,
@@ -131,6 +145,8 @@ export function ThemeEditor({
     setTheme,
     setSoftWrap,
     setMinimapEnabled,
+    themeEditorView: shownView,
+    setThemeEditorView,
   } = useEditorPreferences();
 
   const [openValue, setOpenValue] = useState<string>();
@@ -146,7 +162,7 @@ export function ThemeEditor({
     // A second press on the same button closes it.
     onOpenValue: (settingKey) => setOpenValue((open) => (open === settingKey ? undefined : settingKey)),
   });
-  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, isNeeded: openValue !== undefined });
+  const { canUndo, canRedo, undo, redo } = useEditorUndo(view, text);
 
   // Which extension is held OUT of the preview, for comparison. Preview-only: nothing here writes to
   // the project's selection, so what the project renders is unaffected (FR-031b1).
@@ -169,6 +185,47 @@ export function ThemeEditor({
   const { bundle: extensionBundle } = usePdfExtensionBundle(projectId ?? '', previewExtensionIds);
 
   const preview = useThemePreview(text, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles);
+
+  const design = useDesignState();
+  const isDesign = shownView === 'design';
+  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, isNeeded: isDesign || openValue !== undefined || preview.error !== undefined });
+
+  const showView = useCallback(
+    (next: ThemeEditorView) => {
+      setOpenValue(undefined);
+      setThemeEditorView(next);
+    },
+    [setThemeEditorView],
+  );
+  // A line to go to once the text is on the page, as nothing can be scrolled to in a hidden one.
+  const [target, setTarget] = useState<{ readonly line: number }>();
+  const showInYaml = useCallback(
+    (line: number) => {
+      setTarget({ line });
+      showView('yaml');
+    },
+    [showView],
+  );
+  useEffect(() => {
+    if (view === null || isDesign) return;
+    // It measured nothing while it was hidden.
+    view.requestMeasure();
+    if (target === undefined) return;
+    const { from, to } = view.state.doc.line(Math.min(target.line, view.state.doc.lines));
+    view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    view.focus();
+    setTarget(undefined);
+  }, [view, isDesign, target]);
+
+  const changeTheme = useCallback(
+    (edit: ThemeEdit, adjustment?: symbol): ThemeChangeResult =>
+      view === null ? { refused: { reason: 'not-connected' } } : applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective?.settings, families: effective?.theme.families }),
+    [view, isLive, themeSettings, effective],
+  );
+  const readOnlyReason = canEdit ? null : refusalText({ reason: 'read-only' });
+  const disabledReason = readOnlyReason ?? (isLive ? null : refusalText({ reason: 'not-connected' }));
+  // Of what the file sets, the first value with which no PDF can be made.
+  const culprit = preview.error === undefined ? undefined : [...(effective?.settings ?? [])].find(([, { judgement }]) => judgement?.state === 'not-accepted' && judgement.outcome === 'fails');
 
   return (
     // The same shell the AsciiDoc editor uses: the font-size CSS variable and the `data-theme`
@@ -218,13 +275,29 @@ export function ThemeEditor({
                 // of its own, which is one fewer line of chrome in a panel that exists to show the
                 // rendered sample. The path yields space first (`truncate`, `min-w-0`): it is
                 // reference information and carries a `title`, while the control has to stay usable.
-                <span className="flex min-w-0 flex-1 items-center justify-end gap-3">
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                  <SegmentedControl
+                    label="View"
+                    kind="tabs"
+                    value={shownView}
+                    onChange={showView}
+                    options={[
+                      { value: 'design', label: 'Design', icon: <SlidersHorizontal />, id: 'theme-design-tab', controls: 'theme-design-panel' },
+                      { value: 'yaml', label: 'YAML', icon: <Code />, id: 'theme-yaml-tab', controls: 'theme-yaml-panel' },
+                    ]}
+                  />
+                  {canEdit && (
+                    <span className="flex">
+                      <IconButton size="compact" variant="ghost" label="Undo" icon={<Undo2 />} disabledReason={!canUndo && 'Nothing to undo'} onClick={undo} />
+                      <IconButton size="compact" variant="ghost" label="Redo" icon={<Redo2 />} disabledReason={!canRedo && 'Nothing to redo'} onClick={redo} />
+                    </span>
+                  )}
                   <ExtensionComparisonToggle
                     extensions={enabledExtensions}
                     withheldId={withheldExtensionId}
                     onWithhold={setWithheldExtensionId}
                   />
-                  <span className="min-w-0 truncate text-xs text-muted-foreground" title={path}>
+                  <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground" title={path}>
                     <code>{path}</code>
                     {!canEdit && <span className="ml-2">Read-only</span>}
                   </span>
@@ -240,7 +313,23 @@ export function ThemeEditor({
 
             {preview.error !== undefined && (
               <div role="alert" className="border-b px-3 py-2 text-sm text-destructive bg-destructive/10">
-                The sample could not be rendered with this theme: {preview.error.message}
+                {culprit === undefined ? (
+                  <>The sample could not be rendered with this theme: {preview.error.message}</>
+                ) : (
+                  <>
+                    {`${settingTitle(culprit[1])}: ${stopText(culprit[1])} This is the last sample that worked. `}
+                    <Button
+                      size="compact"
+                      variant="outline"
+                      onClick={() => {
+                        design.reveal(...culprit);
+                        showView('design');
+                      }}
+                    >
+                      Go to this setting
+                    </Button>
+                  </>
+                )}
               </div>
             )}
 
@@ -252,19 +341,27 @@ export function ThemeEditor({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   The preview below is the last version that could be read.{' '}
-                  {preview.parseProblem.line === undefined
-                    ? preview.parseProblem.message
-                    : `Line ${preview.parseProblem.line}: ${preview.parseProblem.message}`}
+                  {/* The Design view says itself what is wrong, in the place of its controls. */}
+                  {!isDesign && (preview.parseProblem.line === undefined ? preview.parseProblem.message : `Line ${preview.parseProblem.line}: ${preview.parseProblem.message}`)}
                 </span>
               </div>
             )}
 
+            {isDesign && effective !== undefined && (
+              <div id="theme-design-panel" role="tabpanel" aria-labelledby="theme-design-tab" className="min-h-0 flex-1 overflow-y-auto">
+                <DesignView effective={effective} facts={themeSettings} state={design} onEdit={changeTheme} disabledReason={disabledReason} onShowInYaml={showInYaml} />
+              </div>
+            )}
+            {/* The text stays where it is while it is not shown: every change of a control goes through it. */}
             <div
               ref={container}
+              id="theme-yaml-panel"
+              role="tabpanel"
+              aria-labelledby="theme-yaml-tab"
               data-testid="theme-editor-source"
-              className="min-h-0 flex-1 overflow-auto"
+              className={cn('min-h-0 flex-1 overflow-auto', isDesign && 'hidden')}
             />
-            {view !== null && openValue !== undefined && effective !== undefined && (
+            {view !== null && !isDesign && openValue !== undefined && effective !== undefined && (
               <ThemeValuePopup
                 key={openValue}
                 view={view}
@@ -272,9 +369,7 @@ export function ThemeEditor({
                 effective={effective}
                 facts={themeSettings}
                 canEdit={canEdit}
-                onEdit={(edit, adjustment) =>
-                  applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective.settings, families: effective.theme.families })
-                }
+                onEdit={changeTheme}
                 onClose={() => setOpenValue(undefined)}
               />
             )}

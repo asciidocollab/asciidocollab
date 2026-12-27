@@ -1,0 +1,143 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { ThemeEditor } from '@/components/theme-editor/theme-editor';
+import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
+
+// The real one reaches the PDF worker, which cannot be loaded here.
+jest.mock('@/components/theme-editor/use-theme-preview', () => ({ useThemePreview: jest.fn() }));
+jest.mock('@/components/pdf-preview-panel', () => ({ PdfPreviewPanel: () => null }));
+
+const mockPreview = jest.mocked(useThemePreview);
+const THEME = 'extends: default\n# ours\nbase:\n  font-size: 12\nheading:\n  h2-font-color: FF0000\n';
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  mockPreview.mockReturnValue({ isRendering: false, diagnostics: [] });
+});
+
+function open(properties: Partial<React.ComponentProps<typeof ThemeEditor>> = {}) {
+  render(<ThemeEditor content={THEME} canEdit path="/themes/my-theme.yml" {...properties} />);
+}
+const show = (view: 'Design' | 'YAML') => fireEvent.click(screen.getByRole('tab', { name: view }));
+const yaml = () => screen.getByTestId('theme-editor-source');
+function editor(): EditorView {
+  const content = yaml().querySelector<HTMLElement>('.cm-content');
+  const view = content === null ? null : EditorView.findFromDOM(content);
+  if (view === null) throw new Error('no editor');
+  return view;
+}
+const file = () => editor().state.doc.toString();
+const size = () => screen.getByRole('spinbutton', { name: 'Text, size' });
+function setSize(text: string) {
+  fireEvent.change(size(), { target: { value: text } });
+  fireEvent.keyDown(size(), { key: 'Enter' });
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+const failed = () => mockPreview.mockReturnValue({ isRendering: false, diagnostics: [], error: new Error('undefined method') as never });
+
+describe('the two views of a theme', () => {
+  it('opens in Design and comes back in the view chosen last', () => {
+    open();
+    expect(screen.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
+    expect(size()).toHaveValue('12');
+    show('YAML');
+    expect(screen.queryByRole('spinbutton', { name: 'Text, size' })).not.toBeInTheDocument();
+    expect(yaml()).not.toHaveClass('hidden');
+    expect(JSON.parse(localStorage.getItem('asciidocollab:editor-preferences') ?? '{}')).toMatchObject({ themeEditorView: 'yaml' });
+  });
+
+  it('changes nothing in the file when the view is switched, and keeps the same editor', () => {
+    const onChange = jest.fn();
+    open({ onChange });
+    const before = editor();
+    show('YAML');
+    show('Design');
+    expect(editor()).toBe(before);
+    expect(file()).toBe(THEME);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('undoes and redoes a change of a control, in either view', () => {
+    open();
+    expect(button('Undo')).toHaveAttribute('aria-disabled', 'true');
+    setSize('14');
+    expect(file()).toContain('font-size: 14');
+    show('YAML');
+    fireEvent.click(button('Undo'));
+    expect(file()).toBe(THEME);
+    show('Design');
+    expect(size()).toHaveValue('12');
+    fireEvent.click(button('Redo'));
+    expect(size()).toHaveValue('14');
+    expect(button('Redo')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps what was opened in Design while the YAML is looked at', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'All settings' }));
+    show('YAML');
+    show('Design');
+    expect(screen.getByRole('button', { name: 'All settings' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('goes from a setting to its line in the YAML', () => {
+    open();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More for Headings, Level 2, colour' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show in YAML' }));
+    expect(yaml()).not.toHaveClass('hidden');
+    const { from, to } = editor().state.selection.main;
+    expect(file().slice(from, to)).toBe('  h2-font-color: FF0000');
+  });
+
+  it('lets a member who may not change the theme look at both, without undo', () => {
+    open({ canEdit: false });
+    expect(size()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    show('YAML');
+    expect(editor().state.readOnly).toBe(true);
+  });
+
+  it('explains a file that cannot be read once, and leads to the line', async () => {
+    mockPreview.mockReturnValue({ isRendering: false, diagnostics: [], parseProblem: { message: 'Broken', line: 3 } });
+    open({ content: 'extends: default\nbase:\n  font-size: [12\n' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be read/);
+    expect(screen.queryByText(/Line 3: Broken/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show in YAML' }));
+    await waitFor(() => expect(screen.getByText(/Line 3: Broken/)).toBeInTheDocument());
+  });
+});
+
+describe('a value with which no PDF can be made', () => {
+  it('is named beside the sample, with the way to it', () => {
+    failed();
+    open({ content: 'extends: default\npage:\n  size: A5\nheading:\n  h3-font-color: bananas\n' });
+    show('YAML');
+    const message = screen.getByRole('alert');
+    expect(message).toHaveTextContent('Headings › Level 3 › Colour: “bananas” is not accepted here.');
+    expect(message).toHaveTextContent('This is the last sample that worked.');
+    jest.useFakeTimers();
+    try {
+      const scrolled = jest.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      fireEvent.click(within(message).getByRole('button', { name: 'Go to this setting' }));
+      expect(screen.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
+      const row = document.querySelector('[data-setting="heading.h3-font-color"]');
+      expect(row).toHaveClass('animate-row-flash');
+      expect(scrolled).toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(2000));
+      expect(row).not.toHaveClass('animate-row-flash');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('is not made up when the theme has none', () => {
+    failed();
+    open();
+    expect(screen.getByRole('alert')).toHaveTextContent('The sample could not be rendered with this theme: undefined method');
+    expect(screen.queryByRole('button', { name: 'Go to this setting' })).not.toBeInTheDocument();
+  });
+});

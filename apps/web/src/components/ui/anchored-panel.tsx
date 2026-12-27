@@ -35,6 +35,10 @@ export interface AnchoredPanelProperties {
   children: React.ReactNode;
   /** `narrow` for one control, such as a colour or a list of words. */
   width?: "wide" | "narrow";
+  /** False for a panel that opened by itself under the pointer, which must not take the focus from what the person is at. */
+  takesFocus?: boolean;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
   "data-testid"?: string;
 }
 
@@ -43,7 +47,7 @@ export interface AnchoredPanelProperties {
  * `data-initial-focus`, or to the panel itself. The page stays usable: a press or a Tab elsewhere closes it.
  * Render it only while it is open. Close it before opening a dialog from it, since it is drawn above everything.
  */
-export function AnchoredPanel({ anchor, label, onClose, children, width = "wide", "data-testid": testId }: AnchoredPanelProperties) {
+export function AnchoredPanel({ anchor, label, onClose, children, width = "wide", takesFocus = true, onPointerEnter, onPointerLeave, "data-testid": testId }: AnchoredPanelProperties) {
   const panel = React.useRef<HTMLDivElement>(null);
   const [place, setPlace] = React.useState<React.CSSProperties>({});
   const close = React.useRef(onClose);
@@ -58,8 +62,6 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
       if (anchor.current !== null) setPlace(placeAt(anchor.current.getBoundingClientRect(), element.offsetWidth, element.scrollHeight));
     };
     update();
-    // Once it is in place, so that nothing scrolls to where it was before.
-    (element.querySelector<HTMLElement>("[data-initial-focus]") ?? element).focus({ preventScroll: true });
     const onPress = (event: PointerEvent) => {
       const pressed = event.target;
       // The button toggles the panel itself.
@@ -75,10 +77,16 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
       document.removeEventListener("pointerdown", onPress, true);
     };
   }, [anchor]);
+  React.useLayoutEffect(() => {
+    // Once it is in place, so that nothing scrolls to where it was before.
+    if (takesFocus) (panel.current?.querySelector<HTMLElement>("[data-initial-focus]") ?? panel.current)?.focus({ preventScroll: true });
+  }, [takesFocus]);
 
   return (
     <div
       ref={panel}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       role="dialog"
       aria-label={label}
       tabIndex={-1}

@@ -31,6 +31,8 @@ export function editorPreferences(
     outlineScope: 'full',
     commentsPanelOpen: false,
     previewPanelOpen: true,
+    themeEditorView: 'design',
+    themeEqualValuesFolded: true,
     setFontSize: jest.fn(),
     setTheme: jest.fn(),
     setScrollSyncEnabled: jest.fn(),
@@ -47,6 +49,8 @@ export function editorPreferences(
     setOutlineScope: jest.fn(),
     setCommentsPanelOpen: jest.fn(),
     setPreviewPanelOpen: jest.fn(),
+    setThemeEditorView: jest.fn(),
+    setThemeEqualValuesFolded: jest.fn(),
     ...overrides,
   };
 }

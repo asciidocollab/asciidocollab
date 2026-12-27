@@ -13,6 +13,16 @@ function settingsOf(text: string, files: Readonly<Record<string, string>> = {}, 
 
 const lines = (definitions: EffectiveSetting['usedBy'] | undefined) => definitions?.map(({ line }) => line);
 
+describe('a value beside the one it would have without this theme', () => {
+  it.each([
+    ['base:\n  line-height: 1.1429\n', 'base.line-height', true],
+    ['base:\n  line-height: 1.143\n', 'base.line-height', false],
+    ['heading:\n  margin-top: 4.8\n', 'heading.margin-top', true],
+  ])('is equal when no page can show the difference: %p', (text, key, equal) => {
+    expect(settingsOf(`extends: default\n${text}`).get(key)?.equalsInherited).toBe(equal);
+  });
+});
+
 describe('where the value of a setting comes from', () => {
   it('names the theme and the line that sets an inherited one', () => {
     const setting = settingsOf('extends: ./house.yml', { 'house.yml': 'extends: default\nbase:\n  font-size: 11\n' }).get('base.font-size');

@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { ExternalLink, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { SettingFact } from '@asciidocollab/shared/theme';
 import { AnchoredPanel, type PanelAnchor } from '@/components/ui/anchored-panel';
 import { Button, IconButton } from '@/components/ui/button';
 import { themeValueAnchor } from '@/lib/codemirror/theme/theme-value-widgets';
 import { textOf } from '@/lib/theme-editing/setting-input';
-import { documentationAddress, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
+import { refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
+import { DocumentationLink } from './documentation-link';
 import { SettingControl, type SettingControlProperties } from './controls/setting-control';
 import type { EffectiveTheme } from './use-effective-theme';
 
@@ -63,7 +64,6 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
 
   const { fact, inherited } = setting;
   const standard = textOf(inherited?.value);
-  const address = documentationAddress(fact);
   const unreadable = effective.problem === undefined ? null : refusalText({ reason: 'unreadable' });
   const disabledReason = canEdit ? unreadable : refusalText({ reason: 'read-only' });
   const title = settingTitle(setting);
@@ -108,18 +108,9 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
               {refusal}
             </p>
           )}
-          {address !== undefined && (
-            <a
-              href={address}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mx-2 inline-flex items-center gap-1 rounded-sm text-xs text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Asciidoctor PDF documentation
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
-          )}
+          <div className="px-2">
+            <DocumentationLink fact={fact} />
+          </div>
         </div>
       </div>
     </AnchoredPanel>

@@ -117,6 +117,12 @@ function asLoaded({ forms }: SettingFact, value: unknown): unknown {
   return Array.isArray(value) ? value.map((part: unknown) => numberValue(part) ?? part) : (numberValue(value) ?? value);
 }
 
+/** Digits after the point that can make a difference on a page. A calculated value has up to sixteen of them. */
+const SEEN_DIGITS = 4;
+
+/** A value as a text that is the same for all that look the same. */
+const comparable = (value: unknown): string | undefined => JSON.stringify(value, (_key, part: unknown) => (typeof part === 'number' ? Number(part.toFixed(SEEN_DIGITS)) : part));
+
 /** Works out the settings of one theme. */
 class EffectiveSettingsReader {
   private readonly resolved: ResolvedChain;
@@ -178,7 +184,7 @@ class EffectiveSettingsReader {
       ...(definition === undefined ? {} : { definition }),
       judgement: judged.state === 'calculated' && 'value' in own ? { ...judged, result: own.value } : judged,
       ...own,
-      ...(inherited === undefined ? {} : { inherited, equalsInherited: JSON.stringify(own.value) === JSON.stringify(inherited.value) }),
+      ...(inherited === undefined ? {} : { inherited, equalsInherited: comparable(own.value) === comparable(inherited.value) }),
     };
   }
 

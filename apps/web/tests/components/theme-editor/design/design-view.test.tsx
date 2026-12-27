@@ -1,0 +1,395 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { themeSettingFacts } from '@asciidocollab/shared/theme';
+import { EditableDesign } from '../../../helpers/editable-design';
+import { hoverTooltipOf, tooltipOf } from '../../../helpers/tooltip';
+
+const BASED = 'extends: default\n';
+
+function open(own = '', properties: Partial<React.ComponentProps<typeof EditableDesign>> = {}) {
+  return render(<EditableDesign start={BASED + own} {...properties} />);
+}
+/** What the file has besides its first line. */
+const file = () => screen.getByTestId('file').textContent?.slice(BASED.length);
+const group = (name: string) => screen.getByRole('region', { name });
+const groupNames = () => screen.getAllByRole('region').map((region) => within(region).queryByRole('heading', { level: 3 })?.textContent).filter(Boolean);
+const press = (name: string | RegExp, within_: ReturnType<typeof within> | typeof screen = screen) => fireEvent.click(within_.getByRole('button', { name }));
+/** The names of the settings in the list, by their place in the file. */
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-setting]')].map((element) => element.dataset.setting);
+const row = (key: string) => {
+  const found = document.querySelector<HTMLElement>(`[data-setting="${key}"]`);
+  if (found === null) throw new Error(`no row for ${key}`);
+  return within(found);
+};
+function openMenu(key: string) {
+  fireEvent.keyDown(row(key).getByRole('button', { name: /^More for/ }), { key: 'Enter' });
+  return within(screen.getByRole('menu'));
+}
+function typeInto(field: HTMLElement, text: string) {
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+}
+
+const nameOfSize = () => screen.getByRole('button', { name: 'About Page, size' });
+const cardOfSize = () => screen.queryByRole('dialog', { name: 'About Page › Size' });
+const wait = (ms: number) => act(() => jest.advanceTimersByTime(ms));
+const headingParts = () => within(screen.getByRole('group', { name: 'Headings: which part' }));
+const search = (query: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
+
+describe('the settings of this theme', () => {
+  it('opens on exactly what the file sets, in the order of the document', () => {
+    open('link:\n  font-color: 0B7285\npage:\n  margin: 1in\nbase_font_size: 12\n');
+    expect(rows()).toEqual(['page.margin', 'base.font-size', 'link.font-color']);
+    expect(groupNames()).toEqual(['Page', 'Text', 'Links and inline']);
+    expect(screen.getByRole('button', { name: 'In this theme (3)' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('changes a value in its own place and leaves the rest of the file as it is', () => {
+    open('# ours\nbase:\n  font-size: 12 # big\nlink:\n  font-color: 0B7285\n');
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    expect(file()).toBe('# ours\nbase:\n  font-size: 13 # big\nlink:\n  font-color: 0B7285\n');
+  });
+
+  it('says that the theme changes nothing yet, and offers the common settings of every group', () => {
+    open();
+    expect(screen.getByText(/This theme changes nothing yet/)).toBeInTheDocument();
+    expect(groupNames()).toContain('Page');
+    expect(groupNames()).toContain('Tables');
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    expect(file()).toBe('base:\n  font-size: 13\n');
+    expect(rows()).toEqual(['base.font-size']);
+  });
+
+  it('shows a value the PDF does not accept as written, with what happens to it', () => {
+    open('page:\n  size: bananas\n');
+    expect(row('page.size').getByText(/“bananas” is not accepted here.*The PDF uses A4 instead/)).toBeInTheDocument();
+    expect(row('page.size').getByRole('combobox')).toHaveTextContent('bananas');
+  });
+
+  it('lists names the PDF does not know with their lines, and what to use instead', () => {
+    const onShowInYaml = jest.fn();
+    open('made-up: 1\npage:\n  size: A5\nadmonition:\n  label-font-color: FF0000\nkey:\n  border-colour: FF0000\n', { onShowInYaml });
+    const list = within(screen.getByRole('region', { name: 'Settings that are not recognised' }));
+    expect(list.getByText(/settings? (is|are) not recognised/)).toBeInTheDocument();
+    expect(list.getByText('made-up: 1')).toBeInTheDocument();
+    press('Show made-up in YAML', list);
+    expect(onShowInYaml).toHaveBeenCalledWith(2);
+  });
+
+  it('explains what cannot be read, leads to its line and offers no controls', () => {
+    const onShowInYaml = jest.fn();
+    open('base:\n  font-size: [12\n', { onShowInYaml });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Line \d+ cannot be read, so the controls wait/);
+    expect(rows()).toEqual([]);
+    press('Show in YAML');
+    expect(onShowInYaml).toHaveBeenCalledWith(expect.any(Number));
+    fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: `${BASED}base:\n  font-size: 12\n` } });
+    expect(rows()).toEqual(['base.font-size']);
+  });
+
+  it('shows a member who may not change the theme its values, with the reason', () => {
+    open('base:\n  font-size: 12\n', { disabledReason: 'You can read this theme but not change it.' });
+    expect(screen.getByText('You can read this theme but not change it.')).toBeInTheDocument();
+    expect(row('base.font-size').getByRole('spinbutton')).toHaveValue('12');
+    expect(row('base.font-size').getByRole('spinbutton')).toHaveAttribute('readonly');
+    expect(openMenu('base.font-size').getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Show in YAML']);
+  });
+
+  it('points out a line that a later part of the file replaces', () => {
+    const onShowInYaml = jest.fn();
+    open('base_font_size: 11\nbase:\n  font-size: 12\n', { onShowInYaml });
+    expect(row('base.font-size').getByText(/Line 2 also sets this, to “11”, but a later part of the file replaces it/)).toBeInTheDocument();
+    press('Show line 2', row('base.font-size'));
+    expect(onShowInYaml).toHaveBeenCalledWith(2);
+  });
+});
+
+describe('all settings', () => {
+  it('has the common ones first and the rest under small headings', () => {
+    open();
+    press('All settings');
+    const page = within(group('Page'));
+    expect(rows()).not.toContain('page.background-color');
+    press(/^More settings \(\d+\)$/, page);
+    expect(rows()).toContain('page.background-color');
+    expect(page.getByRole('heading', { level: 4, name: 'Background' })).toBeInTheDocument();
+    press('Fewer settings', page);
+    expect(rows()).not.toContain('page.background-color');
+  });
+
+  it('draws nothing of a group that is closed', () => {
+    open();
+    press('All settings');
+    press('Page');
+    expect(within(group('Page')).getByRole('button', { name: 'Page' })).toHaveAttribute('aria-expanded', 'false');
+    expect(rows().some((key) => key?.startsWith('page.'))).toBe(false);
+    press('Page');
+    expect(rows()).toContain('page.size');
+  });
+
+  it('does not list the themes this one is based on as a setting', () => {
+    open();
+    press('All settings');
+    expect(rows()).not.toContain('extends');
+  });
+});
+
+describe('where a value comes from', () => {
+  it('is said by an icon with a tooltip and the same words for assistive technology', () => {
+    open('page:\n  layout: landscape\n');
+    press('All settings');
+    expect(row('page.layout').getByText('Set in this theme')).toBeInTheDocument();
+    const inherited = row('page.size').getByText('From the default theme').parentElement;
+    if (inherited === null) throw new Error('no icon');
+    expect(hoverTooltipOf(inherited)).toBe('From the default theme');
+  });
+});
+
+describe('the menu of a setting', () => {
+  it('takes a value back, says which one there is then, and tells it', () => {
+    open('page:\n  size: A5\n  layout: landscape\n');
+    const menu = openMenu('page.size');
+    expect(menu.getByRole('menuitem', { name: /Reset to default \(A4\)/ })).toHaveTextContent('The value of the default theme');
+    fireEvent.click(menu.getByRole('menuitem', { name: /Reset/ }));
+    expect(file()).toBe('page:\n  layout: landscape\n');
+    expect(screen.getByRole('status')).toHaveTextContent('Page, size: Now A4, the value of the default theme.');
+  });
+
+  it('keeps an inherited value whatever the parent does, and lets it follow again', () => {
+    open('page:\n  layout: landscape\n');
+    press('All settings');
+    const menu = openMenu('page.size');
+    expect(menu.getByRole('menuitem')).toHaveTextContent('Always use A4 in this themeEven if the default theme changes');
+    fireEvent.click(menu.getByRole('menuitem'));
+    expect(file()).toBe('page:\n  layout: landscape\n  size: A4\n');
+    const equal = openMenu('page.size').getByRole('menuitem', { name: /Use the value of the default theme/ });
+    expect(equal).toHaveTextContent('Follows that value whenever it changes');
+    fireEvent.click(equal);
+    expect(file()).toBe('page:\n  layout: landscape\n');
+  });
+
+  it('names the setting a value follows instead of the theme', () => {
+    open('heading:\n  h2-font-color: FF0000\n');
+    expect(openMenu('heading.h2-font-color').getByRole('menuitem', { name: /Reset to default/ })).toHaveTextContent('The value of “all levels”');
+  });
+
+  it('leads to the line in the file', () => {
+    const onShowInYaml = jest.fn();
+    open('page:\n  size: A5\n', { onShowInYaml });
+    fireEvent.click(openMenu('page.size').getByRole('menuitem', { name: 'Show in YAML' }));
+    expect(onShowInYaml).toHaveBeenCalledWith(3);
+  });
+
+  it('writes a calculated value with the digits that can make a difference', () => {
+    open('page:\n  layout: landscape\n');
+    press('All settings');
+    fireEvent.click(openMenu('base.line-height').getByRole('menuitem'));
+    expect(file()).toContain('line-height: 1.1429\n');
+    expect(row('base.line-height').getByText(/to the same value as the default theme/)).toBeInTheDocument();
+  });
+
+  it('explains why a value cannot be taken back, until something changes', () => {
+    render(<EditableDesign start={'base:\n  font-size: 12\n  border-width: $base-font-size\n'} />);
+    fireEvent.click(openMenu('base.font-size').getByRole('menuitem', { name: /Reset/ }));
+    expect(screen.getByTestId('file')).toHaveTextContent('font-size: 12');
+    expect(row('base.font-size').getByRole('alert')).toHaveTextContent('The value is used for a calculation in line 3. Change that first.');
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    expect(row('base.font-size').queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('removes what has no effect', () => {
+    open('page:\n  size: A5\n', {});
+    fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: 'extends: ./gone.yml\npage:\n  size: A5\n' } });
+    expect(row('page.size').getByText('Set in this theme, but not used')).toBeInTheDocument();
+    fireEvent.click(openMenu('page.size').getByRole('menuitem', { name: /Remove from this theme/ }));
+    expect(screen.getByTestId('file')).toHaveTextContent(/^extends: \.\/gone\.yml$/);
+  });
+
+  it('has nothing to offer for a setting without a value, and says so', () => {
+    open('page:\n  layout: landscape\n');
+    press('All settings');
+    expect(tooltipOf(row('link.text-decoration').getByRole('button', { name: /^More for/ }))).toBe('This setting has no value yet');
+  });
+});
+
+describe('the explanation of a setting', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('opens from the name in one press and has the focus, with everything there is to know', () => {
+    open('page:\n  size: A5\n');
+    fireEvent.click(nameOfSize());
+    expect(cardOfSize()).toHaveFocus();
+    expect(cardOfSize()).toHaveTextContent('Accepts');
+    expect(cardOfSize()).toHaveTextContent('If not setA4 (from the default theme)');
+    expect(cardOfSize()).toHaveTextContent('In the filepage.size');
+    expect(screen.getByRole('link', { name: /Asciidoctor PDF documentation/ })).toHaveAttribute('href', expect.stringMatching(/^https:\/\/docs\.asciidoctor\.org\//));
+    fireEvent.click(nameOfSize());
+    expect(cardOfSize()).not.toBeInTheDocument();
+  });
+
+  it('opens under a resting pointer without taking the focus, and stays while the pointer is on it', () => {
+    open('page:\n  size: A5\n');
+    fireEvent.pointerEnter(nameOfSize());
+    wait(200);
+    expect(cardOfSize()).not.toBeInTheDocument();
+    wait(300);
+    expect(cardOfSize()).toBeInTheDocument();
+    expect(cardOfSize()).not.toHaveFocus();
+    fireEvent.pointerLeave(nameOfSize());
+    wait(100);
+    const open_ = cardOfSize();
+    if (open_ === null) throw new Error('closed too early');
+    fireEvent.pointerEnter(open_);
+    wait(1000);
+    expect(cardOfSize()).toBeInTheDocument();
+    fireEvent.pointerLeave(open_);
+    wait(300);
+    expect(cardOfSize()).not.toBeInTheDocument();
+  });
+
+  it('stays when pressed, until Escape', () => {
+    open('page:\n  size: A5\n');
+    fireEvent.pointerEnter(nameOfSize());
+    wait(500);
+    fireEvent.click(nameOfSize());
+    expect(cardOfSize()).toHaveFocus();
+    fireEvent.pointerLeave(nameOfSize());
+    wait(1000);
+    const kept = cardOfSize();
+    if (kept === null) throw new Error('it went with the pointer');
+    fireEvent.keyDown(kept, { key: 'Escape' });
+    expect(cardOfSize()).not.toBeInTheDocument();
+    expect(nameOfSize()).toHaveFocus();
+  });
+
+  it('does not open for a finger that passes, nor for a pointer that leaves at once', () => {
+    open('page:\n  size: A5\n');
+    fireEvent.pointerEnter(nameOfSize(), { pointerType: 'touch' });
+    wait(1000);
+    fireEvent.pointerEnter(nameOfSize());
+    fireEvent.pointerLeave(nameOfSize());
+    wait(1000);
+    expect(cardOfSize()).not.toBeInTheDocument();
+  });
+
+  it('shows the text of an extension as text, and names the extension', () => {
+    const size = themeSettingFacts().find(({ key }) => key === 'page.size');
+    if (size === undefined) throw new Error('no size');
+    const own = { ...size, key: 'chapter-banner.size', group: 'extensions' as const, label: 'Banner size', description: '<img src=x onerror=alert(1)> [link](https://evil.example)', contributedBy: 'Chapter banner', documentation: undefined };
+    open('chapter-banner:\n  size: A5\n', { facts: [...themeSettingFacts(), own] });
+    fireEvent.click(screen.getByRole('button', { name: 'About Extensions, banner size' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('<img src=x onerror=alert(1)>');
+    expect(dialog).toHaveTextContent('Added by the Chapter banner extension.');
+    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+    expect(dialog.querySelector('img')).toBeNull();
+  });
+
+  it('says that nothing is known while a theme it is based on is missing', () => {
+    render(<EditableDesign start={'extends: ./gone.yml\npage:\n  size: A5\n'} />);
+    fireEvent.click(nameOfSize());
+    expect(cardOfSize()).toHaveTextContent('If not setUnknown');
+  });
+});
+
+describe('the parts of a group', () => {
+  it('shows one part at a time, first the one the theme changes, and keeps the choice between the lists', () => {
+    open('heading:\n  h2-font-color: FF0000\n');
+    expect(headingParts().getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(headingParts().getByRole('button', { name: '2' })).toHaveAccessibleDescription('Level 2: 1 set in this theme');
+    expect(rows()).toEqual(['heading.h2-font-color']);
+    press('3', headingParts());
+    expect(screen.getByText('This theme sets nothing here.')).toBeInTheDocument();
+    press('Show all settings');
+    expect(headingParts().getByRole('button', { name: '3' })).toHaveAttribute('aria-pressed', 'true');
+    expect(rows()).toContain('heading.h3-font-color');
+    expect(rows()).not.toContain('heading.h2-font-color');
+  });
+
+  it('opens on the general part in the list of all settings', () => {
+    open('heading:\n  h2-font-color: FF0000\n');
+    press('All settings');
+    expect(headingParts().getByRole('button', { name: 'All levels' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('has the pages of a header, and what concerns both header and footer above the switch', () => {
+    open('header:\n  verso:\n    left:\n      content: Hello\n');
+    expect(rows()).toEqual(['header.verso.left.content']);
+    const pages = within(screen.getByRole('group', { name: 'Header and footer: which pages' }));
+    expect(pages.getByRole('button', { name: 'Left-hand pages' })).toHaveAttribute('aria-pressed', 'true');
+    press('Right-hand pages', pages);
+    expect(rows()).toEqual([]);
+    press('All settings');
+    expect(rows()).toContain('header.recto.left.content');
+  });
+
+  it('compares a general setting with every part, in place', () => {
+    open('heading:\n  font-color: 1A4E8A\n  h2-font-color: FF0000\n');
+    expect(row('heading.font-color').getByText('Level 2 has its own value and will not change.')).toBeInTheDocument();
+    press('Compare Headings, All levels, colour');
+    expect(rows().filter((key) => key?.endsWith('font-color'))).toEqual(['heading.font-color', ...[1, 2, 3, 4, 5, 6].map((level) => `heading.h${level}-font-color`)]);
+    typeInto(row('heading.h4-font-color').getByRole('textbox'), '00FF00');
+    expect(file()).toContain('h4-font-color: 00FF00');
+    press('Compare Headings, All levels, colour');
+    expect(rows()).not.toContain('heading.h3-font-color');
+  });
+
+  it('has the size of every heading level side by side, as there is no general one', () => {
+    open('page:\n  size: A5\n');
+    press('All settings');
+    const sizes = within(screen.getByRole('group', { name: 'Size of each level' }));
+    expect(sizes.getAllByRole('spinbutton')).toHaveLength(6);
+    typeInto(sizes.getByRole('spinbutton', { name: 'Headings, Level 3, size' }), '19');
+    expect(file()).toContain('h3-font-size: 19');
+    press(/^In this theme/);
+    expect(rows()).toEqual(['page.size', 'heading.h3-font-size']);
+    press('All levels');
+    expect(within(screen.getByRole('group', { name: 'Size of each level' })).getAllByRole('spinbutton')).toHaveLength(1);
+  });
+});
+
+describe('the search', () => {
+  it('finds settings by every word, in all of them, and says how many and of which part', () => {
+    open('page:\n  size: A5\n');
+    search('level 2 colour heading');
+    expect(rows()).toContain('heading.h2-font-color');
+    expect(rows()).not.toContain('heading.h3-font-color');
+    expect(screen.getByRole('status')).toHaveTextContent(/^\d+ settings found$/);
+    expect(row('heading.h2-font-color').getByRole('button', { name: /^About/ })).toHaveTextContent('Level 2 › Colour');
+    expect(screen.getByRole('button', { name: 'All settings' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each(['heading.h2-font-color', 'heading_h2_font_color', 'h2 font color'])('finds a setting by its name in the file: %s', (query) => {
+    open();
+    search(query);
+    expect(rows()).toContain('heading.h2-font-color');
+  });
+
+  it('shows the first of many and the rest on request', () => {
+    open();
+    search('headings');
+    const before = rows().length;
+    press(/more found$/, within(group('Headings')));
+    expect(rows().length).toBeGreaterThan(before);
+  });
+
+  it('offers to clear a search without a result, and goes back to the list there was', () => {
+    open('page:\n  size: A5\n');
+    search('zzz');
+    expect(screen.getByText('No setting matches “zzz”.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('0 settings found');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear search' })[1]);
+    expect(rows()).toEqual(['page.size']);
+  });
+
+  it('is cleared by Escape and by its button, which gives the focus back to the field', () => {
+    open('page:\n  size: A5\n');
+    search('size');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    search('size');
+    press('Clear search');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(rows()).toEqual(['page.size']);
+  });
+});

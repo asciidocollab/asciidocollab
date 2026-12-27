@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef } from 'react';
-import { effectiveSettings, readThemeSource, resolveThemeChain, type EffectiveSetting, type SettingFact, type ThemeSource } from '@asciidocollab/shared/theme';
+import { effectiveSettings, readThemeSource, resolveThemeChain, type EffectiveSetting, type SettingFact, type ThemeChain, type ThemeSource } from '@asciidocollab/shared/theme';
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import { useProjectFonts } from '@/hooks/use-project-fonts';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -30,15 +30,21 @@ export interface EffectiveTheme {
   readonly settings: ReadonlyMap<string, EffectiveSetting>;
   /** What the controls know about the theme. */
   readonly theme: ControlTheme;
-  /** Why the text cannot be read at present. The settings are then those of the last text that could be. */
+  /** What the file says, and where. */
+  readonly source: ThemeSource;
+  /** The theme with those it extends. */
+  readonly chain: ThemeChain;
+  /** Why the text cannot be read at present. The settings are then those of the last text that could be, or of an empty theme. */
   readonly problem?: ThemeSource['problem'];
 }
+
+const NOTHING_READ: { readonly text: string; readonly source: ThemeSource } = { text: '', source: readThemeSource('') };
 
 /**
  * Work out the settings of the open theme, for the controls that change them.
  *
  * @param input - The theme and what is around it.
- * @returns The settings, or undefined while nothing needs them or while no text could be read yet.
+ * @returns The settings, or undefined while nothing needs them.
  */
 export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, isNeeded }: EffectiveThemeInput): EffectiveTheme | undefined {
   const themePath = path.replace(/^\/+/, '');
@@ -48,7 +54,7 @@ export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, is
 
   const source = useMemo(() => (isNeeded ? readThemeSource(text, facts) : undefined), [text, facts, isNeeded]);
   // While somebody types, the text cannot be read at every moment.
-  const lastRead = useRef<{ readonly text: string; readonly source: ThemeSource }>(undefined);
+  const lastRead = useRef(NOTHING_READ);
   if (source !== undefined && source.problem === undefined) lastRead.current = { text, source };
   const read = isNeeded ? lastRead.current : undefined;
 
@@ -57,13 +63,13 @@ export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, is
     const chain = projectThemeChain(themePath, read.text, getThemeFiles?.() ?? {});
     const settings = effectiveSettings({ source: read.source, chain, facts });
     const { fontFamilies, values } = resolveThemeChain(chain).result;
-    return { settings, theme: { families: fontFamilies, fonts: new Set(fontFamilies.map(({ name }) => name)), values, path: themePath, palette: themePalette(settings) } };
+    return { settings, source: read.source, chain, theme: { families: fontFamilies, fonts: new Set(fontFamilies.map(({ name }) => name)), values, path: themePath, palette: themePalette(settings) } };
     // The files are behind a stable function, and the version says when one has changed.
   }, [read, themePath, getThemeFiles, version, facts]);
 
   const problem = source?.problem;
   return useMemo(
-    () => (worked === undefined ? undefined : { settings: worked.settings, theme: { ...worked.theme, projectFonts }, ...(problem === undefined ? {} : { problem }) }),
+    () => (worked === undefined ? undefined : { ...worked, theme: { ...worked.theme, projectFonts }, ...(problem === undefined ? {} : { problem }) }),
     [worked, projectFonts, problem],
   );
 }

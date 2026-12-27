@@ -21,6 +21,7 @@ const preferenceSetters = {
   setMinimapEnabled: jest.fn(),
   setToolbarRows: jest.fn(),
 };
+const mockShown: { view: 'design' | 'yaml' } = { view: 'yaml' };
 jest.mock('@/hooks/use-editor-preferences', () => ({
   useEditorPreferences: () => ({
     fontSize: 15,
@@ -30,6 +31,8 @@ jest.mock('@/hooks/use-editor-preferences', () => ({
     toolbarRows: 2,
     spellIgnore: [],
     spellcheckEnabled: true,
+    themeEditorView: mockShown.view,
+    setThemeEditorView: (view: 'design' | 'yaml') => (mockShown.view = view),
     ...preferenceSetters,
   }),
 }));

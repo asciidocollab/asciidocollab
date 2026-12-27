@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { effectiveSettings, readThemeSource, resolveThemeChain, themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
+import { DesignView } from '@/components/theme-editor/design/design-view';
+import { useDesignState } from '@/components/theme-editor/design/use-design-state';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { applyTextEdits } from '@/lib/theme-editing/theme-text';
+import { planThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { themePalette } from '@/lib/theme-editing/theme-palette';
+
+interface EditableDesignProperties {
+  /** The theme file at the start. */
+  start: string;
+  /** Other theme files of the project, by path. */
+  files?: Readonly<Record<string, string>>;
+  facts?: readonly SettingFact[];
+  disabledReason?: string | null;
+  onShowInYaml?: (line: number) => void;
+}
+
+/** The Design view over a theme file in memory, whose text is shown beside it. */
+export function EditableDesign({ start, files = {}, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
+  const [text, setText] = useState(start);
+  const state = useDesignState();
+  const source = readThemeSource(text, facts);
+  const chain = projectThemeChain('my-theme.yml', text, files);
+  const settings = effectiveSettings({ source, chain, facts });
+  const { fontFamilies, values } = resolveThemeChain(chain).result;
+  const theme = { families: fontFamilies, path: 'my-theme.yml', fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: themePalette(settings) };
+  const { problem } = source;
+  return (
+    <>
+      <DesignView
+        effective={{ settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) }}
+        facts={facts}
+        state={state}
+        disabledReason={disabledReason}
+        onShowInYaml={onShowInYaml}
+        onEdit={(edit) => {
+          const plan = planThemeEdit(text, edit, { facts, settings, families: fontFamilies });
+          if ('refused' in plan) return plan;
+          setText(applyTextEdits(text, plan.edits));
+          return { done: true };
+        }}
+      />
+      <pre data-testid="file">{text}</pre>
+      <textarea aria-label="Somebody else" value={text} onChange={(event) => setText(event.target.value)} />
+    </>
+  );
+}
