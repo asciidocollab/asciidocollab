@@ -1,6 +1,8 @@
 import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { NAMED_THEME_KEYS, resolveAppearance } from '../../src/print-appearance';
 import type { AppearanceDiagnostic } from '../../src/print-appearance';
+import { judgeValue } from '../../src/render-config/judge-theme-value';
+import { findSetting } from '../../src/render-config/theme-catalogue';
 import { expectWithinBudget } from './perf-budget';
 
 /**
@@ -696,4 +698,12 @@ describe('a diagnostic never carries the theme document’s own text', () => {
     // to reject, a key the model does not read, and the document as a whole.
     expect([...seen].toSorted()).toEqual(['base_font_size', 'extends', 'page_background_image']);
   });
+});
+
+it('judges a long value made to slow it down in the time of a glance', () => {
+  const found = findSetting('image.caption.max-width');
+  if (found === undefined) throw new Error('no such setting');
+  const started = performance.now();
+  for (const value of [`${'1'.repeat(50_000)}x`, `fit-content(${'9'.repeat(50_000)}`, `${' '.repeat(50_000)}em`]) judgeValue(found.fact, value);
+  expectWithinBudget(performance.now() - started, 500);
 });

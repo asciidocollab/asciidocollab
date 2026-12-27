@@ -66,6 +66,12 @@ regexes = [
   # name — the list staying explicit is the point.
   '''heading_h6_margin_top''',
   '''heading_h6_margin_bottom''',
+  # Eighteen more names of theme settings, in the tables that the theme editor works from
+  # (packages/shared/src/render-config/theme-facts.generated.ts and packages/shared/scripts/data/theme-docs.json)
+  # and in the history from commit 6ff68a0c4 onwards: the border width and the two margins of the heading levels
+  # 1 to 6. `generic-api-key` takes `"key":"heading.h1-margin-top"` for a credential, as it did with the two above.
+  # The pattern matches these eighteen names and nothing else.
+  '''heading\.h[1-6]-(?:border-width|margin-top|margin-bottom)''',
   # Git repository sync fixtures, each a deliberately fake value that is already in pushed history, so
   # changing the file now would not remove it from the scan:
   # - the e2e stack's git credential encryption key (base64 of "ci-test-git-credential-key-32byt"),

@@ -149,12 +149,6 @@ describe('judging a value', () => {
   it('keeps to the limits of a setting that has them', () => {
     for (const kind of ['number', 'length'] as const) expect([-1, 0, 5, 6].map((value) => judgeValue(limited(kind), value).state)).toEqual(['not-accepted', 'accepted', 'accepted', 'not-accepted']);
   });
-
-  it('takes the time of a glance for a long value made to slow it down', () => {
-    const started = performance.now();
-    for (const value of [`${'1'.repeat(50_000)}x`, `fit-content(${'9'.repeat(50_000)}`, `${' '.repeat(50_000)}em`]) judgeValue(setting('image.caption.max-width'), value);
-    expect(performance.now() - started).toBeLessThan(500);
-  });
 });
 
 const REPOSITORY = path.join(__dirname, '../../../..');

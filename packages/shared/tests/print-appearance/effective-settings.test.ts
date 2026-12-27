@@ -2,6 +2,7 @@ import { effectiveSettings, type EffectiveSetting } from '../../src/print-appear
 import { loadThemeChain } from '../../src/print-appearance/theme-chain';
 import { readThemeSource } from '../../src/print-appearance/theme-source';
 import { extensionThemeSettings, themeSettingFacts } from '../../src/render-config/theme-catalogue';
+import { expectWithinBudget } from './perf-budget';
 
 const MY = 'my-theme.yml';
 
@@ -335,5 +336,5 @@ function timeForRoles(count: number): number {
 // Compared with itself and not with a clock, so a slow computer gives the same answer as a fast one.
 it('takes eight times as long for eight times as many roles, and not the square of it', () => {
   timeForRoles(250);
-  expect(timeForRoles(2000) / timeForRoles(250)).toBeLessThan(16);
+  expectWithinBudget(timeForRoles(2000) / timeForRoles(250), 16);
 }, 60_000);
