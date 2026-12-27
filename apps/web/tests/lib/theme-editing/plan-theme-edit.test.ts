@@ -187,6 +187,14 @@ describe('setting one part of a value', () => {
     expect(planThemeEdit('v: 1\n', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 4, to: 4, insert: '\ntable:\n  grid-color: [FF0000, ~]' }] });
   });
 
+  it('writes calculated values without the many digits they have', () => {
+    const files = { 'house.yml': 'extends: default\nbase:\n  font-size: 11\ncode:\n  padding: $base_font_size * 1.1\nadmonition:\n  icon:\n    tip:\n      name: far-bell\n      size: $base_font_size * 1.1\n' };
+    const based = 'extends: ./house.yml\n';
+    expect(change(based, setPart('code.padding', 0, 5), files)).toBe(`${based}code:\n  padding: [5, 12.1, 12.1, 12.1]\n`);
+    expect(change(`${based}code:\n  padding: [1, 2, 3, 4]\n`, { kind: 'reset-part', key: 'code.padding', part: 1 }, files)).toBe(`${based}code:\n  padding: [1, 12.1, 3, 4]\n`);
+    expect(change(based, set('admonition.icon.tip.name', 'far-star'), files)).toContain('      size: 12.1\n');
+  });
+
   it('changes nothing when the part has the value already', () => {
     expect(plan('page:\n  margin: 1in\n', setPart('page.margin', 3, '1in'))).toEqual({ edits: [] });
   });

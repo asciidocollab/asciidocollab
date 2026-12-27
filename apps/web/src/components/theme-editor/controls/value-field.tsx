@@ -215,7 +215,8 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
   if (projectFonts.isListMissing) return [{ value: LOOKING, label: 'The files of this project', group: PROJECT_GROUP, unavailable: 'could not be loaded' }];
   const found = projectFonts.fonts.filter((font) => !families.some((family) => hasFiles(family, font)));
   return [
-    ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, description: fontNote(font) || undefined })),
+    // Each is declared in the theme as it is chosen, and would stay there when the next one is.
+    ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, description: fontNote(font) || undefined, onlyFromList: true })),
     ...projectFonts.unusable.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'cannot be used in a PDF' })),
     ...projectFonts.unread.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'could not be loaded' })),
   ];

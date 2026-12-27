@@ -22,6 +22,9 @@ export interface SelectOption<Value extends string = string> {
   group?: string;
   // Why the option cannot be picked. It stays in the list, disabled, with this reason after its label.
   unavailable?: string | null;
+  // Set when the choice does more than set the value. A key that passes options while the list is closed
+  // picks each of them, so at this one it opens the list instead.
+  onlyFromList?: boolean;
 }
 
 /** Settings of a drop-down choice. Name it: an `id` that a `Label` points at, or an `aria-label`. */
@@ -96,7 +99,7 @@ function typedOption<Option extends SelectOption>(typed: string, options: readon
  * change the value in place, and typing finds an option. On macOS an arrow opens the list natively, so
  * there the arrows are left to Radix. Enter, Space and Alt with an arrow open the list everywhere.
  */
-function useClosedKeys<Option extends SelectOption>(options: readonly Option[], value: string, pick: (option: Option) => void) {
+function useClosedKeys<Option extends SelectOption>(options: readonly Option[], value: string, pick: (option: Option) => void, openList: () => void) {
   const typed = React.useRef({ text: "", at: 0 });
   return (event: React.KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -115,7 +118,9 @@ function useClosedKeys<Option extends SelectOption>(options: readonly Option[], 
     }
     // Also keeps Radix from acting on the same key.
     event.preventDefault();
-    if (target !== undefined && target.value !== value) pick(target);
+    if (target === undefined || target.value === value) return;
+    if (target.onlyFromList) openList();
+    else pick(target);
   };
 }
 
@@ -147,7 +152,11 @@ export function Select<Value extends string>({
   const [panel, setPanel] = React.useState<HTMLElement | null>(null);
   const chosen = options.find((option) => option.value === value);
   const reason = disabledReason || null;
-  const closedKeys = useClosedKeys(options, value, (option) => onChange(option.value));
+  const changeOpen = (next: boolean) => {
+    setPanel(box.current?.closest<HTMLElement>("[popover]") ?? null);
+    setOpen(next);
+  };
+  const closedKeys = useClosedKeys(options, value, (option) => onChange(option.value), () => changeOpen(true));
   const swallow = (event: React.SyntheticEvent) => event.preventDefault();
   // A browser still sends this event to a button that a disabled fieldset turned off, and Radix opens on it.
   const swallowWhenDisabled = (event: React.PointerEvent) => {
@@ -171,10 +180,7 @@ export function Select<Value extends string>({
         value={toKey(value)}
         disabled={disabled}
         open={open && !disabled && reason === null}
-        onOpenChange={(next) => {
-          setPanel(box.current?.closest<HTMLElement>("[popover]") ?? null);
-          setOpen(next);
-        }}
+        onOpenChange={changeOpen}
         onValueChange={(next) => {
           const picked = options.find((option) => toKey(option.value) === next);
           if (picked !== undefined) onChange(picked.value);

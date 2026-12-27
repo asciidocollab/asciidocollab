@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { originText, sourceText, valueLabel, type Settings } from '@/lib/theme-editing/setting-origin';
 import { settingName } from '@/lib/theme-editing/setting-text';
-import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
+import { roundedToWrite } from '@/lib/theme-editing/theme-value-text';
 import { themeValueOf } from '@/lib/theme-editing/value-parts';
 
 /** A choice about where the value of a setting comes from. */
@@ -19,14 +19,6 @@ interface OriginChoice {
   readonly edit: ThemeEdit;
   /** What it comes to, for assistive technology. */
   readonly outcome: string;
-}
-
-/** The digits that a value is written with when it was calculated. More make no difference on a page. */
-const WRITTEN_DIGITS = 4;
-
-function rounded(value: ThemeValue): ThemeValue {
-  if (typeof value === 'object' && value !== null) return value.map((part) => rounded(part));
-  return typeof value === 'number' ? Number(value.toFixed(WRITTEN_DIGITS)) : value;
 }
 
 /**
@@ -57,7 +49,7 @@ export function originChoice(settingKey: string, setting: EffectiveSetting, sett
   return {
     title: `Always use ${label} in this theme`,
     detail: source === undefined ? 'Whatever other themes say' : `Even if ${source} changes`,
-    edit: { kind: 'set-value', key: settingKey, value: rounded(known) },
+    edit: { kind: 'set-value', key: settingKey, value: roundedToWrite(known) },
     outcome: `Always ${label} in this theme`,
   };
 }

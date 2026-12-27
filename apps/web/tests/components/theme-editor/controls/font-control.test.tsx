@@ -70,6 +70,19 @@ describe('choosing a font', () => {
     expect(screen.getByRole('option', { name: 'Brand 2' })).toHaveAccessibleDescription('From fonts/2025.');
   });
 
+  it.each(['End', 'B'])('declares none while the key %s passes the closed box, and opens the list there', (key) => {
+    const text = 'extends: default\nbase:\n  font-family: M+ 1mn\n';
+    open(text, choices({ fonts: [BRAND, { ...BRAND, name: 'Second' }] }));
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    const moved = file();
+    expect(moved).not.toBe(text);
+    expect(box()).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.keyDown(box(), { key });
+    expect(file()).toBe(moved);
+    expect(screen.getByRole('option', { name: 'Brand' })).toBeInTheDocument();
+  });
+
   it('works in a popup, where the letters and arrows still move through the whole list', () => {
     open('extends: default\n', choices(), true);
     const first = screen.getByRole('option', { name: 'Noto Serif' });

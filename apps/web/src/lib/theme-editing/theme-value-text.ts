@@ -32,6 +32,20 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return first === second;
 }
 
+/** The digits that a value is written with when it was calculated. More make no difference on a page. */
+const WRITTEN_DIGITS = 4;
+
+/**
+ * Take the many digits from a value that the renderer calculated, before it is written into a file.
+ *
+ * @param value - A value in use, such as `12.100000000000001`.
+ * @returns The value as a member would write it, such as `12.1`.
+ */
+export function roundedToWrite(value: ThemeValue): ThemeValue {
+  if (typeof value === 'object' && value !== null) return value.map((part) => roundedToWrite(part));
+  return typeof value === 'number' ? Number(value.toFixed(WRITTEN_DIGITS)) : value;
+}
+
 /** Whether a text means a value, both by itself and in a list. */
 function readsAs(text: string, value: ThemeScalar): boolean {
   const [definition] = readThemeSource(`x: [${text}]\n`).definitions;

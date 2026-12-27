@@ -35,7 +35,7 @@ import { DEFAULT_PARENT } from './parent-themes';
 import { nameIn, themeNames, type NameFamily } from './setting-names';
 import { definitionText, textOf } from './setting-input';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
-import { movedText, sameValue, textBehind, valueText, type ThemeValue } from './theme-value-text';
+import { movedText, roundedToWrite, sameValue, textBehind, valueText, type ThemeValue } from './theme-value-text';
 import { expanded, itemsOf, nothingFor, partsOf, themeValueOf } from './value-parts';
 
 /** What the file said when the member began to enter a value. A newer one is then not replaced. */
@@ -246,10 +246,12 @@ class Planner {
     // Nothing stands for a value that is not there, but never for one that is and cannot be taken apart.
     if ([definition?.value, setting?.value, setting?.inherited?.value].some((there) => there !== undefined && themeValueOf(there) === undefined)) return { refused: { reason: 'other-changes' } };
     const partsIn = (value: unknown, nothing = nothingFor(of)): readonly ThemeValue[] => expanded(itemsOf(themeValueOf(value) ?? nothing, parts), names.length);
-    const value = edit.kind === 'set-part' ? edit.value : partsIn(setting?.inherited?.value)[edit.part];
+    // Nobody wrote these values: the renderer calculated them.
+    const partsInUse = (value: unknown): readonly ThemeValue[] => partsIn(value).map((part) => roundedToWrite(part));
+    const value = edit.kind === 'set-part' ? edit.value : partsInUse(setting?.inherited?.value)[edit.part];
     const now = definition === undefined ? undefined : textOf(partsIn(definition.value, null)[edit.part]);
     if (edit.kind === 'set-part' && isNewer(edit.seen, now) && now !== textOf(value)) return { refused: { reason: 'changed', text: now } };
-    if (definition === undefined) return this.add(target, partsIn(setting?.value).with(edit.part, value));
+    if (definition === undefined) return this.add(target, partsInUse(setting?.value).with(edit.part, value));
 
     const old = partsIn(definition.value);
     if (sameValue(old[edit.part], value)) return NOTHING_TO_DO;
@@ -603,10 +605,11 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
   };
 }
 
-/** The value that the themes a theme extends give a setting. */
+/** The value that the themes a theme extends give a setting, to write it into the file. */
 function valueOfParents(setting: EffectiveSetting | undefined): ThemeValue | undefined {
   const { value, origin } = (setting?.state === 'inherited' ? setting : setting?.inherited) ?? {};
-  return origin !== undefined && 'theme' in origin ? (themeValueOf(value) ?? undefined) : undefined;
+  const given = origin !== undefined && 'theme' in origin ? themeValueOf(value) : undefined;
+  return given === undefined || given === null ? undefined : roundedToWrite(given);
 }
 
 /**
