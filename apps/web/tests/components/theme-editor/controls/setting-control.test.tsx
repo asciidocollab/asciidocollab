@@ -420,6 +420,24 @@ describe('a setting with several sides', () => {
     expect(file()).toContain('transparent');
   });
 
+  it('marks only the side that is wrong', () => {
+    open('table.border-color', 'table:\n  border-color: [red, 00FF00, 0000FF, CCCCCC]\n');
+    expect(['top', 'right', 'bottom', 'left'].map((side) => field(new RegExp(`${side}, code$`)).getAttribute('aria-invalid') === 'true')).toEqual([true, false, false, false]);
+    expect(screen.getAllByRole('button', { name: /not a colour/ })).toHaveLength(1);
+  });
+
+  it('marks every side of a value that is wrong as a whole', () => {
+    open('page.margin', 'page:\n  margin: [1, 2, 3, 4, 5]\n');
+    expect(amount(/top$/)).toHaveAttribute('aria-invalid', 'true');
+    expect(amount(/left$/)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('marks only the wrong one of a width and a height', () => {
+    open('page.size', 'page:\n  size: [bananas, 800]\n');
+    expect(screen.getByRole('textbox', { name: /width$/ })).toHaveAttribute('aria-invalid', 'true');
+    expect(amount(/height$/)).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('picks a word for one side', () => {
     open('table.grid-style', 'table:\n  grid-style: solid\n', { inline: true });
     fireEvent.click(screen.getByRole('option', { name: 'Dashed' }));

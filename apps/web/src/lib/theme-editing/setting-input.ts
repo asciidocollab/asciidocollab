@@ -167,6 +167,23 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
   return names.map((_, index) => ({ text: say(texts[index]), value: values[index], calculated, written: texts[index] }));
 }
 
+/**
+ * Find out which parts are to blame when a value with several parts is not accepted.
+ *
+ * @param fact - The setting.
+ * @param forms - How each part is written.
+ * @param shown - What stands in each part.
+ * @returns Whether each part is wrong. When none is by itself, the value is wrong as a whole, and so is every part.
+ */
+export function wrongParts(fact: SettingFact, forms: readonly ValueForm[], shown: readonly ShownValue[]): readonly boolean[] {
+  const wrong = shown.map(({ written, value }, index) => {
+    const partFact = { ...fact, forms: [forms[index]] };
+    // Read from the file a colour can still have digits missing, and only the value in use is worked out.
+    return [written, value].some((part) => judgeValue(partFact, part).state === 'not-accepted');
+  });
+  return wrong.includes(true) ? wrong : wrong.map(() => true);
+}
+
 const COLOUR = /^#?([\da-f]{6}|[\da-f]{3})$/i;
 const QUOTED = /^(["'])(.*)\1$/;
 

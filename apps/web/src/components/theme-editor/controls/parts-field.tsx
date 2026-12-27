@@ -58,6 +58,8 @@ interface SidesFieldProperties extends FieldBasics {
   form: Extract<ValueForm, { kind: 'sides' }>;
   /** One value for each side. */
   shown: readonly ShownValue[];
+  /** Which of them are to blame when the value is wrong. */
+  wrong: readonly boolean[];
   /**
    * Called with one value for all sides.
    *
@@ -81,7 +83,7 @@ interface SidesFieldProperties extends FieldBasics {
  * @param props - The sides and what to call.
  * @returns The switch between the two, and the fields.
  */
-export function SidesField({ settingKey, form, shown, onAll, onSide, ...basics }: SidesFieldProperties) {
+export function SidesField({ settingKey, form, shown, wrong, onAll, onSide, ...basics }: SidesFieldProperties) {
   const areEqual = shown.every(({ text }) => text === shown[0].text);
   const [mode, setMode] = useState<'all' | 'each'>('all');
   // One field cannot show values that differ. There stays one for each when they become the same, as the
@@ -110,6 +112,7 @@ export function SidesField({ settingKey, form, shown, onAll, onSide, ...basics }
               <PartField
                 {...basics}
                 inline={false}
+                invalid={basics.invalid && wrong[index]}
                 label={`${basics.label}, ${name}`}
                 disabledReason={basics.disabledReason ?? (form.withoutEffect?.includes(name) ? 'The PDF does not use this side' : undefined)}
                 settingKey={settingKey}
@@ -131,6 +134,8 @@ interface NamedPartsFieldProperties extends FieldBasics {
   forms: readonly ValueForm[];
   /** One value for each name, all empty when the file has something else. */
   shown: readonly ShownValue[];
+  /** Which of them are to blame when the value is wrong. */
+  wrong: readonly boolean[];
   /** What the file has as a whole. When it changes, what was entered for some of the parts is out of date. */
   current: string;
   /**
@@ -148,7 +153,7 @@ interface NamedPartsFieldProperties extends FieldBasics {
  * @param props - The parts and what to call.
  * @returns One field for each. The file changes when none is empty.
  */
-export function NamedPartsField({ settingKey, names, forms, shown, current, onList, ...basics }: NamedPartsFieldProperties) {
+export function NamedPartsField({ settingKey, names, forms, shown, wrong, current, onList, ...basics }: NamedPartsFieldProperties) {
   const [{ drafts, of }, setEntered] = useState<{ readonly drafts: ReadonlyMap<number, ThemeValue>; readonly of: string }>({ drafts: new Map(), of: current });
   if (of !== current) setEntered({ drafts: new Map(), of: current });
   return (
@@ -160,6 +165,7 @@ export function NamedPartsField({ settingKey, names, forms, shown, current, onLi
             <PartField
               {...basics}
               inline={false}
+              invalid={basics.invalid && wrong[index]}
               label={`${basics.label}, ${name.replaceAll('-', ' ')}`}
               settingKey={settingKey}
               form={forms[index]}

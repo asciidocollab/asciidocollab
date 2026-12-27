@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { EffectiveSetting, ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
-import { chosenOption, inputProblem, inputShape, seenText, shownParts, shownValue, textOf, typedValue, type FieldForm } from '@/lib/theme-editing/setting-input';
+import { chosenOption, inputProblem, inputShape, seenText, shownParts, shownValue, textOf, typedValue, wrongParts, type FieldForm } from '@/lib/theme-editing/setting-input';
 import { notAcceptedText, refusalText, settingName } from '@/lib/theme-editing/setting-text';
 import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
 import { cn } from '@/lib/utilities';
@@ -107,19 +107,24 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
     if (settingKey === 'font.catalog') return <FontNames names={theme.families.map(({ name }) => name)} />;
     if (form.kind === 'map') return <p className="text-sm text-muted-foreground">This has values under names of its own. Change it in the YAML.</p>;
     if (form.kind === 'sides') {
+      const sides = shownParts(setting);
       return (
         <SidesField
           {...basics}
           settingKey={settingKey}
           form={form}
-          shown={shownParts(setting)}
+          shown={sides}
+          wrong={wrong === undefined ? [] : wrongParts(fact, sides.map(() => form.of), sides)}
           onAll={setValue}
           onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value, seen: { text: seenText(setting, part) } }, value, adjustment)}
         />
       );
     }
     const named = namedParts(form);
-    if (named !== undefined) return <NamedPartsField {...basics} {...named} settingKey={settingKey} shown={shownParts(setting)} current={shown.text} onList={setValue} />;
+    if (named !== undefined) {
+      const parts = shownParts(setting);
+      return <NamedPartsField {...basics} {...named} settingKey={settingKey} shown={parts} wrong={wrong === undefined ? [] : wrongParts(fact, named.forms, parts)} current={shown.text} onList={setValue} />;
+    }
     return (
       <ValueField
         {...basics}
