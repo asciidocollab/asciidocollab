@@ -238,9 +238,9 @@ class Planner {
     const setting = this.settings.get(target.dotted);
     // Nothing stands for a value that is not there, but never for one that is and cannot be taken apart.
     if ([definition?.value, setting?.value, setting?.inherited?.value].some((there) => there !== undefined && themeValueOf(there) === undefined)) return { refused: { reason: 'other-changes' } };
-    const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(themeValueOf(value) ?? nothingFor(of), parts), names.length);
+    const partsIn = (value: unknown, nothing = nothingFor(of)): readonly ThemeValue[] => expanded(itemsOf(themeValueOf(value) ?? nothing, parts), names.length);
     const value = edit.kind === 'set-part' ? edit.value : partsIn(setting?.inherited?.value)[edit.part];
-    const now = definition === undefined ? undefined : textOf(partsIn(definition.value)[edit.part]);
+    const now = definition === undefined ? undefined : textOf(partsIn(definition.value, null)[edit.part]);
     if (edit.kind === 'set-part' && isNewer(edit.seen, now) && now !== textOf(value)) return { refused: { reason: 'changed', text: now } };
     if (definition === undefined) return this.add(target, partsIn(setting?.value).with(edit.part, value));
 

@@ -130,15 +130,17 @@ function AmountValue({ form, shown, onText, label, disabledReason, invalid, desc
 /** Text, and everything that has no control of its own. */
 function TextValue({ form, shown, onText, label, disabledReason, invalid, describedBy }: ValueFieldProperties) {
   const result = shown.calculated ? usedText(shown.value) : '';
+  const hasLines = shown.text.trimEnd().includes('\n');
   return (
     <span className="flex min-w-0 items-center gap-2">
       <DraftInput
         aria-label={shown.calculated ? `${label}, calculated` : label}
         aria-describedby={describedBy}
-        value={shown.text}
+        // A field has one line and would join them into one word.
+        value={hasLines ? shown.text.replaceAll('\n', ' ') : shown.text}
         placeholder="Not set"
         invalid={invalid}
-        disabledReason={disabledReason}
+        disabledReason={disabledReason ?? (hasLines ? 'This text has several lines. Change it in the YAML' : undefined)}
         keepsSpaces={form.kind === 'text'}
         onCommit={onText}
         className="w-full flex-1 font-mono text-xs"

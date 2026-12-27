@@ -303,6 +303,15 @@ describe('the control of a setting', () => {
     expect(screen.getByText('No fonts yet')).toBeInTheDocument();
   });
 
+  it('shows a text of several lines and leaves it to the YAML', () => {
+    const lines = 'footer:\n  recto-right-content: |\n    Page {page-number}\n    of {page-count}\n';
+    open('footer.recto.right.content', lines);
+    const text = screen.getByRole('textbox', { name: /Right-hand pages, right/ });
+    expect(text).toHaveValue('Page {page-number} of {page-count} ');
+    expect(text).toHaveAttribute('readonly');
+    expect(file()).toBe(lines);
+  });
+
   it('says why nothing can be changed', () => {
     open('page.margin', '', { disabledReason: 'You can read this theme but not change it' });
     fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
@@ -328,6 +337,14 @@ describe('a setting with several sides', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
     type(amount('Page, margins, left'), '3in');
     expect(file()).toBe('page:\n  margin: [2in, 2in, 2in, 3in]\n');
+  });
+
+  it('takes a side of a value that is still empty in the file', () => {
+    open('page.margin', 'page:\n  margin:\n');
+    fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
+    type(amount('Page, margins, top'), '5');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(file()).toBe('page:\n  margin: [5, 0, 0, 0]\n');
   });
 
   it('shows each side however the file writes them', () => {
