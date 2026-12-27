@@ -22,6 +22,9 @@ base:
   font-family: Brand
 `;
 
+/** The renderer splits its list of folders at two of these signs, and `%2C` could be taken for one of them. */
+const ODD_FOLDER = 'Brand, 2025; 5%2C';
+
 const CASES = [
   { id: 'none', themePath: 'house-theme.yml', theme: 'extends: default\n' },
   { id: 'below the theme', themePath: 'house-theme.yml', theme: themeWith('fonts/Brand.ttf') },
@@ -35,6 +38,8 @@ const CASES = [
   { id: 'as a WOFF2 file by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand-Bold.woff2') },
   { id: 'as a WOFF2 file whose name is put together from variables', themePath: 'house-theme.yml', theme: `dir: woff2\ntail: -Bold.woff2 # was old.woff2\n${themeWith('$dir/Brand$tail')}` },
   { id: 'with an escape for a space', themePath: 'house-theme.yml', theme: themeWith('my%20fonts/Brand%20Sans.ttf') },
+  { id: 'below a theme in a folder with a comma, a semicolon and a percent sign', themePath: `${ODD_FOLDER}/house-theme.yml`, theme: themeWith('fonts/Brand.ttf') },
+  { id: 'in such a folder, by its name alone', themePath: `${ODD_FOLDER}/house-theme.yml`, theme: themeWith('Only here.ttf') },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },
 ];
 
@@ -45,7 +50,7 @@ beforeAll(() => {
   try {
     const [input, output] = [path.join(folder, 'in.json'), path.join(folder, 'out.json')];
     const bytes = readFileSync(FONT, 'base64');
-    writeFileSync(input, JSON.stringify({ files: { 'book.adoc': 'Text with *bold* text.\n' }, fonts: { 'fonts/Brand.ttf': bytes, 'my fonts/Brand Sans.ttf': bytes, 'woff2/Brand-Bold.ttf': bytes }, cases: CASES.map((entry) => ({ ...entry, document: 'book.adoc' })) }));
+    writeFileSync(input, JSON.stringify({ files: { 'book.adoc': 'Text with *bold* text.\n' }, fonts: { 'fonts/Brand.ttf': bytes, 'my fonts/Brand Sans.ttf': bytes, 'woff2/Brand-Bold.ttf': bytes, [`${ODD_FOLDER}/fonts/Brand.ttf`]: bytes, [`${ODD_FOLDER}/fonts/Only here.ttf`]: bytes }, cases: CASES.map((entry) => ({ ...entry, document: 'book.adoc' })) }));
     const { status, stderr } = spawnSync(process.execPath, [path.join(__dirname, 'render-themes.mjs'), input, output], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'], timeout: 5 * 60 * 1000 });
     if (status !== 0) throw new Error(`Nothing was rendered: ${stderr.slice(-2000)}`);
     rendered = JSON.parse(readFileSync(output, 'utf8'));

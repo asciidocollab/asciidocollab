@@ -284,6 +284,12 @@ describe('buildConvertAttributes', () => {
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBe(`/project/house;/project/house/fonts;${BAKED_FONTS_DIR}`);
   });
 
+  it('escapes the signs at which the renderer splits the list, and the sign of an escape', () => {
+    const attributes = buildConvertAttributes(snapshot({ themePath: undefined, fontPaths: ['Brand, 2025; 5%2C/Brand.ttf'] }));
+
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBe(`/project/Brand%2C 2025%3B 5%252C;${BAKED_FONTS_DIR}`);
+  });
+
   it('sets pdf-fontsdir from extra dirs even when the project ships no font files', () => {
     const attributes = buildConvertAttributes(snapshot({ fontPaths: [], extraFontDirs: ['assets/fonts'] }));
 
