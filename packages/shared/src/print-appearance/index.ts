@@ -241,7 +241,7 @@ function chainWithoutFiles(path: string, text: string): ThemeChain {
  * is the document's own text, and a diagnostic never carries that.
  */
 const UNUSABLE_PARENT_FAILURES: Readonly<Partial<Record<ThemeChainState, string>>> = {
-  'missing': 'It extends a theme file that is not in this project.',
+  'missing': 'It extends a theme file that is not in this project, or that has not been loaded.',
   'unreadable': 'A theme file it extends cannot be read.',
   'outside-project': 'It extends a theme file outside this project.',
   'unsupported-name': 'It extends a file that ends in .yaml, and the renderer can only extend one that ends in .yml.',

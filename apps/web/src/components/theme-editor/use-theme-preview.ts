@@ -290,6 +290,10 @@ export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] 
   ];
 }
 
+/** How long to wait before a theme that did not arrive is asked for again. It doubles each time, up to the longest. */
+const FIRST_RETRY_MS = 2000;
+const LONGEST_RETRY_MS = 60_000;
+
 /**
  * Render the built-in sample document under the theme currently being edited.
  *
@@ -346,10 +350,27 @@ export function useThemePreview(
 
   // A theme that is being typed can name a file that no stored theme names.
   const missingKey = missingThemePaths(chain).join('\n');
+  const projectPaths = themeFiles?.projectPaths;
+  const whenListed = themeFiles?.whenAuxiliaryFilesLoaded;
   useEffect(() => {
-    if (isEnabled && missingKey !== '') void loadThemeParents?.(themePath, renderedText);
+    if (!isEnabled || missingKey === '' || loadThemeParents === undefined || whenListed === undefined) return;
+    let isOver = false;
+    let wait = FIRST_RETRY_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (): Promise<void> => {
+      const unread = await loadThemeParents(themePath, renderedText);
+      const isListed = (await whenListed()) !== undefined;
+      if (isOver || (isListed && unread.length === 0)) return;
+      timer = setTimeout(() => void ask(), wait);
+      wait = Math.min(wait * 2, LONGEST_RETRY_MS);
+    };
+    void ask();
+    return () => {
+      isOver = true;
+      clearTimeout(timer);
+    };
     // `renderedText` is left out: another text matters only when it extends something else.
-  }, [isEnabled, missingKey, themePath, loadThemeParents, themeFilesVersion]);
+  }, [isEnabled, missingKey, themePath, loadThemeParents, whenListed, projectPaths, themeFilesVersion]);
 
   // Kept while the contents stay the same, since every change to any file of the project gives new ones.
   const currentParents = parentThemeFiles(chain, held);

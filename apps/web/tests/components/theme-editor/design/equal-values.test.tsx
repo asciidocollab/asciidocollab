@@ -35,4 +35,7 @@ it('says why values stay when the file changed at the very moment in which they 
   fireEvent.click(screen.getByRole('button', { name: 'Let 1 follow' }));
   expect(screen.getByRole('alert')).toHaveTextContent(/has a mistake that must be corrected/);
   expect(announce).not.toHaveBeenCalled();
+  // Another selection is another question.
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

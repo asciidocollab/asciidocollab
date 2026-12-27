@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
 import {
   THEME_PREVIEW_THEME_PATH,
@@ -349,6 +349,7 @@ function themeFiles(files: Record<string, string>, auxiliaryVersion = 1) {
   return {
     getAuxiliaryFiles: () => files,
     auxiliaryVersion,
+    projectPaths: [],
     whenAuxiliaryFilesLoaded: async () => [],
     loadAuxiliaryFile: async () => false,
     loadThemeParents: jest.fn(async (_path: string, _text: string): Promise<readonly string[]> => []),
@@ -397,6 +398,46 @@ describe('useThemePreview — themes it extends', () => {
     const { rerender } = renderSample(files);
     rerender({ files, text: `${TEXT}page: {}\n` });
     expect(files.loadThemeParents.mock.calls).toEqual([[THEME_PATH, TEXT]]);
+  });
+
+  it('asks again, less and less often, for one that did not arrive, until it does or the theme is closed', async () => {
+    jest.useFakeTimers();
+    try {
+      const files = themeFiles({});
+      files.loadThemeParents.mockResolvedValue(['branding/colors.yml']);
+      const { rerender, unmount } = renderSample(files);
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(files.loadThemeParents).toHaveBeenCalledTimes(2);
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(files.loadThemeParents).toHaveBeenCalledTimes(2);
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(files.loadThemeParents).toHaveBeenCalledTimes(3);
+
+      const arrived = themeFiles({ 'branding/colors.yml': 'page: {}\n' }, 2);
+      rerender({ files: arrived, text: TEXT });
+      await act(() => jest.advanceTimersByTimeAsync(300_000));
+      expect(files.loadThemeParents).toHaveBeenCalledTimes(3);
+      expect(arrived.loadThemeParents).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks for the list of files again when that could not be read', async () => {
+    jest.useFakeTimers();
+    try {
+      const whenAuxiliaryFilesLoaded = jest.fn(async (): Promise<readonly string[] | undefined> => undefined);
+      const files = { ...themeFiles({}), projectPaths: undefined, whenAuxiliaryFilesLoaded };
+      const { unmount } = renderSample(files);
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(whenAuxiliaryFilesLoaded).toHaveBeenCalledTimes(2);
+      unmount();
+      await act(() => jest.advanceTimersByTimeAsync(300_000));
+      expect(whenAuxiliaryFilesLoaded).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('asks for nothing when everything is there, or while it is not shown', () => {

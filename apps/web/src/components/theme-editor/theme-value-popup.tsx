@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { X } from 'lucide-react';
 import type { SettingFact } from '@asciidocollab/shared/theme';
@@ -14,6 +14,7 @@ import { DocumentationLink } from './documentation-link';
 import { SettingControl, type SettingControlProperties } from './controls/setting-control';
 import { Note } from './design/note';
 import type { EffectiveTheme } from './use-effective-theme';
+import { useRefusal } from './use-refusal';
 
 /** What the popup of a value needs. */
 export interface ThemeValuePopupProperties {
@@ -47,7 +48,7 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, di
   const isThere = setting?.state === 'defined';
   const anchor = useRef<PanelAnchor | null>(null);
   anchor.current = useMemo(() => themeValueAnchor(view, settingKey, facts), [view, settingKey, facts]);
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useRefusal(effective);
 
   const close = useRef(onClose);
   close.current = onClose;

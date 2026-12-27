@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
 import type { EffectiveSetting } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
@@ -9,6 +9,7 @@ import { limitTexts, originText, type OriginKind } from '@/lib/theme-editing/set
 import { refusalText, settingName } from '@/lib/theme-editing/setting-text';
 import { cn } from '@/lib/utilities';
 import { SettingControl } from '../controls/setting-control';
+import { useRefusal } from '../use-refusal';
 import type { DesignTheme } from './design-theme';
 import { Note } from './note';
 import { OriginIcon } from './origin-icon';
@@ -94,18 +95,15 @@ const RowBody = memo(function RowBody({ settingKey, setting, origin, originSays,
 export function SettingRow({ design, ...row }: SettingRowProperties): React.JSX.Element | null {
   const { settings, currentSettings, theme, onEdit, disabledReason, onShowInYaml, announce } = design;
   const setting = settings.get(row.settingKey);
-  // It is about the file as it was then. Any change of it is a new state of affairs.
-  const [refusal, setRefusal] = useState<{ readonly text: string; readonly about: DesignTheme['settings'] }>();
-  const latest = useRef(settings);
-  latest.current = settings;
+  const [refusal, setRefusal] = useRefusal(settings);
   const choose = useCallback(
     (edit: ThemeEdit, outcome: string) => {
       if (setting === undefined) return;
       const result = onEdit(edit);
-      setRefusal('refused' in result ? { text: refusalText(result.refused, familyOf(setting.fact)), about: latest.current } : undefined);
+      setRefusal('refused' in result ? refusalText(result.refused, familyOf(setting.fact)) : undefined);
       if ('done' in result) announce(`${settingName(setting)}: ${outcome}.`);
     },
-    [setting, onEdit, announce],
+    [setting, onEdit, announce, setRefusal],
   );
   if (setting === undefined) return null;
   const { kind, text } = originText(setting, settings);
@@ -116,7 +114,7 @@ export function SettingRow({ design, ...row }: SettingRowProperties): React.JSX.
       origin={kind}
       originSays={text}
       limits={limitTexts(setting, settings).join('\n')}
-      refusal={refusal?.about === settings ? refusal.text : undefined}
+      refusal={refusal}
       onChoose={choose}
     />
   );

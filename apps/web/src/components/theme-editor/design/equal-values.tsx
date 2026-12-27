@@ -11,6 +11,7 @@ import type { NamedSetting } from '@/lib/theme-editing/setting-lists';
 import { valueLabel } from '@/lib/theme-editing/setting-origin';
 import { refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
 import { ChangedValues, changeCountText } from './changed-values';
+import { useRefusal } from '../use-refusal';
 import type { DesignTheme } from './design-theme';
 import { Note } from './note';
 import { toggled } from './use-design-state';
@@ -52,7 +53,7 @@ const countText = (count: number): string => (count === 1 ? '1 value' : `${count
 export function EqualValues({ entries, design, parents, isFolded, onFold, onPreview }: EqualValuesProperties): React.JSX.Element | null {
   const id = useId();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useRefusal(design.settings, picked);
   const [asked, setAsked] = useState<readonly string[]>();
   if (entries.length === 0) return null;
 

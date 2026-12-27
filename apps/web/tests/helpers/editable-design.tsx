@@ -18,13 +18,17 @@ interface EditableDesignProperties {
   files?: Readonly<Record<string, string>>;
   /** What is found in the project. */
   projectFonts?: ProjectFontChoices;
+  /** The paths of all files of the project, when they are more than those held. */
+  projectPaths?: readonly string[];
+  /** Whether the file is to refuse the next change, as when a colleague is quicker. */
+  refuses?: () => boolean;
   facts?: readonly SettingFact[];
   disabledReason?: string | null;
   onShowInYaml?: (line: number) => void;
 }
 
 /** The Design view over a theme file in memory, whose text is shown beside it. */
-export function EditableDesign({ start, files = {}, projectFonts, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
+export function EditableDesign({ start, files = {}, projectPaths = Object.keys(files), refuses, projectFonts, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
   const [text, setText] = useState(start);
   const [proposed, setProposed] = useState<string>();
   const [isEqualFolded, setEqualFolded] = useState(true);
@@ -35,8 +39,9 @@ export function EditableDesign({ start, files = {}, projectFonts, facts = themeS
   const { fontFamilies, values } = resolveThemeChain(chain).result;
   const theme = { families: fontFamilies, path: 'my-theme.yml', projectFonts, basedOnThis: themesBasedOn('my-theme.yml', { ...files, 'my-theme.yml': text }), fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: themePalette(settings) };
   const { problem } = source;
-  const effective = { text, files, settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) };
+  const effective = { text, files, projectPaths, settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) };
   const change = (edit: ThemeEdit) => {
+    if (refuses?.() === true) return { refused: { reason: 'unreadable' } } as const;
     const plan = planThemeEdit(text, edit, { facts, settings, families: fontFamilies });
     if ('refused' in plan) return plan;
     setText(applyTextEdits(text, plan.edits));

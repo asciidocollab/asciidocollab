@@ -7,10 +7,11 @@ import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
-import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
+import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, unloadedParent, type ParentOption } from '@/lib/theme-editing/parent-themes';
 import { refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
+import { useRefusal } from '../use-refusal';
 import { ChangedValues, changeCountText } from './changed-values';
 import { Note } from './note';
 
@@ -50,10 +51,11 @@ interface BasedOnProperties {
 
 /** Which theme this one is based on, with what is wrong with it or worth knowing about it. */
 export function BasedOn({ effective, disabledReason, changesNothing, onPropose }: BasedOnProperties): React.JSX.Element {
-  const { chain, source } = effective;
+  const { chain, source, projectPaths } = effective;
   const { parents } = source;
   const options = useParentOptions(effective);
-  const problem = useMemo(() => chainProblem(chain), [chain]);
+  const unloaded = unloadedParent(chain, projectPaths);
+  const problem = useMemo(() => (unloaded === undefined ? chainProblem(chain) : undefined), [chain, unloaded]);
   const circular = circularParent(chain);
   const only = parents.length === 1 && options.some(({ value }) => value === parents[0]) ? parents[0] : undefined;
   return (
@@ -66,6 +68,7 @@ export function BasedOn({ effective, disabledReason, changesNothing, onPropose }
           <Select size="toolbar" aria-label="Based on" value={only ?? ''} placeholder={parentsLabel(parents)} options={options} disabledReason={disabledReason} onChange={onPropose} />
         </span>
       </div>
+      {unloaded !== undefined && <Note>{`${unloaded} has not been loaded yet, so the values that come from it are not shown here. It is tried again by itself.`}</Note>}
       {problem !== undefined && (
         <Note tone="warning">
           {problem} Until that is corrected, the PDF uses the default theme and nothing from this one. You can also choose another theme here.
@@ -115,10 +118,10 @@ export interface ParentThemeDialogProperties {
  * @returns The question, with the values that would differ.
  */
 export function ParentThemeDialog({ proposed, effective, facts, disabledReason, onEdit, onClose, onCloseAutoFocus }: ParentThemeDialogProperties): React.JSX.Element {
-  const { text, source, theme, files, settings, chain } = effective;
+  const { text, source, theme, files, settings, chain, projectPaths } = effective;
   const { parents } = source;
   const [chosen, setChosen] = useState(proposed ?? (parents.length === 1 ? parents[0] : undefined));
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useRefusal(effective, chosen);
   const options = useParentOptions(effective);
   const isNew = chosen !== undefined && !(parents.length === 1 && parents[0] === chosen);
   const preview = useMemo(
@@ -127,7 +130,14 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
   );
   const result = preview === undefined || 'refused' in preview ? undefined : preview;
   const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
-  const problem = useMemo(() => (result === undefined ? undefined : chainProblem(result.chain)), [result]);
+  const problem = useMemo(() => {
+    if (result === undefined) return undefined;
+    const unloaded = unloadedParent(result.chain, projectPaths);
+    if (unloaded !== undefined) return `${unloaded} has not been loaded yet. It is tried again by itself.`;
+    const wrong = chainProblem(result.chain);
+    return wrong === undefined ? undefined : `${wrong} With it, the PDF would use the default theme and nothing from this one.`;
+  }, [result, projectPaths]);
+  const unloadedNow = unloadedParent(chain, projectPaths);
   const circular = result === undefined ? undefined : circularParent(result.chain);
   const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
 
@@ -141,7 +151,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
       dismissal="escape"
       title="Base this theme on another one"
       description="It then has the look of that theme, except for what it sets itself."
-      error={refusal ?? refused ?? (problem === undefined ? undefined : `${problem} With it, the PDF would use the default theme and nothing from this one.`)}
+      error={refusal ?? refused ?? problem}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -164,13 +174,17 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
       <Select aria-label="Based on" value={chosen ?? ''} placeholder={parentsLabel(parents)} options={options} disabledReason={disabledReason} onChange={setChosen} />
       {result !== undefined && problem === undefined && (
         <div className="mt-3 space-y-2">
-          <p role="status" className="text-sm">
-            {changeCountText(result.changes.length)} What this theme sets itself stays as it is.
-          </p>
-          {isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
+          {unloadedNow === undefined ? (
+            <p role="status" className="text-sm">
+              {changeCountText(result.changes.length)} What this theme sets itself stays as it is.
+            </p>
+          ) : (
+            <Note>{`${unloadedNow} has not been loaded yet, so it cannot be shown here what changes. What this theme sets itself stays as it is.`}</Note>
+          )}
+          {unloadedNow === undefined && isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
-          <ChangedValues changes={result.changes} />
+          {unloadedNow === undefined && <ChangedValues changes={result.changes} />}
         </div>
       )}
     </AppDialog>

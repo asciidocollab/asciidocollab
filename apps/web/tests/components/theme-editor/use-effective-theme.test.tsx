@@ -28,12 +28,19 @@ describe('the settings that the controls show', () => {
     const themeFiles = {
       getAuxiliaryFiles: () => ({ 'docs/house-theme.yml': 'extends: ../a-theme.yml\n' }),
       auxiliaryVersion: 1,
+      projectPaths: [],
       whenAuxiliaryFilesLoaded: async () => [],
       loadAuxiliaryFile: async () => true,
       loadThemeParents: async () => [],
     };
     const { result } = renderHook(() => useEffectiveTheme({ ...INPUT, themeFiles }));
     expect(result.current?.theme.basedOnThis).toEqual(['docs/house-theme.yml']);
+    expect(result.current?.projectPaths).toEqual([]);
+  });
+
+  it('know that a theme outside a project has no other files beside it', () => {
+    const { result } = renderHook(() => useEffectiveTheme(INPUT));
+    expect(result.current?.projectPaths).toEqual([]);
   });
 
   it('are not worked out while nothing shows them', () => {

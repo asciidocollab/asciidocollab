@@ -43,6 +43,7 @@ jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
   useProjectAuxiliaryTextCache: () => ({
     getAuxiliaryFiles: () => mockAuxiliaryFiles,
     auxiliaryVersion: 1,
+    projectPaths: [],
     whenAuxiliaryFilesLoaded: async () => {
       await mockThemesLoading;
       return mockProjectPaths === undefined ? undefined : [...mockProjectPaths, ...Object.keys(mockAuxiliaryFiles)];

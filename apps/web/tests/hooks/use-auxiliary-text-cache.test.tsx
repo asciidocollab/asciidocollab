@@ -70,6 +70,28 @@ describe('useProjectAuxiliaryTextCache', () => {
     expect(await result.current.whenAuxiliaryFilesLoaded()).toContain('new-theme.yml');
   });
 
+  it('lists the files of the project before the themes among them have arrived', async () => {
+    jest.mocked(fetchProjectFileTree).mockReset().mockResolvedValue(tree());
+    const text = Promise.withResolvers<string>();
+    mockContent.mockReset().mockReturnValue(text.promise);
+    const { result, rerender } = renderHook(({ nonce, project }) => useProjectAuxiliaryTextCache(project, nonce, null), { initialProps: { nonce: 0, project: 'p1' } });
+    expect(result.current.projectPaths).toBeUndefined();
+    await waitFor(() => expect(result.current.projectPaths).toEqual(['corporate-theme.yml', 'colors.yml']));
+    expect(result.current.getAuxiliaryFiles()).toEqual({});
+    await act(async () => text.resolve('page: {}\n'));
+
+    const listed = result.current.projectPaths;
+    rerender({ nonce: 1, project: 'p1' });
+    await act(() => result.current.whenAuxiliaryFilesLoaded());
+    expect(result.current.projectPaths).toBe(listed);
+
+    jest.mocked(fetchProjectFileTree).mockRejectedValue(new Error('offline'));
+    rerender({ nonce: 1, project: 'p2' });
+    expect(result.current.projectPaths).toBeUndefined();
+    await act(() => result.current.whenAuxiliaryFilesLoaded());
+    expect(result.current.projectPaths).toBeUndefined();
+  });
+
   it('fetches what a typed text extends and signals it once', async () => {
     jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
     mockContent.mockResolvedValue('page: {}\n');

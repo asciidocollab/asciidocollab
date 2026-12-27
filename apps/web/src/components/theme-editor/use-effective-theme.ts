@@ -35,6 +35,8 @@ export interface EffectiveTheme {
   readonly text: string;
   /** The project's theme files, by project path. */
   readonly files: Readonly<Record<string, string>>;
+  /** The paths of all files of the project, held or not, or `undefined` while they are not known. */
+  readonly projectPaths: readonly string[] | undefined;
   /** Every setting by dotted name. */
   readonly settings: ReadonlyMap<string, EffectiveSetting>;
   /** What the controls know about the theme. */
@@ -47,6 +49,7 @@ export interface EffectiveTheme {
   readonly problem?: ThemeSource['problem'];
 }
 
+const NO_PATHS: readonly string[] = [];
 const NOTHING_READ: { readonly text: string; readonly source: ThemeSource } = { text: '', source: readThemeSource('') };
 
 /**
@@ -60,6 +63,7 @@ export function useEffectiveTheme({ text, getReadable, path, projectId, themeFil
   const projectFonts = useProjectFonts(projectId, themePath);
   const getThemeFiles = themeFiles?.getAuxiliaryFiles;
   const version = themeFiles?.auxiliaryVersion;
+  const projectPaths = themeFiles === undefined ? NO_PATHS : themeFiles.projectPaths;
 
   const source = useMemo(() => (isNeeded ? readThemeSource(text, facts) : undefined), [text, facts, isNeeded]);
   // While somebody types, the text cannot be read at every moment.
@@ -86,7 +90,7 @@ export function useEffectiveTheme({ text, getReadable, path, projectId, themeFil
 
   const problem = source?.problem;
   return useMemo(
-    () => (worked === undefined ? undefined : { ...worked, theme: { ...worked.theme, projectFonts, basedOnThis }, ...(problem === undefined ? {} : { problem }) }),
-    [worked, projectFonts, basedOnThis, problem],
+    () => (worked === undefined ? undefined : { ...worked, projectPaths, theme: { ...worked.theme, projectFonts, basedOnThis }, ...(problem === undefined ? {} : { problem }) }),
+    [worked, projectPaths, projectFonts, basedOnThis, problem],
   );
 }

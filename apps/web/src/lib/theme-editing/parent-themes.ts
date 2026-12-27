@@ -133,6 +133,19 @@ function entryProblem({ name, path, state, problem }: ThemeChainEntry): string |
 }
 
 /**
+ * Find a theme that the open one is made of and whose text is not here, although the project has the file.
+ * Nothing is wrong with such a theme: it is still loading, or that failed and is tried again.
+ *
+ * @param chain - The themes the open one is made of.
+ * @param projectPaths - The paths of all files of the project, or `undefined` while they are not known.
+ * @returns Its file name, or `undefined` when there is none.
+ */
+export function unloadedParent({ entries }: ThemeChain, projectPaths: readonly string[] | undefined): string | undefined {
+  const entry = entries.find(({ state, path }) => state === 'missing' && path !== undefined && projectPaths?.includes(path) !== false);
+  return entry?.path === undefined ? undefined : fileName(entry.path);
+}
+
+/**
  * Say why the renderer cannot use what a theme is based on. It then uses nothing of the theme itself either.
  *
  * @param chain - The themes it is made of.

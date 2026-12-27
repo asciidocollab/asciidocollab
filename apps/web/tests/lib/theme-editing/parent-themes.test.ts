@@ -1,6 +1,6 @@
 import { readThemeSource } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { chainProblem, circularParent, parentLabel, parentOptions, parentsText, themesBasedOn } from '@/lib/theme-editing/parent-themes';
+import { chainProblem, circularParent, parentLabel, parentOptions, parentsText, themesBasedOn, unloadedParent } from '@/lib/theme-editing/parent-themes';
 
 const chainOf = (text: string, files: Record<string, string> = {}, path = 'themes/mine.yml') => projectThemeChain(path, text, files);
 const textOf = (text: string) => parentsText(readThemeSource(text));
@@ -53,6 +53,18 @@ describe('the themes to choose from', () => {
     const files = { 'brand/a.yml': 'extends: default' };
     const [option] = own(files);
     expect(chainOf(`extends: ${option?.value}`, files)).toMatchObject({ broken: false });
+  });
+});
+
+describe('a parent that is not loaded', () => {
+  const chain = chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./later.yml' });
+  it('is one of the project, or may be while the files of the project are not known', () => {
+    expect(unloadedParent(chain, ['themes/b.yml', 'themes/later.yml'])).toBe('later.yml');
+    expect(unloadedParent(chain, undefined)).toBe('later.yml');
+  });
+  it('is none that the project does not have, and none that is there', () => {
+    expect(unloadedParent(chain, ['themes/b.yml'])).toBeUndefined();
+    expect(unloadedParent(chainOf('extends: default'), undefined)).toBeUndefined();
   });
 });
 

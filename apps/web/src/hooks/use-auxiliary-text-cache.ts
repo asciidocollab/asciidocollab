@@ -20,6 +20,8 @@ export interface ProjectAuxiliaryTextCache {
   getAuxiliaryFiles: () => Record<string, string>;
   /** Increments whenever the held contents change, so a snapshot memo rebuilds to include them. */
   auxiliaryVersion: number;
+  /** The paths of all files of the project, held or not, or `undefined` while they are not known. */
+  projectPaths: readonly string[] | undefined;
   /**
    * Resolves once everything asked for so far has been answered, for a render that cannot be done again.
    * It asks again for the list of files when no request for it has succeeded yet.
@@ -66,6 +68,7 @@ export function useProjectAuxiliaryTextCache(
 ): ProjectAuxiliaryTextCache {
   const cache = useRef(createAuxiliaryTextCache((fileNodeId) => getDocumentContent(projectId, fileNodeId)));
   const [auxiliaryVersion, setAuxiliaryVersion] = useState(0);
+  const [listed, setListed] = useState<{ readonly projectId: string; readonly paths: readonly string[] }>();
   /** The latest read of the tree and the files in it. */
   const loading = useRef<Promise<void>>(Promise.resolve());
 
@@ -107,6 +110,9 @@ export function useProjectAuxiliaryTextCache(
     // An older answer can arrive after a newer one, and would take out what was added in between.
     if (order < held.current) return;
     held.current = order;
+    const paths = entries.map(({ path }) => path);
+    // Kept while it is the same, as each read of the tree gives a new list.
+    if (cache.current === target) setListed((last) => (last?.projectId === projectId && last.paths.join('\n') === paths.join('\n') ? last : { projectId, paths }));
     const changed = await target.sync(entries);
     // Only signal a rebuild while this cache is still the active one — a late resolve after a
     // project switch must not make the new project re-render against the old project's files. A read
@@ -155,5 +161,6 @@ export function useProjectAuxiliaryTextCache(
     return unread;
   }, []);
 
-  return { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents };
+  const projectPaths = listed?.projectId === projectId ? listed.paths : undefined;
+  return { getAuxiliaryFiles, auxiliaryVersion, projectPaths, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents };
 }

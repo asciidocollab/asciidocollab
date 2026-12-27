@@ -85,6 +85,38 @@ describe('the theme that this one is based on', () => {
     expect(dialog().getByRole('row', { name: /Text › Size 10\.5.* 17/ })).toBeInTheDocument();
   });
 
+  it('does not call a parent missing that has only not been loaded, nor say what another one changes', () => {
+    open('extends: ./later.yml\nbase:\n  font-size: 17\n', { projectPaths: ['later.yml', 'house-theme.yml', 'half.yml'], files: { 'house-theme.yml': HOUSE, 'half.yml': 'extends: ./later.yml\n' } });
+    expect(screen.queryByText(/is not in this project/)).not.toBeInTheDocument();
+    expect(screen.getByText(/later\.yml has not been loaded yet.*tried again by itself/)).toBeInTheDocument();
+    choose('house-theme.yml');
+    expect(dialog().getByText(/later\.yml has not been loaded yet, so it cannot be shown here what changes/)).toBeInTheDocument();
+    expect(dialog().queryByRole('status')).not.toBeInTheDocument();
+    expect(dialog().queryByText(/At present the PDF uses the default theme/)).not.toBeInTheDocument();
+    press('Base it on this');
+    expect(file()).toContain("extends: './house-theme.yml'");
+  });
+
+  it('cannot be one whose own parent has not been loaded, for as long as that lasts', () => {
+    open('extends: default\n', { projectPaths: ['later.yml', 'half.yml'], files: { 'half.yml': 'extends: ./later.yml\n' } });
+    choose('half.yml');
+    expect(dialog().getByRole('alert')).toHaveTextContent('later.yml has not been loaded yet. It is tried again by itself.');
+    expect(list('Base it on this')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is refused only until another one is chosen', () => {
+    const effective = { current: false };
+    open('extends: default\n', { files: { 'house-theme.yml': HOUSE, 'other-theme.yml': HOUSE }, refuses: () => !effective.current });
+    choose('house-theme.yml');
+    press('Base it on this');
+    expect(dialog().getByRole('alert')).toBeInTheDocument();
+    fireEvent.keyDown(openOptions(dialog().getByRole('combobox', { name: 'Based on' })).find(({ textContent }) => textContent?.startsWith('other-theme.yml')) ?? basedOn(), { key: 'Enter' });
+    expect(dialog().queryByRole('alert')).not.toBeInTheDocument();
+    effective.current = true;
+    press('Base it on this');
+    expect(file()).toContain('other-theme.yml');
+  });
+
   it('explains two themes that are based on each other', () => {
     open('extends: ./house-theme.yml\nbase:\n  font-size: 17\n', { files: { 'house-theme.yml': 'extends: ./my-theme.yml\nlink:\n  font-color: 0B7285\n', 'my-theme.yml': 'extends: ./house-theme.yml\n' } });
     expect(screen.getByText(/house-theme\.yml is based on this theme as well\. The PDF reads each theme once/)).toBeInTheDocument();
