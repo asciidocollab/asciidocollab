@@ -63,6 +63,7 @@ describe('the plain names of the words a setting takes', () => {
     ['page.size', 'A4', 'A4'],
     ['page.size', 'LETTER', 'Letter'],
     ['base.text-align', 'center', 'Centre'],
+    ['base.hyphens', 'de', 'German'],
   ])('calls the word of %s %s: %s', (key, word, label) => {
     expect(wordLabel(key, word)).toBe(label);
   });

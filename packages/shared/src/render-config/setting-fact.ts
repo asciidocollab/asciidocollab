@@ -13,7 +13,6 @@ export type LengthUnit = 'pt' | 'in' | 'cm' | 'mm' | 'px' | 'pc' | 'em' | 'rem' 
 export type TextSyntax =
   | 'asciidoc'
   | 'columns'
-  | 'language'
   | 'icon'
   | 'fit-content'
   | 'numbers'
@@ -34,7 +33,14 @@ export type ValueForm =
       readonly max?: number;
     }
   | { readonly kind: 'number'; readonly whole?: boolean; readonly min?: number; readonly max?: number }
-  | { readonly kind: 'choice'; readonly words: readonly string[]; /** Whether capitals make no difference. */ readonly anyCase?: boolean }
+  | {
+      readonly kind: 'choice';
+      readonly words: readonly string[];
+      /** Whether capitals, and a hyphen for an underscore, make no difference. */
+      readonly anyCase?: boolean;
+      /** Words that have to be written exactly, although others do not. */
+      readonly exactly?: readonly string[];
+    }
   /** On or off. */
   | { readonly kind: 'flag' }
   | {

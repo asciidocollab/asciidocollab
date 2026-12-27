@@ -25,6 +25,8 @@ const LENGTH: ValueForm = { kind: 'length', units: ABSOLUTE };
 const LINE: ValueForm = { kind: 'choice', words: ['solid', 'dashed', 'dotted'] };
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const STYLES = ['normal', 'bold', 'italic', 'bold_italic'];
+/** The languages with rules that load. The library has files for Croatian and Slovak too, and those stop the export. */
+const LANGUAGES = 'en en_us en_uk ca cs da de de1 de2 es et eu fi fr ga hsb hu hu1 ia id is it la lt mn ms nl no pl pt ru sv'.split(' ');
 const INLINE = ['button', 'codespan', 'kbd', 'link', 'mark', 'menu'];
 
 /** Every correction. A later one wins over an earlier one for the same setting. */
@@ -46,6 +48,16 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     effect: 'none',
   },
   {
+    settings: ['code.linenum-font-color'],
+    reason: 'Only the Pygments highlighter uses it. The app always highlights with Rouge, whose own theme has the colour.',
+    effect: 'none',
+  },
+  {
+    settings: ['conum.font-kerning'],
+    reason: 'Callout numbers are drawn one character at a time, so there is nothing to kern.',
+    effect: 'none',
+  },
+  {
     settings: ['base.border-width', 'base.border-radius', 'base.font-size-large', 'base.font-size-small', 'base.line-height-length', 'horizontal-rhythm', 'vertical-rhythm'],
     reason: 'Only the calculations of other settings use it; the converter never reads it.',
     effect: 'calculations',
@@ -61,7 +73,7 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     removed: true,
   },
   {
-    settings: ['code.text-transform', 'conum.text-transform', 'codespan.line-height', 'codespan.font-kerning', 'codespan.text-transform', 'image.background-color'],
+    settings: ['code.text-transform', 'conum.text-transform', 'codespan.line-height', 'codespan.font-kerning', 'codespan.text-transform', 'image.background-color', 'table.header-cell.font-kerning'],
     reason: 'The name is composed by the converter, but the value never reaches the page.',
     removed: true,
   },
@@ -135,9 +147,15 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     onInvalid: { outcome: 'fails' },
   },
   {
-    settings: [...INLINE.map((name) => `${name}.font-style`), 'abstract.first-line.font-style'],
+    settings: INLINE.map((name) => `${name}.font-style`),
     reason: 'Inside a line an unknown style is skipped, and `normal_italic` works.',
     forms: [{ kind: 'choice', words: [...STYLES, 'normal_italic'] }],
+    onInvalid: { outcome: 'ignored' },
+  },
+  {
+    settings: ['abstract.first-line.font-style'],
+    reason: 'It is added to the style of the abstract as one style, and `bold_italic` is none, so it is skipped like an unknown word.',
+    forms: [{ kind: 'choice', words: ['normal', 'bold', 'italic', 'normal_italic'] }],
     onInvalid: { outcome: 'ignored' },
   },
   {
@@ -274,6 +292,17 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     settings: ['heading.min-height-after'],
     reason: 'Anything but a number and `auto` counts as no minimum.',
     onInvalid: { outcome: 'ignored', uses: '0' },
+  },
+  {
+    settings: ['base.hyphens'],
+    reason: 'Documented as any language code, but a language without rules stops the export, and so does `EN` in capitals.',
+    forms: [{ kind: 'flag' }, { kind: 'choice', words: LANGUAGES, anyCase: true, exactly: ['en'] }],
+    onInvalid: { outcome: 'fails' },
+  },
+  {
+    settings: ['image.border-radius'],
+    reason: 'The frame of an image is drawn wrong where that of any other block stops the export.',
+    onInvalid: { outcome: 'misrendered' },
   },
   {
     settings: ['base.font-size'],

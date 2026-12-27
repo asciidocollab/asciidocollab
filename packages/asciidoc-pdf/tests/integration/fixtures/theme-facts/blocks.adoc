@@ -1,0 +1,20 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Example caption AVA To
+====
+An example AVA To.
+====
+
+.Sidebar title AVA To
+****
+A sidebar AVA To.
+****
+

@@ -1,0 +1,40 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.List caption AVA To
+* disc AVA To
+** circle
+*** square
+
+.Tasks
+* [x] done
+* [ ] todo
+
+[none]
+* none
+
+.Ordered
+. one
+.. two
+
+.Dlist caption AVA To
+To AV term:: description
+
+  indented
+
+another:: more
+
+[horizontal]
+.Horizontal
+AVA To hterm:: hdesc
+
+[qanda]
+question?:: answer
+

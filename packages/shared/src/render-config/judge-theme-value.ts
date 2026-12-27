@@ -45,8 +45,6 @@ const HEX_DIGITS = /^[\da-f]+$/i;
 const CHANNEL = /^\d+(?:\.\d+)?%?$/;
 const ABSOLUTE_LENGTH = /^-?\d+(?:\.\d+)?(?:in|mm|cm|pt|px|pc)$/;
 const RELATIVE_LENGTH = /^-?(?:\d+(?:\.\d+)?|\.\d+) *(em|rem|%|vw|vh)$/;
-/** A code such as `de` or `en_us`, which `'true'` in quotes is not. */
-const LANGUAGE = /^[a-z]{2,3}(?:[_-][\da-z]+)?$/i;
 const FIT_CONTENT = /^fit-content(?:\(\d+(?:\.\d+)?%?\))?$/;
 
 const isRelative = (unit: string, units: readonly LengthUnit[]): boolean => new Set<string>(units).has(unit);
@@ -68,10 +66,16 @@ function isLength(value: unknown, form: Extract<ValueForm, { kind: 'length' }>):
   return unit !== undefined && isRelative(unit, form.units);
 }
 
+/** Whether a value is one of the words, spelled as freely as the renderer allows. */
+function isWord(value: unknown, { words, anyCase = false, exactly = [] }: Extract<ValueForm, { kind: 'choice' }>): boolean {
+  if (typeof value !== 'string') return false;
+  const spelling = value.toLowerCase().replaceAll('-', '_');
+  return words.includes(value) || (anyCase && words.some((word) => word.toLowerCase() === spelling && !exactly.includes(word)));
+}
+
 /** Whether a value is text the renderer can use. */
 function isText(value: unknown, form: Extract<ValueForm, { kind: 'text' }>): boolean {
   if (form.syntax === 'fit-content') return typeof value === 'string' && FIT_CONTENT.test(value);
-  if (form.syntax === 'language' && typeof value === 'string') return LANGUAGE.test(value);
   if (form.quoted) return typeof value === 'string';
   return typeof value === 'string' || typeof value === 'boolean' || numberValue(value) !== undefined;
 }
@@ -107,7 +111,7 @@ function fits(value: unknown, form: ValueForm, context: JudgementContext): boole
       return number !== undefined && number >= (form.min ?? -Infinity) && number <= (form.max ?? Infinity);
     }
     case 'choice': {
-      return form.words.some((word) => word === value || (form.anyCase && typeof value === 'string' && word.toLowerCase() === value.toLowerCase()));
+      return isWord(value, form);
     }
     case 'font': {
       return typeof value === 'string' && value !== '' && (context.fonts === undefined || context.fonts.has(value) || BUILT_IN_FONTS.has(value));

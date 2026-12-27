@@ -129,10 +129,12 @@ function formOf(accept, key, pageSizes) {
     }
     case 'asciidoc':
     case 'columns':
-    case 'language':
     case 'icon':
     case 'fit-content': {
       return { kind: 'text', syntax: accept.kind };
+    }
+    case 'language': {
+      return { kind: 'text' };
     }
     case 'integers': {
       return { kind: 'text', syntax: 'numbers' };

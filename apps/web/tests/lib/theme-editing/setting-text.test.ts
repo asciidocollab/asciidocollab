@@ -20,7 +20,7 @@ describe('what a setting accepts, in words', () => {
     ['code.border-width', 'a length, such as 12 or 0.5in, or a list of 2 or 4 of them (top, right, bottom, left)'],
     ['quotes', 'a list of 4 values (double open, double close, single open, single close)'],
     ['font.fallbacks', 'a list'],
-    ['base.hyphens', 'true or false; or the code of a language, such as de'],
+    ['base.hyphens', 'true or false; or one of 32 words, such as en, en_us or en_uk'],
     ['cover.front.image', 'a picture, such as image:logo.png[]'],
     ['kbd.separator', 'text, in quotes if it is a number'],
   ])('describes %s', (key, text) => {

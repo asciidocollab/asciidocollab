@@ -1,0 +1,29 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Table caption AVA To
+[%header%footer,cols="1h,1,1a",width=70%]
+|===
+|H1 AVA To |H2 |H3
+
+|a AVA To |b AVA To |* c
+|d |`e` |text
+|g |h |i
+
+|f1 AVA To |f2 |f3
+|===
+
+.Table two
+[cols="1,1",width=50%,align=center,stripes=even]
+|===
+|a |b
+|c l|d
+|===
+

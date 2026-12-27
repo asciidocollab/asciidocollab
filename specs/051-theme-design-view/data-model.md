@@ -42,7 +42,7 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 | `sides` | A form repeated for 1 to 4 parts, with the order of the parts, the numbers of values allowed, and parts without effect |
 | `pair` | Two values, such as width and height |
 | `list` | A list of values, with a name for each when their number is fixed |
-| `text` | Free text, what it means to the renderer (AsciiDoc, widths, a language …), and whether a number needs quotes |
+| `text` | Free text, what it means to the renderer (AsciiDoc, widths …), and whether a number needs quotes |
 | `image` | An image macro or path |
 | `map` | Values under names of the author, such as the font catalogue; never judged |
 | `unknown` | Shown as written, never judged |

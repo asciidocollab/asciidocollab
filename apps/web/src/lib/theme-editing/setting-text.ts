@@ -15,7 +15,6 @@ const LISTED_WORDS = 12;
 const TEXT_FORMS: Readonly<Record<NonNullable<FormOf<'text'>['syntax']>, string>> = {
   asciidoc: 'text, which may have AsciiDoc in it',
   columns: 'the widths of the three parts, such as <40% =20% >40%',
-  language: 'the code of a language, such as de',
   icon: 'the name of an icon, such as far-lightbulb',
   'fit-content': 'the width of the block with a limit, such as fit-content(50%)',
   numbers: 'heading levels, such as 1 2',
