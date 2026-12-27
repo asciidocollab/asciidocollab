@@ -310,6 +310,14 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['a.ttf', 'b.ttf']);
     });
 
+    it('takes no font from before a comma in a comment of a theme that parses', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': '# Replaced old.ttf, now another\nfont:\n  catalog:\n    A: {normal: a.ttf, bold: b.ttf}\n' },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['a.ttf', 'b.ttf']);
+    });
+
     it('does not look for a name that is longer than any path', () => {
       const name = `${'x'.repeat(1000)} y.ttf`;
       const paths = collectReferencedAssetPaths({

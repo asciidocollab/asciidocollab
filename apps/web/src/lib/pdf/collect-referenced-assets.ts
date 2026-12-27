@@ -22,7 +22,7 @@
 
 import { readsAsUri } from '@asciidocollab/asciidoc-core';
 import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
-import { readThemeSource } from '@asciidocollab/shared/theme';
+import { readThemeSource, type ThemeSource } from '@asciidocollab/shared/theme';
 import { literalImagePath, resolveImageTarget } from '@/lib/asciidoc/include-path';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -246,8 +246,7 @@ function startOfName(text: string, end: number, names: NameEnding): number | und
 const REFERENCE = /^\$([\w-]+)$/;
 
 /** The font files that the catalogue of a theme names, itself or through a variable, whatever is in their names. */
-function declaredFontFiles(themeContent: string): string[] {
-  const { families, definitions } = readThemeSource(themeContent);
+function declaredFontFiles({ families, definitions }: ThemeSource): string[] {
   const written = families.flatMap(({ styles }) => Object.values(styles));
   const variables = new Set(written.flatMap((value) => REFERENCE.exec(value)?.[1].replaceAll('-', '_') ?? []));
   const values = definitions.flatMap(({ path, value }) =>
@@ -261,12 +260,15 @@ function declaredFontFiles(themeContent: string): string[] {
  * finds the fonts also while the theme does not parse.
  */
 function fontFilesNamed(themeContent: string, isRead: boolean): string[] {
-  const declared = isRead ? declaredFontFiles(themeContent) : [];
+  const source = isRead ? readThemeSource(themeContent) : undefined;
+  const declared = source === undefined ? [] : declaredFontFiles(source);
+  const isUnderstood = source !== undefined && source.problem === undefined;
   // `Brand Sans.ttf` is no `Sans.ttf`, wherever the theme writes it.
   const names = endingsOf(declared.filter((path) => path.match(FONT_TOKEN_PATTERN)?.[0] !== path));
   const tokens: { readonly token: string; readonly index: number }[] = [];
   for (const { 0: written, index } of themeContent.matchAll(FONT_TOKEN_PATTERN)) {
-    const token = written.replace(FLOW_MARKS, '');
+    // In a theme that is understood, what is between braces is declared, and a comma belongs to a sentence.
+    const token = isUnderstood ? written : written.replace(FLOW_MARKS, '');
     if (isFontPath(token)) tokens.push({ token, index });
   }
   const others: string[] = [];
