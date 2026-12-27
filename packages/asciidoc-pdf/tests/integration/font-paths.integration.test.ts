@@ -10,7 +10,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const FONT = path.join(__dirname, '..', '..', 'ruby', '.wasm-build', 'vendor', 'bundle', 'ruby', '3.3.0', 'gems', 'asciidoctor-pdf-2.3.24', 'data', 'fonts', 'notosans-italic-subset.ttf');
+/** A font of the repository. The build folder of the engine has more, but only where the engine was built. */
+const FONT = path.join(__dirname, '..', '..', '..', '..', 'apps', 'web', 'e2e', 'pdf-parity', 'fixtures', 'theme-parents', 'source', 'fonts', 'mplus1mn-regular-subset.ttf');
 
 const themeWith = (font: string) => `extends: default
 font:
