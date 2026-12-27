@@ -77,8 +77,21 @@ const USABLE: ReadonlySet<ThemeChainState> = new Set(['loaded', 'repeated']);
 /** The renderer's own themes never change, so each is parsed once. */
 const parsedBundled = new Map<string, ParseThemeResult>();
 
+/**
+ * The renderer takes the names in its base theme as they are, so an old name in it is not renamed and
+ * does nothing. Every one of them is on a line of its own.
+ */
+function withNamesAsWritten(result: ParseThemeResult, text: string): ParseThemeResult {
+  if (!result.ok) return result;
+  const names = [...text.matchAll(/^[\w-]+(?=:)/gm)].flat();
+  return { ok: true, theme: { ...result.theme, entries: result.theme.entries.map((entry, index) => ({ ...entry, key: names[index] })) } };
+}
+
 function bundledTheme(name: string, text: string): ParseThemeResult {
-  const parsed = parsedBundled.get(name) ?? parseThemeDocument(text, { bundled: true });
+  const known = parsedBundled.get(name);
+  if (known !== undefined) return known;
+  const read = parseThemeDocument(text, { bundled: true });
+  const parsed = name === 'base' ? withNamesAsWritten(read, text) : read;
   parsedBundled.set(name, parsed);
   return parsed;
 }

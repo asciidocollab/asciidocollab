@@ -54,6 +54,13 @@ export interface ThemeEntry {
    * key was SPELLED rather than on what it names.
    */
   readonly math?: boolean;
+  /**
+   * The admonition icon whose first property this is, such as `admonition_icon_tip`.
+   *
+   * The loader stores an icon as one value (`theme_loader.rb:164`), so a theme that writes only its
+   * size drops the colour that the theme it extends gave it.
+   */
+  readonly startsIcon?: string;
 }
 
 /** One font family the theme's catalogue declares, with a path per style. */
@@ -1408,7 +1415,9 @@ function flatten(
     // Before the mapping branch, which is the order `process_entry` tests the two in — so an icon
     // written as a mapping is read as an icon and never descended into as a category.
     if (key.startsWith(ADMONITION_ICON_PREFIX)) {
+      const first = out.length;
       readAdmonitionIcon(key, sourceKey, value, out, lines, notes, mappings);
+      if (out.length > first) out[first] = { ...out[first], startsIcon: key };
       continue;
     }
     if (isMapping(value)) {

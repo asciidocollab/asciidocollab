@@ -81,12 +81,14 @@ What a control shows.
 | `state` | `defined`, `inherited` or `unknown` |
 | `written` | The text in this file, when defined |
 | `value` | The value the renderer uses |
-| `origin` | The theme and line it comes from, or the more general setting it follows |
+| `origin` | The theme and line it comes from, the more general setting it follows, or the renderer itself, which fills in a few |
 | `judgement` | `accepted`, `calculated`, `not-accepted` (with the consequence) or `not-judged` |
 | `equalsInherited` | Whether a defined value equals the inherited one at present |
 | `ineffective` | Other definitions of the setting that have no effect, with their lines |
 | `overriddenBy` | More specific settings or project options that win |
 | `usedBy` | Definitions in this file calculated from it |
+| `inherited` | The value and origin it would have if this file did not set it; absent when that is unknown |
+| `calculatedByParents` | Settings a parent has already calculated from its own value of this one, which do not follow a change here |
 
 ## ThemeEdit
 

@@ -1,0 +1,237 @@
+import { effectiveSettings, type EffectiveSetting } from '../../src/print-appearance/effective-settings';
+import { loadThemeChain } from '../../src/print-appearance/theme-chain';
+import { readThemeSource } from '../../src/print-appearance/theme-source';
+import { extensionThemeSettings, themeSettingFacts } from '../../src/render-config/theme-catalogue';
+
+const MY = 'my-theme.yml';
+
+/** The settings of a theme among other files of a project, which all are in one folder. */
+function settingsOf(text: string, files: Readonly<Record<string, string>> = {}, projectOptions: Readonly<Record<string, string>> = {}): ReadonlyMap<string, EffectiveSetting> {
+  const chain = loadThemeChain({ path: MY, text, resolvePath: (_from, target) => target.replace('./', ''), readTheme: (path) => files[path] });
+  return effectiveSettings({ source: readThemeSource(text), chain, projectOptions });
+}
+
+const lines = (definitions: EffectiveSetting['usedBy'] | undefined) => definitions?.map(({ line }) => line);
+
+describe('where the value of a setting comes from', () => {
+  it('names the theme and the line that sets an inherited one', () => {
+    const setting = settingsOf('extends: ./house.yml', { 'house.yml': 'extends: default\nbase:\n  font-size: 11\n' }).get('base.font-size');
+    expect(setting).toMatchObject({ state: 'inherited', value: 11, origin: { theme: { name: './house.yml', kind: 'project', path: 'house.yml' }, line: 3 } });
+    expect(setting?.definition).toBeUndefined();
+  });
+
+  it('names a theme that comes with the renderer', () => {
+    const setting = settingsOf('extends: default').get('page.size');
+    expect(setting).toMatchObject({ value: 'A4', origin: { theme: { name: 'default', kind: 'bundled' } } });
+  });
+
+  it('gives the place in this theme and the value it would have without it', () => {
+    const setting = settingsOf('extends: default\npage:\n  size: Letter\n').get('page.size');
+    expect(setting).toMatchObject({
+      state: 'defined',
+      value: 'Letter',
+      origin: { theme: { path: MY }, line: 3 },
+      definition: { text: 'Letter', line: 3 },
+      judgement: { state: 'accepted' },
+      inherited: { value: 'A4', origin: { theme: { name: 'default' } } },
+      equalsInherited: false,
+    });
+  });
+
+  it('follows the more general setting when no theme sets it', () => {
+    const settings = settingsOf('base:\n  font-color: 112233\nheading:\n  font-color: 445566\n');
+    expect(settings.get('heading.h2-font-color')).toMatchObject({ state: 'inherited', value: '445566', origin: { follows: 'heading.font-color' } });
+    expect(settings.get('abstract.font-color')).toMatchObject({ value: '112233', origin: { follows: 'base.font-color' } });
+  });
+
+  it('follows it through a setting that has no value either', () => {
+    expect(settingsOf('base:\n  font-color: 112233\n').get('heading.h2-font-color')).toMatchObject({ value: '112233', origin: { follows: 'heading.font-color' } });
+  });
+
+  it('follows it past a setting that a theme empties', () => {
+    const setting = settingsOf('extends: ./a.yml\nheading:\n  font-color: ~\n', { 'a.yml': 'base:\n  font-color: 112233\nheading:\n  font-color: 445566\n' }).get('heading.font-color');
+    expect(setting).toMatchObject({ state: 'defined', value: '112233', origin: { follows: 'base.font-color' }, inherited: { value: '445566' } });
+  });
+
+  it('knows what the renderer fills in after it has read the themes', () => {
+    const settings = settingsOf('codespan:\n  font-family: M+ 1mn\n');
+    expect(settings.get('code.font-family')).toMatchObject({ value: 'M+ 1mn', origin: { follows: 'codespan.font-family' } });
+    expect(settings.get('base.line-height')).toMatchObject({ value: 1, origin: { renderer: true } });
+  });
+
+  it('fills in what this theme has when a value is the same as without it', () => {
+    const setting = settingsOf('codespan:\n  font-family: M+ 1mn\ncode:\n  font-family: M+ 1mn\n').get('code.font-family');
+    expect(setting).toMatchObject({ equalsInherited: true, inherited: { origin: { follows: 'codespan.font-family' } } });
+  });
+
+  it('knows what the converter sets where no theme does', () => {
+    const settings = settingsOf('quotes: [«, »]\n');
+    expect(settings.get('toc.hanging-indent')).toMatchObject({ state: 'inherited', value: 0, origin: { renderer: true } });
+    expect(settings.get('quotes')).toMatchObject({ state: 'defined', value: ['«', '»', '‘', '’'], inherited: { value: ['“', '”', '‘', '’'] }, equalsInherited: false });
+  });
+
+  it('gives a colour as six digits, however it is written', () => {
+    const settings = settingsOf('base:\n  font-color: f00\nlink:\n  font-color: [0, 128, 255]\ntable:\n  border-color: [1, 2]\n');
+    expect([settings.get('base.font-color')?.value, settings.get('link.font-color')?.value, settings.get('table.border-color')?.value]).toEqual(['FF0000', '0080FF', ['000001', '000002']]);
+  });
+
+  it('has nothing to say about a setting that has no value anywhere', () => {
+    const setting = settingsOf('').get('page.background-color');
+    expect(setting).toMatchObject({ state: 'inherited' });
+    expect(setting?.origin).toBeUndefined();
+    expect(setting?.value).toBeUndefined();
+  });
+
+  it('keeps `false` where it means something, and follows on where it does not', () => {
+    const settings = settingsOf('base: {font-family: Courier}\ntitle-page: false\nheading:\n  font-family: false\n');
+    expect(settings.get('title-page')).toMatchObject({ state: 'defined', value: false });
+    expect(settings.get('heading.font-family')).toMatchObject({ value: 'Courier', origin: { follows: 'base.font-family' } });
+  });
+});
+
+describe('values that are the same as those of the parent', () => {
+  it.each([
+    ['base:\n  font-color: "#333333"\n', 'base.font-color'],
+    ['base:\n  font-size: 10.5pt\n', 'base.font-size'],
+    ['page:\n  margin: [0.5in, 0.67in, 0.67in, 0.67in]\n', 'page.margin'],
+    ['link:\n  font-color: 428BCA\n', 'link.font-color'],
+  ])('are found although they are written differently: %j', (text, key) => {
+    expect(settingsOf(`extends: default\n${text}`).get(key)).toMatchObject({ state: 'defined', equalsInherited: true });
+  });
+
+  it('are found when the setting would follow another one of this theme', () => {
+    const setting = settingsOf('heading:\n  font-color: 445566\n  h2-font-color: 445566\n').get('heading.h2-font-color');
+    expect(setting).toMatchObject({ equalsInherited: true, inherited: { origin: { follows: 'heading.font-color' } } });
+  });
+});
+
+describe('several places for one setting', () => {
+  it('shows the one that counts and the lines of those that do not', () => {
+    const setting = settingsOf('base:\n  font-size: 9\nbase_font_size: 10\nbase_font-size: 11\n').get('base.font-size');
+    expect(setting).toMatchObject({ value: 11, definition: { line: 4 } });
+    expect(lines(setting?.ineffective)).toEqual([2, 3]);
+  });
+
+  it('still shows a place in a block that is replaced as a whole', () => {
+    const setting = settingsOf('base:\n  font-size: 9\nbase:\n  font-color: 112233\n').get('base.font-size');
+    expect(setting).toMatchObject({ state: 'inherited', value: 12 });
+    expect(lines(setting?.ineffective)).toEqual([2]);
+  });
+
+  it('names the more specific settings and the project options that win', () => {
+    const settings = settingsOf('page:\n  size: A4\n  margin: 10\n  margin-inner: 20\nheading:\n  font-color: 112233\n  h2-font-color: 445566\n', {}, { 'pdf-page-size': 'Letter' });
+    expect(settings.get('page.size')?.overriddenBy).toEqual([{ option: 'pdf-page-size', value: 'Letter' }]);
+    expect(settings.get('page.margin')?.overriddenBy).toEqual([{ key: 'page.margin-inner', when: 'prepress' }]);
+    expect(settings.get('heading.font-color')?.overriddenBy).toEqual([{ key: 'heading.h2-font-color', when: 'always' }]);
+  });
+});
+
+describe('values calculated from other values', () => {
+  const TEXT = 'extends: default\nbase:\n  font-size: 20\nbrand: {size: $base-font-size * 2}\nheading:\n  h1-font-size: $brand-size + 1\n';
+
+  it('are given with their result', () => {
+    expect(settingsOf(TEXT).get('heading.h1-font-size')).toMatchObject({ value: 41, judgement: { state: 'calculated', result: 41 }, definition: { text: '$brand-size + 1' } });
+  });
+
+  it('are listed with the setting they come from', () => {
+    expect(lines(settingsOf(TEXT).get('base.font-size')?.usedBy)).toEqual([4]);
+  });
+
+  it('are listed as already calculated when a parent has them, except those that this theme sets', () => {
+    const { calculatedByParents } = settingsOf(TEXT).get('base.font-size') ?? {};
+    expect(calculatedByParents).toContain('base_font_size_large');
+    expect(calculatedByParents).toContain('heading_h2_font_size');
+    expect(calculatedByParents).not.toContain('heading_h1_font_size');
+  });
+
+  it('give the result at their place in the file', () => {
+    expect(settingsOf('a: 1\nbase:\n  font-size: $a\na: 2\n').get('base.font-size')).toMatchObject({ value: 2 });
+    expect(settingsOf('a_b: 1\nbase:\n  font-size: $a-b\na-b: 2\n').get('base.font-size')).toMatchObject({ value: 1, judgement: { result: 1 } });
+  });
+});
+
+describe('roles, admonitions and fonts', () => {
+  it('gives each setting of a role that any theme has', () => {
+    const settings = settingsOf('extends: ./a.yml\nrole:\n  My-role:\n    font-color: 112233\n', { 'a.yml': 'role:\n  other: {font-size: 9}\n' });
+    expect(settings.get('role.My-role.font-color')).toMatchObject({ state: 'defined', family: 'My-role', value: '112233', fact: { key: 'role.<name>.font-color' } });
+    expect(settings.get('role.other.font-size')).toMatchObject({ state: 'inherited', family: 'other', value: 9 });
+    expect(settings.has('role.<name>.font-size')).toBe(false);
+  });
+
+  it('follows the general label of admonitions', () => {
+    const settings = settingsOf('admonition:\n  label:\n    font-color: 112233\n    tip: {font-size: 9}\n    note: {font-color: ~}\n');
+    expect(settings.get('admonition.label.note.font-color')).toMatchObject({ value: '112233', origin: { follows: 'admonition.label.font-color' } });
+  });
+
+  it('drops what a parent says about an icon that this theme writes', () => {
+    const settings = settingsOf('extends: ./a.yml\nadmonition:\n  icon:\n    tip: {size: 9}\n', { 'a.yml': 'admonition:\n  icon:\n    tip: {stroke-color: 112233, size: 8}\n    note: {size: 7}\n' });
+    expect(settings.get('admonition.icon.tip.size')).toMatchObject({ value: 9 });
+    expect(settings.get('admonition.icon.tip.stroke-color')?.value).toBeUndefined();
+    expect(settings.get('admonition.icon.note.size')).toMatchObject({ value: 7 });
+  });
+
+  it('gives the fonts that can be used, and judges a name by them', () => {
+    const settings = settingsOf('extends: default\nfont:\n  catalog:\n    merge: true\n    Brand: brand.ttf\n  fallbacks: [Brand]\nbase:\n  font-family: Brand\nheading:\n  font-family: Nowhere\n');
+    expect(settings.get('font.catalog')).toMatchObject({ state: 'defined', value: expect.arrayContaining(['Noto Serif', 'Brand']), origin: { theme: { path: MY } } });
+    expect(settings.get('font.fallbacks')).toMatchObject({ state: 'defined', value: ['Brand'] });
+    expect(settings.get('base.font-family')?.judgement).toEqual({ state: 'accepted' });
+    expect(settings.get('heading.font-family')?.judgement).toMatchObject({ state: 'not-accepted' });
+    expect(settingsOf('extends: default').get('font.catalog')).toMatchObject({ state: 'inherited', origin: { theme: { name: 'default' } } });
+  });
+
+  it('gives the themes this one extends', () => {
+    expect(settingsOf('extends: [default, base]').get('extends')).toMatchObject({ state: 'defined', value: ['default', 'base'] });
+    expect(settingsOf('').get('extends')).toMatchObject({ state: 'inherited' });
+  });
+
+  it('leaves out names that the renderer does not read', () => {
+    const settings = settingsOf('Page:\n  size: Letter\nRole:\n  x: {font-size: 9}\nbrand: 1\n');
+    expect(settings.get('page.size')).toMatchObject({ state: 'inherited' });
+    expect([...settings.keys()].filter((key) => /brand|role/i.test(key))).toEqual([]);
+  });
+});
+
+describe('a theme that extends something that cannot be used', () => {
+  const settings = settingsOf('extends: ./gone.yml\nbase:\n  font-size: 20\n  font-size-large: $base-font-size * 2\nheading:\n  h2-font-size: $brand-size\n');
+
+  it('says that inherited values are unknown', () => {
+    const setting = settings.get('page.size');
+    expect(setting?.state).toBe('unknown');
+    expect(setting).not.toHaveProperty('value');
+  });
+
+  it('gives what this theme says, as far as it needs no parent', () => {
+    expect(settings.get('base.font-size')).toMatchObject({ state: 'defined', value: 20 });
+    expect(settings.get('base.font-size')).not.toHaveProperty('inherited');
+    expect(settings.get('base.font-size-large')).toMatchObject({ value: 40 });
+    expect(settings.get('heading.h2-font-size')).not.toHaveProperty('value');
+  });
+});
+
+describe('a theme at which the renderer stops', () => {
+  it('still gives the values around the one it stops at', () => {
+    const settings = settingsOf('extends: default\nbase:\n  font-color: [a, 0, 0]\n  font-size: 20\n');
+    expect(settings.get('base.font-color')?.judgement).toMatchObject({ state: 'not-accepted', outcome: 'fails' });
+    expect(settings.get('base.font-size')).toMatchObject({ value: 20, inherited: { value: 10.5 } });
+    expect(settings.get('page.size')).toMatchObject({ state: 'inherited', value: 'A4' });
+  });
+
+  it('says that inherited values are unknown when it stops in a parent', () => {
+    expect(settingsOf('extends: ./a.yml', { 'a.yml': 'base:\n  font-color: [a, 0, 0]\n' }).get('page.size')).toMatchObject({ state: 'unknown' });
+  });
+});
+
+it('includes the settings of extensions', () => {
+  const manifest = { id: 'x', displayName: 'X', description: '', targeting: '', sampleContent: '', themeKeys: [{ key: 'license-page.font-color', valueKind: 'colour', description: 'd' }] } as const;
+  const facts = themeSettingFacts(extensionThemeSettings([{ manifest, origin: 'shipped', available: true }], ['x']));
+  const text = 'license-page:\n  font-color: 112233\n';
+  const chain = loadThemeChain({ path: MY, text, resolvePath: () => undefined, readTheme: () => undefined });
+  expect(effectiveSettings({ source: readThemeSource(text, facts), chain, facts }).get('license-page.font-color')).toMatchObject({ state: 'defined', value: '112233' });
+});
+
+it('answers fast enough for typing, even for a theme with many roles', () => {
+  const text = `extends: default\nrole:\n${Array.from({ length: 2000 }, (_, index) => `  r${index}:\n    font-color: 112233\n    font-size: 9\n`).join('')}`;
+  const started = performance.now();
+  expect(settingsOf(text).get('role.r1999.font-size')).toMatchObject({ value: 9 });
+  expect(performance.now() - started).toBeLessThan(2000);
+});

@@ -43,6 +43,12 @@ describe('the order in which themes are read', () => {
     expect(selected).toMatchObject({ kind: 'project', path: MY, theme: { entries: [{ key: 'base_font_size', value: 9 }] } });
   });
 
+  it('takes the names in the base theme as they are, as the renderer does', () => {
+    const keys = chainOf({ [MY]: 'extends: base' }).entries[0].theme?.entries.map(({ key }) => key);
+    expect(keys).toEqual(expect.arrayContaining(['base_font_family', 'sidebar_title_align', 'role_line-through_text_decoration']));
+    expect(keys).not.toContain('sidebar_title_text_align');
+  });
+
   it('treats a selected theme with the long file ending as the file the renderer gets', () => {
     const files = { 'themes/my-theme.yaml': 'extends: ./a.yml', 'themes/a.yml': 'extends: ./my-theme.yml' };
     expect(summary(chainOf(files, 'themes/my-theme.yaml'))).toEqual(['./my-theme.yml: repeated', './a.yml', 'themes/my-theme.yaml']);

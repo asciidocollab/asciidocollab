@@ -869,6 +869,8 @@ export interface ResolvableEntry {
    * reached FIRST and does not call it — see {@link colourLoadedByTheLoader}.
    */
   readonly math?: boolean;
+  /** The admonition icon whose first property this is. Its other properties are dropped. */
+  readonly startsIcon?: string;
   /** The line the document wrote this setting on, for attributing a failure to it. */
   readonly line?: number;
 }
@@ -1031,6 +1033,20 @@ function colourRaisesAtLoad(entry: ResolvableEntry, value: unknown): boolean {
   return colourRefusedAtLoad(value);
 }
 
+/** What the renderer reads of an admonition icon, which it holds as one value. */
+const ADMONITION_ICON_PROPERTIES = ['image', 'name', 'stroke_color', 'size'];
+
+/**
+ * The names of the values that a value is calculated from.
+ *
+ * @param value - A value as the document wrote it.
+ * @returns The flat keys, as the loader looks them up.
+ */
+export function themeReferences(value: unknown): readonly string[] {
+  if (Array.isArray(value)) return value.flatMap((part) => themeReferences(part));
+  return typeof value === 'string' ? [...value.matchAll(VARIABLE)].map(([, name]) => name.replaceAll('-', '_')) : [];
+}
+
 /**
  * Resolve a list of theme entries over an existing set of values.
  *
@@ -1066,6 +1082,9 @@ export function resolveThemeValues(
 
   for (const entry of entries) {
     budget.perEntry = MAX_EXPANDED_VALUE_LENGTH;
+    if (entry.startsIcon !== undefined) {
+      for (const property of ADMONITION_ICON_PROPERTIES) values.delete(`${entry.startsIcon}_${property}`);
+    }
     // Colours and content strings are expanded but never evaluated: `+`/`-` inside them are text,
     // and running arithmetic over a colour is how `000000` would become the number zero.
     const math = entry.math ?? (!entry.key.endsWith('_color') && !entry.key.endsWith('_content'));
@@ -1197,7 +1216,7 @@ export function resolveThemeValues(
  * @param value - A resolved setting, or undefined where the cascade holds none.
  * @returns Whether `||=` would leave it as it is.
  */
-function setInRuby(value: unknown): boolean {
+export function setInRuby(value: unknown): boolean {
   return value !== undefined && value !== null && value !== false;
 }
 
