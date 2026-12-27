@@ -105,8 +105,8 @@ a deliverable into separate "write test" and "write implementation" tasks — on
 - [X] T037 [US2] Build the groups in `apps/web/src/components/theme-editor/design/setting-group.tsx`: common settings, "More settings" with small headings, folding, only open groups drawn (FR-007) (depends on T035).
 - [X] T038 [US2] Build the Design view in `apps/web/src/components/theme-editor/design/design-view.tsx`: "In this theme" and "All settings", a theme that changes nothing yet, a file that cannot be read with "Show in YAML", unrecognised names with their lines, read-only (FR-007a, FR-017, FR-020) (depends on T037).
 - [X] T039 [US2] Host both views in `apps/web/src/components/theme-editor/theme-editor.tsx`: Design first, then the last used; the CodeMirror view stays mounted; undo and redo in the header; the sample's message for a value that stops the PDF leads to the setting (FR-001, FR-002, FR-004) (depends on T034, T038).
-- [ ] T040 [US2] Make `apps/web/e2e/demo/site/themes.video.ts` and every existing e2e spec that types in a theme file choose the YAML view first (depends on T039).
-- [ ] T041 [US2] Prove the story in a browser, in `apps/web/e2e/`: colour, font, size and alignment by controls, seen in the sample and in an exported PDF; a viewer sees values and changes nothing (depends on T039).
+- [X] T040 [US2] Make `apps/web/e2e/demo/site/themes.video.ts` and every existing e2e spec that types in a theme file choose the YAML view first (depends on T039).
+- [X] T041 [US2] Prove the story in a browser, in `apps/web/e2e/`: colour, font, size and alignment by controls, seen in the sample and in an exported PDF; a viewer sees values and changes nothing (depends on T039).
 
 **Checkpoint**: a member can change a theme without YAML.
 

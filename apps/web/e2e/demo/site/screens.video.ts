@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Browser, Locator, Page } from '@playwright/test';
+import { showThemeYaml } from '../../helpers/editor';
 import { clickGitAction, openConflictPanel } from '../../helpers/git';
 import { commentOnPassage, ensureCommentsPanelOpen } from '../../helpers/review';
 import { pushChangesTo } from '../teammate';
@@ -286,6 +287,7 @@ test('themes', async ({ browser }) => {
   const page = await windowOf(browser, CAST.anaRita);
   await page.goto(url);
   await page.getByTestId('tree-node-guide-theme.yml').click();
+  await showThemeYaml(page);
   await expect(lineWith(page, 'PDF theme for')).toBeVisible();
   await expect(page.getByRole('region', { name: 'PDF preview' }).locator('canvas').first()).toBeVisible({ timeout: 90_000 });
   await page.waitForTimeout(4000);

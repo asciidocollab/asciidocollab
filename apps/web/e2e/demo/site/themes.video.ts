@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { showThemeYaml } from '../../helpers/editor';
 import { CAST, backstage, prepareCast, sessionOf, stageProject } from './cast';
 import { Clip, type Layout } from './recorder';
 import { caretAfter, dressPreview, lineWith, openFile, pdfArea, previewSettled, scrollToLine, selectOn, turnTo } from './stage';
@@ -30,6 +31,7 @@ test('themes', async ({ browser }) => {
     await ana.showClick(page.getByTestId(`tree-node-${THEME}`));
     await clip.cut(async () => {
       await page.getByTestId(`tree-node-${THEME}`).click();
+      await showThemeYaml(page);
       await expect(lineWith(page, 'PDF theme for')).toBeVisible();
       await previewSettled(page);
       await turnTo(page, 4);
