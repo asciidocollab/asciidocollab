@@ -31,3 +31,4 @@ Then the pre-merge gate and e2e, as the `quality-gate` skill describes.
 12. **Heading levels.** Under Headings choose level 2 and give it a colour. In both lists the switch marks level 2, and "Compare levels" shows all six colours. Rest on a name: the help card explains the setting and links to its documentation.
 13. **Role.** Under Roles add `warning` and give it a red text colour. The file gets only that role. Write `[.warning]#Careful#` in a document: the export shows it in red. Try to add `Warning`: it is refused. Rename the role to `danger`: the values stay, and one undo brings `warning` back. Remove the role, and undo.
 14. **Reader.** As a viewer, both views show values, and no control changes anything.
+15. **Font of a parent.** Let a theme extend one that declares a project font. The sample and an export both use that font.

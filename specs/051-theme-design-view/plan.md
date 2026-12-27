@@ -47,7 +47,7 @@ It is **one delivery: one branch and one pull request**. Inside it, work is orde
 | XIII Responsiveness | The sample keeps rendering in its worker. Settings outside the open groups are not drawn |
 | XIV Sandbox-safe | No new runtime dependency |
 
-**Architecture**: facts and theme reading stay in `packages/shared`, which already owns them and must stay browser-safe; editing is only used by the web app and lives there. `apps/web` still never imports `domain`. No app, package, port, adapter, container or CI job is added, so the architecture model does not change.
+**Architecture**: facts and theme reading stay in `packages/shared`, which already owns them and must stay browser-safe. They move to a second entry point, `@asciidocollab/shared/theme`, so that pages without a theme do not load them. The existing parser and cascade are extended, so there is still one reader of theme files; editing is only used by the web app and lives there. `apps/web` still never imports `domain`. No app, package, port, adapter, container or CI job is added, so the architecture model does not change.
 
 **Security**: no endpoint and no permission is added. Write access stays enforced by the collaboration server; the check in the browser only avoids misleading the member.
 
@@ -73,11 +73,14 @@ specs/051-theme-design-view/
 
 ```text
 packages/shared/
+├── package.json                           # second entry point, ./theme
 ├── scripts/
 │   ├── generate-theme-docs.mjs            # new: official tables → data/theme-docs.json
 │   ├── data/theme-docs.json               # new, committed; not shipped to the browser
 │   └── generate-theme-facts.mjs           # replaces generate-theme-descriptors.mjs
+├── src/theme.ts                           # new: what ./theme exports
 ├── src/render-config/
+│   ├── setting-fact.ts                    # replaces theme-descriptor-types.ts
 │   ├── theme-facts.generated.ts           # replaces theme-descriptors.generated.ts
 │   ├── theme-fact-corrections.ts          # new
 │   ├── theme-descriptions.ts              # kept; gains the missing descriptions
@@ -87,7 +90,7 @@ packages/shared/
 │   └── bundled-themes.generated.ts        # replaces default-theme.generated.ts
 └── src/print-appearance/
     ├── theme-chain.ts                     # new
-    ├── theme-source.ts                    # new
+    ├── theme-source.ts                    # new, on the parse of parse-theme.ts
     └── effective-settings.ts              # new
 
 packages/asciidoc-pdf/tests/integration/   # facts and chains against the engine
@@ -95,9 +98,9 @@ packages/asciidoc-pdf/tests/integration/   # facts and chains against the engine
 apps/web/src/
 ├── lib/theme-editing/                     # new: plan-theme-edit, apply-theme-edit, project-fonts, parent-change
 ├── lib/codemirror/theme/                  # value buttons and popup; warnings use judgeValue
-├── lib/pdf/theme-seed.ts                  # short file
+├── lib/pdf/                               # theme-seed.ts short file; collect-referenced-assets.ts follows parents; theme-preview-sample.ts role line
 ├── lib/print-preview/                     # parents in the print-style preview
-├── components/ui/                         # colour-area.tsx and colour-field.tsx new; anchored-panel.tsx opens upwards too; stepper.tsx gains StepperInput
+├── components/ui/                         # colour-area.tsx and colour-field.tsx new; anchored-panel.tsx opens upwards too; search-select.tsx new; stepper.tsx gains StepperInput
 ├── components/theme-editor/
 │   ├── theme-editor.tsx                   # keeps the document; hosts both views
 │   ├── use-theme-document.ts              # new: mounting taken out of theme-editor.tsx
@@ -133,6 +136,7 @@ Phase 2 depends on 1, 3 on 2, and 4 on 3. Phases 5 and 6 depend on 4.
 |---|---|
 | About 670 plain names and groups are a lot to write well | Names and descriptions are composed from a small vocabulary (group, part, property) with exceptions by hand; a test finds duplicates, and the owner reviews the list |
 | The single pull request is large | Commits follow the phases, so it can be reviewed phase by phase |
+| Every page gets heavier with the facts | The second entry point comes first, and a check fails when the main one reaches the facts again |
 | The engine test becomes slow | Its time is measured first; settings are batched, never dropped |
 | Existing themes get new warnings | Every new warning is tested against the renderer; all themes in the repository must stay free of false ones |
 | Opening in Design breaks tools that expect the YAML editor | `apps/web/e2e/demo/site/themes.video.ts` and existing e2e specs select the YAML view first |

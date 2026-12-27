@@ -137,7 +137,7 @@ A member wants to change something uncommon, such as the dots in the table of co
 6. **Given** a theme with a role `warning`, **When** the member opens Roles, **Then** they can change its colour, add another role by name, see how to use it in a document, rename it, and remove it again.
 7. **Given** a theme with 30 roles, **When** the member types part of a name in the role list, **Then** only the matching roles are listed, each once.
 8. **Given** a theme with a role `warning`, **When** the member adds or renames another role to `warning` or `Warning`, **Then** it is refused with the reason and the file does not change.
-7. **Given** a project with converter extensions that add theme settings, **When** the member opens the Design view, **Then** those settings appear, marked with the extension they belong to.
+9. **Given** a project with converter extensions that add theme settings, **When** the member opens the Design view, **Then** those settings appear, marked with the extension they belong to.
 
 ---
 
@@ -214,7 +214,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones.
 - **FR-007b**: Settings that repeat for several parts, such as heading levels, table rows, and the header and footer of right-hand and left-hand pages, MUST be shown one part at a time, in the same way in the list of defined settings and in all settings, with the parts the theme changes marked. Members MUST be able to compare one setting across the parts that share it.
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
-- **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add, rename and remove such names in the Design view. Any number of names MUST stay easy to search, and each MUST be listed once. A name that already exists in the theme or its parents, also when only capitals differ, MUST be refused. Renaming MUST be one undo step, MUST keep the values, and MUST tell the member that documents using the old name are not changed. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.
+- **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add, rename and remove such names in the Design view. Any number of names MUST stay easy to search, and each MUST be listed once. A name that already exists in the theme or its parents, also when only capitals differ, MUST be refused. Which characters a name may have MUST follow the renderer, which differs between roles and admonitions. Renaming MUST be one undo step, MUST keep the values, and MUST tell the member that documents using the old name are not changed. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
 - **FR-011**: The font control MUST offer the fonts the theme can use and, separately, the font families found among the project's files. It MUST show a font named in the file that is not available as unavailable.
@@ -239,7 +239,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-019**: An inherited value MUST be the one the renderer would use, given the theme's own parent. Where it cannot be determined, the control MUST say so.
 - **FR-019a**: Inherited values MUST come from the whole chain of themes this one extends, in the renderer's own order, and each MUST name the theme it comes from.
 - **FR-019b**: When any theme in the chain changes, the inherited values and the sample MUST follow without reopening the file.
-- **FR-019c**: The live sample MUST render with the whole chain of extended themes, as an exported document does.
+- **FR-019c**: The live sample MUST render with the whole chain of extended themes, as an exported document does. Fonts and pictures that only a parent theme names MUST be loaded for the sample and for exports.
 - **FR-019d**: A defined value equal to the inherited one MUST be marked as the same as the parent at present. It MUST NOT be described as unneeded or removed without the member's decision.
 - **FR-019e**: For such values the member MUST be able to choose, one at a time or for several selected at once, between keeping the value fixed in this theme and following the parent, which removes it from this file.
 - **FR-019f**: The member MUST be able to choose whether the list of defined settings shows or folds away the values equal to the parent's. The folded part MUST show how many there are. This choice is personal and never changes the file.
@@ -294,7 +294,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 ## Assumptions
 
 - Which files count as themes, who may edit them, and how a project selects its theme do not change.
-- The sample document and its rendering do not change.
+- The sample document stays as it is, with two additions: it renders with the whole chain of parent themes, and shows one extra line in the role a member has chosen.
 - Font files are uploaded to the project as today, not from the font list.
 - Out of scope: ready-made theme galleries, clicking the PDF sample to find a setting, converting existing full-copy themes automatically, and editing converter extensions.
 - The names and descriptions are in English, like the rest of the interface.

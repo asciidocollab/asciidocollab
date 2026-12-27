@@ -70,12 +70,12 @@ A group whose settings repeat for several parts has a switch. The chosen part sh
 
 ## Roles and other names
 
-A theme can have any number of roles, so they are not a switch. The Roles group, and custom admonitions in theirs, has these parts:
+A theme can have any number of roles, so they are not a switch. The Roles group has these parts. Custom admonitions have the same in the Admonitions group, with "Add admonition".
 
 - **Add role** is at the right of the group's heading, outside every role. It opens a name field in place of the chosen role, which shows how to use the name: `[.warning]#text#`. The file does not change until the first value is set.
 - **The chosen role** is a button that opens a list with a search field. The list has two parts, "In this theme" and the parent's, each in alphabetical order with its count, and every name has a small sample of its look. Arrow keys, Enter and Escape work from the search field.
 - **Rename** and **Remove** are beside it, and wrap under it in a narrow panel. Both are one undo step. A role that comes from the parent has neither, and the disabled button says why; when this theme changes such a role, "Reset" replaces "Remove".
-- **Rename** changes the name in every place this file sets the role, and in this file's `$role-…` references to it. It says that documents are not changed: text marked with the old name loses this look until its author writes the new name.
+- **Rename** changes the name in every place this file sets the role, and in this file's `$role-…` references to it. It says that documents are not changed: text marked with the old name loses this look until its author writes the new name. The same holds for themes that are based on this one. A rename that would break a calculated value is refused, with its line.
 
 A name is checked while it is typed, and refused with the reason when:
 
@@ -83,12 +83,13 @@ A name is checked while it is typed, and refused with the reason when:
 |---|---|
 | Already in this theme, also when only capitals differ | This theme already has it |
 | Already in a parent, also when only capitals differ | It comes from the parent; choose it in the list to change it |
-| With an underscore | The PDF cannot use it; use a hyphen |
-| Anything but letters, digits and hyphens, starting with a letter, up to 64 | Which characters are allowed |
+| A role with an underscore | The PDF cannot use it; use a hyphen |
+| An admonition with a hyphen | The PDF cannot use it; use an underscore |
+| Any other character, a first character that is not a letter, or more than 64 | Which characters are allowed |
 
 Each name is in the list once, however often the file writes it. Settings of one role written in different forms are combined. When a whole role block is repeated, the PDF uses only the last one: its values are shown and changed, and a note leads to the unused one. An existing name the PDF cannot use is listed with a warning and can be renamed.
 
-The sample shows a line of text in the chosen role.
+The sample shows one extra line in the role the member has chosen, and none before that.
 
 ## Colour
 

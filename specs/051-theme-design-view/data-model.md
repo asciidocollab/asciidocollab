@@ -45,7 +45,7 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 
 ## SettingFamily
 
-Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts. Roles and custom admonitions can be added, renamed and removed by members; a name is unique in the theme and its parents, ignoring capitals; fonts are declared through the font control; list markers have fixed names. A name that was added but has no value yet exists only in the open editor.
+Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts. Roles and custom admonitions can be added, renamed and removed by members; a name is unique in its family across the theme and its parents, ignoring capitals, and its allowed characters depend on the family (research R14); fonts are declared through the font control; list markers have fixed names. A name that was added but has no value yet exists only in the open editor.
 
 ## SettingGroup
 
@@ -53,11 +53,14 @@ Page · Text · Headings · Links and inline · Lists · Code · Quotes · Admon
 
 ## ThemeSource (derived from the text)
 
+A second result of the parse that `ParsedTheme` comes from, never of another reader.
+
 | Field | Meaning |
 |---|---|
 | `definitions` | Each place a setting is written: key, spelling, value text, position, line, parts |
 | `parents` | The `extends` targets, in order |
 | `families` | Declared fonts, and whether they are merged |
+| `repeated` | Definitions and whole blocks that a later one in the file replaces, with their lines |
 | `unrecognised` | Definitions matching no fact and no family |
 | `problem` | Message and line, when the text cannot be read |
 

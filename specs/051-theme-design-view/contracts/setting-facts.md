@@ -1,11 +1,12 @@
 # Contract: Setting facts
 
-**Owner**: `packages/shared/src/render-config`. Browser-safe, no I/O. **Users**: completion, hover, warnings, both views.
+**Owner**: `packages/shared/src/render-config`, imported as `@asciidocollab/shared/theme` and not from the main entry point (research R15). Browser-safe, no I/O. **Users**: completion, hover, warnings, both views.
 
 ```ts
 themeSettingFacts(contributed?): readonly SettingFact[]
 findSetting(key, contributed?): { fact: SettingFact; family?: string } | undefined   // any spelling or older name
 judgeValue(fact, value): Judgement   // the only place that says whether a value is accepted
+judgeName(family, name, taken): NameJudgement   // the same for a role or admonition name; `taken` are the names of the theme and its parents
 ```
 
 - `judgeValue` never rejects a value the renderer accepts. A `$variable` or arithmetic is `calculated`; its result is judged only when it is known.

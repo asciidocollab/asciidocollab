@@ -48,6 +48,8 @@ A setting whose facts none of these establish gets the kind `unknown`, which the
 - for each key, the **file and line** that supplied the value;
 - **fallback keys**, such as `heading.h1-font-color` → `heading.font-color` → `base.font-color`, as facts taken from the converter.
 
+The existing code is extended, never repeated. `parse-theme.ts` holds about 3,100 lines that match Ruby's reading of YAML and its limits, and `resolve-values.ts` the arithmetic. `ThemeSource` is a second result of the **same** parse: it adds source ranges and spellings to the entries the parser already returns. The parser quotes bare colours before parsing, so ranges are mapped back to the member's text.
+
 An engine test compares the result with what `ThemeLoader.load_theme` returns for every theme file kept in the repository and for constructed chains. Where a value cannot be computed, it is `unknown`.
 
 **Rationale**: Controls must answer within 100 ms and also while the sample is rendering, but the engine renders one thing at a time and may be busy for seconds. Asking it for each keystroke is not possible. The comparison test keeps the engine the authority (Constitution XI). This is value display, not PDF generation, so the ban on a JavaScript PDF fallback is not touched.
@@ -58,11 +60,12 @@ An engine test compares the result with what `ThemeLoader.load_theme` returns fo
 
 **M**: `extends: ./p-theme.yml`, `extends: p` and `extends: [default, ./p-theme.yml]` all work. When a parent is missing, the renderer drops the **whole** theme, including the member's own settings, and uses its default theme with only a log message. A circle ends by itself, because each file loads once.
 
-The live sample currently receives only the edited theme, so any theme extending a project file is shown as the default theme. The export receives all project themes and is not affected.
+The live sample currently receives only the edited theme, so any theme extending a project file is shown as the default theme. The export receives the text of all project themes, but it too fetches only the fonts and pictures named by the selected theme (`collect-referenced-assets.ts`), so a font declared only in a parent is missing there as well.
 
 **Decision**:
 
 - The sample's snapshot includes every project theme in the chain. They come from the existing auxiliary text cache, which already holds all theme files and refreshes on every content change.
+- Fonts and pictures named anywhere in the chain are fetched for the sample and the export. The renderer resolves all of them from the folder of the **selected** theme, not of the parent that names them (`theme.__dir__`), and so does the collector.
 - The print-style preview layers the same chain instead of reporting it as unsupported.
 - Only `.yml` files can be extended by path: the loader adds `-theme.yml` to any other name, so `./house-theme.yaml` never resolves. A `.yaml` parent is reported, and is not offered as a parent.
 - A parent path is resolved by the existing sandbox path resolver; anything outside the project is refused and reported. A chain is limited to 32 files, and all its files **share** one size and expansion allowance, so that 32 files cannot cost 32 times as much.
@@ -139,10 +142,22 @@ If the theme already has a catalogue without `merge` that declares the fonts it 
 
 **Alternatives considered**: Keeping the copy: rejected by the owner during clarification.
 
-## R14. Role names
+## R14. Names of roles and admonitions
 
-**Decision**: A role name has only letters, digits and hyphens, and starts with a letter. It is unique in the theme and its parents, ignoring capitals.
+**Decision**: Each family has its own rule, in one function that both views use. A role name has only letters, digits and hyphens, and starts with a letter. It is unique in the theme and its parents, ignoring capitals. A custom admonition's name has letters, digits and underscores instead.
 
 **Rationale** (**M**, theme loaded and read back by the gem's own classes): the renderer cuts `role_<name>_<property>` at the first underscore after the prefix, so inline text ignores a role called `my_role`; `my-role` works. `Warn` and `warn` are two different roles, which is easy to confuse and never needed. When a role block is repeated in one file, the YAML reader keeps only the last one.
 
+Admonitions are the opposite: under `admonition.icon` and `admonition.label` the loader turns hyphens into underscores, while the converter looks for the name as the document has it, so `my-type` is never found and `my_type` is.
+
+A `$variable` always has its hyphens turned into underscores, so no value can refer to a role with a hyphen in its name: `$role-my-role-font-size` stays unresolved. A rename that would break such a reference is refused, with its line.
+
 **Alternatives considered**: Changing underscores to hyphens for the member was rejected, because authors must know the exact name. Updating the documents on a rename was rejected for this delivery, because a theme can serve documents its editor may not change; the member is told instead.
+
+## R15. Where the browser loads the facts from
+
+**Measured** in a production build on 2026-12-27: the theme parser, the cascade and today's facts are in one 171 KB script that **15 pages** load, among them the dashboard, account and administration pages. `@asciidocollab/shared` has a single entry point that re-exports everything, and it is a CommonJS build, so the bundler cannot leave parts out. More than twice as many facts, their names and descriptions, and eight more bundled themes would make each of those pages heavier.
+
+**Decision**: `@asciidocollab/shared/theme` becomes a second entry point, for the facts, the bundled themes and `print-appearance`. The main entry point no longer re-exports them. Only the theme editor and the print-style preview import it. What other code needs, such as `resolveThemePath` and the project's render options, stays in the main one.
+
+**Alternatives considered**: *A new package*: a new workspace, layer and diagram for code that has one consumer today. *Loading the theme editor lazily*: does not help, because the main entry point brings the code along anyway.
