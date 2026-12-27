@@ -51,7 +51,8 @@ A member who knows themes well has a file with comments, their own ordering, and
 4. **Given** two members in the same theme, one in each view, **When** either makes a change, **Then** the other sees it without reloading and neither loses work.
 5. **Given** a change made in the Design view, **When** the member undoes it, **Then** the file returns to its previous content and other members' changes stay.
 6. **Given** a value calculated from other values, **When** it is shown in the Design view, **Then** it appears as written, with the result where that can be determined, and can be edited as text or replaced by a plain value.
-7. **Given** a file that cannot be read as a theme, **When** a member is in the Design view, **Then** it says so, gives the line, offers to open that line in the YAML view, and allows no edits until the file is readable.
+7. **Given** a file that says the page size is "bananas", **When** a member looks at that setting, **Then** they see "bananas" marked as not accepted, with the accepted choices beside it, and the file changes only when they choose one.
+8. **Given** a file that cannot be read as a theme, **When** a member is in the Design view, **Then** it says so, gives the line, offers to open that line in the YAML view, and allows no edits until the file is readable.
 
 ---
 
@@ -109,6 +110,8 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **The parent theme is missing or unreadable.** Inherited values are shown as unknown, never as a guess.
 - **A setting is written twice**, or in two of the spellings the renderer treats as equal. The control shows and changes the one that takes effect.
 - **Values with several parts**, such as four margins, may be written as one value or as a list. Changing one part keeps the others.
+- **The file already holds a wrong value**: an unknown word ("bananas" as a page size), a number without a sensible unit, text where a colour belongs, one value where several are needed, or a heading with nothing beneath it. No control may show a valid choice, such as the first in its list or black, as if it were the file's value. Other settings stay editable.
+- **A value may be wrong or merely unknown to us.** A setting for which the accepted values are not known is shown as written, without calling it wrong.
 - **Colours a picker cannot express**, such as print (CMYK) colours and "transparent", are shown correctly and converted only when the member picks a new colour.
 - **Settings the Design view does not recognise**, including roles and names invented by the author, are not hidden: the view says how many there are and leads to them in the YAML view.
 - **A colleague changes or resets the setting being edited.** The control must not write a stale value over the colleague's change unless the member goes on to make a change of their own.
@@ -144,6 +147,9 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-014**: Setting something not yet in the file MUST add only that setting and any heading lines it needs.
 - **FR-015**: Resetting a setting MUST remove it, and any heading left with nothing beneath it, without removing comments or making the file unreadable.
 - **FR-016**: Values a control cannot represent MUST be shown as written, MUST be editable as text, and MUST NOT be altered unless the member edits them.
+- **FR-016a**: A value in the file that the renderer would not accept MUST be shown as written and marked as not accepted, with the reason and the way to correct it. It MUST NOT be shown as a valid choice, or be corrected, replaced or removed without the member's action.
+- **FR-016b**: One wrong value MUST NOT prevent the member from changing any other setting while the file can still be read as a theme.
+- **FR-016c**: Wrong values MUST be detected for every kind of setting whose accepted values are known, including sizes, spacing, page sizes and numbers, which the YAML editor does not check today. Both views MUST judge a value the same way and MUST NOT mark a value the renderer accepts.
 - **FR-017**: When the file cannot be read as a theme, the Design view MUST explain the problem, lead to its line, and make no edits.
 
 **Origin of values**
@@ -180,6 +186,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **SC-002**: 100% of the settings the YAML view offers can be found and changed in the Design view.
 - **SC-003**: Across all theme files kept as examples and test documents in the product, changing any one setting in the Design view leaves every unrelated character of the file unchanged.
 - **SC-004**: For every setting, the inherited value shown matches the value the renderer uses, or is shown as unknown; no wrong value is shown.
+- **SC-004a**: For every kind of setting, a wrong value placed in the file is marked in both views and left unchanged until the member corrects it; no value used in the product's example themes is marked.
 - **SC-005**: A change in the Design view appears in the sample as soon as the same change typed in the YAML view does.
 - **SC-006**: Controls respond to input within 100 milliseconds, including while the sample is rendering.
 - **SC-007**: A document exported with a newly created, unedited theme file is visually identical to one exported without a theme.
