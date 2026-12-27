@@ -55,7 +55,9 @@ interface BasedOnProperties {
 export function BasedOn({ effective, disabledReason, changesNothing, onPropose }: BasedOnProperties): React.JSX.Element {
   const { chain, source, projectPaths } = effective;
   const { parents } = source;
-  const options = useParentOptions(effective);
+  const parentChoices = useParentOptions(effective);
+  // A choice here opens a dialog, so a key on the closed box opens the list instead of making one.
+  const options = useMemo(() => parentChoices.map((option) => ({ ...option, onlyFromList: true })), [parentChoices]);
   const unloaded = unloadedParent(chain, projectPaths);
   const problem = useMemo(() => (unloaded === undefined ? chainProblem(chain) : undefined), [chain, unloaded]);
   const circular = circularParent(chain);

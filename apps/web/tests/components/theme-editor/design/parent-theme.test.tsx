@@ -38,6 +38,13 @@ describe('the theme that this one is based on', () => {
     expect(basedOn()).toHaveTextContent('house-theme.yml');
   });
 
+  it.each(['ArrowDown', 'End', 'h'])('opens the list for the key %s on the closed box, and asks nothing yet', (key) => {
+    open('extends: default\n');
+    fireEvent.keyDown(basedOn(), { key });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('says before it is chosen that the PDF will not find its fonts from here', () => {
     const files = { 'themes/house-theme.yml': 'extends: default\nfont:\n  catalog:\n    merge: true\n    House:\n      normal: House.ttf\n      bold: House.ttf\n      italic: House.ttf\n      bold_italic: House.ttf\nbase:\n  font-family: House\n' };
     open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'themes/House.ttf'] });
