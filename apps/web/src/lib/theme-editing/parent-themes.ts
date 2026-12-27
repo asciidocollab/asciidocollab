@@ -3,7 +3,7 @@
  */
 import { BUNDLED_THEMES, resolveThemeChain, type ThemeChain, type ThemeChainEntry, type ThemeSource } from '@asciidocollab/shared/theme';
 import { relativeIncludePath } from '@/lib/asciidoc/include-path';
-import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { parentThemePath, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 /** A theme to choose as the parent. */
 export interface ParentOption {
@@ -21,6 +21,9 @@ export interface ParentOption {
 export const DEFAULT_PARENT = 'default';
 
 const IMPORTANT = ' !important';
+
+/** An escape as in a web address. The path check of the app refuses a name with one, as it may stand for another path. */
+const ESCAPE = /%[\da-f]{2}/i;
 
 /** The themes that come with the renderer, the usual one first. The two old names of others are left out. */
 const BUNDLED: readonly ParentOption[] = [
@@ -88,7 +91,8 @@ export function parentOptions(path: string, files: Readonly<Record<string, strin
         ...(folder === undefined ? {} : { description: `In ${folder}` }),
       };
     });
-  return [...BUNDLED, ...own];
+  // A name that the path check refuses, or takes for another file, would only make the theme useless.
+  return [...BUNDLED, ...own.filter(({ value, path: file }) => file === now || parentThemePath(path, value) === file)];
 }
 
 /**
@@ -118,7 +122,8 @@ function entryProblem({ name, path, state, problem }: ThemeChainEntry): string |
       return `${file} cannot be read because of a mistake${problem?.line === undefined ? '' : ` in line ${problem.line}`}.`;
     }
     case 'outside-project': {
-      return `${name} is outside this project.`;
+      const escape = ESCAPE.exec(name)?.[0];
+      return escape === undefined ? `${name} is outside this project.` : `${name} cannot be used, because its name has ${escape} in it. Give the file another name.`;
     }
     case 'unsupported-name': {
       return `${file} ends in .yaml, and the PDF can only build on a file that ends in .yml.`;

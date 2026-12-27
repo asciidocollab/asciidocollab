@@ -49,6 +49,12 @@ describe('the themes to choose from', () => {
     ]);
   });
 
+  it('leaves out a file whose name cannot be used, and has those beside the open theme in a folder with such a name', () => {
+    expect(own({ 'themes/house%20style.yml': '', 'themes/100%.yml': '' }).map(({ value }) => value)).toEqual(['./100%.yml']);
+    const files = { 'my%20themes/b.yml': '' };
+    expect(parentOptions('my%20themes/mine.yml', files, chainOf('', files, 'my%20themes/mine.yml'), []).at(-1)?.value).toBe('./b.yml');
+  });
+
   it('offers names that find the file again', () => {
     const files = { 'brand/a.yml': 'extends: default' };
     const [option] = own(files);
@@ -73,6 +79,7 @@ describe('what is wrong with a parent', () => {
     ['extends: ./gone.yml', {}, 'gone.yml is not in this project.'],
     ['extends: ./b.yml', { 'themes/b.yml': 'base:\n  a: [\n' }, /^b\.yml cannot be read because of a mistake in line \d+\.$/],
     ['extends: ./../../out.yml', {}, /outside this project/],
+    ['extends: ./house%20style.yml', { 'themes/house%20style.yml': '' }, './house%20style.yml cannot be used, because its name has %20 in it. Give the file another name.'],
     ['extends: ./b.yaml', { 'themes/b.yaml': 'extends: default' }, /ends in \.yaml/],
   ])('%s', (text, files, words) => {
     expect(chainProblem(chainOf(text, files))).toEqual(typeof words === 'string' ? words : expect.stringMatching(words));

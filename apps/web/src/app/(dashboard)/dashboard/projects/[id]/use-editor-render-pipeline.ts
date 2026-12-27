@@ -397,26 +397,27 @@ export function useEditorRenderPipeline({
    * with a notice that names it rather than downloading a document with a hole in it.
    *
    * @param format - The export asked for, named in the notice.
-   * @returns Whether the whole document is loaded and the export may go ahead.
+   * @returns What was loaded, or null when the export may not go ahead.
    */
-  const loadWholeDocument = useCallback(async (format: DocumentLoadFailure['format']): Promise<boolean> => {
+  const loadWholeDocument = useCallback(async (format: DocumentLoadFailure['format']): Promise<DocumentLoad | null> => {
     setDocumentLoadFailure(null);
-    const message = documentLoadMessage(await loadDocument());
-    if (message === null) return true;
+    const load = await loadDocument();
+    const message = documentLoadMessage(load);
+    if (message === null) return load;
     setDocumentLoadFailure({ format, message });
-    return false;
+    return null;
   }, [loadDocument]);
 
   // The theme and every file it extends. The renderer drops the whole theme when one of them is not there,
   // so a file that could not be loaded stops the export. One that the project does not have is the theme's own mistake.
-  const loadWholeTheme = useCallback(async (): Promise<boolean> => {
+  const loadWholeTheme = useCallback(async ({ filePaths }: DocumentLoad): Promise<boolean> => {
     const stop = (message: string): false => {
       setDocumentLoadFailure({ format: 'PDF', message: `${message} Nothing was exported; try again.` });
       return false;
     };
     const stopWithout = (paths: readonly string[]): false => stop(`${paths.join(', ')} could not be loaded, and the export would have been without its theme.`);
 
-    const projectPaths = await whenAuxiliaryFilesLoaded();
+    const projectPaths = await whenAuxiliaryFilesLoaded(filePaths);
     if (projectPaths === undefined) return stop("The project's file list could not be loaded, so its theme cannot be found.");
     const declaredThemePath = stripSoftDefault(exportAttributes.get('pdf-theme') ?? '');
     // Among all files, not only those held: otherwise another theme takes the place of one that did not arrive.
@@ -433,8 +434,8 @@ export function useEditorRenderPipeline({
   // placeholder in the downloaded file), then build the snapshot with them and render.
   const handleExportPdf = useCallback(async () => {
     if (exportOpenPath === null) return;
-    if (!(await loadWholeDocument('PDF'))) return;
-    if (!(await loadWholeTheme())) return;
+    const load = await loadWholeDocument('PDF');
+    if (load === null || !(await loadWholeTheme(load))) return;
 
     const assetPaths = collectReferencedAssetPaths({ files: getRenderFiles(), attributes: exportAttributes, ...imageScopes });
     const binaryFiles = await loadAssets(assetPaths);
@@ -460,7 +461,7 @@ export function useEditorRenderPipeline({
 
   const handleExportHtml = useCallback(async () => {
     if (exportOpenPath === null) return;
-    if (!(await loadWholeDocument('HTML'))) return;
+    if ((await loadWholeDocument('HTML')) === null) return;
     const htmlExport = renderConfig.htmlExport;
     exportHtml({
       // The export always renders the configured main document — never the preview's per-open-file

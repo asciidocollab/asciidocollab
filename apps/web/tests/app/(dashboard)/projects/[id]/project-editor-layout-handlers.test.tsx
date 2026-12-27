@@ -396,7 +396,7 @@ beforeEach(() => {
   mockSelectFile.mockReset();
   mockRefreshIndex.mockReset();
   mockLoadDocument.mockReset();
-  mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: true });
+  mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: true, filePaths: new Map() });
   mockGetFiles.mockReset();
   mockGetFiles.mockReturnValue({});
   mockExportPdf.mockReset();
@@ -529,7 +529,7 @@ describe('ProjectEditorLayout — PDF export', () => {
     mockGetFiles.mockImplementation((): Record<string, string> => (rootAvailable ? { [rootPath]: '= Doc' } : {}));
     mockLoadDocument.mockImplementation(() => {
       rootAvailable = true;
-      return Promise.resolve({ unreadable: [], fileListRead: true });
+      return Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() });
     });
 
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="mainfile-1" />);
@@ -602,7 +602,7 @@ describe('ProjectEditorLayout — HTML export', () => {
     mockGetFiles.mockImplementation((): Record<string, string> => (rootAvailable ? { [rootPath]: '= Doc' } : {}));
     mockLoadDocument.mockImplementation(() => {
       rootAvailable = true;
-      return Promise.resolve({ unreadable: [], fileListRead: true });
+      return Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() });
     });
 
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="mainfile-1" />);

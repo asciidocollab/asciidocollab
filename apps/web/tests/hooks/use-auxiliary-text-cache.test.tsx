@@ -56,6 +56,17 @@ describe('useProjectAuxiliaryTextCache', () => {
     expect(result.current.auxiliaryVersion).toBe(before + 1);
   });
 
+  it('takes the list of files that is known when it could not read one itself, and keeps its own otherwise', async () => {
+    jest.mocked(fetchProjectFileTree).mockReset().mockRejectedValue(new Error('offline'));
+    mockContent.mockReset().mockResolvedValue('page: {}\n');
+    const { result } = renderHook(() => useProjectAuxiliaryTextCache('p1', 0, null));
+    const known = new Map([['main', 'main.adoc'], ['theme', 'corporate-theme.yml']]);
+    await act(async () => expect(await result.current.whenAuxiliaryFilesLoaded(known)).toEqual(['main.adoc', 'corporate-theme.yml']));
+    expect(result.current.getAuxiliaryFiles()).toEqual({ 'corporate-theme.yml': 'page: {}\n' });
+    expect(fetchProjectFileTree).toHaveBeenCalledTimes(1);
+    await act(async () => expect(await result.current.whenAuxiliaryFilesLoaded(new Map())).toEqual(['main.adoc', 'corporate-theme.yml']));
+  });
+
   it('keeps the newer list of files when an older one arrives after it', async () => {
     const withNew = tree();
     withNew.children = [...(withNew.children ?? []), { id: 'new', name: 'new-theme.yml', type: 'file', path: '/new-theme.yml', parentId: 'root', children: [] }];

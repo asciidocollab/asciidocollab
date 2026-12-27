@@ -24,11 +24,12 @@ export interface ProjectAuxiliaryTextCache {
   projectPaths: readonly string[] | undefined;
   /**
    * Resolves once everything asked for so far has been answered, for a render that cannot be done again.
-   * It asks again for the list of files when no request for it has succeeded yet.
+   * When no request for the list of files has succeeded yet, it takes the known one, or asks again without one.
    *
+   * @param known - The path of every file by its id, when the caller has read the list itself.
    * @returns The paths of all files of the project, or `undefined` when they could not be listed.
    */
-  whenAuxiliaryFilesLoaded: () => Promise<readonly string[] | undefined>;
+  whenAuxiliaryFilesLoaded: (known?: ReadonlyMap<string, string>) => Promise<readonly string[] | undefined>;
   /**
    * Fetches a file that is not held, such as a theme whose request failed before.
    *
@@ -94,13 +95,13 @@ export function useProjectAuxiliaryTextCache(
     },
   });
 
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (known?: ReadonlyMap<string, string>): Promise<void> => {
     const target = cache.current;
     asked.current += 1;
     const order = asked.current;
     let entries: AuxiliaryFileEntry[];
     try {
-      const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
+      const pathById = known ?? buildFilePathIndex(await fetchProjectFileTree(projectId)).pathById;
       entries = [...pathById].map(([fileNodeId, path]) => ({ fileNodeId, path }));
     } catch {
       // The tree is unreadable (offline, permissions). Keep whatever is already held rather than
@@ -131,7 +132,7 @@ export function useProjectAuxiliaryTextCache(
 
   const getAuxiliaryFiles = useCallback(() => cache.current.getFiles(), []);
 
-  const whenAuxiliaryFilesLoaded = useCallback(async () => {
+  const whenAuxiliaryFilesLoaded = useCallback(async (known?: ReadonlyMap<string, string>) => {
     const settle = async (): Promise<void> => {
       let latest: Promise<void>;
       do {
@@ -141,7 +142,7 @@ export function useProjectAuxiliaryTextCache(
     };
     await settle();
     if (cache.current.getProjectPaths() === undefined) {
-      loading.current = load();
+      loading.current = load(known);
       await settle();
     }
     return cache.current.getProjectPaths();
