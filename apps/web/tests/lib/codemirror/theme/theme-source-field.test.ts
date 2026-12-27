@@ -115,13 +115,10 @@ it('finds the way of places through a change as the editor does', () => {
   }
 });
 
-/** How many settings are found behind some mistakes. */
-function settingsBehind(mistakes: number): number {
-  return readOpenTheme(`${'a: ]\n'.repeat(mistakes)}page:\n  size: A4\n`).source.definitions.length;
-}
-
-it('looks at the parts of a file up to the thousandth mistake', () => {
-  expect([settingsBehind(999), settingsBehind(1000)]).toEqual([1, 0]);
+it('finds a setting behind any number of parts that use a value of another part', () => {
+  const parts = Array.from({ length: 1200 }, (_, index) => `part-${index}: *brand\n`).join('');
+  const { source } = readOpenTheme(`base: &brand 1\n${parts}page:\n  size: A4\ncode: [\n`);
+  expect(source.definitions).toContainEqual(expect.objectContaining({ path: ['page', 'size'], value: 'A4' }));
 });
 
 it('keeps a value whose change is undone', () => {

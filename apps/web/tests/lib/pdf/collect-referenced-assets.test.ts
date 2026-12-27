@@ -241,6 +241,25 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['Brand Sans.ttf', 'Sans.ttf']);
     });
 
+    it('collects a font with spaces in its name that is named for a variable', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': 'brand:\n  file: My Sans.ttf\nfont:\n  catalog:\n    A:\n      normal: $brand_file\n' },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['My Sans.ttf']);
+    });
+
+    it('still collects what a theme it extends names while that one cannot be read', () => {
+      const paths = collectReferencedAssetPaths({
+        files: {
+          'brand-theme.yml': 'extends: house-theme.yml\n',
+          'house-theme.yml': 'font:\n  catalog:\n    House: house.ttf\nbase: [\n',
+        },
+        attributes: attributes({}),
+      });
+      expect(paths).toEqual(['house.ttf']);
+    });
+
     it('collects the fonts of a theme that does not parse at present', () => {
       const paths = collectReferencedAssetPaths({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: fonts/brand.ttf\nbase: [\n' },

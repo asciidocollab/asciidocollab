@@ -120,20 +120,17 @@ function sectionsOf(text: string): { readonly text: string; readonly from: numbe
 const MOST_CUTS = 4;
 
 /** The settings of a piece of a file, or of the lines in it above a mistake, and those lines. */
-function readPiece(text: string): { readonly definitions: readonly ThemeDefinition[]; readonly readable: string; readonly isBroken: boolean } {
+function readPiece(text: string): { readonly definitions: readonly ThemeDefinition[]; readonly readable: string } {
   let lines = text.trimEnd().split('\n');
   for (let cuts = 0; cuts <= MOST_CUTS; cuts += 1) {
     const readable = lines.join('\n');
     const { definitions, problem } = readThemeSource(readable);
-    if (problem === undefined) return { definitions, readable, isBroken: cuts > 0 };
+    if (problem === undefined) return { definitions, readable };
     // What is not closed is noticed only below it.
     lines = lines.slice(0, Math.min(problem.line ?? lines.length, lines.length) - 1);
   }
-  return { definitions: [], readable: '', isBroken: true };
+  return { definitions: [], readable: '' };
 }
-
-/** The most parts with a mistake that are looked at. Nobody who writes a theme has so many, and each takes several readings. */
-const MOST_BROKEN_PARTS = 1000;
 
 /**
  * Read a theme file, also one with a mistake in it.
@@ -146,14 +143,11 @@ export function readOpenTheme(text: string): OpenThemeSource {
   const { problem } = source;
   if (problem === undefined) return { source, readable: text };
   let line = 0;
-  let broken = 0;
   const pieces: string[] = [];
   const definitions = sectionsOf(text).flatMap((section) => {
     const before = line;
     line += section.text.split('\n').length - 1;
-    if (broken === MOST_BROKEN_PARTS) return [];
-    const { definitions: found, readable, isBroken } = readPiece(section.text);
-    broken += Number(isBroken);
+    const { definitions: found, readable } = readPiece(section.text);
     pieces.push(readable);
     return found.map((definition) => placedAt(definition, section.from, before));
   });
