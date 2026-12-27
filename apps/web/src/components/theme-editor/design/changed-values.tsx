@@ -1,4 +1,4 @@
-import type { ChangedValue, ValueLook as Look } from '@/lib/theme-editing/parent-change';
+import type { ChangedValue, ThemeChangePreview, ValueLook as Look } from '@/lib/theme-editing/parent-change';
 import { settingTitle } from '@/lib/theme-editing/setting-text';
 import { ValueLook } from './value-look';
 
@@ -47,10 +47,12 @@ export function ChangedValues({ changes }: { changes: readonly ChangedValue[] })
 /**
  * Say how much a change makes different.
  *
- * @param count - How many values it changes.
+ * @param preview - The values that it changes, and whether it changes fonts that no value names.
  * @returns One sentence.
  */
-export function changeCountText(count: number): string {
+export function changeCountText({ changes, otherFonts }: Pick<ThemeChangePreview, 'changes' | 'otherFonts'>): string {
+  const { length: count } = changes;
+  if (count === 0 && otherFonts) return 'No value changes in the PDF, but some text gets another font.';
   if (count === 0) return 'Nothing in the PDF changes.';
   return count === 1 ? '1 value changes in the PDF.' : `${count} values change in the PDF.`;
 }

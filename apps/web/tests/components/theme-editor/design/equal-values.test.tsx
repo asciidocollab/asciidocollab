@@ -28,7 +28,7 @@ it('says why values stay when the file changed at the very moment in which they 
       parents="the default theme"
       isFolded={false}
       onFold={jest.fn()}
-      onPreview={() => ({ changes: [], chain: { entries: [], broken: false } })}
+      onPreview={() => ({ changes: [], otherFonts: false, chain: { entries: [], broken: false } })}
     />,
   );
   fireEvent.click(screen.getByRole('checkbox'));

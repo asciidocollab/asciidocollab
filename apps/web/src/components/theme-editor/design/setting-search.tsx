@@ -27,7 +27,7 @@ export function SettingSearch({ query, onChange }: SettingSearchProperties): Rea
         value={query}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || query === '') return;
+          if (event.key !== 'Escape' || query === '' || event.nativeEvent.isComposing) return;
           event.preventDefault();
           onChange('');
         }}

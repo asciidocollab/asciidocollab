@@ -9,6 +9,7 @@ function changes(text: string, edit: Parameters<typeof previewThemeChange>[1], f
   if ('refused' in result) return result.refused.reason;
   return result.changes.map(({ key, before, after }) => `${key}: ${before.label} → ${after.label}`);
 }
+const FONTS = Object.fromEntries(['one', 'two'].map((name) => [`${name}.yml`, `extends: default\nfont:\n  catalog:\n    merge: true\n    Brand:\n      normal: ${name}.ttf\n`]));
 const basedOn = (...parents: string[]) => ({ kind: 'set-parents', parents }) as const;
 
 describe('what a change of a theme makes different', () => {
@@ -48,6 +49,15 @@ describe('what a change of a theme makes different', () => {
     const result = previewThemeChange({ text: 'extends: default\nbase:\n  font-family: Noto Serif\n', path: 'a.yml', files: {}, facts }, basedOn('base'));
     const font = 'changes' in result ? result.changes.find(({ key }) => key === 'base.font-family') : undefined;
     expect([font?.before.isWrong, font?.after.isWrong]).toEqual([false, true]);
+  });
+
+  it.each<[string, boolean, string, Record<string, string>, string]>([
+    ['fonts for characters that the others lack', true, 'extends: default\n', {}, 'default-with-font-fallbacks'],
+    ['another file under the name of a font in use', true, 'extends: ./one.yml\nbase:\n  font-family: Brand\n', FONTS, './two.yml'],
+    ['another file under the name of a font that nothing uses', false, 'extends: ./one.yml\n', FONTS, './two.yml'],
+    ['the same fonts', false, 'extends: default\n', { 'house.yml': 'extends: default\n' }, './house.yml'],
+  ])('knows whether text looks different although no value does: %s', (_, otherFonts, text, files, parent) => {
+    expect(previewThemeChange({ text, path: 'my-theme.yml', files, facts }, basedOn(parent))).toMatchObject({ changes: [], otherFonts });
   });
 
   it('gives the reason why the change cannot be made', () => {

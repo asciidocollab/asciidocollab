@@ -79,6 +79,14 @@ export function commentsOf(text: string, definitions: readonly ThemeDefinition[]
   return comments;
 }
 
+/** Where an added setting stands among those it has to do with, as the renderer calculates from the top down. */
+export interface AddedOrder {
+  /** What is calculated from it, from the top down. */
+  readonly above: readonly ThemeDefinition[];
+  /** The last of those that it is calculated from. */
+  readonly below?: ThemeDefinition;
+}
+
 /** A theme file with the places in it. */
 export class ThemeText {
   private readonly eol: string;
@@ -166,19 +174,19 @@ export class ThemeText {
    * @param heading - Where it goes, or `undefined` for a place of its own at the end.
    * @param names - The names still needed, from the outermost one inwards.
    * @param written - The value as text.
-   * @param before - What it must be above, where the heading allows it.
+   * @param order - What it should be above, where the heading allows it, and what it must stay below.
    * @returns The change.
    */
-  add(heading: Place | undefined, names: readonly string[], written: string, before?: ThemeDefinition): TextEdit {
+  add(heading: Place | undefined, names: readonly string[], written: string, { above, below }: AddedOrder): TextEdit {
     if (heading !== undefined && isBlock(heading) && heading.flow) return this.addBetweenBraces(heading, names, written);
     const root = this.lastRootPlace();
     const column = heading === undefined ? (root === undefined ? 0 : this.columnOf(root.keyFrom)) : this.columnInside(heading);
     const lines = names.map((name, index) => `${' '.repeat(column + index * this.step())}${name}:${index === names.length - 1 ? ` ${written}` : ''}`);
     const after = heading ?? root;
     if (after === undefined) return this.addAtEnd(lines.join(this.eol));
-    const below = before === undefined ? undefined : this.placeAround(before, heading);
-    if (below !== undefined) {
-      const from = this.startWithComments(below);
+    const next = above.flatMap((user) => this.placeAround(user, heading) ?? []).find(({ keyFrom }) => below === undefined || keyFrom > below.keyFrom);
+    if (next !== undefined) {
+      const from = this.startWithComments(next);
       return { from, to: from, insert: lines.map((line) => `${line}${this.eol}`).join('') };
     }
     const end = this.lineEnd(this.endOf(after));

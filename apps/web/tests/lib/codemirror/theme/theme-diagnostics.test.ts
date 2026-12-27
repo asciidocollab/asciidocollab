@@ -2,6 +2,7 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { extensionThemeSettings, type SettingFact } from '@asciidocollab/shared/theme';
+import { openThemeSource, themeSourceField } from '@/lib/codemirror/theme/theme-source-field';
 import {
   themeDiagnostics,
   createThemeDiagnosticsSource,
@@ -28,6 +29,17 @@ describe('themeDiagnostics — settings without a value', () => {
     expect(others).toEqual([]);
     expect(text.slice(problem.from, problem.to)).toBe('font-size');
     expect(problem).toMatchObject({ severity: 'warning', message: expect.stringContaining('the PDF of a document with a table that has AsciiDoc cells cannot be made') });
+  });
+});
+
+describe('themeDiagnostics — a file that cannot be read at present', () => {
+  it('judges what is written now, and nothing in the part that is being typed', () => {
+    const text = 'base:\n  font-style: bolt\nlink:\n  font-color: nothing\n';
+    const state = EditorState.create({ doc: text, extensions: [themeSourceField] });
+    const from = text.indexOf('bolt');
+    const broken = state.update({ changes: [{ from, to: from + 4, insert: 'bold' }, { from: text.indexOf('nothing'), insert: '"' }, { from: text.length, insert: 'code: [\n' }] }).state;
+    const found = themeDiagnostics(broken.doc.toString(), [], openThemeSource(broken));
+    expect(found.map(({ severity }) => severity)).toEqual(['error']);
   });
 });
 

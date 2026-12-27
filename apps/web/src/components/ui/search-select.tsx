@@ -97,9 +97,12 @@ function SearchList({ options, value, searchLabel, onTake }: Pick<SearchSelectPr
   const id = React.useId();
   const rows = React.useRef<HTMLDivElement>(null);
   const [query, setQuery] = React.useState("");
-  const [at, setAt] = React.useState(() => Math.max(0, options.findIndex((option) => option.value === value)));
+  // By its value and not its place, as the options can change while the list is open.
+  const [marked, setMarked] = React.useState(() => (options.find((option) => option.value === value) ?? options[0])?.value);
   const found = React.useMemo(() => matching(options, query), [options, query]);
+  const at = found.findIndex((option) => option.value === marked);
   const idAt = (index: number) => `${id}-${index}`;
+  const setAt = (index: number) => setMarked(found[index]?.value);
   const take = (option: SearchSelectOption | undefined) => {
     if (option !== undefined && !option.unavailable) onTake(option.value);
   };
@@ -122,14 +125,14 @@ function SearchList({ options, value, searchLabel, onTake }: Pick<SearchSelectPr
           aria-expanded
           aria-autocomplete="list"
           aria-controls={id}
-          aria-activedescendant={at < found.length ? idAt(at) : undefined}
+          aria-activedescendant={at === -1 ? undefined : idAt(at)}
           placeholder={searchLabel}
           spellCheck={false}
           autoComplete="off"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setAt(0);
+            setMarked(matching(options, event.target.value)[0]?.value);
           }}
           onKeyDown={(event) => {
             // The key chooses among the characters offered for what is being typed, and is for nothing else.

@@ -61,6 +61,22 @@ describe('a choice with a search field', () => {
     expect(screen.getByRole('group', { name: 'From the default theme (2)' })).toBeInTheDocument();
   });
 
+  it('keeps its place at a name while the names change around it', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<Choice onChange={onChange} />);
+    fireEvent.click(box());
+    key('ArrowDown');
+    expect(marked()).toBe('big');
+    rerender(<Choice onChange={onChange} options={[{ value: 'accent', label: 'accent', group: 'In this theme' }, ...OPTIONS]} />);
+    expect(marked()).toBe('big');
+    rerender(<Choice onChange={onChange} options={OPTIONS.filter(({ value }) => value !== 'big')} />);
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    key('Enter');
+    expect(onChange).not.toHaveBeenCalled();
+    key('ArrowDown');
+    expect(marked()).toContain('brand');
+  });
+
   it('moves with the arrow keys and takes a choice with Enter', () => {
     const onChange = jest.fn();
     render(<Choice onChange={onChange} />);

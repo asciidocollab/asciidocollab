@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ChevronDown, ChevronRight, Equal } from 'lucide-react';
 import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
@@ -55,16 +55,23 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useRefusal(design.settings, picked);
   const [asked, setAsked] = useState<readonly string[]>();
-  if (entries.length === 0) return null;
 
   // A colleague may have changed one of them since.
   const stillEqual = (chosen: ReadonlySet<string>) => entries.map(({ key }) => key).filter((key) => chosen.has(key));
   const keys = stillEqual(picked);
   // Worked out anew for each state of the file, so that what is agreed to is what is done.
   const askedKeys = stillEqual(new Set(asked));
+  const isPointless = asked !== undefined && askedKeys.length === 0;
+  useEffect(() => {
+    if (!isPointless) return;
+    // Or the question would come back by itself once they are equal again.
+    setAsked(undefined);
+    setRefusal('Somebody changed what was to follow, so nothing was done.');
+  }, [isPointless, setRefusal]);
+  if (entries.length === 0) return null;
   const preview = askedKeys.length === 0 ? undefined : onPreview(follow(askedKeys));
   const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
-  const changes = preview === undefined || 'refused' in preview ? [] : preview.changes;
+  const outcome = preview === undefined || 'refused' in preview ? { changes: [], otherFonts: false } : preview;
   const Mark = isFolded ? ChevronRight : ChevronDown;
   const { disabledReason } = design;
   const letFollow = (chosen: readonly string[]) => {
@@ -81,7 +88,7 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
   const ask = () => {
     const first = onPreview(follow(keys));
     if ('refused' in first) setRefusal(refusalText(first.refused));
-    else if (first.changes.length > 0) setAsked(keys);
+    else if (first.changes.length > 0 || first.otherFonts) setAsked(keys);
     else letFollow(keys);
   };
   return (
@@ -133,7 +140,7 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
           size="md"
           dismissal="escape"
           title={`Let ${countText(askedKeys.length)} follow?`}
-          description={refused === undefined ? `${changeCountText(changes.length)} Others in this theme are calculated from them.` : 'They stay as they are for now.'}
+          description={refused === undefined ? `${changeCountText(outcome)} Others in this theme are calculated from them.` : 'They stay as they are for now.'}
           footer={
             <>
               <Button variant="outline" onClick={() => setAsked(undefined)}>
@@ -146,7 +153,7 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
           }
         >
           {refused === undefined ? (
-            <ChangedValues changes={changes} />
+            <ChangedValues changes={outcome.changes} />
           ) : (
             <Note tone="warning" role="alert">
               {refused}

@@ -9,10 +9,16 @@
 import { StateField, type ChangeDesc, type EditorState, type Text } from '@codemirror/state';
 import { readThemeSource, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
 
+/** A setting of the file in the editor. */
+export interface OpenThemeDefinition extends ThemeDefinition {
+  /** Whether its part of the file was changed since it could be read, so that its name and value may be others now. */
+  readonly isOutdated?: boolean;
+}
+
 /** The settings of the file, as last read. */
 export interface OpenThemeSource {
   /** Every place, in the text as it is now. */
-  readonly source: ThemeSource;
+  readonly source: Omit<ThemeSource, 'definitions'> & { readonly definitions: readonly OpenThemeDefinition[] };
   /** Why the text cannot be read at present, if so. */
   readonly problem?: ThemeSource['problem'];
   /** The last text that could be read. For a file that never could be, it is what can be read of it. */
@@ -20,7 +26,7 @@ export interface OpenThemeSource {
 }
 
 /** The definitions that are still there after a change, where they are now. */
-function moved(definitions: readonly ThemeDefinition[], changes: ChangeDesc, text: Text): ThemeDefinition[] {
+function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: Text): OpenThemeDefinition[] {
   return definitions.flatMap((definition) => {
     const [keyFrom, keyTo] = [changes.mapPos(definition.keyFrom, 1), changes.mapPos(definition.keyTo, -1)];
     if (keyFrom >= keyTo) return [];
@@ -86,6 +92,25 @@ export function readOpenTheme(text: string): OpenThemeSource {
   return { source: { ...source, definitions }, problem, readable: pieces.join('\n') };
 }
 
+/** Read the parts of a file again that were changed. In one that still cannot be read, nothing is known for certain. */
+function withChangedParts(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: string): readonly OpenThemeDefinition[] {
+  let line = 0;
+  return sectionsOf(text).flatMap(({ text: section, from }) => {
+    const before = line;
+    const to = from + section.length;
+    line += section.split('\n').length - 1;
+    const present = definitions.filter(({ keyFrom }) => keyFrom >= from && keyFrom < to);
+    let isChanged = false;
+    changes.iterChangedRanges((_fromBefore, _toBefore, start, end) => {
+      isChanged ||= start <= to && end >= from;
+    });
+    if (!isChanged) return present;
+    const read = readThemeSource(section);
+    if (read.problem === undefined) return read.definitions.map((definition) => placedAt(definition, from, before));
+    return present.map((definition) => ({ ...definition, isOutdated: true }));
+  });
+}
+
 /** A setting of a piece of a file, with its place in the whole one. */
 function placedAt(definition: ThemeDefinition, offset: number, linesBefore: number): ThemeDefinition {
   const { keyFrom, keyTo, valueFrom, valueTo, line, replacedBy, parts } = definition;
@@ -111,7 +136,8 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
     if (problem === undefined) return { source, readable: text };
     const definitions = moved(value.source.definitions, changes, state.doc);
     // It is another file when nothing is left of the one before.
-    return definitions.length === 0 ? readOpenTheme(text) : { source: { ...value.source, definitions, problem }, problem, readable: value.readable };
+    if (definitions.length === 0) return readOpenTheme(text);
+    return { source: { ...value.source, definitions: withChangedParts(definitions, changes, text), problem }, problem, readable: value.readable };
   },
 });
 
@@ -132,6 +158,6 @@ export function openThemeSource(state: EditorState): OpenThemeSource {
  * @param text - The file, or how to read a part of it.
  * @returns The settings, without those that a merge or a repeated block brings in, which have no place of their own.
  */
-export function settingsWithPlace({ source }: OpenThemeSource, text: Pick<Text, 'sliceString'>): readonly ThemeDefinition[] {
+export function settingsWithPlace({ source }: OpenThemeSource, text: Pick<Text, 'sliceString'>): readonly OpenThemeDefinition[] {
   return source.definitions.filter(({ path, keyFrom, keyTo, indirect }) => !indirect || text.sliceString(keyFrom, keyTo).replaceAll(/^["']|["']$/g, '') === path.at(-1));
 }

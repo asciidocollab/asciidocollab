@@ -569,6 +569,8 @@ describe('the search', () => {
   it('is cleared by Escape and by its button, which gives the focus back to the field', () => {
     open('page:\n  size: A5\n');
     search('size');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape', isComposing: true });
+    expect(screen.getByRole('searchbox')).not.toHaveValue('');
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
     expect(screen.getByRole('searchbox')).toHaveValue('');
     search('size');

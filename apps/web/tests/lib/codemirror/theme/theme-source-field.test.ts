@@ -27,6 +27,35 @@ it('reads the parts of a text that takes the place of the whole one', () => {
   expect(readable).not.toContain('link');
 });
 
+/** The settings after a change of some words, with what is known of each. */
+function settingsAfter(theme: string, old: string, insert: string) {
+  const state = EditorState.create({ doc: theme, extensions: [themeSourceField] });
+  const broken = state.update({ changes: { from: theme.length, insert: 'code: [\n' } }).state;
+  const from = theme.indexOf(old);
+  const { state: changed } = broken.update({ changes: { from, to: from + old.length, insert } });
+  const { definitions } = changed.field(themeSourceField).source;
+  return definitions.map(({ path, value, line, valueFrom, valueTo, isOutdated }) => [path.join('.'), value, line, changed.sliceDoc(valueFrom, valueTo), isOutdated ?? false]);
+}
+
+describe('a setting that is changed while another part of the file cannot be read', () => {
+  const TEXT = 'page:\n  size: A4\nbase:\n  font-size: 12\n  font-style: bolt\n';
+
+  it('has its new value and name', () => {
+    expect(settingsAfter(TEXT, 'bolt', 'bold')).toEqual([['page.size', 'A4', 2, 'A4', false], ['base.font-size', 12, 4, '12', false], ['base.font-style', 'bold', 5, 'bold', false]]);
+    expect(settingsAfter(TEXT, 'base:', 'link:').map(([name]) => name)).toEqual(['page.size', 'link.font-size', 'link.font-style']);
+  });
+
+  it('has its new value at the end of the file too', () => {
+    const state = EditorState.create({ doc: 'code: [\nbase:\n  font-style: bold', extensions: [themeSourceField] });
+    const { source } = state.update({ changes: { from: state.doc.length - 1, to: state.doc.length } }).state.field(themeSourceField);
+    expect(source.definitions.map(({ value }) => value)).toEqual(['bol']);
+  });
+
+  it('counts as unknown when its own part cannot be read either', () => {
+    expect(settingsAfter(TEXT, 'bolt', '"bold')).toEqual([['page.size', 'A4', 2, 'A4', false], ['base.font-size', 12, 4, '12', true], ['base.font-style', 'bolt', 5, '"bold', true]]);
+  });
+});
+
 it('forgets a setting that is deleted while the rest cannot be read', () => {
   const state = EditorState.create({ doc: 'base:\n  font-size: 12\npage:\n  size: A4\n', extensions: [themeSourceField] });
   const from = state.doc.line(3).from;

@@ -53,6 +53,12 @@ describe('the theme that this one is based on', () => {
     expect(dialog().getByText(/At present the PDF uses the default theme and nothing from this one/)).toBeInTheDocument();
   });
 
+  it('does not say that nothing changes when only the fonts for other characters do', () => {
+    open('extends: default\n');
+    choose('Default theme with more characters');
+    expect(dialog().getByRole('status')).toHaveTextContent('No value changes in the PDF, but some text gets another font.');
+  });
+
   it('changes nothing when the member cancels', () => {
     open('extends: default\n');
     choose('house-theme.yml');
@@ -224,6 +230,21 @@ describe('equal values from which others are calculated', () => {
     press('Let them follow');
     expect(file()).not.toContain('14.00004');
     expect(file()).toContain('font-color: FF0000');
+  });
+
+  it('are not asked about again by themselves once a colleague has changed them', () => {
+    const both = `${NEARLY}link:\n  font-color: 0B7285\n`;
+    open(both);
+    press('2 values equal to house-theme.yml');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Text › Size/ }));
+    press('Let 1 follow');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    typeAsColleague(both.replace('14.00004', '12'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Somebody changed what was to follow, so nothing was done.');
+    typeAsColleague(both);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('are asked about no more when a colleague changed them all', () => {

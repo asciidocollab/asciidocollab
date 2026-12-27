@@ -302,9 +302,7 @@ class Planner {
     const names = complete(place.names);
     const written = valueText(value);
     if (names === undefined || written === undefined) return NO_SUCH_VALUE;
-    // A calculation has to stay below what it is calculated from.
-    const before = needed === undefined ? this.firstUserOf(flat) : undefined;
-    return this.changed(flat, [this.file.add(place.heading, names, textBehind(names.at(-1) ?? '', written, value), before)], value);
+    return this.changed(flat, [this.file.add(place.heading, names, textBehind(names.at(-1) ?? '', written, value), { above: this.usersOf(flat), below: needed })], value);
   }
 
   /** All names of a setting as one. */
@@ -330,12 +328,11 @@ class Planner {
     return { heading, names: [this.inOneLine(dotted.slice(from, next)), ...this.namesOf(dotted, next, family)] };
   }
 
-  /** The first setting that is calculated from one that is still to be added. The renderer calculates from the top down. */
-  private firstUserOf(flat: string): ThemeDefinition | undefined {
+  /** The settings that are calculated from one that is still to be added, from the top down as the renderer calculates. */
+  private usersOf(flat: string): readonly ThemeDefinition[] {
     return this.source.definitions
       .filter((definition) => !definition.indirect && isInEffect(definition) && themeReferences(definition.value).includes(flat))
-      .toSorted((a, b) => a.keyFrom - b.keyFrom)
-      .at(0);
+      .toSorted((a, b) => a.keyFrom - b.keyFrom);
   }
 
   /** The names of a setting from a place in its dotted name on, with their words joined as in this file. */

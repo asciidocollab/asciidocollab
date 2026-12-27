@@ -176,7 +176,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
         <div className="mt-3 space-y-2">
           {unloadedNow === undefined ? (
             <p role="status" className="text-sm">
-              {changeCountText(result.changes.length)} What this theme sets itself stays as it is.
+              {changeCountText(result)} What this theme sets itself stays as it is.
             </p>
           ) : (
             <Note>{`${unloadedNow} has not been loaded yet, so it cannot be shown here what changes. What this theme sets itself stays as it is.`}</Note>

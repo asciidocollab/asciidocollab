@@ -134,7 +134,7 @@ function NameForm({ family, names, naming: { rename }, disabledReason, onDone, o
         }
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onCancel();
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) onCancel();
       }}
     >
       <div className="font-medium">{label}</div>

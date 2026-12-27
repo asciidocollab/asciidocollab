@@ -178,6 +178,8 @@ describe('a new role', () => {
     press('Add role');
     fireEvent.keyDown(nameField(), { key: 'a' });
     expect(nameField()).toHaveFocus();
+    fireEvent.keyDown(nameField(), { key: 'Escape', isComposing: true });
+    expect(nameField()).toBeInTheDocument();
     fireEvent.keyDown(nameField(), { key: 'Escape' });
     expect(picker()).toHaveFocus();
     press('Add role');
