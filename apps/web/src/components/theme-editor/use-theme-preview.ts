@@ -208,6 +208,9 @@ export function themeResourcePaths(
   });
 }
 
+/** Why a file that is beside a theme this one is based on may not be found. */
+const FOLDER_OF_FILES = 'Files are looked for from the folder of the open theme, also those of a theme it is based on.';
+
 /**
  * Non-fatal warnings for resources the theme names that could not be fetched from the project.
  *
@@ -233,16 +236,18 @@ export function unresolvedThemeResources(
             code: 'font-unavailable',
             resource,
             message:
-              `${resource} is named by this theme but is not in the project, so the sample is rendered ` +
-              'with a built-in font. Add the file to the project to see it applied.',
+              `${resource} is named by this theme but is not in the project at that path, so the sample is rendered ` +
+              'with a built-in font. Add the file there to see it applied. ' +
+              FOLDER_OF_FILES,
           }
         : {
             severity: 'warning',
             code: 'unsupported-image',
             resource,
             message:
-              `${resource} is named by this theme but is not in the project, so the sample is rendered ` +
-              'without it. Add the file to the project to see it applied.',
+              `${resource} is named by this theme but is not in the project at that path, so the sample is rendered ` +
+              'without it. Add the file there to see it applied. ' +
+              FOLDER_OF_FILES,
           },
     );
 }

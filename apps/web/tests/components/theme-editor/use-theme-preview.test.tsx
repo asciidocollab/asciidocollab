@@ -306,7 +306,8 @@ describe('useThemePreview — project fonts', () => {
     expect(codes).toEqual([BRAND_FONT]);
     // The old message said the preview never loads project files. It does now, so a warning that
     // still said otherwise would be untrue — and the blanket version trained authors to ignore it.
-    expect(result.current.diagnostics[0]?.message).toContain('not in the project');
+    expect(result.current.diagnostics[0]?.message).toContain('not in the project at that path');
+    expect(result.current.diagnostics[0]?.message).toContain('from the folder of the open theme');
   });
 
   it('says nothing once the font is available', () => {
