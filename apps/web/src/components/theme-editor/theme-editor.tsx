@@ -436,6 +436,7 @@ export function ThemeEditor({
             pdf={preview.pdf ?? null}
             isRendering={preview.isRendering}
             diagnostics={preview.diagnostics}
+            diagnosticsIntro="The theme could not be applied exactly, for these reasons."
             // The panel defaults to a rounded, bordered card for standalone use. Inside a resize
             // split that border doubles up with the drag handle's own edge and the rounding leaves a
             // gap at the corners — so the document editor cancels both, and this must match it or

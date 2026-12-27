@@ -252,6 +252,11 @@ describe('collectReferencedAssetPaths', () => {
       }
     });
 
+    it('looks in the project for a font whose variable leads to the folder of the renderer, as the renderer does', () => {
+      const files = { 'brand-theme.yml': 'dir: GEM_FONTS_DIR\nfont:\n  catalog:\n    A: $dir/notosans-regular-subset.ttf\n' };
+      expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['GEM_FONTS_DIR/notosans-regular-subset.ttf']);
+    });
+
     it('collects what is written while the theme cannot be used', () => {
       const files = { 'brand-theme.yml': 'extends: ./gone.yml\ndir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n' };
       expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['$dir/brand.ttf']);

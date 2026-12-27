@@ -503,10 +503,10 @@ describe('useThemePreview — fonts of a parent in another folder', () => {
 });
 
 /** What is said of a font of the project that is not in the sample. */
-function warningsWhen(isAnswered: boolean): string[] {
+function warningsWhen(isAnswered: boolean, projectPaths: string[] = ['brand.ttf'], font = 'brand.ttf'): string[] {
   const cache = { ...cacheWith([]).cache, assetsSettled: () => isAnswered };
-  const files = { ...themeFiles({}), projectPaths: ['brand.ttf'] };
-  const { result } = renderHook(() => useThemePreview('font:\n  catalog:\n    Brand: brand.ttf\n', true, [], undefined, 'house-theme.yml', cache, files));
+  const files = { ...themeFiles({}), projectPaths };
+  const { result } = renderHook(() => useThemePreview('font:\n  catalog:\n    Brand: ' + font + '\n', true, [], undefined, 'house-theme.yml', cache, files));
   return result.current.diagnostics.map(({ message }) => message);
 }
 
@@ -516,7 +516,18 @@ describe('useThemePreview — a font that is in the project', () => {
   });
 
   it('is said to have failed to load, not to be absent', () => {
-    expect(warningsWhen(true)).toEqual(['brand.ttf is in the project but could not be loaded. The PDF cannot be made without it. Reload the page to try again.']);
+    expect(warningsWhen(true)).toEqual(['brand.ttf could not be loaded from the project. The PDF cannot be made without it. Reload the page to try again.']);
+  });
+
+  it('is not called absent while the files of the project are not known', () => {
+    const { cache } = cacheWith([]);
+    const files = { ...themeFiles({}), projectPaths: undefined };
+    const { result } = renderHook(() => useThemePreview('font:\n  catalog:\n    Brand: brand.ttf\n', true, [], undefined, 'house-theme.yml', cache, files));
+    expect(result.current.diagnostics.map(({ message }) => message)).toEqual([expect.stringContaining('could not be loaded from the project')]);
+  });
+
+  it('is reported when its path leads out of the project, though nobody asks for it', () => {
+    expect(warningsWhen(false, [], '../shared/brand.ttf')).toEqual([expect.stringContaining('../shared/brand.ttf is named by this theme but is not in the project')]);
   });
 });
 

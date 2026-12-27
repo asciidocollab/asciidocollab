@@ -250,8 +250,8 @@ interface ThemeResources {
    * @param path - Its project path.
    */
   readonly isAnswered: (path: string) => boolean;
-  /** The files of the project, as far as they are known. */
-  readonly projectPaths: ReadonlySet<string>;
+  /** The files of the project, or `undefined` while they are not known. */
+  readonly projectPaths: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -266,21 +266,24 @@ interface ThemeResources {
  */
 function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, themePath: string, chain: ThemeChain): RenderDiagnostic[] {
   const fonts = neededFonts(referenced, themePath, chain);
+  // Only what is referenced is ever asked for: a path that leads out of the project gets no answer.
+  const asked = new Set(referenced);
   const needed = new Set([...referenced.filter((path) => !isFontPath(path)), ...fonts.paths]);
   return [...needed]
-    .filter((path) => !available.has(path) && isAnswered(path))
+    .filter((path) => !available.has(path) && (!asked.has(path) || isAnswered(path)))
     .toSorted()
     .map((resource): RenderDiagnostic => {
       const isFont = isFontPath(resource);
-      const isThere = projectPaths.has(resource);
-      const problem = isThere ? 'is in the project but could not be loaded' : 'is named by this theme but is not in the project at that path';
+      // Without the list of files, a failed download does not tell that there is no such file.
+      const isAbsent = projectPaths !== undefined && !projectPaths.has(resource);
+      const problem = isAbsent ? 'is named by this theme but is not in the project at that path' : 'could not be loaded from the project';
       const effect = isFont && fonts.stopsPdf ? 'The PDF cannot be made without it.' : 'The sample is made without it.';
       const remedy = isFont && fonts.stopsPdf ? 'Add the file there, or take the font out of the theme.' : 'Add the file there to see it applied.';
       return {
         severity: 'warning',
         code: isFont ? 'font-unavailable' : 'unsupported-image',
         resource,
-        message: `${resource} ${problem}. ${effect} ${isThere ? 'Reload the page to try again.' : `${remedy} ${FOLDER_OF_FILES}`}`,
+        message: `${resource} ${problem}. ${effect} ${isAbsent ? `${remedy} ${FOLDER_OF_FILES}` : 'Reload the page to try again.'}`,
       };
     });
 }
@@ -458,15 +461,17 @@ export function useThemePreview(
   );
   const assetsSettled = assets?.assetsSettled;
   const assetVersion = assets?.assetVersion;
+  // Outside a project there are no files at all.
+  const listed = useMemo(() => (themeFiles !== undefined && projectPaths === undefined ? undefined : new Set(projectPaths)), [themeFiles === undefined, projectPaths]);
   const unresolved = useMemo(
     () =>
       unresolvedThemeResources(
-        { referenced, available, isAnswered: (path) => assetsSettled?.([path]) !== false, projectPaths: new Set(projectPaths) },
+        { referenced, available, isAnswered: (path) => assetsSettled?.([path]) !== false, projectPaths: listed },
         themePath,
         chain,
       ),
     // The version is what says that a file was answered: the function stays the same.
-    [referenced, available, assetsSettled, assetVersion, projectPaths, themePath, chain],
+    [referenced, available, assetsSettled, assetVersion, listed, themePath, chain],
   );
   // Same principle as the font warning above: derived from `renderedText`, the version actually on
   // screen, so it always describes the PDF the author is looking at.

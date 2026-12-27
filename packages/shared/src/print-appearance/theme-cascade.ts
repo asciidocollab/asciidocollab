@@ -32,6 +32,9 @@ function effectiveFontFamilies(
   return [...byName.values()];
 }
 
+/** What a theme writes for the folder of the fonts that come with the renderer. */
+const RENDERER_FONTS = 'GEM_FONTS_DIR';
+
 /**
  * Substitute the `$references` in a catalogue's paths, as the renderer's own loader does.
  *
@@ -61,7 +64,8 @@ function expandCataloguePaths(
     for (const [style, path] of Object.entries(family.styles)) {
       const text = expandThemeVariables(path, values, budget);
       if (text === NEGATION_REFUSED) return NEGATION_REFUSED;
-      styles[style] = text;
+      // The loader puts its own folder in before it expands the path, so a variable cannot lead there.
+      styles[style] = text.startsWith(RENDERER_FONTS) && !path.startsWith(RENDERER_FONTS) ? `./${text}` : text;
     }
     expanded.push({ name: family.name, styles });
   }

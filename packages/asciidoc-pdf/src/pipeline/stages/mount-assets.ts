@@ -64,6 +64,12 @@ const WOFF2_EXTENSION = 'woff2';
 /** Font formats prawn/ttfunk embeds directly; populate already mounted these byte-for-byte. */
 const EMBEDDABLE_FONT_EXTENSIONS: ReadonlySet<string> = new Set([TTF_EXTENSION, OTF_EXTENSION]);
 
+/** The ending of a font file whose name has a variable in it, such as `$brand-bold.woff2`. */
+const WOFF2_AFTER_VARIABLE = /(\$[^'"$\n]*\.)woff2\b/gi;
+
+/** The ending of a font file as a value of its own, for `$brand.$ending`. */
+const WOFF2_AS_VALUE = /(:[ \t]{1,20}['"]?\.?)woff2(?=['"]?[ \t]{0,20}(?:#|$))/gim;
+
 const FONT_UNAVAILABLE: DiagnosticCode = 'font-unavailable';
 
 /** The lowercased file extension of a path's last segment, or `''` when it has none. */
@@ -186,6 +192,8 @@ function repointThemeCatalogue(
     for (const { woff2Path, ttfPath } of repoints) {
       updated = updated.split(leafName(woff2Path)).join(leafName(ttfPath));
     }
+    // A name that a theme puts together from variables is not in its text, only its ending is.
+    updated = updated.replaceAll(WOFF2_AFTER_VARIABLE, `$1${TTF_EXTENSION}`).replaceAll(WOFF2_AS_VALUE, `$1${TTF_EXTENSION}`);
     if (updated !== original) {
       context.vfs.writeText(themeVfsPath, updated);
     }

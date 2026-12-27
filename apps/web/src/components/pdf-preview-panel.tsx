@@ -335,6 +335,8 @@ export interface PdfPreviewPanelProperties {
   phase?: RenderPhase;
   /** Non-fatal warnings gathered while producing the preview. */
   diagnostics?: readonly RenderDiagnostic[];
+  /** The line above the list of {@link diagnostics}. Without it, the list says that the PDF was produced. */
+  diagnosticsIntro?: string;
   /**
    * The failure that ended the latest render, when one did. Distinct from {@link diagnostics}, which
    * ride alongside a preview that was nevertheless produced: this is the render not happening, so the
@@ -434,6 +436,7 @@ export function PdfPreviewPanel({
   showsOtherDocument = false,
   phase,
   diagnostics,
+  diagnosticsIntro,
   error,
   stats,
   onSelectLocation,
@@ -1226,6 +1229,7 @@ export function PdfPreviewPanel({
         <div className="border-t border-border p-3">
           <PdfDiagnostics
             diagnostics={diagnostics}
+            intro={diagnosticsIntro}
             onSelectLocation={onSelectLocation}
           />
         </div>
