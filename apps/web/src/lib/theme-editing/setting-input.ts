@@ -181,6 +181,9 @@ function readText(text: string): ThemeValue {
 /** A number as people write it. In a theme file a comma means nothing in a number, and a 0 in front another way to count. */
 const asDecimal = (text: string): string => text.replace(/^([+-]?\d*),(\d+\s*[a-z%]*)$/i, '$1.$2').replace(/^([+-]?)0+(?=\d)/, '$1');
 
+/** A comma that can stand before the decimals as well as between thousands, as in `1,000`. */
+const HAS_UNCLEAR_COMMA = /^[+-]?[1-9]\d{0,2},\d{3}(?!\d)/;
+
 /**
  * Work out which value is meant by what a member typed.
  *
@@ -199,7 +202,9 @@ export function typedValue(forms: readonly ValueForm[], text: string): ThemeValu
     const digits = COLOUR.exec(bare)?.[1];
     if (digits !== undefined) return digits;
   }
-  return readText(forms.some(({ kind }) => kind === 'length' || kind === 'number') ? asDecimal(trimmed) : trimmed);
+  if (!forms.some(({ kind }) => kind === 'length' || kind === 'number')) return readText(trimmed);
+  // It stays a text, which is no number, so that the member is asked for another one.
+  return HAS_UNCLEAR_COMMA.test(trimmed) ? trimmed : readText(asDecimal(trimmed));
 }
 
 /**

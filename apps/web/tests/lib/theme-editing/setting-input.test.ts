@@ -25,6 +25,10 @@ describe('what is meant by what is typed', () => {
     ['base.line-height', '1.0', 1],
     ['base.font-size', '10,5', 10.5],
     ['base.font-size', '1,5 in', '1.5 in'],
+    ['base.font-size', '0,125 in', '0.125 in'],
+    ['base.font-size', '1,2345', 1.2345],
+    ['base.font-size', '1,000', '1,000'],
+    ['base.font-size', '-12,500pt', '-12,500pt'],
     ['base.font-size', '010', 10],
     ['base.font-size', '0', 0],
     ['base.font-size', '-0,5', -0.5],
@@ -42,6 +46,12 @@ describe('what is meant by what is typed', () => {
   ])('%s: %j', (key, text, value) => {
     expect(typedValue(formsOf(key), text)).toEqual(value);
   });
+});
+
+it('does not accept a number that can be read in two ways', () => {
+  for (const key of ['base.font-size', 'base.line-height', 'image.width']) {
+    for (const text of ['1,000', '1,125']) expect(inputProblem(setting(key), typedValue(formsOf(key), text) ?? '', {})).toContain(`“${text}”`);
+  }
 });
 
 describe('the text of a value', () => {

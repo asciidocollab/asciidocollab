@@ -54,7 +54,7 @@ describe('the fonts of a project', () => {
     projectHas('a.ttf', 'b.ttf');
     const { result } = start();
     act(() => result.current.load());
-    await waitFor(() => expect(result.current.fonts).toHaveLength(1));
+    await waitFor(() => expect(result.current.fonts).toHaveLength(2));
     asset.mockClear();
     asset.mockResolvedValue(BOLD);
 

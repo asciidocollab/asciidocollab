@@ -24,6 +24,8 @@ export interface ProjectFontFamily {
   readonly name: string;
   /** The project path of the file for each style there is one for. */
   readonly files: Readonly<Partial<Record<FaceStyle, string>>>;
+  /** The folder or the file it is from, when the project has the font more than once. */
+  readonly source?: string;
 }
 
 /** The fonts of a project, and the files that hold none. */
@@ -54,6 +56,8 @@ export interface ReplacedStyle {
 export interface ProjectFont extends DeclaredFont {
   /** The styles it has no file for. */
   readonly replaced: readonly ReplacedStyle[];
+  /** The folder or the file it is from, when the project has the font more than once. */
+  readonly source?: string;
 }
 
 /** The styles of a font as a theme names them. */
@@ -174,30 +178,69 @@ export function distinctName(name: string, taken: Iterable<string>): string {
 /** The same for all spellings of a name, such as `BrandSans` and `Brand Sans`. */
 const spelling = (name: string): string => name.toLowerCase().replaceAll(/[ _-]/g, '');
 
+/** A file whose family and style are known. */
+interface KnownFile {
+  readonly path: string;
+  readonly style: FaceStyle;
+}
+
+const kindOf = (path: string): number => USABLE_EXTENSIONS.indexOf(extensionOf(path));
+const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+/** The files of each style, only those of the best kind there is. The others are the same font in another format. */
+function filesByStyle(files: readonly KnownFile[]): ReadonlyMap<FaceStyle, readonly string[]> {
+  const byStyle = Map.groupBy(files, ({ style }) => style);
+  return new Map([...byStyle].map(([style, all]) => [style, all.map(({ path }) => path).filter((path) => kindOf(path) === kindOf(all[0].path))]));
+}
+
+/** One file for each style: the first ones, the second ones and so on. */
+function filesAt(byStyle: ReadonlyMap<FaceStyle, readonly string[]>, index: number): ProjectFontFamily['files'] {
+  return Object.fromEntries([...byStyle].flatMap(([style, paths]) => (index < paths.length ? [[style, paths[index]]] : [])));
+}
+
+const mostOfOneStyle = (byStyle: ReadonlyMap<FaceStyle, readonly string[]>): number => Math.max(...[...byStyle.values()].map(({ length }) => length));
+
 /**
- * Group font files into families.
+ * Tell apart the copies of one font, such as an older and a newer one. Files of two copies must not get into
+ * one family, and which copy is meant only the member knows.
+ */
+function copiesOf(files: readonly KnownFile[]): ReadonlyArray<Pick<ProjectFontFamily, 'files' | 'source'>> {
+  const together = filesByStyle(files);
+  if (mostOfOneStyle(together) === 1) return [{ files: filesAt(together, 0) }];
+  const folders = [...Map.groupBy(files, ({ path }) => folderOf(path))].toSorted(([a], [b]) => a.localeCompare(b));
+  return folders.flatMap(([folder, inFolder]) => {
+    const byStyle = filesByStyle(inFolder);
+    const count = mostOfOneStyle(byStyle);
+    return Array.from({ length: count }, (_, index) => {
+      const own = filesAt(byStyle, index);
+      return { files: own, source: count === 1 && folder !== '' ? folder : Object.values(own)[0] };
+    });
+  });
+}
+
+/**
+ * Group font files into families. A font that the project has more than once gives a family for each copy.
  *
  * @param files - The font files of the project.
  * @returns The families with a name each that a theme can use, and the files that are damaged or of a
  *   kind that the PDF cannot have.
  */
 export function groupProjectFonts(files: readonly ProjectFontFile[]): ProjectFonts {
-  const found = new Map<string, { readonly own: string; readonly files: Partial<Record<FaceStyle, string>> }>();
+  const found = new Map<string, { readonly own: string; readonly files: KnownFile[] }>();
   const unusable: string[] = [];
-  const kind = ({ path }: ProjectFontFile): number => USABLE_EXTENSIONS.indexOf(extensionOf(path));
-  for (const { path, identity } of files.toSorted((a, b) => kind(a) - kind(b) || a.path.localeCompare(b.path))) {
+  for (const { path, identity } of files.toSorted((a, b) => kindOf(a.path) - kindOf(b.path) || a.path.localeCompare(b.path))) {
     if (identity === undefined) {
       unusable.push(path);
       continue;
     }
     const own = identity.family ?? UNNAMED;
-    const family = found.get(spelling(own)) ?? { own, files: {} };
-    family.files[identity.style] ??= path;
+    const family = found.get(spelling(own)) ?? { own, files: [] };
+    family.files.push({ path, style: identity.style });
     found.set(spelling(own), family);
   }
   const families: ProjectFontFamily[] = [];
-  for (const { own, files: byStyle } of found.values()) {
-    families.push({ name: distinctName(usableName(own), families.map(({ name }) => name)), files: byStyle });
+  for (const { own, files: all } of found.values()) {
+    for (const copy of copiesOf(all)) families.push({ name: distinctName(usableName(own), families.map(({ name }) => name)), ...copy });
   }
   return { families: families.toSorted((a, b) => a.name.localeCompare(b.name)), unusable: unusable.toSorted() };
 }
@@ -242,7 +285,7 @@ export function declareFont(family: ProjectFontFamily, themePath: string): Proje
   }
   const { normal, bold, italic, boldItalic } = paths;
   if (normal === undefined || bold === undefined || italic === undefined || boldItalic === undefined) return undefined;
-  return { name: family.name, paths: { normal, bold, italic, boldItalic }, replaced };
+  return { name: family.name, paths: { normal, bold, italic, boldItalic }, replaced, ...(family.source === undefined ? {} : { source: family.source }) };
 }
 
 /**

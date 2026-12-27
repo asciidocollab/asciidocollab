@@ -63,6 +63,13 @@ describe('choosing a font', () => {
     expect(screen.queryByRole('group')).toBeNull();
   });
 
+  it('says which copy of a font each one is', () => {
+    open('extends: default\n', choices({ fonts: [{ ...BRAND, source: 'fonts/2023' }, { ...BRAND, name: 'Brand 2', replaced: [], source: 'fonts/2025' }] }));
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'Brand' })).toHaveAccessibleDescription(`From fonts/2023. ${NOTE}`);
+    expect(screen.getByRole('option', { name: 'Brand 2' })).toHaveAccessibleDescription('From fonts/2025.');
+  });
+
   it('works in a popup, where the letters and arrows still move through the whole list', () => {
     open('extends: default\n', choices(), true);
     const first = screen.getByRole('option', { name: 'Noto Serif' });

@@ -204,13 +204,18 @@ const UNUSABLE = 'project/ unusable/';
 const THEME_GROUP = 'Fonts of this theme';
 const PROJECT_GROUP = 'Fonts in this project';
 
+/** What is said below a font of the project: which copy it is, and the styles it lacks. */
+function fontNote({ source, replaced }: ProjectFont): string {
+  return [...(source === undefined ? [] : [`From ${source}.`]), ...(replaced.length === 0 ? [] : [replacedStylesText(replaced)])].join(' ');
+}
+
 function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[] {
   if (projectFonts === undefined) return [];
   if (projectFonts.isLoading) return [{ value: LOOKING, label: 'Looking for fonts…', group: PROJECT_GROUP, unavailable: 'one moment' }];
   if (projectFonts.isListMissing) return [{ value: LOOKING, label: 'The files of this project', group: PROJECT_GROUP, unavailable: 'could not be loaded' }];
   const found = projectFonts.fonts.filter((font) => !families.some((family) => hasFiles(family, font)));
   return [
-    ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, ...(font.replaced.length === 0 ? {} : { description: replacedStylesText(font.replaced) }) })),
+    ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, description: fontNote(font) || undefined })),
     ...projectFonts.unusable.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'cannot be used in a PDF' })),
     ...projectFonts.unread.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'could not be loaded' })),
   ];

@@ -130,6 +130,31 @@ describe('the fonts of a project', () => {
     expect(families).toEqual([{ name: 'Liberation Mono', files: { normal: 'b/mono.ttf' } }]);
   });
 
+  it('keeps the copies of a font apart, with the folder or the file of each', () => {
+    expect(
+      group([
+        { path: 'fonts/2025/Brand.ttf', bytes: REGULAR },
+        { path: 'fonts/2023/Brand.ttf', bytes: REGULAR },
+        { path: 'fonts/2023/Brand-Bold.ttf', bytes: BOLD },
+        { path: 'fonts/2023/web/Brand.woff2', bytes: webFont('times-roman') },
+        { path: 'a.ttf', bytes: REGULAR },
+        { path: 'drafts/a.ttf', bytes: REGULAR },
+        { path: 'drafts/b.ttf', bytes: REGULAR },
+      ]).families,
+    ).toEqual([
+      { name: 'Brand', files: { normal: 'fonts/2023/web/Brand.woff2' } },
+      { name: 'Liberation Mono', files: { normal: 'a.ttf' }, source: 'a.ttf' },
+      { name: 'Liberation Mono 2', files: { normal: 'drafts/a.ttf' }, source: 'drafts/a.ttf' },
+      { name: 'Liberation Mono 3', files: { normal: 'drafts/b.ttf' }, source: 'drafts/b.ttf' },
+      { name: 'Liberation Mono 4', files: { normal: 'fonts/2023/Brand.ttf', bold: 'fonts/2023/Brand-Bold.ttf' }, source: 'fonts/2023' },
+      { name: 'Liberation Mono 5', files: { normal: 'fonts/2025/Brand.ttf' }, source: 'fonts/2025' },
+    ]);
+  });
+
+  it('leaves the styles of one font together when each has a folder', () => {
+    expect(group([{ path: 'regular/a.ttf', bytes: REGULAR }, { path: 'bold/a.ttf', bytes: BOLD }]).families).toEqual([{ name: 'Liberation Mono', files: { normal: 'regular/a.ttf', bold: 'bold/a.ttf' } }]);
+  });
+
   it('leaves out what would stop the PDF, and says so', () => {
     const cut = REGULAR.slice(0, 6000);
     const { families, unusable } = group([
@@ -205,6 +230,7 @@ describe('the files a theme names', () => {
       paths: { normal: 'n.ttf', bold: 'b.ttf', italic: 'n.ttf', boldItalic: 'b.ttf' },
       replaced: [{ style: 'italic', by: 'normal' }, { style: 'boldItalic', by: 'bold' }],
     });
+    expect(declareFont({ ...family({ normal: 'old/n.ttf' }), source: 'old' }, 'house-theme.yml')?.source).toBe('old');
     expect(declareFont(family({ boldItalic: 'z.ttf' }), 'house-theme.yml')?.paths).toEqual({ normal: 'z.ttf', bold: 'z.ttf', italic: 'z.ttf', boldItalic: 'z.ttf' });
   });
 
