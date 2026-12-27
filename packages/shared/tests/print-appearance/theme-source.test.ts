@@ -201,6 +201,16 @@ describe('settings written once for several places', () => {
     expect(repeated).toEqual([]);
   });
 
+  it('says that a later block of the same icon drops everything the earlier one has', () => {
+    const icons = 'admonition:\n  icon:\n    tip:\n      stroke-color: FF0000\n      size: 10\n    tip-top:\n      size: 5\n';
+    expect(replacements(`${icons}admonition_icon_tip:\n  size: 20\n`)).toEqual([
+      ['admonition_icon_tip_stroke_color', 4, 8],
+      ['admonition_icon_tip_size', 5, 9],
+      ['admonition_icon_tip', 3, 8],
+    ]);
+    expect(replacements(`${icons}admonition_icon_tip: {}\n`)).toEqual([]);
+  });
+
   it('calls it a repetition when a merge replaces a setting above it', () => {
     const { repeated } = readThemeSource('x: &x {font-size: 12}\nbase:\n  font-size: 1\n  <<: *x\n');
     expect(repeated).toMatchObject([{ key: 'base_font_size', line: 3, replacedBy: 4 }]);

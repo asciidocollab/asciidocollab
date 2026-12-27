@@ -134,11 +134,22 @@ function isMarked(node: unknown): boolean {
   return isAlias(node) || (isNode(node) && (node.anchor !== undefined || (node.tag !== undefined && !(isScalar(node) && node.tag === TEXT_TAG))));
 }
 
+/** What one block says about an icon. */
+interface IconPlace {
+  readonly block: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 /** Collects the places of one document. */
 class PlaceReader {
   readonly definitions: ThemeDefinition[] = [];
   readonly blocks: ThemeBlock[] = [];
   private readonly starts: readonly number[];
+  /** Where the last block of each icon is among the blocks, and its settings among the definitions. */
+  private readonly icons = new Map<string, IconPlace>();
+  /** The blocks of icons that begin again further down, with the line there. */
+  private readonly dropped: (IconPlace & { readonly by: number })[] = [];
   /** The blocks the walk is in, so that one that is merged into itself is not followed for ever. */
   private readonly open = new Set<unknown>();
 
@@ -167,7 +178,7 @@ class PlaceReader {
     this.open.delete(map);
   }
 
-  /** Mark every setting that a later one with the same name replaces. */
+  /** Mark every setting that a later one with the same name replaces, or that a later block of the same icon drops. */
   settle(): void {
     const winners = new Map(this.definitions.filter(({ replacedBy }) => replacedBy === undefined).map((definition) => [definition.key, definition]));
     for (const [index, definition] of this.definitions.entries()) {
@@ -175,6 +186,17 @@ class PlaceReader {
       if (winner === undefined || definition.replacedBy !== undefined || winner === definition) continue;
       this.definitions[index] = { ...definition, replacedBy: winner.line };
     }
+    for (const { block, from, to, by } of this.dropped) {
+      this.blocks[block] = { ...this.blocks[block], replacedBy: by };
+      for (let index = from; index < to; index += 1) this.definitions[index] = { replacedBy: by, ...this.definitions[index] };
+    }
+  }
+
+  /** Keep where an icon is. The renderer begins it anew with each block that has something in it. */
+  private startIcon(key: string, place: IconPlace): void {
+    const earlier = this.icons.get(key);
+    if (earlier !== undefined) this.dropped.push({ ...earlier, by: this.blocks[place.block].line });
+    this.icons.set(key, place);
   }
 
   /** The names in a block, with those of a merge where the merge stands. */
@@ -228,7 +250,10 @@ class PlaceReader {
       ...(at === undefined && value.items.length > 0 ? { childColumn: this.columnOf(this.spanOf(value.items[0].key, place.keyTo)[0]) } : {}),
       to: this.spanOf(entry.at.value, place.keyTo)[1],
     });
+    const [block, from] = [this.blocks.length - 1, this.definitions.length];
     this.read(value, { key: category, path, at, indirect, replacedBy });
+    const to = this.definitions.length;
+    if (replacedBy === undefined && category.startsWith(ADMONITION_ICON_PREFIX) && to > from) this.startIcon(category, { block, from, to });
   }
 
   private valueOf(at: Pair, value: unknown): Pick<ThemeDefinition, 'value' | 'text' | 'valueFrom' | 'valueTo' | 'parts'> {

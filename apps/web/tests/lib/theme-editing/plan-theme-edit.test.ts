@@ -267,6 +267,15 @@ describe('an icon, which the PDF takes from one theme as a whole', () => {
     expect(change(WHOLE, reset('admonition.icon.tip.name', 'admonition.icon.tip.stroke-color', 'admonition.icon.tip.size'), FILES)).toBe(BASED);
     expect(change('admonition:\n  icon:\n    tip:\n      name: far-bell\n      size: 9\n', reset('admonition.icon.tip.size'))).toBe('admonition:\n  icon:\n    tip:\n      name: far-bell\n');
   });
+
+  it('goes to the last block of the icon, which drops the ones before', () => {
+    const earlier = 'admonition:\n  icon:\n    tip:\n      stroke-color: FF0000\n';
+    const last = 'admonition_icon_tip:\n  size: 20\n';
+    expect(change(earlier + last, set('admonition.icon.tip.stroke-color', '1A4E8A'))).toBe(`${earlier + last}  stroke_color: 1A4E8A\n`);
+    // Without the last block, the colour of the one before would count again.
+    expect(change(earlier + last, reset('admonition.icon.tip.size'))).toEqual({ reason: 'other-changes' });
+    expect(change(earlier + last, reset('admonition.icon.tip.size', 'admonition.icon.tip.stroke-color'))).toBe('');
+  });
 });
 
 describe('the fonts a theme declares', () => {
