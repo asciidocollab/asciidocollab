@@ -74,8 +74,13 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
   const question = overtaken !== undefined && textOf(overtaken.value) !== valueNow ? overtaken : undefined;
 
   const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: shown.text });
+  const moved = useRef<{ readonly by: symbol | undefined; readonly text: string }>(undefined);
   const apply = (change: ThemeEdit, adjustment?: symbol) => {
-    const result = latest.current(change, adjustment);
+    let result = latest.current(change, adjustment);
+    // A movement that goes on after a pause can be ahead of what is shown. It may replace what it wrote itself.
+    const isOwn = 'refused' in result && result.refused.reason === 'changed' && adjustment !== undefined && moved.current?.by === adjustment && result.refused.text === moved.current.text;
+    if (isOwn && 'seen' in change) result = latest.current({ ...change, seen: undefined }, adjustment);
+    if (!('refused' in result) && 'value' in change) moved.current = { by: adjustment, text: textOf(change.value) };
     const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'value' in change;
     setOvertaken(isOvertaken ? change : undefined);
     say(isOvertaken ? undefined : ('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined));

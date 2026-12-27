@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /** How long a movement holds still before its value is written, in ms. */
 export const ADJUSTMENT_PAUSE_MS = 400;
@@ -63,8 +63,9 @@ export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) =
     [flush],
   );
 
-  // A control can go away in the middle of a movement, for example when its popup closes.
-  useEffect(() => end, [end]);
+  // A control can go away in the middle of a movement, for example when its popup closes. This is before the effects
+  // of what it is in end, so that there still is a file to write to.
+  useLayoutEffect(() => end, [end]);
 
   return useMemo(() => ({ pending: pending?.value, adjust, end }), [pending, adjust, end]);
 }

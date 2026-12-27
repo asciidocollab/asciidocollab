@@ -133,6 +133,23 @@ describe('the control of a setting', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('This changed to 9 while you entered 12.5.');
     });
 
+    it('does not take what the same movement wrote for a change by somebody else', () => {
+      jest.useFakeTimers();
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      fireEvent.keyDown(amount('Text, size'), { key: 'ArrowUp' });
+      const field = amount('Text, size');
+      // The pause and the next step come before the page is drawn again.
+      act(() => {
+        jest.advanceTimersByTime(1000);
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+      });
+      fireEvent.keyDown(field, { key: 'ArrowUp' });
+      fireEvent.keyUp(field, { key: 'ArrowUp' });
+      jest.useRealTimers();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(Number(field.getAttribute('value'))).toBeGreaterThan(12.5);
+    });
+
     it('forgets half of a pair when there is another pair', () => {
       open('page.size', 'page:\n  size: A4\n');
       fireEvent.keyDown(list('Page, size'), { key: 'End' });

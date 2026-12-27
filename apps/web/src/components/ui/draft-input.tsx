@@ -51,8 +51,9 @@ export function DraftInput({ value, onCommit, invalid = false, disabledReason, k
   React.useEffect(() => {
     if (!isFixed && document.activeElement !== input.current) commit();
   }, [isFixed, commit]);
-  // A press elsewhere can take a popup away before the field in it is left.
-  React.useEffect(() => commit, [commit]);
+  // A press elsewhere can take a popup away before the field in it is left. This is before the effects of what the
+  // field is in end, so that its owner still can set the value.
+  React.useLayoutEffect(() => commit, [commit]);
 
   return (
     <Tooltip content={disabledReason || undefined} comesAndGoes>
