@@ -80,11 +80,14 @@ describe('the theme that this one is based on', () => {
     const lookUps = jest.spyOn(sandbox, 'resolveSandboxedPath');
     try {
       const fonts = Array.from({ length: 3000 }, (_, index) => `    F${index}: $long/${index}.ttf\n`).join('');
-      const files = { 'house-theme.yml': `long: ${'a'.repeat(4000)}\nfont:\n  catalog:\n${fonts}` };
+      const parents = Array.from({ length: 9 }, (_, index) => `p${index}/x.yml`);
+      const files = { ...Object.fromEntries(parents.map((path) => [path, 'base: {}\n'])), 'house-theme.yml': `extends: [${parents.map((path) => `./${path}`).join(', ')}]\nlong: ${'a'.repeat(4000)}\nfont:\n  catalog:\n${fonts}` };
       open('extends: default\n', { files, projectPaths: Object.keys(files) });
       choose('house-theme.yml');
       expect(dialog().getByText(/more font files are not found\.$/)).toBeInTheDocument();
-      expect(new Set(lookUps.mock.calls.filter(([from]) => from === 'house-theme.yml').map(([, target]) => target)).size).toBeLessThanOrEqual(2500);
+      const lookedUp = lookUps.mock.calls.filter(([from, target]) => from === 'p0/x.yml' && target.endsWith('.ttf')).length;
+      expect(lookedUp).toBeGreaterThan(0);
+      expect(lookedUp).toBeLessThan(2000);
     } finally {
       lookUps.mockRestore();
     }
