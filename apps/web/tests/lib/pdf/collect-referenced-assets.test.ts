@@ -243,11 +243,12 @@ describe('collectReferencedAssetPaths', () => {
 
     it('collects the file that a path with a variable comes to, also when a parent has the variable or the font', () => {
       const own = 'dir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n    B: GEM_FONTS_DIR/notosans-regular-subset.ttf\n    C: ../../$dir/out.ttf\n';
-      for (const files of [
+      const projects: Record<string, string>[] = [
         { 'brand-theme.yml': own },
         { 'brand-theme.yml': 'extends: ./house.yml\nfont:\n  catalog:\n    A: $dir/brand.ttf\n', 'house.yml': 'dir: fonts\n' },
         { 'brand-theme.yml': 'extends: ./house.yml\n', 'house.yml': own },
-      ]) {
+      ];
+      for (const files of projects) {
         expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['fonts/brand.ttf']);
       }
     });
