@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AnchoredPanel } from '@/components/ui/anchored-panel';
 import { Button } from '@/components/ui/button';
 
@@ -24,6 +24,11 @@ function openPanel(): HTMLElement {
   render(<Page />);
   fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
   return screen.getByRole('dialog', { name: 'Agents here' });
+}
+
+/** A place in a text, 20 px high. */
+function anchorAt(top: number) {
+  return { getBoundingClientRect: () => new DOMRect(20, top, 40, 20), contains: () => false, focus: jest.fn() };
 }
 
 describe('AnchoredPanel', () => {
@@ -63,5 +68,46 @@ describe('AnchoredPanel', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     fireEvent.blur(screen.getByRole('button', { name: 'Pause' }), { relatedTarget: screen.getByRole('button', { name: 'Elsewhere' }) });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('its place', () => {
+    function openAt(top: number, contentHeight: number) {
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(contentHeight);
+      const anchor = { current: anchorAt(top) };
+      render(
+        <AnchoredPanel anchor={anchor} label="Colour" width="narrow" onClose={() => {}}>
+          <Button>First</Button>
+          <Button data-initial-focus="">Second</Button>
+        </AnchoredPanel>,
+      );
+      return { anchor, panel: screen.getByRole('dialog') };
+    }
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('is below a place in a text, and above it when it fits there only', () => {
+      // The window of the tests is 768 px high.
+      expect(openAt(100, 300).panel).toHaveStyle({ top: '126px', bottom: 'auto', left: '20px' });
+      cleanup();
+      expect(openAt(700, 300).panel).toHaveStyle({ top: 'auto', bottom: '74px', maxHeight: '688px' });
+    });
+
+    it('stays below when there is even less room above', () => {
+      expect(openAt(100, 900).panel).toHaveStyle({ top: '126px', maxHeight: '636px' });
+    });
+
+    it('follows its anchor when anything scrolls', () => {
+      const { anchor, panel } = openAt(100, 300);
+      anchor.current = anchorAt(40);
+      fireEvent.scroll(document.body);
+      expect(panel).toHaveStyle({ top: '66px' });
+    });
+
+    it('gives the focus to the element that asks for it, and back to the place', () => {
+      const { anchor, panel } = openAt(100, 300);
+      expect(screen.getByRole('button', { name: 'Second' })).toHaveFocus();
+      fireEvent.keyDown(panel, { key: 'Escape' });
+      expect(anchor.current.focus).toHaveBeenCalled();
+    });
   });
 });

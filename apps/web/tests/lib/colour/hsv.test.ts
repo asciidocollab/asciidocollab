@@ -1,0 +1,33 @@
+import { hexToHsv, hsvToHex, isHexColour } from '@/lib/colour/hsv';
+
+describe('colours by hue, strength and brightness', () => {
+  test.each([
+    ['FF0000', 0, 1, 1],
+    ['00FF00', 120, 1, 1],
+    ['0000FF', 240, 1, 1],
+    ['FFFF00', 60, 1, 1],
+    ['FF00FF', 300, 1, 1],
+    ['800000', 0, 1, 128 / 255],
+    ['FF8080', 0, 127 / 255, 1],
+    ['FFFFFF', 0, 0, 1],
+    ['000000', 0, 0, 0],
+  ])('takes %s apart', (colour, hue, strength, brightness) => {
+    const parts = hexToHsv(colour);
+    expect(parts.hue).toBeCloseTo(hue);
+    expect(parts.strength).toBeCloseTo(strength);
+    expect(parts.brightness).toBeCloseTo(brightness);
+  });
+
+  test.each(['1A4E8A', '4A90C2', 'C0FFEE', '010203', 'FE01A0', '333333', '000000'])('puts %s together again', (colour) => {
+    expect(hsvToHex(hexToHsv(colour))).toBe(colour);
+  });
+
+  test('takes 360 degrees for red', () => {
+    expect(hsvToHex({ hue: 360, strength: 1, brightness: 1 })).toBe('FF0000');
+  });
+
+  test('accepts six hexadecimal digits alone as a colour to paint', () => {
+    expect(isHexColour('1a4E8a')).toBe(true);
+    for (const text of ['1A4E8', '#1A4E8A', '1A4E8A;background:url(x)', 'bananas', '1A4E8A\n', '']) expect(isHexColour(text)).toBe(false);
+  });
+});
