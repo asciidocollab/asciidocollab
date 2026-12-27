@@ -10,7 +10,19 @@
 
 ## Background
 
-A PDF theme opens today as YAML text beside a live PDF of a sample document. The text editor completes setting names, explains them on hover, marks mistakes and shows colour swatches. Even so, a member must know that a setting exists, what it is called, how to nest it and how to write its value. The renderer has 315 settings, and a new theme file starts as a full copy of the default theme, so the few lines a member wants to change are lost among the ones they do not.
+A PDF theme opens today as YAML text beside a live PDF of a sample document. The text editor completes setting names, explains them on hover, marks mistakes and shows colour swatches. Even so, a member must know that a setting exists, what it is called, how to nest it and how to write its value. The editor lists 315 settings, and a new theme file starts as a full copy of the default theme, so the few lines a member wants to change are lost among the ones they do not.
+
+What the editor knows about those settings is not good enough to build controls on. Its list was compared with the official theme documentation for the renderer version in use (2.3.24):
+
+- About 390 documented settings are absent, counting each heading level and page side separately. Examples: `heading.h1-font-color`, `quote.font-color`, `page.background-image`.
+- Of the 279 in both, 78 have a different kind of value. Some only differ in name (a number or a size), but most would get the wrong control. Examples: `heading.chapter-break-before`, which accepts `always` or `auto`, is treated as free text, and `page.size` as a length.
+- Some lists of accepted words offer more than is documented, such as `justify` for aligning a table.
+
+## Clarifications
+
+### Session 2026-12-27
+
+- Q: Should the Design view let members change every theme setting, or only the common ones? → A: Every known setting, each with its correct kind and accepted values determined first.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -143,6 +155,16 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 ### Functional Requirements
 
+**What is known about each setting**
+
+- **FR-000a**: For every setting documented for the renderer version in use, and every further setting that renderer reads, the product MUST know the kind of value, the accepted words, the accepted units and range where they are limited, the number of parts, and the default.
+- **FR-000b**: These facts MUST come from the official documentation and the renderer itself. Where the two disagree, what the renderer does decides, and the difference MUST be recorded.
+- **FR-000c**: A setting that accepts more than one form, such as a page size given as a name or as width and height, MUST be described with all its forms.
+- **FR-000d**: Families of settings whose names the author chooses, such as roles and custom admonitions, MUST be described by the properties they accept.
+- **FR-000e**: A setting whose accepted values cannot be established MUST be recorded as such, never guessed.
+- **FR-000f**: Automated checks MUST fail when a documented setting is missing or differs from its record, and MUST confirm with the renderer that the accepted words take effect. They MUST also run when the renderer version changes.
+- **FR-000g**: Completion, explanations, warnings and the controls in both views MUST all use this one description of the settings.
+
 **Views**
 
 - **FR-001**: A theme file MUST offer a Design view and a YAML view of the same content, with the live PDF sample beside either.
@@ -204,6 +226,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 ### Measurable Outcomes
 
+- **SC-000**: 100% of the settings documented for the renderer version in use are known to the product with the right kind and accepted values, or are listed as not established; every accepted word offered has an effect in the renderer.
 - **SC-001**: Someone who has never seen a theme file can change the heading colour, body font and page margins in under 2 minutes, without the YAML view or documentation.
 - **SC-002**: 100% of the settings the YAML view offers can be found and changed in the Design view.
 - **SC-003**: Across all theme files kept as examples and test documents in the product, changing any one setting with a control, in either view, leaves every unrelated character of the file unchanged.
@@ -216,8 +239,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 ## Assumptions
 
-- **Awaiting confirmation**: these three were recommended to the project owner and not yet answered. They are the first questions for clarification.
-  - The Design view covers all settings, not only the common ones (FR-008).
+- **Awaiting confirmation**: these two were recommended to the project owner and not yet answered.
   - A new theme file is short and builds on the default theme, replacing today's full copy (FR-024).
   - The Design view opens first (FR-002).
 - Which files count as themes, who may edit them, and how a project selects its theme do not change.
