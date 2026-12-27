@@ -166,13 +166,25 @@ function usableName(own: string): string {
  * @returns The name, with a number behind it when it is taken.
  */
 export function distinctName(name: string, taken: Iterable<string>): string {
+  return distinctNames(taken)(name);
+}
+
+/** Tell names apart from others and from each other. A project can have thousands of files with one name. */
+function distinctNames(taken: Iterable<string>): (name: string) => string {
   const names = new Set([...taken].map((other) => other.toLowerCase()));
-  let distinct = name;
-  for (let number = 2; names.has(distinct.toLowerCase()); number += 1) {
-    const suffix = ` ${number}`;
-    distinct = name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
-  }
-  return distinct;
+  const numbers = new Map<string, number>();
+  return (name) => {
+    let distinct = name;
+    let number = numbers.get(name) ?? 1;
+    while (names.has(distinct.toLowerCase())) {
+      number += 1;
+      const suffix = ` ${number}`;
+      distinct = name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+    }
+    numbers.set(name, number);
+    names.add(distinct.toLowerCase());
+    return distinct;
+  };
 }
 
 /** The same for all spellings of a name, such as `BrandSans` and `Brand Sans`. */
@@ -239,8 +251,9 @@ export function groupProjectFonts(files: readonly ProjectFontFile[]): ProjectFon
     found.set(spelling(own), family);
   }
   const families: ProjectFontFamily[] = [];
+  const nameFor = distinctNames([]);
   for (const { own, files: all } of found.values()) {
-    for (const copy of copiesOf(all)) families.push({ name: distinctName(usableName(own), families.map(({ name }) => name)), ...copy });
+    for (const copy of copiesOf(all)) families.push({ name: nameFor(usableName(own)), ...copy });
   }
   return { families: families.toSorted((a, b) => a.name.localeCompare(b.name)), unusable: unusable.toSorted() };
 }

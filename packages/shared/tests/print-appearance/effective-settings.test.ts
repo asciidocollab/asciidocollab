@@ -236,6 +236,11 @@ describe('roles, admonitions and fonts', () => {
     expect(settings.get('admonition.label.note.font-color')).toMatchObject({ value: '112233', origin: { follows: 'admonition.label.font-color' } });
   });
 
+  it.each([['{}', undefined], ['[]', undefined], ['~', 8], ['false', 8]])('takes an icon written as %s for one that is empty or for none', (written, size) => {
+    const settings = settingsOf(`extends: ./a.yml\nadmonition_icon_tip: ${written}\n`, { 'a.yml': 'admonition:\n  icon:\n    tip: {size: 8}\n' });
+    expect(settings.get('admonition.icon.tip.size')?.value).toBe(size);
+  });
+
   it('drops what a parent says about an icon that this theme writes', () => {
     const settings = settingsOf('extends: ./a.yml\nadmonition:\n  icon:\n    tip: {size: 9}\n', { 'a.yml': 'admonition:\n  icon:\n    tip: {stroke-color: 112233, size: 8}\n    note: {size: 7}\n' });
     expect(settings.get('admonition.icon.tip.size')).toMatchObject({ value: 9 });

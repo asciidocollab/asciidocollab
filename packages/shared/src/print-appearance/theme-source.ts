@@ -134,9 +134,11 @@ function isMarked(node: unknown): boolean {
   return isAlias(node) || (isNode(node) && (node.anchor !== undefined || (node.tag !== undefined && !(isScalar(node) && node.tag === TEXT_TAG))));
 }
 
-/** What one block says about an icon. */
+/** Where a theme says something about an icon. */
 interface IconPlace {
-  readonly block: number;
+  readonly line: number;
+  /** Its place among the blocks, if it is one. A list is a definition. */
+  readonly block?: number;
   readonly from: number;
   readonly to: number;
 }
@@ -146,9 +148,9 @@ class PlaceReader {
   readonly definitions: ThemeDefinition[] = [];
   readonly blocks: ThemeBlock[] = [];
   private readonly starts: readonly number[];
-  /** Where the last block of each icon is among the blocks, and its settings among the definitions. */
+  /** Where each icon was found last. */
   private readonly icons = new Map<string, IconPlace>();
-  /** The blocks of icons that begin again further down, with the line there. */
+  /** The places of icons that begin again further down, with the line there. */
   private readonly dropped: (IconPlace & { readonly by: number })[] = [];
   /** The blocks the walk is in, so that one that is merged into itself is not followed for ever. */
   private readonly open = new Set<unknown>();
@@ -187,15 +189,15 @@ class PlaceReader {
       this.definitions[index] = { ...definition, replacedBy: winner.line };
     }
     for (const { block, from, to, by } of this.dropped) {
-      this.blocks[block] = { ...this.blocks[block], replacedBy: by };
+      if (block !== undefined) this.blocks[block] = { ...this.blocks[block], replacedBy: by };
       for (let index = from; index < to; index += 1) this.definitions[index] = { replacedBy: by, ...this.definitions[index] };
     }
   }
 
-  /** Keep where an icon is. The renderer begins it anew with each block that has something in it. */
+  /** Keep where an icon is. The renderer begins it anew each time, also with nothing in it. */
   private startIcon(key: string, place: IconPlace): void {
     const earlier = this.icons.get(key);
-    if (earlier !== undefined) this.dropped.push({ ...earlier, by: this.blocks[place.block].line });
+    if (earlier !== undefined) this.dropped.push({ ...earlier, by: place.line });
     this.icons.set(key, place);
   }
 
@@ -235,10 +237,14 @@ class PlaceReader {
     const key = outer === '' ? segment : `${outer}_${segment}`;
     const path = [...outerPath, writtenKeyName(entry.name)];
     const indirect = entry.indirect || isMarked(entry.value);
+    const isIcon = replacedBy === undefined && key.startsWith(ADMONITION_ICON_PREFIX) && !outer.startsWith(ADMONITION_ICON_PREFIX);
     // The value of an icon's property is one value, whatever is in it.
     if (!isMap(value) || outer.startsWith(ADMONITION_ICON_PREFIX)) {
       const name = isFontName ? key : (deprecatedLeafKey(key) ?? key);
-      this.definitions.push({ ...this.placeOf(entry.at, name, path, indirect, replacedBy), ...this.valueOf(entry.at, value) });
+      const place = this.placeOf(entry.at, name, path, indirect, replacedBy);
+      const from = this.definitions.length;
+      this.definitions.push({ ...place, ...this.valueOf(entry.at, value) });
+      if (isSeq(value) && isIcon) this.startIcon(key, { line: place.line, from, to: from + 1 });
       return;
     }
     const category = Object.hasOwn(DEPRECATED_THEME_CATEGORIES, key) ? DEPRECATED_THEME_CATEGORIES[key] : key;
@@ -252,8 +258,7 @@ class PlaceReader {
     });
     const [block, from] = [this.blocks.length - 1, this.definitions.length];
     this.read(value, { key: category, path, at, indirect, replacedBy });
-    const to = this.definitions.length;
-    if (replacedBy === undefined && category.startsWith(ADMONITION_ICON_PREFIX) && to > from) this.startIcon(category, { block, from, to });
+    if (isIcon) this.startIcon(key, { line: place.line, block, from, to: this.definitions.length });
   }
 
   private valueOf(at: Pair, value: unknown): Pick<ThemeDefinition, 'value' | 'text' | 'valueFrom' | 'valueTo' | 'parts'> {

@@ -151,6 +151,16 @@ describe('the fonts of a project', () => {
     ]);
   });
 
+  it('names thousands of copies without starting over for each', () => {
+    const lower = jest.spyOn(String.prototype, 'toLowerCase');
+    const files = Array.from({ length: 3000 }, (_, index) => ({ path: `${index}/a.ttf`, identity: { family: 'Brand', style: 'normal' as const } }));
+    const { families } = groupProjectFonts(files);
+    const calls = lower.mock.calls.length;
+    lower.mockRestore();
+    expect(new Set(families.map(({ name }) => name)).size).toBe(3000);
+    expect(calls).toBeLessThan(300_000);
+  });
+
   it('leaves the styles of one font together when each has a folder', () => {
     expect(group([{ path: 'regular/a.ttf', bytes: REGULAR }, { path: 'bold/a.ttf', bytes: BOLD }]).families).toEqual([{ name: 'Liberation Mono', files: { normal: 'regular/a.ttf', bold: 'bold/a.ttf' } }]);
   });

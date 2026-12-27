@@ -208,7 +208,16 @@ describe('settings written once for several places', () => {
       ['admonition_icon_tip_size', 5, 9],
       ['admonition_icon_tip', 3, 8],
     ]);
-    expect(replacements(`${icons}admonition_icon_tip: {}\n`)).toEqual([]);
+    const all = [
+      ['admonition_icon_tip_stroke_color', 4, 8],
+      ['admonition_icon_tip_size', 5, 8],
+      ['admonition_icon_tip', 3, 8],
+    ];
+    // An empty one drops them as well, and one without a value does not.
+    expect(replacements(`${icons}admonition_icon_tip: {}\n`)).toEqual(all);
+    expect(replacements(`${icons}admonition_icon_tip: []\n`)).toEqual(all);
+    expect(replacements(`${icons}admonition_icon_tip:\n`)).toEqual([]);
+    expect(replacements('admonition_icon_tip: [size]\nadmonition:\n  icon_tip: {}\n')).toEqual([['admonition_icon_tip', 1, 3]]);
   });
 
   it('calls it a repetition when a merge replaces a setting above it', () => {

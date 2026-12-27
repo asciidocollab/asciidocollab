@@ -55,7 +55,8 @@ export interface ThemeEntry {
    */
   readonly math?: boolean;
   /**
-   * The admonition icon whose first property this is, such as `admonition_icon_tip`.
+   * The admonition icon whose first property this is, such as `admonition_icon_tip`. One without any has
+   * an entry of its own.
    *
    * The loader stores an icon as one value (`theme_loader.rb:164`), so a theme that writes only its
    * size drops the colour that the theme it extends gave it.
@@ -1438,6 +1439,8 @@ function flatten(
     if (key.startsWith(ADMONITION_ICON_PREFIX)) {
       const first = out.length;
       readAdmonitionIcon(key, sourceKey, value, out, lines, notes, mappings);
+      // An icon with nothing in it still takes the place of the one before, unlike one that is null.
+      if (out.length === first && typeof value === 'object' && value !== null) out.push({ key, value: {} });
       if (out.length > first) out[first] = { ...out[first], startsIcon: key };
       continue;
     }
