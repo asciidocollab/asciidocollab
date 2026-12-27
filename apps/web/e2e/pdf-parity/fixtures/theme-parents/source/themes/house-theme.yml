@@ -1,0 +1,11 @@
+# Based on two other themes of the project, the later one of which wins where both set something.
+extends:
+- ./shared/company-theme.yml
+- ./shared/colours-theme.yml
+heading:
+  # The font comes with the first parent.
+  font-family: Brand Mono
+  h2-font-size: $base-font-size * 2
+role:
+  house-red:
+    font-color: B03A2E

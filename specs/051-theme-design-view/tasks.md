@@ -170,7 +170,7 @@ a deliverable into separate "write test" and "write implementation" tasks — on
 **Independent Test**: an export with a new theme file looks like one without a theme; after one change the file has only that setting beside its opening lines.
 
 - [X] T060 [US6] Replace the seed in `apps/web/src/lib/pdf/theme-seed.ts` with two comment lines and `extends: default`, used by `apps/web/src/components/file-tree/file-tree-actions.tsx`; in `apps/web/src/lib/theme-editing/plan-theme-edit.ts`, the first change to an empty file also writes `extends: default`; existing files are not touched (research R13, FR-024, FR-025) (depends on T015, T020).
-- [ ] T061 [US6] Add a new theme file and themes with parents, one of which declares a project font, to the parity suite in `apps/web/e2e/pdf-parity/` and the engine suite of `packages/asciidoc-pdf/` (SC-007) (depends on T060).
+- [X] T061 [US6] Add a new theme file and themes with parents, one of which declares a project font, to the parity suite in `apps/web/e2e/pdf-parity/` and the engine suite of `packages/asciidoc-pdf/` (SC-007) (depends on T060).
 
 **Checkpoint**: all stories work.
 

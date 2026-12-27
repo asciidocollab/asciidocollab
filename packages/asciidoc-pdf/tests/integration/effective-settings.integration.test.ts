@@ -27,9 +27,15 @@ interface ThemeCase {
 
 const THEME_FILES = globSync('{apps,packages,site}/**/*-theme.{yml,yaml}', { cwd: REPOSITORY, exclude: (name) => /node_modules|vendor|\.wasm-build|dist/.test(String(name)) });
 
+/** The theme files of the folders beside a theme, which it can be based on. */
+function filesBeside(name: string): Readonly<Record<string, string>> {
+  const folder = path.join(REPOSITORY, path.dirname(name));
+  return Object.fromEntries(globSync('*/*-theme.yml', { cwd: folder }).map((file) => [file, readFileSync(path.join(folder, file), 'utf8')]));
+}
+
 const REPOSITORY_CASES: readonly ThemeCase[] = THEME_FILES.map((name) => ({
   name,
-  files: { 'my-theme.yml': readFileSync(path.join(REPOSITORY, name), 'utf8') },
+  files: { ...filesBeside(name), 'my-theme.yml': readFileSync(path.join(REPOSITORY, name), 'utf8') },
   theme: 'my-theme.yml',
 }));
 

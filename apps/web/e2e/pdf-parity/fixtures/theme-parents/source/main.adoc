@@ -1,0 +1,14 @@
+= House Style
+:doctype: article
+
+A document whose theme is based on two others of the same project.
+
+== Typography
+
+The heading is in the font that a parent declares, in the colour of the other parent, and its size is
+calculated from a size that comes from a parent. Here is a https://asciidoctor.org[link], and
+[.house-red]#text in a role# of the theme itself.
+
+=== Below it
+
+*Bold* and _italic_ text in the inherited serif font, on a small page.

@@ -1,0 +1,15 @@
+extends: default
+font:
+  catalog:
+    merge: true
+    Brand Mono:
+      normal: mplus1mn-regular-subset.ttf
+      bold: mplus1mn-bold-subset.ttf
+      italic: mplus1mn-italic-subset.ttf
+      bold_italic: mplus1mn-bold_italic-subset.ttf
+page:
+  size: A5
+base:
+  font-size: 12
+heading:
+  font-color: '1A4E8A'

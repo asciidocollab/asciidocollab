@@ -2,8 +2,8 @@
  * @file Renders one book with many themes through the built wasm engine, and says what came out.
  *
  * `node render-themes.mjs <input> <output>`: the input is `{ files, fonts?, cases: [{ id, theme,
- * document, themePath? }] }`, with each font in base64, the output `{ [id]: { digest, mediaBox } | { error } }`, both as JSON. Two themes that
- * make the same PDF have the same digest. The cases are shared out among a few threads. Each has a warm VM and
+ * document, themePath? }] }`, with each font in base64 and `null` for no theme, the output `{ [id]:
+ * { digest, mediaBox } | { error } }`, both as JSON. Two themes that make the same PDF have the same digest. The cases are shared out among a few threads. Each has a warm VM and
  * replaces it after a number of renders: an old one gets slow, and then fails.
  */
 
@@ -36,7 +36,8 @@ async function renderCases({ module, files, fonts = {}, cases }) {
     const vm = createRubyPdfVm({ createBridge: () => createWasiBridge({ module }) });
     await vm.warmup();
     for (const { id, theme, document, themePath = THEME } of cases.slice(start, start + RENDERS_PER_VM)) {
-      const snapshot = { files: { ...files, [themePath]: theme }, binaryAssets, rootPath: document, openPath: document, themePath, fontPaths: Object.keys(binaryAssets), attributes: {} };
+      const themed = theme === null ? { files } : { files: { ...files, [themePath]: theme }, themePath };
+      const snapshot = { ...themed, binaryAssets, rootPath: document, openPath: document, fontPaths: Object.keys(binaryAssets), attributes: {} };
       populateProject(vm, snapshot);
       try {
         const result = await invokeConvert({ vm, request: { requestId: id, mode: 'export', snapshot, optimize: false } });
