@@ -37,6 +37,16 @@ describe('the control of a value in the YAML', () => {
     expect(within(popup()).getByRole('link', { name: /documentation/ })).toHaveAttribute('href', 'https://docs.asciidoctor.org/pdf-converter/latest/theme/page/#page');
   });
 
+  it.each([
+    ['Page, size', 'option'],
+    ['Text, size', 'spinbutton'],
+    ['Links and inline, link colour', 'slider'],
+  ])('has the focus on the choice at once: %s', (name, role) => {
+    open(`${THEME}base:\n  font-size: 11\n`);
+    press(name);
+    expect(within(popup()).getAllByRole(role)).toContain(document.activeElement);
+  });
+
   it('changes only the value, and stays for another choice', () => {
     const view = open();
     press('Page, size');

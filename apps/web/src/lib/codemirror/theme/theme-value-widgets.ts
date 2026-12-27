@@ -140,8 +140,7 @@ class ValueButton extends WidgetType {
     button.setAttribute('aria-label', `Change ${name}`);
     button.setAttribute('aria-haspopup', 'dialog');
     button.title = 'Change this value (Alt+Enter)';
-    if (colour === undefined) button.textContent = '▾';
-    else {
+    if (colour !== undefined) {
       const swatch = document.createElement('span');
       swatch.className = 'cm-theme-colour-swatch';
       swatch.style.backgroundColor = colour;
@@ -195,6 +194,8 @@ const themeValueStyles = EditorView.baseTheme({
     cursor: 'pointer',
     userSelect: 'none',
   },
+  // Not text of the button, so that what reads the lines finds the file and nothing else.
+  [`.${BUTTON_CLASS}:empty::before`]: { content: '"▾"' },
   [`.${BUTTON_CLASS}:hover`]: { background: 'hsl(var(--accent))', color: 'hsl(var(--accent-foreground))' },
   '.cm-theme-colour-swatch': {
     display: 'inline-block',

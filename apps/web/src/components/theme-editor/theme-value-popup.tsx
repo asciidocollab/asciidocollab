@@ -52,6 +52,13 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
     view.focus();
     close.current();
   }, [isThere, view]);
+  const control = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A list and a colour take the focus by themselves. For the rest the first field has it, not the panel around it.
+    const fields = control.current;
+    if (fields === null || fields.contains(document.activeElement)) return;
+    (fields.querySelector('input') ?? fields.querySelector('button'))?.focus({ preventScroll: true });
+  }, []);
   if (setting === undefined || !isThere) return null;
 
   const { fact, inherited } = setting;
@@ -75,7 +82,9 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
           </div>
           <IconButton size="compact" variant="ghost" label="Close" icon={<X />} onClick={finish} />
         </div>
-        <SettingControl settingKey={settingKey} setting={setting} theme={effective.theme} onEdit={onEdit} disabledReason={disabledReason} inline />
+        <div ref={control}>
+          <SettingControl settingKey={settingKey} setting={setting} theme={effective.theme} onEdit={onEdit} disabledReason={disabledReason} inline />
+        </div>
         {disabledReason !== null && (
           <p role="status" className="text-xs text-muted-foreground">
             {disabledReason}

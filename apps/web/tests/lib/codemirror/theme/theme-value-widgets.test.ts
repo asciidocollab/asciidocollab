@@ -159,6 +159,7 @@ describe('createThemeValueWidgets', () => {
     const swatch = button(view, 'Change Text, colour').querySelector<HTMLElement>('.cm-theme-colour-swatch');
     expect(swatch?.style.backgroundColor).toBe('rgb(51, 51, 51)');
     expect(view.contentDOM.querySelectorAll('.cm-line')[1].textContent).toBe('  font-color: 333333  # text');
+    expect(view.contentDOM.querySelectorAll('.cm-line')[3].textContent).toBe('  font-size: 12');
     expect(button(view, 'Change Text, size').querySelector('.cm-theme-colour-swatch')).toBeNull();
   });
 
