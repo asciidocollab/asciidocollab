@@ -83,6 +83,8 @@ export type ThemeEditRefusal =
   | { readonly reason: 'font-used'; readonly lines: readonly number[] }
   /** The renderer takes an icon from one theme as a whole, and the file has other values of this one. */
   | { readonly reason: 'icon' }
+  /** The change would need values of a theme that this one extends, and that theme is not loaded or cannot be used. */
+  | { readonly reason: 'parent-unknown' }
   /** The file is written in a way in which something else would change as well. */
   | { readonly reason: 'other-changes' };
 
@@ -149,10 +151,14 @@ type Planned = Expected | Refusal;
 
 const NOTHING_TO_DO: Expected = { edits: [], keys: new Set() };
 const NO_SUCH_VALUE: Refusal = { refused: { reason: 'value' } };
+const PARENT_UNKNOWN: Refusal = { refused: { reason: 'parent-unknown' } };
 
 const isNewer = (seen: SeenValue | undefined, now: string | undefined): boolean => seen !== undefined && seen.text !== now;
 
 const isInEffect = ({ replacedBy }: ThemeDefinition): boolean => replacedBy === undefined;
+
+/** Whether a theme that this one extends is not loaded or cannot be used. No setting has a known origin then. */
+const lacksParents = (settings: ReadonlyMap<string, EffectiveSetting>): boolean => [...settings.values()].some(({ state }) => state === 'unknown');
 
 function flattened(dotted: string): string {
   return dotted.replaceAll(/[.-]/g, '_');
@@ -235,6 +241,7 @@ class Planner {
     const parts = (target.fact === undefined ? undefined : partsOf(target.fact)) ?? { names: [] };
     const { names, of } = parts;
     if (!Object.hasOwn(names, edit.part)) return NO_SUCH_VALUE;
+    if ((definition === undefined || edit.kind === 'reset-part') && lacksParents(this.settings)) return PARENT_UNKNOWN;
     const setting = this.settings.get(target.dotted);
     // Nothing stands for a value that is not there, but never for one that is and cannot be taken apart.
     if ([definition?.value, setting?.value, setting?.inherited?.value].some((there) => there !== undefined && themeValueOf(there) === undefined)) return { refused: { reason: 'other-changes' } };
@@ -574,6 +581,8 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
   const same = available.find((family) => hasFiles(family, font));
   if (same !== undefined) return new Planner(text, source, facts, settings).write(setting, same.name);
 
+  // One of its fonts could have the same name.
+  if (lacksParents(settings)) return PARENT_UNKNOWN;
   const name = distinctName(font.name, [...available.map((family) => family.name), ...BUILT_IN_FONTS]);
   const needsMerge = !source.mergesFamilies && (source.families.length === 0 || usesInheritedFont(source, settings));
   const changes: ReadonlyArray<readonly [Target, ThemeValue]> = [
@@ -614,7 +623,8 @@ function withWholeIcon(edit: ThemeEdit, source: ThemeSource, { facts, settings }
   };
   if (edit.kind === 'set-value') {
     const parts = partsOfIcon(edit.key);
-    if (parts.some((part) => written.has(flattened(part)))) return [edit];
+    if (parts.length === 0 || parts.some((part) => written.has(flattened(part)))) return [edit];
+    if (lacksParents(settings)) return PARENT_UNKNOWN;
     const others = parts.filter((part) => flattened(part) !== flattened(edit.key));
     const kept = others.flatMap((key): ThemeEdit[] => {
       const value = valueOfParents(settings.get(key));
@@ -629,6 +639,7 @@ function withWholeIcon(edit: ThemeEdit, source: ThemeSource, { facts, settings }
   const keys: string[] = [];
   for (const key of edit.keys) {
     const staysBesideOthers = partsOfIcon(key).some((part) => written.has(flattened(part)) && !asked.has(flattened(part)));
+    if (staysBesideOthers && lacksParents(settings)) return PARENT_UNKNOWN;
     const setting = settings.get(key);
     const value = staysBesideOthers ? valueOfParents(setting) : undefined;
     if (value === undefined) {

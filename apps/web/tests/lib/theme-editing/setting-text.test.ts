@@ -90,6 +90,7 @@ describe('why the file was not changed', () => {
       refusalText({ reason: 'unknown-setting' }),
       refusalText({ reason: 'value' }),
       refusalText({ reason: 'icon' }),
+      refusalText({ reason: 'parent-unknown' }),
       refusalText({ reason: 'other-changes' }),
       refusalText({ reason: 'name', problem: 'underscore' }),
       refusalText({ reason: 'name', problem: 'hyphen' }, 'admonition'),

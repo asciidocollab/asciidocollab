@@ -242,6 +242,9 @@ export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['
     case 'icon': {
       return 'The PDF takes an icon as a whole from one theme. Reset its other values in this theme together with this one.';
     }
+    case 'parent-unknown': {
+      return 'This change needs values of a theme this one is based on, which is not loaded or cannot be used. Try again when it is there.';
+    }
     case 'other-changes': {
       return 'This file is written in a way in which other settings would change too. Change it in the YAML.';
     }

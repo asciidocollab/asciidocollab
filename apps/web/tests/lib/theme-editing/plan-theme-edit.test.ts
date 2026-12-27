@@ -278,6 +278,32 @@ describe('an icon, which the PDF takes from one theme as a whole', () => {
   });
 });
 
+describe('a theme whose parent is not loaded or cannot be used', () => {
+  const BASED = 'extends: ./company.yml\n';
+  const MARGIN = `${BASED}page:\n  margin: [1, 2, 3, 4]\n`;
+  const ICON = `${BASED}admonition:\n  icon:\n    tip:\n      name: far-bell\n      size: 9\n`;
+
+  it.each<[string, string, ThemeEdit]>([
+    ['one side of a margin that the parent may set', BASED, setPart('page.margin', 3, '1in')],
+    ['the way back for one side', MARGIN, { kind: 'reset-part', key: 'page.margin', part: 3 }],
+    ['the first value of an icon', BASED, set('admonition.icon.tip.size', 9)],
+    ['the first value of an icon with a name of its own', BASED, set('admonition.icon.brand.size', 9)],
+    ['the way back for one of the values of an icon', ICON, reset('admonition.icon.tip.size')],
+    ['a font to declare', BASED, { kind: 'use-project-font', key: 'base.font-family', font: { name: 'Brand', paths: { normal: 'a.ttf', bold: 'a.ttf', italic: 'a.ttf', boldItalic: 'a.ttf' } } }],
+  ])('is not given %s', (_label, text, edit) => {
+    expect(change(text, edit)).toEqual({ reason: 'parent-unknown' });
+  });
+
+  it.each<Case>([
+    ['a whole margin', BASED, set('page.margin', 5), `${BASED}page:\n  margin: 5\n`],
+    ['one side of its own margin', MARGIN, setPart('page.margin', 3, 5), MARGIN.replace('4', '5')],
+    ['another value of its own icon', ICON, set('admonition.icon.tip.size', 12), ICON.replace('9', '12')],
+    ['the way back for a whole icon', ICON, reset('admonition.icon.tip.name', 'admonition.icon.tip.size'), BASED],
+  ])('still takes %s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+});
+
 describe('the fonts a theme declares', () => {
   const OWN = 'extends: default\nfont:\n  catalog:\n    merge: true\n    # ours\n    Brand:\n      normal: brand.ttf\n      bold: brand.ttf\n';
 
