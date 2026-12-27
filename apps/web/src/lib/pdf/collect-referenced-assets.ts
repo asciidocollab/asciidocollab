@@ -52,7 +52,7 @@ const FONT_TOKEN_PATTERN = /[^\s'":\][]+/g;
 
 /**
  * How much of the themes that a theme extends is read. They may be twice as long as what the renderer is
- * given; the ones beyond that are scanned only, which misses names with spaces.
+ * given; one that does not fit is scanned only, which misses names with spaces.
  */
 const MOST_PARENT_CHARACTERS = 1024 * 1024;
 
@@ -303,8 +303,9 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
       const inherited = parentThemeFiles(projectThemeChain(themePath, themeContent, input.files), input.files);
       let characters = 0;
       for (const [path, content] of [[themePath, themeContent], ...Object.entries(inherited)]) {
-        if (path !== themePath) characters += content.length;
-        collectFontPaths(themePath, content, characters <= MOST_PARENT_CHARACTERS, paths);
+        const isRead = path === themePath || characters + content.length <= MOST_PARENT_CHARACTERS;
+        if (isRead && path !== themePath) characters += content.length;
+        collectFontPaths(themePath, content, isRead, paths);
         collectThemeImagePaths(themePath, content, paths);
       }
     }

@@ -132,6 +132,9 @@ function readPiece(text: string): { readonly definitions: readonly ThemeDefiniti
   return { definitions: [], readable: '', isBroken: true };
 }
 
+/** How much of a file is read in parts. No longer theme can be read as a whole either. */
+const MOST_CHARACTERS_IN_PARTS = 512 * 1024;
+
 /** The most parts with a mistake that are looked at for each change to a file of which nothing can be read. */
 const MOST_BROKEN_PARTS = 1000;
 
@@ -155,7 +158,7 @@ function withParts(text: string, source: ThemeSource, mostBroken: number): OpenT
   const definitions = sectionsOf(text).flatMap((section) => {
     const before = line;
     line += section.text.split('\n').length - 1;
-    if (broken >= mostBroken) return [];
+    if (broken >= mostBroken || section.from >= MOST_CHARACTERS_IN_PARTS) return [];
     const { definitions: found, readable, isBroken } = readPiece(section.text);
     broken += Number(isBroken);
     pieces.push(readable);

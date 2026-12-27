@@ -290,6 +290,18 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['Brand Sans.ttf']);
     });
 
+    it('collects a font with spaces from a small theme behind one that is too large to read', () => {
+      const paths = collectReferencedAssetPaths({
+        files: {
+          'brand-theme.yml': 'extends: [large-theme.yml, house-theme.yml]\n',
+          'large-theme.yml': `# ${'x'.repeat(1_100_000)}\n`,
+          'house-theme.yml': 'font:\n  catalog:\n    A: Brand Sans.ttf\n',
+        },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['Brand Sans.ttf']);
+    });
+
     it('does not look for a name that is longer than any path', () => {
       const name = `${'x'.repeat(1000)} y.ttf`;
       const paths = collectReferencedAssetPaths({

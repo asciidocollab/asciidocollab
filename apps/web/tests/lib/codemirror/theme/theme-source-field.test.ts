@@ -121,6 +121,13 @@ it('finds a setting behind any number of parts that use a value of another part'
   expect(source.definitions).toContainEqual(expect.objectContaining({ path: ['page', 'size'], value: 'A4' }));
 });
 
+it('reads the first parts of a file that is too large to be read', () => {
+  const filler = `# ${'x'.repeat(100)}\n`.repeat(6000);
+  const { source, problem } = readOpenTheme(`page:\n  size: A4\nlarge:\n${filler}base:\n  font-size: 12\n`);
+  expect(problem).toBeDefined();
+  expect(source.definitions.map(({ path }) => path.join('.'))).toEqual(['page.size']);
+});
+
 /** How many settings are found when one is put behind some mistakes. */
 function foundBehind(mistakes: number): number {
   const state = EditorState.create({ doc: 'a: ]\n'.repeat(mistakes), extensions: [themeSourceField] });
