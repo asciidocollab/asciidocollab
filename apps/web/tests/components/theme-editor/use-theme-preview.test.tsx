@@ -128,6 +128,25 @@ describe('useThemePreview — snapshot', () => {
   });
 });
 
+describe('useThemePreview — the chosen role', () => {
+  const THEME = 'extends: default\nrole:\n  brand:\n    font-color: 1A4E8A\n  my_role:\n    font-size: 9\n';
+  const lineFor = (...roles: string[]) => {
+    renderHook(() => useThemePreview(THEME, true, undefined, undefined, undefined, undefined, undefined, roles));
+    return /has the role “(.*)”/.exec(snapshots()[0]?.files[THEME_PREVIEW_SAMPLE_PATH] ?? '')?.[1];
+  };
+
+  it.each([
+    ['one of this theme', ['brand'], 'brand'],
+    ['one of its parent', ['lead'], 'lead'],
+    ['the old name after a rename was undone', ['house', 'brand'], 'brand'],
+    ['none that has no look yet', ['house'], undefined],
+    ['none that the PDF cannot use', ['my_role'], undefined],
+    ['none before one is chosen', [], undefined],
+  ])('shows %s', (_, roles, shown) => {
+    expect(lineFor(...roles)).toBe(shown);
+  });
+});
+
 describe('useThemePreview — coalescing', () => {
   it('hands the same snapshot object back for unchanged text', () => {
     // Snapshot identity is what schedules a render, so a re-render for an unrelated reason must not

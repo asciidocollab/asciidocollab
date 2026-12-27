@@ -1,10 +1,16 @@
 /**
  * @file The names that members give to roles and to kinds of admonitions.
  */
-import { findSetting, SETTING_FAMILIES, type EffectiveSetting, type SettingFact, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
+import { findSetting, SETTING_FAMILIES, type EffectiveSetting, type SettingFact, type SettingGroupId, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
 
 /** What a chosen name can be for. */
 export type NameFamily = 'role' | 'admonition';
+
+/** The groups of the document that have such names, and the part of the group that they are. */
+export const NAME_GROUPS: Readonly<Partial<Record<SettingGroupId, { readonly family: NameFamily; readonly part?: string }>>> = {
+  roles: { family: 'role' },
+  admonitions: { family: 'admonition', part: 'One kind' },
+};
 
 /** What the settings of each start with, as the renderer stores them. */
 const PREFIXES: Readonly<Record<NameFamily, readonly string[]>> = { role: prefixesOf('role'), admonition: prefixesOf('admonition') };
@@ -62,10 +68,18 @@ export function nameIn({ key, path, text }: Pick<ThemeDefinition, 'key' | 'path'
 export interface ThemeNames {
   /** Those that this theme sets. */
   readonly own: readonly string[];
+  /** Those of `own` that would be there without this theme as well. */
+  readonly kept: readonly string[];
   /** Those that only the themes it is based on set. */
   readonly inherited: readonly string[];
   /** Those that no theme sets and every document can use. */
   readonly usual: readonly string[];
+}
+
+/** Whether a theme this one is based on has something to do with a value. */
+function isOfParent({ state, origin, inherited }: EffectiveSetting): boolean {
+  const from = state === 'inherited' ? origin : inherited?.origin;
+  return from !== undefined && 'theme' in from;
 }
 
 const sorted = (names: Iterable<string>): readonly string[] => [...names].toSorted((a, b) => a.localeCompare(b));
@@ -80,9 +94,16 @@ const sorted = (names: Iterable<string>): readonly string[] => [...names].toSort
  */
 export function themeNames(source: Pick<ThemeSource, 'definitions'>, settings: ReadonlyMap<string, EffectiveSetting>, family: NameFamily): ThemeNames {
   const own = new Set(source.definitions.flatMap((definition) => nameIn(definition, family)?.name ?? []));
-  const all = new Set([...settings.values()].flatMap((setting) => (setting.family !== undefined && familyOf(setting.fact) === family ? [setting.family] : [])));
+  const all = new Set<string>();
+  const ofParents = new Set(family === 'admonition' ? USUAL_KINDS : []);
+  for (const setting of settings.values()) {
+    if (setting.family === undefined || familyOf(setting.fact) !== family) continue;
+    all.add(setting.family);
+    if (isOfParent(setting)) ofParents.add(setting.family);
+  }
   return {
     own: sorted(own),
+    kept: sorted([...own].filter((name) => ofParents.has(name))),
     inherited: sorted([...all].filter((name) => !own.has(name))),
     usual: family === 'admonition' ? USUAL_KINDS.filter((name) => !own.has(name) && !all.has(name)) : [],
   };

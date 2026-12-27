@@ -318,3 +318,17 @@ A thematic break sits above this line.
 This sample was set in the theme's own body font. The colophon-placement extension moves a section
 marked this way to the back of the book and leaves it out of the contents list.
 `;
+
+/** The line that the one for a role follows, among the other looks that text can have. */
+const LAST_TEXT_STYLE = 'at the foot of its page.footnote:[Footnotes are styled by their own theme settings.]\n';
+
+/**
+ * Get the sample document, with a line in the look of a role when one is chosen.
+ *
+ * @param role - The name of a role that a document can use.
+ * @returns The AsciiDoc text, the same as ever without a role.
+ */
+export function themePreviewSample(role?: string): string {
+  if (role === undefined) return THEME_PREVIEW_SAMPLE;
+  return THEME_PREVIEW_SAMPLE.replace(LAST_TEXT_STYLE, (line) => `${line}\n[.${role}]#This line has the role “${role}”.#\n`);
+}

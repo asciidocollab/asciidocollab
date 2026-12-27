@@ -32,16 +32,18 @@ describe('the name that a line is about', () => {
 
 describe('the names to choose from', () => {
   it('has each once, those of this theme apart from those of its parents', () => {
-    const { own, inherited, usual } = names('extends: default\nrole:\n  zebra:\n    font-size: 9\n  lead:\n    font-size: 14\nrole_zebra_font_color: FF0000\n', 'role');
+    const { own, kept, inherited, usual } = names('extends: default\nrole:\n  zebra:\n    font-size: 9\n  lead:\n    font-size: 14\nrole_zebra_font_color: FF0000\n', 'role');
     expect(own).toEqual(['lead', 'zebra']);
+    expect(kept).toEqual(['lead']);
     expect(inherited).toContain('subtitle');
     expect(inherited).not.toContain('lead');
     expect(usual).toEqual([]);
   });
 
   it('has the kinds of admonition that every document can use', () => {
-    const { own, usual } = names('extends: base\nadmonition:\n  label:\n    tip:\n      font-color: FF0000\n    brand:\n      font-color: FF0000\n', 'admonition');
+    const { own, kept, usual } = names('extends: base\nadmonition:\n  label:\n    tip:\n      font-color: FF0000\n    brand:\n      font-color: FF0000\n', 'admonition');
     expect(own).toEqual(['brand', 'tip']);
+    expect(kept).toEqual(['tip']);
     expect(usual).toEqual(['caution', 'important', 'note', 'warning']);
   });
 });

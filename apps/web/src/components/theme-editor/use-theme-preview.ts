@@ -24,7 +24,7 @@ import type {
   RenderDiagnostic,
   RenderError,
 } from '@asciidocollab/asciidoc-pdf';
-import { readThemeSource, type ThemeChain } from '@asciidocollab/shared/theme';
+import { judgeName, readThemeSource, resolveThemeChain, type ThemeChain } from '@asciidocollab/shared/theme';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
 import { useReferencedAssets } from '@/hooks/use-referenced-assets';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
@@ -36,8 +36,8 @@ import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsic
 import {
   THEME_PREVIEW_FIGURE,
   THEME_PREVIEW_FIGURE_PATH,
-  THEME_PREVIEW_SAMPLE,
   THEME_PREVIEW_SAMPLE_PATH,
+  themePreviewSample,
 } from '@/lib/pdf/theme-preview-sample';
 
 /** The path the edited theme is mounted at for the preview render. */
@@ -54,6 +54,9 @@ const THEME_CONUM_RESOURCE = 'callout numbers';
 
 /** No project files, for a theme opened outside a project. */
 const NO_FILES: Readonly<Record<string, string>> = {};
+
+/** No role chosen. */
+const NO_ROLES: readonly string[] = [];
 
 /** No converter extensions. A shared constant so the default keeps a stable snapshot identity. */
 const NO_EXTENSIONS: readonly string[] = [];
@@ -121,6 +124,7 @@ function buildThemeSnapshot(
   parents: Readonly<Record<string, string>>,
   enabledExtensions: readonly string[],
   fontAssets: readonly SnapshotFile[],
+  role: string | undefined,
 ): ProjectSnapshot {
   const binaryAssets: Record<string, Uint8Array> = {};
   const fontPaths: string[] = [];
@@ -135,7 +139,7 @@ function buildThemeSnapshot(
   return {
     files: {
       ...parents,
-      [THEME_PREVIEW_SAMPLE_PATH]: THEME_PREVIEW_SAMPLE,
+      [THEME_PREVIEW_SAMPLE_PATH]: themePreviewSample(role),
       [THEME_PREVIEW_FIGURE_PATH]: THEME_PREVIEW_FIGURE,
       [themePath]: themeText,
     },
@@ -154,6 +158,13 @@ function buildThemeSnapshot(
     attributes: Object.fromEntries(PDF_RENDER_INTRINSIC_ATTRIBUTES),
     enabledExtensions,
   };
+}
+
+/** The first of some roles that the finished theme has and a document can use. Any other would change nothing in the sample. */
+function usableRole(roles: readonly string[], chain: ThemeChain): string | undefined {
+  if (roles.length === 0) return undefined;
+  const { values } = resolveThemeChain(chain).result;
+  return roles.find((name) => judgeName('role', name) === undefined && [...values.keys()].some((key) => key.startsWith(`role_${name}_`)));
 }
 
 /**
@@ -293,6 +304,8 @@ export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] 
  *   Omitted outside a project, where the preview falls back to built-in faces.
  * @param themeFiles - The project's theme files, so that the sample is drawn with every theme this one
  *   extends and follows their changes. Omitted outside a project.
+ * @param roles - The role to show in a line of its own, and what it was called before. The first that the
+ *   theme has is shown.
  * @returns The preview state, including the last good render when the current text does not parse.
  */
 export function useThemePreview(
@@ -303,6 +316,7 @@ export function useThemePreview(
   themePathInTree: string = THEME_PREVIEW_THEME_PATH,
   assets?: ProjectAssetCache,
   themeFiles?: ProjectAuxiliaryTextCache,
+  roles: readonly string[] = NO_ROLES,
 ): UseThemePreviewResult {
   // The file tree roots its paths at the project (`/themes/house.yml`). A render snapshot names files
   // without that slash, and the engine silently uses its own theme when it cannot find the named one.
@@ -350,6 +364,8 @@ export function useThemePreview(
   );
   const fontAssets = useReferencedAssets(assets, referenced, isEnabled);
 
+  const role = useMemo(() => usableRole(roles, chain), [roles, chain]);
+
   const snapshot = useMemo(
     () =>
       buildThemeSnapshot(
@@ -358,8 +374,9 @@ export function useThemePreview(
         parents,
         extensionKey === '' ? NO_EXTENSIONS : extensionKey.split(EXTENSION_KEY_SEPARATOR),
         fontAssets,
+        role,
       ),
-    [renderedText, themePath, parents, extensionKey, fontAssets],
+    [renderedText, themePath, parents, extensionKey, fontAssets, role],
   );
 
   // No `changedPaths`: that is the WARM re-render path, which rewrites only the named files. On the

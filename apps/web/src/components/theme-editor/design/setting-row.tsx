@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { EffectiveSetting } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { familyOf } from '@/lib/theme-editing/setting-names';
 import { limitTexts, originText } from '@/lib/theme-editing/setting-origin';
 import { refusalText, settingName } from '@/lib/theme-editing/setting-text';
 import { cn } from '@/lib/utilities';
@@ -50,7 +51,7 @@ export function SettingRow({ settingKey, design, label, action, marked }: Settin
   const { state, ineffective } = setting;
   const choose = (edit: ThemeEdit, outcome: string) => {
     const result = onEdit(edit);
-    setRefusal('refused' in result ? { text: refusalText(result.refused), about: setting } : undefined);
+    setRefusal('refused' in result ? { text: refusalText(result.refused, familyOf(setting.fact)), about: setting } : undefined);
     if ('done' in result) announce(`${settingName(setting)}: ${outcome}.`);
   };
   return (

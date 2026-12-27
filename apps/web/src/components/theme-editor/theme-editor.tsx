@@ -195,9 +195,9 @@ export function ThemeEditor({
   // without them corrects itself. Only a one-shot export has to wait (see the export button).
   const { bundle: extensionBundle } = usePdfExtensionBundle(projectId ?? '', previewExtensionIds);
 
-  const preview = useThemePreview(text, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles);
-
   const design = useDesignState();
+  const preview = useThemePreview(text, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles, design.names.role);
+
   const isDesign = shownView === 'design';
   const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, projectOptions, isNeeded: isDesign || openValue !== undefined || parentChange !== undefined || preview.error !== undefined });
 

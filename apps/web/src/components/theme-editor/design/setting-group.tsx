@@ -1,17 +1,19 @@
 'use client';
 
-import { Fragment, useId } from 'react';
-import { ChevronDown, ChevronRight, ListTree } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { SettingGroup as Group } from '@asciidocollab/shared/theme';
-import { Button, IconButton } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Pressable } from '@/components/ui/pressable';
-import { isChanged, isInPart, partsFollowing, settingsOfLevelsOnly, type NamedSetting } from '@/lib/theme-editing/setting-lists';
+import { isChanged, isInPart, settingsOfLevelsOnly, type NamedSetting } from '@/lib/theme-editing/setting-lists';
+import { NAME_GROUPS } from '@/lib/theme-editing/setting-names';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
-import { settingName } from '@/lib/theme-editing/setting-text';
-import { ComparedParts, LevelsSideBySide } from './compare-parts';
+import { LevelsSideBySide } from './compare-parts';
 import type { DesignTheme } from './design-theme';
 import { PartSwitch } from './part-switch';
+import { FamilySettings, type Naming } from './setting-families';
 import { SettingRow } from './setting-row';
+import { MoreSettings, Sections, SettingRows } from './setting-rows';
 import { toggled, type DesignState } from './use-design-state';
 
 /** The most settings of a group that a search shows at once. */
@@ -60,46 +62,6 @@ function GroupFrame({ group, state, action, children }: FrameProperties) {
   );
 }
 
-interface RowsProperties {
-  entries: readonly NamedSetting[];
-  /** All settings of the group, for those that follow one of the rows. */
-  all: readonly NamedSetting[];
-  design: DesignTheme;
-  state: DesignState;
-}
-
-/** Rows of settings, each with its other parts below it when the member compares them. */
-function SettingRows({ entries, all, design, state }: RowsProperties) {
-  return entries.map((entry) => {
-    const { key, setting } = entry;
-    const following = partsFollowing(entry, all);
-    const isCompared = following.length > 0 && state.compared.has(key);
-    return (
-      <Fragment key={key}>
-        <SettingRow
-          settingKey={key}
-          design={design}
-          marked={state.marked?.key === key ? state.marked.at : undefined}
-          action={
-            following.length > 0 && (
-              <IconButton
-                size="compact"
-                variant="ghost"
-                pressed={isCompared}
-                label={`Compare ${settingName(setting)}`}
-                tooltip={isCompared ? 'Show only the general value' : 'Compare all parts'}
-                icon={<ListTree />}
-                onClick={() => state.choose((now) => ({ compared: toggled(now.compared, key) }))}
-              />
-            )
-          }
-        />
-        {isCompared && <ComparedParts general={key} entries={following} design={design} />}
-      </Fragment>
-    );
-  });
-}
-
 /** What a search found in a group. The settings name the part they belong to, as there is no switch. */
 function FoundSettings({ entries, design, state, group }: Omit<SettingGroupProperties, 'showsAll'>) {
   const showsMore = state.more.has(group.id);
@@ -135,32 +97,6 @@ function FoundSettings({ entries, design, state, group }: Omit<SettingGroupPrope
   );
 }
 
-/** Settings under small headings, such as the name of the extension that they belong to. */
-function Sections({ entries, isMore = false, ...rows }: RowsProperties & { isMore?: boolean }) {
-  return [...Map.groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
-    <div key={section} data-more={isMore ? true : undefined} role="group" aria-label={section}>
-      <h4 className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">{section}</h4>
-      <SettingRows entries={found} {...rows} />
-    </div>
-  ));
-}
-
-/** The less common settings, under small headings. */
-function MoreSettings({ entries, all, design, state, group }: RowsProperties & { group: Group }) {
-  const isOpen = state.more.has(group.id);
-  if (entries.length === 0) return null;
-  return (
-    <>
-      <div className="px-2">
-        <Button size="compact" variant="ghost" aria-expanded={isOpen} icon={isOpen ? <ChevronDown /> : <ChevronRight />} onClick={() => state.choose((now) => ({ more: toggled(now.more, group.id) }))}>
-          {isOpen ? 'Fewer settings' : `More settings (${entries.length})`}
-        </Button>
-      </div>
-      {isOpen && <Sections entries={entries} all={all} design={design} state={state} isMore />}
-    </>
-  );
-}
-
 /**
  * The settings of one part of the document. A group whose settings repeat, as for each heading level, has
  * a switch between its parts.
@@ -170,12 +106,14 @@ function MoreSettings({ entries, all, design, state, group }: RowsProperties & {
  */
 export function SettingGroup({ group, entries, design, state, showsAll }: SettingGroupProperties): React.JSX.Element | null {
   const { held } = state;
+  const names = NAME_GROUPS[group.id];
+  const [naming, setNaming] = useState<Naming>();
   const isListed = (entry: NamedSetting) => showsAll || isChanged(entry) || held?.keys.has(entry.key) === true;
   const listed = entries.filter((entry) => isListed(entry));
-  if (listed.length === 0) return null;
+  if (listed.length === 0 && naming === undefined && (names === undefined || !(showsAll || state.added[names.family] !== undefined))) return null;
 
-  // A part without any setting, as when no theme gives a kind of admonition its own, has nothing to show.
-  const parts = (group.parts ?? []).filter((name) => entries.some(({ setting }) => setting.fact.part === name));
+  // A part without any setting has nothing to show, but that of the names has those that can be added.
+  const parts = (group.parts ?? []).filter((name) => name === names?.part || entries.some(({ setting }) => setting.fact.part === name));
   const hasParts = parts.length > 0;
   const firstChanged = (names: readonly string[], isIn: (entry: NamedSetting, name: string) => boolean) => (showsAll ? undefined : names.find((name) => listed.some((entry) => isIn(entry, name))));
   const { part: heldPart, side: heldSide } = entries.find(({ key }) => held?.keys.has(key))?.setting.fact ?? {};
@@ -189,8 +127,24 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
   const isFirst = ({ key, setting }: NamedSetting) => (held?.keys.has(key) ? !held.inMore : !showsAll || setting.fact.common || isWritten(setting));
   const levels = part === parts.at(0) ? settingsOfLevelsOnly(entries).map((found) => found.filter((entry) => isListed(entry))).filter((found) => found.length > 0) : [];
   const rows = { all: entries, design, state };
+  const showsNames = names !== undefined && (names.part === undefined || names.part === part);
+  const add = names !== undefined && (
+    <Button
+      size="compact"
+      variant="ghost"
+      icon={<Plus />}
+      data-add-name=""
+      disabledReason={design.disabledReason}
+      onClick={() => {
+        setNaming({});
+        state.choose((now) => ({ folded: new Set([...now.folded].filter((id) => id !== group.id)), parts: names.part === undefined ? now.parts : { ...now.parts, [group.id]: names.part } }));
+      }}
+    >
+      {names.family === 'role' ? 'Add role' : 'Add admonition'}
+    </Button>
+  );
   return (
-    <GroupFrame group={group} state={state}>
+    <GroupFrame group={group} state={state} action={add}>
       <SettingRows entries={whole} {...rows} />
       {hasParts && (
         <PartSwitch
@@ -203,12 +157,17 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
           onSide={(name) => state.choose({ side: name })}
         />
       )}
+      {showsNames && <FamilySettings family={names.family} group={group} design={design} state={state} showsAll={showsAll} naming={naming} onNaming={setNaming} />}
       {levels.map((found) => (
         <LevelsSideBySide key={found[0].key} entries={found} design={design} />
       ))}
-      {group.id === 'extensions' ? <Sections entries={shown} {...rows} /> : <SettingRows entries={shown.filter((entry) => isFirst(entry))} {...rows} />}
-      <MoreSettings entries={shown.filter((entry) => !isFirst(entry))} group={group} {...rows} />
-      {hasParts && shown.length === 0 && levels.length === 0 && (
+      {!showsNames && (
+        <>
+          {group.id === 'extensions' ? <Sections entries={shown} {...rows} /> : <SettingRows entries={shown.filter((entry) => isFirst(entry))} {...rows} />}
+          <MoreSettings entries={shown.filter((entry) => !isFirst(entry))} group={group} {...rows} />
+        </>
+      )}
+      {hasParts && !showsNames && shown.length === 0 && levels.length === 0 && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
           This theme sets nothing here.
           <Button size="compact" variant="outline" onClick={() => state.choose((now) => ({ list: 'all', parts: { ...now.parts, [group.id]: part } }))}>

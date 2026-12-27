@@ -71,7 +71,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   const [message, setMessage] = useState('');
   // The same words twice in a row are said twice only if the text differs.
   const announce = useCallback((text: string) => setMessage((before) => (before === text ? `${text}\u00A0` : text)), []);
-  const design = useMemo<DesignTheme>(() => ({ settings, theme, onEdit, disabledReason: isUnreadable ? refusalText({ reason: 'unreadable' }) : disabledReason, onShowInYaml, announce }), [isUnreadable, settings, theme, onEdit, disabledReason, onShowInYaml, announce]);
+  const design = useMemo<DesignTheme>(() => ({ settings, facts, source, theme, onEdit, disabledReason: isUnreadable ? refusalText({ reason: 'unreadable' }) : disabledReason, onShowInYaml, announce }), [isUnreadable, settings, facts, source, theme, onEdit, disabledReason, onShowInYaml, announce]);
   const groups = useMemo(() => settingGroups(settings), [settings]);
   const count = useMemo(() => groups.flatMap(({ entries }) => entries).filter(({ setting }) => isWritten(setting)).length, [groups]);
 

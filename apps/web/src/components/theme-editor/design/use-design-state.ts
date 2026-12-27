@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { EffectiveSetting, SettingGroupId } from '@asciidocollab/shared/theme';
 import { isChanged } from '@/lib/theme-editing/setting-lists';
+import { familyOf, type NameFamily } from '@/lib/theme-editing/setting-names';
 
 /** Which settings are listed: those of the open theme, or every one there is. */
 export type DesignList = 'defined' | 'all';
@@ -25,6 +26,13 @@ export interface DesignChoices {
   readonly parts: Readonly<Partial<Record<SettingGroupId, string>>>;
   /** The chosen side of a part that has sides. */
   readonly side?: string;
+  /**
+   * The chosen role and kind of admonition, each with the name it had before the last one. The first that
+   * exists is shown, so that a rename that is undone leads to the old name.
+   */
+  readonly names: Readonly<Partial<Record<NameFamily, readonly string[]>>>;
+  /** The names that were added last. They are not in the file until one of their settings has a value. */
+  readonly added: Readonly<Partial<Record<NameFamily, string>>>;
   /** The groups that are closed. */
   readonly folded: ReadonlySet<SettingGroupId>;
   /** The groups whose less common settings are shown. */
@@ -54,7 +62,7 @@ export interface DesignState extends DesignChoices {
   reveal: (key: string, setting: EffectiveSetting) => void;
 }
 
-const START: DesignChoices = { list: 'defined', query: '', parts: {}, folded: new Set(), more: new Set(), compared: new Set() };
+const START: DesignChoices = { list: 'defined', query: '', parts: {}, names: {}, added: {}, folded: new Set(), more: new Set(), compared: new Set() };
 
 /**
  * Find the rows that must stay in place, because the member is at their control.
@@ -94,10 +102,12 @@ export function useDesignState(): DesignState {
   const reveal = useCallback<DesignState['reveal']>(
     (key, setting) => {
       const { group, part, side, common } = setting.fact;
+      const family = familyOf(setting.fact);
       choose((now) => ({
         list: isChanged({ key, setting }) ? now.list : 'all',
         query: '',
         parts: part === undefined ? now.parts : { ...now.parts, [group]: part },
+        names: family === undefined || setting.family === undefined ? now.names : { ...now.names, [family]: [setting.family] },
         side: side ?? now.side,
         folded: new Set([...now.folded].filter((id) => id !== group)),
         more: common ? now.more : new Set([...now.more, group]),

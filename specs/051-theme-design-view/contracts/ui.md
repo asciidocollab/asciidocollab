@@ -82,14 +82,18 @@ A name is checked while it is typed, and refused with the reason when:
 | Name | Reason |
 |---|---|
 | Already in this theme, also when only capitals differ | This theme already has it |
-| Already in a parent, also when only capitals differ | It comes from the parent; choose it in the list to change it |
+| Already in a parent or in every document, also when only capitals differ | It is in the list already; choose it there to change it |
 | A role with an underscore | The PDF cannot use it; use a hyphen |
 | An admonition with a hyphen | The PDF cannot use it; use an underscore |
 | Any other character, a first character that is not a letter, or more than 64 | Which characters are allowed |
 
 Each name is in the list once, however often the file writes it. Settings of one role written in different forms are combined. When a whole role block is repeated, the PDF uses only the last one: its values are shown and changed, and a note leads to the unused one. An existing name the PDF cannot use is listed with a warning and can be renamed.
 
-The sample shows one extra line in the role the member has chosen, and none before that.
+The kinds of admonition that every document has, such as Note, are in the list too, under "In every document". They cannot be renamed or added, and "Reset" takes back what the theme sets for them.
+
+A chosen name shows its common settings as well as those the theme sets, also in "In this theme"; the rest are under "More settings".
+
+The sample shows one extra line in the role the member has chosen, and none before that or while the role has no look.
 
 ## Colour
 

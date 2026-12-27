@@ -2,6 +2,7 @@
  * @file Which settings the Design view lists, and where.
  */
 import { SETTING_GROUPS, type EffectiveSetting, type SettingFact, type SettingGroup } from '@asciidocollab/shared/theme';
+import { NAME_GROUPS } from './setting-names';
 import { isWritten, type Settings } from './setting-origin';
 
 /** A setting with its dotted name. */
@@ -27,13 +28,13 @@ const PARENTS_KEY = 'extends';
  * Sort the settings of a theme into the groups they are shown in.
  *
  * @param settings - The settings by dotted name.
- * @returns Every group that has any, in the order of the document.
+ * @returns Every group that has any or that a name can be added to, in the order of the document.
  */
 export function settingGroups(settings: Settings): readonly SettingListGroup[] {
   const byGroup = Map.groupBy([...settings].flatMap(([key, setting]) => (key === PARENTS_KEY ? [] : [{ key, setting }])), ({ setting }) => setting.fact.group);
   return SETTING_GROUPS.flatMap((group) => {
-    const entries = byGroup.get(group.id);
-    return entries === undefined ? [] : [{ group, entries }];
+    const entries = byGroup.get(group.id) ?? [];
+    return entries.length === 0 && NAME_GROUPS[group.id] === undefined ? [] : [{ group, entries }];
   });
 }
 

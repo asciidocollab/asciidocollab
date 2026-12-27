@@ -5,6 +5,7 @@ import {
   THEME_PREVIEW_FIGURE_PATH,
   THEME_PREVIEW_SAMPLE,
   THEME_PREVIEW_SAMPLE_PATH,
+  themePreviewSample,
 } from '@/lib/pdf/theme-preview-sample';
 
 const FIXTURE_SOURCE = path.join(
@@ -167,5 +168,17 @@ describe('the sample carries every shipped extension’s targeting markup (T058,
     // make one of them undemonstrable.
     expect(THEME_PREVIEW_SAMPLE).toMatch(/^:toc:$/m);
     expect(THEME_PREVIEW_SAMPLE).toMatch(/^Body text sets the measure/m);
+  });
+});
+
+describe('the sample with a role', () => {
+  it('has one more line, in that role', () => {
+    const before = new Set(THEME_PREVIEW_SAMPLE.split('\n'));
+    const added = themePreviewSample('my-role').split('\n').filter((line) => !before.has(line));
+    expect(added).toEqual(['[.my-role]#This line has the role “my-role”.#']);
+  });
+
+  it('is the same as ever without one', () => {
+    expect(themePreviewSample()).toBe(THEME_PREVIEW_SAMPLE);
   });
 });

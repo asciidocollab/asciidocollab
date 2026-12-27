@@ -3,7 +3,18 @@
  */
 
 import { parseColour, type EffectiveSetting } from '@asciidocollab/shared/theme';
-import { isHexColour } from '@/lib/colour/hsv';
+import { isHexColour, printColour } from '@/lib/colour/hsv';
+
+/**
+ * Get a colour to paint with from a value of a theme.
+ *
+ * @param value - Any value, also inks.
+ * @returns Such as "#1A4E8A", or undefined for one without a colour, such as `transparent`.
+ */
+export function screenColour(value: unknown): string | undefined {
+  const colour = printColour(value) ?? parseColour(value);
+  return colour !== undefined && isHexColour(colour) ? `#${colour}` : undefined;
+}
 
 /** Two rows in the colour area. */
 const MOST_COLOURS = 12;

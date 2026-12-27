@@ -1,6 +1,6 @@
 import { effectiveSettings, readThemeSource } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { themePalette } from '@/lib/theme-editing/theme-palette';
+import { screenColour, themePalette } from '@/lib/theme-editing/theme-palette';
 
 function paletteOf(text: string): readonly string[] {
   return themePalette(effectiveSettings({ source: readThemeSource(text), chain: projectThemeChain('a-theme.yml', text, {}) }));
@@ -22,4 +22,13 @@ describe('themePalette', () => {
   it('leaves out what is no colour of the screen', () => {
     expect(paletteOf('link:\n  font-color: bananas\npage:\n  background-color: transparent\n').every((colour) => /^[\dA-F]{6}$/.test(colour))).toBe(true);
   });
+});
+
+it.each([
+  ['1A4E8A', '#1A4E8A'],
+  [[0, 0, 100, 0], '#FFFF00'],
+  ['transparent', undefined],
+  [undefined, undefined],
+])('paints %j as %s', (value, colour) => {
+  expect(screenColour(value)).toBe(colour);
 });

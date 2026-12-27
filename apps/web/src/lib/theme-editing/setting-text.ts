@@ -147,7 +147,7 @@ export function nameProblemText(family: SettingFamily['id'], problem: NameProble
       return 'This theme already has it.';
     }
     case 'in-parent': {
-      return 'It comes from the theme this one is based on. Choose it in the list to change it.';
+      return 'It is in the list already. Choose it there to change it.';
     }
     case 'underscore': {
       return 'The PDF cannot use an underscore in this name. Use a hyphen.';
