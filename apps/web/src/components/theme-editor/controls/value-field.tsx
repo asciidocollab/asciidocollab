@@ -106,7 +106,8 @@ function AmountValue({ form, shown, onText, label, disabledReason, invalid, desc
   const amount = amountOf(text);
   const step = (by: number, from = text): boolean => {
     const next = steppedText(from, by, form);
-    if (next !== undefined) adjust(next);
+    // Less than 0 is 0 again, which must not become a value of this theme.
+    if (next !== undefined && amountOf(next)?.number !== amountOf(from)?.number) adjust(next);
     return next !== undefined;
   };
   const reason = disabledReason ?? (amount === undefined ? 'Type a number first' : undefined);

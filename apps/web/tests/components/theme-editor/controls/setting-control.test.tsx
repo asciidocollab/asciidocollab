@@ -420,6 +420,18 @@ describe('a setting with several sides', () => {
     expect(file()).toContain('transparent');
   });
 
+  it.each(['ArrowDown', 'PageDown'])('writes nothing when %s cannot make it smaller, set or not', (key) => {
+    for (const setting of ['base.text-decoration-width', 'prose.text-indent']) {
+      const { unmount } = open(setting, '');
+      const before = file();
+      fireEvent.keyDown(amount(/./), { key });
+      fireEvent.keyUp(amount(/./), { key });
+      fireEvent.blur(amount(/./));
+      expect(file()).toBe(before);
+      unmount();
+    }
+  });
+
   it('marks only the side that is wrong', () => {
     open('table.border-color', 'table:\n  border-color: [red, 00FF00, 0000FF, CCCCCC]\n');
     expect(['top', 'right', 'bottom', 'left'].map((side) => field(new RegExp(`${side}, code$`)).getAttribute('aria-invalid') === 'true')).toEqual([true, false, false, false]);
