@@ -200,9 +200,11 @@ class EffectiveSettingsReader {
     if (definition === undefined || judged.state !== 'calculated' || !unresolved.has(flat)) return judged;
     // The renderer reads from the top down, and leaves the name of a setting that comes later as it is.
     const loaded = judgeValue(fact, value, { fonts, values: new Map() });
-    const used = new Set(themeReferences(definition.value));
-    const later = this.input.source.definitions.find(({ key, keyFrom }) => used.has(key) && keyFrom > definition.keyFrom);
-    return loaded.state === 'not-accepted' ? { ...loaded, ...(later === undefined ? {} : { setLater: later.path.join('.') }) } : judged;
+    if (loaded.state !== 'not-accepted') return judged;
+    const [later] = [...new Set(themeReferences(definition.value))]
+      .flatMap((name) => this.definitions.get(name)?.find(({ keyFrom }) => keyFrom > definition.keyFrom) ?? [])
+      .toSorted((a, b) => a.keyFrom - b.keyFrom);
+    return { ...loaded, ...(later === undefined ? {} : { setLater: later.path.join('.') }) };
   }
 
   /** The value of a setting in the finished theme. */

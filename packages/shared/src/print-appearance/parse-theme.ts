@@ -3003,14 +3003,17 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
   // carry the document's TEXT: a collection used as a mapping key raises "Keys with collection values
   // will be stringified…" through `process.emitWarning`, quoting the key. Everything this module has
   // to say about a document it says in a diagnostic, and a diagnostic never repeats the document.
-  const parsed = parseDocument(source, { merge: true, uniqueKeys: false, logLevel: 'error' });
+  //
+  // `prettyErrors: false`, because the parser otherwise copies the whole line of each mistake into its
+  // message, which nobody reads here: a line of 256 KB with a mistake in every word took 12 seconds.
+  const parsed = parseDocument(source, { merge: true, uniqueKeys: false, logLevel: 'error', prettyErrors: false });
   if (parsed.errors.length > 0) {
     const [first] = parsed.errors;
     return {
       ok: false,
       failure: {
         message: PARSE_FAILURE_REASONS[first.code] ?? GENERIC_PARSE_FAILURE,
-        ...(first.linePos === undefined ? {} : { line: first.linePos[0].line }),
+        line: lineAt(first.pos[0], lineStartsOf(source)),
       },
     };
   }

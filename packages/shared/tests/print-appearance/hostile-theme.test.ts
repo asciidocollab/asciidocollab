@@ -3,6 +3,8 @@ import { NAMED_THEME_KEYS, resolveAppearance } from '../../src/print-appearance'
 import type { AppearanceDiagnostic } from '../../src/print-appearance';
 import { judgeValue } from '../../src/render-config/judge-theme-value';
 import { findSetting } from '../../src/render-config/theme-catalogue';
+import { effectiveSettings } from '../../src/print-appearance/effective-settings';
+import { loadThemeChain } from '../../src/print-appearance/theme-chain';
 import { readThemeSource } from '../../src/print-appearance/theme-source';
 import { expectWithinBudget } from './perf-budget';
 
@@ -745,4 +747,25 @@ it.each([
   const elapsed = performance.now() - started;
   expect(definitions).toHaveLength(1);
   expectWithinBudget(elapsed, 2000);
+});
+
+it.each(['!a ', '&a '])('finds thousands of mistakes %j on one line in the time of a glance, and says which line', (mistake) => {
+  const text = `base:\n  a: ${mistake.repeat(80_000)}\n`;
+  const started = performance.now();
+  const { problem } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(problem?.line).toBe(2);
+  expectWithinBudget(elapsed, 3000);
+});
+
+it('works out thousands of settings that use one long text further down', () => {
+  const uses = Array.from({ length: 6000 }, (_, index) => `role_r${index}_font-size: $z\n`).join('');
+  const text = `${uses}z: ${'x'.repeat(30_000)}\n`;
+  const chain = loadThemeChain({ path: 'a.yml', text, resolvePath: () => undefined, readTheme: () => undefined });
+  const source = readThemeSource(text);
+  const started = performance.now();
+  const settings = effectiveSettings({ source, chain });
+  const elapsed = performance.now() - started;
+  expect(settings.get('role.r0.font-size')?.judgement).toMatchObject({ state: 'not-accepted', setLater: 'z' });
+  expectWithinBudget(elapsed, 3000);
 });

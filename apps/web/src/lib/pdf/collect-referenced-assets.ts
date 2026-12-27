@@ -50,8 +50,8 @@ const WORD_CHARACTER = /\w/;
  */
 const FONT_TOKEN_PATTERN = /[^\s'":\][]+/g;
 
-/** The text is searched once for each, so a theme with tens of thousands of them would take long. */
-const MOST_PATHS_TAKEN_OUT = 2000;
+/** The text is searched once for each path, so this many characters of them is the most that is looked for. */
+const MOST_CHARACTERS_TAKEN_OUT = 20_000;
 
 /** Embeddable font-file extensions a theme catalog entry may point at. */
 const FONT_FILE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff', '.woff2'];
@@ -204,7 +204,12 @@ function fontFilesNamed(themeContent: string): string[] {
   // `Brand Sans.ttf` is no `Sans.ttf`, which the theme may name as well, such as for a variable.
   const inSeveralTokens = [...new Set(declared)].filter((path) => path !== '' && path.match(FONT_TOKEN_PATTERN)?.[0] !== path);
   let rest = themeContent;
-  for (const path of inSeveralTokens.slice(0, MOST_PATHS_TAKEN_OUT)) rest = rest.replaceAll(path, ' ');
+  let characters = 0;
+  for (const path of inSeveralTokens) {
+    characters += path.length;
+    if (characters > MOST_CHARACTERS_TAKEN_OUT) break;
+    rest = rest.replaceAll(path, ' ');
+  }
   return [...declared, ...(rest.match(FONT_TOKEN_PATTERN) ?? [])].filter((path) => isFontPath(path));
 }
 

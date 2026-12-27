@@ -115,6 +115,15 @@ it('finds the way of places through a change as the editor does', () => {
   }
 });
 
+/** How many settings are found behind some mistakes. */
+function settingsBehind(mistakes: number): number {
+  return readOpenTheme(`${'a: ]\n'.repeat(mistakes)}page:\n  size: A4\n`).source.definitions.length;
+}
+
+it('looks at the parts of a file up to the thousandth mistake', () => {
+  expect([settingsBehind(999), settingsBehind(1000)]).toEqual([1, 0]);
+});
+
 it('keeps a value whose change is undone', () => {
   let state = EditorState.create({ doc: 'base:\n  font-color: 333333\ncode: [', extensions: [themeSourceField] });
   state = state.update({ changes: { from: 20, to: 26, insert: 'FF0000' } }).state;
