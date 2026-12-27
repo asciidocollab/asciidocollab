@@ -128,6 +128,18 @@ describe('a chain made to cost much', () => {
     const large = `# ${'x'.repeat(200 * 1024)}\n`;
     const files = { [MY]: `extends: [./a.yml, ./b.yml, ./c.yml]\n${large}`, 'themes/a.yml': large, 'themes/b.yml': large, 'themes/c.yml': '' };
     expect(summary(chainOf(files))).toEqual(['./a.yml', './b.yml: unreadable', './c.yml', MY]);
+    expect(chainOf(files).entries[1].problem).toMatchObject({ tooLarge: true });
+  });
+
+  it('calls a circle of aliases a mistake, not too large', () => {
+    const { problem } = chainOf({ [MY]: 'extends: ./a.yml', 'themes/a.yml': 'a: &a\n  b: *a\n' }).entries[0];
+    expect(problem?.message).toBeDefined();
+    expect(problem).not.toHaveProperty('tooLarge');
+  });
+
+  it('charges a theme once, however often it is read', () => {
+    const files = { [MY]: 'extends: [./a.yml, ./a.yml !important, ./a.yml !important]', 'themes/a.yml': `# ${'x'.repeat(300 * 1024)}\n` };
+    expect(summary(chainOf(files))).toEqual(['./a.yml', './a.yml', './a.yml', MY]);
   });
 
   it('follows no more aliases in all files than in one', () => {

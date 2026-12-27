@@ -95,11 +95,20 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     forms: [{ kind: 'length', units: [...ABSOLUTE, '%', 'vw'] }],
   },
   {
-    settings: ['image.caption.max-width', 'table.caption.max-width'],
+    settings: ['table.caption.max-width'],
     reason: 'Also accepts a share of the available width.',
     forms: [
       { kind: 'choice', words: ['none', 'fit-content'] },
       { kind: 'length', units: [...ABSOLUTE, '%'] },
+      { kind: 'text', syntax: 'fit-content' },
+    ],
+  },
+  {
+    settings: ['image.caption.max-width'],
+    reason: 'Accepts a share of the available width. For a floating image, the converter asks how the value begins, which a number cannot answer.',
+    forms: [
+      { kind: 'choice', words: ['none', 'fit-content'] },
+      { kind: 'length', units: ['%'], plain: { outcome: 'fails', onlyWith: 'a floating image' } },
       { kind: 'text', syntax: 'fit-content' },
     ],
   },
@@ -124,6 +133,11 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
   },
 
   // Colours.
+  {
+    settings: ['table.grid-color'],
+    reason: 'A list is one colour for all lines, unless it has two values.',
+    forms: [{ kind: 'sides', of: { kind: 'colour', transparent: true }, order: ['rows', 'columns'], counts: [1, 2], oneColour: true }],
+  },
   {
     settings: [
       '*font-color',

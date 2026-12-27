@@ -31,6 +31,8 @@ export type ValueForm =
       /** The smallest and largest value, in points, where they are limited. */
       readonly min?: number;
       readonly max?: number;
+      /** What a plain length does, where the renderer takes only one in relative units. */
+      readonly plain?: InvalidOutcome;
     }
   | { readonly kind: 'number'; readonly whole?: boolean; readonly min?: number; readonly max?: number }
   | {
@@ -52,6 +54,8 @@ export type ValueForm =
       readonly counts?: readonly number[];
       /** Parts that the renderer reads and never uses. */
       readonly withoutEffect?: readonly string[];
+      /** Whether a list of as many numbers as a colour has is one colour for all parts. */
+      readonly oneColour?: boolean;
     }
   /** Exactly two values. */
   | { readonly kind: 'pair'; readonly names: readonly [string, string]; readonly of: readonly [ValueForm, ValueForm] }
@@ -76,6 +80,8 @@ export interface InvalidOutcome {
   readonly outcome: 'ignored' | 'misrendered' | 'fails';
   /** What the renderer uses instead of an ignored value, when that is one fixed value. */
   readonly uses?: string;
+  /** What a document has to have for this to happen, such as "a floating image". Any document when absent. */
+  readonly onlyWith?: string;
 }
 
 /** A more general setting that another one wins over without being its fallback. */

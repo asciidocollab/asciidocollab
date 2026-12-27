@@ -88,6 +88,9 @@ const MAX_NAME_LENGTH = 64;
 /** The name under which a font without any usable name of its own is offered. */
 const UNNAMED = 'Project font';
 
+/** The ending of a font that is unpacked before the renderer gets it. */
+const WEB_FONT = '.woff2';
+
 const extensionOf = (path: string): string => /\.[^./]*$/.exec(path)?.[0].toLowerCase() ?? '';
 
 /** The style of a face that is bold, italic, both or neither. */
@@ -124,9 +127,10 @@ function isWholeWebFont(bytes: Uint8Array): boolean {
 export function identifyFont(path: string, bytes: Uint8Array): FaceIdentity | undefined {
   if (!USABLE_EXTENSIONS.includes(extensionOf(path))) return undefined;
   const fromPath = identityOfPath(path);
+  // The renderer goes by the ending when it opens a font, whatever is in the file.
+  if (extensionOf(path) === WEB_FONT) return isWholeWebFont(bytes) ? fromPath : undefined;
   const inside = readFaceIdentity(bytes);
-  if (inside !== undefined) return { ...fromPath, ...inside, ...(inside.family === undefined ? { style: fromPath.style } : {}) };
-  return isWholeWebFont(bytes) ? fromPath : undefined;
+  return inside && { ...fromPath, ...inside, ...(inside.family === undefined ? { style: fromPath.style } : {}) };
 }
 
 /** Whether a theme can use a name for a font. Beside the names, its catalogue has the word `merge`. */

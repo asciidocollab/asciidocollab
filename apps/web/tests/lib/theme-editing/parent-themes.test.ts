@@ -67,6 +67,11 @@ describe('what is wrong with a parent', () => {
     expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': '- a\n' }))).toMatch(/^b\.yml cannot be read because of a mistake/);
   });
 
+  it('does not call it a mistake that themes are large together', () => {
+    const large = `# ${'x'.repeat(300 * 1024)}\n`;
+    expect(chainProblem(chainOf(`extends: ./b.yml\n${large}`, { 'themes/b.yml': large }))).toBe('This theme and those it is based on are too large together to be shown here. The PDF can still use them.');
+  });
+
   it('finds the mistake in the parent of a parent', () => {
     expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toBe('gone.yml is not in this project.');
   });

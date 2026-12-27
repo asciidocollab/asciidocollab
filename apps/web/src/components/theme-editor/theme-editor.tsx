@@ -243,7 +243,7 @@ export function ThemeEditor({
   const readOnlyReason = canEdit ? null : refusalText({ reason: 'read-only' });
   const disabledReason = readOnlyReason ?? (isLive ? null : refusalText({ reason: 'not-connected' }));
   // Of what the file sets, the first value with which no PDF can be made.
-  const culprit = preview.error === undefined ? undefined : [...(effective?.settings ?? [])].find(([, { judgement }]) => judgement?.state === 'not-accepted' && judgement.outcome === 'fails');
+  const culprit = preview.error === undefined ? undefined : [...(effective?.settings ?? [])].find(([, { judgement }]) => judgement?.state === 'not-accepted' && judgement.outcome === 'fails' && judgement.onlyWith === undefined);
 
   return (
     // The same shell the AsciiDoc editor uses: the font-size CSS variable and the `data-theme`

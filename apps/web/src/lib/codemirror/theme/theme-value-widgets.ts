@@ -9,7 +9,7 @@
  * A colour is shown only for a value this module can actually resolve to one. A `$variable` reference or
  * a value that is not accepted gets a plain button, since a wrong colour is worse than none.
  */
-import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
+import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { judgeKey, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { settingName } from '@/lib/theme-editing/setting-text';
@@ -207,6 +207,9 @@ const themeValueStyles = EditorView.baseTheme({
   '.cm-theme-font': { fontSize: '1.05em' },
 });
 
+/** Tells the buttons that there are other settings now, as when those of an extension have been loaded. */
+export const themeSettingsChanged = StateEffect.define();
+
 /** Open the control of the value on the line of the cursor, or of the next one before the cursor's place on it. */
 function openAtCursor(state: EditorState, contributed: readonly SettingFact[], open: OpenThemeValue): boolean {
   const { head } = state.selection.main;
@@ -260,8 +263,9 @@ export function createThemeValueWidgets(getSettings: () => readonly SettingFact[
           this.decorations = decorate(view, getSettings(), open);
         }
 
-        update({ docChanged, viewportChanged, view }: ViewUpdate): void {
-          if (docChanged || viewportChanged) this.decorations = decorate(view, getSettings(), open);
+        update({ docChanged, viewportChanged, transactions, view }: ViewUpdate): void {
+          const haveChanged = transactions.some(({ effects }) => effects.some((effect) => effect.is(themeSettingsChanged)));
+          if (docChanged || viewportChanged || haveChanged) this.decorations = decorate(view, getSettings(), open);
         }
       },
       { decorations: (plugin) => plugin.decorations },

@@ -63,10 +63,13 @@ import {
   readsColoursPerElement,
 } from './units';
 
+/** Words of the renderer that no stylesheet has a like for, so that the preview says so. */
+const NOT_SHOWN: ReadonlySet<string> = new Set(['smallcaps']);
+
 /** Each setting's words, in the flat key space, for the settings that take one of a fixed set. */
 const PERMITTED_KEYWORDS: ReadonlyMap<string, readonly string[]> = new Map(
   GENERATED_SETTING_FACTS.flatMap(({ key, forms }): [string, readonly string[]][] => {
-    const words = forms.flatMap((form) => (form.kind === 'choice' ? form.words : []));
+    const words = forms.flatMap((form) => (form.kind === 'choice' ? form.words.filter((word) => !NOT_SHOWN.has(word)) : []));
     return words.length > 0 ? [[flatThemeKey(key), words]] : [];
   }),
 );

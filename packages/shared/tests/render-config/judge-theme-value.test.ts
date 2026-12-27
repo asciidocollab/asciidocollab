@@ -18,6 +18,23 @@ const limited = (kind: 'number' | 'length'): SettingFact => ({
   forms: [kind === 'number' ? { kind, min: 0, max: 5 } : { kind, units: ['pt'], min: 0, max: 5 }],
 });
 
+describe('judging a value that stops only some documents, or none', () => {
+  it.each(['200', '2in'])('knows that a floating image needs a caption width that is no plain length: %s', (written) => {
+    expect(judge('image.caption.max-width', written)).toEqual({ state: 'not-accepted', outcome: 'fails', onlyWith: 'a floating image' });
+  });
+
+  it.each([
+    ['table.border-color', '[0, 50, 100, 0]', 'misrendered'],
+    ['table.border-color', '[red, red]', 'fails'],
+    ['table.grid-color', '[red, red]', 'fails'],
+    ['table.grid-color', '[0, 50]', 'misrendered'],
+    ['table.grid-color', '[FF0000, 00FF00, 0000FF]', 'fails'],
+    ['table.grid-color', '[FF0000, 00FF00, 0000FF, 123456]', 'misrendered'],
+  ])('tells wrong colours from no PDF: %s: %s', (key, written, outcome) => {
+    expect(judge(key, written)).toEqual({ state: 'not-accepted', outcome });
+  });
+});
+
 describe('judging a value', () => {
   it.each([
     ['base.font-color', '333333'],
@@ -46,6 +63,12 @@ describe('judging a value', () => {
     ['footer.vertical-align', '[top, -3]'],
     ['quotes', "['a', 'b', 'c', 'd']"],
     ['image.caption.max-width', 'fit-content(50%)'],
+    ['image.caption.max-width', '50%'],
+    ['table.caption.max-width', '200'],
+    ['table.grid-color', '[0, 50, 100, 0]'],
+    ['table.grid-color', '[255, 0, 0]'],
+    ['table.grid-color', '[FF0000, transparent]'],
+    ['table.border-color', '[FF0000, 00FF00, 0000FF, 123456]'],
     ['title-page', 'false'],
     ['base.hyphens', 'true'],
     ['base.hyphens', 'de'],

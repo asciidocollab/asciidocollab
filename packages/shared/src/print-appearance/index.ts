@@ -248,10 +248,12 @@ const UNUSABLE_PARENT_FAILURES: Readonly<Partial<Record<ThemeChainState, string>
   'too-many': 'It extends more theme files than this preview reads.',
 };
 
+const TOO_LARGE_FAILURE = 'With the theme files it extends, it is more than this preview reads.';
+
 /** What the themes a theme extends amount to, or why nothing can be laid over them. */
 function inheritedState(chain: ThemeChain, budget: ExpansionBudget): ThemeState | { readonly reason: string } {
   const parents = chain.entries.slice(0, -1);
-  const unusable = parents.map(({ state }) => UNUSABLE_PARENT_FAILURES[state]).find((reason) => reason !== undefined);
+  const unusable = parents.map(({ state, problem }) => (problem?.tooLarge ? TOO_LARGE_FAILURE : UNUSABLE_PARENT_FAILURES[state])).find((reason) => reason !== undefined);
   if (unusable !== undefined) return { reason: unusable };
 
   let state: ThemeState = parents.some(({ kind }) => kind === 'bundled') ? NOTHING_SET : DEFAULT_CASCADE;

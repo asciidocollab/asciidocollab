@@ -46,6 +46,14 @@ describe('what a wrong value does, in words', () => {
     expect(outcomeText({ state: 'not-accepted', ...consequence })).toBe(text);
   });
 
+  it('says which documents a value stops, and which line to move', () => {
+    const fact = setting('image.caption.max-width');
+    expect(notAcceptedText(fact, '200', { state: 'not-accepted', outcome: 'fails', onlyWith: 'a floating image' })).toMatch(/a share, such as 90%.*With this value, the PDF of a document with a floating image cannot be made\.$/);
+    expect(notAcceptedText(setting('link.font-color'), '$brand-main', { state: 'not-accepted', outcome: 'fails', setLater: 'brand.main' })).toBe(
+      '“$brand-main” uses brand.main, which is set further down in this file. Move that above it. With this value, the PDF cannot be made.',
+    );
+  });
+
   it('gives no advice where it is not known what is accepted', () => {
     expect(notAcceptedText({ ...setting('base.font-size'), forms: [{ kind: 'unknown' }] }, 'x', { state: 'not-accepted', outcome: 'ignored' })).toBe(
       '“x” is not accepted here. The PDF ignores this value.',

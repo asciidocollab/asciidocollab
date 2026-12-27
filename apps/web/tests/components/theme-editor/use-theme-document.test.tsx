@@ -63,6 +63,14 @@ describe('useThemeDocument', () => {
     expect(before?.state.readOnly).toBe(true);
   });
 
+  test('gives a value its button when the setting of an extension gets known', () => {
+    const element = (themeSettings: ThemeDocumentInput['themeSettings']) => <Harness input={{ content: 'licence:\n  font-color: FF0000\n', themeSettings }} onDocument={() => {}} />;
+    const { rerender, container } = render(element(FACTS));
+    expect(container.querySelector('[data-setting="licence.font-color"]')).toBeNull();
+    rerender(element([...FACTS, ...FACTS.filter(({ key }) => key === 'link.font-color').map((fact) => ({ ...fact, key: 'licence.font-color' }))]));
+    expect(container.querySelector('[data-setting="licence.font-color"]')).not.toBeNull();
+  });
+
   test.each<[string, Partial<ThemeDocumentInput>, boolean]>([
     ['a file without a shared document', {}, true],
     ['a shared document that is connected', { collab: sharedDocument(), connectionState: 'synced' }, true],

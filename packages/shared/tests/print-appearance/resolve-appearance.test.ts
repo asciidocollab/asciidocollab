@@ -643,6 +643,19 @@ describe('resolveAppearance when one value cannot be read', () => {
     expect(partial.diagnostics[0].message).not.toContain('not-a-colour');
   });
 
+  it('reports small capitals, which the preview has nothing for', () => {
+    const result = resolveAppearance({ themeText: 'extends: default\nadmonition:\n  label:\n    text-transform: smallcaps\n', themePath: 'theme/my-theme.yml' });
+    expect(result.diagnostics).toMatchObject([{ code: 'theme-value-rejected', themeKey: 'admonition_label_text_transform' }]);
+  });
+
+  it('says so when a theme and those it extends are too large together', () => {
+    const large = `# ${'x'.repeat(300 * 1024)}\n`;
+    const themePath = 'my-theme.yml';
+    const themeText = `extends: ./a.yml\n${large}`;
+    const chain = loadThemeChain({ path: themePath, text: themeText, resolvePath: () => 'a.yml', readTheme: () => large });
+    expect(resolveAppearance({ themeText, themePath, chain }).diagnostics[0].message).toContain('it is more than this preview reads');
+  });
+
   it('reports a dangling variable reference once, naming what it could not find', () => {
     const result = resolveAppearance({
       themeText: 'extends: default\nbase:\n  font_size: $no_such_setting\n',

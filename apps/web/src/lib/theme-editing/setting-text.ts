@@ -40,7 +40,8 @@ function choiceText({ words }: FormOf<'choice'>): string {
   return words.length > LISTED_WORDS ? `one of ${words.length} words, such as ${joined(words.slice(0, 3), 'or')}` : (words.length === 1 ? words[0] : `one of ${joined(words, 'or')}`);
 }
 
-function lengthText({ units }: FormOf<'length'>): string {
+function lengthText({ units, plain }: FormOf<'length'>): string {
+  if (plain !== undefined) return 'a share, such as 90%';
   return `a length, such as ${joined(['12', '0.5in', ...UNIT_EXAMPLES.flatMap(([unit, example]) => (units.includes(unit) ? [example] : []))], 'or')}`;
 }
 
@@ -108,7 +109,8 @@ export function acceptedText(fact: SettingFact): string | undefined {
  * @param judgement - The judgement of the value.
  * @returns One sentence.
  */
-export function outcomeText({ outcome, uses }: NotAccepted): string {
+export function outcomeText({ outcome, uses, onlyWith }: NotAccepted): string {
+  if (outcome === 'fails' && onlyWith !== undefined) return `With this value, the PDF of a document with ${onlyWith} cannot be made.`;
   if (outcome === 'fails') return 'With this value, the PDF cannot be made.';
   if (uses !== undefined) return `The PDF uses ${uses} instead.`;
   return outcome === 'ignored' ? 'The PDF ignores this value.' : 'The PDF comes out wrong because of it.';
@@ -123,6 +125,7 @@ export function outcomeText({ outcome, uses }: NotAccepted): string {
  * @returns The sentences for a warning.
  */
 export function notAcceptedText(fact: SettingFact, written: string, judgement: NotAccepted): string {
+  if (judgement.setLater !== undefined) return `“${written}” uses ${judgement.setLater}, which is set further down in this file. Move that above it. ${outcomeText(judgement)}`;
   const accepted = acceptedText(fact);
   return [`“${written}” is not accepted here.`, ...(accepted === undefined ? [] : [`Use ${accepted}.`]), outcomeText(judgement)].join(' ');
 }

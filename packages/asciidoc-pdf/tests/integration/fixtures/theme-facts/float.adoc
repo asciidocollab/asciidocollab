@@ -1,0 +1,6 @@
+= Floating
+
+.A caption
+image::logo.svg[float=right,pdfwidth=100]
+
+Text beside the picture.

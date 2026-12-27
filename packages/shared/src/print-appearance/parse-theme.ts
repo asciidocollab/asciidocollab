@@ -162,6 +162,8 @@ export interface ThemeParseFailure {
   readonly message: string;
   /** 1-based line the parser blamed, where it named one. */
   readonly line?: number;
+  /** Whether nothing is wrong with it except that it is more than this module reads. */
+  readonly tooLarge?: boolean;
 }
 
 /** The outcome of reading one theme document. */
@@ -2794,14 +2796,14 @@ export function createThemeAllowance(): ThemeAllowance {
  * @param bytes - The length of the text it was composed from.
  * @param anchors - What each alias names and how many anchors there are. See {@link aliasTargets}.
  * @param allowance - What is left for this document, which is charged for what it denotes.
- * @returns The sentence explaining what it is over, or undefined when it is within every bound.
+ * @returns What it is over, or undefined when it is within every bound.
  */
 function expansionBudgetFailure(
   contents: unknown,
   bytes: number,
   anchors: DocumentAnchors,
   allowance: ThemeAllowance,
-): string | undefined {
+): ThemeParseFailure | undefined {
   if (!isMap(contents) && !isSeq(contents)) return undefined;
   const budget: ExpansionCost = {
     nodes: Math.min(allowance.nodes, MAX_EXPANSION_NODES_PER_BYTE * bytes),
@@ -2814,8 +2816,10 @@ function expansionBudgetFailure(
   const cost = expansionCost(contents, anchors.targets, new Map(), new Map(), budget);
   // Ordered, and the order is load-bearing: a CYCLE is reported as over every bound at once, and what
   // is true of it is that it denotes infinitely many nodes rather than anything about its keys.
-  if (cost.nodes > budget.nodes || cost.keyChars > budget.keyChars) return EXPANSION_BUDGET_FAILURE;
-  if (cost.stringifiedKeys > budget.stringifiedKeys) return STRINGIFIED_KEY_FAILURE;
+  if (cost.nodes > budget.nodes || cost.keyChars > budget.keyChars) {
+    return { message: EXPANSION_BUDGET_FAILURE, ...(cost.stringifiedKeys > budget.stringifiedKeys ? {} : { tooLarge: true }) };
+  }
+  if (cost.stringifiedKeys > budget.stringifiedKeys) return { message: STRINGIFIED_KEY_FAILURE, tooLarge: true };
   allowance.nodes -= cost.nodes;
   allowance.keyChars -= cost.keyChars;
   return undefined;
@@ -3050,7 +3054,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
   const refused = firstRefusal(refusedKey, refusedValue);
   if (refused !== undefined) return { ok: false, failure: failureOf(refused.message, lineAt(refused.at, lineStartsOf(source))) };
   const overBudget = expansionBudgetFailure(parsed.contents, source.length, anchors, allowance);
-  if (overBudget !== undefined) return { ok: false, failure: { message: overBudget } };
+  if (overBudget !== undefined) return { ok: false, failure: overBudget };
   installAliasResolution(anchors.targets);
   // Before the merge semantics and before the materialisation, because both read the key nodes this
   // renames — which is what makes one rename enough for every road into the object.
@@ -3180,7 +3184,7 @@ function parseThemeText(text: string, options: ParseThemeOptions, nodes: Documen
   if (text.length > allowance.characters) {
     return {
       ok: false,
-      failure: { message: `Theme document is larger than ${MAX_THEME_BYTES / 1024} KB and was not read.` },
+      failure: { message: `Theme document is larger than ${MAX_THEME_BYTES / 1024} KB and was not read.`, tooLarge: true },
     };
   }
   allowance.characters -= text.length;

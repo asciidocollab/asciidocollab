@@ -94,6 +94,7 @@ function entryProblem({ name, path, state, problem }: ThemeChainEntry): string |
       return `${file} is not in this project.`;
     }
     case 'unreadable': {
+      if (problem?.tooLarge) return 'This theme and those it is based on are too large together to be shown here. The PDF can still use them.';
       return `${file} cannot be read because of a mistake${problem?.line === undefined ? '' : ` in line ${problem.line}`}.`;
     }
     case 'outside-project': {

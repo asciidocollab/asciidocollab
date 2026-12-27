@@ -245,6 +245,26 @@ describe('a theme that extends something that cannot be used', () => {
   });
 });
 
+const judged = (text: string, key: string) => settingsOf(`extends: default\n${text}`).get(key)?.judgement;
+
+describe('a value that uses one set further down', () => {
+  it('is judged by what the renderer has at that line', () => {
+    expect(judged('heading:\n  h2-font-color: $brand-main\nbrand:\n  main: FF0000\n', 'heading.h2-font-color')).toEqual({ state: 'not-accepted', outcome: 'fails', setLater: 'brand.main' });
+    expect(judged('heading:\n  h2-font-size: $brand-size * 2\nbrand:\n  size: 9\n', 'heading.h2-font-size')).toMatchObject({ state: 'not-accepted', setLater: 'brand.size' });
+  });
+
+  it('is fine when the other one comes first, or a parent has a value for it', () => {
+    expect(judged('brand:\n  main: FF0000\nheading:\n  h2-font-color: $brand-main\n', 'heading.h2-font-color')).toEqual({ state: 'calculated', result: 'FF0000' });
+    expect(judged('heading:\n  h2-font-size: $quote-font-size\nquote:\n  font-size: 40\n', 'heading.h2-font-size')).toMatchObject({ state: 'calculated' });
+  });
+
+  it('says nothing of an order when no line sets it', () => {
+    const judgement = judged('heading:\n  h2-font-color: $brand-main\n', 'heading.h2-font-color');
+    expect(judgement).toMatchObject({ state: 'not-accepted' });
+    expect(judgement).not.toHaveProperty('setLater');
+  });
+});
+
 describe('a theme at which the renderer stops', () => {
   it('still gives the values around the one it stops at', () => {
     const settings = settingsOf('extends: default\nbase:\n  font-color: [a, 0, 0]\n  font-size: 20\n');

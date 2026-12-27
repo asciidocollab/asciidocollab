@@ -221,6 +221,17 @@ function together(entries: readonly { readonly fact: SettingFact; readonly value
   return themes;
 }
 
+/** Values whose effect depends on the document, or on how a list is read, and whether there is a PDF. */
+const PARTICULAR: readonly (readonly [document: string, key: string, value: string, isMade: boolean])[] = [
+  ['float.adoc', 'image.caption.max-width', '200', false],
+  ['float.adoc', 'image.caption.max-width', '50%', true],
+  ['images.adoc', 'image.caption.max-width', '50%', true],
+  ['tables.adoc', 'table.grid-color', '[0, 50, 100, 0]', true],
+  ['tables.adoc', 'table.grid-color', '[255, 0, 0]', true],
+  ['tables.adoc', 'table.border-color', '[0, 50, 100, 0]', true],
+  ['tables.adoc', 'table.border-color', '[red, red]', false],
+];
+
 const wrongTogether = together(surviving);
 /** Wrong values with a known replacement, and the replacements. */
 const replaced = surviving.flatMap(({ fact, value, judgement: { uses } }) => (uses === undefined ? [] : [{ fact, value, uses }]));
@@ -238,6 +249,7 @@ describe('what the theme editor says about the settings', () => {
     }
     for (const word of pageSize ? wordsOf(pageSize) : []) renders.add('page.adoc', withValue('page.size', word));
     for (const { fact, value } of failing) renders.add(documentOf(fact.key), withValue(fact.key, value));
+    for (const [document, key, value] of PARTICULAR) renders.add(document, { [key]: value });
     for (const themes of [wrongTogether, replacedTogether, replacements]) {
       for (const [document, settings] of themes) renders.add(document, settings);
     }
@@ -297,6 +309,12 @@ describe('what the theme editor says about the settings', () => {
       return error === undefined ? [] : [`${document}: ${error}`];
     });
     expect(problems).toEqual([]);
+  });
+
+  it.each(PARTICULAR)('knows what comes of a value in one document: %s, %s: %s', (document, key, value, isMade) => {
+    expect(renders.get(document, { [key]: value }).error === undefined).toBe(isMade);
+    const judgement = facts.filter((fact) => fact.key === key).map((fact) => judgeWrittenValue(fact, value));
+    expect(judgement.map((found) => found.state !== 'not-accepted' || found.outcome !== 'fails')).toEqual([isMade]);
   });
 
   it('says what the renderer uses instead of a wrong value', () => {

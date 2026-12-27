@@ -50,7 +50,7 @@ function checkValue({ value, text, valueFrom, keyTo }: ThemeDefinition, { fact }
   const judgement = judgeValue(fact, value);
   if (judgement.state !== 'not-accepted') return null;
   const written = text.trimEnd();
-  return at(valueFrom, valueFrom + written.length, judgement.outcome === 'fails' ? 'error' : 'warning', notAcceptedText(fact, written, judgement));
+  return at(valueFrom, valueFrom + written.length, judgement.outcome === 'fails' && judgement.onlyWith === undefined ? 'error' : 'warning', notAcceptedText(fact, written, judgement));
 }
 
 /** Why the file cannot be read, on the line where that shows. */

@@ -177,7 +177,7 @@ class EffectiveSettingsReader {
     // Without the theme it refers to, what a value comes to cannot be told.
     const own = broken && unresolved.has(flat) ? {} : this.valueOf(subject);
     const inherited = broken ? undefined : (setIn(before, subject) ?? this.valueWithoutThemes(subject, this.filledWithout(flat)));
-    const judged = judgeValue(fact, definition?.value, broken ? {} : { fonts: this.fonts, values: result.values });
+    const judged = this.judge(subject, definition, own.value);
     return {
       ...common,
       state: 'defined',
@@ -186,6 +186,20 @@ class EffectiveSettingsReader {
       ...own,
       ...(inherited === undefined ? {} : { inherited, equalsInherited: isCatalogue ? comparable(before.fontFamilies) === comparable(result.fontFamilies) : comparable(own.value) === comparable(inherited.value) }),
     };
+  }
+
+  /** Judge what this theme sets, with the values that the renderer has at that line. */
+  private judge({ flat, fact }: Subject, definition: ThemeDefinition | undefined, value: unknown): Judgement {
+    const { broken, unresolved, result } = this.resolved;
+    const fonts = this.fonts;
+    if (broken) return judgeValue(fact, definition?.value);
+    const judged = judgeValue(fact, definition?.value, { fonts, values: result.values });
+    if (definition === undefined || judged.state !== 'calculated' || !unresolved.has(flat)) return judged;
+    // The renderer reads from the top down, and leaves the name of a setting that comes later as it is.
+    const loaded = judgeValue(fact, value, { fonts, values: new Map() });
+    const used = new Set(themeReferences(definition.value));
+    const later = this.input.source.definitions.find(({ key, keyFrom }) => used.has(key) && keyFrom > definition.keyFrom);
+    return loaded.state === 'not-accepted' ? { ...loaded, ...(later === undefined ? {} : { setLater: later.path.join('.') }) } : judged;
   }
 
   /** The value of a setting in the finished theme. */

@@ -18,7 +18,11 @@ export type Judgement =
   | { readonly state: 'accepted' }
   /** Made with a `$name` or arithmetic. The result is there when it is known, and then it is accepted. */
   | { readonly state: 'calculated'; readonly result?: unknown }
-  | ({ readonly state: 'not-accepted' } & InvalidOutcome)
+  | ({
+      readonly state: 'not-accepted';
+      /** The setting it uses, when that is set only further down in the file. */
+      readonly setLater?: string;
+    } & InvalidOutcome)
   /** Not known what the setting accepts, or not a single value. */
   | { readonly state: 'not-judged' };
 
@@ -61,7 +65,7 @@ function isColour(value: unknown, transparent: boolean): boolean {
 /** Whether a value is a length, as a number of points or in one of the relative units the setting takes. */
 function isLength(value: unknown, form: Extract<ValueForm, { kind: 'length' }>): boolean {
   const points = numberValue(value);
-  if (points !== undefined) return points >= (form.min ?? -Infinity) && points <= (form.max ?? Infinity);
+  if (points !== undefined) return form.plain === undefined && points >= (form.min ?? -Infinity) && points <= (form.max ?? Infinity);
   const unit = typeof value === 'string' ? RELATIVE_LENGTH.exec(value)?.[1] : undefined;
   return unit !== undefined && isRelative(unit, form.units);
 }
@@ -84,6 +88,7 @@ function isText(value: unknown, form: Extract<ValueForm, { kind: 'text' }>): boo
 function isListOf(value: readonly unknown[], form: ValueForm, context: JudgementContext): boolean {
   switch (form.kind) {
     case 'sides': {
+      if (form.oneColour && value.length > 2) return isColour(value, false);
       return value.length > 0 && (form.counts?.includes(value.length) ?? true) && value.every((side) => side === null || fits(side, form.of, context));
     }
     case 'pair': {
@@ -134,6 +139,15 @@ function fits(value: unknown, form: ValueForm, context: JudgementContext): boole
   }
 }
 
+/** Whether the renderer draws a list of colours, although none of them may be the one that was meant. */
+function drawsColours(value: unknown, forms: readonly ValueForm[]): boolean {
+  const sides = forms.find((form) => form.kind === 'sides');
+  if (!Array.isArray(value) || sides?.of.kind !== 'colour') return false;
+  // It takes three as the shares of red, green and blue, and stops when they are no numbers.
+  if (sides.oneColour && value.length === 3) return false;
+  return value.every((part) => part === null || isColour(part, true) || HEX_DIGITS.test(rubySpelling(part) ?? String(part)));
+}
+
 /** The key under which a single value is loaded. Its ending decides how the loader reads it. */
 function loadingKey(fact: SettingFact): string {
   return fact.key.endsWith('color') ? 'x_color' : (fact.key.endsWith('content') ? 'x_content' : 'x_value');
@@ -174,7 +188,9 @@ export function judgeValue(fact: SettingFact, value: unknown, context: Judgement
   if (fact.forms.some(({ kind }) => kind === 'colour') && typeof text === 'string' && HEX_DIGITS.test(text)) {
     return { state: 'not-accepted', outcome: 'misrendered', uses: text.slice(0, 6).padStart(6, '0').toUpperCase() };
   }
-  return { state: 'not-accepted', ...fact.onInvalid };
+  if (drawsColours(result, fact.forms)) return { state: 'not-accepted', outcome: 'misrendered' };
+  const plain = numberValue(result) === undefined ? undefined : fact.forms.flatMap((form) => (form.kind === 'length' ? form.plain ?? [] : [])).at(0);
+  return { state: 'not-accepted', ...(plain ?? fact.onInvalid) };
 }
 
 /** Whether a number was worked out from more than one length, such as `0.5in`. */

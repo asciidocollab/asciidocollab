@@ -16,7 +16,7 @@ import type { ConnectionState } from '@/hooks/use-collab-document';
 import { minimapExtension } from '@/lib/codemirror/editor-extensions';
 import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
 import { buildThemeEditorExtensions } from '@/lib/codemirror/theme/theme-editor-extensions';
-import type { OpenThemeValue } from '@/lib/codemirror/theme/theme-value-widgets';
+import { themeSettingsChanged, type OpenThemeValue } from '@/lib/codemirror/theme/theme-value-widgets';
 
 /**
  * Live collaboration binding for the theme file, when it has one.
@@ -202,6 +202,10 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
     instance.dispatch({ changes: { from: 0, to: current.length, insert: content } });
     setText(content);
   }, [content, onCollabPath, showsSavedText]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: themeSettingsChanged.of(null) });
+  }, [themeSettings]);
 
   // Preference changes reconfigure the live view rather than remounting it, so toggling soft wrap or
   // the minimap keeps the cursor, the scroll position and — on the collab path — the binding.

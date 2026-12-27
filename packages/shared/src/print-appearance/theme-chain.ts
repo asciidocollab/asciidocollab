@@ -114,6 +114,8 @@ class ChainReader {
   readonly entries: ThemeChainEntry[] = [];
   private readonly seen: Set<string>;
   private readonly allowance = createThemeAllowance();
+  /** A theme that is read again costs nothing more. */
+  private readonly parsed = new Map<string, ParseThemeResult>();
   private loads = 0;
   private stopped = false;
 
@@ -163,7 +165,13 @@ class ChainReader {
     if (!this.mayLoad(path, entry, force)) return;
     const text = this.input.readTheme(path);
     if (text === undefined) this.report({ ...entry, state: 'missing' });
-    else this.load({ ...entry, folderOf: base, result: parseThemeDocument(text, { allowance: this.allowance }) });
+    else this.load({ ...entry, folderOf: base, result: this.parse(path, text) });
+  }
+
+  private parse(path: string, text: string): ParseThemeResult {
+    const result = this.parsed.get(path) ?? parseThemeDocument(text, { allowance: this.allowance });
+    this.parsed.set(path, result);
+    return result;
   }
 
   /** Whether a theme is to be read now. Says why when it is not. */

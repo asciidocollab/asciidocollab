@@ -138,12 +138,14 @@ describe('the fonts of a project', () => {
       { path: 'empty.otf', bytes: new Uint8Array() },
       { path: 'older-web-font.woff', bytes: REGULAR },
       { path: 'cut.woff2', bytes: webFont('times-roman').slice(0, 900) },
+      { path: 'renamed-font.woff2', bytes: REGULAR },
+      { path: 'renamed-web-font.ttf', bytes: webFont('times-roman') },
       { path: 'no-outlines.ttf', bytes: without(REGULAR, 'glyf') },
       { path: 'no-letters.ttf', bytes: without(REGULAR, 'cmap') },
     ]);
 
     expect(families).toEqual([]);
-    expect(unusable).toEqual(['cut.ttf', 'cut.woff2', 'empty.otf', 'no-letters.ttf', 'no-outlines.ttf', 'older-web-font.woff', 'text.ttf']);
+    expect(unusable).toEqual(['cut.ttf', 'cut.woff2', 'empty.otf', 'no-letters.ttf', 'no-outlines.ttf', 'older-web-font.woff', 'renamed-font.woff2', 'renamed-web-font.ttf', 'text.ttf']);
   });
 
   it.each([
