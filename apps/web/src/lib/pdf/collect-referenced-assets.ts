@@ -50,6 +50,12 @@ const WORD_CHARACTER = /\w/;
  */
 const FONT_TOKEN_PATTERN = /[^\s'":\][]+/g;
 
+/**
+ * How much of the themes that a theme extends is read. They may be twice as long as what the renderer is
+ * given; the ones beyond that are scanned only, which misses names with spaces.
+ */
+const MOST_PARENT_CHARACTERS = 1024 * 1024;
+
 /** Embeddable font-file extensions a theme catalog entry may point at. */
 const FONT_FILE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff', '.woff2'];
 
@@ -192,35 +198,80 @@ export function isFontPath(path: string): boolean {
   return FONT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 
-/**
- * The font files a theme names. A setting that names one is read whole, whatever is in the name; the rest of
- * the text is scanned, which finds the fonts also while the theme does not parse.
- */
-function fontFilesNamed(themeContent: string, isReadable: boolean): string[] {
-  if (!isReadable) return fontTokensOf(themeContent);
-  const { families, definitions } = readThemeSource(themeContent);
-  const named = families.flatMap(({ styles }) => Object.values(styles)).filter((path) => isFontPath(path));
-  // `Brand Sans.ttf` is no `Sans.ttf`, so what was read whole is left out of the scan.
-  const rest: string[] = [];
-  let end = 0;
-  for (const { value, valueFrom, valueTo } of definitions.toSorted((one, other) => one.valueFrom - other.valueFrom)) {
-    if (typeof value !== 'string' || !isFontPath(value)) continue;
-    named.push(value);
-    rest.push(themeContent.slice(end, Math.max(end, valueFrom)));
-    end = Math.max(end, valueTo);
-  }
-  rest.push(themeContent.slice(end));
-  return [...named, ...fontTokensOf(rest.join(' '))];
+/** A letter of a tree of names, which is walked from their last letter to the first. */
+interface NameEnding {
+  /** The letters that come before this one, in some name. */
+  readonly before: Map<string, NameEnding>;
+  /** Whether a name begins here. */
+  isStart: boolean;
 }
 
-/** The words of a text that name a font file. */
-function fontTokensOf(text: string): string[] {
-  return (text.match(FONT_TOKEN_PATTERN) ?? []).filter((token) => isFontPath(token));
+/** No file has a longer path, so a longer name is not looked for in the rest of a theme. */
+const LONGEST_NAME = 1000;
+
+/** Put names into one tree, so that a text is searched for all of them at once. */
+function endingsOf(names: readonly string[]): NameEnding {
+  const root: NameEnding = { before: new Map(), isStart: false };
+  for (const name of names) {
+    if (name.length > LONGEST_NAME) continue;
+    let at = root;
+    for (let index = name.length - 1; index >= 0; index -= 1) {
+      const next: NameEnding = at.before.get(name[index]) ?? { before: new Map(), isStart: false };
+      at.before.set(name[index], next);
+      at = next;
+    }
+    at.isStart = true;
+  }
+  return root;
+}
+
+/** Find where the longest of the names that end at a place begins, or nothing when none ends there. */
+function startOfName(text: string, end: number, names: NameEnding): number | undefined {
+  let start: number | undefined;
+  let at = names.before.get(text[end - 1]);
+  for (let index = end - 1; at !== undefined; index -= 1) {
+    if (at.isStart) start = index;
+    at = index === 0 ? undefined : at.before.get(text[index - 1]);
+  }
+  return start;
+}
+
+/** A setting's name as a reference to it has it. */
+const REFERENCE = /^\$([\w-]+)$/;
+
+/** The font files that the catalogue of a theme names, itself or through a variable, whatever is in their names. */
+function declaredFontFiles(themeContent: string): string[] {
+  const { families, definitions } = readThemeSource(themeContent);
+  const written = families.flatMap(({ styles }) => Object.values(styles));
+  const variables = new Set(written.flatMap((value) => REFERENCE.exec(value)?.[1].replaceAll('-', '_') ?? []));
+  const values = definitions.flatMap(({ path, value }) =>
+    typeof value === 'string' && variables.has(path.join('_').replaceAll('-', '_')) ? [value] : [],
+  );
+  return [...written, ...values].filter((path) => isFontPath(path));
+}
+
+/**
+ * The font files a theme names. The declared ones are taken whole; the rest of the text is scanned, which
+ * finds the fonts also while the theme does not parse.
+ */
+function fontFilesNamed(themeContent: string, isRead: boolean): string[] {
+  const declared = isRead ? declaredFontFiles(themeContent) : [];
+  // `Brand Sans.ttf` is no `Sans.ttf`, wherever the theme writes it.
+  const names = endingsOf(declared.filter((path) => path.match(FONT_TOKEN_PATTERN)?.[0] !== path));
+  const others: string[] = [];
+  let partOfName = themeContent.length;
+  for (const { 0: token, index } of [...themeContent.matchAll(FONT_TOKEN_PATTERN)].toReversed()) {
+    if (index >= partOfName || !isFontPath(token)) continue;
+    const start = startOfName(themeContent, index + token.length, names);
+    if (start === undefined) others.push(token);
+    else partOfName = start;
+  }
+  return [...declared, ...others];
 }
 
 /** Add the font files the theme YAML names, resolved relative to the theme file's directory, into `paths`. */
-function collectFontPaths(themePath: string, themeContent: string, isReadable: boolean, paths: Set<string>): void {
-  for (const named of fontFilesNamed(themeContent, isReadable)) {
+function collectFontPaths(themePath: string, themeContent: string, isRead: boolean, paths: Set<string>): void {
+  for (const named of fontFilesNamed(themeContent, isRead)) {
     // The renderer resolves these itself, out of its own bundle; the project has no such file and
     // asking for one produces a warning about a font that is actually working.
     if (RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => named.startsWith(placeholder))) continue;
@@ -249,11 +300,11 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
     const themeContent = input.files[themePath];
     if (themeContent !== undefined) {
       // The theme itself is read even while it does not parse, when nothing is known of what it extends.
-      const chain = projectThemeChain(themePath, themeContent, input.files);
-      // One that was refused, such as for its size, is not read a second time.
-      const refused = new Set(chain.entries.flatMap(({ path, state }) => (state === 'unreadable' && path !== themePath ? [path] : [])));
-      for (const [path, content] of [[themePath, themeContent], ...Object.entries(parentThemeFiles(chain, input.files))]) {
-        collectFontPaths(themePath, content, !refused.has(path), paths);
+      const inherited = parentThemeFiles(projectThemeChain(themePath, themeContent, input.files), input.files);
+      let characters = 0;
+      for (const [path, content] of [[themePath, themeContent], ...Object.entries(inherited)]) {
+        if (path !== themePath) characters += content.length;
+        collectFontPaths(themePath, content, characters <= MOST_PARENT_CHARACTERS, paths);
         collectThemeImagePaths(themePath, content, paths);
       }
     }

@@ -121,6 +121,17 @@ it('finds a setting behind any number of parts that use a value of another part'
   expect(source.definitions).toContainEqual(expect.objectContaining({ path: ['page', 'size'], value: 'A4' }));
 });
 
+/** How many settings are found when one is put behind some mistakes. */
+function foundBehind(mistakes: number): number {
+  const state = EditorState.create({ doc: 'a: ]\n'.repeat(mistakes), extensions: [themeSourceField] });
+  const changes = { from: state.doc.length, insert: 'page:\n  size: A4\n' };
+  return state.update({ changes }).state.field(themeSourceField).source.definitions.length;
+}
+
+it('looks at the first thousand mistakes for a change to a file of which nothing can be read', () => {
+  expect([foundBehind(999), foundBehind(1000)]).toEqual([1, 0]);
+});
+
 it('keeps a value whose change is undone', () => {
   let state = EditorState.create({ doc: 'base:\n  font-color: 333333\ncode: [', extensions: [themeSourceField] });
   state = state.update({ changes: { from: 20, to: 26, insert: 'FF0000' } }).state;

@@ -120,17 +120,20 @@ function sectionsOf(text: string): { readonly text: string; readonly from: numbe
 const MOST_CUTS = 4;
 
 /** The settings of a piece of a file, or of the lines in it above a mistake, and those lines. */
-function readPiece(text: string): { readonly definitions: readonly ThemeDefinition[]; readonly readable: string } {
+function readPiece(text: string): { readonly definitions: readonly ThemeDefinition[]; readonly readable: string; readonly isBroken: boolean } {
   let lines = text.trimEnd().split('\n');
   for (let cuts = 0; cuts <= MOST_CUTS; cuts += 1) {
     const readable = lines.join('\n');
     const { definitions, problem } = readThemeSource(readable);
-    if (problem === undefined) return { definitions, readable };
+    if (problem === undefined) return { definitions, readable, isBroken: cuts > 0 };
     // What is not closed is noticed only below it.
     lines = lines.slice(0, Math.min(problem.line ?? lines.length, lines.length) - 1);
   }
-  return { definitions: [], readable: '' };
+  return { definitions: [], readable: '', isBroken: true };
 }
+
+/** The most parts with a mistake that are looked at for each change to a file of which nothing can be read. */
+const MOST_BROKEN_PARTS = 1000;
 
 /**
  * Read a theme file, also one with a mistake in it.
@@ -139,15 +142,22 @@ function readPiece(text: string): { readonly definitions: readonly ThemeDefiniti
  * @returns Its settings. With a mistake they are those of the parts that can be read by themselves.
  */
 export function readOpenTheme(text: string): OpenThemeSource {
-  const source = readThemeSource(text);
+  return withParts(text, readThemeSource(text), Number.POSITIVE_INFINITY);
+}
+
+/** Complete the reading of a file with its parts when it has a mistake, up to so many that have one. */
+function withParts(text: string, source: ThemeSource, mostBroken: number): OpenThemeSource {
   const { problem } = source;
   if (problem === undefined) return { source, readable: text };
   let line = 0;
+  let broken = 0;
   const pieces: string[] = [];
   const definitions = sectionsOf(text).flatMap((section) => {
     const before = line;
     line += section.text.split('\n').length - 1;
-    const { definitions: found, readable } = readPiece(section.text);
+    if (broken >= mostBroken) return [];
+    const { definitions: found, readable, isBroken } = readPiece(section.text);
+    broken += Number(isBroken);
     pieces.push(readable);
     return found.map((definition) => placedAt(definition, section.from, before));
   });
@@ -199,11 +209,15 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
   update: (value, { docChanged, changes, startState, state }) => {
     if (!docChanged) return value;
     const text = state.doc.toString();
-    const { problem, ...source } = readThemeSource(text);
-    if (problem === undefined) return { source, readable: text };
+    const read = readThemeSource(text);
+    const { problem } = read;
+    if (problem === undefined) return { source: read, readable: text };
     const definitions = moved(value.source.definitions, changes, startState.doc, state.doc);
     // It is another file when nothing is left of the one before.
-    if (definitions.length === 0) return readOpenTheme(text);
+    if (definitions.length === 0) {
+      const isStillUnread = value.problem !== undefined && value.source.definitions.length === 0;
+      return withParts(text, read, isStillUnread ? MOST_BROKEN_PARTS : Number.POSITIVE_INFINITY);
+    }
     return { source: { ...value.source, definitions: withChangedParts(definitions, changes, text), problem }, problem, readable: value.readable };
   },
 });
