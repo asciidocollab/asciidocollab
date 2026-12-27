@@ -36,6 +36,8 @@ A setting whose facts none of these establish gets the kind `unknown`, which the
 
 **Rationale**: **M** a small document takes about 25 ms natively. The wasm engine is slower and degrades when one VM renders many times (`vm-reuse-degradation.mjs`), hence batches and a bounded number of renders per VM. The first task that touches this measures the wasm time; the suite must stay under about one minute, by raising the batch size and not by dropping settings.
 
+**M**, wasm engine, a book with every block type and a theme that changes on each render: 1.5 s to start a VM, 1 s for the first render, then **0.27 to 0.31 s each, with no slowdown over 60 renders** in one VM; 525 MB of memory. So 60 renders for each VM and four VMs side by side give about 240 renders in 20 seconds. One theme sets a value for every setting that does not affect another, so a list of words needs as many renders as its longest list plus one with an invalid word, and not one for each setting.
+
 **Alternatives considered**: *Native Ruby in CI*: faster, but it is not the engine that ships.
 
 ## R4. Effective and inherited values
