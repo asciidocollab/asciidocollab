@@ -119,14 +119,17 @@ interface LostFonts {
   readonly elsewhere: readonly string[];
   /** Those that are nowhere. */
   readonly nowhere: readonly string[];
-  /** How many there are beyond the ones that were looked at. */
+  /** How many there are beyond the ones that are named. */
   readonly more: number;
 }
 
 const NO_LOST_FONTS: LostFonts = { elsewhere: [], nowhere: [], more: 0 };
 
-/** How many missing fonts are looked for and named. A theme can declare thousands, with very long paths. */
-const MOST_LOST_FONTS = 20;
+/** How many missing fonts are looked for beside the other themes. A theme can declare thousands, with very long paths. */
+const MOST_LOST_FONTS = 300;
+
+/** How many are named of those that are elsewhere, and of those that are nowhere. */
+const MOST_NAMED_FONTS = 20;
 
 /** Find the fonts that a theme would not have from its own folder, and whether another theme of its chain has them. */
 function findLostFonts({ families, chain }: ThemeChangePreview, themePath: string, files: ReadonlySet<string>): LostFonts {
@@ -142,7 +145,8 @@ function findLostFonts({ families, chain }: ThemeChangePreview, themePath: strin
     });
     (isBeside ? elsewhere : nowhere).push(font);
   }
-  return { elsewhere, nowhere, more: Math.max(0, all.length - MOST_LOST_FONTS) };
+  const named = { elsewhere: elsewhere.slice(0, MOST_NAMED_FONTS), nowhere: nowhere.slice(0, MOST_NAMED_FONTS) };
+  return { ...named, more: all.length - named.elsewhere.length - named.nowhere.length };
 }
 
 /**
@@ -224,7 +228,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
           {lostFonts.elsewhere.length > 0 && <Note tone="warning">{parentFontsText(lostFonts.elsewhere)}</Note>}
           {lostFonts.nowhere.length > 0 && <Note tone="warning">{fontFilesText(lostFonts.nowhere)}</Note>}
-          {lostFonts.more > 0 && <Note tone="warning">{`${lostFonts.more} more font files are not found.`}</Note>}
+          {lostFonts.more > 0 && <Note tone="warning">{lostFonts.more === 1 ? 'One more font file is not found.' : `${lostFonts.more} more font files are not found.`}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
           {unloadedNow === undefined && <ChangedValues changes={result.changes} />}
         </div>

@@ -52,6 +52,15 @@ describe('the theme that this one is based on', () => {
     expect(dialog().getByText('Spare.ttf is not in the project. The PDF cannot be made without it.')).toBeInTheDocument();
   });
 
+  it('says that moving the themes together helps, also for a font after many that are nowhere', () => {
+    const fonts = Array.from({ length: 21 }, (_, index) => `    F${index}: ${index}.ttf\n`).join('');
+    const files = { 'themes/house-theme.yml': `extends: default\nfont:\n  catalog:\n    merge: true\n${fonts}    Last: last.ttf\n` };
+    open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'themes/last.ttf'] });
+    choose('house-theme.yml');
+    expect(dialog().getByText(/^last\.ttf is not found from the folder of this theme.*into one folder/)).toBeInTheDocument();
+    expect(dialog().getByText('One more font file is not found.')).toBeInTheDocument();
+  });
+
   it('looks for and names only the first of very many fonts, and each folder once', () => {
     const lookUps = jest.spyOn(sandbox, 'resolveSandboxedPath');
     try {
