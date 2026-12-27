@@ -1,0 +1,95 @@
+# Data Model: Easier PDF Theme Editing
+
+Nothing is stored in the database. The theme file is the only record of a theme; everything below is derived from it, generated at development time, or kept in the browser.
+
+## SettingFact (generated, committed)
+
+What is known about one setting. It replaces `ThemeSettingDescriptor`.
+
+| Field | Meaning |
+|---|---|
+| `key` | Dotted name, such as `heading.h1-font-color` |
+| `group` | The part of the document it belongs to (below) |
+| `label` | Plain name shown to members, unique within its group |
+| `description` | One sentence; may be empty |
+| `common` | Whether it is among a group's common settings |
+| `forms` | One or more accepted `ValueForm`s |
+| `defaultValue` | As written in the default theme, when it sets one |
+| `fallsBackTo` | Settings the converter uses, in order, when this one is not set |
+| `sameAs` | Other names of the same setting (older names) |
+| `overrides` | More general settings this one wins over, and when (always, or only for prepress) |
+| `onInvalid` | `ignored`, `misrendered` or `fails`, with what is used instead |
+| `source` | `documentation`, `renderer` or `correction` |
+| `contributedBy` | The extension it belongs to, if any |
+
+**Rules**: keys and `sameAs` names are unique after normalising spelling. Every `fallsBackTo` and `overrides` target exists. A `correction` has a reason.
+
+## ValueForm
+
+| Form | Content |
+|---|---|
+| `colour` | Hex, CMYK or RGB list; whether `transparent` is accepted |
+| `font` | A family name |
+| `length` | Accepted units; whether negative; range if limited |
+| `number` | Whether whole; range if limited |
+| `choice` | Words, each with a plain name |
+| `flag` | On or off, with the words that mean each |
+| `sides` | A form repeated for 1 to 4 parts, with the order of the parts |
+| `pair` | Two values, such as width and height |
+| `text` | Free text, and whether it is AsciiDoc |
+| `image` | An image macro or path |
+| `unknown` | Shown as written, never judged |
+
+## SettingFamily
+
+Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts.
+
+## SettingGroup
+
+Page · Text · Headings · Links and inline · Lists · Code · Quotes · Admonitions · Sidebars and examples · Tables · Images and captions · Title page · Contents · Header and footer · Footnotes and index · Fonts · Roles · Extensions. The order is fixed. Every fact belongs to exactly one.
+
+## ThemeSource (derived from the text)
+
+| Field | Meaning |
+|---|---|
+| `definitions` | Each place a setting is written: key, spelling, value text, position, line, parts |
+| `parents` | The `extends` targets, in order |
+| `families` | Declared fonts, and whether they are merged |
+| `unrecognised` | Definitions matching no fact and no family |
+| `problem` | Message and line, when the text cannot be read |
+
+## ThemeChain
+
+The edited theme and all its ancestors in load order. Each entry has a name, a kind (`bundled` or `project`), its path and text, and a state: `loaded`, `missing`, `unreadable`, `outside-project`, `unsupported-name`, `repeated` or `too-many`. With any project parent missing or unreadable, the chain is `broken` and inherited values are `unknown`.
+
+## EffectiveSetting
+
+What a control shows.
+
+| Field | Meaning |
+|---|---|
+| `state` | `defined`, `inherited` or `unknown` |
+| `written` | The text in this file, when defined |
+| `value` | The value the renderer uses |
+| `origin` | The theme and line it comes from, or the more general setting it follows |
+| `judgement` | `accepted`, `calculated`, `not-accepted` (with the consequence) or `not-judged` |
+| `equalsInherited` | Whether a defined value equals the inherited one at present |
+| `ineffective` | Other definitions of the setting that have no effect, with their lines |
+| `overriddenBy` | More specific settings or project options that win |
+| `usedBy` | Definitions in this file calculated from it |
+
+## ThemeEdit
+
+`set value` · `set part` · `reset` · `follow parent` (several keys) · `set parents` · `use project font`. The result is a list of text edits or a refusal with a reason.
+
+**States of a setting**
+
+```text
+inherited ──set──▶ defined ──reset / follow parent──▶ inherited
+defined ──parent changes──▶ defined      (value stays; equalsInherited may change)
+inherited ──parent changes──▶ inherited  (value follows)
+```
+
+## Browser preferences
+
+`themeEditorView`: `design` (default) or `yaml`. `themeEqualValuesFolded`: true by default. Neither is sent to the account.

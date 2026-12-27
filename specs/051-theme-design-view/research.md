@@ -1,0 +1,135 @@
+# Research: Easier PDF Theme Editing
+
+Measurements marked **M** were made on 2026-12-27 with the vendored asciidoctor-pdf 2.3.24 under native Ruby 3.3.8, rendering one small book per case and comparing it with the same book under `extends: default`.
+
+## R1. Where the facts about settings come from
+
+**Decision**: Three inputs, in rising order of authority.
+
+1. **Official documentation** for the pinned version: the "Key / Value Type / default" tables in `docs/modules/theme/pages/*.adoc` at the tag `v2.3.24`. A script extracts them into a committed file. It downloads the tag's archive only when run by hand, checks it against a recorded checksum, and is never part of a build.
+2. **The gem's own source**, as today (`default-theme.yml`, `base-theme.yml`, keys read in `lib/`), extended to keys the converter builds from parts (`theme[%(#{category}_border_width)]`).
+3. **A reviewed corrections file**, hand-written, for what the renderer does differently from the documentation. Every entry has a reason, and an engine test proves it.
+
+A setting whose facts none of these establish gets the kind `unknown`, which the editor shows as written.
+
+**Rationale**: The current list is inferred from two example themes plus literal `@theme.x` reads. It therefore misses about 390 documented settings and gives 78 of the 279 shared ones a different kind. The bundled `theming-guide.adoc` is only a pointer to the documentation site, so the tables have to come from the tag.
+
+**Alternatives considered**: *Extending the suffix rules*: they are what produced the wrong kinds. *A hand-written list*: goes stale at the next version. *Reading the site at build time*: builds must not depend on a network.
+
+## R2. What the renderer does with a wrong value
+
+**M**. There are three outcomes, and the message must say which applies.
+
+| Outcome | Measured examples |
+|---|---|
+| **Ignored**, a fallback is used | unknown `page.size` (A4), `page.layout`, `page.mode`, `text-transform`, border style of a sidebar or thematic break, `table.align`; and `page.margin-left`, which is no setting |
+| **Changes the page wrongly**, without a message | `page.margin: big`, `base.font-size: big`, `heading.h2-font-size: big`, `sidebar.border-width: thick`, `footer.vertical-align: weird`, `conum.glyphs: bananas`, `page.initial-zoom: bananas` |
+| **Stops the export** | `heading.font-color: red` or `blue-ish`, unknown `font-family`, unknown `font-style`, `base.text-align: middle`, `base.line-height: tall`, `sidebar.padding: lots`, `toc.indent: lots`, `table.border-style: double` |
+
+**Decision**: Each fact carries `onInvalid: 'ignored' | 'misrendered' | 'fails'`, by value kind with exceptions by key. A value that stops the export is an error, the other two are warnings. The text names the consequence ("The PDF cannot be made while this is here", "The PDF uses A4 instead").
+
+**Consequence**: `table.border-style: double` is offered today and breaks the export. `smallcaps` works but is marked as an error today. `justify` on `table.align` has no effect but is offered.
+
+## R3. Proving that accepted words work
+
+**Decision**: An engine test, run with `test:engine` against the shipped wasm engine, checks for every setting with a list of words that (a) no word makes the render fail and (b) each word differs from an invalid one, or is recorded as the default. Independent settings share one render; a setting is rendered alone only to find a culprit.
+
+**Rationale**: **M** a small document takes about 25 ms natively. The wasm engine is slower and degrades when one VM renders many times (`vm-reuse-degradation.mjs`), hence batches and a bounded number of renders per VM. The first task that touches this measures the wasm time; the suite must stay under about one minute, by raising the batch size and not by dropping settings.
+
+**Alternatives considered**: *Native Ruby in CI*: faster, but it is not the engine that ships.
+
+## R4. Effective and inherited values
+
+**Decision**: Compute them in TypeScript by extending the cascade in `packages/shared/src/print-appearance`. It already parses themes, resolves `$variables`, arithmetic and deprecated names, and reproduces Ruby's number handling. It gains:
+
+- a **chain loader** that follows `extends` in the renderer's order: parents first, each file loaded once unless marked `!important`, a list applied left to right;
+- the **bundled themes** as generated text, for all nine names;
+- the loader's **fallbacks** for themes outside the bundled directory (`base_text_align`, `code_font_family` and so on);
+- for each key, the **file and line** that supplied the value;
+- **fallback keys**, such as `heading.h1-font-color` → `heading.font-color` → `base.font-color`, as facts taken from the converter.
+
+An engine test compares the result with what `ThemeLoader.load_theme` returns for every theme file kept in the repository and for constructed chains. Where a value cannot be computed, it is `unknown`.
+
+**Rationale**: Controls must answer within 100 ms and also while the sample is rendering, but the engine renders one thing at a time and may be busy for seconds. Asking it for each keystroke is not possible. The comparison test keeps the engine the authority (Constitution XI). This is value display, not PDF generation, so the ban on a JavaScript PDF fallback is not touched.
+
+**Finding, M**: A theme that extends `default` and sets `base.font-size: 20` still has second-level headings at 22 pt and `base.font-size-large` at 13. The renderer calculates a parent's values when it loads the parent, before the child changes anything. Raising the body size therefore does **not** scale the headings. The cascade already works this way, so the values shown are right, but a member will not expect it. The control for a setting that the parent used in calculations says so (spec, Edge Cases).
+
+## R5. Parent themes in the sample, the preview and the export
+
+**M**: `extends: ./p-theme.yml`, `extends: p` and `extends: [default, ./p-theme.yml]` all work. When a parent is missing, the renderer drops the **whole** theme, including the member's own settings, and uses its default theme with only a log message. A circle ends by itself, because each file loads once.
+
+The live sample currently receives only the edited theme, so any theme extending a project file is shown as the default theme. The export receives all project themes and is not affected.
+
+**Decision**:
+
+- The sample's snapshot includes every project theme in the chain. They come from the existing auxiliary text cache, which already holds all theme files and refreshes on every content change.
+- The print-style preview layers the same chain instead of reporting it as unsupported.
+- Only `.yml` files can be extended by path: the loader adds `-theme.yml` to any other name, so `./house-theme.yaml` never resolves. A `.yaml` parent is reported, and is not offered as a parent.
+- A parent path is resolved by the existing sandbox path resolver; anything outside the project is refused and reported. A chain is limited to 32 files.
+
+## R6. Changing one value in the file
+
+**Decision**: A pure function plans the change: `(document text, change) → text edits | refusal`. It finds places through the source ranges of the `yaml` package's syntax tree, which the shared parser already uses. It never prints the document again.
+
+- Value present: replace only the value's range, keeping its quoting style. All-digit colours are quoted.
+- Value absent: insert under the deepest existing parent mapping, after its last child, with that mapping's indentation; otherwise add the needed headings at the end.
+- One part of a list: replace that element. Shorthand is extended in the renderer's order (1 → 4 equal, 2 → vertical and horizontal, 3 → top, sides, bottom).
+- Reset: remove every definition of the same setting in all its spellings, and headings left empty. Comments stay.
+- Refusal, with a reason, for text that does not parse and for places inside anchors, aliases or merge keys, where one edit would change something else. The YAML view remains available.
+
+After planning, the function applies the edit to a copy and parses it. If any other setting differs, it refuses. This check makes "nothing else changes" hold by construction.
+
+**Alternatives considered**: *`yaml`'s `Document.toString()`*: rewrites spacing and quotes. *The line reader `theme-yaml.ts`*: cannot see lists, several lines, flow mappings or anchors; completion, hover and warnings keep using it for the cursor's place.
+
+## R7. One text, two views
+
+**Decision**: The CodeMirror view stays mounted under both views and is hidden, not destroyed, in Design. Design controls send their edits to it as ordinary transactions. Collaboration, undo, saving and the sample then work as they do for typing, with nothing new to synchronise.
+
+- A programmatic transaction is **not** stopped by a read-only editor, so the one function that applies edits checks write access and the connection state itself.
+- Each edit is planned against the current text at the moment it is applied, never against the text the control was drawn from.
+- Each edit is its own undo step: `stopCapturing()` on the Yjs undo manager, or `isolateHistory` without collaboration. `collabExtensions` must therefore also return its undo manager.
+- A colour drag changes only the control's own swatch. The file changes when the picker is released, or after a pause of 400 ms.
+
+**Alternatives considered**: *Editing `Y.Text` directly*: a second write path with its own undo, and none for files without collaboration.
+
+## R8. Controls
+
+| Kind | Control |
+|---|---|
+| Colour | New `ColourField` in `components/ui`: a swatch button that can show "none", "not accepted" or "calculated", a text field, and the browser's own colour picker behind the button |
+| Font, choice, on/off, page size | `Select`, with an extra row for the file's own value when it is not one of the choices |
+| Size, number | `Stepper` with a new typed value, `StepperInput` (role `spinbutton`), and a unit `Select` |
+| Four sides | Four of the above, with a switch between "all sides" and "each side" |
+| Text, expression, unknown | Text field, showing the calculated result where there is one |
+
+**Rationale**: `components/AGENTS.md` asks to extend the shared components. The browser's picker needs no dependency, is accessible, and opens the system's own chooser. It cannot show "no colour" (it shows black), which is why the swatch button carries that state.
+
+**Alternatives considered**: *`react-colorful`* (MIT, small): a consistent look, but another dependency for something the browser does.
+
+## R9. Controls in the YAML view
+
+**Decision**: A small button after each value whose kind is known, plus `Alt-Enter` at the cursor, opens the same control in an `AnchoredPopup`. `Escape` closes it and returns to the cursor. Buttons are drawn for visible lines only. The value's text is no longer replaced by a widget, so selecting and copying always see the file's text.
+
+## R10. Remembering the view
+
+**Decision**: The view (`design` or `yaml`) and whether equal values are folded are stored in the browser, like the left panel's tab and the preview panel. They are not part of the account.
+
+**Rationale**: Every existing "which panel do I see" preference works this way. Account storage would need a database migration, an API change and a domain change for a choice made with one click. **Consequence**: a new browser starts in Design again.
+
+## R11. Project options that override the theme
+
+**Decision**: A small table maps project options to settings: page size, page layout and hyphenation. The control shows the option's value and leads to the project's options. The sample does not apply these options, as today, and the control says that exports do.
+
+## R12. Project fonts
+
+**M**: A font catalogue without `merge: true` replaces the inherited one and stops the export, because the inherited fonts vanish. A family declared with only a `normal` file also stops the export as soon as bold text appears. A family declared with a single file for all styles works.
+
+**Decision**: Font files are grouped into families by the names inside the files, read in the browser, and by file name when that fails. Picking a family writes `font.catalog.merge: true` and all four styles. A missing style points to the closest file that exists, and the member is told which. The declaration and the setting are one edit and one undo step.
+
+If the theme already has a catalogue without `merge` that declares the fonts it uses, the family is added to it and `merge` is not touched.
+
+## R13. A new theme file
+
+**Decision**: Two comment lines and `extends: default`. The parity suite proves that it renders the sample like no theme at all. Existing files are not touched.
+
+**Alternatives considered**: Keeping the copy: rejected by the owner during clarification.

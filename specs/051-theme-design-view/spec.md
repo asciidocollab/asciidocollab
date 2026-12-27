@@ -152,10 +152,11 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 - **What a theme inherits varies.** A theme may build on the default theme, the renderer's plainer base theme, another theme file, or nothing. Inherited values and the result of a reset must follow the theme's own choice. An earlier full copy names no parent, so a reset there does not necessarily return the default theme's value.
 - **The parent changes.** Inherited values follow it, including when a colleague edits the parent while this theme is open. A value equal to the parent's today may differ tomorrow, so equality is never called unneeded or cleaned up automatically.
+- **Values a parent calculated do not follow a change here.** When a theme extends the default theme and raises the body text size, the headings keep their size, because the parent calculated them from its own body size. The control for such a setting says so.
 - **Several parents.** A theme may extend a list of themes, and each of those may extend others. Later ones override earlier ones, and the member can see which theme a value comes from.
 - **Themes that extend each other in a circle** must be reported, and must not block the view.
 - **The parent theme is missing or unreadable.** Inherited values are shown as unknown, never as a guess.
-- **The parent is renamed, moved or deleted** while other themes extend it. Those themes say that their parent cannot be found.
+- **The parent is renamed, moved or deleted** while other themes extend it. Those themes say that their parent cannot be found, and that exports then ignore the whole theme, including its own settings.
 - **One setting, several places.** The renderer accepts the same thing in different ways:
   - *Spelling*: nested or on one line, with hyphens or underscores (`heading.h1-font-size`, `heading_h1_font_size`).
   - *Older names*: `heading.align` for `heading.text-align`, or `blockquote` for `quote`.
@@ -218,7 +219,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-014**: Setting something not yet in the file MUST add only that setting and any heading lines it needs.
 - **FR-015**: Resetting a setting MUST remove it, and any heading left with nothing beneath it, without removing comments or making the file unreadable.
 - **FR-016**: Values a control cannot represent MUST be shown as written, MUST be editable as text, and MUST NOT be altered unless the member edits them.
-- **FR-016a**: A value in the file that the renderer would not accept MUST be shown as written and marked as not accepted, with the reason and the way to correct it. It MUST NOT be shown as a valid choice, or be corrected, replaced or removed without the member's action.
+- **FR-016a**: A value in the file that the renderer would not accept MUST be shown as written and marked as not accepted, with the reason, the way to correct it, and what it does to the PDF: ignored, shown wrongly, or no PDF at all. It MUST NOT be shown as a valid choice, or be corrected, replaced or removed without the member's action.
 - **FR-016b**: One wrong value MUST NOT prevent the member from changing any other setting while the file can still be read as a theme.
 - **FR-016c**: Wrong values MUST be detected for every kind of setting whose accepted values are known, including sizes, spacing, page sizes and numbers, which the YAML editor does not check today. Both views MUST judge a value the same way and MUST NOT mark a value the renderer accepts.
 - **FR-017**: When the file cannot be read as a theme, the Design view MUST explain the problem, lead to its line, and make no edits.
