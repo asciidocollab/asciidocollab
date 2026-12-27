@@ -300,3 +300,18 @@ describe('createThemeDiagnosticsSource', () => {
     expect(lint('page:\n  colour-scheme: dark', [CONTRIBUTED])).toEqual([]);
   });
 });
+
+describe('themeDiagnostics — a line that another one replaces', () => {
+  it.each([
+    ['the same setting in another spelling', 'base:\n  font-size: 10\nbase_font_size: 12', ['font-size'], 3],
+    ['a block that comes again', 'base:\n  font-size: 10\n  align: left\nbase:\n  font-size: 12', ['font-size', 'align'], 4],
+  ])('says which line counts: %s', (_label, text, names, line) => {
+    const found = themeDiagnostics(text);
+    expect(found.map(({ from, to }) => text.slice(from, to))).toEqual(names);
+    for (const { message, severity } of found) expect([message, severity]).toEqual([`This has no effect, because line ${line} replaces it.`, 'warning']);
+  });
+
+  it('is not judged for its value as well', () => {
+    expect(messages('page:\n  size: bananas\npage_size: A5')).toEqual(['This has no effect, because line 3 replaces it.']);
+  });
+});

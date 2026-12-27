@@ -1,0 +1,78 @@
+import { readThemeSource } from '@asciidocollab/shared/theme';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { chainProblem, circularParent, parentLabel, parentOptions, parentsText } from '@/lib/theme-editing/parent-themes';
+
+const chainOf = (text: string, files: Record<string, string> = {}, path = 'themes/mine.yml') => projectThemeChain(path, text, files);
+const textOf = (text: string) => parentsText(readThemeSource(text));
+const own = (files: Record<string, string>, text = 'extends: default', parents = ['default']) =>
+  parentOptions('themes/mine.yml', files, chainOf(text, files), parents).filter(({ path }) => path !== undefined);
+
+describe('what a parent is called', () => {
+  it.each([
+    ['default', 'Default theme'],
+    ['base !important', 'Base theme'],
+    ['./brand/house-theme.yml', 'house-theme.yml'],
+  ])('%s is %s', (name, label) => expect(parentLabel(name)).toBe(label));
+
+  it.each([
+    ['extends: default', 'the default theme'],
+    ['extends: ./house-theme.yml', 'house-theme.yml'],
+    ['extends: [default, ./house-theme.yml]', 'the themes it is based on'],
+    ['base:\n  font-size: 12', 'the built-in values'],
+  ])('in a sentence, %j is %s', (text, words) => expect(textOf(text)).toBe(words));
+});
+
+describe('the themes to choose from', () => {
+  it('has those of the renderer first, with the usual one at the top', () => {
+    expect(parentOptions('mine.yml', {}, chainOf(''), [])[0]).toMatchObject({ value: 'default', label: 'Default theme' });
+  });
+
+  it('names the files of the project from the folder of the open theme, without that theme and without .yaml', () => {
+    const files = { 'themes/mine.yml': '', 'themes/b.yml': '', 'brand/a.yml': '', 'c.yml': '', 'themes/d.yaml': '', 'themes/e.txt': '' };
+    expect(own(files).map(({ value, label, description }) => [value, label, description])).toEqual([
+      ['./../brand/a.yml', 'a.yml', 'In brand'],
+      ['./b.yml', 'b.yml', 'In themes'],
+      ['./../c.yml', 'c.yml', undefined],
+    ]);
+  });
+
+  it('keeps the way in which the file writes the present one', () => {
+    expect(own({ 'themes/b.yml': 'extends: default' }, 'extends: ././b.yml', ['././b.yml'])[0]?.value).toBe('././b.yml');
+  });
+
+  it('offers names that find the file again', () => {
+    const files = { 'brand/a.yml': 'extends: default' };
+    const [option] = own(files);
+    expect(chainOf(`extends: ${option?.value}`, files)).toMatchObject({ broken: false });
+  });
+});
+
+describe('what is wrong with a parent', () => {
+  it.each([
+    ['extends: ./gone.yml', {}, 'gone.yml is not in this project.'],
+    ['extends: ./b.yml', { 'themes/b.yml': 'base:\n  a: [\n' }, /^b\.yml cannot be read because of a mistake in line \d+\.$/],
+    ['extends: ./../../out.yml', {}, /outside this project/],
+    ['extends: ./b.yaml', { 'themes/b.yaml': 'extends: default' }, /ends in \.yaml/],
+  ])('%s', (text, files, words) => {
+    expect(chainProblem(chainOf(text, files))).toEqual(typeof words === 'string' ? words : expect.stringMatching(words));
+  });
+
+  it('finds the mistake in the parent of a parent', () => {
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toBe('gone.yml is not in this project.');
+  });
+
+  it('has nothing to say when all of them can be used', () => {
+    expect(chainProblem(chainOf('extends: default'))).toBeUndefined();
+    expect(circularParent(chainOf('extends: default'))).toBeUndefined();
+  });
+
+  it('names the theme that is based on the open one in turn', () => {
+    const files = { 'themes/b.yml': 'extends: ./mine.yml\nbase:\n  font-size: 9\n', 'themes/mine.yml': 'extends: ./b.yml\n' };
+    expect(circularParent(chainOf('extends: ./b.yml\n', files))).toBe('b.yml');
+  });
+
+  it('says when there are too many', () => {
+    const files = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`themes/t${index}.yml`, `extends: ./t${index + 1}.yml`]));
+    expect(chainProblem(chainOf('extends: ./t0.yml', files))).toMatch(/more themes than can be read/);
+  });
+});

@@ -1,0 +1,154 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EditableDesign } from '../../../helpers/editable-design';
+import { openOptions } from '../../../helpers/select';
+import { tooltipOf } from '../../../helpers/tooltip';
+
+const HOUSE = 'extends: default\nbase:\n  font-size: 14\nlink:\n  font-color: 0B7285\n';
+
+function open(start: string, properties: Partial<React.ComponentProps<typeof EditableDesign>> = {}) {
+  return render(<EditableDesign start={start} files={{ 'house-theme.yml': HOUSE }} {...properties} />);
+}
+const file = () => screen.getByTestId('file').textContent;
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const basedOn = () => screen.getByRole('combobox', { name: 'Based on' });
+const dialog = () => within(screen.getByRole('dialog'));
+const optionCalled = (label: string) => openOptions(basedOn()).find(({ textContent }) => textContent?.startsWith(label));
+function choose(label: string) {
+  fireEvent.keyDown(optionCalled(label) ?? basedOn(), { key: 'Enter' });
+}
+const list = (name: string) => screen.getByRole('button', { name });
+const names = () => screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
+const typeAsColleague = (text: string) => fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: text } });
+
+describe('the theme that this one is based on', () => {
+  it('shows what another one changes before it is chosen', async () => {
+    open('extends: default\nbase:\n  font-size: 12\n');
+    expect(basedOn()).toHaveTextContent('Default theme');
+    choose('house-theme.yml');
+    expect(file()).toBe('extends: default\nbase:\n  font-size: 12\n');
+    expect(dialog().getByRole('status')).toHaveTextContent('2 values change in the PDF. What this theme sets itself stays as it is.');
+    expect(dialog().getByRole('row', { name: 'Links and inline › Link colour 428BCA 0B7285' })).toBeInTheDocument();
+    press('Base it on this');
+    expect(file()).toBe("extends: './house-theme.yml'\nbase:\n  font-size: 12\n");
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(basedOn()).toHaveTextContent('house-theme.yml');
+  });
+
+  it('changes nothing when the member cancels', () => {
+    open('extends: default\n');
+    choose('house-theme.yml');
+    press('Cancel');
+    expect(file()).toBe('extends: default\n');
+  });
+
+  it('cannot be a theme that the PDF could not use, and says why', () => {
+    open('extends: default\n', { files: { 'broken.yml': 'base: [\n' } });
+    choose('broken.yml');
+    expect(dialog().getByRole('alert')).toHaveTextContent(/broken\.yml cannot be read because of a mistake.*nothing from this one/);
+    expect(dialog().getByRole('button', { name: 'Base it on this' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says that one theme replaces several', () => {
+    open('extends: [default, ./house-theme.yml]\n');
+    expect(basedOn()).toHaveTextContent('Default theme, then house-theme.yml');
+    choose('Default theme');
+    expect(dialog().getByText(/based on 2 others: Default theme, then house-theme\.yml\. This one replaces them all/)).toBeInTheDocument();
+    press('Base it on this');
+    expect(file()).toBe('extends: default\n');
+  });
+
+  it('explains a missing parent, and offers others', () => {
+    open('extends: ./gone.yml\nbase:\n  font-size: 17\n');
+    expect(screen.getByText(/gone\.yml is not in this project\. Until that is corrected, the PDF uses the default theme and nothing from this one/)).toBeInTheDocument();
+    expect(basedOn()).toHaveTextContent('gone.yml');
+    choose('Default theme');
+    expect(dialog().getByText(/At present the PDF uses the default theme/)).toBeInTheDocument();
+    expect(dialog().getByRole('row', { name: /Text › Size 10\.5.* 17/ })).toBeInTheDocument();
+  });
+
+  it('explains two themes that are based on each other', () => {
+    open('extends: ./house-theme.yml\nbase:\n  font-size: 17\n', { files: { 'house-theme.yml': 'extends: ./my-theme.yml\nlink:\n  font-color: 0B7285\n', 'my-theme.yml': 'extends: ./house-theme.yml\n' } });
+    expect(screen.getByText(/house-theme\.yml is based on this theme as well\. The PDF reads each theme once/)).toBeInTheDocument();
+  });
+
+  it('offers the default theme to a full copy that is based on none', () => {
+    open('base:\n  font-size: 10.5\n');
+    expect(screen.getByText(/based on no other, so every value in it counts as its own/)).toBeInTheDocument();
+    press('Base it on the default theme');
+    press('Base it on this');
+    expect(file()).toBe('extends: default\nbase:\n  font-size: 10.5\n');
+    expect(screen.getByRole('button', { name: '1 value equal to the default theme' })).toBeInTheDocument();
+  });
+
+  it('cannot be changed by a viewer', async () => {
+    open('base:\n  font-size: 12\n', { disabledReason: 'You can view this theme.' });
+    expect(basedOn()).toHaveAttribute('aria-disabled', 'true');
+    expect(await tooltipOf(basedOn())).toBe('You can view this theme.');
+    expect(screen.queryByRole('button', { name: 'Base it on the default theme' })).not.toBeInTheDocument();
+  });
+
+  it('says why when a colleague made the file unreadable meanwhile', () => {
+    open('extends: default\n');
+    choose('house-theme.yml');
+    typeAsColleague('base: [\n');
+    press('Base it on this');
+    expect(dialog().getByRole('alert')).toBeInTheDocument();
+    expect(file()).toBe('base: [\n');
+  });
+});
+
+describe('values equal to those of the parent', () => {
+  const EQUAL = 'extends: ./house-theme.yml\nbase:\n  font-size: 14\n  align: center\nlink:\n  font-color: 0B7285\n';
+
+  it('are counted, and listed on request', () => {
+    open(EQUAL);
+    expect(list('2 values equal to house-theme.yml')).toHaveAttribute('aria-expanded', 'false');
+    press('2 values equal to house-theme.yml');
+    expect(names()).toEqual([expect.stringMatching(/^Text › Size14/), 'Links and inline › Link colour0B7285']);
+    expect(screen.getByText(/stay as they are, even when house-theme\.yml changes/)).toBeInTheDocument();
+  });
+
+  it('follow the parent when the member says so, and the others stay', () => {
+    open(EQUAL);
+    press('2 values equal to house-theme.yml');
+    expect(list('Let them follow')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Links and inline › Link colour/ }));
+    press('Let 1 follow');
+    expect(file()).toBe('extends: ./house-theme.yml\nbase:\n  font-size: 14\n  align: center\n');
+    expect(screen.getByText('1 value now follows house-theme.yml.')).toBeInTheDocument();
+    expect(list('1 value equal to house-theme.yml')).toBeInTheDocument();
+  });
+
+  it('can all be chosen at once', () => {
+    open(EQUAL);
+    press('2 values equal to house-theme.yml');
+    press('Select all');
+    press('Select none');
+    expect(list('Let them follow')).toBeInTheDocument();
+    press('Select all');
+    press('Let 2 follow');
+    expect(file()).toBe('extends: ./house-theme.yml\nbase:\n  align: center\n');
+    expect(screen.queryByRole('button', { name: /equal to/ })).not.toBeInTheDocument();
+  });
+
+  it('leave out one that a colleague changed after it was chosen', () => {
+    open(EQUAL);
+    press('2 values equal to house-theme.yml');
+    press('Select all');
+    typeAsColleague(EQUAL.replace('font-size: 14', 'font-size: 15'));
+    press('Let 1 follow');
+    expect(file()).toContain('font-size: 15');
+    expect(file()).not.toContain('0B7285');
+  });
+
+  it('are not counted when the parent cannot be used', () => {
+    open('extends: ./gone.yml\nbase:\n  font-size: 14\n');
+    expect(screen.queryByRole('button', { name: /equal to/ })).not.toBeInTheDocument();
+  });
+
+  it('cannot be chosen by a viewer', () => {
+    open(EQUAL, { disabledReason: 'You can view this theme.' });
+    press('2 values equal to house-theme.yml');
+    expect(screen.getAllByRole('checkbox')[0]).toBeDisabled();
+  });
+});

@@ -9,7 +9,8 @@ loadThemeChain({ path, text, resolvePath, readTheme }): ThemeChain
     // readTheme: (projectPath) => string | undefined
 effectiveSettings(source, chain, facts, projectOptions): ReadonlyMap<string, EffectiveSetting>
 planThemeEdit(text, edit, facts, takenNames): { edits: TextEdit[] } | { refused: Reason }
-previewParentChange(source, chain, edit): ChangedValue[]     // what would look different
+previewThemeChange(theme, edit): { changes: ChangedValue[]; chain: ThemeChain } | { refused: Reason }
+    // what would look different, with another parent or with values that follow theirs again
 ```
 
 **Guarantees of `planThemeEdit`**

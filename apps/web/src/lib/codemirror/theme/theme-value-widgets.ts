@@ -91,8 +91,7 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     if (found === undefined) continue;
     const { fact, family } = found;
     const [{ kind }] = fact.forms;
-    // Another parent changes everything in the theme, which is more than one value.
-    if (kind === 'map' || kind === 'unknown' || fact.key === 'extends') continue;
+    if (kind === 'map' || kind === 'unknown') continue;
     const written = definition.text.trim();
     const colour = kind === 'colour' ? themeColourToCss(written) : null;
     const fontName = kind === 'font' && typeof definition.value === 'string' && !definition.value.startsWith('$') ? definition.value : '';

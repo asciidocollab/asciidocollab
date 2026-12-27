@@ -1,0 +1,97 @@
+/**
+ * @file What a change to a theme file would make different in the PDF, worked out before it is made.
+ */
+import { effectiveSettings, readThemeSource, type EffectiveSetting, type SettingFact, type ThemeChain } from '@asciidocollab/shared/theme';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { planThemeEdit, type ThemeEdit, type ThemeEditContext, type ThemeEditRefusal } from './plan-theme-edit';
+import { settingGroups } from './setting-lists';
+import { valueLabel, type Settings } from './setting-origin';
+import { applyTextEdits } from './theme-text';
+
+/** A theme file among the files of its project. */
+export interface ThemeInProject extends ThemeEditContext {
+  /** What the file says. */
+  readonly text: string;
+  /** Its project path. */
+  readonly path: string;
+  /** The project files held at present, by project path. */
+  readonly files: Readonly<Record<string, string>>;
+  /** Every setting, with those of the enabled extensions. */
+  readonly facts: readonly SettingFact[];
+}
+
+/** A value that would be another one. */
+export interface ChangedValue {
+  /** The dotted name of the setting. */
+  readonly key: string;
+  /** The setting on the side that has it, for its name. */
+  readonly setting: EffectiveSetting;
+  /** The value at present. */
+  readonly before: ValueLook;
+  /** The value after the change. */
+  readonly after: ValueLook;
+}
+
+/** A value as members read it. */
+export interface ValueLook {
+  /** Such as "12 pt" or "Centre". */
+  readonly label: string;
+  /** What the renderer has, for a colour to be painted. */
+  readonly value: unknown;
+  /** Whether the PDF would not accept it. */
+  readonly isWrong: boolean;
+}
+
+/** What a change comes to. */
+export interface ThemeChangePreview {
+  /** The values that would differ, in the order of the document. */
+  readonly changes: readonly ChangedValue[];
+  /** The theme with those it would extend. */
+  readonly chain: ThemeChain;
+}
+
+/** What the renderer uses when it cannot use a theme. */
+const WITHOUT_THEME = 'extends: default\n';
+
+/** Neither has a look of its own: what they give the theme is in the other settings. */
+const WITHOUT_LOOK: ReadonlySet<string> = new Set(['font.catalog', 'font.fallbacks']);
+
+const NOTHING: ValueLook = { label: 'Not set', value: undefined, isWrong: false };
+
+function lookOf(key: string, settings: Settings): ValueLook {
+  const setting = settings.get(key);
+  if (setting === undefined) return NOTHING;
+  const isWrong = setting.judgement?.state === 'not-accepted';
+  return { label: valueLabel(key, setting, setting.value), value: setting.value, isWrong };
+}
+
+/** The settings of a theme in the PDF, which are those of the default theme when it cannot be used. */
+function usedSettings({ path, files, facts }: ThemeInProject, text: string): { readonly settings: Settings; readonly chain: ThemeChain } {
+  const chain = projectThemeChain(path, text, files);
+  if (!chain.broken) return { chain, settings: effectiveSettings({ source: readThemeSource(text, facts), chain, facts }) };
+  return { chain, settings: effectiveSettings({ source: readThemeSource(WITHOUT_THEME, facts), chain: projectThemeChain(path, WITHOUT_THEME, {}), facts }) };
+}
+
+/**
+ * Work out what a change would make different, such as another parent or values that follow it again.
+ *
+ * @param theme - The file and what is around it.
+ * @param edit - What would be done to the file.
+ * @returns The values that differ, or the reason why the change cannot be made.
+ */
+export function previewThemeChange(theme: ThemeInProject, edit: ThemeEdit): ThemeChangePreview | { readonly refused: ThemeEditRefusal } {
+  const plan = planThemeEdit(theme.text, edit, theme);
+  if ('refused' in plan) return plan;
+  const { settings: before } = usedSettings(theme, theme.text);
+  const { settings: after, chain } = usedSettings(theme, applyTextEdits(theme.text, plan.edits));
+  // After comes first, so that a setting that both have is named as it will be.
+  const all = settingGroups(new Map([...before, ...after]));
+  const changes = all.flatMap(({ entries }) =>
+    entries.flatMap(({ key, setting }): ChangedValue[] => {
+      if (WITHOUT_LOOK.has(key)) return [];
+      const change = { key, setting, before: lookOf(key, before), after: lookOf(key, after) };
+      return change.before.label === change.after.label && change.before.isWrong === change.after.isWrong ? [] : [change];
+    }),
+  );
+  return { changes, chain };
+}

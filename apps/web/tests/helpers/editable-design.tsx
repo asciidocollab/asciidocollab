@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { effectiveSettings, readThemeSource, resolveThemeChain, themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
 import { DesignView } from '@/components/theme-editor/design/design-view';
+import { ParentThemeDialog } from '@/components/theme-editor/design/parent-theme';
 import { useDesignState } from '@/components/theme-editor/design/use-design-state';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { applyTextEdits } from '@/lib/theme-editing/theme-text';
 import { planThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { themePalette } from '@/lib/theme-editing/theme-palette';
+import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 
 interface EditableDesignProperties {
   /** The theme file at the start. */
@@ -20,6 +22,8 @@ interface EditableDesignProperties {
 /** The Design view over a theme file in memory, whose text is shown beside it. */
 export function EditableDesign({ start, files = {}, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
   const [text, setText] = useState(start);
+  const [proposed, setProposed] = useState<string>();
+  const [isEqualFolded, setEqualFolded] = useState(true);
   const state = useDesignState();
   const source = readThemeSource(text, facts);
   const chain = projectThemeChain('my-theme.yml', text, files);
@@ -27,21 +31,27 @@ export function EditableDesign({ start, files = {}, facts = themeSettingFacts(),
   const { fontFamilies, values } = resolveThemeChain(chain).result;
   const theme = { families: fontFamilies, path: 'my-theme.yml', fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: themePalette(settings) };
   const { problem } = source;
+  const effective = { text, files, settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) };
+  const change = (edit: ThemeEdit) => {
+    const plan = planThemeEdit(text, edit, { facts, settings, families: fontFamilies });
+    if ('refused' in plan) return plan;
+    setText(applyTextEdits(text, plan.edits));
+    return { done: true } as const;
+  };
   return (
     <>
       <DesignView
-        effective={{ settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) }}
+        effective={effective}
+        onProposeParent={setProposed}
+        isEqualFolded={isEqualFolded}
+        onFoldEqual={setEqualFolded}
         facts={facts}
         state={state}
         disabledReason={disabledReason}
         onShowInYaml={onShowInYaml}
-        onEdit={(edit) => {
-          const plan = planThemeEdit(text, edit, { facts, settings, families: fontFamilies });
-          if ('refused' in plan) return plan;
-          setText(applyTextEdits(text, plan.edits));
-          return { done: true };
-        }}
+        onEdit={change}
       />
+      {proposed !== undefined && <ParentThemeDialog proposed={proposed} effective={effective} facts={facts} disabledReason={disabledReason} onEdit={change} onClose={() => setProposed(undefined)} />}
       <pre data-testid="file">{text}</pre>
       <textarea aria-label="Somebody else" value={text} onChange={(event) => setText(event.target.value)} />
     </>

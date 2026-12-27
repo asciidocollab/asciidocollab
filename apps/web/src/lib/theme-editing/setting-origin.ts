@@ -132,7 +132,7 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
   const forPress = new Set<string>();
   const texts: string[] = [];
   for (const winner of overriddenBy) {
-    if ('option' in winner) texts.push(`This project’s PDF options set the ${lowerFirst(fact.label)} to ${winner.value}, so its exports use that. The sample does not show it.`);
+    if ('option' in winner) texts.push(`This project’s PDF options set the ${lowerFirst(fact.label)} to ${valueLabel(fact.key, setting, winner.value === '' ? true : winner.value)}, so its exports use that. The sample does not show it.`);
     else if (!follows.has(flat(winner.key))) (winner.when === 'prepress' ? forPress : always).add(winner.key);
   }
   if (calculatedByParents.length > 0) {

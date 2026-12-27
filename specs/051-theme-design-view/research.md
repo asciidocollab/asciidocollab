@@ -128,7 +128,7 @@ In the YAML popup, a colour shows its `ColourArea` and a choice or font its whol
 
 ## R11. Project options that override the theme
 
-**Decision**: A small table maps project options to settings: page size, page layout and hyphenation. The control shows the option's value and leads to the project's options. The sample does not apply these options, as today, and the control says that exports do.
+**Decision**: A small table maps project options to settings: page size, page layout and hyphenation. The control says the option's value and that the project's options set it. The sample does not apply these options, as today, and the control says that exports do.
 
 ## R12. Project fonts
 

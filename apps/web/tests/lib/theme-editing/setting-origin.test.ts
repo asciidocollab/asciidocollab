@@ -110,6 +110,10 @@ describe('what a change does not reach', () => {
     expect(limits(settings, 'page.size')).toEqual(['This project’s PDF options set the size to Letter, so its exports use that. The sample does not show it.']);
   });
 
+  it('says so of an option that is only on or off', () => {
+    expect(limits(settingsOf('extends: default\n', {}, { hyphens: '' }), 'base.hyphens')[0]).toMatch(/^This project’s PDF options set the .+ to (On|Yes)/);
+  });
+
   it('tells what replaces it for a printing press', () => {
     const settings = settingsOf('extends: default\npage:\n  margin: 1in\n  margin-inner: 2in\n');
     expect(limits(settings, 'page.margin').join(' ')).toContain('used instead in a PDF for a printing press');

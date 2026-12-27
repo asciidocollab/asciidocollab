@@ -15,8 +15,8 @@ beforeEach(() => {
   jest.mocked(useThemePreview).mockReturnValue({ isRendering: false, diagnostics: [] });
 });
 
-function open(content = THEME, own: { canEdit?: boolean; connectionState?: 'offline' } = {}): EditorView {
-  render(<ThemeEditor content={content} canEdit={own.canEdit ?? true} path="/themes/a-theme.yml" connectionState={own.connectionState} />);
+function open(content = THEME, own: { canEdit?: boolean; connectionState?: 'offline'; projectOptions?: Record<string, string> } = {}): EditorView {
+  render(<ThemeEditor content={content} canEdit={own.canEdit ?? true} path="/themes/a-theme.yml" connectionState={own.connectionState} projectOptions={own.projectOptions} />);
   const view = EditorView.findFromDOM(screen.getByTestId('theme-editor-source'));
   if (view === null) throw new Error('no editor');
   return view;
@@ -55,6 +55,12 @@ describe('the control of a value in the YAML', () => {
     fireEvent.click(within(popup()).getByRole('option', { name: 'Letter' }));
     expect(text(view)).toBe(THEME.replace('bananas', 'LETTER'));
     expect(within(popup()).queryByText(/not accepted/)).toBeNull();
+  });
+
+  it('says beforehand what overrides it', () => {
+    open(THEME, { projectOptions: { 'pdf-page-size': 'Letter' } });
+    press('Page, size');
+    expect(within(popup()).getByText(/PDF options set the size to Letter, so its exports use that/)).toBeInTheDocument();
   });
 
   it('goes back to the default, and to the text', () => {

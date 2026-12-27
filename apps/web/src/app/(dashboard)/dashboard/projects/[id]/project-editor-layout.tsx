@@ -163,6 +163,8 @@ export function ProjectEditorLayout({
     [projectRenderConfig],
   );
 
+  const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
+
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
   // file changes and overlays the open file's live content.
@@ -758,6 +760,7 @@ export function ProjectEditorLayout({
           >
             <RibbonChoiceProvider>
             <ContentArea
+              projectOptions={projectOptions}
               selectedFile={selectedFile}
               contentState={contentState}
               canEdit={editorCanEdit}

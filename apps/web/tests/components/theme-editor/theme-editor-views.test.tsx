@@ -5,6 +5,7 @@ import { Doc } from 'yjs';
 import { COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
 import { ThemeEditor } from '@/components/theme-editor/theme-editor';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
+import { openOptions } from '../../helpers/select';
 
 // The real one reaches the PDF worker, which cannot be loaded here.
 jest.mock('@/components/theme-editor/use-theme-preview', () => ({ useThemePreview: jest.fn() }));
@@ -181,5 +182,21 @@ describe('a value with which no PDF can be made', () => {
     open();
     expect(screen.getByRole('alert')).toHaveTextContent('The sample could not be rendered with this theme: undefined method');
     expect(screen.queryByRole('button', { name: 'Go to this setting' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the theme that this one is based on, from the YAML', () => {
+  it('opens the same dialog as in Design, and puts the caret back in the text', async () => {
+    open();
+    show('YAML');
+    fireEvent.click(yaml().querySelector('[data-setting="extends"]') ?? yaml());
+    const dialog = await screen.findByRole('dialog', { name: 'Base this theme on another one' });
+    expect(within(dialog).getByRole('button', { name: 'Base it on this' })).toHaveAttribute('aria-disabled', 'true');
+    const base = openOptions(within(dialog).getByRole('combobox', { name: 'Based on' })).find(({ textContent }) => textContent?.startsWith('Base theme'));
+    fireEvent.keyDown(base ?? dialog, { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Base this theme on another one' })).getByRole('button', { name: 'Base it on this' }));
+    expect(file()).toMatch(/^extends: base\n# ours/);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toHaveClass('cm-content'));
   });
 });

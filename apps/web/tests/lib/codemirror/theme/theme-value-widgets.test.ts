@@ -98,9 +98,13 @@ describe('themeValuePlaces', () => {
     ['a name that is no setting', 'made-up-color: 333333'],
     ['a heading', 'base:\n'],
     ['the fonts, which are not one value', 'font:\n  catalog:\n    Brand:\n      normal: a.ttf\n'],
-    ['the theme that this one is based on', 'extends: default'],
   ])('has none for %s', (_label, text) => {
     expect(places(text)).toEqual([]);
+  });
+
+  it('has one for the theme that this one is based on', () => {
+    expect(marked('extends: default\nbase:\n  font-size: 12')).toBe('extends: default|\nbase:\n  font-size: 12|');
+    expect(places('extends: [default, ./house-theme.yml]').map(({ settingKey }) => settingKey)).toEqual(['extends']);
   });
 
   it('has none for a value that a later line replaces', () => {

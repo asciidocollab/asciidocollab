@@ -8,9 +8,11 @@ import { AnchoredPanel, type PanelAnchor } from '@/components/ui/anchored-panel'
 import { Button, IconButton } from '@/components/ui/button';
 import { themeValueAnchor } from '@/lib/codemirror/theme/theme-value-widgets';
 import { textOf } from '@/lib/theme-editing/setting-input';
+import { limitTexts } from '@/lib/theme-editing/setting-origin';
 import { refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
 import { DocumentationLink } from './documentation-link';
 import { SettingControl, type SettingControlProperties } from './controls/setting-control';
+import { Note } from './design/note';
 import type { EffectiveTheme } from './use-effective-theme';
 
 /** What the popup of a value needs. */
@@ -87,6 +89,9 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
         <div ref={control}>
           <SettingControl settingKey={settingKey} setting={setting} theme={effective.theme} onEdit={onEdit} disabledReason={disabledReason} inline />
         </div>
+        {limitTexts(setting, effective.settings).map((limit) => (
+          <Note key={limit}>{limit}</Note>
+        ))}
         {disabledReason !== null && (
           <p role="status" className="text-xs text-muted-foreground">
             {disabledReason}

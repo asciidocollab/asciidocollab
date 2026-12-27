@@ -1,0 +1,181 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Layers } from 'lucide-react';
+import type { SettingFact } from '@asciidocollab/shared/theme';
+import { AppDialog } from '@/components/ui/app-dialog';
+import { Button } from '@/components/ui/button';
+import { Select, type SelectOption } from '@/components/ui/select';
+import { previewThemeChange } from '@/lib/theme-editing/parent-change';
+import { chainProblem, circularParent, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
+import { refusalText } from '@/lib/theme-editing/setting-text';
+import type { SettingControlProperties } from '../controls/setting-control';
+import type { EffectiveTheme } from '../use-effective-theme';
+import { ChangedValues, changeCountText } from './changed-values';
+import { Note } from './note';
+
+/** The theme that most others are based on. */
+export const DEFAULT_PARENT = 'default';
+
+/** The themes to choose from, those of the project apart. */
+function selectOptions(options: readonly ParentOption[]): SelectOption[] {
+  const hasOwn = options.some(({ path }) => path !== undefined);
+  return options.map(({ value, label, description, path }) => ({
+    value,
+    label,
+    ...(description === undefined ? {} : { description }),
+    ...(hasOwn ? { group: path === undefined ? 'Supplied with the PDF engine' : 'In this project' } : {}),
+  }));
+}
+
+function useParentOptions({ files, chain, source, theme }: EffectiveTheme): readonly SelectOption[] {
+  return useMemo(() => selectOptions(parentOptions(theme.path, files, chain, source.parents)), [theme.path, files, chain, source.parents]);
+}
+
+/** What the closed box says when the parent is none that can be chosen. */
+function parentsLabel(parents: readonly string[]): string {
+  return parents.length === 0 ? 'No other theme' : parents.map((name) => parentLabel(name)).join(', then ');
+}
+
+interface BasedOnProperties {
+  effective: EffectiveTheme;
+  /** Why nothing can be changed, or null. */
+  disabledReason: string | null;
+  /** Whether the theme sets anything. */
+  changesNothing: boolean;
+  /**
+   * Called with another theme to base this one on. Nothing is changed yet.
+   *
+   * @param parent - What the file would get in `extends`.
+   */
+  onPropose: (parent: string) => void;
+}
+
+/** Which theme this one is based on, with what is wrong with it or worth knowing about it. */
+export function BasedOn({ effective, disabledReason, changesNothing, onPropose }: BasedOnProperties): React.JSX.Element {
+  const { chain, source } = effective;
+  const { parents } = source;
+  const options = useParentOptions(effective);
+  const problem = chainProblem(chain);
+  const circular = circularParent(chain);
+  const only = parents.length === 1 && options.some(({ value }) => value === parents[0]) ? parents[0] : undefined;
+  return (
+    <div className="px-3 pt-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+          Based on
+        </span>
+        <span className="min-w-36 max-w-sm flex-1">
+          <Select size="toolbar" aria-label="Based on" value={only ?? ''} placeholder={parentsLabel(parents)} options={options} disabledReason={disabledReason} onChange={onPropose} />
+        </span>
+      </div>
+      {problem !== undefined && (
+        <Note tone="warning">
+          {problem} Until that is corrected, the PDF uses the default theme and nothing from this one. You can also choose another theme here.
+        </Note>
+      )}
+      {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF reads each theme once, so it uses ${circular} without this one, and then this one.`}</Note>}
+      {parents.length === 0 && !changesNothing && (
+        <Note>
+          This theme is based on no other, so every value in it counts as its own. Base it on the default theme to see which of them really differ.
+          {disabledReason === null && (
+            <Button size="compact" variant="ghost" onClick={() => onPropose(DEFAULT_PARENT)}>
+              Base it on the default theme
+            </Button>
+          )}
+        </Note>
+      )}
+    </div>
+  );
+}
+
+/** What the dialog for another parent needs. */
+export interface ParentThemeDialogProperties {
+  /** What was chosen before it opened, if anything. */
+  proposed?: string;
+  /** The settings of the open theme. */
+  effective: EffectiveTheme;
+  /** Every setting, with those of the enabled extensions. */
+  facts: readonly SettingFact[];
+  /** Why nothing can be changed, or null. */
+  disabledReason: string | null;
+  /** Changes the file. */
+  onEdit: SettingControlProperties['onEdit'];
+  /** Called when the member is done, with or without a change. */
+  onClose: () => void;
+  /**
+   * Called when the dialog has gone, to say where the focus goes.
+   *
+   * @param event - Prevent its default to move the focus.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
+}
+
+/**
+ * Asks which theme this one is to be based on, and shows what that would change before it is done.
+ *
+ * @param props - The theme and what changes it.
+ * @returns The question, with the values that would differ.
+ */
+export function ParentThemeDialog({ proposed, effective, facts, disabledReason, onEdit, onClose, onCloseAutoFocus }: ParentThemeDialogProperties): React.JSX.Element {
+  const { text, source, theme, files, settings, chain } = effective;
+  const { parents } = source;
+  const [chosen, setChosen] = useState(proposed ?? (parents.length === 1 ? parents[0] : undefined));
+  const [refusal, setRefusal] = useState<string>();
+  const options = useParentOptions(effective);
+  const isNew = chosen !== undefined && !(parents.length === 1 && parents[0] === chosen);
+  const preview = useMemo(
+    () => (isNew ? previewThemeChange({ text, path: theme.path, files, facts, settings, families: theme.families }, { kind: 'set-parents', parents: [chosen] }) : undefined),
+    [isNew, chosen, text, theme, files, facts, settings],
+  );
+  const result = preview === undefined || 'refused' in preview ? undefined : preview;
+  const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
+  const problem = result === undefined ? undefined : chainProblem(result.chain);
+  const circular = result === undefined ? undefined : circularParent(result.chain);
+  const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
+
+  return (
+    <AppDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      onCloseAutoFocus={onCloseAutoFocus}
+      icon={Layers}
+      size="md"
+      dismissal="escape"
+      title="Base this theme on another one"
+      description="It then has the look of that theme, except for what it sets itself."
+      error={refusal ?? refused ?? (problem === undefined ? undefined : `${problem} With it, the PDF would use the default theme and nothing from this one.`)}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabledReason={stopped}
+            onClick={() => {
+              if (chosen === undefined) return;
+              const done = onEdit({ kind: 'set-parents', parents: [chosen] });
+              if ('refused' in done) setRefusal(refusalText(done.refused));
+              else onClose();
+            }}
+          >
+            Base it on this
+          </Button>
+        </>
+      }
+    >
+      <Select aria-label="Based on" value={chosen ?? ''} placeholder={parentsLabel(parents)} options={options} disabledReason={disabledReason} onChange={setChosen} />
+      {result !== undefined && problem === undefined && (
+        <div className="mt-3 space-y-2">
+          <p role="status" className="text-sm">
+            {changeCountText(result.changes.length)} What this theme sets itself stays as it is.
+          </p>
+          {chain.broken && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
+          {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
+          {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
+          <ChangedValues changes={result.changes} />
+        </div>
+      )}
+    </AppDialog>
+  );
+}

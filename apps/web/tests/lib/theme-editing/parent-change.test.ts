@@ -1,0 +1,46 @@
+import { themeSettingFacts } from '@asciidocollab/shared/theme';
+import { previewThemeChange } from '@/lib/theme-editing/parent-change';
+
+const facts = themeSettingFacts();
+
+/** The changes as `key: before → after`, or the reason why there are none. */
+function changes(text: string, edit: Parameters<typeof previewThemeChange>[1], files: Record<string, string> = {}) {
+  const result = previewThemeChange({ text, path: 'my-theme.yml', files, facts }, edit);
+  if ('refused' in result) return result.refused.reason;
+  return result.changes.map(({ key, before, after }) => `${key}: ${before.label} → ${after.label}`);
+}
+const basedOn = (...parents: string[]) => ({ kind: 'set-parents', parents }) as const;
+
+describe('what a change of a theme makes different', () => {
+  it('lists what another parent changes, and not what the theme sets itself', () => {
+    const files = { 'house.yml': 'extends: default\nbase:\n  font-size: 14\nlink:\n  font-color: 0B7285\n' };
+    const found = changes('extends: default\nbase:\n  font-size: 12\n', basedOn('./house.yml'), files);
+    // The line under a link has the colour of the link.
+    expect(found).toEqual(['link.font-color: 428BCA → 0B7285', 'link.text-decoration-color: 428BCA → 0B7285']);
+  });
+
+  it('follows what is calculated from a changed value', () => {
+    const files = { 'house.yml': 'extends: default\nbase:\n  font-color: FF0000\n' };
+    const found = changes('extends: default\nheading:\n  font-color: $base-font-color\n', basedOn('./house.yml'), files);
+    expect(found).toEqual(expect.arrayContaining([expect.stringMatching(/^base\.font-color:/), expect.stringMatching(/^heading\.font-color:/)]));
+  });
+
+  it('finds nothing when a value equal to that of the parent follows it', () => {
+    expect(changes('extends: default\nbase:\n  align: justify\n', { kind: 'reset', keys: ['base.align'] })).toEqual([]);
+  });
+
+  it('counts a theme that cannot be used as the default theme alone', () => {
+    const found = changes('extends: ./gone.yml\nbase:\n  font-size: 17\n', basedOn('default'));
+    expect(found).toEqual(expect.arrayContaining([expect.stringMatching(/^base\.font-size: 10\.5.* → 17/)]));
+    expect(changes('extends: default\nbase:\n  font-size: 17\n', basedOn('./gone.yml'))).toEqual(expect.arrayContaining([expect.stringMatching(/^base\.font-size: 17.* → 10\.5/)]));
+  });
+
+  it('says of a setting that only one side has that it is not set on the other', () => {
+    const files = { 'house.yml': 'extends: default\nrole:\n  brand:\n    font-color: FF0000\n' };
+    expect(changes('extends: default\n', basedOn('./house.yml'), files)).toEqual([expect.stringMatching(/^role\.brand\.font-color: Not set → .*FF0000/i)]);
+  });
+
+  it('gives the reason why the change cannot be made', () => {
+    expect(changes('base: [\n', basedOn('default'))).toBe('unreadable');
+  });
+});

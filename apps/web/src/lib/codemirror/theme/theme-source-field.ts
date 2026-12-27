@@ -82,7 +82,7 @@ export function readOpenTheme(text: string): OpenThemeSource {
 
 /** A setting of a piece of a file, with its place in the whole one. */
 function placedAt(definition: ThemeDefinition, offset: number, linesBefore: number): ThemeDefinition {
-  const { keyFrom, keyTo, valueFrom, valueTo, line, parts } = definition;
+  const { keyFrom, keyTo, valueFrom, valueTo, line, replacedBy, parts } = definition;
   return {
     ...definition,
     keyFrom: keyFrom + offset,
@@ -90,6 +90,7 @@ function placedAt(definition: ThemeDefinition, offset: number, linesBefore: numb
     valueFrom: valueFrom + offset,
     valueTo: valueTo + offset,
     line: line + linesBefore,
+    ...(replacedBy === undefined ? {} : { replacedBy: replacedBy + linesBefore }),
     ...(parts === undefined ? {} : { parts: parts.map((part) => ({ ...part, from: part.from + offset, to: part.to + offset })) }),
   };
 }

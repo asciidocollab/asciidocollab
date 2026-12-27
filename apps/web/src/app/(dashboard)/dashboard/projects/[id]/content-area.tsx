@@ -53,6 +53,8 @@ interface ContentAreaProperties {
   assetCache: ProjectAssetCache;
   /** The project's theme files, forwarded to the theme editor so that its sample follows the themes a theme extends. */
   auxiliaryTextCache: ProjectAuxiliaryTextCache;
+  /** The attributes that the project's options give every document. */
+  projectOptions?: Readonly<Record<string, string>>;
   /** Project document language (ISO 639-1) driving the spellchecker, or null when unset. */
   projectLanguage: string | null;
   onScrollLine?: (line: number) => void;
@@ -158,6 +160,7 @@ export function ContentArea({
   gitConnected,
   assetCache,
   auxiliaryTextCache,
+  projectOptions,
   projectLanguage,
   onScrollLine,
   onSelectionLine,
@@ -244,6 +247,7 @@ export function ContentArea({
         enabledExtensions={enabledExtensions}
         assetCache={assetCache}
         themeFiles={auxiliaryTextCache}
+        projectOptions={projectOptions}
         content={contentOverride ?? contentState.content ?? ''}
         canEdit={canEdit}
         path={selectedFile.path}

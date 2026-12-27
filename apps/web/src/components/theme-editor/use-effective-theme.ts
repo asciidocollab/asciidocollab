@@ -20,12 +20,18 @@ export interface EffectiveThemeInput {
   readonly themeFiles?: ProjectAuxiliaryTextCache;
   /** Every setting, with those of the enabled extensions. */
   readonly facts: readonly SettingFact[];
+  /** The attributes that the project's options give every document, some of which win over a theme. */
+  readonly projectOptions?: Readonly<Record<string, string>>;
   /** Whether anything shows the settings. Without that, nothing is worked out. */
   readonly isNeeded: boolean;
 }
 
 /** The settings of a theme as controls show them. */
 export interface EffectiveTheme {
+  /** The text that they are worked out from. */
+  readonly text: string;
+  /** The project's theme files, by project path. */
+  readonly files: Readonly<Record<string, string>>;
   /** Every setting by dotted name. */
   readonly settings: ReadonlyMap<string, EffectiveSetting>;
   /** What the controls know about the theme. */
@@ -46,7 +52,7 @@ const NOTHING_READ: { readonly text: string; readonly source: ThemeSource } = { 
  * @param input - The theme and what is around it.
  * @returns The settings, or undefined while nothing needs them.
  */
-export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, isNeeded }: EffectiveThemeInput): EffectiveTheme | undefined {
+export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, projectOptions, isNeeded }: EffectiveThemeInput): EffectiveTheme | undefined {
   const themePath = path.replace(/^\/+/, '');
   const projectFonts = useProjectFonts(projectId, themePath);
   const getThemeFiles = themeFiles?.getAuxiliaryFiles;
@@ -60,12 +66,13 @@ export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, is
 
   const worked = useMemo(() => {
     if (read === undefined) return undefined;
-    const chain = projectThemeChain(themePath, read.text, getThemeFiles?.() ?? {});
-    const settings = effectiveSettings({ source: read.source, chain, facts });
+    const files = getThemeFiles?.() ?? {};
+    const chain = projectThemeChain(themePath, read.text, files);
+    const settings = effectiveSettings({ source: read.source, chain, facts, projectOptions });
     const { fontFamilies, values } = resolveThemeChain(chain).result;
-    return { settings, source: read.source, chain, theme: { families: fontFamilies, fonts: new Set(fontFamilies.map(({ name }) => name)), values, path: themePath, palette: themePalette(settings) } };
+    return { text: read.text, files, settings, source: read.source, chain, theme: { families: fontFamilies, fonts: new Set(fontFamilies.map(({ name }) => name)), values, path: themePath, palette: themePalette(settings) } };
     // The files are behind a stable function, and the version says when one has changed.
-  }, [read, themePath, getThemeFiles, version, facts]);
+  }, [read, themePath, getThemeFiles, version, facts, projectOptions]);
 
   const problem = source?.problem;
   return useMemo(

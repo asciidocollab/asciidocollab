@@ -106,6 +106,12 @@ export function themeDiagnostics(
   const used = new Set([...text.matchAll(REFERENCE)].map(([, name]) => canonicalThemeKey(name)));
   const namesReported = new Set<string>();
   for (const definition of settingsWithPlace(opened, file)) {
+    const { replacedBy, keyFrom, keyTo } = definition;
+    if (replacedBy !== undefined) {
+      // While the file cannot be read, the lines are those of its last reading.
+      if (opened.problem === undefined) diagnostics.push(at(keyFrom, keyTo, 'warning', `This has no effect, because line ${replacedBy} replaces it.`));
+      continue;
+    }
     const key = definition.path.join('.');
     const keyProblem = definition.value === null ? null : checkKey(key, definition, contributed, used);
     if (keyProblem !== null) diagnostics.push(keyProblem);

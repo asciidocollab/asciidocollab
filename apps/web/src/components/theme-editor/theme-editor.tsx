@@ -26,6 +26,7 @@ import { themeSettingFacts, type EffectiveSetting, type SettingFact } from '@asc
 import { Button, IconButton } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { DesignView } from '@/components/theme-editor/design/design-view';
+import { ParentThemeDialog } from '@/components/theme-editor/design/parent-theme';
 import { useDesignState } from '@/components/theme-editor/design/use-design-state';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
@@ -88,6 +89,8 @@ interface ThemeEditorProperties {
   readonly assetCache?: ProjectAssetCache;
   /** The project's theme files, so that the sample is drawn with every theme this one extends. */
   readonly themeFiles?: ProjectAuxiliaryTextCache;
+  /** The attributes that the project's options give every document, to say which settings they replace. */
+  readonly projectOptions?: Readonly<Record<string, string>>;
   /**
    * Reports the live theme text up, for what else shows or reads it.
    *
@@ -131,6 +134,7 @@ export function ThemeEditor({
   enabledExtensions = NO_EXTENSIONS,
   assetCache,
   themeFiles,
+  projectOptions,
   onChange,
 }: ThemeEditorProperties): React.JSX.Element {
   // The SAME account-synced preferences the AsciiDoc editor reads. A theme is edited in the same
@@ -147,9 +151,13 @@ export function ThemeEditor({
     setMinimapEnabled,
     themeEditorView: shownView,
     setThemeEditorView,
+    themeEqualValuesFolded,
+    setThemeEqualValuesFolded,
   } = useEditorPreferences();
 
   const [openValue, setOpenValue] = useState<string>();
+  // Another parent changes much more than one value, so its button opens a dialog.
+  const [parentChange, setParentChange] = useState<{ readonly proposed?: string }>();
   const { container, view, text, cursor, isLive } = useThemeDocument({
     content,
     canEdit,
@@ -160,7 +168,10 @@ export function ThemeEditor({
     minimapEnabled: preferredMinimap,
     onChange,
     // A second press on the same button closes it.
-    onOpenValue: (settingKey) => setOpenValue((open) => (open === settingKey ? undefined : settingKey)),
+    onOpenValue: (settingKey) => {
+      if (settingKey === 'extends') setParentChange({});
+      setOpenValue((open) => (settingKey === 'extends' || open === settingKey ? undefined : settingKey));
+    },
   });
   const { canUndo, canRedo, undo, redo } = useEditorUndo(view, text);
 
@@ -188,7 +199,7 @@ export function ThemeEditor({
 
   const design = useDesignState();
   const isDesign = shownView === 'design';
-  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, isNeeded: isDesign || openValue !== undefined || preview.error !== undefined });
+  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, projectOptions, isNeeded: isDesign || openValue !== undefined || parentChange !== undefined || preview.error !== undefined });
 
   const showView = useCallback(
     (next: ThemeEditorView) => {
@@ -227,7 +238,7 @@ export function ThemeEditor({
       view === null ? { refused: { reason: 'not-connected' } } : applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective?.settings, families: effective?.theme.families }),
     [view, isLive, themeSettings, effective],
   );
-  const openSetting = openValue === undefined || openValue === 'extends' ? undefined : effective?.settings.get(openValue);
+  const openSetting = openValue === undefined ? undefined : effective?.settings.get(openValue);
   const readOnlyReason = canEdit ? null : refusalText({ reason: 'read-only' });
   const disabledReason = readOnlyReason ?? (isLive ? null : refusalText({ reason: 'not-connected' }));
   // Of what the file sets, the first value with which no PDF can be made.
@@ -352,7 +363,7 @@ export function ThemeEditor({
 
             {isDesign && effective !== undefined && (
               <div id="theme-design-panel" role="tabpanel" aria-labelledby="theme-design-tab" className="min-h-0 flex-1 overflow-y-auto">
-                <DesignView effective={effective} facts={themeSettings} state={design} onEdit={changeTheme} disabledReason={disabledReason} onShowInYaml={showInYaml} />
+                <DesignView effective={effective} facts={themeSettings} state={design} onEdit={changeTheme} disabledReason={disabledReason} onShowInYaml={showInYaml} onProposeParent={(proposed) => setParentChange({ proposed })} isEqualFolded={themeEqualValuesFolded} onFoldEqual={setThemeEqualValuesFolded} />
               </div>
             )}
             {/* The text stays where it is while it is not shown: every change of a control goes through it. */}
@@ -375,6 +386,22 @@ export function ThemeEditor({
                 onEdit={changeTheme}
                 onShowInDesign={openSetting === undefined ? undefined : () => showInDesign(openValue, openSetting)}
                 onClose={() => setOpenValue(undefined)}
+              />
+            )}
+
+            {parentChange !== undefined && effective !== undefined && (
+              <ParentThemeDialog
+                proposed={parentChange.proposed}
+                effective={effective}
+                facts={themeSettings}
+                disabledReason={effective.problem === undefined ? disabledReason : refusalText({ reason: 'unreadable' })}
+                onEdit={changeTheme}
+                onClose={() => setParentChange(undefined)}
+                onCloseAutoFocus={(event) => {
+                  if (isDesign) return;
+                  event.preventDefault();
+                  view?.focus();
+                }}
               />
             )}
 

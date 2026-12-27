@@ -6,12 +6,16 @@ import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
+import { previewThemeChange } from '@/lib/theme-editing/parent-change';
+import { parentsText } from '@/lib/theme-editing/parent-themes';
 import { refusalText } from '@/lib/theme-editing/setting-text';
 import { cn } from '@/lib/utilities';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
 import type { DesignTheme } from './design-theme';
+import { EqualValues } from './equal-values';
 import { Note } from './note';
+import { BasedOn, DEFAULT_PARENT } from './parent-theme';
 import { FoundGroup, SettingGroup } from './setting-group';
 import { SettingSearch } from './setting-search';
 import { UnrecognisedSettings } from './unrecognised-settings';
@@ -35,6 +39,20 @@ export interface DesignViewProperties {
    * @param line - 1-based line.
    */
   onShowInYaml: (line: number) => void;
+  /**
+   * Called with another theme to base this one on, to ask before it is done.
+   *
+   * @param parent - What the file would get in `extends`.
+   */
+  onProposeParent: (parent: string) => void;
+  /** Whether only the number of the values equal to those of the parent is shown. */
+  isEqualFolded: boolean;
+  /**
+   * Called to fold the list of those values or to open it.
+   *
+   * @param isFolded - What it is to be.
+   */
+  onFoldEqual: (isFolded: boolean) => void;
 }
 
 /** How long a row that the member was led to is marked, in ms. */
@@ -47,8 +65,8 @@ const MARKED_MS = 1500;
  * @param props - The theme and what changes it.
  * @returns The list of the theme's own settings or of all, with a search over both.
  */
-export function DesignView({ effective, facts, state, onEdit, disabledReason, onShowInYaml }: DesignViewProperties): React.JSX.Element {
-  const { settings, theme, source, problem } = effective;
+export function DesignView({ effective, facts, state, onEdit, disabledReason, onShowInYaml, onProposeParent, isEqualFolded, onFoldEqual }: DesignViewProperties): React.JSX.Element {
+  const { text, files, settings, theme, source, problem } = effective;
   const isUnreadable = problem !== undefined;
   const [message, setMessage] = useState('');
   // The same words twice in a row are said twice only if the text differs.
@@ -57,6 +75,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   const groups = useMemo(() => settingGroups(settings), [settings]);
   const count = useMemo(() => groups.flatMap(({ entries }) => entries).filter(({ setting }) => isWritten(setting)).length, [groups]);
 
+  const equal = useMemo(() => groups.flatMap(({ entries }) => entries.filter(({ setting }) => isWritten(setting) && setting.equalsInherited)), [groups]);
   const { list, query, choose, marked } = state;
   const root = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement>(null);
@@ -136,6 +155,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
           <Note>{disabledReason}</Note>
         </div>
       )}
+      {!isSearch && <BasedOn effective={effective} disabledReason={design.disabledReason} changesNothing={changesNothing} onPropose={onProposeParent} />}
       {isSearch && found.map(({ group, entries }) => <FoundGroup key={group.id} group={group} entries={entries} design={design} state={state} />)}
       {isSearch && foundCount === 0 && (
         <div className="p-6 text-center text-sm text-muted-foreground">
@@ -153,6 +173,17 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
           {groups.map(({ group, entries }) => (
             <SettingGroup key={group.id} group={group} entries={entries} design={design} state={state} showsAll={list === 'all' || changesNothing} />
           ))}
+          {list === 'defined' && (
+            <EqualValues
+              entries={equal}
+              design={design}
+              parents={parentsText(source)}
+              isFolded={isEqualFolded}
+              onFold={onFoldEqual}
+              onPreview={(edit) => previewThemeChange({ text, path: theme.path, files, facts, settings, families: theme.families }, edit)}
+              onBaseOnDefault={source.parents.length === 0 ? () => onProposeParent(DEFAULT_PARENT) : undefined}
+            />
+          )}
           {list === 'defined' && <UnrecognisedSettings definitions={source.unrecognised} facts={facts} onShowInYaml={onShowInYaml} />}
         </>
       )}
