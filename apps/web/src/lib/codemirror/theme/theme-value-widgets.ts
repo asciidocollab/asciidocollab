@@ -11,49 +11,18 @@
  */
 import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { judgeKey, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
-import { inkShare } from '@/lib/colour/hsv';
+import { judgeKey, judgeValue, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { settingName } from '@/lib/theme-editing/setting-text';
+import { screenColour } from '@/lib/theme-editing/theme-palette';
 import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-source-field';
 
-/** A bare or hash-prefixed 6-digit hex colour. */
-const HEX6 = /^#?([\da-f]{6})$/i;
-/** A hash-prefixed 3-digit shorthand hex colour. */
-const HEX3 = /^#([\da-f]{3})$/i;
-/** A CMYK array, as the theming guide permits for print colours. */
-const CMYK = /^\[\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*]$/;
 /** A name without a character that could end a quoted text in a style. */
 const PLAIN_NAME = /^[\p{L}\p{M}\p{N} '&+._-]+$/u;
 
-/**
- * Resolve a theme colour value to a CSS colour.
- *
- * @param raw - The value as written in the document.
- * @returns A CSS colour string, or null when the value is not a colour this can render faithfully.
- */
-export function themeColourToCss(raw: string): string | null {
-  const value = raw.trim().replaceAll(/^['"]|['"]$/g, '');
-  if (value.toLowerCase() === 'transparent') return 'transparent';
-
-  const short = HEX3.exec(value);
-  if (short !== null) {
-    const [r, g, b] = [...short[1]];
-    return `#${r}${r}${g}${g}${b}${b}`;
-  }
-
-  const long = HEX6.exec(value);
-  if (long !== null) return `#${long[1]}`;
-
-  const cmyk = CMYK.exec(value);
-  if (cmyk !== null) {
-    // The conversion is the standard one and only ever drives a preview swatch, never the render.
-    const [c, m, y, k] = cmyk.slice(1, 5).map((part) => inkShare(part.endsWith('%') ? part : Number(part)));
-    if ([c, m, y, k].some((part) => !Number.isFinite(part) || part < 0 || part > 1)) return null;
-    const channel = (component: number): number => Math.round(255 * (1 - component) * (1 - k));
-    return `rgb(${channel(c)}, ${channel(m)}, ${channel(y)})`;
-  }
-
-  return null;
+/** The colour of a value that the PDF accepts. A wrong colour shown on a button is worse than none. */
+function colourOf(fact: SettingFact, value: unknown): string | undefined {
+  if (judgeValue(fact, value).state !== 'accepted') return undefined;
+  return value === 'transparent' ? value : screenColour(value);
 }
 
 /** A value in the file with a control for its setting. */
@@ -95,14 +64,14 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     const [{ kind }] = fact.forms;
     if (kind === 'map' || kind === 'unknown') continue;
     const written = definition.text.trim();
-    const colour = kind === 'colour' ? themeColourToCss(written) : null;
+    const colour = kind === 'colour' ? colourOf(fact, definition.value) : undefined;
     const fontName = kind === 'font' && typeof definition.value === 'string' && !definition.value.startsWith('$') ? definition.value : '';
     places.push({
       // The renderer stores the name of an admonition with underscores, and that of a role as it is.
       settingKey: family === undefined ? fact.key : fact.key.replace('<name>', fact.key.startsWith('role.') ? family : family.replaceAll('-', '_')),
       name: settingName(found),
       at: behindValue(definition, state.doc),
-      ...(colour === null ? {} : { colour }),
+      ...(colour === undefined ? {} : { colour }),
       ...(fontName === '' || written === '' ? {} : { font: { from: definition.valueFrom, to: definition.valueFrom + definition.text.trimEnd().length, family: fontName } }),
     });
   }

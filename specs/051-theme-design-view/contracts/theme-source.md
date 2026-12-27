@@ -7,8 +7,8 @@ readThemeSource(text): ThemeSource                            // from the parser
 loadThemeChain({ path, text, resolvePath, readTheme }): ThemeChain
     // resolvePath: (fromPath, target) => projectPath | undefined, undefined when it leaves the project
     // readTheme: (projectPath) => string | undefined
-effectiveSettings(source, chain, facts, projectOptions): ReadonlyMap<string, EffectiveSetting>
-planThemeEdit(text, edit, facts, takenNames): { edits: TextEdit[] } | { refused: Reason }
+effectiveSettings({ source, chain, facts, projectOptions }): ReadonlyMap<string, EffectiveSetting>
+planThemeEdit(text, edit, { facts, settings, families }): { edits: TextEdit[] } | { refused: Reason }
 previewThemeChange(theme, edit): { changes: ChangedValue[]; chain: ThemeChain } | { refused: Reason }
     // what would look different, with another parent or with values that follow theirs again
 ```
@@ -29,6 +29,6 @@ previewThemeChange(theme, edit): { changes: ChangedValue[]; chain: ThemeChain } 
 
 **Parent files**: `loadThemeChain` reads no files and checks no paths itself. The web app passes its sandbox path resolver as `resolvePath` and the auxiliary text cache as `readTheme`. A parent the cache does not hold is `missing` and carries its project path, so the cache can fetch it if the project has it, whatever its `.yml` name.
 
-**Limits**: a chain has at most 32 files. All its files share one size limit and one expansion limit, the ones the parser applies to a single file today.
+**Limits**: a chain has at most 32 files and about 1,000 entries, since a theme that is read again reports its names again. All its files share one size limit and one expansion limit, the ones the parser applies to a single file today.
 
 **Agreement with the renderer**: an engine test compares `effectiveSettings` with the engine's own loaded theme for every theme in the repository and for chains by path, by name, as a list, with `!important`, repeated and circular.

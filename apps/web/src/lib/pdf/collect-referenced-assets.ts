@@ -198,9 +198,10 @@ export function isFontPath(path: string): boolean {
  */
 function fontFilesNamed(themeContent: string): string[] {
   const declared = readThemeSource(themeContent).families.flatMap(({ styles }) => Object.values(styles));
-  let rest = themeContent;
-  for (const path of declared) rest = path === '' ? rest : rest.replaceAll(path, ' ');
-  return [...declared, ...(rest.match(FONT_TOKEN_PATTERN) ?? [])].filter((path) => isFontPath(path));
+  // `Brand Sans.ttf` is no `Sans.ttf`. A theme that declares fonts has been read, so none is lost by this.
+  const partsOfDeclared = new Set(declared.flatMap((path) => path.match(FONT_TOKEN_PATTERN) ?? []));
+  const others = (themeContent.match(FONT_TOKEN_PATTERN) ?? []).filter((token) => !partsOfDeclared.has(token));
+  return [...declared, ...others].filter((path) => isFontPath(path));
 }
 
 /** Add the font files the theme YAML names, resolved relative to the theme file's directory, into `paths`. */

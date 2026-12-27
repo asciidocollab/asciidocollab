@@ -72,6 +72,8 @@ export interface ThemeChainInput {
 
 /** The most themes that are read, so that `!important` in a circle comes to an end. */
 const MAX_THEMES = 32;
+/** The most entries of a chain, as a theme that is read again reports every name in it again. */
+const MAX_ENTRIES = 1000;
 const IMPORTANT = ' !important';
 const YML = '.yml';
 const USABLE: ReadonlySet<ThemeChainState> = new Set(['loaded', 'repeated']);
@@ -136,7 +138,10 @@ class ChainReader {
       this.entries.push({ ...entry, state: 'unreadable', problem: result.failure });
       return;
     }
-    for (const target of result.theme.extendsTargets) this.follow(target, { extendedBy: entry.path ?? entry.name, from: entry.path ?? folderOf, folderOf });
+    for (const target of result.theme.extendsTargets) {
+      if (this.stopped) break;
+      this.follow(target, { extendedBy: entry.path ?? entry.name, from: entry.path ?? folderOf, folderOf });
+    }
     this.entries.push({ ...entry, state: 'loaded', theme: result.theme });
   }
 
@@ -183,12 +188,12 @@ class ChainReader {
     this.seen.add(key);
     if (this.loads < MAX_THEMES) return true;
     this.report({ ...entry, state: 'too-many' });
-    this.stopped = true;
     return false;
   }
 
   private report(entry: ThemeChainEntry): void {
-    if (!this.stopped) this.entries.push(entry);
+    this.stopped = entry.state === 'too-many' || this.entries.length >= MAX_ENTRIES;
+    this.entries.push(this.stopped ? { ...entry, state: 'too-many' } : entry);
   }
 }
 

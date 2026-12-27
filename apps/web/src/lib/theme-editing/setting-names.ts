@@ -1,7 +1,7 @@
 /**
  * @file The names that members give to roles and to kinds of admonitions.
  */
-import { findSetting, SETTING_FAMILIES, type EffectiveSetting, type SettingFact, type SettingGroupId, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
+import { ADMONITION_TYPES, findSetting, SETTING_FAMILIES, type EffectiveSetting, type SettingFact, type SettingGroupId, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
 
 /** What a chosen name can be for. */
 export type NameFamily = 'role' | 'admonition';
@@ -16,7 +16,7 @@ export const NAME_GROUPS: Readonly<Partial<Record<SettingGroupId, { readonly fam
 const PREFIXES: Readonly<Record<NameFamily, readonly string[]>> = { role: prefixesOf('role'), admonition: prefixesOf('admonition') };
 
 /** The kinds of admonition that every document has, whatever the theme says. */
-const USUAL_KINDS: readonly string[] = ['caution', 'important', 'note', 'tip', 'warning'];
+const USUAL_KINDS: readonly string[] = ADMONITION_TYPES.toSorted();
 
 function prefixesOf(id: NameFamily): readonly string[] {
   return SETTING_FAMILIES.filter((family) => family.id === id).flatMap(({ prefixes }) => prefixes.map((prefix) => prefix.replaceAll('.', '_')));

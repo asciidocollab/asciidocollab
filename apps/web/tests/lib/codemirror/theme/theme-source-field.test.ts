@@ -52,8 +52,17 @@ describe('a setting that is changed while another part of the file cannot be rea
   });
 
   it('counts as unknown when its own part cannot be read either', () => {
-    expect(settingsAfter(TEXT, 'bolt', '"bold')).toEqual([['page.size', 'A4', 2, 'A4', false], ['base.font-size', 12, 4, '12', true], ['base.font-style', 'bolt', 5, '"bold', true]]);
+    expect(settingsAfter(TEXT, 'bolt', '"bold')).toEqual([['page.size', 'A4', 2, 'A4', false], ['base.font-size', 12, 4, '12', true], ['base.font-style', undefined, 5, '"bold', true]]);
   });
+});
+
+it('has every new value after hundreds of changes at once in a file that cannot be read', () => {
+  const theme = Array.from({ length: 600 }, (_, index) => `role_r${index}_font-size: 1\n`).join('');
+  const state = EditorState.create({ doc: `${theme}code: [\n`, extensions: [themeSourceField] });
+  const changes = Array.from({ length: 600 }, (_, index) => ({ from: state.doc.line(index + 1).to, insert: '2' }));
+  const { source, problem } = state.update({ changes }).state.field(themeSourceField);
+  expect(problem).toBeDefined();
+  expect(source.definitions.map(({ value }) => value)).toEqual(changes.map(() => 12));
 });
 
 it('forgets a setting that is deleted while the rest cannot be read', () => {

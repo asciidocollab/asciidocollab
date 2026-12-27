@@ -25,6 +25,12 @@ export interface OpenThemeSource {
   readonly readable: string;
 }
 
+/** What a text comes to as the value of a setting, or nothing for one that cannot be told by itself. */
+function valueOf(name: string, text: string): unknown {
+  const { definitions } = readThemeSource(`${name}: ${text}`);
+  return definitions.length === 1 && definitions[0].path.length === 1 ? definitions[0].value : undefined;
+}
+
 /** The definitions that are still there after a change, where they are now. */
 function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: Text): OpenThemeDefinition[] {
   return definitions.flatMap((definition) => {
@@ -32,8 +38,10 @@ function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc,
     if (keyFrom >= keyTo) return [];
     const valueFrom = changes.mapPos(definition.valueFrom, -1);
     const valueTo = Math.max(valueFrom, changes.mapPos(definition.valueTo, 1));
+    const written = text.sliceString(valueFrom, valueTo);
+    const value = written === definition.text ? definition.value : valueOf(definition.path.at(-1) ?? '', written);
     // The pieces of a list are of no use without a reading of the list.
-    return [{ ...definition, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: text.sliceString(valueFrom, valueTo) }];
+    return [{ ...definition, value, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: written }];
   });
 }
 
@@ -92,19 +100,35 @@ export function readOpenTheme(text: string): OpenThemeSource {
   return { source: { ...source, definitions }, problem, readable: pieces.join('\n') };
 }
 
+/** Find the last of some places in order that is not behind another place, or the first of them. */
+function indexAt(place: number, starts: readonly number[]): number {
+  let [low, high] = [0, starts.length - 1];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (starts[middle] <= place) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
 /** Read the parts of a file again that were changed. In one that still cannot be read, nothing is known for certain. */
 function withChangedParts(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: string): readonly OpenThemeDefinition[] {
+  const sections = sectionsOf(text);
+  const starts = sections.map(({ from }) => from);
+  // Each definition and each change is looked up once, as a file can have thousands of parts.
+  const definitionsOf = sections.map((): OpenThemeDefinition[] => []);
+  for (const definition of definitions) definitionsOf[indexAt(definition.keyFrom, starts)].push(definition);
+  const changed = new Set<number>();
+  changes.iterChangedRanges((_fromBefore, _toBefore, start, end) => {
+    // A change right behind a part may belong to it.
+    for (let index = indexAt(start - 1, starts); index < starts.length && starts[index] <= end; index += 1) changed.add(index);
+  });
   let line = 0;
-  return sectionsOf(text).flatMap(({ text: section, from }) => {
+  return sections.flatMap(({ text: section, from }, index) => {
     const before = line;
-    const to = from + section.length;
     line += section.split('\n').length - 1;
-    const present = definitions.filter(({ keyFrom }) => keyFrom >= from && keyFrom < to);
-    let isChanged = false;
-    changes.iterChangedRanges((_fromBefore, _toBefore, start, end) => {
-      isChanged ||= start <= to && end >= from;
-    });
-    if (!isChanged) return present;
+    const present = definitionsOf[index];
+    if (!changed.has(index)) return present;
     const read = readThemeSource(section);
     if (read.problem === undefined) return read.definitions.map((definition) => placedAt(definition, from, before));
     return present.map((definition) => ({ ...definition, isOutdated: true }));
@@ -126,6 +150,17 @@ function placedAt(definition: ThemeDefinition, offset: number, linesBefore: numb
   };
 }
 
+/** The most changes at once through which each setting is followed. Following costs as much as there are of both together. */
+const MOST_CHANGES = 500;
+
+function changesIn(changes: ChangeDesc): number {
+  let count = 0;
+  changes.iterChangedRanges(() => {
+    count += 1;
+  });
+  return count;
+}
+
 /** Keeps the settings of the file up to date. */
 export const themeSourceField = StateField.define<OpenThemeSource>({
   create: ({ doc }) => readOpenTheme(doc.toString()),
@@ -134,6 +169,7 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
     const text = state.doc.toString();
     const { problem, ...source } = readThemeSource(text);
     if (problem === undefined) return { source, readable: text };
+    if (changesIn(changes) > MOST_CHANGES) return readOpenTheme(text);
     const definitions = moved(value.source.definitions, changes, state.doc);
     // It is another file when nothing is left of the one before.
     if (definitions.length === 0) return readOpenTheme(text);

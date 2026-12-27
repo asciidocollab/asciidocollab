@@ -3,6 +3,7 @@ import { NAMED_THEME_KEYS, resolveAppearance } from '../../src/print-appearance'
 import type { AppearanceDiagnostic } from '../../src/print-appearance';
 import { judgeValue } from '../../src/render-config/judge-theme-value';
 import { findSetting } from '../../src/render-config/theme-catalogue';
+import { readThemeSource } from '../../src/print-appearance/theme-source';
 import { expectWithinBudget } from './perf-budget';
 
 /**
@@ -706,4 +707,16 @@ it('judges a long value made to slow it down in the time of a glance', () => {
   const started = performance.now();
   for (const value of [`${'1'.repeat(50_000)}x`, `fit-content(${'9'.repeat(50_000)}`, `${' '.repeat(50_000)}em`]) judgeValue(found.fact, value);
   expectWithinBudget(performance.now() - started, 500);
+});
+
+it('finds the places of a theme of the largest size that is all on one line', () => {
+  const pairs = Array.from({ length: 45_000 }, (_, index) => `"a${index.toString(36)}":1`);
+  const text = `{${pairs.join(',')}}`;
+  const started = performance.now();
+  const { definitions, problem } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(problem).toBeUndefined();
+  expect(definitions).toHaveLength(pairs.length);
+  expect(text.slice(definitions[44_999].valueFrom - 7, definitions[44_999].valueTo)).toBe('"aypz":1');
+  expectWithinBudget(elapsed, 5000);
 });

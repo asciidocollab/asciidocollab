@@ -68,7 +68,7 @@ export function hsvToHex({ hue, strength, brightness }: Hsv): string {
  * @param ink - An amount from 0 to 100 with or without a percent sign, or a number up to 1.
  * @returns From 0 to 1, more for an amount above 100, or NaN for something else.
  */
-export function inkShare(ink: unknown): number {
+function inkShare(ink: unknown): number {
   const amount = numberValue(ink);
   // The renderer takes a plain number up to 1 for a share of the whole.
   return amount !== undefined && amount <= 1 ? amount : Number.parseFloat(String(ink)) / 100;

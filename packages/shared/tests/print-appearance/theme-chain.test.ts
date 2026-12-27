@@ -124,6 +124,14 @@ describe('a chain made to cost much', () => {
     expect(chainOf({ [MY]: `extends: [${targets}]` }).entries).toHaveLength(33);
   });
 
+  it('does not list the same names again and again when a theme with thousands of them is important', () => {
+    const { entries, broken } = chainOf({ [MY]: `extends: [${'default, '.repeat(5000)}./my-theme.yml !important]` });
+    expect(entries.length).toBeLessThan(1100);
+    expect(entries.filter(({ state }) => state === 'too-many')).toHaveLength(1);
+    expect(entries.at(-1)).toMatchObject({ name: MY, state: 'loaded' });
+    expect(broken).toBe(true);
+  });
+
   it('reads no more text from all files than from one', () => {
     const large = `# ${'x'.repeat(200 * 1024)}\n`;
     const files = { [MY]: `extends: [./a.yml, ./b.yml, ./c.yml]\n${large}`, 'themes/a.yml': large, 'themes/b.yml': large, 'themes/c.yml': '' };

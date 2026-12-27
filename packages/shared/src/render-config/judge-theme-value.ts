@@ -203,7 +203,8 @@ function isArithmetic(value: unknown, result: unknown): boolean {
 }
 
 /**
- * Judge the value of a setting from its text, such as what a member types.
+ * Judge the value of a setting from its text. For the tests that hold {@link judgeValue} against the renderer;
+ * the application has the values already read.
  *
  * @param fact - The setting.
  * @param written - What stands after the colon.

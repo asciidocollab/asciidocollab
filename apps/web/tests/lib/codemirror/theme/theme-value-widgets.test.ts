@@ -5,7 +5,6 @@ import { extensionThemeSettings } from '@asciidocollab/shared/theme';
 import { themeSourceField } from '@/lib/codemirror/theme/theme-source-field';
 import {
   createThemeValueWidgets,
-  themeColourToCss,
   themeValueAnchor,
   themeValuePlaces,
   type OpenThemeValue,
@@ -13,53 +12,6 @@ import {
 } from '@/lib/codemirror/theme/theme-value-widgets';
 
 // jsdom environment — the buttons are widgets that build DOM nodes.
-
-describe('themeColourToCss', () => {
-  it('accepts the bare hex form the theming guide uses', () => {
-    expect(themeColourToCss('333333')).toBe('#333333');
-    expect(themeColourToCss('428BCA')).toBe('#428BCA');
-  });
-
-  it('accepts a hash prefix', () => {
-    expect(themeColourToCss('#428BCA')).toBe('#428BCA');
-  });
-
-  it('expands the three-digit shorthand', () => {
-    expect(themeColourToCss('#abc')).toBe('#aabbcc');
-  });
-
-  it('accepts transparent', () => {
-    expect(themeColourToCss('transparent')).toBe('transparent');
-    expect(themeColourToCss('TRANSPARENT')).toBe('transparent');
-  });
-
-  it('converts a CMYK array so print themes get a swatch too', () => {
-    expect(themeColourToCss('[0, 0, 0, 100]')).toBe('rgb(0, 0, 0)');
-    expect(themeColourToCss('[0, 0, 0, 0]')).toBe('rgb(255, 255, 255)');
-  });
-
-  it.each([
-    ['[0, 1, 1, 0]', 'rgb(255, 0, 0)'],
-    ['[0, 0.5, 1.0, 0]', 'rgb(255, 128, 0)'],
-    ['[0%, 1%, 100%, 0%]', 'rgb(255, 252, 0)'],
-  ])('reads the inks of %s as the PDF does', (inks, colour) => expect(themeColourToCss(inks)).toBe(colour));
-
-  it('ignores surrounding quotes', () => {
-    expect(themeColourToCss("'333333'")).toBe('#333333');
-  });
-
-  it('refuses a value it cannot render faithfully', () => {
-    // A wrong colour shown with the authority of a rendered swatch is worse than no swatch.
-    expect(themeColourToCss('$base-font-color')).toBeNull();
-    expect(themeColourToCss('dark-blue')).toBeNull();
-    expect(themeColourToCss('33333')).toBeNull();
-    expect(themeColourToCss('')).toBeNull();
-  });
-
-  it('refuses a CMYK array with an out-of-range component', () => {
-    expect(themeColourToCss('[0, 0, 0, 300]')).toBeNull();
-  });
-});
 
 /** The settings an enabled extension contributes. */
 const CONTRIBUTED = extensionThemeSettings(
@@ -141,6 +93,30 @@ describe('themeValuePlaces', () => {
     expect(other.font).toBeUndefined();
   });
 
+  it.each([
+    ['333333', '#333333'],
+    ['428bca', '#428BCA'],
+    ["'#428BCA'", '#428BCA'],
+    ["'#abc'", '#AABBCC'],
+    ['333', '#333333'],
+    ['[255, 128, 0]', '#FF8000'],
+    ['[0, 0, 0, 100]', '#000000'],
+    ['[0, 0, 0, 0]', '#FFFFFF'],
+    ['[0, 1, 1, 0]', '#FF0000'],
+    ['[0, 0.5, 1.0, 0]', '#FF8000'],
+    ['[0%, 1%, 100%, 0%]', '#FFFC00'],
+  ])('shows the colour of %s as the PDF has it', (written, colour) => {
+    expect(places(`base:\n  font-color: ${written}`)[0].colour).toBe(colour);
+  });
+
+  it('shows that something is transparent only where the PDF can leave the colour out', () => {
+    expect(places('sidebar:\n  background-color: transparent\nbase:\n  font-color: transparent').map(({ colour }) => colour)).toEqual(['transparent', undefined]);
+  });
+
+  it.each(['TRANSPARENT', '33333', '$base-font-color', 'dark-blue', '""', ''])('shows no colour for %j, which the PDF does not take as one', (written) => {
+    expect(places(`base:\n  font-color: ${written}`).map(({ colour }) => colour)).toEqual([undefined]);
+  });
+
   it('keeps the buttons where the values are while the text cannot be read', () => {
     const text = 'page:\n  layout: portrait\nbase:\n  font-color: 333333\n';
     const { state } = stateOf(text).update({ changes: { from: text.indexOf('portrait'), to: text.indexOf('portrait') + 8, insert: '[' } });
@@ -151,6 +127,33 @@ describe('themeValuePlaces', () => {
     // A line that goes takes its button with it.
     const without = state.update({ changes: { from: 0, to: state.doc.line(3).from } }).state;
     expect(themeValuePlaces(without).map(({ settingKey }) => settingKey)).toEqual(['base.font-color']);
+  });
+});
+
+/** Put something else where a text first is. */
+function change(state: EditorState, from: string, to: string): EditorState {
+  const at = state.doc.toString().indexOf(from);
+  return state.update({ changes: { from: at, to: at + from.length, insert: to } }).state;
+}
+
+describe('a value that is changed while its part of the file cannot be read', () => {
+  const TEXT = 'base:\n  font-color: 333333\n  font-family: Noto Serif\n  font-size: 12';
+  const broken = change(stateOf(TEXT), '12', '[');
+
+  it.each([
+    ['FF0000', '#FF0000'],
+    ['dark-blue', undefined],
+    ['"a: b', undefined],
+    ['{ a: 1 }', undefined],
+    ['', undefined],
+  ])('shows the colour that %j has now', (written, colour) => {
+    expect(themeValuePlaces(change(broken, '333333', written)).find(({ settingKey }) => settingKey === 'base.font-color')?.colour).toBe(colour);
+  });
+
+  it('keeps the colour of one that is not changed, and shows a font by its present name', () => {
+    const [colour, font] = themeValuePlaces(change(broken, 'Noto Serif', 'M+ 1mn'));
+    expect(colour.colour).toBe('#333333');
+    expect(font.font?.family).toBe('M+ 1mn');
   });
 });
 

@@ -11,7 +11,7 @@
  * `heading.heading.font-color` once the indentation is accounted for.
  */
 import type { CompletionSource, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { canonicalThemeKey, findSetting, wordLabel, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
+import { ADMONITION_TYPES, canonicalThemeKey, findSetting, wordLabel, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
 import { themeCursorContext } from '@/lib/codemirror/theme/theme-yaml';
 
 /** Supplies the settings currently valid, which widens when a project enables an extension. */
@@ -23,7 +23,7 @@ function detailOf(descriptor: SettingFact): string | undefined {
 }
 
 /** The admonitions every document can use. Custom ones exist too, but only their author knows them. */
-const ADMONITIONS = ['caution', 'important', 'note', 'tip', 'warning'];
+const ADMONITIONS: readonly string[] = ADMONITION_TYPES.toSorted();
 const NAME = '<name>';
 
 /**

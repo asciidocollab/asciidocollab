@@ -62,8 +62,10 @@ A second result of the parse that `ParsedTheme` comes from, never of another rea
 | Field | Meaning |
 |---|---|
 | `definitions` | Each place a setting is written: key, spelling, value text, position, line, parts |
+| `blocks` | Each name with settings in it, with its place |
 | `parents` | The `extends` targets, in order |
-| `families` | Declared fonts, and whether they are merged |
+| `families` | Declared fonts |
+| `mergesFamilies` | Whether the fonts of the parents stay available |
 | `repeated` | Definitions and whole blocks that a later one in the file replaces, with their lines |
 | `unrecognised` | Definitions matching no fact and no family |
 | `problem` | Message and line, when the text cannot be read |
@@ -92,7 +94,7 @@ What a control shows.
 
 ## ThemeEdit
 
-`set value` · `set part` · `reset` · `remove name` · `rename name` · `follow parent` (several keys) · `set parents` · `use project font`. The result is a list of text edits or a refusal with a reason.
+`set value` · `set part` · `reset part` · `reset` (one or several keys, also to let values follow the parent) · `remove name` · `rename name` · `set parents` · `use project font`. The result is a list of text edits or a refusal with a reason.
 
 **States of a setting**
 

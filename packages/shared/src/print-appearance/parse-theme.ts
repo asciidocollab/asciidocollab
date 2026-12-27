@@ -3229,17 +3229,19 @@ function offsetsInText(text: string): (offset: number) => number {
   const writtenStarts = [0];
   let written = 0;
   let read = 0;
-  for (const line of lines) {
+  // Once for each line and not for each place, or a long line with many settings takes minutes.
+  const quotedLines = lines.map((line) => quotedLine(line));
+  for (const [index, line] of lines.entries()) {
     written += line.length;
     written += text.startsWith('\r\n', written) ? 2 : 1;
-    read += (quotedLine(line)?.text ?? line).length + 1;
+    read += (quotedLines[index]?.text ?? line).length + 1;
     writtenStarts.push(written);
     starts.push(read);
   }
   const back = (offset: number): number => {
     const index = Math.min(lineAt(offset, starts), lines.length) - 1;
     const column = offset - starts[index];
-    const quoted = quotedLine(lines[index]);
+    const quoted = quotedLines[index];
     const start = writtenStarts[index];
     if (quoted === undefined || column <= quoted.read[0] - 2) return start + Math.min(column, lines[index].length);
     return start + (column >= quoted.read[1] ? quoted.written[1] : quoted.written[0]);
