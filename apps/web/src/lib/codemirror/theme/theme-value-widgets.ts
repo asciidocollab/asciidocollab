@@ -19,6 +19,9 @@ import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-so
 /** A name without a character that could end a quoted text in a style. */
 const PLAIN_NAME = /^[\p{L}\p{M}\p{N} '&+._-]+$/u;
 
+/** An alias in a value, which takes that part of it from elsewhere. */
+const ALIAS = /(?:^|[\s,[{])\*[^\s,]/;
+
 /** The colour of a value that the PDF accepts. A wrong colour shown on a button is worse than none. */
 function colourOf(fact: SettingFact, value: unknown): string | undefined {
   if (judgeValue(fact, value).state !== 'accepted') return undefined;
@@ -56,7 +59,8 @@ function behindValue({ keyTo, valueFrom, valueTo, text }: ThemeDefinition, file:
  */
 export function themeValuePlaces(state: EditorState, contributed: readonly SettingFact[] = []): ThemeValuePlace[] {
   const places: ThemeValuePlace[] = [];
-  for (const definition of settingsWithPlace(openThemeSource(state), state.doc)) {
+  const opened = openThemeSource(state);
+  for (const definition of settingsWithPlace(opened, state.doc)) {
     if (definition.replacedBy !== undefined) continue;
     const found = judgeKey(definition.path.join('.'), contributed);
     if (found.state !== 'known') continue;
@@ -64,7 +68,9 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     const [{ kind }] = fact.forms;
     if (kind === 'map' || kind === 'unknown') continue;
     const written = definition.text.trim();
-    const colour = kind === 'colour' ? colourOf(fact, definition.value) : undefined;
+    // While the file cannot be read, nobody knows whether what is written elsewhere is still the same.
+    const isKnown = opened.problem === undefined || !ALIAS.test(written);
+    const colour = kind === 'colour' && isKnown ? colourOf(fact, definition.value) : undefined;
     const fontName = kind === 'font' && typeof definition.value === 'string' && !definition.value.startsWith('$') ? definition.value : '';
     places.push({
       // The renderer stores the name of an admonition with underscores, and that of a role as it is.

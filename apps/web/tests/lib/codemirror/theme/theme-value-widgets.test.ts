@@ -136,9 +136,8 @@ function change(state: EditorState, from: string, to: string): EditorState {
   return state.update({ changes: { from: at, to: at + from.length, insert: to } }).state;
 }
 
-/** What the editor shows beside each value. */
-function looks(state: EditorState): unknown[] {
-  return themeValuePlaces(state).map(({ settingKey, colour, font }) => [settingKey, colour, font?.family]);
+function colours(state: EditorState): unknown[] {
+  return themeValuePlaces(state).map(({ colour }) => colour);
 }
 
 describe('a value that is changed while its part of the file cannot be read', () => {
@@ -155,22 +154,10 @@ describe('a value that is changed while its part of the file cannot be read', ()
     expect(themeValuePlaces(change(broken, '333333', written)).find(({ settingKey }) => settingKey === 'base.font-color')?.colour).toBe(colour);
   });
 
-  it.each([
-    ['&c 333333', '*c', '333333', 'FF0000', '#FF0000'],
-    ['[&c 255, 0, 0]', '[*c, 0, 0]', '255', '0', '#000000'],
-    ['[&c 255, 0, 0]', '[0, *c, 0]', '255', '0', '#000000'],
-  ])('shows no colour for one that takes from %s, which is another now', (shared, taking, from, to, colour) => {
-    const state = change(stateOf(`base:\n  font-color: ${shared}\nheading:\n  font-color: ${taking}\ncode: 1`), 'code: 1', 'code: [');
-    expect(themeValuePlaces(state).map((place) => place.colour)).not.toContain(undefined);
-    expect(themeValuePlaces(change(state, from, to)).map((place) => place.colour)).toEqual([colour, undefined]);
-  });
-
-  it('keeps everything about shared values that are not changed', () => {
-    const text = 'base:\n  font-color: &c 333333\n  font-family: &f Noto Serif\nheading: &h\n  font-color: *c\nlink:\n  <<: *h\n  font-size: 1\ncode: 1';
-    const state = change(stateOf(text), 'code: 1', 'code: [');
-    expect(looks(stateOf(text))).toContainEqual(['heading.font-color', '#333333', undefined]);
-    expect(looks(state)).toEqual(looks(stateOf(text)));
-    expect(looks(change(state, ': 1\n', ': 12\n'))).toEqual(looks(stateOf(text)));
+  it.each(['*c', '[*r, 0, 0]', '[0, *r, 0]'])('shows no colour for %s, which another part of the file decides', (taking) => {
+    const text = `base:\n  font-color: &c 333333\nlink:\n  font-color: [&r 255, 0, 0]\nheading:\n  font-color: ${taking}\ncode: 1`;
+    expect(colours(stateOf(text))).toEqual(['#333333', '#FF0000', expect.stringMatching(/^#/)]);
+    expect(colours(change(stateOf(text), 'code: 1', 'code: ['))).toEqual(['#333333', '#FF0000', undefined]);
   });
 
   it('keeps the colour of one that is not changed, and shows a font by its present name', () => {

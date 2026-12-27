@@ -85,6 +85,14 @@ it('keeps what it knew of a part that cannot be read through hundreds of changes
   expect(readable).toContain('font-style: bold');
 });
 
+/** Hold the way of every place through a change against that of the editor. */
+function sameAsEditor(changes: ChangeSet): void {
+  const placeOf = placesThrough(changes);
+  for (let place = 0; place <= changes.length; place += 1) {
+    expect([changes.toJSON(), place, placeOf(place, -1), placeOf(place, 1)]).toEqual([changes.toJSON(), place, changes.mapPos(place, -1), changes.mapPos(place, 1)]);
+  }
+}
+
 it('finds the way of places through a change as the editor does', () => {
   // Repeatable, so that a failure can be looked at again.
   let seed = 7;
@@ -99,11 +107,19 @@ it('finds the way of places through a change as the editor does', () => {
       cuts.flatMap((from, index) => (index % 2 === 0 ? [{ from, to: cuts[index + 1] ?? from, insert: 'y'.repeat(random(4)) }] : [])),
       doc.length,
     );
-    const placeOf = placesThrough(changes);
-    for (let place = 0; place <= doc.length; place += 1) {
-      expect([changes.toJSON(), place, placeOf(place, -1), placeOf(place, 1)]).toEqual([changes.toJSON(), place, changes.mapPos(place, -1), changes.mapPos(place, 1)]);
-    }
+    const separate = ChangeSet.of(
+      cuts.flatMap((from, index) => (index % 2 === 0 ? [{ from, insert: 'y'.repeat(random(4)) }, { from, to: cuts[index + 1] ?? from }] : [])),
+      doc.length,
+    );
+    for (const change of [changes, separate]) sameAsEditor(change);
   }
+});
+
+it('keeps a value whose change is undone', () => {
+  let state = EditorState.create({ doc: 'base:\n  font-color: 333333\ncode: [', extensions: [themeSourceField] });
+  state = state.update({ changes: { from: 20, to: 26, insert: 'FF0000' } }).state;
+  state = state.update({ changes: [{ from: 20, insert: '333333' }, { from: 20, to: 26 }] }).state;
+  expect(state.field(themeSourceField).source.definitions).toMatchObject([{ text: '333333', value: '333333' }]);
 });
 
 it('forgets a setting that is deleted while the rest cannot be read', () => {

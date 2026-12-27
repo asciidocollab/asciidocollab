@@ -60,7 +60,10 @@ export function placesThrough(changes: ChangeDesc): (place: number, side: -1 | 1
   const starts = ranges.map(({ from }) => from);
   return (place, side) => {
     if (ranges.length === 0 || place < starts[0]) return place;
-    const { from, to, newFrom, newTo } = ranges[indexAt(place, starts)];
+    let index = indexAt(place, starts);
+    // A text can be put in right before another one that goes.
+    while (side < 0 && index > 0 && starts[index - 1] === place) index -= 1;
+    const { from, to, newFrom, newTo } = ranges[index];
     const isInside = place < to || (place === to && from === to);
     if (!isInside) return place - to + newTo;
     if (from === to) return side < 0 ? newFrom : newTo;
@@ -68,35 +71,32 @@ export function placesThrough(changes: ChangeDesc): (place: number, side: -1 | 1
   };
 }
 
-/** An anchor in a value, which lets others take that part of it. */
-const ANCHOR = /(?:^|[\s,[{])&[^\s,]/;
-/** An alias in a value, which takes that part of it from elsewhere. */
-const ALIAS = /(?:^|[\s,[{])\*[^\s,]/;
-
-/** Whether a value is written where its setting is, and not where an alias or a merge takes it from. */
-function isWrittenInPlace({ indirect, path, text }: ThemeDefinition, name: string): boolean {
-  return !ALIAS.test(text) && (!indirect || isOwnName(name, path));
-}
-
 /** The definitions that are still there after a change, where they are now. */
 function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, before: Text, text: Text): OpenThemeDefinition[] {
   const placeOf = placesThrough(changes);
-  let isSharedChanged = false;
-  const present = definitions.flatMap((definition) => {
-    const isInPlace = isWrittenInPlace(definition, before.sliceString(definition.keyFrom, definition.keyTo));
-    const [keyFrom, keyTo] = [placeOf(definition.keyFrom, 1), placeOf(definition.keyTo, -1)];
-    const valueFrom = placeOf(definition.valueFrom, -1);
-    const valueTo = Math.max(valueFrom, placeOf(definition.valueTo, 1));
+  // Every setting that a merge brings in has the whole merge as its text, which can be long.
+  const places = new Map<string, Pick<ThemeDefinition, 'valueFrom' | 'valueTo' | 'text'> & { readonly isSame: boolean }>();
+  const placeOfValue = ({ valueFrom: from, valueTo: to, text: old }: ThemeDefinition) => {
+    const key = `${from} ${to}`;
+    const known = places.get(key);
+    if (known !== undefined) return known;
+    const valueFrom = placeOf(from, -1);
+    const valueTo = Math.max(valueFrom, placeOf(to, 1));
     const written = text.sliceString(valueFrom, valueTo);
-    const isSame = written === definition.text;
-    // An anchor on it, around it or in it lets others take the value.
-    isSharedChanged ||= (definition.indirect || ANCHOR.test(definition.text)) && (!isSame || keyFrom >= keyTo);
+    const place = { valueFrom, valueTo, text: written, isSame: written === old };
+    places.set(key, place);
+    return place;
+  };
+  return definitions.flatMap((definition) => {
+    const { indirect, path } = definition;
+    const [keyFrom, keyTo] = [placeOf(definition.keyFrom, 1), placeOf(definition.keyTo, -1)];
     if (keyFrom >= keyTo) return [];
-    const value = isSame ? definition.value : (isInPlace ? valueOf(definition.path.at(-1) ?? '', written) : undefined);
+    const { isSame, ...place } = placeOfValue(definition);
+    const isInPlace = isSame || !indirect || isOwnName(before.sliceString(definition.keyFrom, definition.keyTo), path);
+    const value = isSame ? definition.value : (isInPlace ? valueOf(path.at(-1) ?? '', place.text) : undefined);
     // The pieces of a list are of no use without a reading of the list.
-    return [{ isInPlace, definition: { ...definition, value, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: written } }];
+    return [{ ...definition, ...place, value, parts: undefined, keyFrom, keyTo, line: text.lineAt(keyFrom).number }];
   });
-  return present.map(({ isInPlace, definition }) => (isInPlace || !isSharedChanged ? definition : { ...definition, value: undefined }));
 }
 
 /** The start of a name at the left edge. */
