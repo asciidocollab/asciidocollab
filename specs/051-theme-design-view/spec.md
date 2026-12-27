@@ -26,6 +26,7 @@ What the editor knows about those settings is not good enough to build controls 
 - Q: Should a new theme file start with only a line that builds on the default theme, or with a full copy of it? → A: Only the line; the file grows with the member's changes.
 - Q: Which view should a member see when opening a theme file for the first time? → A: The Design view; after that, the view they last used.
 - Q: Should the font list let members pick font files they have uploaded to the project? → A: Yes; picking one also declares it in the theme. Uploading from the font list is not included.
+- Q: How should the Design view treat defined values that equal the inherited ones? → A: The member decides. A theme can extend another theme, so what is inherited changes whenever that theme changes; an equal value may be deliberate.
 - Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
 - Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
@@ -109,7 +110,10 @@ A member returns to a theme after some weeks. Each control shows whether the the
 3. **Given** a setting that other values in the file are calculated from, **When** the member resets it, **Then** those values still work, or the member is told which ones prevent the reset.
 4. **Given** the Design view showing the defined settings, **When** the member switches to all settings, **Then** the inherited ones appear in the same groups, and switching back lists exactly the settings the file sets.
 5. **Given** a page margin written as one list of four, **When** the member changes the left margin, **Then** only the fourth part of that list changes and no second setting is added.
-6. **Given** a general setting and a more specific one that overrides it, such as a colour for all headings and another for first-level headings, **When** the member views the general one, **Then** they are told where it is overridden and can go there.
+6. **Given** a defined value that equals the inherited one, **When** the member views it, **Then** they see that it is the same as the parent theme for now, and can keep it fixed here or let it follow the parent.
+7. **Given** a theme that extends another theme in the project, **When** the parent's heading colour changes, **Then** settings that follow the parent show the new colour here and in the sample, and settings fixed here do not change.
+8. **Given** a member about to change which theme this one extends, **When** they choose the new parent, **Then** they see which effective values would change before they confirm.
+9. **Given** a general setting and a more specific one that overrides it, such as a colour for all headings and another for first-level headings, **When** the member views the general one, **Then** they are told where it is overridden and can go there.
 
 ---
 
@@ -147,7 +151,11 @@ A member creates a theme file. It contains only a line saying that it builds on 
 ### Edge Cases
 
 - **What a theme inherits varies.** A theme may build on the default theme, the renderer's plainer base theme, another theme file, or nothing. Inherited values and the result of a reset must follow the theme's own choice. An earlier full copy names no parent, so a reset there does not necessarily return the default theme's value.
+- **The parent changes.** Inherited values follow it, including when a colleague edits the parent while this theme is open. A value equal to the parent's today may differ tomorrow, so equality is never called unneeded or cleaned up automatically.
+- **Several parents.** A theme may extend a list of themes, and each of those may extend others. Later ones override earlier ones, and the member can see which theme a value comes from.
+- **Themes that extend each other in a circle** must be reported, and must not block the view.
 - **The parent theme is missing or unreadable.** Inherited values are shown as unknown, never as a guess.
+- **The parent is renamed, moved or deleted** while other themes extend it. Those themes say that their parent cannot be found.
 - **One setting, several places.** The renderer accepts the same thing in different ways:
   - *Spelling*: nested or on one line, with hyphens or underscores (`heading.h1-font-size`, `heading_h1_font_size`).
   - *Older names*: `heading.align` for `heading.text-align`, or `blockquote` for `quote`.
@@ -219,6 +227,14 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 - **FR-018**: Each control MUST show whether its value is set in this theme or inherited, by more than colour alone.
 - **FR-019**: An inherited value MUST be the one the renderer would use, given the theme's own parent. Where it cannot be determined, the control MUST say so.
+- **FR-019a**: Inherited values MUST come from the whole chain of themes this one extends, in the renderer's own order, and each MUST name the theme it comes from.
+- **FR-019b**: When any theme in the chain changes, the inherited values and the sample MUST follow without reopening the file.
+- **FR-019c**: The live sample MUST render with the whole chain of extended themes, as an exported document does.
+- **FR-019d**: A defined value equal to the inherited one MUST be marked as the same as the parent at present. It MUST NOT be described as unneeded or removed without the member's decision.
+- **FR-019e**: For such values the member MUST be able to choose, one at a time or for several selected at once, between keeping the value fixed in this theme and following the parent, which removes it from this file.
+- **FR-019f**: The member MUST be able to choose whether the list of defined settings shows or folds away the values equal to the parent's. The folded part MUST show how many there are. This choice is personal and never changes the file.
+- **FR-019g**: Following the parent MUST NOT change the present look. When it would, such as in a full copy that extends nothing, the member MUST see what would change before confirming, and MUST be offered to extend the default theme first.
+- **FR-019h**: Members MUST be able to see and change which theme this one extends in the Design view, choosing among the themes supplied with the renderer and those in the project, and MUST see which effective values would change before confirming.
 - **FR-020**: The defined settings listed MUST be exactly those the file sets, whichever way they are written.
 - **FR-020a**: The product MUST know every way the renderer accepts of writing a setting: spellings, older names, a part of a value with several parts, and general settings with more specific overrides. Each setting MUST appear once in the Design view, however it is written.
 - **FR-020b**: Changing a setting MUST change it where the file already defines it, in the form the file already uses. A second definition MUST NOT be added.
@@ -244,7 +260,8 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **Theme file**: The project file that describes a PDF's appearance; the only stored record.
 - **Theme setting**: One adjustable property, with a setting name, plain name, description, group, kind of value and accepted values. It may belong to an extension.
 - **Setting group**: A part of the document, such as headings or tables, with common and further settings.
-- **Effective value**: The value the renderer uses for a setting, with its origin: set in this theme, inherited, or unknown.
+- **Parent theme**: A theme this one extends, supplied with the renderer or in the project. It may have parents of its own.
+- **Effective value**: The value the renderer uses for a setting, with its origin: set in this theme, inherited from a named theme, or unknown.
 - **View choice**: Which view a member last used; personal to that member.
 
 ## Success Criteria *(mandatory)*
@@ -258,6 +275,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **SC-004**: For every setting, the inherited value shown matches the value the renderer uses, or is shown as unknown; no wrong value is shown.
 - **SC-004a**: For every kind of setting, a wrong value placed in the file is marked in both views and left unchanged until the member corrects it; no value used in the product's example themes is marked.
 - **SC-004b**: For every known overlap between settings, changing the value through a control changes the rendered result, or the control states beforehand what overrides it.
+- **SC-004c**: After a change to a parent theme, every inherited value shown in a theme that extends it matches the renderer's value again, and no fixed value has changed.
 - **SC-005**: A change in the Design view appears in the sample as soon as the same change typed in the YAML view does.
 - **SC-006**: Controls respond to input within 100 milliseconds, including while the sample is rendering.
 - **SC-007**: A document exported with a newly created, unedited theme file is visually identical to one exported without a theme.
@@ -268,5 +286,5 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - Which files count as themes, who may edit them, and how a project selects its theme do not change.
 - The sample document and its rendering do not change.
 - Font files are uploaded to the project as today, not from the font list.
-- Out of scope: ready-made theme galleries, clicking the PDF sample to find a setting, converting existing full-copy themes to short ones, and editing converter extensions.
+- Out of scope: ready-made theme galleries, clicking the PDF sample to find a setting, converting existing full-copy themes automatically, and editing converter extensions.
 - The names and descriptions are in English, like the rest of the interface.
