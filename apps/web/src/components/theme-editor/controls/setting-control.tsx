@@ -66,20 +66,20 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
   const message = refused ?? wrong;
 
   // What was typed can be set later, by the function of the moment at which the typing began.
-  const latest = useRef(onEdit);
-  latest.current = onEdit;
+  const latest = useRef({ onEdit, text: shown.text });
+  latest.current = { onEdit, text: shown.text };
   const [overtaken, setOvertaken] = useState<ValueEdit>();
   const valueNow = seenText(setting, overtaken?.kind === 'set-part' ? overtaken.part : undefined);
   // It stays while the newer value changes further, as when a colleague types it, and is answered when both are the same.
   const question = overtaken !== undefined && textOf(overtaken.value) !== valueNow ? overtaken : undefined;
 
-  const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: shown.text });
+  const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: latest.current.text });
   const moved = useRef<{ readonly by: symbol | undefined; readonly text: string }>(undefined);
   const apply = (change: ThemeEdit, adjustment?: symbol) => {
-    let result = latest.current(change, adjustment);
+    let result = latest.current.onEdit(change, adjustment);
     // A movement that goes on after a pause can be ahead of what is shown. It may replace what it wrote itself.
     const isOwn = 'refused' in result && result.refused.reason === 'changed' && adjustment !== undefined && moved.current?.by === adjustment && result.refused.text === moved.current.text;
-    if (isOwn && 'seen' in change) result = latest.current({ ...change, seen: undefined }, adjustment);
+    if (isOwn && 'seen' in change) result = latest.current.onEdit({ ...change, seen: undefined }, adjustment);
     if (!('refused' in result) && 'value' in change) moved.current = { by: adjustment, text: textOf(change.value) };
     const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'value' in change;
     setOvertaken(isOvertaken ? change : undefined);

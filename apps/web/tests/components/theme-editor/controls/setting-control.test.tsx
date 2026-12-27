@@ -58,6 +58,15 @@ describe('the control of a setting', () => {
     expect(amount('Text, size')).toHaveValue('13');
   });
 
+  it('says why what was typed is refused, also when somebody else changed the value in between', () => {
+    open('base.font-size', 'base:\n  font-size: 10\n');
+    typed('abc');
+    colleague('base:\n  font-size: 12\n');
+    leave();
+    expect(screen.getByRole('alert')).toHaveTextContent('“abc” is not accepted here.');
+    expect(file()).toBe('base:\n  font-size: 12\n');
+  });
+
   it.each(['ArrowUp', 'PageDown'])('keeps a calculation that is being typed when %s finds no number to step from', (key) => {
     open('base.font-size', 'base:\n  font-size: 12\n');
     typed('$base-line-height * 10');
