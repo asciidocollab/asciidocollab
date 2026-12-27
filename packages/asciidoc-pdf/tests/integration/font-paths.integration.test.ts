@@ -29,6 +29,8 @@ const CASES = [
   { id: 'with spaces in its name', themePath: 'house-theme.yml', theme: themeWith("'my fonts/Brand Sans.ttf'") },
   { id: 'with one file for every style', themePath: 'house-theme.yml', theme: themeWith('\n      normal: fonts/Brand.ttf\n      bold: fonts/Brand.ttf\n      italic: fonts/Brand.ttf\n      bold_italic: fonts/Brand.ttf') },
   { id: 'with a variable in its path', themePath: 'house-theme.yml', theme: `dir: fonts\n${themeWith('$dir/Brand.ttf')}` },
+  // The decoded file is there in the place of the WOFF2 one.
+  { id: 'as a WOFF2 file whose name is put together from variables', themePath: 'house-theme.yml', theme: `dir: woff2\ntail: -Bold.woff2 # was old.woff2\n${themeWith('$dir/Brand$tail')}` },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },
 ];
 
@@ -39,7 +41,7 @@ beforeAll(() => {
   try {
     const [input, output] = [path.join(folder, 'in.json'), path.join(folder, 'out.json')];
     const bytes = readFileSync(FONT, 'base64');
-    writeFileSync(input, JSON.stringify({ files: { 'book.adoc': 'Text with *bold* text.\n' }, fonts: { 'fonts/Brand.ttf': bytes, 'my fonts/Brand Sans.ttf': bytes }, cases: CASES.map((entry) => ({ ...entry, document: 'book.adoc' })) }));
+    writeFileSync(input, JSON.stringify({ files: { 'book.adoc': 'Text with *bold* text.\n' }, fonts: { 'fonts/Brand.ttf': bytes, 'my fonts/Brand Sans.ttf': bytes, 'woff2/Brand-Bold.ttf': bytes }, cases: CASES.map((entry) => ({ ...entry, document: 'book.adoc' })) }));
     const { status, stderr } = spawnSync(process.execPath, [path.join(__dirname, 'render-themes.mjs'), input, output], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'], timeout: 5 * 60 * 1000 });
     if (status !== 0) throw new Error(`Nothing was rendered: ${stderr.slice(-2000)}`);
     rendered = JSON.parse(readFileSync(output, 'utf8'));

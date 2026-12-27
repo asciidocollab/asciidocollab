@@ -427,6 +427,8 @@ describe('invokeConvert — invocation shape', () => {
     // source map can be built as the PDF is laid out.
     expect(code).toContain('sourcemap: true');
     expect(code).toContain('::Asciidoctor::PDF::Converter.prepend(::AsciidocollabSourceMap)');
+    // The renderer finds the decoded file of a WOFF2 font by the ending it has now.
+    expect(code).toContain(String.raw`path.sub(/\.woff2\z/i, '.ttf')`);
     expect(code).toContain("File.write('/out/sourcemap.json'");
   });
 

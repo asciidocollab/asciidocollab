@@ -179,23 +179,6 @@ describe('createMountAssetsStage', () => {
     expect(result.diagnostics ?? []).toEqual([]);
   });
 
-  it.each([
-    ['its name', 'brand: Brand\nfont:\n  catalog:\n    A: fonts/$brand.woff2\n', 'brand: Brand\nfont:\n  catalog:\n    A: fonts/$brand.ttf\n'],
-    ['a part of its name, with a space', "x: Br\nfont:\n  catalog:\n    A: '$x and.woff2'\n", "x: Br\nfont:\n  catalog:\n    A: '$x and.ttf'\n"],
-    ['its ending', 'end: woff2\nfont:\n  catalog:\n    A: Brand.$end\n', 'end: ttf\nfont:\n  catalog:\n    A: Brand.$end\n'],
-    ['its ending with the dot', "end: '.woff2' # kind\nfont:\n  catalog:\n    A: Brand$end\n", "end: '.ttf' # kind\nfont:\n  catalog:\n    A: Brand$end\n"],
-  ])('repoints a font that has a variable for %s', async (_part, theme, repointed) => {
-    const woff2 = new Uint8Array([0x77, 0x4F, 0x46, 0x32]);
-    const snapshot = makeSnapshot({ themePath: 'brand.yml', fontPaths: ['fonts/Brand.woff2'], binaryAssets: { 'fonts/Brand.woff2': woff2 } });
-    const vfs = makeVfs();
-    vfs.writeText('/project/brand.yml', `${theme}note: a woff2 file\n`);
-    vfs.writeFile('/project/fonts/Brand.woff2', woff2);
-
-    await createMountAssetsStage({ fontConverter: makeFontConverter() }).run(makeContext(snapshot, vfs));
-
-    expect(vfs.readText('/project/brand.yml')).toBe(`${repointed}note: a woff2 file\n`);
-  });
-
   it('repoints a font that only a theme the project theme extends names', async () => {
     const woff2 = new Uint8Array([0x77, 0x4F, 0x46, 0x32]);
     const snapshot = makeSnapshot({

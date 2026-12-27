@@ -64,12 +64,6 @@ const WOFF2_EXTENSION = 'woff2';
 /** Font formats prawn/ttfunk embeds directly; populate already mounted these byte-for-byte. */
 const EMBEDDABLE_FONT_EXTENSIONS: ReadonlySet<string> = new Set([TTF_EXTENSION, OTF_EXTENSION]);
 
-/** The ending of a font file whose name has a variable in it, such as `$brand-bold.woff2`. */
-const WOFF2_AFTER_VARIABLE = /(\$[^'"$\n]*\.)woff2\b/gi;
-
-/** The ending of a font file as a value of its own, for `$brand.$ending`. */
-const WOFF2_AS_VALUE = /(:[ \t]{1,20}['"]?\.?)woff2(?=['"]?[ \t]{0,20}(?:#|$))/gim;
-
 const FONT_UNAVAILABLE: DiagnosticCode = 'font-unavailable';
 
 /** The lowercased file extension of a path's last segment, or `''` when it has none. */
@@ -175,7 +169,8 @@ async function mountFont(
  * Repoint the font catalogues of the project theme, and of the themes it may extend, from each decoded font's `.woff2` file name to the `.ttf`
  * it now embeds. The theme names each font by base name within `pdf-fontsdir`, and prawn dispatches by
  * extension, so a stale `.woff2` catalogue entry would fail to embed even though the mounted bytes are
- * TTF. The theme is rewritten in the already-mounted `/project` VFS copy the convert reads.
+ * TTF. The theme is rewritten in the already-mounted `/project` VFS copy the convert reads. A name put
+ * together from variables is not in the text; the convert finds the decoded file for it by itself.
  */
 function repointThemeCatalogue(
   context: StageContext,
@@ -192,8 +187,6 @@ function repointThemeCatalogue(
     for (const { woff2Path, ttfPath } of repoints) {
       updated = updated.split(leafName(woff2Path)).join(leafName(ttfPath));
     }
-    // A name that a theme puts together from variables is not in its text, only its ending is.
-    updated = updated.replaceAll(WOFF2_AFTER_VARIABLE, `$1${TTF_EXTENSION}`).replaceAll(WOFF2_AS_VALUE, `$1${TTF_EXTENSION}`);
     if (updated !== original) {
       context.vfs.writeText(themeVfsPath, updated);
     }

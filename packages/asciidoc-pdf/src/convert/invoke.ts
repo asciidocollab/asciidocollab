@@ -651,6 +651,24 @@ const READABLE_SHIM = [
 ].join('\n');
 
 /**
+ * Ruby prelude that finds the decoded file of a WOFF2 font. The asset stage puts a `.ttf` in the place of
+ * the `.woff2` and changes the name in the theme, which it cannot do for a name that the theme puts together
+ * from variables. Here the renderer has the finished name. A `.woff2` that is still there was not decoded.
+ */
+const DECODED_FONT_SHIM = [
+  'module ::AsciidocollabDecodedFonts',
+  '  def font_path(font_file, fonts_dir)',
+  '    path = super',
+  String.raw`    decoded = path.sub(/\.woff2\z/i, '.ttf')`,
+  '    decoded != path && !::File.file?(path) && ::File.file?(decoded) ? decoded : path',
+  '  end',
+  'end',
+  'unless ::Asciidoctor::PDF::Converter.ancestors.include?(::AsciidocollabDecodedFonts)',
+  '  ::Asciidoctor::PDF::Converter.prepend(::AsciidocollabDecodedFonts)',
+  'end',
+].join('\n');
+
+/**
  * The global (in the Ruby VM) the tracking hook appends entries to during a convert. It is set to a
  * fresh array immediately before each convert and read back after, so entries never leak between runs.
  */
@@ -1153,6 +1171,7 @@ function buildConvertCode(
     "require 'asciidoctor'",
     "require 'asciidoctor-pdf'",
     READABLE_SHIM,
+    DECODED_FONT_SHIM,
     SOURCEMAP_SHIM,
     TIMING_SHIM,
     // Extensions load AFTER the shims and BEFORE convert_file: they customise the converter, so the
