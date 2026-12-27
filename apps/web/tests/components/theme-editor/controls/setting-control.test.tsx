@@ -427,14 +427,14 @@ describe('a setting with several sides', () => {
   });
 
   it('marks every side of a value that is wrong as a whole', () => {
-    open('page.margin', 'page:\n  margin: [1, 2, 3, 4, 5]\n');
+    open('code.border-width', 'code:\n  border-width: [1, 2, 3, 4, 5]\n');
     expect(amount(/top$/)).toHaveAttribute('aria-invalid', 'true');
     expect(amount(/left$/)).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('marks only the wrong one of a width and a height', () => {
     open('page.size', 'page:\n  size: [bananas, 800]\n');
-    expect(screen.getByRole('textbox', { name: /width$/ })).toHaveAttribute('aria-invalid', 'true');
+    expect(amount(/width$/)).toHaveAttribute('aria-invalid', 'true');
     expect(amount(/height$/)).not.toHaveAttribute('aria-invalid', 'true');
   });
 
