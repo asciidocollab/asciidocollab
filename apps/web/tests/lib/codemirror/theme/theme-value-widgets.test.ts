@@ -155,9 +155,14 @@ describe('a value that is changed while its part of the file cannot be read', ()
     expect(themeValuePlaces(change(broken, '333333', written)).find(({ settingKey }) => settingKey === 'base.font-color')?.colour).toBe(colour);
   });
 
-  it('shows no colour for one that is written elsewhere, which may be another now', () => {
-    const state = change(stateOf('base:\n  font-color: &c 333333\nheading:\n  font-color: *c\ncode: 1'), 'code: 1', 'code: [');
-    expect(themeValuePlaces(change(state, '333333', 'FF0000')).map(({ colour }) => colour)).toEqual(['#FF0000', undefined]);
+  it.each([
+    ['&c 333333', '*c', '333333', 'FF0000', '#FF0000'],
+    ['[&c 255, 0, 0]', '[*c, 0, 0]', '255', '0', '#000000'],
+    ['[&c 255, 0, 0]', '[0, *c, 0]', '255', '0', '#000000'],
+  ])('shows no colour for one that takes from %s, which is another now', (shared, taking, from, to, colour) => {
+    const state = change(stateOf(`base:\n  font-color: ${shared}\nheading:\n  font-color: ${taking}\ncode: 1`), 'code: 1', 'code: [');
+    expect(themeValuePlaces(state).map((place) => place.colour)).not.toContain(undefined);
+    expect(themeValuePlaces(change(state, from, to)).map((place) => place.colour)).toEqual([colour, undefined]);
   });
 
   it('keeps everything about shared values that are not changed', () => {

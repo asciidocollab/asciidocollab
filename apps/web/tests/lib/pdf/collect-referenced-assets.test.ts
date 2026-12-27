@@ -233,6 +233,14 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['fonts/Other [v2].otf', 'my fonts/Brand Sans.ttf']);
     });
 
+    it('collects a font named for a variable that ends as another one does', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': 'brand:\n  file: Sans.ttf\nfont:\n  catalog:\n    A:\n      normal: $brand_file\n    B:\n      normal: Brand Sans.ttf\n' },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['Brand Sans.ttf', 'Sans.ttf']);
+    });
+
     it('collects the fonts of a theme that does not parse at present', () => {
       const paths = collectReferencedAssetPaths({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: fonts/brand.ttf\nbase: [\n' },

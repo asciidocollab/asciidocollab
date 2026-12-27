@@ -68,9 +68,14 @@ export function placesThrough(changes: ChangeDesc): (place: number, side: -1 | 1
   };
 }
 
+/** An anchor in a value, which lets others take that part of it. */
+const ANCHOR = /(?:^|[\s,[{])&[^\s,]/;
+/** An alias in a value, which takes that part of it from elsewhere. */
+const ALIAS = /(?:^|[\s,[{])\*[^\s,]/;
+
 /** Whether a value is written where its setting is, and not where an alias or a merge takes it from. */
 function isWrittenInPlace({ indirect, path, text }: ThemeDefinition, name: string): boolean {
-  return !text.startsWith('*') && (!indirect || isOwnName(name, path));
+  return !ALIAS.test(text) && (!indirect || isOwnName(name, path));
 }
 
 /** The definitions that are still there after a change, where they are now. */
@@ -84,8 +89,8 @@ function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc,
     const valueTo = Math.max(valueFrom, placeOf(definition.valueTo, 1));
     const written = text.sliceString(valueFrom, valueTo);
     const isSame = written === definition.text;
-    // An anchor on it or around it lets others take the value.
-    isSharedChanged ||= isInPlace && definition.indirect && (!isSame || keyFrom >= keyTo);
+    // An anchor on it, around it or in it lets others take the value.
+    isSharedChanged ||= (definition.indirect || ANCHOR.test(definition.text)) && (!isSame || keyFrom >= keyTo);
     if (keyFrom >= keyTo) return [];
     const value = isSame ? definition.value : (isInPlace ? valueOf(definition.path.at(-1) ?? '', written) : undefined);
     // The pieces of a list are of no use without a reading of the list.
