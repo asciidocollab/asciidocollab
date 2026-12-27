@@ -78,6 +78,12 @@ describe('the settings of this theme', () => {
     expect(screen.queryByRole('button', { name: 'Show only what this theme sets' })).not.toBeInTheDocument();
   });
 
+  it('lists only the settings of a theme whose text arrives after the view is there', () => {
+    open();
+    colleague('page:\n  size: A5\n');
+    expect(rows()).toEqual(['page.size']);
+  });
+
   it('lists only the settings of the theme after a look at all of them', () => {
     open();
     typeInto(row('base.font-size').getByRole('spinbutton'), '13');
@@ -170,11 +176,10 @@ describe('while a colleague works in the same theme', () => {
 
   it('leaves a new theme as it is while the member types the first value', () => {
     open();
-    const before = rows();
     beginToType('base.font-size', '14');
     colleague('page:\n  size: A5\n');
     expect(row('base.font-size').getByRole('spinbutton')).toHaveFocus();
-    expect(rows()).toEqual(before);
+    expect(rows()).toEqual(['page.size', 'base.font-size']);
   });
 
   it('leaves the member at the part of the group they are at', () => {

@@ -49,8 +49,8 @@ export interface ThemeChangePreview {
   readonly changes: readonly ChangedValue[];
   /** Whether some text gets another font although no value says so: from another file with the same name, or for characters that a font lacks. */
   readonly otherFonts: boolean;
-  /** The fonts that some text would have after the change. */
-  readonly fontsInUse: readonly ThemeFontFamily[];
+  /** Every font that the theme would declare, itself or through its parents. The PDF loads them all, used or not. */
+  readonly families: readonly ThemeFontFamily[];
   /** The theme with those it would extend. */
   readonly chain: ThemeChain;
 }
@@ -69,7 +69,7 @@ interface UsedTheme {
   /** The theme itself, also when it cannot be used. */
   readonly chain: ThemeChain;
   readonly fonts: ReadonlySet<string>;
-  readonly fontsInUse: readonly ThemeFontFamily[];
+  readonly families: readonly ThemeFontFamily[];
   /** The files of the fonts by the names in use, and the names of those for characters that others lack. */
   readonly drawnWith: string;
 }
@@ -90,13 +90,12 @@ function usedTheme({ path, files: projectFiles, facts }: ThemeInProject, text: s
   const settings = effectiveSettings({ source: readThemeSource(read, facts), chain: used, facts });
   const { fontFamilies, fontFallbacks } = resolveThemeChain(used).result;
   const inUse: ReadonlySet<unknown> = new Set([...fontFallbacks, ...[...settings].flatMap(([key, { value }]) => (WITHOUT_LOOK.has(key) ? [] : [value]))]);
-  const fontsInUse = fontFamilies.filter(({ name }) => inUse.has(name));
-  const files = fontsInUse.map(({ name, styles }) => [name, Object.entries(styles).toSorted(([a], [b]) => a.localeCompare(b))] as const);
+  const files = fontFamilies.filter(({ name }) => inUse.has(name)).map(({ name, styles }) => [name, Object.entries(styles).toSorted(([a], [b]) => a.localeCompare(b))] as const);
   return {
     chain,
     settings,
     fonts: new Set(fontFamilies.map(({ name }) => name)),
-    fontsInUse,
+    families: fontFamilies,
     drawnWith: JSON.stringify([fontFallbacks, files.toSorted(([a], [b]) => a.localeCompare(b))]),
   };
 }
@@ -122,5 +121,5 @@ export function previewThemeChange(theme: ThemeInProject, edit: ThemeEdit): Them
       return change.before.label === change.after.label && change.before.isWrong === change.after.isWrong ? [] : [change];
     }),
   );
-  return { changes, otherFonts: before.drawnWith !== after.drawnWith, fontsInUse: after.fontsInUse, chain: after.chain };
+  return { changes, otherFonts: before.drawnWith !== after.drawnWith, families: after.families, chain: after.chain };
 }

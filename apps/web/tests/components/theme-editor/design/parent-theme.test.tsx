@@ -44,12 +44,11 @@ describe('the theme that this one is based on', () => {
     expect(dialog().getByText(/^House\.ttf is not found from the folder of this theme.*into one folder/)).toBeInTheDocument();
   });
 
-  it('says nothing of fonts that are found, or that no text has', () => {
+  it('names a font that no text has as well, since the PDF loads it, and none that is found', () => {
     const files = { 'house-theme.yml': 'extends: default\nfont:\n  catalog:\n    merge: true\n    House: House.ttf\n    Spare: Spare.ttf\nbase:\n  font-family: House\n' };
     open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'House.ttf'] });
     choose('house-theme.yml');
-    expect(dialog().getByRole('status')).toBeInTheDocument();
-    expect(dialog().queryByText(/not found from the folder/)).not.toBeInTheDocument();
+    expect(dialog().getByText(/^Spare\.ttf is not found from the folder of this theme/)).toBeInTheDocument();
   });
 
   it('refuses one at which the PDF stops, and shows no values for it', () => {

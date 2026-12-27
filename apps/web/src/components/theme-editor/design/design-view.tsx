@@ -112,7 +112,15 @@ function useShownTheme({ settings, theme }: EffectiveTheme, onEdit: DesignViewPr
  */
 export function DesignView({ effective, facts, state, onEdit, disabledReason, onShowInYaml, onProposeParent, isEqualFolded, onFoldEqual }: DesignViewProperties): React.JSX.Element {
   const { text, files, theme, source, problem } = effective;
-  const { settings, currentSettings, shownTheme, edit } = useShownTheme(effective, onEdit);
+  /** Whether the theme had no value of its own when it was last drawn. */
+  const isNew = useRef(false);
+  const editFirst: DesignViewProperties['onEdit'] = (change, adjustment) => {
+    const done = onEdit(change, adjustment);
+    // The other common settings stay in view when a new theme gets its first value.
+    if (isNew.current && !('refused' in done)) state.choose({ suggests: true });
+    return done;
+  };
+  const { settings, currentSettings, shownTheme, edit } = useShownTheme(effective, editFirst);
   const isUnreadable = problem !== undefined;
   const [message, setMessage] = useState('');
   // The same words twice in a row are said twice only if the text differs.
@@ -152,9 +160,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   }, [groups, isSearch, query]);
   const foundCount = found.reduce((sum, { entries }) => sum + entries.length, 0);
   const changesNothing = count === 0 && source.unrecognised.length === 0;
-  useEffect(() => {
-    if (changesNothing && !isUnreadable && !suggests) choose({ suggests: true });
-  }, [changesNothing, isUnreadable, suggests, choose]);
+  isNew.current = changesNothing;
 
   return (
     <>

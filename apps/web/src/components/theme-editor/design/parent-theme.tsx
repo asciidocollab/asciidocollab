@@ -144,10 +144,8 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
     // Without a project there are no files to look among.
     if (result === undefined || projectPaths === undefined || projectPaths.length === 0) return [];
     const paths = new Set(projectPaths);
-    const missingIn = (families: typeof theme.families) => families.flatMap((family) => missingFiles(family, theme.path, paths));
-    const already = new Set(missingIn(theme.families));
-    return [...new Set(missingIn(result.fontsInUse))].filter((file) => !already.has(file));
-  }, [result, projectPaths, theme.families, theme.path]);
+    return [...new Set(result.families.flatMap((family) => missingFiles(family, theme.path, paths)))];
+  }, [result, projectPaths, theme.path]);
   const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
 
   return (

@@ -307,6 +307,7 @@ describe('useThemePreview — project fonts', () => {
     // The old message said the preview never loads project files. It does now, so a warning that
     // still said otherwise would be untrue — and the blanket version trained authors to ignore it.
     expect(result.current.diagnostics[0]?.message).toContain('not in the project at that path');
+    expect(result.current.diagnostics[0]?.message).toContain('The PDF cannot be made without it.');
     expect(result.current.diagnostics[0]?.message).toContain('from the folder of the open theme');
   });
 
@@ -464,14 +465,18 @@ describe('useThemePreview — themes it extends', () => {
 
 describe('useThemePreview — fonts of a parent in another folder', () => {
   const PARENT = 'font:\n  catalog:\n    Brand: brand.ttf\n';
-  const missing = (own: string) => {
+  const missing = (own: string, parent = PARENT) => {
     const { cache } = cacheWith(['house.ttf']);
-    const { result } = renderHook(() => useThemePreview(`extends: ./themes/parent.yml\n${own}`, true, [], undefined, 'house-theme.yml', cache, themeFiles({ 'themes/parent.yml': PARENT })));
+    const { result } = renderHook(() => useThemePreview(`extends: ./themes/parent.yml\n${own}`, true, [], undefined, 'house-theme.yml', cache, themeFiles({ 'themes/parent.yml': parent })));
     return result.current.diagnostics.filter(({ code }) => code === 'font-unavailable').map(({ resource }) => resource);
   };
 
   it('warns about one that the theme uses', () => {
     expect(missing('')).toEqual(['brand.ttf']);
+  });
+
+  it('warns about one whose path the parent writes with a variable', () => {
+    expect(missing('', 'dir: fonts\nfont:\n  catalog:\n    Brand: $dir/brand.ttf\n')).toEqual(['$dir/brand.ttf']);
   });
 
   it('says nothing of one that the theme has another file for', () => {

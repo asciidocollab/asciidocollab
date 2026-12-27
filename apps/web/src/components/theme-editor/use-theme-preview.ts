@@ -219,6 +219,7 @@ export function themeResourcePaths(
  * @returns Those of the paths that make no difference.
  */
 function replacedFonts(missing: readonly string[], themeText: string, themePath: string, chain: ThemeChain): ReadonlySet<string> {
+  // A path with a variable in it is not the one that the theme comes to, so nothing can be said of it.
   const named = new Set(themeResourcePaths(themeText, themePath));
   for (const { styles } of resolveThemeChain(chain).result.fontFamilies) {
     for (const written of Object.values(styles)) {
@@ -226,7 +227,7 @@ function replacedFonts(missing: readonly string[], themeText: string, themePath:
       if (read.ok) named.add(read.path);
     }
   }
-  return new Set(missing.filter((path) => isFontPath(path) && !named.has(path)));
+  return new Set(missing.filter((path) => isFontPath(path) && !path.includes('$') && !named.has(path)));
 }
 
 /** Why a file that is beside a theme this one is based on may not be found. */
@@ -257,8 +258,8 @@ export function unresolvedThemeResources(
             code: 'font-unavailable',
             resource,
             message:
-              `${resource} is named by this theme but is not in the project at that path, so the sample is rendered ` +
-              'with a built-in font. Add the file there to see it applied. ' +
+              `${resource} is named by this theme but is not in the project at that path. ` +
+              'The PDF cannot be made without it. Add the file there, or take the font out of the theme. ' +
               FOLDER_OF_FILES,
           }
         : {

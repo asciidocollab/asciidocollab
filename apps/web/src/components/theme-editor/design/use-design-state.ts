@@ -23,8 +23,8 @@ export interface DesignChoices {
   /** Which settings are listed. */
   readonly list: DesignList;
   /**
-   * Whether the common settings are listed beside those of the theme. They are when it had none, so that the
-   * first change does not take the others away.
+   * Whether the common settings are listed beside those of the theme. They are once a control
+   * has set the first of its own, as that must not take the others away.
    */
   readonly suggests: boolean;
   /** What is searched for. Empty when nothing is. */
