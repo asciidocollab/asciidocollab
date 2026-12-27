@@ -33,15 +33,27 @@ const DOCUMENTATION = join(HERE, 'data/theme-docs.json');
 const CORRECTIONS = join(HERE, '..', 'src/render-config/theme-fact-corrections.ts');
 const OUTPUT = join(HERE, '..', 'src/render-config/theme-facts.generated.ts');
 /**
- * A verbatim copy of the gem's default theme, committed alongside the facts.
+ * Verbatim copies of the themes that come with the gem, committed alongside the facts.
  *
- * A newly created theme is seeded from this (FR-010), and it must be a COPY of the file the renderer
- * actually applies rather than a synthesis — otherwise "start from the default theme" would be
- * approximately true, and an author's first edit would be against a document that never matched what
- * they saw. The gem is gitignored, so without committing this the seed would be unavailable on every
- * fresh clone.
+ * A project theme can be based on any of them by name, and what a setting is when the project theme
+ * does not have it comes from there. They must be COPIES of the files the renderer applies, or the
+ * editor would name another value than the one in the PDF. The gem is gitignored, so without
+ * committing them they would be unavailable on every fresh clone.
  */
-const DEFAULT_THEME_OUTPUT = join(HERE, '..', 'src/render-config/default-theme.generated.ts');
+const BUNDLED_THEMES_OUTPUT = join(HERE, '..', 'src/render-config/bundled-themes.generated.ts');
+/** Every theme that comes with the gem, sorted. A list, so that a half-restored gem is noticed. */
+const BUNDLED_THEME_NAMES = [
+  'base',
+  'default',
+  'default-for-print',
+  'default-for-print-with-fallback-font',
+  'default-for-print-with-font-fallbacks',
+  'default-sans',
+  'default-sans-with-font-fallbacks',
+  'default-with-fallback-font',
+  'default-with-font-fallbacks',
+];
+const THEME_SUFFIX = '-theme.yml';
 /**
  * The named page-size table, in PDF points.
  *
@@ -133,8 +145,7 @@ function missingGemInputs() {
   if (pdf.length === 0) missing.push(join(GEM_ROOT, 'asciidoctor-pdf-*'));
   else if (pdf.length === 1) {
     for (const relative of [
-      'data/themes/default-theme.yml',
-      'data/themes/base-theme.yml',
+      ...BUNDLED_THEME_NAMES.map((name) => `data/themes/${name}${THEME_SUFFIX}`),
       'lib',
       'lib/asciidoctor/pdf/theme_loader.rb',
     ]) {
@@ -238,25 +249,41 @@ ${facts.map((fact) => `  ${JSON.stringify(fact)},`).join('\n')}
 `;
 }
 
-/** Emit the gem's default theme verbatim as a TypeScript string module. */
-function emitDefaultTheme(themeText, version) {
-  // A template literal keeps the file readable in a diff, so a gem bump shows what actually changed
-  // in the theme rather than one opaque re-encoded blob.
-  const escaped = themeText.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${');
+/** Read every theme that comes with the gem, as `[name, text]`. */
+function readBundledThemes(directory) {
+  const found = readdirSync(directory).filter((file) => file.endsWith(THEME_SUFFIX));
+  const unknown = found.filter((file) => !BUNDLED_THEME_NAMES.includes(file.slice(0, -THEME_SUFFIX.length)));
+  if (unknown.length > 0) {
+    throw new Error(`The gem has themes this script does not know: ${unknown.join(', ')}. Add them to BUNDLED_THEME_NAMES.`);
+  }
+  return BUNDLED_THEME_NAMES.map((name) => [name, readFileSync(join(directory, `${name}${THEME_SUFFIX}`), 'utf8')]);
+}
+
+/** Emit the gem's themes verbatim as a TypeScript module. */
+function emitBundledThemes(themes, version) {
+  // Template literals keep the file readable in a diff, so a gem bump shows what actually changed in
+  // a theme rather than one opaque re-encoded blob.
+  const literal = (text) => `\`${text.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${')}\``;
+  const entries = themes.map(([name, text]) => `  ['${name}', ${name === 'default' ? 'DEFAULT_THEME_YAML' : literal(text)}],`);
   return `/**
  * @file GENERATED — do not edit.
  *
- * A verbatim copy of asciidoctor-pdf ${version}'s \`default-theme.yml\`, the file a newly created
- * project theme is seeded from. Regenerate with:
+ * Verbatim copies of the themes that come with asciidoctor-pdf ${version}, by
+ * \`packages/shared/scripts/generate-theme-facts.mjs\`. Regenerate with:
  *
  *     \`pnpm --filter @asciidocollab/shared generate:theme-facts\`
  */
 
-/** The asciidoctor-pdf release this theme was copied from. */
-export const DEFAULT_THEME_GEM_VERSION = '${version}';
+/** The asciidoctor-pdf release these themes were copied from. */
+export const BUNDLED_THEMES_GEM_VERSION = '${version}';
 
-/** The gem's default theme, byte-for-byte. */
-export const DEFAULT_THEME_YAML = \`${escaped}\`;
+/** The theme the renderer applies when a project has none, byte for byte. */
+export const DEFAULT_THEME_YAML = ${literal(new Map(themes).get('default'))};
+
+/** Every theme a project theme can be based on by name, byte for byte. */
+export const BUNDLED_THEMES: ReadonlyMap<string, string> = new Map([
+${entries.join('\n')}
+]);
 `;
 }
 
@@ -442,10 +469,7 @@ async function buildAll() {
   return {
     files: new Map([
       [OUTPUT, emitFacts(facts, version)],
-      [
-        DEFAULT_THEME_OUTPUT,
-        emitDefaultTheme(readFileSync(join(directory, 'default-theme.yml'), 'utf8'), version),
-      ],
+      [BUNDLED_THEMES_OUTPUT, emitBundledThemes(readBundledThemes(directory), version)],
       [PAGE_SIZES_OUTPUT, emitPageSizes(sizes, pageSizeVersion)],
       [DEPRECATED_KEYS_OUTPUT, emitDeprecatedKeys(deprecated, version)],
     ]),

@@ -50,7 +50,7 @@ describe('the entry points of the package', () => {
     // Both are generated from one gem checkout, so a regeneration that updated only one of them would
     // pair a theme with facts that no longer describe it.
     expect(theme.themeSettingFacts().length).toBeGreaterThan(900);
-    expect(theme.DEFAULT_THEME_GEM_VERSION).toBe(theme.THEME_FACTS_GEM_VERSION);
+    expect(theme.BUNDLED_THEMES_GEM_VERSION).toBe(theme.THEME_FACTS_GEM_VERSION);
   });
 
   it('exports each name from one entry point only', () => {

@@ -11,7 +11,7 @@
  * byte-identical to what they saw before creating the file, so every subsequent difference is
  * something they did.
  */
-import { DEFAULT_THEME_GEM_VERSION, DEFAULT_THEME_YAML } from '@asciidocollab/shared/theme';
+import { BUNDLED_THEMES_GEM_VERSION, DEFAULT_THEME_YAML } from '@asciidocollab/shared/theme';
 
 /**
  * A short header explaining where the content came from, prepended to the copy.
@@ -19,7 +19,7 @@ import { DEFAULT_THEME_GEM_VERSION, DEFAULT_THEME_YAML } from '@asciidocollab/sh
  * The version matters: an author comparing their theme against the upstream default needs to know
  * which release it was taken from, and a theme outlives the gem version it was seeded from.
  */
-const SEED_HEADER = `# Seeded from the Asciidoctor-PDF ${DEFAULT_THEME_GEM_VERSION} default theme.
+const SEED_HEADER = `# Seeded from the Asciidoctor-PDF ${BUNDLED_THEMES_GEM_VERSION} default theme.
 # Every setting below is the renderer's own default, so this file renders exactly as no theme would
 # until you change something. Delete anything you do not want to override.
 `;

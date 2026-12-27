@@ -22,7 +22,7 @@
  *
  * Whichever the gem's default theme names in its font catalogue — read out of the gem's own
  * `data/themes/default-theme.yml` here, which is the same document `packages/shared` commits a
- * verbatim copy of as `default-theme.generated.ts`. Reading the gem's copy rather than that one
+ * verbatim copy of as `bundled-themes.generated.ts`. Reading the gem's copy rather than that one
  * keeps this package pointing only at its own contents; they cannot disagree, because one is a copy
  * of the other.
  *

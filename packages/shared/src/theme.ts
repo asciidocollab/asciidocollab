@@ -16,6 +16,6 @@ export { SETTING_GROUPS, wordLabel } from './render-config/theme-labels';
 export { SETTING_FAMILIES } from './render-config/setting-fact';
 export type { InvalidOutcome, LengthUnit, SettingFact, SettingFamily, SettingGroup, SettingGroupId, ValueForm } from './render-config/setting-fact';
 export { THEME_FACTS_GEM_VERSION } from './render-config/theme-facts.generated';
-// A verbatim copy of the gem's default theme, the starting point a newly created theme is seeded from.
-export { DEFAULT_THEME_YAML, DEFAULT_THEME_GEM_VERSION } from './render-config/default-theme.generated';
+// Verbatim copies of the themes that come with the renderer.
+export { BUNDLED_THEMES, BUNDLED_THEMES_GEM_VERSION, DEFAULT_THEME_YAML } from './render-config/bundled-themes.generated';
 export * from './print-appearance';

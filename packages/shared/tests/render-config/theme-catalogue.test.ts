@@ -1,6 +1,6 @@
 import type { PdfExtensionCatalogueEntry } from '@asciidocollab/asciidoc-core';
 import { parse } from 'yaml';
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { canonicalThemeKey, extensionThemeSettings, findSetting, judgeKey, themeSettingFacts } from '../../src/render-config/theme-catalogue';
 import { GENERATED_SETTING_FACTS } from '../../src/render-config/theme-facts.generated';
 import { SETTING_GROUPS } from '../../src/render-config/theme-labels';

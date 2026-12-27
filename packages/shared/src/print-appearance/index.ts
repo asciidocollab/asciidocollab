@@ -48,7 +48,7 @@
  * prevent, and silent about it.
  */
 
-import { DEFAULT_THEME_YAML } from '../render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../render-config/bundled-themes.generated';
 import type { AppearanceDiagnostic } from './appearance-diagnostic';
 import type { AppearanceModel } from './appearance-model';
 import type { ThemeFontFamily } from './parse-theme';

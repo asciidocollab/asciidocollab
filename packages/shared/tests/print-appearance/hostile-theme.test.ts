@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { NAMED_THEME_KEYS, resolveAppearance } from '../../src/print-appearance';
 import type { AppearanceDiagnostic } from '../../src/print-appearance';
 import { expectWithinBudget } from './perf-budget';

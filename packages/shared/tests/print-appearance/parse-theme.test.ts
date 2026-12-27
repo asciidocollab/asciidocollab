@@ -2,7 +2,7 @@ import { Alias, YAMLMap, YAMLSeq } from 'yaml';
 import { resolveAppearance } from '../../src/print-appearance';
 import { flatThemeKey, parseThemeDocument } from '../../src/print-appearance/parse-theme';
 import { RubyNumber } from '../../src/print-appearance/units';
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { expectWithinBudget } from './perf-budget';
 
 /**
