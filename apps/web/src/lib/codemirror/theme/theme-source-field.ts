@@ -138,6 +138,9 @@ const MOST_CHARACTERS_IN_PARTS = 512 * 1024;
 /** The most parts with a mistake that are looked at for each change to a file of which nothing can be read. */
 const MOST_BROKEN_PARTS = 1000;
 
+/** The most that are looked at when a file is read for the first time, which is about a second of work. */
+const MOST_BROKEN_PARTS_AT_FIRST = 10_000;
+
 /**
  * Read a theme file, also one with a mistake in it.
  *
@@ -145,7 +148,7 @@ const MOST_BROKEN_PARTS = 1000;
  * @returns Its settings. With a mistake they are those of the parts that can be read by themselves.
  */
 export function readOpenTheme(text: string): OpenThemeSource {
-  return withParts(text, readThemeSource(text), Number.POSITIVE_INFINITY);
+  return withParts(text, readThemeSource(text), MOST_BROKEN_PARTS_AT_FIRST);
 }
 
 /** Complete the reading of a file with its parts when it has a mistake, up to so many that have one. */
@@ -219,7 +222,7 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
     // It is another file when nothing is left of the one before.
     if (definitions.length === 0) {
       const isStillUnread = value.problem !== undefined && value.source.definitions.length === 0;
-      return withParts(text, read, isStillUnread ? MOST_BROKEN_PARTS : Number.POSITIVE_INFINITY);
+      return withParts(text, read, isStillUnread ? MOST_BROKEN_PARTS : MOST_BROKEN_PARTS_AT_FIRST);
     }
     return { source: { ...value.source, definitions: withChangedParts(definitions, changes, text), problem }, problem, readable: value.readable };
   },

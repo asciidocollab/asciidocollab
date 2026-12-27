@@ -56,6 +56,12 @@ const FONT_TOKEN_PATTERN = /[^\s'":\][]+/g;
  */
 const MOST_PARENT_CHARACTERS = 1024 * 1024;
 
+/** A longer theme is refused as a whole, so it is not counted among what is read. */
+const MOST_THEME_CHARACTERS = 512 * 1024;
+
+/** What can stand right behind a value between braces. */
+const FLOW_MARKS = /[,}]{1,9}$/;
+
 /** Embeddable font-file extensions a theme catalog entry may point at. */
 const FONT_FILE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff', '.woff2'];
 
@@ -258,10 +264,15 @@ function fontFilesNamed(themeContent: string, isRead: boolean): string[] {
   const declared = isRead ? declaredFontFiles(themeContent) : [];
   // `Brand Sans.ttf` is no `Sans.ttf`, wherever the theme writes it.
   const names = endingsOf(declared.filter((path) => path.match(FONT_TOKEN_PATTERN)?.[0] !== path));
+  const tokens: { readonly token: string; readonly index: number }[] = [];
+  for (const { 0: written, index } of themeContent.matchAll(FONT_TOKEN_PATTERN)) {
+    const token = written.replace(FLOW_MARKS, '');
+    if (isFontPath(token)) tokens.push({ token, index });
+  }
   const others: string[] = [];
   let partOfName = themeContent.length;
-  for (const { 0: token, index } of [...themeContent.matchAll(FONT_TOKEN_PATTERN)].toReversed()) {
-    if (index >= partOfName || !isFontPath(token)) continue;
+  for (const { token, index } of tokens.toReversed()) {
+    if (index >= partOfName) continue;
     const start = startOfName(themeContent, index + token.length, names);
     if (start === undefined) others.push(token);
     else partOfName = start;
@@ -303,7 +314,7 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
       const inherited = parentThemeFiles(projectThemeChain(themePath, themeContent, input.files), input.files);
       let characters = 0;
       for (const [path, content] of [[themePath, themeContent], ...Object.entries(inherited)]) {
-        const isRead = path === themePath || characters + content.length <= MOST_PARENT_CHARACTERS;
+        const isRead = path === themePath || (content.length <= MOST_THEME_CHARACTERS && characters + content.length <= MOST_PARENT_CHARACTERS);
         if (isRead && path !== themePath) characters += content.length;
         collectFontPaths(themePath, content, isRead, paths);
         collectThemeImagePaths(themePath, content, paths);

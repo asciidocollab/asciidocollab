@@ -290,16 +290,24 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['Brand Sans.ttf']);
     });
 
-    it('collects a font with spaces from a small theme behind one that is too large to read', () => {
+    it.each([1_100_000, 900_000])('collects a font with spaces from a theme behind one of %d characters, which is too large to read', (length) => {
       const paths = collectReferencedAssetPaths({
         files: {
           'brand-theme.yml': 'extends: [large-theme.yml, house-theme.yml]\n',
-          'large-theme.yml': `# ${'x'.repeat(1_100_000)}\n`,
-          'house-theme.yml': 'font:\n  catalog:\n    A: Brand Sans.ttf\n',
+          'large-theme.yml': `# ${'x'.repeat(length)}\n`,
+          'house-theme.yml': `# ${'x'.repeat(200_000)}\nfont:\n  catalog:\n    A: Brand Sans.ttf\n`,
         },
         attributes: attributes(),
       });
       expect(paths).toEqual(['Brand Sans.ttf']);
+    });
+
+    it('collects the fonts between braces of a theme that does not parse at present', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': 'font:\n  catalog:\n    A: {normal: a.ttf, bold: b.ttf}\nbase: [\n' },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['a.ttf', 'b.ttf']);
     });
 
     it('does not look for a name that is longer than any path', () => {

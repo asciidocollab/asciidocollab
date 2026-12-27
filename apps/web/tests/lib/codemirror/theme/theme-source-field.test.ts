@@ -115,7 +115,7 @@ it('finds the way of places through a change as the editor does', () => {
   }
 });
 
-it('finds a setting behind any number of parts that use a value of another part', () => {
+it('finds a setting behind more than a thousand parts that use a value of another part', () => {
   const parts = Array.from({ length: 1200 }, (_, index) => `part-${index}: *brand\n`).join('');
   const { source } = readOpenTheme(`base: &brand 1\n${parts}page:\n  size: A4\ncode: [\n`);
   expect(source.definitions).toContainEqual(expect.objectContaining({ path: ['page', 'size'], value: 'A4' }));
@@ -126,6 +126,11 @@ it('reads the first parts of a file that is too large to be read', () => {
   const { source, problem } = readOpenTheme(`page:\n  size: A4\nlarge:\n${filler}base:\n  font-size: 12\n`);
   expect(problem).toBeDefined();
   expect(source.definitions.map(({ path }) => path.join('.'))).toEqual(['page.size']);
+});
+
+it('looks at the first ten thousand mistakes when a file is opened', () => {
+  const { source } = readOpenTheme(`${'a: ]\n'.repeat(10_000)}page:\n  size: A4\n`);
+  expect(source.definitions).toEqual([]);
 });
 
 /** How many settings are found when one is put behind some mistakes. */
