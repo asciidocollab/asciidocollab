@@ -127,16 +127,12 @@ export interface ParsedTheme {
   /**
    * Strings the loader runs `expand_vars` over that nothing else in this module reads.
    *
-   * The FLAT spellings of the font catalogue and the fallback list. `font_catalog:` and
-   * `font_fallbacks:` written at the top level reach the same two branches of `process_entry` their
-   * nested forms do (`theme_loader.rb:137-158`), and this module deliberately does not read the
-   * families or names out of them — see the walk's `font_catalog` branch for why. What it cannot
-   * decline to read is a refusal: expansion is where a `-$reference` throws the whole document away,
-   * and a path nobody looked at is a document the preview would dress a page from and the export
-   * would not.
-   *
-   * So they are carried as text with the position they were written at, and the resolver expands them
-   * for that answer alone. Nothing else consumes them, and nothing here promotes them to a face.
+   * The paths and names of the FLAT spellings of the font catalogue and the fallback list.
+   * `font_catalog:` and `font_fallbacks:` written at the top level reach the same two branches of
+   * `process_entry` their nested forms do (`theme_loader.rb:137-158`). Expansion is where a
+   * `-$reference` throws the whole document away, and a document may write both spellings, so each
+   * path is carried with the position it was written at and the resolver expands it there for that
+   * answer alone. The families themselves are in {@link ParsedTheme.fontFamilies}.
    */
   readonly expandedOnlyStrings: readonly ExpandedOnlyString[];
 }
@@ -1144,6 +1140,30 @@ interface FontCatalogue {
 }
 
 /**
+ * Take a catalogue the walk has met.
+ *
+ * The renderer asks `(val.delete 'merge') ? … : {}`: any truthy value merges, so only `false` and an explicit null
+ * replace what is there. Testing for `true` alone drops the built-in families for a theme that wrote
+ * `merge: 1`, which is a catalogue the export still has.
+ */
+function declareCatalogue(notes: FlattenNotes, catalogue: unknown, families: readonly ThemeFontFamily[]): void {
+  const merge = isMapping(catalogue) ? catalogue['merge'] : undefined;
+  if (merge === undefined || merge === false || merge === null) {
+    notes.fontFamilies = [...families];
+    notes.fontCatalogueMerges = false;
+    return;
+  }
+  const names = new Set(families.map(({ name }) => name));
+  notes.fontFamilies = [...(notes.fontFamilies ?? []).filter(({ name }) => !names.has(name)), ...families];
+  notes.fontCatalogueMerges ??= true;
+}
+
+/** The names in a list of fallback fonts. Anything that is not a list names none (`theme_loader.rb:157`). */
+function fallbackNames(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
+}
+
+/**
  * Read a theme's `font.catalog` into the family list, ignoring anything that is not a mapping, and
  * say when the loader would refuse the document over it instead.
  *
@@ -1224,8 +1244,12 @@ interface FlattenNotes {
   refusal?: string;
   /** 1-based line of what is refused, where the walk knows it. */
   refusalLine?: number;
+  /** Whether the catalogue read so far adds to the one it inherits. */
+  fontCatalogueMerges?: boolean;
+  /** The fallback names of the last list the walk met. */
+  fontFallbacks?: readonly string[];
   /**
-   * The families `font.catalog` declares, read where the walk meets it.
+   * The families the font catalogue declares, in either spelling, read where the walk meets it.
    *
    * Read HERE rather than afterwards because the same read answers whether the loader refuses the
    * document over the catalogue, and a refusal has to be found in the walk's own order to be reported
@@ -1347,19 +1371,15 @@ function flatten(
         // spelling does. `font-catalog` arrives here too, its hyphen already folded by
         // {@link documentKeySegment}.
         //
-        // Only the REFUSAL is taken from it. The families a flat catalogue declares have never been
-        // read, and reading them now would be a second change with its own semantics to settle —
-        // which of the two spellings wins, and where the flat one sits in the catalogue's document
-        // order. That is a divergence in its own right and is left as one, deliberately: it makes the
-        // preview under-read a theme, where this makes it over-read one the export discards.
+        // Its families are read as the nested ones are. A document that writes both spellings gets the
+        // later one, or both when the later one says `merge`: see {@link declareCatalogue}.
         const flat = readFontCatalogue(value);
         refuse(notes, flat.refusal, lines.get(sourceKey));
-        // …but a refusal the PATHS carry is still a refusal, and not reading the families is no
-        // reason to miss it. `expand_vars` runs over every path a flat catalogue declares exactly as
+        declareCatalogue(notes, value, flat.families);
+        // `expand_vars` runs over every path a flat catalogue declares exactly as
         // it does over a nested one, so `font_catalog:\n  Brand:\n    normal: -$v` above a list-valued
         // `v` throws the document away — measured, and it was the one negation the cascade fix alone
-        // still applied. Kept as bare strings because the refusal is all that is wanted from them:
-        // promoting the families is the separate change above.
+        // still applied. Kept as bare strings because the refusal is all that is wanted from them.
         for (const family of flat.families) {
           for (const path of Object.values(family.styles)) {
             (notes.expandedOnly ??= []).push({ text: path, index: out.length });
@@ -1367,9 +1387,9 @@ function flatten(
         }
       }
       // `data[key] = ::Array === val ? val.map {|name| expand_vars name.to_s, data } : []`
-      // (`theme_loader.rb:157`). The flat spelling of the fallback list is not read for its names
-      // either — {@link ParsedTheme.fontFallbacks} takes only `font.fallbacks` — and it goes through
-      // the same expansion, so the same value refuses the same document from here.
+      // (`theme_loader.rb:157`). The flat spelling of the fallback list goes through the same
+      // expansion, so the same value refuses the same document from here.
+      if (key === 'font_fallbacks') notes.fontFallbacks = fallbackNames(value);
       if (key === 'font_fallbacks' && Array.isArray(value)) {
         if (notes.at === undefined) notes.at = out.length;
         for (const name of value) {
@@ -1406,9 +1426,10 @@ function flatten(
         }
         if (Object.hasOwn(value, 'catalog')) {
           const catalogue = readFontCatalogue(value['catalog']);
-          notes.fontFamilies ??= catalogue.families;
+          declareCatalogue(notes, value['catalog'], catalogue.families);
           refuse(notes, catalogue.refusal, lines.get(`${sourceKey}_catalog`));
         }
+        if (Object.hasOwn(value, 'fallbacks')) notes.fontFallbacks = fallbackNames(value['fallbacks']);
       }
       continue;
     }
@@ -3063,7 +3084,8 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
     };
   }
   if (!isMapping(document)) {
-    return { ok: false, failure: { message: 'The theme document is not a mapping of settings.' } };
+    const found = Array.isArray(document) ? 'a list' : 'a single value';
+    return { ok: false, failure: { message: `A theme must be a set of settings, not ${found}.` } };
   }
 
   const lines = new Map<string, number>();
@@ -3105,22 +3127,10 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
   if (notes.refusal !== undefined) return { ok: false, failure: failureOf(notes.refusal, notes.refusalLine) };
   nodes.document = parsed;
   nodes.targets = anchors.targets;
-  const fontNode = settings['font'];
-  const catalogue = isMapping(fontNode) ? fontNode['catalog'] : undefined;
   // Read during the walk, where the same read decides whether the document is refused at all — so a
   // catalogue that got this far is one every style of which names a String. See
   // {@link readFontCatalogue}.
   const fontFamilies = notes.fontFamilies ?? [];
-  // `(val.delete 'merge') ? … : {}` — any truthy value merges, so only `false` and an explicit null
-  // replace the inherited catalogue. Testing for `true` alone drops the built-in families for a theme
-  // that wrote `merge: 1`, which is a catalogue the export still has.
-  const merge = isMapping(catalogue) ? catalogue['merge'] : undefined;
-  const fontCatalogueMerges = merge !== undefined && merge !== false && merge !== null;
-  // `::Array === val ? val.map … : []` — anything that is not a list names no fallback at all.
-  const declaredFallbacks = isMapping(fontNode) ? fontNode['fallbacks'] : undefined;
-  const fontFallbacks = Array.isArray(declaredFallbacks)
-    ? declaredFallbacks.filter((name): name is string => typeof name === 'string')
-    : [];
 
   return {
     ok: true,
@@ -3128,8 +3138,8 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
       entries,
       extendsTargets: readExtends(document),
       fontFamilies,
-      fontFallbacks,
-      fontCatalogueMerges,
+      fontFallbacks: notes.fontFallbacks ?? [],
+      fontCatalogueMerges: notes.fontCatalogueMerges ?? false,
       fontCatalogueEntryIndex: notes.at ?? entries.length,
       mappingKeys,
       expandedOnlyStrings: notes.expandedOnly ?? [],

@@ -14,11 +14,14 @@
  *     filters frames by reachability — and a theme is never reachable.
  *
  * So this cache is seeded from the FILE TREE rather than from include reachability, and is driven by
- * the UNFILTERED `content-changed` stream. It is deliberately React-free and injects its fetch, so
+ * the UNFILTERED `content-changed` stream. A theme may also extend a file with any `.yml` name, and
+ * the renderer drops the whole theme when that file is not there, so the files a theme names are
+ * fetched too, and the ones those name. No other `.yml` file is. The cache is deliberately React-free and injects its fetch, so
  * the whole of it is unit-testable; the layout owns the wiring.
  */
 
 import { isThemeFilePath } from '@asciidocollab/shared';
+import { missingThemePaths, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 /** The bibliography-source extension, the other text file no `include::` ever reaches. */
 const BIBTEX_EXTENSION = '.bib';
@@ -45,12 +48,22 @@ export interface AuxiliaryTextCache {
   getFiles: () => Record<string, string>;
   /**
    * Reconcile against the project's current file tree: fetch the auxiliary files not held yet, and
-   * forget those that have left the tree. Non-auxiliary entries are ignored.
+   * forget those that have left the tree. The files a held theme extends are fetched as well, whatever
+   * their name. Every other entry is ignored.
    *
    * @param entries - Every file in the project tree.
    * @returns Whether the held contents changed, so a caller can rebuild only when it must.
    */
   sync: (entries: readonly AuxiliaryFileEntry[]) => Promise<boolean>;
+  /**
+   * Fetch the files a theme extends, from its text as it is being typed. The stored themes need no such
+   * call, because {@link sync} follows them.
+   *
+   * @param path - The theme's project path.
+   * @param text - Its text at present.
+   * @returns Whether the held contents changed.
+   */
+  loadParents: (path: string, text: string) => Promise<boolean>;
   /**
    * Forget a file's cached content so the next {@link sync} refetches it. Called for every
    * `content-changed` frame — including files this cache does not hold, which is why it reports
@@ -87,6 +100,12 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
   const pathById = new Map<string, string>();
   /** In-flight fetches, so concurrent syncs of the same file share one request. */
   const inFlight = new Map<string, Promise<string | null>>();
+  /** Every file of the tree, by path, as the last sync gave it. */
+  let entryByPath: ReadonlyMap<string, AuxiliaryFileEntry> = new Map();
+  /** The files that are held only because a theme extends them. */
+  const parents = new Set<string>();
+  /** The paths a held theme extends that could not be read. */
+  let missing: readonly string[] = [];
   /** Files held but known to be out of date, so the next sync refetches them. */
   const stale = new Set<string>();
   /**
@@ -133,18 +152,67 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
     return true;
   }
 
-  return {
-    getFiles(): Record<string, string> {
-      const files: Record<string, string> = {};
-      for (const [fileNodeId, content] of contentById) {
-        const path = pathById.get(fileNodeId);
-        if (path !== undefined) files[path] = content;
+  function getFiles(): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (const [fileNodeId, content] of contentById) {
+      const path = pathById.get(fileNodeId);
+      if (path !== undefined) files[path] = content;
+    }
+    return files;
+  }
+
+  /** Fetch the files that are not held, or held but out of date. */
+  async function fetchInto(entries: readonly AuxiliaryFileEntry[]): Promise<boolean> {
+    let changed = false;
+    const fetched = await Promise.all(
+      entries
+        .filter((entry) => !contentById.has(entry.fileNodeId) || stale.has(entry.fileNodeId))
+        .map(async (entry) => ({ entry, content: await fetchOnce(entry.fileNodeId) })),
+    );
+    for (const { entry, content } of fetched) {
+      // A null is a failed or superseded fetch. The previously held copy is KEPT and left marked
+      // stale, so the next sync tries again — dropping it would swap a slightly old theme for no
+      // theme at all, which renders the document unstyled rather than nearly right.
+      if (content === null) continue;
+      contentById.set(entry.fileNodeId, content);
+      stale.delete(entry.fileNodeId);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * Fetch what themes extend, one step at a time, since a file says what it extends only once it is here.
+   *
+   * @param themes - The themes to follow, asked again after each step.
+   * @param asked - Files that have just been asked for and are not asked for twice.
+   * @returns Whether anything arrived, and the paths that did not.
+   */
+  async function followParents(
+    themes: () => ReadonlyArray<readonly [path: string, text: string]>,
+    asked: Set<string>,
+  ): Promise<{ changed: boolean; unread: readonly string[] }> {
+    let changed = false;
+    for (;;) {
+      const files = getFiles();
+      const unread = [...new Set(themes().flatMap(([path, text]) => missingThemePaths(projectThemeChain(path, text, files))))];
+      const wanted = unread.flatMap((path) => entryByPath.get(path) ?? []).filter(({ fileNodeId }) => !asked.has(fileNodeId));
+      if (wanted.length === 0) return { changed, unread };
+      for (const { fileNodeId, path } of wanted) {
+        asked.add(fileNodeId);
+        parents.add(fileNodeId);
+        pathById.set(fileNodeId, path);
       }
-      return files;
-    },
+      if (await fetchInto(wanted)) changed = true;
+    }
+  }
+
+  return {
+    getFiles,
 
     async sync(entries: readonly AuxiliaryFileEntry[]): Promise<boolean> {
-      const auxiliary = entries.filter((entry) => isAuxiliaryTextPath(entry.path));
+      entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
+      const auxiliary = entries.filter((entry) => isAuxiliaryTextPath(entry.path) || parents.has(entry.fileNodeId));
       const present = new Set(auxiliary.map((entry) => entry.fileNodeId));
 
       let changed = false;
@@ -167,21 +235,19 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
         }
       }
 
-      const fetched = await Promise.all(
-        auxiliary
-          .filter((entry) => !contentById.has(entry.fileNodeId) || stale.has(entry.fileNodeId))
-          .map(async (entry) => ({ entry, content: await fetchOnce(entry.fileNodeId) })),
+      if (await fetchInto(auxiliary)) changed = true;
+      // What a theme extends can differ only when a theme did, or when a file it waits for has appeared.
+      if (!changed && !missing.some((path) => entryByPath.has(path))) return false;
+      const followed = await followParents(
+        () => Object.entries(getFiles()).filter(([path]) => isThemeFilePath(path)),
+        new Set(auxiliary.map(({ fileNodeId }) => fileNodeId)),
       );
-      for (const { entry, content } of fetched) {
-        // A null is a failed or superseded fetch. The previously held copy is KEPT and left marked
-        // stale, so the next sync tries again — dropping it would swap a slightly old theme for no
-        // theme at all, which renders the document unstyled rather than nearly right.
-        if (content === null) continue;
-        contentById.set(entry.fileNodeId, content);
-        stale.delete(entry.fileNodeId);
-        changed = true;
-      }
+      missing = followed.unread;
+      return changed || followed.changed;
+    },
 
+    async loadParents(path: string, text: string): Promise<boolean> {
+      const { changed } = await followParents(() => [[path, text]], new Set());
       return changed;
     },
 

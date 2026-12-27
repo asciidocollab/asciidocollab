@@ -179,13 +179,28 @@ function populatedProjectRoot(port: VfsWritePort): string | null {
   }
 }
 
+/** What a theme file may end in. The renderer reads the theme it is given and every theme that one extends. */
+const THEME_FILE = /\.ya?ml$/i;
+
+/**
+ * The project files the theme may be made of: itself, and every other file it could extend.
+ *
+ * @param snapshot - The snapshot being rendered.
+ * @returns Their project-relative paths, none when the project has no theme.
+ */
+export function themeFiles(snapshot: ProjectSnapshot): string[] {
+  const { files, themePath } = snapshot;
+  if (themePath === undefined) return [];
+  return [themePath, ...Object.keys(files).filter((path) => path !== themePath && THEME_FILE.test(path))];
+}
+
 /**
  * The project files a render REWRITES IN PLACE, which a delta must therefore restore whether or not
  * the author changed them.
  *
  * Every one of these is a file the pipeline overwrites inside `/project` while rendering: the root
  * document (the assembled include tree, then the citation and diagram rewrites of it) and the theme
- * (its font catalogue repointed from `.woff2` to the `.ttf` actually embedded). Left as the previous
+ * files (a font catalogue repointed from `.woff2` to the `.ttf` actually embedded). Left as the previous
  * render made them, the next render would assemble an already-assembled document and repoint an
  * already-repointed catalogue.
  *
@@ -193,7 +208,7 @@ function populatedProjectRoot(port: VfsWritePort): string | null {
  * @returns The project-relative keys to rewrite unconditionally.
  */
 function pathsRewrittenByRender(snapshot: ProjectSnapshot): string[] {
-  return snapshot.themePath === undefined ? [snapshot.rootPath] : [snapshot.rootPath, snapshot.themePath];
+  return [snapshot.rootPath, ...themeFiles(snapshot)];
 }
 
 /**

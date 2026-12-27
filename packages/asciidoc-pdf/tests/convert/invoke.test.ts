@@ -176,7 +176,8 @@ class FakeVm implements RubyPdfVm {
     if (path === SOURCEMAP_PATH) {
       return this.config.sourceMapFile !== undefined && this.config.sourceMapFile !== null;
     }
-    return true;
+    // A project file is there only when the fixture says what is in it.
+    return path.startsWith('/project/') ? this.config.projectFileBytes !== undefined : true;
   }
 
   dispose(): void {}
@@ -1006,6 +1007,21 @@ describe('invokeConvert — theme alias mounting', () => {
     expect(vm.writes).toHaveLength(1);
     expect(vm.writes[0].path).toBe('/project/branding/house.yml');
     expect(new TextDecoder().decode(vm.writes[0].bytes)).toBe('base:\n  font: X');
+  });
+
+  it('copies a .yaml theme as the earlier stages left it, with its decoded fonts', async () => {
+    const vm = new FakeVm({ projectFileBytes: encodeText('font: brand.ttf') });
+    await invokeConvert({
+      vm,
+      request: request({
+        snapshot: snapshot({
+          themePath: 'house.yaml',
+          files: { 'book.adoc': '= Title', 'house.yaml': 'font: brand.woff2' },
+        }),
+      }),
+    });
+
+    expect(vm.writes.map(({ bytes }) => new TextDecoder().decode(bytes))).toEqual(['font: brand.ttf']);
   });
 
   it('writes no alias for a theme already named .yml', async () => {

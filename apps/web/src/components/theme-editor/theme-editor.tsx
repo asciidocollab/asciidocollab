@@ -36,6 +36,7 @@ import { ExtensionComparisonToggle } from '@/components/theme-editor/extension-c
 import type { EnabledExtension } from '@/hooks/use-theme-settings';
 import { usePdfExtensionBundle } from '@/hooks/use-pdf-extension-bundle';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
+import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import { EditorChrome } from '@/components/editor/editor-chrome';
 import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { EditorStatusBar } from '@/components/editor/editor-status-bar';
@@ -98,6 +99,8 @@ interface ThemeEditorProperties {
    * Omitted for a theme opened outside a project, where the preview uses built-in faces.
    */
   readonly assetCache?: ProjectAssetCache;
+  /** The project's theme files, so that the sample is drawn with every theme this one extends. */
+  readonly themeFiles?: ProjectAuxiliaryTextCache;
   /**
    * Reports the live theme text up, for what else shows or reads it.
    *
@@ -135,6 +138,7 @@ export function ThemeEditor({
   themeSettings = themeSettingFacts(),
   enabledExtensions = NO_EXTENSIONS,
   assetCache,
+  themeFiles,
   onChange,
 }: ThemeEditorProperties): React.JSX.Element {
   // The collab path is broader than "a binding is present right now". A document that is
@@ -189,7 +193,7 @@ export function ThemeEditor({
   // without them corrects itself. Only a one-shot export has to wait (see the export button).
   const { bundle: extensionBundle } = usePdfExtensionBundle(projectId ?? '', previewExtensionIds);
 
-  const preview = useThemePreview(themeText, true, previewExtensionIds, extensionBundle, path, assetCache);
+  const preview = useThemePreview(themeText, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles);
 
   // Read lazily by the completion source, so enabling an extension widens completion without a
   // remount. The ref is what keeps the extension array stable across a settings change.

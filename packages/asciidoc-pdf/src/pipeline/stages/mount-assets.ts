@@ -28,7 +28,7 @@
 
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
 import type { DiagnosticCode, PipelineStageKind, ProjectSnapshot, RenderDiagnostic } from '../../protocol';
-import { PROJECT_ROOT } from '../../vfs/populate';
+import { PROJECT_ROOT, themeFiles } from '../../vfs/populate';
 
 /**
  * Losslessly decompresses a WOFF2 font back to the embeddable TTF/OTF sfnt it wraps. The concrete
@@ -166,7 +166,7 @@ async function mountFont(
 }
 
 /**
- * Repoint the project theme's font catalogue from each decoded font's `.woff2` file name to the `.ttf`
+ * Repoint the font catalogues of the project theme, and of the themes it may extend, from each decoded font's `.woff2` file name to the `.ttf`
  * it now embeds. The theme names each font by base name within `pdf-fontsdir`, and prawn dispatches by
  * extension, so a stale `.woff2` catalogue entry would fail to embed even though the mounted bytes are
  * TTF. The theme is rewritten in the already-mounted `/project` VFS copy the convert reads.
@@ -176,21 +176,19 @@ function repointThemeCatalogue(
   snapshot: ProjectSnapshot,
   repoints: readonly FontRepoint[],
 ): void {
-  const { themePath } = snapshot;
-  if (themePath === undefined) {
-    return;
-  }
-  const themeVfsPath = projectMountPath(themePath);
-  const original = context.vfs.readText(themeVfsPath);
-  if (original === null) {
-    return;
-  }
-  let updated = original;
-  for (const { woff2Path, ttfPath } of repoints) {
-    updated = updated.split(leafName(woff2Path)).join(leafName(ttfPath));
-  }
-  if (updated !== original) {
-    context.vfs.writeText(themeVfsPath, updated);
+  for (const path of themeFiles(snapshot)) {
+    const themeVfsPath = projectMountPath(path);
+    const original = context.vfs.readText(themeVfsPath);
+    if (original === null) {
+      continue;
+    }
+    let updated = original;
+    for (const { woff2Path, ttfPath } of repoints) {
+      updated = updated.split(leafName(woff2Path)).join(leafName(ttfPath));
+    }
+    if (updated !== original) {
+      context.vfs.writeText(themeVfsPath, updated);
+    }
   }
 }
 

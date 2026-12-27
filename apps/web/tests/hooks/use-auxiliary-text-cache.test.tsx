@@ -20,11 +20,40 @@ function tree(): FileTreeNode {
     parentId: null,
     children: [
       { id: 'theme', name: 'corporate-theme.yml', type: 'file', path: '/corporate-theme.yml', parentId: 'root', children: [] },
+      { id: 'colors', name: 'colors.yml', type: 'file', path: '/colors.yml', parentId: 'root', children: [] },
     ],
   };
 }
 
 describe('useProjectAuxiliaryTextCache', () => {
+  it('says when everything asked for has been answered, with the themes a theme extends', async () => {
+    jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
+    mockContent.mockImplementation(async (_projectId, id) => (id === 'theme' ? 'extends: ./colors.yml\n' : 'page: {}\n'));
+    const { result, rerender } = renderHook(({ nonce }) => useProjectAuxiliaryTextCache('p1', nonce, null), {
+      initialProps: { nonce: 0 },
+    });
+    // A second read begins while the first is under way.
+    rerender({ nonce: 1 });
+    const before = result.current.auxiliaryVersion;
+    await act(() => result.current.whenAuxiliaryFilesLoaded());
+    expect(Object.keys(result.current.getAuxiliaryFiles()).toSorted()).toEqual(['colors.yml', 'corporate-theme.yml']);
+    expect(result.current.auxiliaryVersion).toBeGreaterThan(before);
+  });
+
+  it('fetches what a typed text extends and signals it once', async () => {
+    jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
+    mockContent.mockResolvedValue('page: {}\n');
+    const { result } = renderHook(() => useProjectAuxiliaryTextCache('p1', 0, null));
+    await act(() => result.current.whenAuxiliaryFilesLoaded());
+    const before = result.current.auxiliaryVersion;
+
+    await act(() => result.current.loadThemeParents('corporate-theme.yml', 'extends: ./colors.yml\n'));
+    await act(() => result.current.loadThemeParents('corporate-theme.yml', 'extends: ./colors.yml\n'));
+
+    expect(result.current.getAuxiliaryFiles()['colors.yml']).toBe('page: {}\n');
+    expect(result.current.auxiliaryVersion).toBe(before + 1);
+  });
+
   it('reads the theme again after a git operation, which names no file', async () => {
     jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
     mockContent.mockResolvedValue('base:\n');

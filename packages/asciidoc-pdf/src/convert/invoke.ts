@@ -323,7 +323,9 @@ function mountThemeAlias(vm: RubyPdfVm, snapshot: ProjectSnapshot): void {
   // A theme whose content is absent is already broken in a way the render will surface; inventing an
   // empty alias here would replace that with a silent unthemed document.
   if (content === undefined) return;
-  vm.writeFile(join(PROJECT_MOUNT, enginePath), new TextEncoder().encode(content));
+  // The mounted copy, where there is one: an earlier stage may have changed the font names in it.
+  const mounted = join(PROJECT_MOUNT, themePath);
+  vm.writeFile(join(PROJECT_MOUNT, enginePath), vm.exists(mounted) ? vm.readFile(mounted) : new TextEncoder().encode(content));
 }
 
 /** Build the `pdf-fontsdir` (custom project font dirs + the baked default), or `null` if none. */

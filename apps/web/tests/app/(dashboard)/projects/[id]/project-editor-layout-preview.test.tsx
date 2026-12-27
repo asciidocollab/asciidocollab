@@ -34,8 +34,15 @@ jest.mock('@/components/html-export-button', () => ({
 
 // The theme is not reachable by include, so it comes from its own cache rather than the symbol index.
 let mockAuxiliaryFiles: Record<string, string> = {};
+let mockThemesLoading: Promise<void> = Promise.resolve();
+const mockLoadThemeParents = jest.fn(async (_path: string, _text: string): Promise<void> => {});
 jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
-  useProjectAuxiliaryTextCache: () => ({ getAuxiliaryFiles: () => mockAuxiliaryFiles, auxiliaryVersion: 1 }),
+  useProjectAuxiliaryTextCache: () => ({
+    getAuxiliaryFiles: () => mockAuxiliaryFiles,
+    auxiliaryVersion: 1,
+    whenAuxiliaryFilesLoaded: async () => { await mockThemesLoading; },
+    loadThemeParents: mockLoadThemeParents,
+  }),
 }));
 const mockFetchAsset = jest.fn(async (_projectId: string, _path: string): Promise<Uint8Array | null> => new Uint8Array([1]));
 jest.mock('@/lib/pdf/fetch-project-asset', () => ({
@@ -306,6 +313,8 @@ beforeEach(() => {
   mockOutlineScope = 'document';
   mockRenderConfig = {};
   mockAuxiliaryFiles = {};
+  mockThemesLoading = Promise.resolve();
+  mockLoadThemeParents.mockReset();
   mockSourceMap = undefined;
   mockRenderedSnapshot = undefined;
   capturedSnapshotCapture = null;
@@ -592,6 +601,27 @@ describe('ProjectEditorLayout — exports', () => {
     fireEvent.click(screen.getByRole('button', { name: /export html/i }));
     await waitFor(() => expect(mockExportHtml).toHaveBeenCalled());
     expect(mockExportHtml.mock.calls[0][0].files['other.adoc']).toBe(OTHER);
+  });
+
+  test('waits for the theme and the themes it extends, and exports them with their fonts', async () => {
+    const { promise, resolve: themeArrives } = Promise.withResolvers<void>();
+    mockThemesLoading = promise;
+    mockLoadThemeParents.mockImplementation(async () => {
+      mockAuxiliaryFiles = { ...mockAuxiliaryFiles, 'fonts.yml': 'font:\n  catalog:\n    House: House.ttf\n' };
+    });
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    await act(async () => {});
+    expect(mockExportPdf).not.toHaveBeenCalled();
+
+    mockAuxiliaryFiles = { 'house-theme.yml': 'extends: ./fonts.yml\n' };
+    themeArrives();
+    await waitFor(() => expect(mockExportPdf).toHaveBeenCalled());
+    expect(mockLoadThemeParents).toHaveBeenCalledWith('house-theme.yml', 'extends: ./fonts.yml\n');
+    const [snapshot] = mockExportPdf.mock.calls[0];
+    expect(snapshot.themePath).toBe('house-theme.yml');
+    expect(Object.keys(snapshot.files)).toContain('fonts.yml');
+    expect(snapshot.fontPaths).toEqual(['House.ttf']);
   });
 
   test('exports nothing and names the included files it could not load', async () => {

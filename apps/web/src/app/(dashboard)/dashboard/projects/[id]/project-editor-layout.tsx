@@ -558,6 +558,7 @@ export function ProjectEditorLayout({
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
+    auxiliaryTextCache,
     ensureAssets,
     getAssetBytes,
     assetsSettled,
@@ -771,6 +772,7 @@ export function ProjectEditorLayout({
               gitConnected={git.gitConnected}
               onGrammarStateChange={setGrammarState}
               assetCache={assetCache}
+              auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
               onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}

@@ -10,9 +10,12 @@ import {
   THEME_PREVIEW_FIGURE_PATH,
   THEME_PREVIEW_SAMPLE_PATH,
 } from '@/lib/pdf/theme-preview-sample';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { themeSeedContent } from '@/lib/pdf/theme-seed';
 import type { ProjectSnapshot } from '@asciidocollab/asciidoc-pdf';
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
+import type { ThemeChain } from '@asciidocollab/shared/theme';
+import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import type { PreviewSnapshotSource } from '@/hooks/use-pdf-preview';
 
@@ -322,9 +325,89 @@ describe('useThemePreview — project fonts', () => {
   });
 });
 
+/** The project's theme files, as the page holds them. */
+function themeFiles(files: Record<string, string>, auxiliaryVersion = 1) {
+  return {
+    getAuxiliaryFiles: () => files,
+    auxiliaryVersion,
+    whenAuxiliaryFilesLoaded: async () => {},
+    loadThemeParents: jest.fn(async (_path: string, _text: string) => {}),
+  } satisfies ProjectAuxiliaryTextCache;
+}
+
+describe('useThemePreview — themes it extends', () => {
+  const THEME_PATH = 'branding/house-theme.yml';
+  const TEXT = 'extends: ./colors.yml\nbase:\n  font-size: 11\n';
+
+  function renderSample(files: ProjectAuxiliaryTextCache, text = TEXT, cache?: ProjectAssetCache, isEnabled = true) {
+    return renderHook(
+      (properties: { files: ProjectAuxiliaryTextCache; text: string }) =>
+        useThemePreview(properties.text, isEnabled, [], undefined, THEME_PATH, cache, properties.files),
+      { initialProps: { files, text } },
+    );
+  }
+
+  it('gives the renderer every file the theme extends, and no other file of the project', () => {
+    renderSample(
+      themeFiles({
+        'branding/colors.yml': 'extends: ../common.yml\n',
+        'common.yml': 'page:\n  layout: landscape\n',
+        'other-theme.yml': 'page: {}\n',
+        [THEME_PATH]: 'the stored text',
+      }),
+    );
+    const files = snapshots()[0]?.files ?? {};
+    expect(Object.keys(files).toSorted()).toEqual(
+      [THEME_PREVIEW_SAMPLE_PATH, THEME_PREVIEW_FIGURE_PATH, THEME_PATH, 'branding/colors.yml', 'common.yml'].toSorted(),
+    );
+    expect(files[THEME_PATH]).toBe(TEXT);
+  });
+
+  it('draws the sample again when a theme it extends changes, and only then', () => {
+    const { rerender } = renderSample(themeFiles({ 'branding/colors.yml': 'page: {}\n' }));
+    rerender({ files: themeFiles({ 'branding/colors.yml': 'page: {}\n', 'refs.bib': '@book{a}' }, 2), text: TEXT });
+    expect(snapshots().at(-1)).toBe(snapshots()[0]);
+
+    rerender({ files: themeFiles({ 'branding/colors.yml': 'page:\n  size: A5\n' }, 3), text: TEXT });
+    expect(snapshots().at(-1)?.files['branding/colors.yml']).toBe('page:\n  size: A5\n');
+  });
+
+  it('asks for a file the typed text extends, once for as long as nothing changes', () => {
+    const files = themeFiles({});
+    const { rerender } = renderSample(files);
+    rerender({ files, text: `${TEXT}page: {}\n` });
+    expect(files.loadThemeParents.mock.calls).toEqual([[THEME_PATH, TEXT]]);
+  });
+
+  it('asks for nothing when everything is there, or while it is not shown', () => {
+    const complete = themeFiles({ 'branding/colors.yml': 'page: {}\n' });
+    renderSample(complete);
+    const hidden = themeFiles({});
+    renderSample(hidden, TEXT, undefined, false);
+    expect(complete.loadThemeParents).not.toHaveBeenCalled();
+    expect(hidden.loadThemeParents).not.toHaveBeenCalled();
+  });
+
+  it('fetches the fonts only a parent names, from the folder of the edited theme', () => {
+    const { cache, ensureAssets } = cacheWith(['branding/brand.ttf']);
+    renderSample(
+      themeFiles({ 'fonts/fonts.yml': 'font:\n  catalog:\n    Brand: brand.ttf\n' }),
+      'extends: ../fonts/fonts.yml\n',
+      cache,
+    );
+    expect(ensureAssets).toHaveBeenCalledWith(['branding/brand.ttf']);
+    expect(snapshots().at(-1)?.fontPaths).toEqual(['branding/brand.ttf']);
+  });
+});
+
+/** A theme with everything it extends, found among the given files. */
+function chainOf(themeText: string, files: Record<string, string> = {}): ThemeChain {
+  return projectThemeChain('house-theme.yml', themeText, files);
+}
+
 /** Whether the callout-glyph warning fires for a theme. */
-function warns(themeText: string): boolean {
-  return unavailableCalloutGlyphs(themeText).length > 0;
+function warns(themeText: string, files?: Record<string, string>): boolean {
+  return unavailableCalloutGlyphs(chainOf(themeText, files)).length > 0;
 }
 
 /**
@@ -346,12 +429,21 @@ describe('unavailableCalloutGlyphs', () => {
     expect(warns('extends: default\n')).toBe(false);
   });
 
-  it('reads the list form of extends, and the relative-application marker', () => {
-    // `extends` takes a list, and a name may carry a `!`/`-` prefix controlling how it is applied
-    // rather than which theme is named — so the marker must be stripped before comparing.
+  it('reads the list form of extends, and the word that has a theme read again', () => {
+    // The renderer takes `!important` off the name before it looks for the theme.
     expect(warns('extends: [base]\n')).toBe(true);
-    expect(warns('extends:\n  - -base\n')).toBe(true);
+    expect(warns('extends:\n  - base !important\n')).toBe(true);
     expect(warns('extends: [default]\n')).toBe(false);
+  });
+
+  it('looks for fonts in every theme it extends', () => {
+    expect(warns('extends: ./colors.yml\n', { 'colors.yml': 'extends: base\n' })).toBe(true);
+    expect(warns('extends: ./colors.yml\n', { 'colors.yml': 'extends: default\n' })).toBe(false);
+    expect(warns('extends: [base, ./fonts.yml]\n', { 'fonts.yml': 'font:\n  catalog:\n    B: b.ttf\n' })).toBe(false);
+  });
+
+  it('says nothing when a theme it extends is not there, since the default theme is drawn then', () => {
+    expect(warns('extends: ./gone.yml\n')).toBe(false);
   });
 
   it('stays silent when the theme declares its own font catalogue', () => {
@@ -379,7 +471,7 @@ describe('unavailableCalloutGlyphs', () => {
   });
 
   it('explains the consequence, not just the character', () => {
-    const [diagnostic] = unavailableCalloutGlyphs('extends: base\n');
+    const [diagnostic] = unavailableCalloutGlyphs(chainOf('extends: base\n'));
     expect(diagnostic?.severity).toBe('warning');
     expect(diagnostic?.code).toBe('missing-glyph');
     // Every callout collapses to the SAME `¬`, so `<1>` and `<2>` cannot be told apart — that is
@@ -392,7 +484,7 @@ describe('unavailableCalloutGlyphs', () => {
     // Pointing `conum.font-family` at a font reads as the obvious remedy and is wrong here: a
     // base-extending theme has no catalogue to name a font from, and the engine fails the whole
     // render with `Prawn::Errors::UnknownFont: Noto Serif (normal) is not a known font.` Measured.
-    const [diagnostic] = unavailableCalloutGlyphs('extends: base\n');
+    const [diagnostic] = unavailableCalloutGlyphs(chainOf('extends: base\n'));
     expect(diagnostic?.message).not.toMatch(/conum/i);
     expect(diagnostic?.message).toContain('extends: default');
   });

@@ -9,8 +9,9 @@
  *    the one Asciidoctor-PDF resolves the macro to (`:imagesdir:` + target, normalized). Mounting the
  *    fetched bytes at that exact key is what makes the engine find the picture instead of rendering its
  *    not-found placeholder.
- *  - FONTS: the font files a custom `:pdf-theme:` names in its font catalog, resolved relative to the
- *    theme file's own directory (asciidoctor-pdf's default). This is a targeted scan of the theme YAML,
+ *  - FONTS: the font files a custom `:pdf-theme:`, or a theme it extends, names in its font catalog,
+ *    resolved relative to the directory of the theme the project selects, as asciidoctor-pdf does also
+ *    for a theme in another folder. This is a targeted scan of the theme YAML,
  *    not a whole-tree sweep: any token that does not name a real font simply 404s on fetch and is
  *    skipped, so the scan is a safe superset.
  *
@@ -23,6 +24,7 @@ import { readsAsUri } from '@asciidocollab/asciidoc-core';
 import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
 import { literalImagePath, resolveImageTarget } from '@/lib/asciidoc/include-path';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 /**
  * Matches an AsciiDoc block (`image::`) or inline (`image:`) macro, capturing the raw target. Mirrors
@@ -222,8 +224,12 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
   if (themePath !== null) {
     const themeContent = input.files[themePath];
     if (themeContent !== undefined) {
-      collectFontPaths(themePath, themeContent, paths);
-      collectThemeImagePaths(themePath, themeContent, paths);
+      // The theme itself is read even while it does not parse, when nothing is known of what it extends.
+      const inherited = parentThemeFiles(projectThemeChain(themePath, themeContent, input.files), input.files);
+      for (const content of [themeContent, ...Object.values(inherited)]) {
+        collectFontPaths(themePath, content, paths);
+        collectThemeImagePaths(themePath, content, paths);
+      }
     }
   }
   return [...paths].toSorted();

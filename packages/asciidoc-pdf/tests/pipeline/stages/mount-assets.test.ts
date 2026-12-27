@@ -179,6 +179,28 @@ describe('createMountAssetsStage', () => {
     expect(result.diagnostics ?? []).toEqual([]);
   });
 
+  it('repoints a font that only a theme the project theme extends names', async () => {
+    const woff2 = new Uint8Array([0x77, 0x4F, 0x46, 0x32]);
+    const snapshot = makeSnapshot({
+      files: {
+        'main.adoc': 'Brand-Regular.woff2',
+        'theme/brand.yml': 'extends: ./fonts.yml\n',
+        'theme/fonts.yml': 'font:\n  catalog:\n    Brand: Brand-Regular.woff2\n',
+      },
+      themePath: 'theme/brand.yml',
+      fontPaths: ['theme/Brand-Regular.woff2'],
+      binaryAssets: { 'theme/Brand-Regular.woff2': woff2 },
+    });
+    const vfs = makeVfs();
+    for (const [path, content] of Object.entries(snapshot.files)) vfs.writeText(`/project/${path}`, content);
+
+    await createMountAssetsStage({ fontConverter: makeFontConverter() }).run(makeContext(snapshot, vfs));
+
+    expect(vfs.readText('/project/theme/fonts.yml')).toBe('font:\n  catalog:\n    Brand: Brand-Regular.ttf\n');
+    // A document that happens to name the file is not a theme.
+    expect(vfs.readText('/project/main.adoc')).toBe('Brand-Regular.woff2');
+  });
+
   it('leaves a theme that names no decoded font untouched', async () => {
     // A project theme that does not reference the decoded font by base name is not rewritten — the
     // decode still lands as a `.ttf` in the VFS, but the theme bytes stay byte-identical.

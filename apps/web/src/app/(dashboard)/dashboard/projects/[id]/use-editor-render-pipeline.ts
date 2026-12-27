@@ -313,11 +313,8 @@ export function useEditorRenderPipeline({
   // The theme and `.bib` contents, which the include-graph cache above can never reach. Without this
   // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
   // paths — cannot even see the theme's path, so the export renders unthemed.
-  const { getAuxiliaryFiles, auxiliaryVersion } = useProjectAuxiliaryTextCache(
-    projectId,
-    renameRefreshNonce,
-    changedFileNodeId,
-  );
+  const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
+  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadThemeParents } = auxiliaryTextCache;
 
   // The theme document the Print preview dresses its page in: the export's own choice, resolved by
   // the export's own function from the same merged file snapshot the export builds from. Computed
@@ -421,11 +418,22 @@ export function useEditorRenderPipeline({
     return false;
   }, [loadDocument]);
 
+  // The theme and every file it extends. The renderer drops the whole theme when one of them is not there.
+  const loadWholeTheme = useCallback(async (): Promise<void> => {
+    await whenAuxiliaryFilesLoaded();
+    const { themePath, themeText } = resolveProjectTheme({
+      files: getRenderFiles(),
+      declaredThemePath: stripSoftDefault(exportAttributes.get('pdf-theme') ?? ''),
+    });
+    if (themePath !== undefined && themeText !== undefined) await loadThemeParents(themePath, themeText);
+  }, [whenAuxiliaryFilesLoaded, getRenderFiles, exportAttributes, loadThemeParents]);
+
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
   // placeholder in the downloaded file), then build the snapshot with them and render.
   const handleExportPdf = useCallback(async () => {
     if (exportOpenPath === null) return;
     if (!(await loadWholeDocument('PDF'))) return;
+    await loadWholeTheme();
 
     const assetPaths = collectReferencedAssetPaths({ files: getRenderFiles(), attributes: exportAttributes, ...imageScopes });
     const binaryFiles = await loadAssets(assetPaths);
@@ -434,7 +442,7 @@ export function useEditorRenderPipeline({
     const snapshot = buildSnapshot(binaryFiles, exportMainPath, exportAttributes);
     if (snapshot === null) return;
     exportPdf(snapshot);
-  }, [exportOpenPath, getRenderFiles, exportAttributes, imageScopes, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument]);
+  }, [exportOpenPath, getRenderFiles, exportAttributes, imageScopes, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme]);
 
   // ── Export to HTML ──────────────────────────────────────────────────────────────────────────
   // The same whole-document scope as the PDF export, rendered by the engine that already draws the
@@ -794,6 +802,7 @@ export function useEditorRenderPipeline({
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
+    auxiliaryTextCache,
     ensureAssets,
     getAssetBytes,
     assetsSettled,

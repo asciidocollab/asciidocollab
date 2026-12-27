@@ -100,14 +100,15 @@ describe('ThemeEditor', () => {
   it('feeds the preview the theme text', () => {
     renderEditor({ content: 'page:\n  layout: landscape' });
     // The trailing arguments are the extension selection, the code backing it, the theme's own path
-    // (which its font references resolve against) and the project's asset cache. With no project
-    // extensions enabled the first two are empty, and no cache is supplied by `renderEditor`.
+    // (which its font references resolve against) and the project's asset cache and theme files. With
+    // no project extensions enabled the first two are empty, and `renderEditor` supplies no cache.
     expect(mockPreview).toHaveBeenCalledWith(
       'page:\n  layout: landscape',
       true,
       [],
       { catalogue: [], sources: [] },
       expect.any(String),
+      undefined,
       undefined,
     );
   });

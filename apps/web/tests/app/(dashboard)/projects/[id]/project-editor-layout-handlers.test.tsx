@@ -27,7 +27,12 @@ jest.mock('@/hooks/use-html-export', () => ({
 // The theme is not reachable by include, so it comes from its own cache rather than the symbol index.
 let mockAuxiliaryFiles: Record<string, string> = {};
 jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
-  useProjectAuxiliaryTextCache: () => ({ getAuxiliaryFiles: () => mockAuxiliaryFiles, auxiliaryVersion: 1 }),
+  useProjectAuxiliaryTextCache: () => ({
+    getAuxiliaryFiles: () => mockAuxiliaryFiles,
+    auxiliaryVersion: 1,
+    whenAuxiliaryFilesLoaded: async () => {},
+    loadThemeParents: async () => {},
+  }),
 }));
 const mockFetchAsset = jest.fn(async (_projectId: string, _path: string): Promise<Uint8Array | null> => new Uint8Array([1]));
 jest.mock('@/lib/pdf/fetch-project-asset', () => ({

@@ -150,6 +150,27 @@ describe('collectReferencedAssetPaths', () => {
   });
 
   describe('theme font enumeration', () => {
+    it('collects what a theme it extends names, from the folder of the selected theme', () => {
+      const paths = collectReferencedAssetPaths({
+        files: {
+          'themes/brand-theme.yml': 'extends: ../shared/fonts.yml\n',
+          'shared/fonts.yml': 'extends: ./logo.yml\nfont:\n  catalog:\n    Brand: brand.ttf\n',
+          'shared/logo.yml': 'title-page:\n  logo-image: image:logo.png[]\n',
+          'shared/unused.yml': 'font:\n  catalog:\n    Other: other.ttf\n',
+        },
+        attributes: attributes({}),
+      });
+      expect(paths).toEqual(['themes/brand.ttf', 'themes/logo.png']);
+    });
+
+    it('still collects what the selected theme names while it cannot be read', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: brand.ttf\npage: "unterminated' },
+        attributes: attributes({}),
+      });
+      expect(paths).toEqual(['brand.ttf']);
+    });
+
     it('collects fonts a *-theme.yml catalog names, resolved relative to the theme directory', () => {
       const paths = collectReferencedAssetPaths({
         files: {
