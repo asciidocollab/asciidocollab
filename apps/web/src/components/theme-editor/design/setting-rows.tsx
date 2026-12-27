@@ -2,6 +2,7 @@
 
 import { Fragment } from 'react';
 import { ChevronDown, ChevronRight, ListTree } from 'lucide-react';
+import { groupBy } from '@asciidocollab/shared';
 import type { SettingGroup as Group } from '@asciidocollab/shared/theme';
 import { Button, IconButton } from '@/components/ui/button';
 import { partsFollowing, type NamedSetting } from '@/lib/theme-editing/setting-lists';
@@ -57,7 +58,7 @@ export function SettingRows({ entries, all, design, state }: RowsProperties): Re
 
 /** Settings under small headings, such as the name of the extension that they belong to. */
 export function Sections({ entries, isMore = false, ...rows }: RowsProperties & { isMore?: boolean }): React.JSX.Element[] {
-  return [...Map.groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
+  return [...groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
     <div key={section} data-more={isMore ? true : undefined} role="group" aria-label={section}>
       <h4 className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">{section}</h4>
       <SettingRows entries={found} {...rows} />

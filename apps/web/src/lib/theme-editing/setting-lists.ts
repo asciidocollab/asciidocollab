@@ -1,6 +1,7 @@
 /**
  * @file Which settings the Design view lists, and where.
  */
+import { groupBy } from '@asciidocollab/shared';
 import { SETTING_GROUPS, type EffectiveSetting, type SettingFact, type SettingGroup } from '@asciidocollab/shared/theme';
 import { NAME_GROUPS } from './setting-names';
 import { isWritten, type Settings } from './setting-origin';
@@ -32,7 +33,7 @@ const PARENTS_KEY = 'extends';
  * @returns Every group that has any or that a name can be added to, in the order of the document.
  */
 export function settingGroups(settings: Settings): readonly SettingListGroup[] {
-  const byGroup = Map.groupBy([...settings].flatMap(([key, setting]) => (key === PARENTS_KEY ? [] : [{ key, setting }])), ({ setting }) => setting.fact.group);
+  const byGroup = groupBy([...settings].flatMap(([key, setting]) => (key === PARENTS_KEY ? [] : [{ key, setting }])), ({ setting }) => setting.fact.group);
   return SETTING_GROUPS.flatMap((group) => {
     const entries = byGroup.get(group.id) ?? [];
     return entries.length === 0 && NAME_GROUPS[group.id] === undefined ? [] : [{ group, entries }];
@@ -85,7 +86,7 @@ const LEVEL = /^Level \d$/;
 export function settingsOfLevelsOnly(entries: readonly NamedSetting[]): readonly (readonly NamedSetting[])[] {
   const levels = entries.filter(({ setting: { fact } }) => fact.common && fact.part !== undefined && LEVEL.test(fact.part));
   const general = new Set(entries.flatMap(({ setting: { fact } }) => (fact.part === undefined || LEVEL.test(fact.part) ? [] : [fact.label])));
-  return [...Map.groupBy(levels, ({ setting }) => setting.fact.label)].flatMap(([label, found]) =>
+  return [...groupBy(levels, ({ setting }) => setting.fact.label)].flatMap(([label, found]) =>
     general.has(label) && !found.every(({ setting }) => setting.fact.defaultValue !== undefined) ? [] : [found],
   );
 }

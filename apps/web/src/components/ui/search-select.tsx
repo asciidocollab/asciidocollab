@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { groupBy } from "@asciidocollab/shared";
 import { cn } from "@/lib/utilities";
 import { AnchoredPanel } from "./anchored-panel";
 import { OptionGroups } from "./option-groups";
@@ -39,7 +40,7 @@ const MOVES: Readonly<Record<string, (index: number, last: number) => number>> =
 function matching(options: readonly SearchSelectOption[], query: string): readonly SearchSelectOption[] {
   const text = query.trim().toLowerCase();
   const found = options.filter(({ label }) => label.toLowerCase().includes(text));
-  const counts = Map.groupBy(found, ({ group }) => group);
+  const counts = groupBy(found, ({ group }) => group);
   return found.map((option) => (option.group === undefined ? option : { ...option, group: `${option.group} (${counts.get(option.group)?.length})` }));
 }
 

@@ -3,6 +3,7 @@
  * would be there without the theme's own one.
  */
 
+import { groupBy } from '../group-by';
 import { judgeValue, type Judgement } from '../render-config/judge-theme-value';
 import type { SettingFact, SettingOverride } from '../render-config/setting-fact';
 import { findSetting, themeSettingFacts } from '../render-config/theme-catalogue';
@@ -147,7 +148,7 @@ class EffectiveSettingsReader {
     const written = new Set([...this.resolved.result.origins.keys(), ...source.definitions.map(({ key }) => key)]);
     const chosen = [...written].flatMap((flat) => (known.has(flat) ? [] : (familySubject(flat, facts) ?? [])));
     this.subjects = new Map([...plain, ...chosen].map((subject) => [subject.key, subject]));
-    this.definitions = Map.groupBy(source.definitions.toSorted((a, b) => Number(a.replacedBy !== undefined) - Number(b.replacedBy !== undefined)), ({ key }) => key);
+    this.definitions = groupBy(source.definitions.toSorted((a, b) => Number(a.replacedBy !== undefined) - Number(b.replacedBy !== undefined)), ({ key }) => key);
     this.usedBy = groupedByReference(source.definitions.filter(({ replacedBy }) => replacedBy === undefined));
     this.calculatedByParents = this.readParentCalculations();
     this.winners = this.readWinners();
@@ -287,7 +288,7 @@ function fontValueOf(flat: string, { fontFamilies, fontFallbacks }: ResolvedChai
 /** Definitions by the names they calculate with. */
 function groupedByReference(definitions: readonly ThemeDefinition[]): ReadonlyMap<string, readonly ThemeDefinition[]> {
   const uses = definitions.flatMap((definition) => [...new Set(themeReferences(definition.value))].map((reference) => ({ reference, definition })));
-  return new Map([...Map.groupBy(uses, ({ reference }) => reference)].map(([reference, users]) => [reference, users.map(({ definition }) => definition)]));
+  return new Map([...groupBy(uses, ({ reference }) => reference)].map(([reference, users]) => [reference, users.map(({ definition }) => definition)]));
 }
 
 /**

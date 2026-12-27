@@ -5,6 +5,7 @@
  * files say about themselves decides which belong together, and their names decide where that is unknown.
  */
 
+import { groupBy } from '@asciidocollab/shared';
 import { BUNDLED_THEMES, judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
 import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { FACE_STYLES, type FaceStyle } from '@/lib/print-preview/font-faces';
@@ -201,7 +202,7 @@ const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIn
 
 /** The files of each style, only those of the best kind there is. The others are the same font in another format. */
 function filesByStyle(files: readonly KnownFile[]): ReadonlyMap<FaceStyle, readonly string[]> {
-  const byStyle = Map.groupBy(files, ({ style }) => style);
+  const byStyle = groupBy(files, ({ style }) => style);
   return new Map([...byStyle].map(([style, all]) => [style, all.map(({ path }) => path).filter((path) => kindOf(path) === kindOf(all[0].path))]));
 }
 
@@ -219,7 +220,7 @@ const mostOfOneStyle = (byStyle: ReadonlyMap<FaceStyle, readonly string[]>): num
 function copiesOf(files: readonly KnownFile[]): ReadonlyArray<Pick<ProjectFontFamily, 'files' | 'source'>> {
   const together = filesByStyle(files);
   if (mostOfOneStyle(together) === 1) return [{ files: filesAt(together, 0) }];
-  const folders = [...Map.groupBy(files, ({ path }) => folderOf(path))].toSorted(([a], [b]) => a.localeCompare(b));
+  const folders = [...groupBy(files, ({ path }) => folderOf(path))].toSorted(([a], [b]) => a.localeCompare(b));
   return folders.flatMap(([folder, inFolder]) => {
     const byStyle = filesByStyle(inFolder);
     const count = mostOfOneStyle(byStyle);
