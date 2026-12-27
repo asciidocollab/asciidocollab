@@ -22,6 +22,8 @@ const HEX6 = /^#?([\da-f]{6})$/i;
 const HEX3 = /^#([\da-f]{3})$/i;
 /** A CMYK array, as the theming guide permits for print colours. */
 const CMYK = /^\[\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*]$/;
+/** A name without a character that could end a quoted text in a style. */
+const PLAIN_NAME = /^[\p{L}\p{M}\p{N} '&+._-]+$/u;
 
 /**
  * Resolve a theme colour value to a CSS colour.
@@ -157,9 +159,13 @@ class ValueButton extends WidgetType {
   }
 }
 
-/** The name of a font in that font. An unavailable one simply shows in the usual serif face. */
-function fontMark(family: string): Decoration {
-  return Decoration.mark({ class: 'cm-theme-font', attributes: { style: `font-family: "${family.replaceAll(/["\\\n\r]/g, '')}", serif` } });
+/**
+ * The name of a font in that font. An unavailable one simply shows in the usual serif face, and a name that
+ * could be more than a name in a style, which another member may have written, stays as the text it is.
+ */
+function fontMark(name: string): Decoration | undefined {
+  if (!PLAIN_NAME.test(name)) return undefined;
+  return Decoration.mark({ class: 'cm-theme-font', attributes: { style: `font-family: "${name}", serif` } });
 }
 
 /** Decorate the values on the visible lines. */
@@ -168,7 +174,8 @@ function decorate(view: EditorView, contributed: readonly SettingFact[], open: O
   const isVisible = (at: number): boolean => view.visibleRanges.some(({ from, to }) => at >= from && at <= to);
   for (const place of themeValuePlaces(view.state, contributed)) {
     if (!isVisible(place.at)) continue;
-    if (place.font !== undefined && place.font.to <= place.at) builder.add(place.font.from, place.font.to, fontMark(place.font.family));
+    const font = place.font !== undefined && place.font.to <= place.at ? fontMark(place.font.family) : undefined;
+    if (place.font !== undefined && font !== undefined) builder.add(place.font.from, place.font.to, font);
     builder.add(place.at, place.at, Decoration.widget({ widget: new ValueButton(place, open), side: 1 }));
   }
   return builder.finish();

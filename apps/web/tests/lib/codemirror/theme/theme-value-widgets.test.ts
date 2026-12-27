@@ -158,8 +158,8 @@ describe('createThemeValueWidgets', () => {
   const THEME = 'base:\n  font-color: 333333  # text\n  font-family: Noto Serif\n  font-size: 12\n';
   const views: EditorView[] = [];
 
-  function mount(open: OpenThemeValue = jest.fn(), anchor = 0): EditorView {
-    const view = new EditorView({ state: EditorState.create({ doc: THEME, selection: { anchor }, extensions: createThemeValueWidgets(() => [], open) }), parent: document.body });
+  function mount(open: OpenThemeValue = jest.fn(), anchor = 0, text = THEME): EditorView {
+    const view = new EditorView({ state: EditorState.create({ doc: text, selection: { anchor }, extensions: createThemeValueWidgets(() => [], open) }), parent: document.body });
     views.push(view);
     return view;
   }
@@ -186,6 +186,14 @@ describe('createThemeValueWidgets', () => {
     expect(name?.textContent).toBe('Noto Serif');
     // Quoted for a name of several words, with one to fall back on so that an unavailable font still shows.
     expect(name?.style.fontFamily).toBe('"Noto Serif", serif');
+    const other = mount(undefined, 0, "base:\n  font-family: Žluťoučký d'Or 2\n").dom.querySelector<HTMLElement>('.cm-theme-font');
+    expect(other?.getAttribute('style')).toBe(`font-family: "Žluťoučký d'Or 2", serif;`);
+  });
+
+  it.each([String.raw`A\f;position:fixed;inset:0;background:url(/x.png);x:`, 'A;position:fixed', 'A}', String.raw`A\";position:fixed`, 'url(/x.png)'])('puts nothing of the name %s in a style', (name) => {
+    const view = mount(undefined, 0, `base:\n  font-family: "${name}"\n`);
+    expect(view.contentDOM.querySelector('[style*="font-family"], [style*="position"], .cm-theme-font')).toBeNull();
+    expect(button(view, 'Change Text, font')).toBeDefined();
   });
 
   it('opens the control of the value that is pressed, and leaves the cursor where it is', () => {

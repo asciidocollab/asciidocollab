@@ -48,6 +48,14 @@ const page = (heading: string, key: string, value: string, example: string) =>
   `= Page\n\n${heading}\n\n[cols="3,4,5a"]\n|===\n|Key |Value Type |Example\n\n|${key}\n|${value}\n|[source]\n${example}\n|===\n`;
 
 describe('reading the setting tables of the documentation', () => {
+  it('unpacks no archive but the recorded one', () => {
+    const archive = path.join(directory, 'other.tar.gz');
+    writeFileSync(archive, 'something else');
+    const { status, message, written } = run('--archive', archive);
+    expect({ status, written }).toEqual({ status: 1, written: undefined });
+    expect(message).toMatch(/^The archive is not the recorded one: expected [\da-f]{64}, received [\da-f]{64}\.$/m);
+  });
+
   it('reads what a setting accepts, its default and where it is explained', () => {
     const { written } = read({
       'page.adoc': `${page(

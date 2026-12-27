@@ -74,6 +74,29 @@ describe('ChoiceList', () => {
     expect(option('Left')).toHaveFocus();
   });
 
+  it('keeps the focus while options come, go and get a heading', () => {
+    const fonts = [{ value: 'serif', label: 'Serif' }, { value: 'mono', label: 'Mono' }];
+    const grouped = [...fonts.map((font) => ({ ...font, group: 'Theme' })), { value: 'looking', label: 'Looking', group: 'Project', unavailable: 'one moment' }];
+    const { rerender } = render(<List start="mono" options={fonts} />);
+    act(() => option('Mono').focus());
+    rerender(<List start="mono" options={grouped} />);
+    expect(option('Mono')).toHaveFocus();
+    press('End');
+    expect(option('Looking')).toHaveFocus();
+    rerender(<List start="mono" options={fonts} />);
+    expect(option('Mono')).toHaveFocus();
+    expect(screen.getAllByRole('option').map((element) => element.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it('does not take the focus when it was elsewhere', () => {
+    const { rerender } = render(<List />);
+    act(() => option('Right').focus());
+    act(() => option('Right').blur());
+    rerender(<List options={OPTIONS.slice(0, 2)} />);
+    expect(document.body).toHaveFocus();
+    expect(screen.getAllByRole('option').map((element) => element.tabIndex)).toEqual([-1, 0]);
+  });
+
   it('leaves other keys and shortcuts alone', () => {
     render(<List />);
     act(() => option(/^Centre/).focus());

@@ -76,7 +76,8 @@ export function partsFollowing({ key, setting: { fact } }: NamedSetting, entries
 const LEVEL = /^Level \d$/;
 
 /**
- * Find the common settings that each level has and that have no general one, such as the size of a heading.
+ * Find the common settings of each level that no general one decides, such as the size of a heading: the
+ * default theme gives every level its own, so the general one has no effect there.
  *
  * @param entries - The settings of a group.
  * @returns For each name, the setting of every level.
@@ -84,7 +85,9 @@ const LEVEL = /^Level \d$/;
 export function settingsOfLevelsOnly(entries: readonly NamedSetting[]): readonly (readonly NamedSetting[])[] {
   const levels = entries.filter(({ setting: { fact } }) => fact.common && fact.part !== undefined && LEVEL.test(fact.part));
   const general = new Set(entries.flatMap(({ setting: { fact } }) => (fact.part === undefined || LEVEL.test(fact.part) ? [] : [fact.label])));
-  return [...Map.groupBy(levels, ({ setting }) => setting.fact.label)].flatMap(([label, found]) => (general.has(label) ? [] : [found]));
+  return [...Map.groupBy(levels, ({ setting }) => setting.fact.label)].flatMap(([label, found]) =>
+    general.has(label) && !found.every(({ setting }) => setting.fact.defaultValue !== undefined) ? [] : [found],
+  );
 }
 
 /**

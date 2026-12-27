@@ -50,6 +50,8 @@ if (typeof document !== "undefined") {
 export function Tooltip({ content, children, side = "bottom", comesAndGoes = false }: TooltipProperties) {
   const provided = React.useContext(HasProvider);
   const [open, setOpen] = React.useState(false);
+  // Nobody says that it closes when its text goes. It must not come back by itself with the next text.
+  if (open && !content) setOpen(false);
   if (!content && !comesAndGoes) return children;
   const tooltip = (
     <TooltipPrimitive.Root open={open && Boolean(content)} onOpenChange={setOpen}>

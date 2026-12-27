@@ -156,6 +156,19 @@ describe('several places for one setting', () => {
     expect(settings.get('page.margin')?.overriddenBy).toEqual([{ key: 'page.margin-inner', when: 'prepress' }]);
     expect(settings.get('heading.font-color')?.overriddenBy).toEqual([{ key: 'heading.h2-font-color', when: 'always' }]);
   });
+
+  it('names no more specific one that is written without a value, as it follows', () => {
+    const settings = settingsOf('heading:\n  font-color: 112233\n  h2-font-color: ~\n');
+    expect(settings.get('heading.font-color')?.overriddenBy).toEqual([]);
+    expect(settings.get('heading.h2-font-color')).toMatchObject({ value: '112233', origin: { follows: 'heading.font-color' } });
+  });
+
+  it('gives the size of all headings to the levels without one, and names the levels that have one', () => {
+    const settings = settingsOf('heading:\n  font-size: 20\n  h1-font-size: 30\n');
+    expect(settings.get('heading.h2-font-size')).toMatchObject({ value: 20, origin: { follows: 'heading.font-size' } });
+    expect(settings.get('heading.font-size')?.overriddenBy).toEqual([{ key: 'heading.h1-font-size', when: 'always' }]);
+    expect(readThemeSource('heading:\n  font-size: 20\n').unrecognised).toEqual([]);
+  });
 });
 
 describe('values calculated from other values', () => {

@@ -35,7 +35,11 @@ const MOVES: Readonly<Record<string, (index: number, last: number) => number>> =
 export function ChoiceList<Value extends string>({ label, options, value, onChange, disabledReason }: ChoiceListProperties<Value>) {
   const list = React.useRef<HTMLDivElement>(null);
   const chosen = Math.max(0, options.findIndex((option) => option.value === value));
-  const [stop, setStop] = React.useState(chosen);
+  // By its value, as options come and go while the list is open.
+  const [visited, setVisited] = React.useState<Value>();
+  const visitedAt = options.findIndex((option) => option.value === visited);
+  const stop = visitedAt === -1 ? chosen : visitedAt;
+  const hasFocus = React.useRef(false);
   const isLocked = Boolean(disabledReason);
 
   const rowAt = (index: number) => list.current?.querySelectorAll("[role='option']")[index];
@@ -45,6 +49,12 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
     const row = rowAt(chosen);
     if (row instanceof HTMLElement && list.current !== null) list.current.scrollTop = row.offsetTop - list.current.offsetTop - list.current.clientHeight / 2;
   }, [chosen]);
+
+  React.useLayoutEffect(() => {
+    // A row that goes away, or into a group, takes the focus with it without a word.
+    const row = rowAt(stop);
+    if (hasFocus.current && !list.current?.contains(document.activeElement) && row instanceof HTMLElement) row.focus();
+  });
 
   const goTo = (index: number) => {
     const row = rowAt(index);
@@ -58,6 +68,8 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
       aria-label={label}
       aria-disabled={isLocked || undefined}
       className="max-h-64 overflow-y-auto"
+      onFocus={() => (hasFocus.current = true)}
+      onBlur={() => (hasFocus.current = false)}
       onKeyDown={(event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         const last = options.length - 1;
@@ -83,7 +95,7 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
             tooltip={reason || undefined}
             tabIndex={index === stop ? 0 : -1}
             data-initial-focus={index === chosen ? "" : undefined}
-            onFocus={() => setStop(index)}
+            onFocus={() => setVisited(option.value)}
             onClick={() => {
               if (!reason) onChange(option.value);
             }}

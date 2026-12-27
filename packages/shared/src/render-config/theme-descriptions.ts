@@ -102,6 +102,7 @@ export const DESCRIPTIONS: Readonly<Record<string, string>> = {
   'thematic-break.padding': 'The space above and below a dividing line.',
   'thematic-break.margin-top': 'The space above a dividing line. It counts only when no space around the line is set.',
 
+  'heading.font-size': 'The text size of each level of headings that has none of its own.',
   'heading.min-height-after': 'How much room has to be left under a heading. With less, the heading moves to the next page.',
   'heading.chapter.break-before': 'Whether every chapter begins on a new page.',
   'heading.part.break-before': 'Whether every part of a book begins on a new page.',

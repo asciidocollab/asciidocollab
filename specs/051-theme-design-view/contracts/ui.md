@@ -74,7 +74,7 @@ A group whose settings repeat for several parts has a switch. The chosen part sh
 - The switch is the same in "In this theme" and "All settings", and the chosen part stays chosen between them. A pencil marks each part the theme changes.
 - Until the member chooses a part, "In this theme" opens on the first part with changes, and "All settings" on the general one.
 - In "In this theme", a part without changes says "This theme sets nothing here", with "Show all settings".
-- **Compare**: opens the setting for every part, in place, in either list. Sizes of the six heading levels have no general value and are side by side under "All levels".
+- **Compare**: opens the setting for every part, in place, in either list. The default theme gives each of the six heading levels its own size, so no general one decides them, and they are side by side under "All levels".
 
 ## Roles and other names
 

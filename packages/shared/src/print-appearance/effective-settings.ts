@@ -247,8 +247,9 @@ class EffectiveSettingsReader {
   /** For each setting, the more specific ones that are set. */
   private readWinners(): ReadonlyMap<string, readonly SettingOverride[]> {
     const winners = new Map<string, SettingOverride[]>();
-    for (const { key, flat, fact, family } of this.subjects.values()) {
-      if (!this.resolved.result.origins.has(flat)) continue;
+    for (const subject of this.subjects.values()) {
+      const { key, fact, family } = subject;
+      if (setIn(this.resolved.result, subject) === undefined) continue;
       const beaten: readonly SettingOverride[] = [...(fact.overrides ?? []), ...(fact.fallsBackTo ?? []).map((general) => ({ key: general, when: 'always' }) as const)];
       for (const { key: general, when } of beaten) {
         const loser = family === undefined ? general : general.replace(NAME, family);

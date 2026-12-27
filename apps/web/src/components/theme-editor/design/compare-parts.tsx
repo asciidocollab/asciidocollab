@@ -24,7 +24,7 @@ export function ComparedParts({ entries, design, general }: PartsProperties & { 
   );
 }
 
-/** A setting that only the levels have, side by side for all of them, since there is no general one. */
+/** A setting that each level has of its own, side by side for all of them, since no general one decides it. */
 export function LevelsSideBySide({ entries, design }: PartsProperties): React.JSX.Element {
   const [{ setting: first }] = entries;
   return (

@@ -489,7 +489,7 @@ describe('the parts of a group', () => {
     expect(rows()).not.toContain('heading.h3-font-color');
   });
 
-  it('has the size of every heading level side by side, as there is no general one', () => {
+  it('has the size of every heading level side by side, as no general one decides it', () => {
     open('page:\n  size: A5\n');
     press('All settings');
     const sizes = within(screen.getByRole('group', { name: 'Size of each level' }));

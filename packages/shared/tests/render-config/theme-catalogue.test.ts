@@ -134,7 +134,7 @@ describe('judging a name in a theme', () => {
     expect(judgeKey('font.catalog.Noto Serif.bold')).toMatchObject({ state: 'known', family: 'Noto Serif' });
   });
 
-  it.each(['brand.accent-color', 'heading.font-size'])('leaves %s alone, which other settings may calculate with', (key) => {
+  it.each(['brand.accent-color', 'heading.brand-size'])('leaves %s alone, which other settings may calculate with', (key) => {
     expect(judgeKey(key)).toEqual({ state: 'plausible' });
   });
 

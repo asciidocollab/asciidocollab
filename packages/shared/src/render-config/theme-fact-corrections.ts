@@ -64,8 +64,8 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
   },
   {
     settings: ['heading.font-size'],
-    reason: 'It counts only when a level has no size, and every bundled theme gives each level one.',
-    removed: true,
+    reason: 'Not documented. It counts for each level without a size, as in a theme that is based on no other.',
+    forms: [{ kind: 'length', units: [...ABSOLUTE, 'em', 'rem', '%'] }],
   },
   {
     settings: ['abstract.title.line-height', 'sidebar.title.line-height', 'header.*.line-height', 'footer.*.line-height'],
