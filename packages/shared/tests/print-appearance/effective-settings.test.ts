@@ -183,6 +183,12 @@ describe('values calculated from other values', () => {
     expect(lines(settingsOf(TEXT).get('base.font-size')?.usedBy)).toEqual([4]);
   });
 
+  it('are listed with the setting they come from under an older name of it', () => {
+    const text = 'codespan:\n  font-size: 9\nbutton:\n  font-size: $literal_font_size\n';
+    expect(lines(settingsOf(text).get('codespan.font-size')?.usedBy)).toEqual([4]);
+    expect(settingsOf(text).get('button.font-size')).toMatchObject({ value: 9 });
+  });
+
   it('are listed as already calculated when a parent has them, except those that this theme sets', () => {
     const { calculatedByParents } = settingsOf(TEXT).get('base.font-size') ?? {};
     expect(calculatedByParents).toContain('base_font_size_large');

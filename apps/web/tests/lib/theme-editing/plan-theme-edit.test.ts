@@ -229,6 +229,14 @@ describe('resetting', () => {
     expect(change(before, edit)).toBe(after);
   });
 
+  it.each([
+    ['codespan:\n  background-color: F5F5F5\nbutton:\n  background-color: $literal_background_color\n', 'codespan.background-color'],
+    ['quote:\n  font-size: 9\nbutton:\n  font-size: $blockquote-font-size * 2\n', 'quote.font-size'],
+    ['base:\n  text-align: left\nheading:\n  text-align: $base_align\n', 'base.text-align'],
+  ])('refuses to take out a value that others calculate with under an older name: %j', (text, key) => {
+    expect(change(text, reset(key))).toEqual({ reason: 'used', lines: [4] });
+  });
+
   it('refuses to take out a value that others calculate with, and says where', () => {
     const text = 'brand:\n  accent-color: AA0000\nlink:\n  font-color: $base_font_color\nbase:\n  font-color: 112233\ncode:\n  font-color: $base-font-color\n';
     expect(change(text, reset('base.font-color'))).toEqual({ reason: 'used', lines: [4, 8] });

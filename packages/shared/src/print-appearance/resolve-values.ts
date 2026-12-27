@@ -605,15 +605,13 @@ function substituteReferences(
  * @returns The key holding its value, or undefined when nothing does.
  */
 function resolvedVariableKey(name: string, values: ReadonlyMap<string, unknown>): string | undefined {
-  if (values.has(name)) return name;
-  for (const [deprecated, current] of Object.entries(DEPRECATED_THEME_CATEGORIES)) {
-    if (name.startsWith(`${deprecated}_`)) {
-      const replaced = current + name.slice(deprecated.length);
-      if (values.has(replaced)) return replaced;
-    }
-  }
-  const renamed = Object.hasOwn(DEPRECATED_THEME_KEYS, name) ? DEPRECATED_THEME_KEYS[name] : undefined;
-  return renamed !== undefined && values.has(renamed) ? renamed : undefined;
+  return lookedUpNames(name).find((candidate) => values.has(candidate));
+}
+
+/** The names the loader looks a reference up by, in its order: as written, then with an older name replaced. */
+function lookedUpNames(name: string): readonly string[] {
+  const renamed = Object.entries(DEPRECATED_THEME_CATEGORIES).flatMap(([deprecated, current]) => (name.startsWith(`${deprecated}_`) ? [current + name.slice(deprecated.length)] : []));
+  return [name, ...renamed, ...(Object.hasOwn(DEPRECATED_THEME_KEYS, name) ? [DEPRECATED_THEME_KEYS[name]] : [])];
 }
 
 /**
@@ -1052,14 +1050,15 @@ function colourRaisesAtLoad(entry: ResolvableEntry, value: unknown): boolean {
 const ADMONITION_ICON_PROPERTIES = ['image', 'name', 'stroke_color', 'size'];
 
 /**
- * The names of the values that a value is calculated from.
+ * The names of the values that a value is calculated from. One written with an older name of a setting
+ * is there with the present name as well, since the loader finds that setting by either.
  *
  * @param value - A value as the document wrote it.
  * @returns The flat keys, as the loader looks them up.
  */
 export function themeReferences(value: unknown): readonly string[] {
   if (Array.isArray(value)) return value.flatMap((part) => themeReferences(part));
-  return typeof value === 'string' ? [...value.matchAll(VARIABLE)].map(([, name]) => name.replaceAll('-', '_')) : [];
+  return typeof value === 'string' ? [...value.matchAll(VARIABLE)].flatMap(([, name]) => lookedUpNames(name.replaceAll('-', '_'))) : [];
 }
 
 /**
