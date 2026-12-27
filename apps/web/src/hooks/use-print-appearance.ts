@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared/theme';
-import type { AppearanceDiagnostic, AppearanceModel } from '@asciidocollab/shared/theme';
+import type { AppearanceDiagnostic, AppearanceModel, ThemeChain } from '@asciidocollab/shared/theme';
 
 /**
  * The appearance the Print preview presents, resolved from the project's theme document.
  *
  * Resolution is pure and cheap — parsing a YAML document and reading about a hundred keys out of it
- * — and it is memoised on the theme text's identity, so the thing that actually changes constantly
+ * — and it is memoised on the identity of the theme's text and of the themes it extends, so the thing that actually changes constantly
  * (the document being typed) schedules no work here at all. A keystroke burst reuses one resolution.
  *
  * Nothing on this path boots a wasm VM or renders a PDF. The preview's appearance is decided by
@@ -36,6 +36,8 @@ export interface PrintAppearanceInput {
   readonly themeText?: string;
   /** The theme document's path, used only to attribute a diagnostic to a file. */
   readonly themePath?: string;
+  /** The themes that theme is made of. It must stay the same object while no theme changes. */
+  readonly themeChain?: ThemeChain;
   /**
    * The project the theme belongs to. What was last interpretable is remembered per project, so
    * opening another one starts from its own theme rather than from the previous project's.
@@ -104,7 +106,7 @@ interface LastInterpretable {
  * @returns The appearance, its CSS projection, and any problems found reading the theme.
  */
 export function usePrintAppearance(input: PrintAppearanceInput): PrintAppearance {
-  const { enabled, themeText, themePath, projectId } = input;
+  const { enabled, themeText, themePath, themeChain, projectId } = input;
   const lastInterpretable = useRef<LastInterpretable | null>(null);
 
   // Resolution itself: pure, and memoised on the text it reads. Nothing here decides anything about
@@ -115,9 +117,10 @@ export function usePrintAppearance(input: PrintAppearanceInput): PrintAppearance
         ? resolveAppearance({
             ...(themeText === undefined ? {} : { themeText }),
             ...(themePath === undefined ? {} : { themePath }),
+            ...(themeChain === undefined ? {} : { chain: themeChain }),
           })
         : null,
-    [enabled, themeText, themePath],
+    [enabled, themeText, themePath, themeChain],
   );
 
   const result = useMemo<PrintAppearance>(() => {

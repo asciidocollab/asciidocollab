@@ -30,22 +30,14 @@
  *
  * ## Where the cascade starts
  *
- * The renderer's own default theme is always the base layer here. That is what "the corresponding
- * default" means everywhere in this feature: the value the gem's `default-theme.yml` gives a key.
+ * A theme is laid over every theme it extends, in the renderer's order: the ones that come with the
+ * renderer, and those of the project that the caller has found. When one of them cannot be used the
+ * renderer drops the whole theme and prints its default one, and so does this.
  *
- * The renderer itself is narrower — a project theme that declares no `extends` starts from almost
- * nothing rather than from the default theme, and the converter's Ruby-side fallbacks fill the rest.
- * Reproducing that would mean modelling those fallbacks, which live in the converter's code rather
- * than in any theme file. Every theme in this repository, and every theme the application's own
- * theme editor seeds, declares `extends: default`, so the two agree for them.
- *
- * A theme that declares something else — `extends: base`, one of the gem's other bundled themes, or
- * a file of its own — is a different page again, and not by a little: `base-theme.yml` sets Helvetica
- * at 12 pt where `default-theme.yml` sets Noto Serif at 10.5, and left-aligns body text the default
- * theme justifies. So {@link ParsedTheme.extendsTargets} is READ rather than merely recorded, and any
- * target this module does not layer is reported. A preview that quietly showed the default theme's
- * page for a document extending another would be wrong in exactly the way this feature exists to
- * prevent, and silent about it.
+ * One case is an approximation. A theme that extends none of the renderer's themes, not even through
+ * another file, is laid over the default theme here. The renderer starts such a theme from almost
+ * nothing, and fallbacks written into its converter fill the rest. Reproducing that would mean
+ * modelling those fallbacks, which are in no theme file.
  */
 
 import { DEFAULT_THEME_YAML } from '../render-config/bundled-themes.generated';
@@ -59,8 +51,10 @@ import {
   derivePreparedSettings,
   fontStyleRefusedAtPrepare,
   resolveThemeValues,
+  type ExpansionBudget,
 } from './resolve-values';
-import { applyTheme, type ThemeState } from './theme-cascade';
+import { applyTheme, NOTHING_SET, type ThemeState } from './theme-cascade';
+import { loadThemeChain, type ThemeChain, type ThemeChainState } from './theme-chain';
 
 export type {
   AppearanceDiagnostic,
@@ -130,6 +124,11 @@ export interface ResolveAppearanceInput {
   readonly themeText?: string;
   /** Path of the theme document, used only to attribute diagnostics to a resource. */
   readonly themePath?: string;
+  /**
+   * The theme with every theme it extends, as `loadThemeChain` found them for this text. Without it no
+   * file of the project can be read, so a theme that extends one cannot be shown.
+   */
+  readonly chain?: ThemeChain;
 }
 
 /** What one resolution produced. */
@@ -172,16 +171,6 @@ const DEFAULT_APPEARANCE = buildAppearance({
 export function defaultAppearance(): AppearanceModel {
   return DEFAULT_APPEARANCE;
 }
-
-/**
- * The `extends` targets this module reproduces.
- *
- * Only one: the gem's `default-theme.yml`, which is vendored here and is the base of every cascade
- * below. Everything else the renderer accepts — `base`, its other bundled themes, a relative path to
- * another file in the project — would layer a different document, and none of them is available to a
- * pure resolver that reads one theme's text.
- */
-const LAYERED_EXTENDS_TARGETS: ReadonlySet<string> = new Set(['default']);
 
 /**
  * The keys this module may NAME in a diagnostic, which is the same closed set the model reads.
@@ -237,9 +226,45 @@ function distinctBy<T>(items: readonly T[], identity: (item: T) => string): T[] 
   return out;
 }
 
-/** Strip the `!important` suffix the renderer allows on an `extends` target before comparing it. */
-function extendsTargetName(target: string): string {
-  return target.replace(/ !important$/, '').trim();
+/** What is said of a theme that was given without what is in it. */
+const UNREAD_FAILURE = 'It could not be read.';
+
+/** The themes a theme is made of when none of the project's files can be read. */
+function chainWithoutFiles(path: string, text: string): ThemeChain {
+  return loadThemeChain({ path, text, resolvePath: () => undefined, readTheme: () => undefined });
+}
+
+/**
+ * Why a theme is not shown when one it extends cannot be used. The theme is not named, because its name
+ * is the document's own text, and a diagnostic never carries that.
+ */
+const UNUSABLE_PARENT_FAILURES: Readonly<Partial<Record<ThemeChainState, string>>> = {
+  'missing': 'It extends a theme file that is not in this project.',
+  'unreadable': 'A theme file it extends cannot be read.',
+  'outside-project': 'It extends a theme file outside this project.',
+  'unsupported-name': 'It extends a file that ends in .yaml, and the renderer can only extend one that ends in .yml.',
+  'too-many': 'It extends more theme files than this preview reads.',
+};
+
+/** What the themes a theme extends amount to, or why nothing can be laid over them. */
+function inheritedState(chain: ThemeChain, budget: ExpansionBudget): ThemeState | { readonly reason: string } {
+  const parents = chain.entries.slice(0, -1);
+  const unusable = parents.map(({ state }) => UNUSABLE_PARENT_FAILURES[state]).find((reason) => reason !== undefined);
+  if (unusable !== undefined) return { reason: unusable };
+
+  let state: ThemeState = parents.some(({ kind }) => kind === 'bundled') ? NOTHING_SET : DEFAULT_CASCADE;
+  for (const { kind, name, theme } of parents) {
+    if (theme === undefined) continue;
+    if (state === NOTHING_SET && kind === 'bundled' && name === 'default') {
+      // What nearly every theme extends, worked out once.
+      state = DEFAULT_CASCADE;
+      continue;
+    }
+    const applied = applyTheme(theme, state, budget);
+    if (applied.refusal !== undefined) return { reason: `A theme it extends stops the renderer: ${applied.refusal.message}` };
+    state = applied;
+  }
+  return state;
 }
 
 /**
@@ -262,10 +287,13 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
    * either: both leave `ThemeLoader` through the same bare rescue and both print the default theme.
    *
    * @param reason - Why, in this module's own words. Never any of the document's text.
-   * @param line - The line to point at, when there is one.
+   * @param where - The line to point at, or the key the fault is in, when there is one.
    * @returns The whole result, since nothing else of the document survives.
    */
-  const unreadable = (reason: string, line?: number): ResolveAppearanceResult => ({
+  const unreadable = (
+    reason: string,
+    { line, themeKey }: { readonly line?: number; readonly themeKey?: string } = {},
+  ): ResolveAppearanceResult => ({
     appearance: DEFAULT_APPEARANCE,
     diagnostics: [
       {
@@ -275,6 +303,7 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
         // The reason on its own, so a caller showing something other than the default can say so
         // without losing why. See `AppearanceDiagnostic.detail`.
         detail: reason,
+        ...(themeKey === undefined ? {} : { themeKey }),
         resource: themePath ?? 'theme',
         ...(themePath === undefined
           ? {}
@@ -284,7 +313,8 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
     themeApplied: false,
   });
 
-  const parsed = parseThemeDocument(themeText);
+  const chain = input.chain ?? chainWithoutFiles(themePath ?? 'theme.yml', themeText);
+  const selected = chain.entries.at(-1);
   // Returning here rather than reading on is what costs the ORDER between a refusal the READING
   // finds and one the cascade finds, and only that. The export raises once, wherever it gets to
   // first, and `converter.rb:556` reverts to the default theme for either — so a document wrong in
@@ -303,10 +333,14 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
   // see {@link readThemeDocument}. Closing it would mean running the cascade over a document the
   // reading has already refused, so that the two answers could be ordered against each other: work
   // spent, per keystroke, on a document that is going to show the default page either way.
-  if (!parsed.ok) return unreadable(parsed.failure.message, parsed.failure.line);
+  const theme = selected?.theme;
+  if (theme === undefined) return unreadable(selected?.problem?.message ?? UNREAD_FAILURE, { line: selected?.problem?.line });
 
-  const applied = applyTheme(parsed.theme, DEFAULT_CASCADE, createExpansionBudget());
-  if (applied.refusal !== undefined) return unreadable(applied.refusal.message, applied.refusal.line);
+  const budget = createExpansionBudget();
+  const inherited = inheritedState(chain, budget);
+  if ('reason' in inherited) return unreadable(inherited.reason, { themeKey: 'extends' });
+  const applied = applyTheme(theme, inherited, budget);
+  if (applied.refusal !== undefined) return unreadable(applied.refusal.message, { line: applied.refusal.line });
 
   // Last, and only once the whole document has been read: `load_theme` derives its seven settings
   // after `load_file` returns, so they see the merge rather than any one pass of it. Placed after
@@ -330,12 +364,12 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
   // about which entry is meant rather than about which line comes back, and it is written to match
   // the map below so that the two do not drift if that ever changes.
   if (fontStyleRefusedAtPrepare(loaded)) {
-    const written = parsed.theme.entries.findLast((entry) => entry.key === 'base_font_style');
-    return unreadable(FONT_STYLE_PREPARE_FAILURE, written?.line);
+    const written = theme.entries.findLast((entry) => entry.key === 'base_font_style');
+    return unreadable(FONT_STYLE_PREPARE_FAILURE, { line: written?.line });
   }
 
   const values = derivePreparedSettings(loaded);
-  const { entries } = parsed.theme;
+  const { entries } = theme;
   const { unresolved, oversized } = applied;
 
   // The document's own keys, which a derived setting is NOT. Membership decides whether a value the
@@ -353,7 +387,7 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
 
   const { appearance, diagnostics } = buildAppearance({
     values,
-    defaults: DEFAULT_CASCADE.values,
+    defaults: inherited.values,
     projectKeys,
     lines,
     ...(themePath === undefined ? {} : { themePath }),
@@ -361,7 +395,7 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
     // Expanded against the same values the catalogue's paths are, because they are written at the
     // same point in the document — `font.fallbacks` sits beside `font.catalog` under `font`.
     fontFallbacks: applied.fontFallbacks,
-    mappingKeys: parsed.theme.mappingKeys,
+    mappingKeys: theme.mappingKeys,
   });
 
   // A dangling `$reference` leaves the reference visible in the value, which then fails to parse and
@@ -426,14 +460,6 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
     (value) => value.key,
   );
 
-  // Whether the document extends anything this resolver does not layer. One diagnostic, not one per
-  // target: it is a single decision the document made, not a fault in any of its settings. The target
-  // is deliberately NOT named — it is the document's own text, and a diagnostic never carries that.
-  const extendsUnlayered = parsed.theme.extendsTargets.some(
-    (target) =>
-      extendsTargetName(target) !== '' && !LAYERED_EXTENDS_TARGETS.has(extendsTargetName(target)),
-  );
-
   // One row per setting, and a theme may hold tens of thousands of them. The list is capped rather
   // than truncated silently: what is dropped is said, and it is dropped from the END, after the
   // rejections the model found — those name keys the page is actually dressed by, and there are at
@@ -473,19 +499,6 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
               ...(themePath === undefined ? {} : { location: { path: themePath } }),
             } satisfies AppearanceDiagnostic,
           ]),
-      ...(extendsUnlayered
-        ? [
-            {
-              severity: 'warning',
-              code: 'theme-value-rejected',
-              message:
-                "The theme extends a document other than the renderer's default theme, which this preview does not layer — it shows the default theme beneath this one instead, so the exported page may differ.",
-              themeKey: 'extends',
-              resource: themePath ?? 'theme',
-              ...(themePath === undefined ? {} : { location: { path: themePath } }),
-            } satisfies AppearanceDiagnostic,
-          ]
-        : []),
     ],
     themeApplied: true,
   };

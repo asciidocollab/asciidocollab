@@ -317,7 +317,7 @@ const FONT_KEYS = [
 ] as const;
 
 /** The one value there is before the first theme is read (`theme_loader.rb:80`). */
-const NOTHING_SET: ThemeState = { values: new Map([['base_font_size', 12]]), fontFamilies: [], fontFallbacks: [] };
+export const NOTHING_SET: ThemeState = { values: new Map([['base_font_size', 12]]), fontFamilies: [], fontFallbacks: [] };
 
 /**
  * What the converter sets where the themes set nothing (`converter.rb`, `prepare_theme`), for the

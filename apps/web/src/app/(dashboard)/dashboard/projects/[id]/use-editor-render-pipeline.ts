@@ -1,7 +1,8 @@
 'use client';
 import { useState, useCallback, useMemo, useRef, type RefObject } from 'react';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import { resolveProjectTheme, type ProjectTheme } from '@/lib/print-preview/resolve-project-theme';
+import { usePrintTheme } from '@/hooks/use-print-theme';
+import { resolveProjectTheme } from '@/lib/print-preview/resolve-project-theme';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { assembleOutline, mapOutlinePresence } from '@/lib/outline';
 import {
@@ -325,27 +326,14 @@ export function useEditorRenderPipeline({
   // collaborator's theme edit (auxiliaryVersion, driven by the UNFILTERED content-changed stream — a
   // theme is never include-reachable) and the author's own edit to an open theme (liveOverlayContent)
   // each have to be named here or the page would keep the theme it first saw.
-  const printTheme = useMemo<ProjectTheme>(
-    () =>
-      previewStyle === 'print'
-        ? resolveProjectTheme({
-            files: { ...getAuxiliaryFiles(), ...getProjectFiles() },
-            // Stripped of its soft-default marker, exactly as the export's snapshot builder strips
-            // it: every project attribute carries `@` so a document header can override it, and the
-            // marker is not part of the path.
-            declaredThemePath: stripSoftDefault(projectRenderAttributes.attributes['pdf-theme'] ?? ''),
-          })
-        : {},
-    [
-      previewStyle,
-      getAuxiliaryFiles,
-      getProjectFiles,
-      auxiliaryVersion,
-      reachableDocVersion,
-      liveOverlayContent,
-      projectRenderAttributes,
-    ],
+  const printFiles = useMemo(
+    () => (previewStyle === 'print' ? { ...getAuxiliaryFiles(), ...getProjectFiles() } : null),
+    [previewStyle, getAuxiliaryFiles, getProjectFiles, auxiliaryVersion, reachableDocVersion, liveOverlayContent],
   );
+  // Stripped of its soft-default marker, exactly as the export's snapshot builder strips it: every
+  // project attribute carries `@` so a document header can override it, and the marker is not part of
+  // the path.
+  const printTheme = usePrintTheme(printFiles, stripSoftDefault(projectRenderAttributes.attributes['pdf-theme'] ?? ''));
 
   // Every text file a page-formatted render reads: the document's own files, plus the theme and `.bib`
   // no include reaches. Auxiliary files first so a path the editor is also holding live (an open theme)

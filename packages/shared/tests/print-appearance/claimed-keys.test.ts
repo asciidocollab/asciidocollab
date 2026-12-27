@@ -524,7 +524,7 @@ describe('the keys a diagnostic may name but the model does not read', () => {
     for (const key of CLAIMED_THEME_KEYS) expect(NAMED_THEME_KEYS).toContain(key);
   });
 
-  it('names the extends target among them, which is what a theme layering something else writes', () => {
+  it('names the extends target among them, which is what a theme whose parent cannot be used is reported under', () => {
     expect(UNMODELLED_NAMED_THEME_KEYS).toContain('extends');
     const result = resolveAppearance({
       themeText: 'extends: brand\nbase:\n  font_size: 11\n',

@@ -438,6 +438,11 @@ function readAlignedTypography(
   });
 }
 
+/** A caption's alignment, unless it is the word that leaves it to the setting behind it (`converter.rb:3161-3170`). */
+function ownAlign(word: string | undefined): string | undefined {
+  return word === 'inherit' ? undefined : word;
+}
+
 /** Read the shared inline-box keys under one prefix. */
 function readInlineBox(reader: AppearanceReader, prefix: string): InlineBox {
   return compact({
@@ -1091,7 +1096,9 @@ export function buildAppearance(input: AppearanceReaderInput): {
   const caption: CaptionAppearance = compact({
     ...readAlignedTypography(reader, 'caption', atBodySize),
     textAlign:
-      reader.keyword('caption_text_align', TEXT_ALIGNS) ?? reader.keyword('caption_align', TEXT_ALIGNS),
+      ownAlign(reader.keyword('caption_text_align', TEXT_ALIGNS)) ??
+      ownAlign(reader.keyword('caption_align', TEXT_ALIGNS)) ??
+      base.textAlign,
     marginInsidePt: reader.measurement('caption_margin_inside', LENGTH),
     marginOutsidePt: reader.measurement('caption_margin_outside', LENGTH),
   });
@@ -1530,7 +1537,7 @@ export const UNREAD_TEXT_ALIGN_KEYS: readonly string[] = [
  * when the model claims it and falls back to the location otherwise.
  */
 export const UNMODELLED_NAMED_THEME_KEYS: readonly string[] = [
-  // Reported when the document extends something other than the renderer's default theme.
+  // Reported when a theme the document extends cannot be used.
   'extends',
   ...PAGE_IMAGE_KEYS,
 ];

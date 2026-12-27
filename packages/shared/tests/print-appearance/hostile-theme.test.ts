@@ -674,9 +674,10 @@ describe('a diagnostic never carries the theme document’s own text', () => {
     for (let seed = 1; seed <= 400; seed++) {
       const documents = [
         generate(randomOf(seed)),
-        // The shapes the generator does not write, added by hand: the two that report a key with
-        // no value to reject, and one that reports the document as a whole.
-        `extends: not-the-default-theme.yml\npage:\n  background_image: seed-${seed}.png\n`,
+        // The shapes the generator does not write, added by hand: one that reports the document as a
+        // whole, and the two that report a key with no value to reject.
+        `extends: seed-${seed}-theme.yml\n`,
+        `extends: default\npage:\n  background_image: seed-${seed}.png\n`,
         `base:\n  font_size:\n    seed${seed}: 24\n`,
       ];
       for (const themeText of documents) {

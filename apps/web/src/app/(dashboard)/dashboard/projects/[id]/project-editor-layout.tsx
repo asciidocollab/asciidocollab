@@ -868,6 +868,7 @@ export function ProjectEditorLayout({
                     onPreviewStyleChange={setPreviewStyle}
                     themeText={printTheme.themeText}
                     themePath={printTheme.themePath}
+                    themeChain={printTheme.themeChain}
                     // The Print style's fonts come from the project through the SAME asset mechanism
                     // every image and theme font already travels — passed in, never rebuilt.
                     ensureAssets={ensureAssets}
