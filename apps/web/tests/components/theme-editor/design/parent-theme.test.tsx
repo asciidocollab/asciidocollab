@@ -157,6 +157,15 @@ describe('equal values from which others are calculated', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('stay when the member may no longer change the theme', () => {
+    const { rerender } = open(NEARLY);
+    letOneFollow();
+    rerender(<EditableDesign start={NEARLY} files={{ 'house-theme.yml': HOUSE }} disabledReason="You can view this theme." />);
+    expect(list('Let them follow')).toHaveAttribute('aria-disabled', 'true');
+    press('Let them follow');
+    expect(file()).toBe(NEARLY);
+  });
+
   it('stay when the member cancels', () => {
     open(NEARLY);
     letOneFollow();

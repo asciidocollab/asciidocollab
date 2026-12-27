@@ -62,6 +62,11 @@ describe('what is wrong with a parent', () => {
     expect(chainProblem(chainOf('extends: default\nv: true\nz: -$v\n'))).toBeUndefined();
   });
 
+  it('gives no line when none is to blame', () => {
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nfont:\n  fallbacks: [-$v]\n' }))).toBe('b.yml has a value at which the PDF stops.');
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': '- a\n' }))).toMatch(/^b\.yml cannot be read because of a mistake/);
+  });
+
   it('finds the mistake in the parent of a parent', () => {
     expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toBe('gone.yml is not in this project.');
   });

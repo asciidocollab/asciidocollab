@@ -196,6 +196,7 @@ describe('an icon, which the PDF takes from one theme as a whole', () => {
   it('gets the inherited value back for one that is reset beside others', () => {
     expect(change(WHOLE, reset('admonition.icon.tip.size'), FILES)).toBe(WHOLE.replace('40', '30'));
     expect(change(WHOLE, reset('admonition.icon.tip.name'), FILES)).toEqual({ reason: 'icon' });
+    expect(change(`${WHOLE}base:\n  font-size: 9\n`, reset('base.font-size', 'admonition.icon.tip.size'), FILES)).toBe(WHOLE.replace('40', '30'));
     expect(change(WHOLE, reset('admonition.icon.tip.name', 'admonition.icon.tip.stroke-color', 'admonition.icon.tip.size'), FILES)).toBe(BASED);
     expect(change('admonition:\n  icon:\n    tip:\n      name: far-bell\n      size: 9\n', reset('admonition.icon.tip.size'))).toBe('admonition:\n  icon:\n    tip:\n      name: far-bell\n');
   });
@@ -208,6 +209,8 @@ describe('the fonts a theme declares', () => {
     expect(change(`${OWN}  fallbacks: [M+ 1p Fallback]\n`, reset('font.catalog'))).toBe('extends: default\nfont:\n    # ours\n  fallbacks: [M+ 1p Fallback]\n');
     expect(change(OWN, reset('font.catalog'))).toBe('extends: default\n    # ours\n');
     expect(change('extends: default\nfont_catalog:\n  Brand: brand.ttf\n', reset('font.catalog'))).toBe('extends: default\n');
+    expect(change('font_catalog:\n  Brand: brand.ttf\nbase:\n  font-size: 9\n', reset('font.catalog'))).toBe('base:\n  font-size: 9\n');
+    expect(change('font_catalog:\n  Brand: brand.ttf\nbase:\n  font-family: Brand\n', reset('font.catalog'))).toEqual({ reason: 'font-used', lines: [4] });
   });
 
   it('stay while the theme uses one of them', () => {

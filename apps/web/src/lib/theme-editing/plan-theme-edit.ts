@@ -486,8 +486,7 @@ function holds(text: string, source: ThemeSource, expected: Expected): boolean {
   if (expected.renaming !== undefined) return holdsRenamed(source, after, expected.renaming, text);
   const result = readThemeSource(after);
   if (result.problem !== undefined || untouched(text, source, expected) !== untouched(after, result, expected)) return false;
-  const { value, font, dropsFonts = false } = expected;
-  if (dropsFonts && result.families.length > 0) return false;
+  const { value, font } = expected;
   if (font !== undefined && (result.mergesFamilies !== font.merges || !result.families.some((family) => family.name === font.name && hasFiles(family, font)))) return false;
   const changed = result.definitions.filter((definition) => expected.keys.has(definition.key) && isInEffect(definition));
   if (value === undefined) return changed.length === 0;
@@ -579,16 +578,18 @@ function withWholeIcon(edit: ThemeEdit, source: ThemeSource, { facts, settings }
 
   const asked = new Set(edit.keys.map((key) => flattened(key)));
   const back: ThemeEdit[] = [];
+  const keys: string[] = [];
   for (const key of edit.keys) {
     const staysBesideOthers = partsOfIcon(key).some((part) => written.has(flattened(part)) && !asked.has(flattened(part)));
     const setting = settings.get(key);
     const value = staysBesideOthers ? valueOfParents(setting) : undefined;
-    if (value === undefined) continue;
+    if (value === undefined) {
+      keys.push(key);
+      continue;
+    }
     if (setting?.equalsInherited === true) return { refused: { reason: 'icon' } };
     back.push({ kind: 'set-value', key, value });
   }
-  const isBack = new Set(back.map((change) => ('key' in change ? change.key : '')));
-  const keys = edit.keys.filter((key) => !isBack.has(key));
   return keys.length === 0 ? back : [...back, { kind: 'reset', keys }];
 }
 

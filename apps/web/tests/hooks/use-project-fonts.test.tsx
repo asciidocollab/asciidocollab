@@ -143,6 +143,15 @@ describe('the fonts of a project', () => {
     expect(result.current).toMatchObject({ isListMissing: false, isLoading: false, fonts: [{ name: 'Liberation Mono' }] });
   });
 
+  it('pays no attention to a list that fails after the editor has closed', async () => {
+    const { promise, reject } = Promise.withResolvers<FileTreeNode>();
+    tree.mockReturnValue(promise);
+    const { result, unmount } = start();
+    unmount();
+    await act(async () => reject(new Error('offline')));
+    expect(result.current.isListMissing).toBe(false);
+  });
+
   it('knows no files outside of a project', () => {
     const { result } = renderHook(() => useProjectFonts(undefined, 'my-theme.yml'));
     act(() => result.current.load());
