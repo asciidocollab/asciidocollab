@@ -21,7 +21,7 @@ export interface ControlTheme extends JudgementContext {
   /** Where the theme is in the project, which is where the files of its fonts are named from. */
   readonly path: string;
   /** The themes in other folders that are based on this one, by project path. Their fonts are looked for from there. */
-  readonly basedOnThis?: readonly string[];
+  readonly basedOnThis: readonly string[];
   /** The fonts among the files of the project, for a theme that is in one. */
   readonly projectFonts?: ProjectFontChoices;
   /** The colours the theme uses already, six hexadecimal digits each. */
@@ -217,7 +217,7 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
 }
 
 function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
-  const { families, path, projectFonts, basedOnThis = [] } = basics.theme;
+  const { families, path, projectFonts, basedOnThis } = basics.theme;
   const files = projectFonts?.files;
   const missing = (family: ThemeFontFamily) => (files === undefined ? [] : missingFiles(family, path, files));
   const own = onProjectFont === undefined ? [] : projectOptions(basics.theme);

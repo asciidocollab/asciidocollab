@@ -598,3 +598,12 @@ describe('settings of extensions', () => {
     expect(row('watermark.font-color').getByText('Watermark ›')).toBeInTheDocument();
   });
 });
+
+it('says that a theme in another folder cannot find a font of this one', () => {
+  const styles = 'normal: fonts/n.ttf\n      bold: fonts/n.ttf\n      italic: fonts/n.ttf\n      bold_italic: fonts/n.ttf\n';
+  open(`font:\n  catalog:\n    merge: true\n    Brand:\n      ${styles}base:\n  font-family: Brand\n`, {
+    files: { 'docs/house-theme.yml': 'extends: ../my-theme.yml\n' },
+    projectFonts: { isLoading: false, fonts: [], unusable: [], unread: [], isListMissing: false, files: new Set(['fonts/n.ttf']), load: () => {} },
+  });
+  expect(row('base.font-family').getByText(/^docs\/house-theme\.yml is based on this theme from another folder/)).toBeInTheDocument();
+});

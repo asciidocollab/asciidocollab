@@ -16,7 +16,7 @@ interface EditableThemeProperties extends Pick<SettingControlProperties, 'settin
 }
 
 /** The control of one setting over a theme file in memory, whose text is shown beside it. */
-export function EditableTheme({ start, projectFonts, basedOnThis, ...control }: EditableThemeProperties) {
+export function EditableTheme({ start, projectFonts, basedOnThis = [], ...control }: EditableThemeProperties) {
   const [text, setText] = useState(start);
   const chain = projectThemeChain('my-theme.yml', text, {});
   const settings = effectiveSettings({ source: readThemeSource(text), chain });

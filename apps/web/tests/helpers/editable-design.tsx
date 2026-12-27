@@ -3,7 +3,9 @@ import { effectiveSettings, readThemeSource, resolveThemeChain, themeSettingFact
 import { DesignView } from '@/components/theme-editor/design/design-view';
 import { ParentThemeDialog } from '@/components/theme-editor/design/parent-theme';
 import { useDesignState } from '@/components/theme-editor/design/use-design-state';
+import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { themesBasedOn } from '@/lib/theme-editing/parent-themes';
 import { applyTextEdits } from '@/lib/theme-editing/theme-text';
 import { planThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { themePalette } from '@/lib/theme-editing/theme-palette';
@@ -14,13 +16,15 @@ interface EditableDesignProperties {
   start: string;
   /** Other theme files of the project, by path. */
   files?: Readonly<Record<string, string>>;
+  /** What is found in the project. */
+  projectFonts?: ProjectFontChoices;
   facts?: readonly SettingFact[];
   disabledReason?: string | null;
   onShowInYaml?: (line: number) => void;
 }
 
 /** The Design view over a theme file in memory, whose text is shown beside it. */
-export function EditableDesign({ start, files = {}, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
+export function EditableDesign({ start, files = {}, projectFonts, facts = themeSettingFacts(), disabledReason = null, onShowInYaml = () => {} }: EditableDesignProperties) {
   const [text, setText] = useState(start);
   const [proposed, setProposed] = useState<string>();
   const [isEqualFolded, setEqualFolded] = useState(true);
@@ -29,7 +33,7 @@ export function EditableDesign({ start, files = {}, facts = themeSettingFacts(),
   const chain = projectThemeChain('my-theme.yml', text, files);
   const settings = effectiveSettings({ source, chain, facts });
   const { fontFamilies, values } = resolveThemeChain(chain).result;
-  const theme = { families: fontFamilies, path: 'my-theme.yml', fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: themePalette(settings) };
+  const theme = { families: fontFamilies, path: 'my-theme.yml', projectFonts, basedOnThis: themesBasedOn('my-theme.yml', { ...files, 'my-theme.yml': text }), fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: themePalette(settings) };
   const { problem } = source;
   const effective = { text, files, settings, theme, source, chain, ...(problem === undefined ? {} : { problem }) };
   const change = (edit: ThemeEdit) => {

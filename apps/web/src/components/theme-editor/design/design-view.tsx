@@ -71,10 +71,13 @@ function useShownTheme({ settings, theme }: EffectiveTheme, onEdit: DesignViewPr
   const latest = useRef({ settings, theme, onEdit });
   const shown = useRef(settings);
   const shownFamilies = useRef(theme.families);
+  const shownBasedOnThis = useRef(theme.basedOnThis);
   latest.current = { settings, theme, onEdit };
   const kept = useMemo(() => (shown.current = keepUnchanged(shown.current, settings)), [settings]);
   if (!showsTheSame(shownFamilies.current, theme.families)) shownFamilies.current = theme.families;
   const families = shownFamilies.current;
+  if (!showsTheSame(shownBasedOnThis.current, theme.basedOnThis)) shownBasedOnThis.current = theme.basedOnThis;
+  const basedOnThis = shownBasedOnThis.current;
 
   const { path, projectFonts } = theme;
   const shownTheme = useMemo<EffectiveTheme['theme']>(
@@ -82,6 +85,7 @@ function useShownTheme({ settings, theme }: EffectiveTheme, onEdit: DesignViewPr
       families,
       path,
       projectFonts,
+      basedOnThis,
       get fonts() {
         return latest.current.theme.fonts;
       },
@@ -92,7 +96,7 @@ function useShownTheme({ settings, theme }: EffectiveTheme, onEdit: DesignViewPr
         return latest.current.theme.palette;
       },
     }),
-    [families, path, projectFonts],
+    [families, path, projectFonts, basedOnThis],
   );
   const currentSettings = useCallback(() => latest.current.settings, []);
   const edit = useCallback<DesignViewProperties['onEdit']>((change, adjustment) => latest.current.onEdit(change, adjustment), []);

@@ -19,7 +19,7 @@ it('says why values stay when the file changed at the very moment in which they 
         currentSettings: () => settings,
         facts: themeSettingFacts(),
         source,
-        theme: { families: [], fonts: new Set(), values: new Map(), path: 'my-theme.yml', palette: [] },
+        theme: { families: [], fonts: new Set(), values: new Map(), path: 'my-theme.yml', basedOnThis: [], palette: [] },
         onEdit: () => ({ refused: { reason: 'unreadable' } }),
         disabledReason: null,
         onShowInYaml: jest.fn(),
