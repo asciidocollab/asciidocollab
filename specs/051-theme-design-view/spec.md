@@ -1,4 +1,4 @@
-# Feature Specification: Design View for PDF Themes
+# Feature Specification: Easier PDF Theme Editing — Value Controls and Design View
 
 **Feature Branch**: `051-theme-design-view`
 
@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "Start an improvement for the theme editor so that it is easier to change by a user." Refined into: a Design view with ordinary controls (colour pickers, font lists, number steppers, choices) beside the live PDF sample, with today's editor kept as the YAML view of the same file.
+**Input**: User description: "Start an improvement for the theme editor so that it is easier to change by a user." Refined into: ordinary controls (colour pickers, font lists, number steppers, choices) for the values in today's YAML editor, delivered first, then a Design view that offers the same controls without YAML, beside the live PDF sample.
 
 ## Background
 
@@ -14,11 +14,31 @@ A PDF theme opens today as YAML text beside a live PDF of a sample document. The
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Change the look with ordinary controls (Priority: P1)
+### User Story 1 - Set values with controls in the YAML editor (Priority: P1)
+
+A member has a theme file open in the YAML editor. Beside each value they can open the control that suits it: a colour picker, a list of fonts or accepted words, a stepper for a size. Choosing a value replaces the text of that value and nothing else. They can still type everything by hand.
+
+**Why this priority**: It is delivered first. It improves the editor members already use, and it establishes safe changes to a single value, on which the Design view depends.
+
+**Independent Test**: In the YAML editor, change a colour, a font, a size and a fixed choice through their controls, and confirm that only those values differ in the file and that the sample shows them.
+
+**Acceptance Scenarios**:
+
+1. **Given** a value whose kind is known, **When** the member opens its control, **Then** the control suits that kind and shows the current value.
+2. **Given** an open control, **When** the member chooses a value, **Then** only that value's text changes and the sample updates.
+3. **Given** an open control, **When** the member dismisses it without choosing, **Then** the file is unchanged and the cursor is where it was.
+4. **Given** the cursor on a value, **When** the member uses the keyboard alone, **Then** they can open the control, choose and return to the text.
+5. **Given** a member typing in the text, **When** they do not ask for a control, **Then** none opens or gets in the way of typing, selecting or copying.
+6. **Given** a file that says the page size is "bananas", **When** the member opens its control, **Then** no choice is shown as selected, "bananas" is marked as not accepted, and it stays until they choose.
+7. **Given** a read-only file, **When** the member views it, **Then** no control can change a value.
+
+---
+
+### User Story 2 - Change the look with ordinary controls (Priority: P1)
 
 A member who knows neither YAML nor theme setting names opens a theme file. The Design view shows controls grouped by what they affect in the document: page, text, headings, links, lists, code, tables and so on. They pick a heading colour, choose a body font, raise the text size, and watch the PDF sample change. They never see or type a setting name.
 
-**Why this priority**: This is the improvement itself. Alone, with only the common settings, it already lets a member restyle a document.
+**Why this priority**: Controls in the YAML editor help with values, but a member must still know the setting and where it goes. This story removes that need.
 
 **Independent Test**: Open a theme file, change a colour, a font, a size and an alignment using only the controls, and confirm that the sample and an exported PDF show each change.
 
@@ -35,7 +55,7 @@ A member who knows neither YAML nor theme setting names opens a theme file. The 
 
 ---
 
-### User Story 2 - Move between Design and YAML without losing anything (Priority: P1)
+### User Story 3 - Move between Design and YAML without losing anything (Priority: P1)
 
 A member who knows themes well has a file with comments, their own ordering, and values calculated from other values. A colleague changes the link colour in the Design view. Only that value changes in the file. Both can switch views at any time, and can work in different views at the same moment.
 
@@ -56,11 +76,11 @@ A member who knows themes well has a file with comments, their own ordering, and
 
 ---
 
-### User Story 3 - See what this theme changes, and take it back (Priority: P2)
+### User Story 4 - See what this theme changes, and take it back (Priority: P2)
 
 A member returns to a theme after some weeks. Each control shows whether the theme sets it or inherits it. They filter to the settings this theme changes, and reset two of them.
 
-**Why this priority**: It makes experiments safe, but the first two stories are useful without it.
+**Why this priority**: It makes experiments safe, but the first three stories are useful without it.
 
 **Independent Test**: Open a theme that sets three settings, confirm exactly those are marked, reset one, and confirm that it leaves the file and that the sample shows the inherited value.
 
@@ -73,7 +93,7 @@ A member returns to a theme after some weeks. Each control shows whether the the
 
 ---
 
-### User Story 4 - Reach any setting (Priority: P2)
+### User Story 5 - Reach any setting (Priority: P2)
 
 A member wants to change something uncommon, such as the dots in the table of contents. They search for "contents" and find it, or open "More settings" in that group.
 
@@ -90,7 +110,7 @@ A member wants to change something uncommon, such as the dots in the table of co
 
 ---
 
-### User Story 5 - Start a theme from a short file (Priority: P3)
+### User Story 6 - Start a theme from a short file (Priority: P3)
 
 A member creates a theme file. It contains only a line saying that it builds on the default theme and a short comment. The sample looks like a PDF without a theme, and the file grows only with what they change.
 
@@ -128,11 +148,13 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-001**: A theme file MUST offer a Design view and a YAML view of the same content, with the live PDF sample beside either.
 - **FR-002**: A theme file MUST open in the Design view until the member chooses otherwise; the last view chosen MUST be remembered for that member and MUST NOT affect others.
 - **FR-003**: The YAML view MUST keep everything today's editor does.
+- **FR-003a**: The YAML view MUST offer, at each value whose kind is known, the same control the Design view offers for that setting. It MUST be usable by mouse and keyboard, and MUST NOT get in the way of editing the text.
+- **FR-003b**: The controls in the YAML view MUST be deliverable before, and work without, the Design view.
 - **FR-004**: Switching views MUST NOT change the file.
 
 **Controls**
 
-- **FR-005**: The Design view MUST offer a control suited to each kind of value: colour, font, size or spacing, number, fixed choice, on/off and free text.
+- **FR-005**: Both views MUST offer a control suited to each kind of value: colour, font, size or spacing, number, fixed choice, on/off and free text.
 - **FR-006**: Every control MUST have a plain-language name. Its description and theme setting name MUST be available on request.
 - **FR-007**: Settings MUST be grouped by the part of the document they affect, with common settings first and the rest under "More settings".
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
@@ -160,15 +182,15 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 **Working together**
 
-- **FR-021**: Changes from the Design view MUST reach other members, be saved and appear in the sample on the same terms as changes from the YAML view.
-- **FR-022**: Undo and redo MUST work in the Design view, cover the member's own changes from both views, and treat one continuous adjustment as one step.
+- **FR-021**: Changes made with a control in either view MUST reach other members, be saved and appear in the sample on the same terms as changes from the YAML view.
+- **FR-022**: Undo and redo MUST work in both views, cover the member's own changes from both views, and treat one continuous adjustment as one step.
 - **FR-023**: Members without permission to modify the file MUST see the Design view read-only.
 
 **New files and accessibility**
 
 - **FR-024**: A new theme file MUST contain only a statement that it builds on the default theme and a short explanation, and MUST render as the default theme does.
 - **FR-025**: Existing theme files MUST NOT be changed by this feature until a member edits them.
-- **FR-026**: Every action in the Design view MUST be possible with the keyboard alone and announced to assistive technology, in both light and dark mode.
+- **FR-026**: Every action in the Design view and every control in the YAML view MUST be possible with the keyboard alone and announced to assistive technology, in both light and dark mode.
 
 ### Key Entities
 
@@ -184,7 +206,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 - **SC-001**: Someone who has never seen a theme file can change the heading colour, body font and page margins in under 2 minutes, without the YAML view or documentation.
 - **SC-002**: 100% of the settings the YAML view offers can be found and changed in the Design view.
-- **SC-003**: Across all theme files kept as examples and test documents in the product, changing any one setting in the Design view leaves every unrelated character of the file unchanged.
+- **SC-003**: Across all theme files kept as examples and test documents in the product, changing any one setting with a control, in either view, leaves every unrelated character of the file unchanged.
 - **SC-004**: For every setting, the inherited value shown matches the value the renderer uses, or is shown as unknown; no wrong value is shown.
 - **SC-004a**: For every kind of setting, a wrong value placed in the file is marked in both views and left unchanged until the member corrects it; no value used in the product's example themes is marked.
 - **SC-005**: A change in the Design view appears in the sample as soon as the same change typed in the YAML view does.
