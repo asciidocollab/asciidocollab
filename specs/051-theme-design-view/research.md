@@ -93,7 +93,7 @@ After planning, the function applies the edit to a copy and parses it. If any ot
 
 - A programmatic transaction is **not** stopped by a read-only editor, so the one function that applies edits checks write access and the connection state itself.
 - Each edit is planned against the current text at the moment it is applied, never against the text the control was drawn from.
-- Each edit is its own undo step, and so is one continuous adjustment, such as a held arrow key: `stopCapturing()` on the Yjs undo manager, or `isolateHistory` without collaboration. `collabExtensions` must therefore also return its undo manager.
+- Each edit is its own undo step, and so is one continuous adjustment, such as a held arrow key: `stopCapturing()` on the Yjs undo manager, or `isolateHistory` without collaboration. `collabExtensions` therefore puts its undo manager in the editor's state, where the function that applies edits finds it.
 - A colour drag changes only the control's own swatch. The file changes when the picker is released, or after a pause of 400 ms.
 
 **Alternatives considered**: *Editing `Y.Text` directly*: a second write path with its own undo, and none for files without collaboration.
