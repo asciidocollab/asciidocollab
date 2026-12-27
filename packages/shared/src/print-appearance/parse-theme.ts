@@ -647,13 +647,13 @@ function rubyInteger(text: string): { value: number; exact: bigint } | undefined
   let exact: bigint;
   if (RUBY_BINARY_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(2), 2);
-    exact = bigIntInBase(digits.slice(2), 2);
+    exact = bigIntInBase(digits.slice(2), '0b');
   } else if (RUBY_HEX_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(2), 16);
-    exact = bigIntInBase(digits.slice(2), 16);
+    exact = bigIntInBase(digits.slice(2), '0x');
   } else if (RUBY_OCTAL_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(1), 8);
-    exact = bigIntInBase(digits.slice(1), 8);
+    exact = bigIntInBase(digits.slice(1), '0o');
   } else {
     magnitude = Number(digits);
     exact = Number.isNaN(magnitude) ? 0n : BigInt(digits);
@@ -665,19 +665,16 @@ function rubyInteger(text: string): { value: number; exact: bigint } | undefined
 /**
  * The exact integer a run of digits denotes in one of `Integer()`'s bases.
  *
- * `BigInt` reads a prefixed literal itself, but only its own prefixes and never a BARE leading zero —
- * `BigInt('010')` is ten where `Integer('010')` is eight — so the base is applied here rather than
- * spelled back into a literal for it to re-read.
+ * `BigInt` reads a prefixed literal itself, but never a BARE leading zero as octal: `BigInt('010')` is
+ * ten where `Integer('010')` is eight. So the base is spelled here with a prefix it knows. Adding the
+ * digits up one by one instead took nine seconds for a number as long as a theme may be.
  *
- * @param digits - The digits alone, with the prefix and any sign already removed.
- * @param base - The base its prefix selected.
- * @returns The integer they denote.
+ * @param digits - The digits alone, with the prefix and any sign already removed. May be empty.
+ * @param prefix - The prefix of their base.
+ * @returns The integer they denote, which is zero for none.
  */
-function bigIntInBase(digits: string, base: number): bigint {
-  const radix = BigInt(base);
-  let total = 0n;
-  for (const digit of digits) total = total * radix + BigInt(Number.parseInt(digit, base));
-  return total;
+function bigIntInBase(digits: string, prefix: '0b' | '0o' | '0x'): bigint {
+  return digits === '' ? 0n : BigInt(`${prefix}${digits}`);
 }
 
 /**

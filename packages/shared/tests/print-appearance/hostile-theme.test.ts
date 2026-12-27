@@ -732,3 +732,17 @@ it('finds the places of a theme of the largest size that is all on one line', ()
   expect(text.slice(definitions[44_999].valueFrom - 7, definitions[44_999].valueTo)).toBe('"aypz":1');
   expectWithinBudget(elapsed, 5000);
 });
+
+it.each([
+  ['octal', '0', '7'],
+  ['hexadecimal', '0x', 'f'],
+  ['binary', '0b', '1'],
+  ['decimal', '', '9'],
+])('reads the longest %s number there can be in the time of a glance', (_base, prefix, digit) => {
+  const text = `c: ${prefix}${digit.repeat(500_000)}\n`;
+  const started = performance.now();
+  const { definitions } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(definitions).toHaveLength(1);
+  expectWithinBudget(elapsed, 2000);
+});
