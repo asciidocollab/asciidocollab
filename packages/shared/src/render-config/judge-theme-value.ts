@@ -173,7 +173,9 @@ function calculate(fact: SettingFact, value: unknown, values: ReadonlyMap<string
  * @returns Whether the renderer accepts it, and what it does otherwise.
  */
 export function judgeValue(fact: SettingFact, value: unknown, context: JudgementContext = {}): Judgement {
-  if (value === null || value === undefined) return ACCEPTED;
+  const empty: Judgement = fact.onEmpty === undefined ? ACCEPTED : { state: 'not-accepted', ...fact.onEmpty };
+  if (value === null) return empty;
+  if (value === undefined) return ACCEPTED;
   if (fact.forms.some(({ kind }) => kind === 'unknown' || kind === 'map')) return NOT_JUDGED;
   // A text setting prints what a reference gives, and prints the reference itself when there is no such value.
   if (fact.key.endsWith('content') && !Array.isArray(value)) return ACCEPTED;
@@ -183,6 +185,7 @@ export function judgeValue(fact: SettingFact, value: unknown, context: Judgement
   const calculated = written.some((text) => REFERENCE.test(text)) || (written.length > 0 && isArithmetic(value, result));
   if (refused) return { state: 'not-accepted', outcome: 'fails' };
   if (!known) return { state: 'calculated' };
+  if (result === null && empty !== ACCEPTED) return empty;
   if (result === null || result === undefined || fact.forms.some((form) => fits(result, form, context))) return calculated ? { state: 'calculated', result } : ACCEPTED;
   const text = rubySpelling(result) ?? result;
   if (fact.forms.some(({ kind }) => kind === 'colour') && typeof text === 'string' && HEX_DIGITS.test(text)) {

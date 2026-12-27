@@ -81,8 +81,8 @@ describe('judging a value', () => {
     ['kbd.separator', "'5'"],
     ['footer.recto.right.content', "'{page-number} costs $5'"],
     ['base.font-family', 'Anything'],
-    ['base.font-size', ''],
-    ['base.font-size', '~'],
+    ['prose.margin-bottom', ''],
+    ['prose.margin-bottom', '~'],
   ])('accepts %s: %s', (key, written) => {
     expect(judge(key, written)).toEqual({ state: 'accepted' });
   });
@@ -214,5 +214,12 @@ describe('judging a name', () => {
     expect(judgeName('role', 'Warn', taken)).toBe('in-theme');
     expect(judgeName('role', 'LEAD', taken)).toBe('in-parent');
     expect(judgeName('role', 'other', taken)).toBeUndefined();
+  });
+});
+
+describe('judging an empty value', () => {
+  it('is the same as none, except where the export calculates with it', () => {
+    expect(judge('codespan.font-color', '~')).toMatchObject({ state: 'accepted' });
+    expect(judge('base.font-size', '~')).toMatchObject({ state: 'not-accepted', outcome: 'fails', onlyWith: 'a table that has AsciiDoc cells' });
   });
 });

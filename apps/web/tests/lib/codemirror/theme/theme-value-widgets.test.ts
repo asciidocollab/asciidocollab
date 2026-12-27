@@ -38,6 +38,12 @@ describe('themeColourToCss', () => {
     expect(themeColourToCss('[0, 0, 0, 0]')).toBe('rgb(255, 255, 255)');
   });
 
+  it.each([
+    ['[0, 1, 1, 0]', 'rgb(255, 0, 0)'],
+    ['[0, 0.5, 1.0, 0]', 'rgb(255, 128, 0)'],
+    ['[0%, 1%, 100%, 0%]', 'rgb(255, 252, 0)'],
+  ])('reads the inks of %s as the PDF does', (inks, colour) => expect(themeColourToCss(inks)).toBe(colour));
+
   it('ignores surrounding quotes', () => {
     expect(themeColourToCss("'333333'")).toBe('#333333');
   });

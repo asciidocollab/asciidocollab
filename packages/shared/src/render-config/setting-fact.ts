@@ -125,6 +125,8 @@ export interface GeneratedSettingFact {
    * calculate with it, or by nothing, although it is documented.
    */
   readonly effect?: 'calculations' | 'none';
+  /** What the renderer does with an empty value, where that is not the same as none. */
+  readonly onEmpty?: InvalidOutcome;
   /** Where the facts come from. A correction replaces what the documentation says. */
   readonly source: 'documentation' | 'renderer' | 'correction';
 }
@@ -140,6 +142,7 @@ export const SETTING_GROUP_IDS = [
   'lists',
   'code',
   'quotes',
+  'verses',
   'admonitions',
   'sidebars',
   'examples',

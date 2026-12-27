@@ -298,3 +298,19 @@ describe('invalidation keeps the document styled while the replacement is fetche
     });
   });
 });
+
+describe('one file that is asked for', () => {
+  it('is there after another try, and stays when its name is not that of a theme', async () => {
+    const entry = { path: 'brand.yml', fileNodeId: 'node-brand' };
+    const cache = createAuxiliaryTextCache(fetcherFor({ 'node-brand': 'base:\n' }));
+    expect(cache.getProjectPaths()).toBeUndefined();
+    expect(await cache.loadFile('brand.yml')).toBe(false);
+
+    await cache.sync([entry]);
+    expect(cache.getProjectPaths()).toEqual(['brand.yml']);
+    expect(await cache.loadFile('gone.yml')).toBe(false);
+    expect(await cache.loadFile('brand.yml')).toBe(true);
+    await cache.sync([entry]);
+    expect(cache.getFiles()).toEqual({ 'brand.yml': 'base:\n' });
+  });
+});

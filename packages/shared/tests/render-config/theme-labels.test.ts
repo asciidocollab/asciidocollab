@@ -44,7 +44,7 @@ describe('the plain names of theme settings', () => {
     expect(SETTING_GROUPS.map(({ id }) => id).filter((id) => !shown.has(id))).toEqual(['extensions']);
   });
 
-  it.each(['abstract', 'inline', 'sidebars'])('shows some settings of every part of %s first', (id) => {
+  it.each(['abstract', 'inline', 'lists', 'code', 'quotes', 'verses', 'sidebars'])('shows some settings of every part of %s first', (id) => {
     const shown = new Set(facts.filter(({ common, group }) => common && group === id).map(({ part }) => part));
     expect([...shown].toSorted()).toEqual([...(SETTING_GROUPS.find((group) => group.id === id)?.parts ?? [])].toSorted());
   });

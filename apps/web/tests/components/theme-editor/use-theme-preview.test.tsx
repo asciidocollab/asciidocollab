@@ -349,7 +349,8 @@ function themeFiles(files: Record<string, string>, auxiliaryVersion = 1) {
   return {
     getAuxiliaryFiles: () => files,
     auxiliaryVersion,
-    whenAuxiliaryFilesLoaded: async () => {},
+    whenAuxiliaryFilesLoaded: async () => [],
+    loadAuxiliaryFile: async () => false,
     loadThemeParents: jest.fn(async (_path: string, _text: string): Promise<readonly string[]> => []),
   } satisfies ProjectAuxiliaryTextCache;
 }

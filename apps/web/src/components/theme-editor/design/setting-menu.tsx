@@ -62,6 +62,23 @@ export function originChoice(settingKey: string, setting: EffectiveSetting, sett
   };
 }
 
+/** Settings of a role that do nothing without a value. */
+const NOTHING_TO_TAKE_AWAY: ReadonlySet<string> = new Set(['role.<name>.text-align']);
+
+/**
+ * The choice that takes a value away from the text that has a role, such as the colour of code in a heading.
+ *
+ * @param settingKey - The dotted name of the setting.
+ * @param setting - What is known about it.
+ * @returns The choice, or undefined where it is made already or does nothing.
+ */
+export function noValueChoice(settingKey: string, setting: EffectiveSetting): OriginChoice | undefined {
+  const { fact, value } = setting;
+  if (!fact.key.startsWith('role.') || NOTHING_TO_TAKE_AWAY.has(fact.key) || value === null) return undefined;
+  const label = valueLabel(settingKey, setting, null);
+  return { title: `Use ${label}`, detail: 'Also in code and links, which have their own', edit: { kind: 'set-value', key: settingKey, value: null }, outcome: `Now ${label}` };
+}
+
 interface SettingMenuProperties {
   /** The dotted name, with the name of its role or admonition in it. */
   settingKey: string;
@@ -92,7 +109,7 @@ interface SettingMenuProperties {
  * @returns The menu, disabled with the reason when it would be empty.
  */
 export const SettingMenu = memo(function SettingMenu({ settingKey, setting, currentSettings, canChange, onChoose, onShowInYaml }: SettingMenuProperties): React.JSX.Element {
-  const choice = canChange ? originChoice(settingKey, setting, currentSettings()) : undefined;
+  const choices = canChange ? [originChoice(settingKey, setting, currentSettings()), noValueChoice(settingKey, setting)].filter((choice) => choice !== undefined) : [];
   const line = (setting.definition ?? setting.ineffective.at(0))?.line;
   const nothing = canChange ? 'This setting has no value yet' : 'This theme does not set it';
   return (
@@ -104,18 +121,18 @@ export const SettingMenu = memo(function SettingMenu({ settingKey, setting, curr
           label={`More for ${settingName(setting)}`}
           tooltip="More"
           icon={<MoreHorizontal />}
-          disabledReason={choice === undefined && line === undefined && nothing}
+          disabledReason={choices.length === 0 && line === undefined && nothing}
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-72">
-        {choice !== undefined && (
-          <DropdownMenuItem onSelect={() => onChoose(choice.edit, choice.outcome)}>
+        {choices.map((choice) => (
+          <DropdownMenuItem key={choice.title} onSelect={() => onChoose(choice.edit, choice.outcome)}>
             <span className="min-w-0 break-words">
               {choice.title}
               <span className="block text-xs text-muted-foreground">{choice.detail}</span>
             </span>
           </DropdownMenuItem>
-        )}
+        ))}
         {line !== undefined && <DropdownMenuItem onSelect={() => onShowInYaml(line)}>Show in YAML</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>

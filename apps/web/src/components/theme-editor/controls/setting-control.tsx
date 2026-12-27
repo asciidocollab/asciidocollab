@@ -127,7 +127,8 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
         // The field beside a list of words is for everything else.
         shown={chosen === undefined ? shown : { text: '', value: undefined, calculated: false }}
         onText={(text, adjustment) => {
-          const value = typedValue(fact.forms, text);
+          // A role can take a value away. Elsewhere the sign is no value to choose, and is refused like any wrong one.
+          const value = text.trim() === '~' && fact.key.startsWith('role.') ? null : typedValue(fact.forms, text);
           if (value !== undefined) setValue(value, adjustment);
         }}
         onFont={setValue}

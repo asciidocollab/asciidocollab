@@ -20,8 +20,20 @@ export interface ProjectAuxiliaryTextCache {
   getAuxiliaryFiles: () => Record<string, string>;
   /** Increments whenever the held contents change, so a snapshot memo rebuilds to include them. */
   auxiliaryVersion: number;
-  /** Resolves once everything asked for so far has been answered, for a render that cannot be done again. */
-  whenAuxiliaryFilesLoaded: () => Promise<void>;
+  /**
+   * Resolves once everything asked for so far has been answered, for a render that cannot be done again.
+   * It asks again for the list of files when no request for it has succeeded yet.
+   *
+   * @returns The paths of all files of the project, or `undefined` when they could not be listed.
+   */
+  whenAuxiliaryFilesLoaded: () => Promise<readonly string[] | undefined>;
+  /**
+   * Fetches a file that is not held, such as a theme whose request failed before.
+   *
+   * @param path - Its project path.
+   * @returns Whether it arrived.
+   */
+  loadAuxiliaryFile: (path: string) => Promise<boolean>;
   /**
    * Fetches the files a theme extends, from its text as it is being typed. The stored text of a theme
    * needs no such call.
@@ -75,41 +87,56 @@ export function useProjectAuxiliaryTextCache(
     },
   });
 
+  const load = useCallback(async (): Promise<void> => {
+    const target = cache.current;
+    let entries: AuxiliaryFileEntry[];
+    try {
+      const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
+      entries = [...pathById].map(([fileNodeId, path]) => ({ fileNodeId, path }));
+    } catch {
+      // The tree is unreadable (offline, permissions). Keep whatever is already held rather than
+      // dropping the theme mid-session; the next frame retries.
+      return;
+    }
+    const changed = await target.sync(entries);
+    // Only signal a rebuild while this cache is still the active one — a late resolve after a
+    // project switch must not make the new project re-render against the old project's files. A read
+    // that a newer one has overtaken still signals: what it brought is held, so the newer one finds
+    // nothing left to report.
+    if (changed && cache.current === target) setAuxiliaryVersion((version) => version + 1);
+  }, [projectId]);
+
   // Re-read the tree and refill on every content-changed frame and every change to the tree. The frames are unfiltered on purpose:
   // the symbol index filters its own by include-reachability, and a theme is never reachable, so a
   // collaborator's theme edit would be invisible to any filtered subscription.
   useEffect(() => {
-    const target = cache.current;
-    if (changedFileNodeId !== null) target.invalidate(changedFileNodeId);
-
-    const load = async (): Promise<void> => {
-      let entries: AuxiliaryFileEntry[];
-      try {
-        const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
-        entries = [...pathById].map(([fileNodeId, path]) => ({ fileNodeId, path }));
-      } catch {
-        // The tree is unreadable (offline, permissions). Keep whatever is already held rather than
-        // dropping the theme mid-session; the next frame retries.
-        return;
-      }
-      const changed = await target.sync(entries);
-      // Only signal a rebuild while this cache is still the active one — a late resolve after a
-      // project switch must not make the new project re-render against the old project's files. A read
-      // that a newer one has overtaken still signals: what it brought is held, so the newer one finds
-      // nothing left to report.
-      if (changed && cache.current === target) setAuxiliaryVersion((version) => version + 1);
-    };
+    if (changedFileNodeId !== null) cache.current.invalidate(changedFileNodeId);
     loading.current = load();
-  }, [projectId, contentChangedNonce, changedFileNodeId, treeRevision]);
+  }, [load, contentChangedNonce, changedFileNodeId, treeRevision]);
 
   const getAuxiliaryFiles = useCallback(() => cache.current.getFiles(), []);
 
   const whenAuxiliaryFilesLoaded = useCallback(async () => {
-    let latest: Promise<void>;
-    do {
-      latest = loading.current;
-      await latest;
-    } while (latest !== loading.current);
+    const settle = async (): Promise<void> => {
+      let latest: Promise<void>;
+      do {
+        latest = loading.current;
+        await latest;
+      } while (latest !== loading.current);
+    };
+    await settle();
+    if (cache.current.getProjectPaths() === undefined) {
+      loading.current = load();
+      await settle();
+    }
+    return cache.current.getProjectPaths();
+  }, [load]);
+
+  const loadAuxiliaryFile = useCallback(async (path: string) => {
+    const target = cache.current;
+    const hasArrived = await target.loadFile(path);
+    if (hasArrived && cache.current === target) setAuxiliaryVersion((version) => version + 1);
+    return hasArrived;
   }, []);
 
   const loadThemeParents = useCallback(async (path: string, text: string) => {
@@ -119,5 +146,5 @@ export function useProjectAuxiliaryTextCache(
     return unread;
   }, []);
 
-  return { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadThemeParents };
+  return { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents };
 }

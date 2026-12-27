@@ -140,7 +140,7 @@ describe('the two views of a theme', () => {
 
   it('works out what comes from the other themes of the project', () => {
     const files = { 'themes/house-theme.yml': 'extends: default\nbase:\n  font-size: 17\n' };
-    open({ content: 'extends: ./house-theme.yml\n', themeFiles: { getAuxiliaryFiles: () => files, auxiliaryVersion: 1, whenAuxiliaryFilesLoaded: jest.fn(), loadThemeParents: jest.fn() } });
+    open({ content: 'extends: ./house-theme.yml\n', themeFiles: { getAuxiliaryFiles: () => files, auxiliaryVersion: 1, whenAuxiliaryFilesLoaded: jest.fn(), loadAuxiliaryFile: jest.fn(), loadThemeParents: jest.fn() } });
     expect(size()).toHaveValue('17');
   });
 

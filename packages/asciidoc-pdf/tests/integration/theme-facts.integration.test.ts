@@ -230,7 +230,13 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ['tables.adoc', 'table.grid-color', '[255, 0, 0]', true],
   ['tables.adoc', 'table.border-color', '[0, 50, 100, 0]', true],
   ['tables.adoc', 'table.border-color', '[red, red]', false],
+  ['tables.adoc', 'base.font-size', '~', false],
+  ['text.adoc', 'base.font-color', '~', true],
+  ['text.adoc', 'codespan.font-size', '~', true],
 ];
+
+/** A role that takes the colour away which its text has as code. */
+const ROLE_WITHOUT_COLOUR: Settings = { 'role.<name>.font-color': '~' };
 
 const wrongTogether = together(surviving);
 /** Wrong values with a known replacement, and the replacements. */
@@ -249,6 +255,7 @@ describe('what the theme editor says about the settings', () => {
     }
     for (const word of pageSize ? wordsOf(pageSize) : []) renders.add('page.adoc', withValue('page.size', word));
     for (const { fact, value } of failing) renders.add(documentOf(fact.key), withValue(fact.key, value));
+    for (const settings of [{}, ROLE_WITHOUT_COLOUR]) renders.add('role-on-code.adoc', settings);
     for (const [document, key, value] of PARTICULAR) renders.add(document, { [key]: value });
     for (const themes of [wrongTogether, replacedTogether, replacements]) {
       for (const [document, settings] of themes) renders.add(document, settings);
@@ -315,6 +322,13 @@ describe('what the theme editor says about the settings', () => {
     expect(renders.get(document, { [key]: value }).error === undefined).toBe(isMade);
     const judgement = facts.filter((fact) => fact.key === key).map((fact) => judgeWrittenValue(fact, value));
     expect(judgement.map((found) => found.state !== 'not-accepted' || found.outcome !== 'fails')).toEqual([isMade]);
+  });
+
+  it('knows that a role without a colour is not the same as a role that says nothing', () => {
+    const [without, silent] = [ROLE_WITHOUT_COLOUR, {}].map((settings) => renders.get('role-on-code.adoc', settings).digest);
+    expect(without).toBeDefined();
+    expect(silent).toBeDefined();
+    expect(without).not.toBe(silent);
   });
 
   it('says what the renderer uses instead of a wrong value', () => {

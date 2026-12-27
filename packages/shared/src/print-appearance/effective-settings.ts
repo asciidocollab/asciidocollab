@@ -21,7 +21,10 @@ export type SettingOrigin = ThemeValueOrigin | { readonly follows: string } | { 
 
 /** A value with its origin. Both are absent when nothing sets it. */
 export interface SettingValue {
-  /** The value the renderer uses, after references and arithmetic. */
+  /**
+   * The value the renderer uses, after references and arithmetic. It is `null` for a role that takes the
+   * value away which its text would have, such as the colour of code. Elsewhere that is the same as no value.
+   */
   readonly value?: unknown;
   /** Where it comes from. */
   readonly origin?: SettingOrigin;
@@ -261,6 +264,7 @@ function setIn(part: ResolvedChainPart, { flat, fact }: Subject): SettingValue |
   const origin = part.origins.get(flat);
   if (origin === undefined) return undefined;
   const value = fontValueOf(flat, part) ?? asLoaded(fact, part.values.get(flat));
+  if (value === null && fact.key.startsWith('role.')) return { value, origin };
   const isSet = value !== undefined && value !== null && (value !== false || judgeValue(fact, false).state === 'accepted');
   return isSet ? { value, origin } : undefined;
 }

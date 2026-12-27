@@ -23,6 +23,28 @@ describe('a value beside the one it would have without this theme', () => {
   });
 });
 
+describe('a role without a value, which takes away the one that its text would have', () => {
+  const ROLE = 'role:\n  heading-code:\n    font-color: ~\n';
+  const KEY = 'role.heading-code.font-color';
+
+  it('differs from a role that says nothing', () => {
+    expect(settingsOf(`extends: default\n${ROLE}`).get(KEY)).toMatchObject({ state: 'defined', value: null, inherited: {}, equalsInherited: false, judgement: { state: 'accepted' } });
+  });
+
+  it('is the same as in a parent, and takes away the value of a parent', () => {
+    expect(settingsOf(`extends: ./house.yml\n${ROLE}`, { 'house.yml': ROLE }).get(KEY)?.equalsInherited).toBe(true);
+    expect(settingsOf(`extends: ./house.yml\n${ROLE}`, { 'house.yml': ROLE.replace('~', 'FF0000') }).get(KEY)).toMatchObject({ value: null, inherited: { value: 'FF0000' }, equalsInherited: false });
+  });
+
+  it('comes from the parent that has it', () => {
+    expect(settingsOf('extends: ./house.yml\n', { 'house.yml': ROLE }).get(KEY)).toMatchObject({ state: 'inherited', value: null, origin: { theme: { path: 'house.yml' }, line: 3 } });
+  });
+
+  it('is no value anywhere else', () => {
+    expect(settingsOf('extends: default\nmenu:\n  font-color: ~\n').get('menu.font-color')).toMatchObject({ state: 'defined', equalsInherited: true });
+  });
+});
+
 describe('where the value of a setting comes from', () => {
   it('names the theme and the line that sets an inherited one', () => {
     const setting = settingsOf('extends: ./house.yml', { 'house.yml': 'extends: default\nbase:\n  font-size: 11\n' }).get('base.font-size');

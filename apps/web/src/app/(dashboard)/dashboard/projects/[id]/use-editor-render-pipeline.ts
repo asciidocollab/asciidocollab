@@ -42,6 +42,7 @@ import {
   DEFAULT_HTML_EXPORT_PACKAGING,
   DEFAULT_HTML_EXPORT_THEME,
   htmlExportStyleFor,
+  resolveThemePath,
 } from '@asciidocollab/shared';
 import type { ProjectSnapshot, RenderDiagnostic } from '@asciidocollab/asciidoc-pdf';
 
@@ -315,7 +316,7 @@ export function useEditorRenderPipeline({
   // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
   // paths — cannot even see the theme's path, so the export renders unthemed.
   const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
-  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadThemeParents } = auxiliaryTextCache;
+  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
 
   // The theme document the Print preview dresses its page in: the export's own choice, resolved by
   // the export's own function from the same merged file snapshot the export builds from. Computed
@@ -409,16 +410,24 @@ export function useEditorRenderPipeline({
   // The theme and every file it extends. The renderer drops the whole theme when one of them is not there,
   // so a file that could not be loaded stops the export. One that the project does not have is the theme's own mistake.
   const loadWholeTheme = useCallback(async (): Promise<boolean> => {
-    await whenAuxiliaryFilesLoaded();
-    const { themePath, themeText } = resolveProjectTheme({
-      files: getRenderFiles(),
-      declaredThemePath: stripSoftDefault(exportAttributes.get('pdf-theme') ?? ''),
-    });
+    const stop = (message: string): false => {
+      setDocumentLoadFailure({ format: 'PDF', message: `${message} Nothing was exported; try again.` });
+      return false;
+    };
+    const stopWithout = (paths: readonly string[]): false => stop(`${paths.join(', ')} could not be loaded, and the export would have been without its theme.`);
+
+    const projectPaths = await whenAuxiliaryFilesLoaded();
+    if (projectPaths === undefined) return stop("The project's file list could not be loaded, so its theme cannot be found.");
+    const declaredThemePath = stripSoftDefault(exportAttributes.get('pdf-theme') ?? '');
+    // Among all files, not only those held: otherwise another theme takes the place of one that did not arrive.
+    const held = getRenderFiles();
+    const selected = resolveThemePath(declaredThemePath, [...projectPaths, ...Object.keys(held)]);
+    if (selected !== undefined && !Object.hasOwn(held, selected) && projectPaths.includes(selected) && !(await loadAuxiliaryFile(selected))) return stopWithout([selected]);
+
+    const { themePath, themeText } = resolveProjectTheme({ files: getRenderFiles(), declaredThemePath });
     const unread = themePath === undefined || themeText === undefined ? [] : await loadThemeParents(themePath, themeText);
-    if (unread.length === 0) return true;
-    setDocumentLoadFailure({ format: 'PDF', message: `${unread.join(', ')} could not be loaded, and the export would have been without its theme. Nothing was exported; try again.` });
-    return false;
-  }, [whenAuxiliaryFilesLoaded, getRenderFiles, exportAttributes, loadThemeParents]);
+    return unread.length === 0 || stopWithout(unread);
+  }, [whenAuxiliaryFilesLoaded, loadAuxiliaryFile, getRenderFiles, exportAttributes, loadThemeParents]);
 
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
   // placeholder in the downloaded file), then build the snapshot with them and render.

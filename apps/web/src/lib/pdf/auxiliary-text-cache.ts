@@ -56,6 +56,19 @@ export interface AuxiliaryTextCache {
    */
   sync: (entries: readonly AuxiliaryFileEntry[]) => Promise<boolean>;
   /**
+   * The files of the project, as the last {@link sync} was given them.
+   *
+   * @returns Their project-relative paths, or `undefined` before the first sync.
+   */
+  getProjectPaths: () => readonly string[] | undefined;
+  /**
+   * Fetch one file that is not held, such as a theme whose request failed before.
+   *
+   * @param path - Its project path.
+   * @returns Whether it arrived.
+   */
+  loadFile: (path: string) => Promise<boolean>;
+  /**
    * Fetch the files a theme extends, from its text as it is being typed. The stored themes need no such
    * call, because {@link sync} follows them.
    *
@@ -101,9 +114,9 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
   /** In-flight fetches, so concurrent syncs of the same file share one request. */
   const inFlight = new Map<string, Promise<string | null>>();
   /** Every file of the tree, by path, as the last sync gave it. */
-  let entryByPath: ReadonlyMap<string, AuxiliaryFileEntry> = new Map();
-  /** The files that are held only because a theme extends them. */
-  const parents = new Set<string>();
+  let entryByPath: ReadonlyMap<string, AuxiliaryFileEntry> | undefined;
+  /** The files that are held whatever their name, because a theme extends them or they were asked for. */
+  const wantedById = new Set<string>();
   /** The paths a held theme extends that could not be read. */
   let missing: readonly string[] = [];
   /** Files held but known to be out of date, so the next sync refetches them. */
@@ -196,11 +209,11 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
     for (;;) {
       const files = getFiles();
       const unread = [...new Set(themes().flatMap(([path, text]) => missingThemePaths(projectThemeChain(path, text, files))))];
-      const wanted = unread.flatMap((path) => entryByPath.get(path) ?? []).filter(({ fileNodeId }) => !asked.has(fileNodeId));
+      const wanted = unread.flatMap((path) => entryByPath?.get(path) ?? []).filter(({ fileNodeId }) => !asked.has(fileNodeId));
       if (wanted.length === 0) return { changed, unread };
       for (const { fileNodeId, path } of wanted) {
         asked.add(fileNodeId);
-        parents.add(fileNodeId);
+        wantedById.add(fileNodeId);
         pathById.set(fileNodeId, path);
       }
       if (await fetchInto(wanted)) changed = true;
@@ -211,8 +224,9 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
     getFiles,
 
     async sync(entries: readonly AuxiliaryFileEntry[]): Promise<boolean> {
-      entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
-      const auxiliary = entries.filter((entry) => isAuxiliaryTextPath(entry.path) || parents.has(entry.fileNodeId));
+      const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+      entryByPath = byPath;
+      const auxiliary = entries.filter((entry) => isAuxiliaryTextPath(entry.path) || wantedById.has(entry.fileNodeId));
       const present = new Set(auxiliary.map((entry) => entry.fileNodeId));
 
       let changed = false;
@@ -237,7 +251,7 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
 
       if (await fetchInto(auxiliary)) changed = true;
       // What a theme extends can differ only when a theme did, or when a file it waits for has appeared.
-      if (!changed && !missing.some((path) => entryByPath.has(path))) return false;
+      if (!changed && !missing.some((path) => byPath.has(path))) return false;
       const followed = await followParents(
         () => Object.entries(getFiles()).filter(([path]) => isThemeFilePath(path)),
         new Set(auxiliary.map(({ fileNodeId }) => fileNodeId)),
@@ -246,9 +260,19 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
       return changed || followed.changed;
     },
 
+    getProjectPaths: () => (entryByPath === undefined ? undefined : [...entryByPath.keys()]),
+
+    async loadFile(path: string) {
+      const entry = entryByPath?.get(path);
+      if (entry === undefined) return false;
+      wantedById.add(entry.fileNodeId);
+      pathById.set(entry.fileNodeId, path);
+      return fetchInto([entry]);
+    },
+
     async loadParents(path: string, text: string) {
       const { changed, unread } = await followParents(() => [[path, text]], new Set());
-      return { changed, unread: unread.filter((parent) => entryByPath.has(parent)) };
+      return { changed, unread: unread.filter((parent) => entryByPath?.has(parent)) };
     },
 
     invalidate,

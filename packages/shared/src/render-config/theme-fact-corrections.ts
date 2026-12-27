@@ -326,8 +326,9 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
   },
   {
     settings: ['base.font-size'],
-    reason: 'The export calculates with it and stops at anything but a number.',
+    reason: 'The export calculates with it and stops at anything but a number. Without one, it stops only where a cell of a table is a document of its own.',
     onInvalid: { outcome: 'fails' },
+    onEmpty: { outcome: 'fails', onlyWith: 'a table that has AsciiDoc cells' },
   },
   {
     settings: ['svg.fallback-font-family', 'svg.font-family'],

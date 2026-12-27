@@ -104,7 +104,7 @@ describe('what a change does not reach', () => {
     expect(limits(settings, 'base.font-size')).toContain('Headings › Level 1 › Size and Headings › Level 2 › Size are calculated further up in the file and will not change.');
     expect(limits(settings, 'base.font-size').join(' ')).not.toMatch(/code/i);
     const one = settingsOf('code:\n  font-size: $base_font_size\nbase:\n  font-size: 14\n');
-    expect(limits(one, 'base.font-size')).toContain('Code › Size is calculated further up in the file and will not change.');
+    expect(limits(one, 'base.font-size')).toContain('Code › Whole block › Size is calculated further up in the file and will not change.');
     expect(limits(settingsOf('base:\n  font-size: 14\ncode:\n  font-size: $base_font_size\n'), 'base.font-size').join(' ')).not.toContain('calculated');
   });
 

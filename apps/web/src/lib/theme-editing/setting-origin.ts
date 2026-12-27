@@ -97,6 +97,7 @@ export function originText(setting: EffectiveSetting, settings: Settings): Origi
  * @returns Such as "Centre", "None" or "12 pt".
  */
 export function valueLabel(key: string, { fact }: EffectiveSetting, value: SettingValue['value']): string {
+  if (value === null && fact.key.startsWith('role.')) return `the ${lowerFirst(fact.label)} of the text around it`;
   const text = usedText(value);
   if (text === '') return 'Not set';
   if (text === 'transparent') return 'None';
@@ -133,6 +134,9 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
   const always = new Set<string>();
   const forPress = new Set<string>();
   const texts: string[] = [];
+  if (setting.state === 'defined' && definition?.value === null) {
+    texts.push(fact.key.startsWith('role.') ? `This has ${valueLabel(fact.key, setting, null)}, also in code and links.` : 'This has no value here, as if no theme set it.');
+  }
   for (const winner of overriddenBy) {
     if ('option' in winner) texts.push(`This project’s PDF options set the ${lowerFirst(fact.label)} to ${valueLabel(fact.key, setting, winner.value === '' ? true : winner.value)}, so its exports use that. The sample does not show it.`);
     else if (!follows.has(flat(winner.key))) (winner.when === 'prepress' ? forPress : always).add(winner.key);

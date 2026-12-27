@@ -1,4 +1,8 @@
+import { readThemeSource } from '@asciidocollab/shared/theme';
 import { hexToHsv, hsvToHex, isHexColour, printColour } from '@/lib/colour/hsv';
+
+/** A list as a theme file has it, in which `1.0` keeps the way it is written. */
+const parsed = (inks: string): unknown => readThemeSource(`base:\n  font-color: ${inks}\n`).definitions[0]?.value;
 
 describe('colours by hue, strength and brightness', () => {
   test.each([
@@ -37,6 +41,8 @@ describe('colours by hue, strength and brightness', () => {
     [['0%', '0%', '0%', '50%'], '808080'],
     [[0, 0, 0, 900], '000000'],
     [[0, 0.5, 1, 0], 'FF8000'],
+    [parsed('[0, 1.0, 1.0, 0.0]'), 'FF0000'],
+    [parsed('[0, 50.0, 100.0, 0]'), 'FF8000'],
     [['0%', '1%', '100%', '0%'], 'FFFC00'],
   ])('shows the print colour %j about as %s', (inks, colour) => {
     expect(printColour(inks)).toBe(colour);

@@ -261,6 +261,33 @@ describe('the menu of a setting', () => {
     expect(file()).toBe('page:\n  layout: landscape\n');
   });
 
+  it('takes a value away from the text that has a role, and says what that means', () => {
+    open('role:\n  heading-code:\n    font-size: 12\n    font-color: FF0000\n    text-align: left\n');
+    fireEvent.click(openMenu('role.heading-code.font-color').getByRole('menuitem', { name: /^Use the colour of the text around it/ }));
+    expect(file()).toBe('role:\n  heading-code:\n    font-size: 12\n    font-color: ~\n    text-align: left\n');
+    expect(screen.getByRole('status')).toHaveTextContent('Now the colour of the text around it.');
+    const colour = document.querySelector('[data-setting="role.heading-code.font-color"]');
+    expect(colour).toHaveTextContent('This has the colour of the text around it, also in code and links.');
+    // It does something, so it is not among the values that can go.
+    expect(screen.queryByText(/same as/i)).toBeNull();
+    expect(openMenu('role.heading-code.font-color').queryByRole('menuitem', { name: /around it/ })).toBeNull();
+  });
+
+  it('takes the sign for no value where a role is, and nowhere else', () => {
+    open('role:\n  heading-code:\n    font-size: 12\nbase:\n  font-size: 11\n');
+    typeInto(row('role.heading-code.font-size').getByRole('spinbutton'), '~');
+    expect(file()).toContain('    font-size: ~\n');
+    typeInto(row('base.font-size').getByRole('spinbutton'), '~');
+    expect(file()).toContain('  font-size: 11\n');
+    expect(row('base.font-size').getByText(/is not accepted here/)).toBeInTheDocument();
+  });
+
+  it('says of an empty value that it is none, or that the PDF needs one', () => {
+    open('link:\n  font-color: ~\nbase:\n  font-size:\n');
+    expect(row('link.font-color').getByText('This has no value here, as if no theme set it.')).toBeInTheDocument();
+    expect(row('base.font-size').getByText(/^This needs a value\./)).toBeInTheDocument();
+  });
+
   it('does not write the names of inherited fonts into the file, and takes a list of its own out again', () => {
     open('base:\n  font-size: 12\nfont:\n  catalog:\n    merge: true\n    Brand: brand.ttf\n');
     fireEvent.click(openMenu('font.catalog').getByRole('menuitem', { name: /^Reset to default/ }));

@@ -35,12 +35,19 @@ jest.mock('@/components/html-export-button', () => ({
 // The theme is not reachable by include, so it comes from its own cache rather than the symbol index.
 let mockAuxiliaryFiles: Record<string, string> = {};
 let mockThemesLoading: Promise<void> = Promise.resolve();
+/** The files of the project beside the held ones, or undefined when they could not be listed. */
+let mockProjectPaths: readonly string[] | undefined = [];
+const mockLoadAuxiliaryFile = jest.fn(async (_path: string): Promise<boolean> => false);
 const mockLoadThemeParents = jest.fn(async (_path: string, _text: string): Promise<readonly string[]> => []);
 jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
   useProjectAuxiliaryTextCache: () => ({
     getAuxiliaryFiles: () => mockAuxiliaryFiles,
     auxiliaryVersion: 1,
-    whenAuxiliaryFilesLoaded: async () => { await mockThemesLoading; },
+    whenAuxiliaryFilesLoaded: async () => {
+      await mockThemesLoading;
+      return mockProjectPaths === undefined ? undefined : [...mockProjectPaths, ...Object.keys(mockAuxiliaryFiles)];
+    },
+    loadAuxiliaryFile: mockLoadAuxiliaryFile,
     loadThemeParents: mockLoadThemeParents,
   }),
 }));
@@ -313,6 +320,8 @@ beforeEach(() => {
   mockOutlineScope = 'document';
   mockRenderConfig = {};
   mockAuxiliaryFiles = {};
+  mockProjectPaths = [];
+  mockLoadAuxiliaryFile.mockReset().mockResolvedValue(false);
   mockThemesLoading = Promise.resolve();
   mockLoadThemeParents.mockReset();
   mockLoadThemeParents.mockResolvedValue([]);
@@ -632,6 +641,35 @@ describe('ProjectEditorLayout — exports', () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Export to PDF failed: fonts.yml could not be loaded, and the export would have been without its theme. Nothing was exported; try again.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
+  test('exports nothing when the theme itself could not be loaded, also with another theme there', async () => {
+    mockProjectPaths = ['a-theme.yml'];
+    mockAuxiliaryFiles = { 'b-theme.yml': 'extends: default\n' };
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('a-theme.yml could not be loaded, and the export would have been without its theme.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
+  test('exports with a theme that arrives when it is asked for again', async () => {
+    mockProjectPaths = ['a-theme.yml'];
+    mockLoadAuxiliaryFile.mockImplementation(async (path) => {
+      mockAuxiliaryFiles = { [path]: 'extends: default\n' };
+      return true;
+    });
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    await waitFor(() => expect(mockExportPdf).toHaveBeenCalled());
+    expect(mockExportPdf.mock.calls[0][0].themePath).toBe('a-theme.yml');
+  });
+
+  test('exports nothing when it cannot be known whether the project has a theme', async () => {
+    mockProjectPaths = undefined;
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/file list could not be loaded, so its theme cannot be found/);
     expect(mockExportPdf).not.toHaveBeenCalled();
   });
 

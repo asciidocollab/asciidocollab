@@ -45,6 +45,7 @@ Origin icon, name, control, compare button (only for a setting that several part
 | is set here, and different | Reset to default (*A4*) | The value of *the default theme* |
 | is written in the file | Show in YAML | |
 
+- A setting of a role has one more: "Use the colour of the text around it", which writes `~`. It takes the value away that code, a link or a key has of its own, so it is not the same as no value.
 - When a value comes from another setting, the entries name that setting instead of the theme.
 - **Not accepted**: the file's value as written, marked, and the consequence for the PDF. No choice looks selected.
 - **Calculated**: the expression as text and its result. Typing a plain value replaces it.
@@ -60,6 +61,10 @@ A group whose settings repeat for several parts has a switch. The chosen part sh
 | Headings | All levels · 1 to 6 · Chapters |
 | Abstract | Whole abstract · First line · Title |
 | Inline text | Code · Highlight · Keys · Buttons · Menus |
+| Lists | All lists · Bullets · Numbers · Checklists · Description lists |
+| Code | Whole block · Callout numbers · Explanations · Caption |
+| Quotes | Whole quote · Source · Caption |
+| Verses | Whole verse · Source · Caption |
 | Sidebars | Whole sidebar · Title |
 | Tables | Whole table · Heading row · Body rows · Footer row |
 | Title page | Whole page · Title · Subtitle · Authors · Revision |

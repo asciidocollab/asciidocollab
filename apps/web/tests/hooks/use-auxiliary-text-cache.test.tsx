@@ -40,6 +40,22 @@ describe('useProjectAuxiliaryTextCache', () => {
     expect(result.current.auxiliaryVersion).toBeGreaterThan(before);
   });
 
+  it('asks again for a list of files that could not be read, and for a theme that did not arrive', async () => {
+    jest.mocked(fetchProjectFileTree).mockReset().mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(tree());
+    mockContent.mockReset().mockRejectedValueOnce(new Error('503')).mockRejectedValueOnce(new Error('503')).mockResolvedValue('page: {}\n');
+    const { result } = renderHook(() => useProjectAuxiliaryTextCache('p1', 0, null));
+    await act(async () => expect(await result.current.whenAuxiliaryFilesLoaded()).toBeUndefined());
+    await act(async () => expect(await result.current.whenAuxiliaryFilesLoaded()).toEqual(['corporate-theme.yml', 'colors.yml']));
+    expect(result.current.getAuxiliaryFiles()).toEqual({});
+    const before = result.current.auxiliaryVersion;
+
+    await act(async () => expect(await result.current.loadAuxiliaryFile('corporate-theme.yml')).toBe(false));
+    expect(result.current.auxiliaryVersion).toBe(before);
+    await act(async () => expect(await result.current.loadAuxiliaryFile('corporate-theme.yml')).toBe(true));
+    expect(result.current.getAuxiliaryFiles()).toEqual({ 'corporate-theme.yml': 'page: {}\n' });
+    expect(result.current.auxiliaryVersion).toBe(before + 1);
+  });
+
   it('fetches what a typed text extends and signals it once', async () => {
     jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
     mockContent.mockResolvedValue('page: {}\n');

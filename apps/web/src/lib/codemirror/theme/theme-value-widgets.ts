@@ -12,6 +12,7 @@
 import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { judgeKey, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
+import { inkShare } from '@/lib/colour/hsv';
 import { settingName } from '@/lib/theme-editing/setting-text';
 import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-source-field';
 
@@ -20,7 +21,7 @@ const HEX6 = /^#?([\da-f]{6})$/i;
 /** A hash-prefixed 3-digit shorthand hex colour. */
 const HEX3 = /^#([\da-f]{3})$/i;
 /** A CMYK array, as the theming guide permits for print colours. */
-const CMYK = /^\[\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*]$/;
+const CMYK = /^\[\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*]$/;
 
 /**
  * Resolve a theme colour value to a CSS colour.
@@ -43,9 +44,8 @@ export function themeColourToCss(raw: string): string | null {
 
   const cmyk = CMYK.exec(value);
   if (cmyk !== null) {
-    // The theming guide expresses CMYK components as percentages; the conversion is the standard
-    // one and only ever drives a preview swatch, never the render.
-    const [c, m, y, k] = cmyk.slice(1, 5).map((part) => Number(part) / 100);
+    // The conversion is the standard one and only ever drives a preview swatch, never the render.
+    const [c, m, y, k] = cmyk.slice(1, 5).map((part) => inkShare(part.endsWith('%') ? part : Number(part)));
     if ([c, m, y, k].some((part) => !Number.isFinite(part) || part < 0 || part > 1)) return null;
     const channel = (component: number): number => Math.round(255 * (1 - component) * (1 - k));
     return `rgb(${channel(c)}, ${channel(m)}, ${channel(y)})`;

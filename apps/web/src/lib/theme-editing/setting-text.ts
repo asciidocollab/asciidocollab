@@ -127,7 +127,7 @@ export function outcomeText({ outcome, uses, onlyWith }: NotAccepted): string {
 export function notAcceptedText(fact: SettingFact, written: string, judgement: NotAccepted): string {
   if (judgement.setLater !== undefined) return `“${written}” uses ${judgement.setLater}, which is set further down in this file. Move that above it. ${outcomeText(judgement)}`;
   const accepted = acceptedText(fact);
-  return [`“${written}” is not accepted here.`, ...(accepted === undefined ? [] : [`Use ${accepted}.`]), outcomeText(judgement)].join(' ');
+  return [written === '' ? 'This needs a value.' : `“${written}” is not accepted here.`, ...(accepted === undefined ? [] : [`Use ${accepted}.`]), outcomeText(judgement)].join(' ');
 }
 
 /** What the characters of each kind of name may be. */
