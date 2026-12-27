@@ -47,6 +47,11 @@ describe('useThemeDocument', () => {
     expect(onChange).toHaveBeenLastCalledWith('c: 3\na: 1\nb: 2\n');
   });
 
+  test('gives the text area a name for a screen reader', () => {
+    open();
+    expect(screen.getByRole('textbox', { name: 'Theme file, in YAML' })).toBeInTheDocument();
+  });
+
   test.each<[string, Partial<ThemeDocumentInput>, boolean]>([
     ['a file without a shared document', {}, true],
     ['a shared document that is connected', { collab: sharedDocument(), connectionState: 'synced' }, true],

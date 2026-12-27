@@ -76,6 +76,9 @@ export interface ThemeDocument {
   readonly isLive: boolean;
 }
 
+/** What a screen reader calls the text area, which has no label on the page. */
+const SPOKEN_NAME = EditorView.contentAttributes.of({ 'aria-label': 'Theme file, in YAML' });
+
 /**
  * Open a theme file in an editor view, and keep the view through every change around it.
  *
@@ -165,7 +168,7 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
           openThemeValue: (settingKey) => openValue.current?.(settingKey),
           collabActive: collab != null,
           collabExtension,
-          hookExtensions: [reportChanges],
+          hookExtensions: [reportChanges, SPOKEN_NAME],
         }),
       }),
       parent: container.current,
