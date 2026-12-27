@@ -1,0 +1,234 @@
+import { effectiveSettings, loadThemeChain, readThemeSource } from '@asciidocollab/shared/theme';
+import { planThemeEdit, type ThemeEdit, type ThemeEditContext, type ThemeEditPlan } from '@/lib/theme-editing/plan-theme-edit';
+import { applyTextEdits } from '@/lib/theme-editing/theme-text';
+
+/** What the settings of a theme come to, with the other themes of its project. */
+function contextOf(text: string, files: Readonly<Record<string, string>> = {}): ThemeEditContext {
+  const chain = loadThemeChain({ path: 'my-theme.yml', text, resolvePath: (_from, target) => target.replace('./', ''), readTheme: (path) => files[path] });
+  return { settings: effectiveSettings({ source: readThemeSource(text), chain }) };
+}
+
+function plan(text: string, edit: ThemeEdit, files?: Readonly<Record<string, string>>): ThemeEditPlan {
+  return planThemeEdit(text, edit, contextOf(text, files));
+}
+
+/** The file after a change, or the reason that it was refused. */
+function change(text: string, edit: ThemeEdit, files?: Readonly<Record<string, string>>) {
+  const result = plan(text, edit, files);
+  return 'refused' in result ? result.refused : applyTextEdits(text, result.edits);
+}
+
+const set = (key: string, value: Extract<ThemeEdit, { kind: 'set-value' }>['value']): ThemeEdit => ({ kind: 'set-value', key, value });
+const setPart = (key: string, part: number, value: Extract<ThemeEdit, { kind: 'set-part' }>['value']): ThemeEdit => ({ kind: 'set-part', key, part, value });
+const setParents = (...parents: string[]): ThemeEdit => ({ kind: 'set-parents', parents });
+const reset = (...keys: string[]): ThemeEdit => ({ kind: 'reset', keys });
+
+type Case = [label: string, before: string, edit: ThemeEdit, after: string];
+
+describe('setting a value that the file has', () => {
+  it.each<Case>([
+    ['keeps the comment behind it', 'base:\n  font-size: 12 # big\n  font-color: 333333\n', set('base.font-size', 14), 'base:\n  font-size: 14 # big\n  font-color: 333333\n'],
+    ['keeps double quotes', 'base:\n  font-color: "333333"\n', set('base.font-color', '1A4E8A'), 'base:\n  font-color: "1A4E8A"\n'],
+    ['keeps single quotes', "base:\n  font-family: 'Noto Serif'\n", set('base.font-family', "It's"), "base:\n  font-family: 'It''s'\n"],
+    ['writes a colour without quotes where they are not needed', 'link:\n  font-color: 333333\n', set('link.font-color', '1A4E8A'), 'link:\n  font-color: 1A4E8A\n'],
+    ['puts a colour of digits in quotes', 'link:\n  font-color: 1A4E8A\n', set('link.font-color', '112233'), "link:\n  font-color: '112233'\n"],
+    ['writes a calculation as it is', 'code:\n  font-size: 9\n', set('code.font-size', '$base_font_size * 0.9'), 'code:\n  font-size: $base_font_size * 0.9\n'],
+    ['uses the spelling that is there', 'heading_h2_font_color: 333333\n', set('heading.h2-font-color', 'AA0000'), 'heading_h2_font_color: AA0000\n'],
+    ['uses the old name that is there', 'blockquote:\n  font_size: 12\n', set('quote.font-size', 13), 'blockquote:\n  font_size: 13\n'],
+    ['uses the headings that are there', 'heading:\n  h2:\n    font:\n      color: 333333\n', set('heading.h2-font-color', 'AA0000'), 'heading:\n  h2:\n    font:\n      color: AA0000\n'],
+    ['changes the place that counts', 'base:\n  font-size: 12\nbase_font_size: 13\n', set('base.font-size', 14), 'base:\n  font-size: 12\nbase_font_size: 14\n'],
+    ['fills in a value that is missing', 'base:\n  font-size: # soon\n  font-color: 333333\n', set('base.font-size', 14), 'base:\n  font-size: 14 # soon\n  font-color: 333333\n'],
+    ['works between braces', 'base: {font-size: 12, font-color: 333333}\n', set('base.font-size', 14), 'base: {font-size: 14, font-color: 333333}\n'],
+    ['gives a value to a name between braces that has none', 'base: {font-size, font-color: 333333}\n', set('base.font-size', 14), 'base: {font-size: 14, font-color: 333333}\n'],
+    ['keeps the line ends of the file', 'base:\r\n  font-size: 12\r\nlink:\r\n  font-color: 333333\r\n', set('base.font-size', 14), 'base:\r\n  font-size: 14\r\nlink:\r\n  font-color: 333333\r\n'],
+    ['changes only the values of a list that differ', 'page:\n  margin: [0.5in, 1in,  1in, 2cm] # wide\n', set('page.margin', ['0.5in', '1in', '2in', '2cm']), 'page:\n  margin: [0.5in, 1in,  2in, 2cm] # wide\n'],
+    ['changes a value in a list with a line for each', 'page:\n  margin:\n  - 1 # top\n  - 2\n', set('page.margin', [1, 3]), 'page:\n  margin:\n  - 1 # top\n  - 3\n'],
+    ['adds values to such a list', 'page:\n  margin:\n    - 1 # top\n    - 2 # right\nbase:\n  font-size: 9\n', set('page.margin', [1, 2, 3, 4]), 'page:\n  margin:\n    - 1 # top\n    - 2 # right\n    - 3\n    - 4\nbase:\n  font-size: 9\n'],
+    ['adds values to a list on one line', 'page:\n  margin: [1, 2]\n', set('page.margin', [1, 2, 3]), 'page:\n  margin: [1, 2, 3]\n'],
+    ['makes one value out of a list and keeps its comments', 'page:\n  margin: # sides\n    - 1 # top\n    - 2 # right\n', set('page.margin', 5), 'page:\n  # sides\n  # top\n  margin: 5 # right\n'],
+    ['makes a shorter list', 'page:\n  margin: [1, 2, 3, 4]\n', set('page.margin', [1, 2]), 'page:\n  margin: [1, 2]\n'],
+    ['makes a list out of one value', 'page:\n  margin: 1in\n', set('page.margin', ['1in', 5]), 'page:\n  margin: [1in, 5]\n'],
+    ['fills in a value that a list leaves out', 'page:\n  margin:\n    -\n    - 2\n', set('page.margin', [1, 2]), 'page:\n  margin: [1, 2]\n'],
+    ['replaces text of several lines', 'footer:\n  recto-right-content: |\n    One\n    Two\n  font-size: 9\n', set('footer.recto-right-content', '{page-number}'), "footer:\n  recto-right-content: '{page-number}'\n  font-size: 9\n"],
+    ['takes a value away', 'base:\n  font-color: 333333\n', set('base.font-color', null), 'base:\n  font-color: ~\n'],
+    ['writes a flag', 'page:\n  numbering: true\n', set('base.font-kerning', 'none'), 'page:\n  numbering: true\nbase:\n  font-kerning: none\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('changes nothing when the value is there already', () => {
+    expect(plan("base:\n  font-color: '1A4E8A'\n", set('base.font-color', '1A4E8A'))).toEqual({ edits: [] });
+    expect(plan('page:\n  margin: [1, 2]\n', set('page.margin', [1, 2]))).toEqual({ edits: [] });
+  });
+});
+
+describe('setting a value that the file does not have', () => {
+  it.each<Case>([
+    ['starts an empty file', '', set('base.font-size', 14), 'base:\n  font-size: 14\n'],
+    ['goes below the comments of a file without settings', '# mine', set('base.font-size', 14), '# mine\nbase:\n  font-size: 14\n'],
+    ['adds the heading it needs', 'extends: default\n', set('heading.h2-font-color', 'AA0000'), 'extends: default\nheading:\n  h2-font-color: AA0000\n'],
+    ['adds it to a file whose last line has no end', 'extends: default', set('base.font-size', 14), 'extends: default\nbase:\n  font-size: 14'],
+    ['goes under the heading that is there', 'base:\n  font-size: 12 # big\n\nlink:\n  font-color: 333333\n', set('base.font-color', '1A4E8A'), 'base:\n  font-size: 12 # big\n  font-color: 1A4E8A\n\nlink:\n  font-color: 333333\n'],
+    ['goes under the innermost heading', 'heading:\n    h2:\n        font-size: 12\n    h3-font-size: 9\n', set('heading.h2-font-color', 'AA0000'), 'heading:\n    h2:\n        font-size: 12\n        font-color: AA0000\n    h3-font-size: 9\n'],
+    ['goes under a heading with nothing in it', 'base: # text\nlink:\n  font-color: 333333\n', set('base.font-size', 14), 'base: # text\n  font-size: 14\nlink:\n  font-color: 333333\n'],
+    ['goes between braces', 'base: {font-size: 12}\n', set('base.font-color', '1A4E8A'), 'base: {font-size: 12, font-color: 1A4E8A}\n'],
+    ['goes between empty braces', 'base: {}\n', set('base.font-size', 12), 'base: {font-size: 12}\n'],
+    ['goes behind a last comma', 'base: {font-size: 12, }\n', set('base.font-color', '1A4E8A'), 'base: {font-size: 12, font-color: 1A4E8A }\n'],
+    ['goes behind a comment between braces', 'base: {font-size: 12 # big\n  }\n', set('base.font-color', '1A4E8A'), 'base: {font-size: 12 # big\n  , font-color: 1A4E8A}\n'],
+    ['needs braces for a name between braces', 'role: {}\n', set('role.lead.font-size', 12), 'role: {lead: {font-size: 12}}\n'],
+    ['joins words as the file does', 'base:\n  font_size: 12\n  line_height: 1\n', set('heading.h2-font-color', 'AA0000'), 'base:\n  font_size: 12\n  line_height: 1\nheading:\n  h2_font_color: AA0000\n'],
+    ['moves a heading in by as much as the file does', 'base:\n    font-size: 12\n', set('role.lead.font-size', 9), 'base:\n    font-size: 12\nrole:\n    lead:\n        font-size: 9\n'],
+    ['starts where the other names start', '  base:\n    font-size: 12\n', set('link.font-color', '1A4E8A'), '  base:\n    font-size: 12\n  link:\n    font-color: 1A4E8A\n'],
+    ['follows text of several lines', 'footer:\n  recto-right-content: |\n    One\n', set('footer.font-size', 9), 'footer:\n  recto-right-content: |\n    One\n  font-size: 9\n'],
+    ['sets a role', 'role:\n  my-role:\n    font-size: 9\n', set('role.my-role.font-color', '1A4E8A'), 'role:\n  my-role:\n    font-size: 9\n    font-color: 1A4E8A\n'],
+    ['keeps the name of a role as it is', 'base:\n  font_size: 12\n  line_height: 1\n', set('role.my-role.font-size', 9), 'base:\n  font_size: 12\n  line_height: 1\nrole:\n  my-role:\n    font_size: 9\n'],
+    ['keeps a name from being read as something else', 'role:\n  lead:\n    font-size: 9\n', set('role.no.font-size', 9), "role:\n  lead:\n    font-size: 9\n  'no':\n    font-size: 9\n"],
+    ['sets an admonition', 'extends: default\n', set('admonition.icon.my_note.stroke-color', '1A4E8A'), 'extends: default\nadmonition:\n  icon:\n    my_note:\n      stroke-color: 1A4E8A\n'],
+    ['does not take the name of an admonition apart', 'admonition:\n  icon:\n    my:\n      size: 9\n', set('admonition.icon.my_note.size', 12), 'admonition:\n  icon:\n    my:\n      size: 9\n    my_note:\n      size: 12\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+});
+
+describe('setting one part of a value', () => {
+  it.each<Case>([
+    ['of a list with all parts', 'page:\n  margin: [1in, 2, 3, 4]\n', setPart('page.margin', 3, 9), 'page:\n  margin: [1in, 2, 3, 9]\n'],
+    ['of one value for all', 'page:\n  margin: 1in\n', setPart('page.margin', 3, 9), 'page:\n  margin: [1in, 1in, 1in, 9]\n'],
+    ['of one that is calculated', 'page:\n  margin: $base_font_size * 2\n', setPart('page.margin', 0, 9), 'page:\n  margin: [9, $base_font_size * 2, $base_font_size * 2, $base_font_size * 2]\n'],
+    ['of two values', 'page:\n  margin: [1in, 2]\n', setPart('page.margin', 3, 9), 'page:\n  margin: [1in, 2, 1in, 9]\n'],
+    ['of three values', 'page:\n  margin: [1in, 2, 3]\n', setPart('page.margin', 0, 9), 'page:\n  margin: [9, 2, 3, 2]\n'],
+    ['of a list with a line for each', 'page:\n  margin:\n    - 1 # top\n    - 2\n', setPart('page.margin', 0, 9), 'page:\n  margin:\n    - 9 # top\n    - 2\n    - 1\n    - 2\n'],
+    ['of a list that leaves one out', 'page:\n  margin:\n    -\n    - 2\n    - 3\n    - 4\n', setPart('page.margin', 3, 9), 'page:\n  margin: [~, 2, 3, 9]\n'],
+    ['of rows and columns', 'table:\n  grid-width: 1\n', setPart('table.grid-width', 1, 0), 'table:\n  grid-width: [1, 0]\n'],
+    ['that is a colour, of one colour in digits', 'table:\n  border-color: 112233\n', setPart('table.border-color', 0, 'FF0000'), "table:\n  border-color: [FF0000, '112233', '112233', '112233']\n"],
+    ['that is a colour, of one written as numbers', 'table:\n  border-color: [1, 2, 3]\n', setPart('table.border-color', 1, 'FF0000'), 'table:\n  border-color: [[1, 2, 3], FF0000, [1, 2, 3], [1, 2, 3]]\n'],
+    ['of a page size in numbers', 'page:\n  size: [400, 600]\n', setPart('page.size', 1, 500), 'page:\n  size: [400, 500]\n'],
+    ['of a value that comes from a parent', 'extends: default\n', setPart('page.margin', 3, 9), 'extends: default\npage:\n  margin: [36, 48.24, 48.24, 9]\n'],
+    ['of a length that nothing sets', '', setPart('abstract.padding', 0, 9), 'abstract:\n  padding: [9, 0, 0, 0]\n'],
+    ['of a colour that follows another setting', '', setPart('table.grid-color', 0, 'FF0000'), "table:\n  grid-color: [FF0000, '000000']\n"],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('leaves the other parts empty when it is not known what they are', () => {
+    expect(planThemeEdit('', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 0, to: 0, insert: 'table:\n  grid-color: [FF0000, ~]\n' }] });
+  });
+
+  it('changes nothing when the part has the value already', () => {
+    expect(plan('page:\n  margin: 1in\n', setPart('page.margin', 3, '1in'))).toEqual({ edits: [] });
+  });
+
+  it('refuses a part that there is not', () => {
+    expect(change('', setPart('page.margin', 4, 1))).toEqual({ reason: 'value' });
+    expect(change('', setPart('base.font-size', 0, 1))).toEqual({ reason: 'value' });
+  });
+
+  it('gives one part back to the parent and keeps the others', () => {
+    const parent = { 'house.yml': 'extends: default\npage:\n  margin: [10, 20]\n' };
+    const text = 'extends: ./house.yml\npage:\n  margin: [1, 2, 3, 4]\n';
+    expect(change(text, { kind: 'reset-part', key: 'page.margin', part: 3 }, parent)).toBe('extends: ./house.yml\npage:\n  margin: [1, 2, 3, 20]\n');
+    expect(change('page:\n  margin: 5\n', { kind: 'reset-part', key: 'page.margin', part: 0 })).toBe('page:\n  margin: [0, 5, 5, 5]\n');
+  });
+});
+
+describe('resetting', () => {
+  it.each<Case>([
+    ['takes the setting out', 'base:\n  font-size: 12\n  font-color: 333333\n', reset('base.font-size'), 'base:\n  font-color: 333333\n'],
+    ['takes an empty heading out', 'extends: default\nheading:\n  h2:\n    font-size: 12\nbase:\n  font-size: 9\n', reset('heading.h2-font-size'), 'extends: default\nbase:\n  font-size: 9\n'],
+    ['keeps every comment', '# mine\nbase: # text\n  # how big\n  font-size: 12 # big\n  # end\nlink:\n  font-color: 333333\n', reset('base.font-size'), '# mine\n# text\n  # how big\n  # big\n  # end\nlink:\n  font-color: 333333\n'],
+    ['takes every spelling out', 'base:\n  font-size: 12\n  font_size: 13\nbase_font_size: 14\nlink:\n  font-color: 333333\n', reset('base.font-size'), 'link:\n  font-color: 333333\n'],
+    ['keeps settings that are more general or more specific', 'heading:\n  font-color: 111111\n  h2-font-color: 222222\n  h3-font-color: 333333\n', reset('heading.h2-font-color'), 'heading:\n  font-color: 111111\n  h3-font-color: 333333\n'],
+    ['takes a list with a line for each out', 'page:\n  margin:\n    - 1 # top\n    - 2\n  layout: portrait\n', reset('page.margin'), 'page:\n    # top\n  layout: portrait\n'],
+    ['takes the first entry between braces out', 'base: {font-size: 12, font-color: 333333}\n', reset('base.font-size'), 'base: {font-color: 333333}\n'],
+    ['takes the last entry between braces out', 'base: {font-size: 12, font-color: 333333}\n', reset('base.font-color'), 'base: {font-size: 12}\n'],
+    ['takes several entries between braces out', 'base: {font-size: 12, font-color: 333333, line-height: 1}\n', reset('base.font-color', 'base.line-height'), 'base: {font-size: 12}\n'],
+    ['takes braces with nothing in them out', 'base: {font-size: 12}\nlink:\n  font-color: 333333\n', reset('base.font-size'), 'link:\n  font-color: 333333\n'],
+    ['takes out several settings', 'base:\n  font-size: 12\nlink:\n  font-color: 333333\ncode:\n  font-size: 9\n', reset('base.font-size', 'link.font-color'), 'code:\n  font-size: 9\n'],
+    ['can leave nothing', 'base:\n  font-size: 12', reset('base.font-size'), ''],
+    ['leaves a file alone that does not have the setting', 'base:\n  font-size: 12\n', reset('base.font-color'), 'base:\n  font-size: 12\n'],
+    ['takes a value out that others calculate with when a parent has one too', 'extends: default\nbase:\n  font-size: 12\ncode:\n  font-size: $base_font_size\n', reset('base.font-size'), 'extends: default\ncode:\n  font-size: $base_font_size\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('refuses to take out a value that others calculate with, and says where', () => {
+    const text = 'brand:\n  accent-color: AA0000\nlink:\n  font-color: $base_font_color\nbase:\n  font-color: 112233\ncode:\n  font-color: $base-font-color\n';
+    expect(change(text, reset('base.font-color'))).toEqual({ reason: 'used', lines: [4, 8] });
+    expect(change(text, reset('base.font-color', 'link.font-color', 'code.font-color'))).toBe('brand:\n  accent-color: AA0000\n');
+  });
+});
+
+describe('choosing the themes a theme is based on', () => {
+  it.each<Case>([
+    ['replaces one', 'extends: default # start\nbase:\n  font-size: 12\n', setParents('base'), 'extends: base # start\nbase:\n  font-size: 12\n'],
+    ['makes a list', 'extends: default\n', setParents('default', './house.yml'), "extends: [default, './house.yml']\n"],
+    ['adds to a list', 'extends:\n  - default\n', setParents('default', 'house'), 'extends:\n  - default\n  - house\n'],
+    ['makes one of a list', 'extends: [default, base]\n', setParents('base'), 'extends: base\n'],
+    ['starts with it, below the comments', '# mine\n\nbase:\n  font-size: 12\n', setParents('default'), '# mine\n\nextends: default\nbase:\n  font-size: 12\n'],
+    ['starts an empty file', '', setParents('default'), 'extends: default\n'],
+    ['takes it out', 'extends: default\nbase:\n  font-size: 12\n', setParents(), 'base:\n  font-size: 12\n'],
+    ['changes nothing when it is so already', 'extends: default\n', setParents('default'), 'extends: default\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('refuses a shared place and a name no file can hold', () => {
+    expect(change('extends: &x default\n', setParents('base'))).toEqual({ reason: 'shared', line: 1 });
+    expect(change('', setParents('\uD800'))).toEqual({ reason: 'value' });
+  });
+});
+
+describe('what is refused', () => {
+  it.each<[string, string, ThemeEdit, object]>([
+    ['a file that cannot be read', 'base:\n  - [\n', set('base.font-size', 1), { reason: 'unreadable' }],
+    ['a setting that there is not', '', set('base.bananas', 1), { reason: 'unknown-setting' }],
+    ['a reset of a setting that there is not', '', reset('base.font-size', 'base.bananas'), { reason: 'unknown-setting' }],
+    ['a value with an anchor', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', set('base.font-size', 1), { reason: 'shared', line: 2 }],
+    ['a value that stands for another one', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', set('code.font-size', 1), { reason: 'shared', line: 4 }],
+    ['the reset of a value with an anchor', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', reset('base.font-size'), { reason: 'shared', line: 2 }],
+    ['an addition to a heading with an anchor', 'base: &text\n  font-size: 12\ncode:\n  <<: *text\n', set('base.font-color', 'AA0000'), { reason: 'shared', line: 1 }],
+    ['a value that a merge brings in', 'base: &text\n  font-size: 12\ncode:\n  <<: *text\n', set('code.font-size', 1), { reason: 'shared', line: 4 }],
+    ['a name the PDF cannot use for a role', '', set('role.my_role.font-size', 1), { reason: 'name', problem: 'underscore' }],
+    ['a name the PDF cannot use for an admonition', '', set('admonition.icon.my-note.size', 1), { reason: 'name', problem: 'hyphen' }],
+    ['a number that is none', '', set('base.font-size', Number.NaN), { reason: 'value' }],
+    ['half a character', 'base:\n  font-family: x\n', set('base.font-family', '\uD800'), { reason: 'value' }],
+    ['half a character in a list', 'page:\n  margin: [1, 2]\n', set('page.margin', [1, '\uD800']), { reason: 'value' }],
+    ['half a character as a part', 'page:\n  margin: [1, 2]\n', setPart('page.margin', 0, '\uD800'), { reason: 'value' }],
+    ['a file that is all between braces', '{base: {font-size: 12}}\n', set('link.font-size', 1), { reason: 'other-changes' }],
+  ])('%s', (_label, text, edit, refusal) => {
+    expect(change(text, edit)).toEqual(refusal);
+  });
+});
+
+describe('text that tries to be more than a value', () => {
+  const FILE = 'extends: default\nbase:\n  font-size: 12\nlink:\n  font-color: 333333 # blue\n';
+  const HOSTILE = [
+    'x\nbase:\n  font-size: 99', 'x: y', 'x # y', '# x', '- x', '[x', 'x]', '{x: y}', '*x', '&x y', '!!ruby/object x', '%x', '@x', '`x', '|', '>', '? x', "'", '"', String.raw`\n`,
+    'x\r', 'x\u0085y: z', 'x\u2028y: z', '\u0000', '\uFEFFx', 'yes', 'No', 'null', '~', '', ' ', ' x ', '1_000', '0x1F', '1:30', '2024-01-01', '.inf', '<<', '=', ':x', '---', '...', '\t', '😀', '\u{E0001}', 'a'.repeat(200), '__proto__', 'constructor',
+  ];
+
+  it.each(HOSTILE)('writes %j as one value and nothing else', (value) => {
+    for (const edit of [set('base.font-family', value), set('link.font-color', value), setPart('page.margin', 1, value)]) {
+      const after = change(FILE, edit);
+      if (typeof after !== 'string') throw new Error(`refused: ${JSON.stringify(after)}`);
+      const { definitions } = readThemeSource(after);
+      const key = 'key' in edit ? edit.key.replaceAll(/[.-]/g, '_') : '';
+      const others = definitions.filter((definition) => definition.key !== key);
+      expect(others.map(({ key: name, text }) => [name, text])).toEqual(
+        [['extends', 'default'], ['base_font_size', '12'], ['link_font_color', '333333']].filter(([name]) => name !== key),
+      );
+      const changed = definitions.find((definition) => definition.key === key);
+      expect(edit.kind === 'set-part' ? changed?.value : [changed?.value]).toContain(value);
+      expect(after.split('\n').length - FILE.split('\n').length).toBeLessThanOrEqual(2);
+      expect(after).toContain('# blue');
+    }
+  });
+
+  it.each(HOSTILE)('never makes %j the name of a role', (name) => {
+    const after = change(FILE, set(`role.${name}.font-size`, 9));
+    if (typeof after === 'string') expect(readThemeSource(after).definitions.map(({ path }) => path).at(-1)).toEqual(['role', name, 'font-size']);
+    else expect(['name', 'unknown-setting']).toContain(after.reason);
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect('font-size' in {}).toBe(false);
+  });
+});

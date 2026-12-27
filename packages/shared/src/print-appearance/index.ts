@@ -106,6 +106,7 @@ export { resolveThemeChain } from './theme-cascade';
 export type { ResolvedChain, ResolvedChainPart, ThemeState, ThemeValueOrigin } from './theme-cascade';
 export { loadThemeChain } from './theme-chain';
 export type { ThemeChain, ThemeChainEntry, ThemeChainInput, ThemeChainState } from './theme-chain';
+export { themeReferences } from './resolve-values';
 export { readThemeSource } from './theme-source';
 export type { ThemeBlock, ThemeDefinition, ThemePlace, ThemeSource, ThemeValuePart } from './theme-source';
 export type { Colour, MeasurementBox } from './units';

@@ -1,0 +1,279 @@
+/**
+ * @file Where in a theme file text goes in or comes out.
+ *
+ * Everything here works on places in the text and never writes the file again as a whole, which is what
+ * keeps comments, blank lines, quotes and the order of the settings as the member left them.
+ */
+
+import type { ThemeBlock, ThemeDefinition, ThemeSource } from '@asciidocollab/shared/theme';
+import { Lexer } from 'yaml';
+
+/** A change to a text. Several belong together, do not overlap, and all count from the text as it was. */
+export interface TextEdit {
+  /** Where the replaced text begins. */
+  readonly from: number;
+  /** Where it ends. */
+  readonly to: number;
+  /** The text that takes its place. */
+  readonly insert: string;
+}
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** A name in the file: of one setting, or of a heading with settings in it. */
+type Place = ThemeDefinition | ThemeBlock;
+
+/** How far a name is moved in from its heading in a file that shows no other habit. */
+const USUAL_STEP = 2;
+
+const VALUE_MARK = '\u001F';
+const LEXER_MARKS: ReadonlySet<string> = new Set(['\u0002', '\u0018', VALUE_MARK]);
+
+const isBlock = (place: Place): place is ThemeBlock => 'flow' in place;
+
+/**
+ * Apply changes to a text.
+ *
+ * @param text - The text the changes were planned for.
+ * @param edits - The changes.
+ * @returns The new text.
+ */
+export function applyTextEdits(text: string, edits: readonly TextEdit[]): string {
+  let result = text;
+  for (const { from, to, insert } of edits.toSorted((a, b) => b.from - a.from)) result = result.slice(0, from) + insert + result.slice(to);
+  return result;
+}
+
+/**
+ * Find the comments of a theme file.
+ *
+ * @param text - The whole file.
+ * @returns Where each one is, from its `#` to the end of its line.
+ */
+export function commentsOf(text: string): readonly Span[] {
+  const comments: Span[] = [];
+  let from = 0;
+  let mark = '';
+  for (const token of new Lexer().lex(text)) {
+    // The lexer puts marks of its own between the pieces of the text. One of them says that a value
+    // follows, which may begin with a `#` as well.
+    if (LEXER_MARKS.has(token)) {
+      mark = token;
+      continue;
+    }
+    if (token.startsWith('#') && mark !== VALUE_MARK) comments.push({ from, to: from + token.length });
+    from += token.length;
+    mark = '';
+  }
+  return comments;
+}
+
+/** A theme file with the places in it. */
+export class ThemeText {
+  private readonly eol: string;
+  private readonly comments: readonly Span[];
+  private readonly places: readonly Place[];
+
+  /**
+   * Prepare a file for changes.
+   *
+   * @param text - The whole file.
+   * @param source - What {@link readThemeSource} found in it.
+   */
+  constructor(
+    private readonly text: string,
+    private readonly source: ThemeSource,
+  ) {
+    this.eol = text.includes('\r\n') ? '\r\n' : '\n';
+    this.comments = commentsOf(text);
+    this.places = [...source.definitions, ...source.blocks];
+  }
+
+  /**
+   * Replace a whole value.
+   *
+   * @param definition - The setting.
+   * @param written - The new value as text.
+   * @returns The changes.
+   */
+  replaceValue(definition: ThemeDefinition, written: string): TextEdit[] {
+    const { keyFrom, keyTo, valueFrom } = definition;
+    const colon = /^\s*:/.exec(this.text.slice(keyTo));
+    const afterColon = keyTo + (colon?.[0].length ?? 0);
+    const to = this.endOf(definition);
+    if (definition.text === '') return [{ from: afterColon, to: afterColon, insert: `${colon ? '' : ':'} ${written}` }];
+    const comments = this.commentsIn(afterColon, to);
+    if (comments.length === 0 && !/[\n\r]/.test(this.text.slice(afterColon, valueFrom))) return [{ from: valueFrom, to, insert: written }];
+    // A value that was spread over lines comes to stand on one, and the comments in it go above.
+    const line = this.lineStart(keyFrom);
+    const above = comments.map((comment) => `${this.indentAt(keyFrom)}${comment}${this.eol}`).join('');
+    return [...(above === '' ? [] : [{ from: line, to: line, insert: above }]), { from: afterColon, to, insert: ` ${written}` }];
+  }
+
+  /**
+   * Replace the values of a list, and only those that change.
+   *
+   * @param definition - The setting.
+   * @param written - The text of every value of the new list.
+   * @returns The changes.
+   */
+  replaceParts(definition: ThemeDefinition, written: readonly string[]): TextEdit[] {
+    const whole = (): TextEdit[] => this.replaceValue(definition, `[${written.join(', ')}]`);
+    const parts = definition.parts ?? [];
+    const last = parts.at(-1);
+    if (last === undefined || written.length < parts.length || parts.some(({ text }) => text === '')) return whole();
+    const changed = parts.flatMap(({ from, text }, index): TextEdit[] => {
+      const kept = text.trimEnd();
+      return kept === written[index] ? [] : [{ from, to: from + kept.length, insert: written[index] }];
+    });
+    const added = written.slice(parts.length);
+    if (added.length === 0) return changed;
+    if (definition.text.startsWith('[')) return [...changed, { from: last.to, to: last.to, insert: added.map((text) => `, ${text}`).join('') }];
+    const end = this.lineEnd(this.endOf(definition));
+    const dash = ' '.repeat(this.columnOf(definition.valueFrom));
+    return [...changed, { from: end, to: end, insert: added.map((text) => `${this.eol}${dash}- ${text}`).join('') }];
+  }
+
+  /**
+   * Add a setting.
+   *
+   * @param heading - Where it goes, or `undefined` for a place of its own at the end.
+   * @param names - The names still needed, from the outermost one inwards.
+   * @param written - The value as text.
+   * @returns The change.
+   */
+  add(heading: Place | undefined, names: readonly string[], written: string): TextEdit {
+    if (heading !== undefined && isBlock(heading) && heading.flow) return this.addBetweenBraces(heading, names, written);
+    const root = this.lastRootPlace();
+    const column = heading === undefined ? this.columnOf(root?.keyFrom ?? 0) : this.columnInside(heading);
+    const lines = names.map((name, index) => `${' '.repeat(column + index * this.step())}${name}:${index === names.length - 1 ? ` ${written}` : ''}`);
+    const after = heading ?? root;
+    if (after === undefined) return this.addAtEnd(lines.join(this.eol));
+    const end = this.lineEnd(this.endOf(after));
+    return { from: end, to: end, insert: lines.map((line) => `${this.eol}${line}`).join('') };
+  }
+
+  /**
+   * Add a setting before all others.
+   *
+   * @param written - The line to add, without its end.
+   * @returns The change.
+   */
+  addFirst(written: string): TextEdit {
+    const first = this.places.toSorted((a, b) => a.keyFrom - b.keyFrom).at(0);
+    if (first === undefined) return this.addAtEnd(written);
+    const from = this.lineStart(first.keyFrom);
+    return { from, to: from, insert: `${this.indentAt(first.keyFrom)}${written}${this.eol}` };
+  }
+
+  /**
+   * Take settings out, with every heading that has nothing left in it. Comments stay.
+   *
+   * @param definitions - The settings.
+   * @returns The changes.
+   */
+  remove(definitions: readonly ThemeDefinition[]): TextEdit[] {
+    const removed = new Set<Place>(definitions);
+    for (const block of this.source.blocks.toSorted((a, b) => b.path.length - a.path.length)) {
+      const inside = this.places.filter(({ path, keyFrom }) => path.length === block.path.length + 1 && keyFrom > block.keyTo && keyFrom < block.to);
+      if (inside.length > 0 && inside.every((place) => removed.has(place))) removed.add(block);
+    }
+    const outermost = [...removed].filter((place) => ![...removed].some((other) => isBlock(other) && place.keyFrom > other.keyTo && place.keyFrom < other.to));
+    const [between, onLines] = [true, false].map((flow) => outermost.filter((place) => this.isBetweenBraces(place) === flow));
+    return [...onLines.map((place) => this.removeLines(place)), ...this.removeBetweenBraces(between)];
+  }
+
+  /** The names as the file joins their words: with hyphens, unless it uses more underscores. */
+  separator(): '-' | '_' {
+    const names = this.places.map(({ path }) => path.at(-1) ?? '').join(' ');
+    return names.split('_').length > names.split('-').length ? '_' : '-';
+  }
+
+  /** Add lines to a file that has no setting yet, though it may have comments. */
+  private addAtEnd(lines: string): TextEdit {
+    const { length } = this.text;
+    return { from: length, to: length, insert: `${/[^\n]$/.test(this.text) ? this.eol : ''}${lines}${this.eol}` };
+  }
+
+  private columnInside(heading: Place): number {
+    return (isBlock(heading) ? heading.childColumn : undefined) ?? this.columnOf(heading.keyFrom) + this.step();
+  }
+
+  private addBetweenBraces(block: ThemeBlock, names: readonly string[], written: string): TextEdit {
+    const brace = block.to - 1;
+    const added = `${names.join(': {')}: ${written}${'}'.repeat(names.length - 1)}`;
+    const before = this.text.slice(0, brace).trimEnd();
+    // Behind a comment nothing can follow on the same line.
+    if (this.commentsIn(block.keyTo, brace).length > 0) return { from: brace, to: brace, insert: `, ${added}` };
+    const joint = before.endsWith('{') ? '' : (before.endsWith(',') ? ' ' : ', ');
+    return { from: before.length, to: before.length, insert: `${joint}${added}` };
+  }
+
+  private removeLines(place: Place): TextEdit {
+    const from = this.lineStart(place.keyFrom);
+    const end = this.lineEnd(this.endOf(place));
+    const to = end + (/^\r?\n/.exec(this.text.slice(end))?.[0].length ?? 0);
+    const kept = this.comments.filter((comment) => comment.from >= from && comment.from < to);
+    const lines = kept.map((comment) => `${this.indentAt(comment.from)}${this.text.slice(comment.from, comment.to)}${this.eol}`);
+    return { from, to, insert: lines.join('') };
+  }
+
+  /** Take entries out from between braces, with the comma that belongs to each. */
+  private removeBetweenBraces(places: readonly Place[]): TextEdit[] {
+    const spans: Span[] = [];
+    for (const place of places.toSorted((a, b) => a.keyFrom - b.keyFrom)) {
+      const end = this.endOf(place);
+      const to = end + (/^\s*,\s*/.exec(this.text.slice(end))?.[0].length ?? 0);
+      const previous = spans.at(-1);
+      if (previous?.to === place.keyFrom) spans.splice(-1, 1, { from: previous.from, to });
+      else spans.push({ from: place.keyFrom, to });
+    }
+    return spans.map(({ from, to }) => {
+      const comma = /^\s*\}/.test(this.text.slice(to)) ? /,\s*$/.exec(this.text.slice(0, from)) : null;
+      return { from: from - (comma?.[0].length ?? 0), to, insert: '' };
+    });
+  }
+
+  private isBetweenBraces(place: Place): boolean {
+    return this.source.blocks.some(({ flow, keyTo, to }) => flow && place.keyFrom > keyTo && place.keyFrom < to);
+  }
+
+  /** The last name that is in no other one. */
+  private lastRootPlace(): Place | undefined {
+    return this.places.filter(({ path }) => path.length === 1).toSorted((a, b) => a.keyFrom - b.keyFrom).at(-1);
+  }
+
+  /** Where the last thing that belongs to a name ends. */
+  private endOf(place: Place): number {
+    return this.text.slice(0, isBlock(place) ? place.to : place.valueTo).trimEnd().length;
+  }
+
+  private step(): number {
+    const block = this.source.blocks.find(({ flow, childColumn }) => !flow && childColumn !== undefined);
+    return block?.childColumn === undefined ? USUAL_STEP : Math.max(1, block.childColumn - this.columnOf(block.keyFrom));
+  }
+
+  private commentsIn(from: number, to: number): string[] {
+    return this.comments.filter((comment) => comment.from >= from && comment.to <= to).map((comment) => this.text.slice(comment.from, comment.to));
+  }
+
+  private lineStart(offset: number): number {
+    return this.text.slice(0, offset).lastIndexOf('\n') + 1;
+  }
+
+  private lineEnd(offset: number): number {
+    const end = this.text.slice(offset).search(/\r?\n/);
+    return end === -1 ? this.text.length : offset + end;
+  }
+
+  private columnOf(offset: number): number {
+    return offset - this.lineStart(offset);
+  }
+
+  private indentAt(offset: number): string {
+    return /^\s*/.exec(this.text.slice(this.lineStart(offset), offset))?.[0] ?? '';
+  }
+}
