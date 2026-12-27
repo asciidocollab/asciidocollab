@@ -6,7 +6,7 @@
 
 Members change a PDF theme with colour pickers, lists and steppers, in the YAML editor and in a new Design view. It rests on three foundations: correct facts about every setting, a reader that follows parent themes the way the renderer does, and a function that changes one value and nothing else in the file. Both views send their changes through the existing CodeMirror document, so collaboration, undo, saving and the PDF sample need no second mechanism.
 
-It is **one delivery: one branch and one pull request**. Inside it, work is ordered in phases that each leave the application working. **No implementation starts before the owner has approved a mockup.**
+It is **one delivery: one branch and one pull request**. Inside it, work is ordered in phases that each leave the application working. **The owner approved the mockup on 2026-12-27**, so implementation may start.
 
 ## Technical Context
 
@@ -97,7 +97,7 @@ apps/web/src/
 ├── lib/codemirror/theme/                  # value buttons and popup; warnings use judgeValue
 ├── lib/pdf/theme-seed.ts                  # short file
 ├── lib/print-preview/                     # parents in the print-style preview
-├── components/ui/                         # colour-field.tsx new; stepper.tsx gains StepperInput
+├── components/ui/                         # colour-area.tsx and colour-field.tsx new; anchored-panel.tsx opens upwards too; stepper.tsx gains StepperInput
 ├── components/theme-editor/
 │   ├── theme-editor.tsx                   # keeps the document; hosts both views
 │   ├── use-theme-document.ts              # new: mounting taken out of theme-editor.tsx
@@ -115,15 +115,15 @@ apps/web/e2e/                              # Design, YAML controls, two members,
 
 | Phase | Result | Covers |
 |---|---|---|
-| 0. Mockup | A clickable mockup of both views, **approved by the owner**; `contracts/ui.md` updated to match | Gate for all later phases |
+| 0. Mockup | A clickable mockup of both views, **approved by the owner**; `contracts/ui.md` updated to match | Done. Gate for all later phases |
 | 1. Facts | Correct completion, hover and warnings in today's editor | FR-000a–g, FR-016a–c |
 | 2. Reading and editing | Chain, effective values, edit planner; sample and print-style preview follow parents | FR-012–015, FR-019–019c, FR-020a–f |
 | 3. YAML controls | Controls beside values, project fonts | Story 1, FR-003a–b, FR-005, FR-010–011b |
-| 4. Design view | Groups, defined and all, search, switching, undo | Stories 2, 3 and 5 |
+| 4. Design view | Groups and their parts, compare, help card, defined and all, search, switching, undo | Stories 2, 3 and 5 |
 | 5. Origin and parents | Origin, reset, keep or follow, folding, choosing a parent | Story 4, FR-019d–h |
 | 6. New files and finish | Short new file, accessibility, e2e, screenshots, website clip, full gate and reviews | Story 6 |
 
-Phase 0 shows: a new theme, a theme with a few defined settings, all settings, search, a wrong value, a calculated value, a value equal to the parent's, choosing a parent, a missing parent, the read-only state, a narrow panel, dark mode, and the popup in the YAML view. It is throwaway and is not merged.
+Phase 0 showed: a new theme, a theme with a few defined settings, all settings, search, a wrong value, a calculated value, a value equal to the parent's, choosing a parent, a missing parent, the read-only state, a narrow panel, dark mode, and the popup in the YAML view. It was throwaway and is not merged.
 
 Phase 2 depends on 1, 3 on 2, and 4 on 3. Phases 5 and 6 depend on 4.
 
@@ -131,7 +131,7 @@ Phase 2 depends on 1, 3 on 2, and 4 on 3. Phases 5 and 6 depend on 4.
 
 | Risk | Answer |
 |---|---|
-| About 670 plain names and groups are a lot to write well | Names are composed from a small vocabulary (group, part, property) with exceptions by hand; a test finds duplicates, and the owner reviews the list |
+| About 670 plain names and groups are a lot to write well | Names and descriptions are composed from a small vocabulary (group, part, property) with exceptions by hand; a test finds duplicates, and the owner reviews the list |
 | The single pull request is large | Commits follow the phases, so it can be reviewed phase by phase |
 | The engine test becomes slow | Its time is measured first; settings are batched, never dropped |
 | Existing themes get new warnings | Every new warning is tested against the renderer; all themes in the repository must stay free of false ones |

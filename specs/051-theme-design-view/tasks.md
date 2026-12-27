@@ -1,0 +1,219 @@
+---
+
+description: "Task list for easier PDF theme editing"
+---
+
+# Tasks: Easier PDF Theme Editing
+
+**Input**: Design documents from `/specs/051-theme-design-view/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, security-review-plan.md, security-review-tasks.md. The mockup is approved; `contracts/ui.md` describes it.
+
+**Implementation**: Every task MUST be executed via the `/tdd` skill (see Constitution §Implementation
+Discipline). Tasks describe WHAT to implement; the skill owns the red-green-refactor cycle. DO NOT split
+a deliverable into separate "write test" and "write implementation" tasks — one deliverable = one task.
+
+**Delivery**: one branch, one pull request. Commits follow the phases, and each phase leaves the application working.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependency on an unfinished task)
+- **[Story]**: The user story the task belongs to (US1–US6)
+- Paths start at the repository root. Tests live under each package's `tests/`, mirroring `src/`. Requirement numbers stay in this file and never enter code or test names.
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Extract the official setting tables: `packages/shared/scripts/generate-theme-docs.mjs` downloads the documentation archive for the pinned renderer version only when run by hand (`generate:theme-docs` in `packages/shared/package.json`), checks it against a recorded checksum, reads it as data, and writes `packages/shared/scripts/data/theme-docs.json` with key, kinds, words, default, page and anchor. A `<n>` or `<name>` table becomes one entry per heading level or a family (research R1, FR-000a).
+- [ ] T002 [P] Measure how long the wasm engine needs for a batch of settings with a throwaway run beside `packages/asciidoc-pdf/tests/integration/vm-reuse-degradation.mjs`, and record batch size and renders per VM in `specs/051-theme-design-view/research.md` R3, so the engine tests stay under about a minute.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: correct facts, a reader that follows parents as the renderer does, and an edit that changes one value only. Today's editor already gets better completion, hover and warnings from it.
+
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete
+
+### Facts about settings
+
+- [ ] T003 Define the types of a setting in `packages/shared/src/render-config/setting-fact.ts`: `SettingFact`, `ValueForm`, `SettingFamily`, `SettingGroup` with its parts and sides (FR-000c; data-model.md: `SettingFact.forms`, `SettingFact.part`, `SettingFact.side`, `SettingFact.onInvalid`, `SettingFact.source`, `ValueForm.choice`, `ValueForm.sides`).
+- [ ] T004 Generate the facts: replace `packages/shared/scripts/generate-theme-descriptors.mjs` with `generate-theme-facts.mjs`, which merges `theme-docs.json`, the vendored gem (also keys the converter builds from parts, `fallsBackTo` and older names) and the corrections into `packages/shared/src/render-config/theme-facts.generated.ts`, byte-stable in every locale; move the `prebuild` and `check` scripts in `packages/shared/package.json` and the check in `scripts/ci/artifacts.sh`, which also fails when the documentation file is for another version than the gem (contracts/setting-facts.md; data-model.md: `SettingFact.key`, `SettingFact.sameAs`, `SettingFact.fallsBackTo`, `SettingFact.overrides`) (depends on T001, T003).
+- [ ] T005 Write `packages/shared/src/render-config/theme-fact-corrections.ts` with a reason for each entry, starting with `table.border-style`, `table.align`, `text-transform`, `page.size` and `heading.chapter.break-before`; a test fails when a documented setting has neither an agreeing fact nor a correction, and a setting that cannot be established is `unknown` (FR-000b, FR-000e) (depends on T004).
+- [ ] T006 Compose names and help in `packages/shared/src/render-config/theme-labels.ts` and `theme-descriptions.ts` from a small vocabulary of groups, parts and properties, with hand-written exceptions; every fact has a group, a description, a section and a unique label, and common settings are marked (data-model.md: `SettingFact.label`, `SettingFact.description`, `SettingFact.section`, `SettingFact.common`, `SettingFact.documentation`) (depends on T004).
+- [ ] T007 Replace the lookup in `packages/shared/src/render-config/theme-catalogue.ts` with `themeSettingFacts` and `findSetting`, covering every spelling, older names, families and settings contributed by extensions; remove `THEME_SETTINGS`, `themeSetting`, `isKnownThemeKey` and `isPlausibleThemeKey` with every use in `packages/shared`, `apps/web` and `apps/api/tests/shipped-pdf-extensions.test.ts` (FR-000d, FR-000g, FR-020a) (depends on T005, T006).
+- [ ] T008 Implement `judgeValue` in `packages/shared/src/render-config/judge-theme-value.ts`: accepted, calculated, not accepted with what the PDF does, or not judged; linear-time patterns only; no value in any theme of the repository is marked (data-model.md: `EffectiveSetting.judgement`, `SettingFact.onInvalid`; FR-016a, FR-016c, SC-004a) (depends on T007).
+- [ ] T009 Prove the facts on the shipped engine in `packages/asciidoc-pdf/tests/integration/theme-facts.integration.test.ts`: every accepted word renders and has an effect or is the default, and wrong values have the recorded consequence (research R2, R3, FR-000f, SC-000) (depends on T002, T008).
+- [ ] T010 Use the facts and `judgeValue` in today's editor: `apps/web/src/lib/codemirror/theme/theme-diagnostics.ts`, `theme-key-hover.ts` (description and accepted values) and `apps/web/src/lib/codemirror/completions/theme-key.ts`; errors where the PDF cannot be made, warnings otherwise, and a name that does nothing, such as `page.margin-left`, names the setting that works (depends on T008).
+
+### Reading themes and their parents
+
+- [ ] T011 [P] Generate all nine bundled themes into `packages/shared/src/render-config/bundled-themes.generated.ts`, replacing `default-theme.generated.ts`, from the same generator and gate check (depends on T004).
+- [ ] T012 Implement `readThemeSource` in `packages/shared/src/print-appearance/theme-source.ts` with the source range of every definition, its spelling, parts, parents, declared fonts, unrecognised names and the line of a problem; existing size and expansion limits apply (data-model.md: `ThemeSource.definitions`, `ThemeSource.problem`) (depends on T007).
+- [ ] T013 Implement `loadThemeChain` in `packages/shared/src/print-appearance/theme-chain.ts`: the renderer's order, `!important`, lists, repeated and circular parents, bundled names, only `.yml` by path, project paths through the existing sandbox resolver, 32 files at most and one shared size and expansion allowance; each state in data-model.md `ThemeChain` has a test, with hostile chains beside `packages/shared/tests/print-appearance/hostile-theme.test.ts` (research R5) (depends on T011, T012).
+- [ ] T014 Implement `effectiveSettings` in `packages/shared/src/print-appearance/effective-settings.ts`: value, origin with theme and line, fallbacks, equality with the parent, definitions without effect, overrides by parts and by project options, and `unknown` when a parent is missing; under 16 ms for the default theme with its chain, checked with `perf-budget.ts` (data-model.md: `EffectiveSetting.state`, `EffectiveSetting.origin`, `EffectiveSetting.equalsInherited`, `EffectiveSetting.ineffective`, `EffectiveSetting.overriddenBy`, `EffectiveSetting.usedBy`; research R4, R11; FR-019, FR-019a) (depends on T008, T013).
+- [ ] T015 Compare `effectiveSettings` with the engine's own loaded theme in `packages/asciidoc-pdf/tests/integration/theme-chain.integration.test.ts`, for every theme in the repository and for chains by path, by name, as a list, `!important`, repeated and circular, and again after a parent changes (SC-004, SC-004c) (depends on T014).
+- [ ] T016 [P] Render the live sample with the whole chain in `apps/web/src/components/theme-editor/use-theme-preview.ts`, taking parents from the auxiliary text cache and following their changes, as soon as a typed change shows today (FR-019b, FR-019c, SC-005). Rebase on origin/main first, since issue #102 touches the same cache (depends on T013).
+- [ ] T017 [P] Layer the same chain in the print-style preview: `apps/web/src/lib/print-preview/resolve-project-theme.ts` and `packages/shared/src/print-appearance/resolve-appearance.ts`, still through the same sanitiser (depends on T014).
+
+### Changing one value
+
+- [ ] T018 Implement `planThemeEdit` for `set value` and `set part` in `apps/web/src/lib/theme-editing/plan-theme-edit.ts` with every guarantee of contracts/theme-source.md: the value's own range and quoting, insertion under the deepest existing heading, shorthand extended in the renderer's order, one encoded YAML scalar, parse-and-compare before returning, and a refusal for anchors, aliases, merge keys and text that does not parse; hostile values, and hostile names that become keys, with line breaks, `:`, `#` or `__proto__`, cannot add structure or reach an object's prototype (data-model.md `ThemeEdit`; FR-013, FR-014, FR-020b, FR-020c) (depends on T012).
+- [ ] T019 Add `reset`, `follow parent` for several settings and `set parents` to `apps/web/src/lib/theme-editing/plan-theme-edit.ts`: every spelling of the same setting goes, empty headings go, comments stay, more general and more specific settings stay, and a reset that would break calculated values is refused with their lines (FR-015, FR-020e) (depends on T018).
+- [ ] T020 Check over every theme file in the repository that changing or resetting any one setting leaves all unrelated characters as they were, in `apps/web/tests/lib/theme-editing/untouched-text.test.ts` (SC-003) (depends on T019).
+- [ ] T021 Move mounting, collaboration and saving out of `apps/web/src/components/theme-editor/theme-editor.tsx` into `use-theme-document.ts` without a change in behaviour, and return the undo manager from `apps/web/src/components/editor/editor-collab-extensions.ts` (research R7).
+- [ ] T022 Implement `applyThemeEdit` in `apps/web/src/lib/theme-editing/apply-theme-edit.ts`: the only way a control changes the file; refuses without write access or a live document, plans against the current text, one transaction, one undo step with and without collaboration (contracts/theme-source.md, FR-012, FR-021, FR-022, FR-023) (depends on T018, T021).
+
+**Checkpoint**: today's editor has correct completion, hover and warnings, and the sample follows parent themes.
+
+---
+
+## Phase 3: User Story 1 - Set values with controls in the YAML editor (Priority: P1) 🎯 MVP
+
+**Goal**: beside each value, one press opens the control that suits it.
+
+**Independent Test**: change a colour, a font, a size and a fixed choice through their controls; only those values differ in the file, and the sample shows them.
+
+- [ ] T023 [P] [US1] Add `ColourArea` in `apps/web/src/components/ui/colour-area.tsx`: strength and brightness, hue bar, given swatches, arrow keys and spoken values; the hue survives grey; tokens only (contracts/ui.md, Colour).
+- [ ] T024 [US1] Add `ColourField` in `apps/web/src/components/ui/colour-field.tsx`: swatch that shows a colour, none, not accepted or calculated, a code field, "None", and `ColourArea` on one press; a swatch is painted only from a parsed colour, never from the file's text; a drag changes the file on release or after 400 ms, as one undo step (depends on T023).
+- [ ] T025 [P] [US1] Add `StepperInput` (role `spinbutton`, typed, arrow keys) to `apps/web/src/components/ui/stepper.tsx`, keeping the unit, and use it for sizes and numbers (research R8).
+- [ ] T026 [P] [US1] Open `apps/web/src/components/ui/anchored-panel.tsx` above its anchor when there is no room below, and let it hang on a place in the text.
+- [ ] T027 [US1] Build one control for each value form in `apps/web/src/components/theme-editor/controls/`: colour, font, choice, flag, length, number, sides, pair, image, text, calculated and unknown, each with an inline shape for a popup (whole list or colour area shown); a wrong value is shown as written with nothing selected and stops no other control, refused input leaves the file unchanged, and a colleague's change is handled as contracts/ui.md says (data-model.md `ValueForm`; FR-005, FR-010, FR-016, FR-016a, FR-016b) (depends on T022, T024, T025).
+- [ ] T028 [US1] Group the project's font files into families in `apps/web/src/lib/theme-editing/project-fonts.ts`, by names read with `apps/web/src/lib/print-preview/font-metrics.ts` and by file name when that fails; names checked as contracts/theme-source.md guarantee 6 says; damaged files are left out and said to be (research R12).
+- [ ] T029 [US1] Add `use project font` to `apps/web/src/lib/theme-editing/plan-theme-edit.ts` and the font control: declares all four styles and keeps the fonts already available, in one undo step; says which styles are missing and what replaces them; a font that is not available is shown as such (FR-011, FR-011a, FR-011b) (depends on T019, T027, T028).
+- [ ] T030 [US1] Put the button after each value and the popup in the YAML view: `apps/web/src/lib/codemirror/theme/theme-value-widgets.ts` and `apps/web/src/components/theme-editor/theme-value-popup.tsx`; visible lines only, `Alt-Enter`, one press to the choices, name, description, message, default, "Reset to default", documentation link, `Escape` back to the cursor, nothing in the way of typing, selecting or copying, read-only without changes (contracts/ui.md, YAML view; FR-003a) (depends on T026, T027).
+- [ ] T031 [US1] Let warnings, hover and value buttons in `apps/web/src/lib/codemirror/theme/` read finished documents only through `readThemeSource`; `theme-yaml.ts` stays for completion alone (research R6) (depends on T012, T030).
+- [ ] T032 [US1] E2E in `apps/web/e2e/theme-yaml-controls.spec.ts`: a colour, a font, a size and a word by mouse and by keyboard, only the value's text differs, a wrong value stays until a choice, a viewer changes nothing (depends on T029, T030).
+
+**Checkpoint**: the YAML editor is complete and useful without the Design view, and still does everything it did before (FR-003, FR-003b).
+
+---
+
+## Phase 4: User Story 2 - Change the look with ordinary controls (Priority: P1)
+
+**Goal**: the Design view, for members who know neither YAML nor setting names.
+
+**Independent Test**: change a colour, a font, a size and an alignment with the controls only; the sample and an exported PDF show each change.
+
+- [ ] T033 [P] [US2] Store the view and the folding of equal values as browser-only choices in `apps/web/src/hooks/use-editor-preferences.ts`, with the values of data-model.md "Browser preferences" (research R10, FR-002).
+- [ ] T034 [US2] Build the row in `apps/web/src/components/theme-editor/design/setting-row.tsx`: origin icon with tooltip and spoken words, name, control, menu, and the messages of contracts/ui.md; under its name from 240 px, and nothing that makes the page scroll (FR-016a, FR-018) (depends on T014, T027).
+- [ ] T035 [US2] Build the help card in `apps/web/src/components/theme-editor/design/setting-help.tsx`: opens by resting on the name or pressing it, stays when pressed, and has description, accepted values, default and its origin, name in the file and documentation link; text from extensions is shown as text, and links are built only from the facts (FR-006) (depends on T034).
+- [ ] T036 [US2] Build the groups in `apps/web/src/components/theme-editor/design/setting-group.tsx`: common settings, "More settings" with small headings, folding, only open groups drawn (FR-007) (depends on T034).
+- [ ] T037 [US2] Build the Design view in `apps/web/src/components/theme-editor/design/design-view.tsx`: "In this theme" and "All settings", a theme that changes nothing yet, a file that cannot be read with "Show in YAML", unrecognised names with their lines, read-only (FR-007a, FR-017, FR-020) (depends on T036).
+- [ ] T038 [US2] Host both views in `apps/web/src/components/theme-editor/theme-editor.tsx`: Design first, then the last used; the CodeMirror view stays mounted; undo and redo in the header; the sample's message for a value that stops the PDF leads to the setting (FR-001, FR-002, FR-004) (depends on T033, T037).
+- [ ] T039 [US2] Make `apps/web/e2e/demo/site/themes.video.ts` and every existing e2e spec that types in a theme file choose the YAML view first (depends on T038).
+- [ ] T040 [US2] E2E in `apps/web/e2e/theme-design-view.spec.ts`: colour, font, size and alignment by controls, seen in the sample and in an exported PDF; a viewer sees values and changes nothing (depends on T038).
+
+**Checkpoint**: a member can change a theme without YAML.
+
+---
+
+## Phase 5: User Story 3 - Move between Design and YAML without losing anything (Priority: P1)
+
+**Goal**: both views are safe to use on a shared file at the same moment.
+
+**Independent Test**: change one value of a commented file in Design; only that value differs, also while a second member edits in YAML.
+
+- [ ] T041 [US3] Connect the views: "Show in YAML" selects the line and "Show in Design" opens the right group and part and marks the row, in `apps/web/src/components/theme-editor/theme-editor.tsx` and `apps/web/src/lib/codemirror/theme/theme-editor-extensions.ts` (depends on T038).
+- [ ] T042 [US3] Keep a member's unsaved input when a colleague changes or resets the same setting, and never write a stale value, in `apps/web/src/components/theme-editor/controls/use-setting-draft.ts` (depends on T027).
+- [ ] T043 [US3] Follow a lost connection and withdrawn access in the Design view on the same terms as the YAML view, in `apps/web/src/components/theme-editor/design/design-view.tsx` (depends on T037).
+- [ ] T044 [US3] E2E with two members in `apps/web/e2e/theme-two-members.spec.ts`: one in each view, both changes stay, each undo takes back only its own, and one colour drag is one undo step (SC-008) (depends on T041, T042).
+
+**Checkpoint**: all P1 stories work.
+
+---
+
+## Phase 6: User Story 4 - See what this theme changes, and take it back (Priority: P2)
+
+**Goal**: origin, reset, keeping or following a value, and choosing the parent theme.
+
+**Independent Test**: a theme with three settings marks exactly those; a reset one leaves the file, and the sample shows the inherited value.
+
+- [ ] T045 [US4] Give the row's menu its entries and second lines in `apps/web/src/components/theme-editor/design/setting-menu.tsx`: "Always use … in this theme", "Use the value of …", "Reset to default (…)", naming the real source, with changes announced and a refused reset explained (contracts/ui.md, A setting's row; FR-019d, FR-019e) (depends on T019, T034).
+- [ ] T046 [US4] Build the folded list of values equal to the parent's in `apps/web/src/components/theme-editor/design/equal-values.tsx`, with their number, selection of several and "Let 3 follow" (FR-019e, FR-019f) (depends on T037, T045).
+- [ ] T047 [US4] Implement `previewParentChange` in `apps/web/src/lib/theme-editing/parent-change.ts` (contracts/theme-source.md) (depends on T014, T019).
+- [ ] T048 [US4] Build "Based on" and its dialog in `apps/web/src/components/theme-editor/design/parent-theme.tsx`: bundled and project themes, a list of several parents, the values before and after, a missing or circular parent, a theme that extends nothing with the offer to build on the default theme, and the same confirmation when following would change the look (FR-019g, FR-019h) (depends on T046, T047).
+- [ ] T049 [US4] Say what overrides a setting, in `apps/web/src/components/theme-editor/design/setting-row.tsx`: more specific settings, a definition without effect, a project option, and sizes a parent already calculated (FR-020d, FR-020f, SC-004b) (depends on T034).
+- [ ] T050 [US4] E2E in `apps/web/e2e/theme-parents.spec.ts`: follow and keep while the parent changes in another tab, change the parent, a missing parent, and an old full copy (depends on T048).
+
+**Checkpoint**: experiments are safe and parents are understandable.
+
+---
+
+## Phase 7: User Story 5 - Reach any setting (Priority: P2)
+
+**Goal**: all ~670 settings can be found and changed, including those of each heading level.
+
+**Independent Test**: every setting the YAML view offers can be found by group or search and changed in the Design view.
+
+- [ ] T051 [US5] Add the switch of parts in `apps/web/src/components/theme-editor/design/part-switch.tsx` for headings, tables, title page, header and footer with its pages, contents and admonitions: the same in both lists, the choice kept between them, a pencil on parts with changes, the first such part opened by default, and "This theme sets nothing here" (data-model.md: `SettingFact.part`, `SettingFact.side`; contracts/ui.md, Groups with parts; FR-007b) (depends on T036).
+- [ ] T052 [US5] Add "Compare levels" and the six heading sizes side by side in `apps/web/src/components/theme-editor/design/compare-parts.tsx`, in place in either list (depends on T051).
+- [ ] T053 [US5] Add search in `apps/web/src/components/theme-editor/design/setting-search.tsx`: every word must match name, group, part, description or setting name; results name their part; their number is announced; no match offers to clear (FR-009) (depends on T037).
+- [ ] T054 [US5] Show settings of enabled extensions with the extension they belong to, and the families of data-model.md `SettingFamily` (roles, icons, labels, markers) with the names the theme uses and a way to add one, checked as contracts/theme-source.md guarantee 6 says, in `apps/web/src/components/theme-editor/design/setting-families.tsx` (FR-000d, FR-008) (depends on T037).
+- [ ] T055 [US5] Check in `apps/web/tests/components/theme-editor/design/every-setting.test.tsx` that every setting the YAML view completes is drawn in a group, found by its name and has a working control (SC-002) (depends on T051, T053, T054).
+- [ ] T056 [US5] E2E in `apps/web/e2e/theme-design-view.spec.ts`: level 2 colour through the switch, compare levels, search for "contents", a narrow panel (depends on T052, T053).
+- [ ] T057 [US5] Give the owner the list of plain names and descriptions for review, and correct `packages/shared/src/render-config/theme-labels.ts` and `theme-descriptions.ts` accordingly (depends on T006, T055).
+
+**Checkpoint**: nothing requires YAML any more.
+
+---
+
+## Phase 8: User Story 6 - Start a theme from a short file (Priority: P3)
+
+**Goal**: a new theme contains only what the member changes.
+
+**Independent Test**: an export with a new theme file looks like one without a theme; after one change the file has only that setting beside its opening lines.
+
+- [ ] T058 [US6] Replace the seed in `apps/web/src/lib/pdf/theme-seed.ts` with two comment lines and `extends: default`, used by `apps/web/src/components/file-tree/file-tree-actions.tsx`; an empty file's first change also builds on the default theme; existing files are not touched (research R13, FR-024, FR-025) (depends on T013).
+- [ ] T059 [US6] Add a new theme file and themes with parents to the parity suite in `apps/web/e2e/pdf-parity/` and `packages/asciidoc-pdf/tests/integration/parity.integration.test.ts` (SC-007) (depends on T058).
+
+**Checkpoint**: all stories work.
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns
+
+- [ ] T060 Check keyboard, spoken names, announcements and contrast of both views in light and dark, at 240 px and full width, in `apps/web/e2e/theme-accessibility.spec.ts` (FR-026).
+- [ ] T061 Measure in `apps/web/e2e/theme-design-view.spec.ts` that a control answers within 100 ms while the sample renders, and fix what does not (SC-006).
+- [ ] T062 [P] Update `apps/web/AGENTS.md` with the rules later work must know: one way to change a theme file, one judge of values, facts are generated.
+- [ ] T063 [P] Update the theme text on the project website in `site/www/`, the demo project's chapter `apps/api/data/demo-project/chapters/05-exporting-and-themes.adoc` where it describes the editor, and the theme clip in `apps/web/e2e/demo/site/themes.video.ts` for the Design view; run the `no-ai-slop` skill on the text.
+- [ ] T064 Walk through `specs/051-theme-design-view/quickstart.md` by hand, including two people and a real export, and ask the owner to have someone new to themes try the three changes of SC-001.
+- [ ] T065 Check coverage of new code (at least 96% in lines, statements, branches and functions) and run `/code-review` and `/security-review` until nothing relevant is left, covering the checks named in `security-review-plan.md` and `security-review-tasks.md` of `specs/051-theme-design-view/`.
+- [ ] T066 Rebase on origin/main and run the full gate with e2e and the opt-in jobs, as the `quality-gate` skill describes.
+- [ ] T067 Prepare the pull request with before and after screenshots of both views and a clip of a change; ask the owner before pushing.
+
+---
+
+## Dependencies & Execution Order
+
+- **Setup → Foundational → stories.** Phase 2 blocks everything. Inside it: facts (T003–T010), then reading (T011–T017), then editing (T018–T022).
+- **US1** needs only Phase 2.
+- **US2** needs the controls of US1 (T027). **US3** needs US2.
+- **US4** and **US5** need US2 and do not need each other.
+- **US6** needs only T013; its walkthrough is best after US2.
+- **Polish** needs all stories.
+
+```text
+Setup ─▶ Facts ─▶ Reading ─▶ Editing ─▶ US1 ─▶ US2 ─┬▶ US3 ─┐
+                     │                              ├▶ US4 ─┼▶ Polish
+                     │                              └▶ US5 ─┤
+                     └────────────▶ US6 ────────────────────┘
+```
+
+## Parallel Opportunities
+
+- **Setup**: T002 beside T001.
+- **Foundational**: T021 at any time; T011 beside T005 and T006; T016 beside T014; T017 beside T018.
+- **US1**: T023, T025, T026 and T028 together.
+- **US2**: T033 beside T034; T035 and T036 together after T034.
+- **US3**: T041, T042 and T043 together.
+- **US4 and US5** can run side by side once US2 is done; T051 and T053 touch different files.
+- **Polish**: T062 and T063 together.
+
+## Implementation Strategy
+
+1. **Foundation first**: after Phase 2 today's editor is already better. Stop and check the facts against the engine.
+2. **MVP**: US1. The YAML editor has its controls and could stand alone.
+3. **Design view**: US2 and US3 together are the point where Design may open first.
+4. **Then** US4, US5 and US6, and the finish. Everything ships in one pull request.

@@ -97,19 +97,23 @@ After planning, the function applies the edit to a copy and parses it. If any ot
 
 | Kind | Control |
 |---|---|
-| Colour | New `ColourField` in `components/ui`: a swatch button that can show "none", "not accepted" or "calculated", a text field, and the browser's own colour picker behind the button |
+| Colour | New `ColourField` in `components/ui`: a swatch button that can show "none", "not accepted" or "calculated", a text field, and `ColourArea`: a strength-and-brightness area, a hue bar and the theme's own colours |
 | Font, choice, on/off, page size | `Select`, with an extra row for the file's own value when it is not one of the choices |
 | Size, number | `Stepper` with a new typed value, `StepperInput` (role `spinbutton`), and a unit `Select` |
 | Four sides | Four of the above, with a switch between "all sides" and "each side" |
 | Text, expression, unknown | Text field, showing the calculated result where there is one |
 
-**Rationale**: `components/AGENTS.md` asks to extend the shared components. The browser's picker needs no dependency, is accessible, and opens the system's own chooser. It cannot show "no colour" (it shows black), which is why the swatch button carries that state.
+In the YAML popup, a colour shows its `ColourArea` and a choice or font its whole list, so one press reaches the choice.
 
-**Alternatives considered**: *`react-colorful`* (MIT, small): a consistent look, but another dependency for something the browser does.
+**Rationale**: `components/AGENTS.md` asks to extend the shared components. The owner asked for the colour area to appear with one press in the YAML view. The browser's own picker cannot do that: it only opens from its own button, looks different on every system, and shows black for "no colour". The area is two sliders and a gradient, small enough to own.
+
+**Changed on 2026-12-27**, with the mockup: this first chose the browser's picker.
+
+**Alternatives considered**: *`react-colorful`* (MIT, small): a consistent look, but another runtime dependency for about a hundred lines, and it would still need our keyboard names, tokens and swatches.
 
 ## R9. Controls in the YAML view
 
-**Decision**: A small button after each value whose kind is known, plus `Alt-Enter` at the cursor, opens the same control in an `AnchoredPopup`. `Escape` closes it and returns to the cursor. Buttons are drawn for visible lines only. The value's text is no longer replaced by a widget, so selecting and copying always see the file's text.
+**Decision**: A small button after each value whose kind is known, plus `Alt-Enter` at the cursor, opens the control in an `AnchoredPanel`, which gains placement above its anchor when there is no room below. `Escape` closes it and returns to the cursor. Buttons are drawn for visible lines only. The value's text is no longer replaced by a widget, so selecting and copying always see the file's text.
 
 ## R10. Remembering the view
 

@@ -26,7 +26,8 @@ judgeValue(fact, value): Judgement   // the only place that says whether a value
 | Check | Where |
 |---|---|
 | Every documented setting has a fact that agrees with the documentation or a correction | unit |
-| Every fact has a group and a unique label | unit |
+| Every fact has a group, a description, and a label unique within its group, part and side | unit |
+| Every documentation link points to a page and anchor in the extracted documentation | unit |
 | Regenerating changes nothing | existing generated-files gate job |
 | The documentation file is for the same version as the vendored gem | same job |
 | Accepted words, invalid values and their consequences match the renderer | engine |

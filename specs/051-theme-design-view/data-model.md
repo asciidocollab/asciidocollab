@@ -10,8 +10,11 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 |---|---|
 | `key` | Dotted name, such as `heading.h1-font-color` |
 | `group` | The part of the document it belongs to (below) |
-| `label` | Plain name shown to members, unique within its group |
-| `description` | One sentence; may be empty |
+| `part`, `side` | For groups with parts: which part, such as `Level 2` or `Heading row`, and for headers and footers which pages |
+| `section` | Small heading under "More settings", such as Text, Space or Border |
+| `label` | Plain name shown to members, unique within its group, part and side |
+| `description` | One sentence on what it does; never empty |
+| `documentation` | Page and anchor in the renderer's documentation, when it has one |
 | `common` | Whether it is among a group's common settings |
 | `forms` | One or more accepted `ValueForm`s |
 | `defaultValue` | As written in the default theme, when it sets one |
@@ -46,7 +49,7 @@ Settings whose names the author partly chooses: `role.<name>.*`, `admonition.ico
 
 ## SettingGroup
 
-Page · Text · Headings · Links and inline · Lists · Code · Quotes · Admonitions · Sidebars and examples · Tables · Images and captions · Title page · Contents · Header and footer · Footnotes and index · Fonts · Roles · Extensions. The order is fixed. Every fact belongs to exactly one.
+Page · Text · Headings · Links and inline · Lists · Code · Quotes · Admonitions · Sidebars and examples · Tables · Images and captions · Title page · Contents · Header and footer · Footnotes and index · Fonts · Roles · Extensions. The order is fixed. Every fact belongs to exactly one. A group may have ordered parts, of which the first is the general one; `contracts/ui.md` lists them. A setting of a part follows the setting of the same name in the general part through `fallsBackTo`.
 
 ## ThemeSource (derived from the text)
 

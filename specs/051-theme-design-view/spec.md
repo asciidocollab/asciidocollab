@@ -28,6 +28,7 @@ What the editor knows about those settings is not good enough to build controls 
 - Q: Should the font list let members pick font files they have uploaded to the project? → A: Yes; picking one also declares it in the theme. Uploading from the font list is not included.
 - Q: How should the Design view treat defined values that equal the inherited ones? → A: The member decides. A theme can extend another theme, so what is inherited changes whenever that theme changes; an equal value may be deliberate.
 - Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
+- Owner's decisions on the approved mockup: the origin of a value is an icon with a tooltip, not text; heading levels and similar parts have a switch that is the same in both lists; one press in the YAML view reaches the colour area; help opens from the setting's name; "Always use A4 in this theme" and "Reset to default (A4)" replace "Keep fixed" and "Reset".
 - Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -113,7 +114,7 @@ A member returns to a theme after some weeks. Each control shows whether the the
 6. **Given** a defined value that equals the inherited one, **When** the member views it, **Then** they see that it is the same as the parent theme for now, and can keep it fixed here or let it follow the parent.
 7. **Given** a theme that extends another theme in the project, **When** the parent's heading colour changes, **Then** settings that follow the parent show the new colour here and in the sample, and settings fixed here do not change.
 8. **Given** a member about to change which theme this one extends, **When** they choose the new parent, **Then** they see which effective values would change before they confirm.
-9. **Given** a general setting and a more specific one that overrides it, such as a colour for all headings and another for first-level headings, **When** the member views the general one, **Then** they are told where it is overridden and can go there.
+9. **Given** a general setting and a more specific one that overrides it, such as a colour for all headings and another for first-level headings, **When** the member views the general one, **Then** they are told where it is overridden and can compare the values of all levels in place.
 
 ---
 
@@ -130,7 +131,9 @@ A member wants to change something uncommon, such as the dots in the table of co
 1. **Given** any group, **When** the member opens "More settings", **Then** the group's remaining settings appear, each with a plain name and a description where one exists.
 2. **Given** the search field, **When** the member types an everyday word or a theme setting name, **Then** matching settings from all groups are listed under their group.
 3. **Given** a search without matches, **When** the results are shown, **Then** the view says so and offers to clear the search.
-4. **Given** a project with converter extensions that add theme settings, **When** the member opens the Design view, **Then** those settings appear, marked with the extension they belong to.
+4. **Given** the settings of headings, **When** the member chooses level 2, **Then** they see every setting of that level, the common ones first, and the same choice of level in the list of defined settings.
+5. **Given** any setting, **When** the member rests on its name or presses it, **Then** they see what it does, what it accepts, its default and a link to its documentation.
+6. **Given** a project with converter extensions that add theme settings, **When** the member opens the Design view, **Then** those settings appear, marked with the extension they belong to.
 
 ---
 
@@ -195,16 +198,17 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-001**: A theme file MUST offer a Design view and a YAML view of the same content, with the live PDF sample beside either.
 - **FR-002**: A theme file MUST open in the Design view until the member chooses otherwise; the last view chosen MUST be remembered for that member and MUST NOT affect others.
 - **FR-003**: The YAML view MUST keep everything today's editor does.
-- **FR-003a**: The YAML view MUST offer, at each value whose kind is known, the same control the Design view offers for that setting. It MUST be usable by mouse and keyboard, and MUST NOT get in the way of editing the text.
+- **FR-003a**: The YAML view MUST offer, at each value whose kind is known, the same control the Design view offers for that setting. One press or one key MUST show the choices themselves, such as the colour area or the list of words. It MUST be usable by mouse and keyboard, and MUST NOT get in the way of editing the text.
 - **FR-003b**: The controls in the YAML view MUST be deliverable before, and work without, the Design view.
 - **FR-004**: Switching views MUST NOT change the file.
 
 **Controls**
 
 - **FR-005**: Both views MUST offer a control suited to each kind of value: colour, font, size or spacing, number, fixed choice, on/off and free text.
-- **FR-006**: Every control MUST have a plain-language name. Its description and theme setting name MUST be available on request.
+- **FR-006**: Every control MUST have a plain-language name. Its description, accepted values, default, theme setting name and documentation link MUST open from that name, in one step.
 - **FR-007**: Settings MUST be grouped by the part of the document they affect, with common settings first and the rest under "More settings".
 - **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones.
+- **FR-007b**: Settings that repeat for several parts, such as heading levels, table rows, and the header and footer of right-hand and left-hand pages, MUST be shown one part at a time, in the same way in the list of defined settings and in all settings, with the parts the theme changes marked. Members MUST be able to compare one setting across the parts that share it.
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
@@ -226,7 +230,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 **Origin of values**
 
-- **FR-018**: Each control MUST show whether its value is set in this theme or inherited, by more than colour alone.
+- **FR-018**: Each control MUST show whether its value is set in this theme or inherited, by an icon with a tooltip and the same words for assistive technology.
 - **FR-019**: An inherited value MUST be the one the renderer would use, given the theme's own parent. Where it cannot be determined, the control MUST say so.
 - **FR-019a**: Inherited values MUST come from the whole chain of themes this one extends, in the renderer's own order, and each MUST name the theme it comes from.
 - **FR-019b**: When any theme in the chain changes, the inherited values and the sample MUST follow without reopening the file.
