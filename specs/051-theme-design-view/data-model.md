@@ -20,6 +20,8 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 | `defaultValue` | As written in the default theme, when it sets one |
 | `fallsBackTo` | Settings the converter uses, in order, when this one is not set |
 | `sameAs` | Other names of the same setting (older names) |
+| `followsText` | Set when the surrounding text decides while the setting has no value |
+| `effect` | Set when the renderer never reads the setting itself: only calculations use it, or nothing does |
 | `overrides` | More general settings this one wins over, and when (always, or only for prepress) |
 | `onInvalid` | `ignored`, `misrendered` or `fails`, with what is used instead |
 | `source` | `documentation`, `renderer` or `correction` |
@@ -35,17 +37,19 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 | `font` | A family name |
 | `length` | Accepted units; whether negative; range if limited |
 | `number` | Whether whole; range if limited |
-| `choice` | Words, each with a plain name |
+| `choice` | Words; `wordLabel` gives each a plain name |
 | `flag` | On or off, with the words that mean each |
-| `sides` | A form repeated for 1 to 4 parts, with the order of the parts |
+| `sides` | A form repeated for 1 to 4 parts, with the order of the parts, the numbers of values allowed, and parts without effect |
 | `pair` | Two values, such as width and height |
-| `text` | Free text, and whether it is AsciiDoc |
+| `list` | A list of values, with a name for each when their number is fixed |
+| `text` | Free text, what it means to the renderer (AsciiDoc, widths, a language …), and whether a number needs quotes |
 | `image` | An image macro or path |
+| `map` | Values under names of the author, such as the font catalogue; never judged |
 | `unknown` | Shown as written, never judged |
 
 ## SettingFamily
 
-Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `ulist.marker.<type>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts. Roles and custom admonitions can be added, renamed and removed by members; a name is unique in its family across the theme and its parents, ignoring capitals, and its allowed characters depend on the family (research R14); fonts are declared through the font control; list markers have fixed names. A name that was added but has no value yet exists only in the open editor.
+Settings whose names the author partly chooses: `role.<name>.*`, `admonition.icon.<name>.*`, `admonition.label.<name>.*`, `font.catalog.<family>.*`. A family has a name pattern and the facts of the properties it accepts. Roles and custom admonitions can be added, renamed and removed by members; a name is unique in its family across the theme and its parents, ignoring capitals, and its allowed characters depend on the family (research R14); fonts are declared through the font control. The five list markers have fixed names, so each has facts of its own. A name that was added but has no value yet exists only in the open editor.
 
 ## SettingGroup
 

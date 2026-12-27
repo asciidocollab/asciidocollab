@@ -179,9 +179,14 @@ export interface SettingFact extends Omit<GeneratedSettingFact, 'onInvalid'> {
 /** Settings whose names the theme's author partly chooses, such as those of a role. */
 export interface SettingFamily {
   /** Which kind of thing the names stand for. */
-  readonly id: 'role' | 'admonition' | 'list-marker' | 'font';
+  readonly id: 'role' | 'admonition' | 'font';
   /** What every name of the family starts with, once for each block it is written in. */
   readonly prefixes: readonly string[];
-  /** The names, where they are fixed. Absent when the author invents them. */
-  readonly names?: readonly string[];
 }
+
+/** The families whose names authors choose. */
+export const SETTING_FAMILIES: readonly SettingFamily[] = [
+  { id: 'role', prefixes: ['role.'] },
+  { id: 'admonition', prefixes: ['admonition.icon.', 'admonition.label.'] },
+  { id: 'font', prefixes: ['font.catalog.'] },
+];

@@ -11,31 +11,15 @@
  * "what does this line assign", which is a different question with a different answer on every key a
  * hover would actually land on.
  *
- * The tooltip never renders empty. A description is hand-written prose and not every catalogue key
- * has one yet, but every descriptor carries its value kind and most carry the renderer's default —
- * facts worth showing on their own. A hover that silently does nothing reads as a broken feature
- * rather than a missing string, so an undescribed key still gets its kind, its default and its
- * permitted values.
- *
  * Split into a pure resolver and a DOM builder so both are testable without mounting a view: the
  * question "which key is under this offset, and what do we know about it" is the part that can be
  * wrong, and driving a real CodeMirror hover to ask it would test the framework instead.
  */
 import { hoverTooltip, type Tooltip } from '@codemirror/view';
-import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
+import { findSetting, type SettingFact } from '@asciidocollab/shared/theme';
 import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
+import { acceptedText } from '@/lib/theme-editing/setting-text';
 import type { ThemeSettingsGetter } from '@/lib/codemirror/completions/theme-key';
-
-/** How each value kind reads in prose, for the line shown when no description has been written. */
-const KIND_LABELS: Readonly<Record<ThemeSettingDescriptor['valueKind'], string>> = {
-  colour: 'A colour, written as `RRGGBB`, `#RGB`, or a CMYK array.',
-  font: 'A font family name, which must be registered in the font catalogue.',
-  measurement: 'A length, in points unless another unit is given.',
-  keyword: 'One of a fixed set of words.',
-  number: 'A number.',
-  boolean: 'Either true or false.',
-  string: 'A text value.',
-};
 
 /** What a hover found: the range to anchor to, and the setting to describe. */
 export interface ThemeHover {
@@ -46,7 +30,7 @@ export interface ThemeHover {
   /** The full dotted key, which the line under the pointer carries only the last segment of. */
   readonly key: string;
   /** Everything known about the setting. */
-  readonly descriptor: ThemeSettingDescriptor;
+  readonly fact: SettingFact;
   /** True when the pointer was over the key, false when over its value. */
   readonly overKey: boolean;
 }
@@ -62,7 +46,7 @@ export interface ThemeHover {
 export function themeHoverAt(
   text: string,
   position: number,
-  settings: readonly ThemeSettingDescriptor[],
+  settings: readonly SettingFact[],
 ): ThemeHover | null {
   // The VALUE side counts too: `font-style: italic` is where an author most wants to know which
   // other words are legal, and that is the one moment completion has already closed.
@@ -73,17 +57,17 @@ export function themeHoverAt(
   );
   if (hit === undefined) return null;
 
-  const descriptor = themeSetting(hit.key, settings);
+  const found = findSetting(hit.key, settings);
   // An unrecognised key gets nothing. The linter already underlines it with a message saying so, and
   // a tooltip repeating "unknown" would be a second voice saying less.
-  if (descriptor === undefined) return null;
+  if (found === undefined) return null;
 
   const overKey = position >= hit.keyFrom && position <= hit.keyTo;
   return {
     from: overKey ? hit.keyFrom : hit.valueFrom,
     to: overKey ? hit.keyTo : hit.valueTo,
     key: hit.key,
-    descriptor,
+    fact: found.fact,
     overKey,
   };
 }
@@ -99,21 +83,12 @@ export function themeHoverAt(
  * @returns The text of each line, which {@link renderThemeHover} styles by position.
  */
 export function themeHoverLines(hover: ThemeHover): string[] {
-  const { key, descriptor } = hover;
-  const lines = [
-    key,
-    // Falls back to the kind rather than rendering nothing — see the file header.
-    descriptor.description === '' ? KIND_LABELS[descriptor.valueKind] : descriptor.description,
-  ];
-  if (descriptor.permittedValues !== undefined && descriptor.permittedValues.length > 0) {
-    lines.push(`One of: ${descriptor.permittedValues.join(', ')}`);
-  }
-  if (descriptor.defaultValue !== undefined) {
-    lines.push(`Default: ${descriptor.defaultValue}`);
-  }
-  if (descriptor.contributedBy !== undefined) {
-    lines.push(`Contributed by the ${descriptor.contributedBy} extension.`);
-  }
+  const { key, fact } = hover;
+  const accepted = acceptedText(fact);
+  const lines = [key, fact.description];
+  if (accepted !== undefined) lines.push(`Accepts ${accepted}.`);
+  if (fact.defaultValue !== undefined) lines.push(`Default: ${fact.defaultValue}`);
+  if (fact.contributedBy !== undefined) lines.push(`Contributed by the ${fact.contributedBy} extension.`);
   return lines;
 }
 

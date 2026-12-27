@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { THEME_SETTINGS, canonicalThemeKey, isKnownThemeKey } from '../../src/render-config/theme-catalogue';
+import { canonicalThemeKey, findSetting, themeSettingFacts } from '../../src/render-config/theme-catalogue';
 
 const GEM_ROOT = path.join(
   __dirname,
@@ -40,24 +40,17 @@ function readConverterKeys(): string {
 const theme = readFileSync(path.join(gemDirectory(), 'data/themes/default-theme.yml'), 'utf8');
 const converterSource = readConverterKeys();
 
-describe('theme descriptor catalogue — coverage of the gem', () => {
+describe('the theme settings — coverage of the gem', () => {
   it('offers no key the renderer does not recognise', () => {
     // Checked against BOTH halves of what "the renderer recognises" means: a key it is given a value
-    // for in the default theme, or a key its own code reads. Either is evidence; neither alone is
-    // the set. A key supported by neither is one we invented.
-    //
-    // The two are matched differently on purpose. The theme is searched by LEAF, because its nesting
-    // is not the catalogue's nesting. The converter is searched by the WHOLE key flattened, because
-    // that is literally the identifier Ruby writes — which makes it the stricter of the two, and the
-    // reason a code-only key cannot slip through on a leaf that merely looks familiar.
-    const flattenedTheme = canonicalThemeKey(theme);
-    const flattenedSource = canonicalThemeKey(converterSource);
-    const invented = THEME_SETTINGS.filter((descriptor) => {
-      const canonical = canonicalThemeKey(descriptor.key);
-      if (flattenedSource.includes(canonical)) return false;
-      const leaf = canonicalThemeKey(descriptor.key.slice(descriptor.key.lastIndexOf('.') + 1));
-      return !flattenedTheme.includes(leaf);
-    }).map((descriptor) => descriptor.key);
+    // for in the default theme, or a key its own code reads. The converter builds many names from parts,
+    // such as a block and `_font_kerning`, so for those only the property is looked for. That each of
+    // them has an effect is proven by rendering, in the engine suite.
+    const known = canonicalThemeKey(theme) + canonicalThemeKey(converterSource);
+    const invented = themeSettingFacts().filter(({ key }) => {
+      const property = canonicalThemeKey(key.slice(key.lastIndexOf('.') + 1)).replace(/^(?:h[1-6]|term)_/, '');
+      return !known.includes(canonicalThemeKey(key)) && !known.includes(property);
+    }).map(({ key }) => key);
     expect(invented).toEqual([]);
   });
 
@@ -73,7 +66,7 @@ describe('theme descriptor catalogue — coverage of the gem', () => {
       'toc.hanging-indent',
       'page.column-gap',
     ]) {
-      expect(isKnownThemeKey(key)).toBe(true);
+      expect(findSetting(key)).toBeDefined();
     }
   });
 
@@ -81,9 +74,9 @@ describe('theme descriptor catalogue — coverage of the gem', () => {
     // The renderer joins nested keys with `_` and normalises `-` to `_`, so it cannot distinguish
     // these three. The catalogue must not either, or an author gets underlined for choosing a
     // nesting the catalogue happens not to use — which is what the reported theme did.
-    expect(isKnownThemeKey('page-numbering.start-at')).toBe(true);
-    expect(isKnownThemeKey('page.numbering.start-at')).toBe(true);
-    expect(isKnownThemeKey('page_numbering_start_at')).toBe(true);
+    expect(findSetting('page-numbering.start-at')).toBeDefined();
+    expect(findSetting('page.numbering.start-at')).toBeDefined();
+    expect(findSetting('page_numbering_start_at')).toBeDefined();
   });
 
   it('covers at least 90% of the settings the default theme sets', () => {
@@ -107,7 +100,7 @@ describe('theme descriptor catalogue — coverage of the gem', () => {
     };
     walk(parsed, '');
 
-    const missing = settings.filter((path) => !isKnownThemeKey(path));
+    const missing = settings.filter((path) => findSetting(path) === undefined);
     expect(settings.length).toBeGreaterThan(100);
     expect(1 - missing.length / settings.length).toBeGreaterThanOrEqual(0.9);
   });

@@ -1,0 +1,189 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseThemeDocument } from '../../src/print-appearance/parse-theme';
+import { judgeName, judgeValue, judgeWrittenValue, type JudgementContext } from '../../src/render-config/judge-theme-value';
+import type { SettingFact } from '../../src/render-config/setting-fact';
+import { findSetting } from '../../src/render-config/theme-catalogue';
+
+function setting(key: string): SettingFact {
+  const found = findSetting(key);
+  if (!found) throw new Error(`no setting ${key}`);
+  return found.fact;
+}
+const judge = (key: string, written: string, context?: JudgementContext) => judgeWrittenValue(setting(key), written, context);
+
+/** A setting that takes only numbers from 0 to 5. */
+const limited = (kind: 'number' | 'length'): SettingFact => ({
+  ...setting('base.font-size'),
+  forms: [kind === 'number' ? { kind, min: 0, max: 5 } : { kind, units: ['pt'], min: 0, max: 5 }],
+});
+
+describe('judging a value', () => {
+  it.each([
+    ['base.font-color', '333333'],
+    ['base.font-color', '000000'],
+    ['base.font-color', "'333333'"],
+    ['base.font-color', '#333'],
+    ['base.font-color', 'f00'],
+    ['base.font-color', '0'],
+    ['base.font-color', '[0, 0, 0, 50]'],
+    ['base.font-color', "['10%', '0%', '0%', '50%']"],
+    ['base.font-color', '[255, 128, 0]'],
+    ['page.background-color', 'transparent'],
+    ['base.font-size', '10.5'],
+    ['base.font-size', '0.5in'],
+    ['link.font-size', '1.2em'],
+    ['link.font-size', '90%'],
+    ['base.line-height', '1.4'],
+    ['page.columns', '2'],
+    ['page.size', 'A4'],
+    ['page.size', 'letter'],
+    ['page.size', '[200, 300]'],
+    ['page.margin', '0.5in'],
+    ['page.margin', '[0.5in, 1cm, 20]'],
+    ['page.margin', '[1, 2, 3, 4, 5]'],
+    ['code.border-width', '[1, 2]'],
+    ['footer.vertical-align', '[top, -3]'],
+    ['quotes', "['a', 'b', 'c', 'd']"],
+    ['image.caption.max-width', 'fit-content(50%)'],
+    ['title-page', 'false'],
+    ['base.hyphens', 'true'],
+    ['base.hyphens', 'de'],
+    ['base.hyphens', 'en_us'],
+    ['cover.front.image', 'image:cover.png[]'],
+    ['admonition.icon.tip.name', 'fas-fire'],
+    ['kbd.separator', "'+'"],
+    ['kbd.separator', "'5'"],
+    ['footer.recto.right.content', "'{page-number} costs $5'"],
+    ['base.font-family', 'Anything'],
+    ['base.font-size', ''],
+    ['base.font-size', '~'],
+  ])('accepts %s: %s', (key, written) => {
+    expect(judge(key, written)).toEqual({ state: 'accepted' });
+  });
+
+  it.each([
+    ['page.size', 'bananas', { outcome: 'ignored', uses: 'A4' }],
+    ['base.font-color', 'green', { outcome: 'fails' }],
+    ['base.font-color', '33333', { outcome: 'misrendered', uses: '033333' }],
+    ['base.font-color', "'ff000080'", { outcome: 'misrendered', uses: 'FF0000' }],
+    ['base.font-color', 'transparent', { outcome: 'fails' }],
+    ['base.font-color', '[1, 2]', { outcome: 'fails' }],
+    ['base.font-color', '[300, 0, 0]', { outcome: 'fails' }],
+    ['base.font-color', '[a, 0, 0]', { outcome: 'fails' }],
+    ['base.font-color', '#ff000080', { outcome: 'ignored' }],
+    ['base.font-size', "'17'", { outcome: 'fails' }],
+    ['base.font-size', '17 pt', { outcome: 'fails' }],
+    ['base.font-size', '2em', { outcome: 'fails' }],
+    ['base.font-size', '[10, 12]', { outcome: 'fails' }],
+    ['base.font-size', '-$base-font-color', { outcome: 'fails' }],
+    ['base.font-style', 'normal_italic', { outcome: 'fails' }],
+    ['base.font-style', 'true', { outcome: 'fails' }],
+    ['base.line-height', 'wide', { outcome: 'fails' }],
+    ['page.margin', '[]', { outcome: 'misrendered' }],
+    ['code.border-width', '[1]', { outcome: 'misrendered' }],
+    ['kbd.separator', '5', { outcome: 'ignored' }],
+    ['base.hyphens', "'true'", { outcome: 'ignored' }],
+    ['quotes', '[a, b]', { outcome: 'fails' }],
+    ['base.font-size', '[1, 2', { outcome: 'fails' }],
+  ])('does not accept %s: %s', (key, written, consequence) => {
+    const known = { values: new Map<string, unknown>([['base_font_color', undefined]]) };
+    expect(judge(key, written, written.includes('$') ? known : undefined)).toEqual({ state: 'not-accepted', ...consequence });
+  });
+
+  it('knows the fonts of the theme, when it is told them, and those every PDF reader has', () => {
+    const fonts = new Set(['Noto Serif']);
+    expect(judge('base.font-family', 'Noto Serif', { fonts }).state).toBe('accepted');
+    expect(judge('base.font-family', 'Helvetica', { fonts }).state).toBe('accepted');
+    expect(judge('base.font-family', 'Comic Sans', { fonts })).toEqual({ state: 'not-accepted', outcome: 'fails' });
+  });
+
+  it('works out arithmetic, and judges the result', () => {
+    expect(judge('base.font-size', '10 * 1.2')).toEqual({ state: 'calculated', result: 12 });
+    expect(judge('page.margin', '[round(10.4), 2]')).toEqual({ state: 'calculated', result: [10, 2] });
+    expect(judge('base.font-size', '10 * wide').state).toBe('not-accepted');
+  });
+
+  it('judges a reference only when its value is known', () => {
+    expect(judge('heading.font-color', '$base-font-color')).toEqual({ state: 'calculated' });
+    const values = new Map<string, unknown>([['base_font_color', '333333'], ['base_font_size', 10]]);
+    expect(judge('heading.font-color', '$base-font-color', { values })).toEqual({ state: 'calculated', result: '333333' });
+    expect(judge('link.font-size', '$base-font-size * 2', { values })).toEqual({ state: 'calculated', result: 20 });
+    expect(judge('heading.font-color', '$nothing', { values })).toEqual({ state: 'not-accepted', outcome: 'fails' });
+  });
+
+  it('does not judge what it does not know', () => {
+    expect(judgeValue({ ...setting('base.font-size'), forms: [{ kind: 'unknown' }] }, 'anything')).toEqual({ state: 'not-judged' });
+    expect(judge('font.catalog', '5')).toEqual({ state: 'not-judged' });
+  });
+
+  it('keeps to the limits of a setting that has them', () => {
+    for (const kind of ['number', 'length'] as const) expect([-1, 0, 5, 6].map((value) => judgeValue(limited(kind), value).state)).toEqual(['not-accepted', 'accepted', 'accepted', 'not-accepted']);
+  });
+
+  it('takes the time of a glance for a long value made to slow it down', () => {
+    const started = performance.now();
+    for (const value of [`${'1'.repeat(50_000)}x`, `fit-content(${'9'.repeat(50_000)}`, `${' '.repeat(50_000)}em`]) judgeValue(setting('image.caption.max-width'), value);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+const REPOSITORY = path.join(__dirname, '../../../..');
+
+/** Every theme of the project's own files. */
+function themesOf(directory: string): readonly string[] {
+  return readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('theme.yml') && !file.includes('node_modules') && !file.includes('.next'))
+    .map((file) => path.join(directory, file));
+}
+
+describe('the themes of the repository', () => {
+  const themes = ['apps/api/data', 'apps/web/e2e', 'site/video'].flatMap((directory) => themesOf(path.join(REPOSITORY, directory)));
+
+  it('are found', () => {
+    expect(themes.length).toBeGreaterThan(15);
+  });
+
+  it.each(themes.map((file) => path.relative(REPOSITORY, file)))('have no value that is called wrong: %s', (file) => {
+    const parsed = parseThemeDocument(readFileSync(path.join(REPOSITORY, file), 'utf8'));
+    if (!parsed.ok) throw new Error(parsed.failure.message);
+    const wrong = parsed.theme.entries.filter(({ key, value }) => {
+      const found = findSetting(key);
+      return found && judgeValue(found.fact, value).state === 'not-accepted';
+    });
+    expect(wrong).toEqual([]);
+  });
+});
+
+describe('judging a name', () => {
+  it.each([
+    ['role', 'warning'],
+    ['role', 'my-role2'],
+    ['admonition', 'my_type'],
+    ['font', 'Noto Serif'],
+  ] as const)('allows the %s %s', (family, name) => {
+    expect(judgeName(family, name)).toBeUndefined();
+  });
+
+  it.each([
+    ['role', 'my_role', 'underscore'],
+    ['admonition', 'my-type', 'hyphen'],
+    ['role', '2nd', 'characters'],
+    ['role', 'my role', 'characters'],
+    ['role', '', 'characters'],
+    ['role', '__proto__', 'characters'],
+    ['role', 'a: b\nc', 'characters'],
+    ['admonition', 'é', 'characters'],
+    ['font', 'a#b', 'characters'],
+    ['role', 'a'.repeat(65), 'characters'],
+  ] as const)('refuses the %s %j', (family, name, problem) => {
+    expect(judgeName(family, name)).toBe(problem);
+  });
+
+  it('refuses one that exists, also when only capitals differ', () => {
+    const taken = { theme: ['warn'], parents: ['lead'] };
+    expect(judgeName('role', 'Warn', taken)).toBe('in-theme');
+    expect(judgeName('role', 'LEAD', taken)).toBe('in-parent');
+    expect(judgeName('role', 'other', taken)).toBeUndefined();
+  });
+});

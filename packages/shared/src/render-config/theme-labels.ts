@@ -1,0 +1,539 @@
+/**
+ * @file The plain names of theme settings: which part of the document each belongs to, what it is
+ * called there, and what its words are called.
+ *
+ * Nine hundred settings are a few dozen places (`sidebar.title.`, `table.head.`) times a few dozen
+ * properties (`font-color`, `padding`), so the names are composed from those two lists. A setting whose
+ * composed name would be wrong or unclear has its own in {@link NAMES}. The order of the lists is the
+ * order the settings are shown in.
+ */
+
+import type { SettingGroup, SettingGroupId } from './setting-fact';
+
+const LEVELS = [1, 2, 3, 4, 5, 6];
+/** The two kinds of page that a header or footer differs between, then what they share. */
+const SIDES = ['Right-hand pages', 'Left-hand pages', 'Style'] as const;
+
+/** The parts of a document, in the order they are shown. */
+export const SETTING_GROUPS: readonly SettingGroup[] = [
+  { id: 'page', label: 'Page' },
+  { id: 'text', label: 'Text' },
+  { id: 'headings', label: 'Headings', parts: ['All levels', ...LEVELS.map((level) => `Level ${level}`), 'Chapters and parts'] },
+  { id: 'inline', label: 'Links and inline' },
+  { id: 'lists', label: 'Lists' },
+  { id: 'code', label: 'Code' },
+  { id: 'quotes', label: 'Quotes' },
+  { id: 'admonitions', label: 'Admonitions', parts: ['Every kind', 'Labels', 'One kind'] },
+  { id: 'blocks', label: 'Sidebars and examples' },
+  { id: 'tables', label: 'Tables', parts: ['Whole table', 'Heading row', 'Body rows', 'Footer row'] },
+  { id: 'images', label: 'Images and captions' },
+  { id: 'title-page', label: 'Title page', parts: ['Whole page', 'Title', 'Subtitle', 'Authors', 'Revision'] },
+  { id: 'contents', label: 'Contents', parts: ['All levels', ...LEVELS.map((level) => `Level ${level}`), 'Title', 'Dots'] },
+  { id: 'running-content', label: 'Header and footer', parts: ['Header', 'Footer'], sides: SIDES },
+  { id: 'footnotes', label: 'Footnotes and index' },
+  { id: 'fonts', label: 'Fonts' },
+  { id: 'roles', label: 'Roles' },
+  { id: 'extensions', label: 'Extensions' },
+];
+
+/** Where a run of settings belongs, and how its names and sentences speak of it. */
+export interface SettingPlace {
+  /** What the names of its settings start with. */
+  readonly prefix: string;
+  /** The part of the document. */
+  readonly group: SettingGroupId;
+  /** Which of the group's parts. */
+  readonly part?: string;
+  /** Which of the group's sides. */
+  readonly side?: string;
+  /** Put before a name, in groups that hold several kinds of things: "Sidebar" gives "Sidebar colour". */
+  readonly subject?: string;
+  /** The heading above its settings, instead of the one of each property. */
+  readonly section?: string;
+  /** How a sentence speaks of it, as in "The colour of {the text in sidebars}". */
+  readonly text: string;
+}
+
+/** The captions of one kind of block. */
+const captions = (prefix: string, group: SettingGroupId, of: string, part?: string): SettingPlace => ({
+  prefix: `${prefix}.caption.`,
+  group,
+  ...(part ? { part } : {}),
+  subject: ['quotes', 'lists', 'blocks', 'footnotes'].includes(group) ? `${of[0].toUpperCase()}${of.slice(1)} caption` : 'Caption',
+  section: 'Captions',
+  text: `the captions of ${of}s`,
+});
+
+const COLUMNS = [
+  ['left', 'Left'],
+  ['center', 'Centre'],
+  ['right', 'Right'],
+] as const;
+
+/** The places of a header or a footer. */
+const runningContent = (area: 'header' | 'footer', part: string): readonly SettingPlace[] => [
+  ...(['recto', 'verso'] as const).flatMap((side, index) => [
+    ...COLUMNS.map(([column, subject]): SettingPlace => {
+      const text = `the ${subject.toLowerCase()} part of the ${area} on ${SIDES[index].toLowerCase()}`;
+      return { prefix: `${area}.${side}.${column}.`, group: 'running-content', part, side: SIDES[index], subject, section: `${subject} part`, text };
+    }),
+    { prefix: `${area}.${side}.`, group: 'running-content', part, side: SIDES[index], text: `the ${area} on ${SIDES[index].toLowerCase()}` } satisfies SettingPlace,
+  ]),
+  { prefix: `${area}.`, group: 'running-content', part, side: 'Style', text: `the ${area}` },
+];
+
+/** Every place, in the order they are shown. The longest prefix that fits a setting is its place. */
+export const SETTING_PLACES: readonly SettingPlace[] = [
+  { prefix: 'page.', group: 'page', text: 'pages' },
+  { prefix: 'cover.', group: 'page', section: 'Cover', text: 'the cover' },
+  { prefix: 'section.', group: 'page', text: 'sections' },
+
+  { prefix: 'base.', group: 'text', text: 'all text that has no other setting' },
+  { prefix: 'prose.', group: 'text', text: 'paragraphs' },
+  { prefix: 'block.', group: 'text', text: 'blocks' },
+  { prefix: 'abstract.title.', group: 'text', subject: 'Abstract title', section: 'Abstract', text: 'the title of an abstract' },
+  { prefix: 'abstract.first-line.', group: 'text', subject: 'Abstract first line', section: 'Abstract', text: 'the first line of an abstract' },
+  { prefix: 'abstract.', group: 'text', subject: 'Abstract', section: 'Abstract', text: 'an abstract' },
+  { prefix: 'thematic-break.', group: 'text', subject: 'Dividing line', section: 'Dividing lines', text: 'a dividing line' },
+
+  { prefix: 'heading.', group: 'headings', part: 'All levels', text: 'headings' },
+  ...LEVELS.map((level): SettingPlace => ({ prefix: `heading.h${level}-`, group: 'headings', part: `Level ${level}`, text: `level ${level} headings` })),
+  { prefix: 'heading.chapter.', group: 'headings', part: 'Chapters and parts', text: 'chapters' },
+  { prefix: 'heading.part.', group: 'headings', part: 'Chapters and parts', text: 'parts' },
+
+  { prefix: 'link.', group: 'inline', subject: 'Link', section: 'Links', text: 'links' },
+  { prefix: 'codespan.', group: 'inline', subject: 'Inline code', section: 'Inline code', text: 'code inside a sentence' },
+  { prefix: 'mark.', group: 'inline', subject: 'Highlight', section: 'Highlighted text', text: 'highlighted text' },
+  { prefix: 'kbd.', group: 'inline', subject: 'Key', section: 'Keyboard keys', text: 'keyboard keys' },
+  { prefix: 'button.', group: 'inline', subject: 'Button', section: 'Buttons', text: 'the names of buttons' },
+  { prefix: 'menu.', group: 'inline', subject: 'Menu', section: 'Menus', text: 'the names of menus' },
+
+  { prefix: 'list.', group: 'lists', text: 'lists' },
+  { prefix: 'ulist.marker.', group: 'lists', subject: 'Bullet', section: 'Bullets', text: 'bullets' },
+  ...(
+    [
+      ['disc', 'Filled bullet', 'the filled bullet of the first level'],
+      ['circle', 'Open bullet', 'the open bullet of the second level'],
+      ['square', 'Square bullet', 'the square bullet of the third level'],
+      ['checked', 'Ticked box', 'the box of an item that is done'],
+      ['unchecked', 'Empty box', 'the box of an item that is not done'],
+    ] as const
+  ).map(([type, subject, text]): SettingPlace => ({ prefix: `ulist.marker.${type}.`, group: 'lists', subject, section: 'Bullets', text })),
+  { prefix: 'olist.marker.', group: 'lists', subject: 'Number', section: 'Numbers', text: 'the numbers of a list' },
+  { prefix: 'description-list.term-', group: 'lists', subject: 'Term', section: 'Description lists', text: 'the terms of a description list' },
+  { prefix: 'description-list.', group: 'lists', section: 'Description lists', text: 'description lists' },
+  captions('list', 'lists', 'list'),
+  captions('description-list', 'lists', 'description list'),
+
+  { prefix: 'code.', group: 'code', text: 'code blocks' },
+  { prefix: 'conum.', group: 'code', subject: 'Callout number', section: 'Callouts', text: 'callout numbers' },
+  { prefix: 'callout-list.', group: 'code', subject: 'Explanation', section: 'Callouts', text: 'the list that explains the callout numbers' },
+  captions('code', 'code', 'code block'),
+
+  { prefix: 'quote.', group: 'quotes', subject: 'Quote', section: 'Quotes', text: 'quotes' },
+  { prefix: 'quote.cite.', group: 'quotes', subject: 'Quote source', section: 'Quotes', text: 'the source under a quote' },
+  { prefix: 'verse.', group: 'quotes', subject: 'Verse', section: 'Verses', text: 'verses' },
+  { prefix: 'verse.cite.', group: 'quotes', subject: 'Verse source', section: 'Verses', text: 'the source under a verse' },
+  captions('quote', 'quotes', 'quote'),
+  captions('verse', 'quotes', 'verse'),
+
+  { prefix: 'admonition.', group: 'admonitions', part: 'Every kind', text: 'admonitions' },
+  captions('admonition', 'admonitions', 'admonition', 'Every kind'),
+  { prefix: 'admonition.label.', group: 'admonitions', part: 'Labels', text: 'the labels of admonitions' },
+  { prefix: 'admonition.label.<name>.', group: 'admonitions', part: 'One kind', subject: 'Label', section: 'Label', text: 'the label of this kind of admonition' },
+  { prefix: 'admonition.icon.<name>.', group: 'admonitions', part: 'One kind', subject: 'Icon', section: 'Icon', text: 'the icon of this kind of admonition' },
+
+  { prefix: 'sidebar.', group: 'blocks', subject: 'Sidebar', section: 'Sidebars', text: 'sidebars' },
+  { prefix: 'sidebar.title.', group: 'blocks', subject: 'Sidebar title', section: 'Sidebars', text: 'the titles of sidebars' },
+  { prefix: 'example.', group: 'blocks', subject: 'Example', section: 'Examples', text: 'examples' },
+  captions('example', 'blocks', 'example'),
+
+  { prefix: 'table.', group: 'tables', part: 'Whole table', text: 'tables' },
+  { prefix: 'table.cell.', group: 'tables', part: 'Whole table', text: 'the cells of a table' },
+  { prefix: 'table.asciidoc-cell.', group: 'tables', part: 'Whole table', text: 'cells with AsciiDoc content' },
+  captions('table', 'tables', 'table', 'Whole table'),
+  { prefix: 'table.head.', group: 'tables', part: 'Heading row', text: 'the heading row' },
+  { prefix: 'table.header-cell.', group: 'tables', part: 'Heading row', subject: 'Heading column', section: 'Heading column', text: 'the cells of a heading column' },
+  { prefix: 'table.body.', group: 'tables', part: 'Body rows', text: 'the body rows' },
+  { prefix: 'table.foot.', group: 'tables', part: 'Footer row', text: 'the footer row' },
+
+  { prefix: 'image.', group: 'images', subject: 'Image', section: 'Images', text: 'images' },
+  { prefix: 'image.alt.', group: 'images', subject: 'Missing image text', section: 'Missing images', text: 'the text shown for a missing image' },
+  captions('image', 'images', 'image'),
+  { prefix: 'caption.', group: 'images', subject: 'All captions', section: 'All captions', text: 'the captions of every kind of block' },
+  { prefix: 'svg.', group: 'images', section: 'Drawings', text: 'the text in a drawing' },
+
+  { prefix: 'title-page.', group: 'title-page', part: 'Whole page', text: 'the title page' },
+  { prefix: 'title-page.logo.', group: 'title-page', part: 'Whole page', subject: 'Logo', section: 'Logo', text: 'the logo' },
+  { prefix: 'title-page.title.', group: 'title-page', part: 'Title', text: 'the title' },
+  { prefix: 'title-page.subtitle.', group: 'title-page', part: 'Subtitle', text: 'the subtitle' },
+  { prefix: 'title-page.authors.', group: 'title-page', part: 'Authors', text: 'the authors' },
+  { prefix: 'title-page.revision.', group: 'title-page', part: 'Revision', text: 'the revision line' },
+
+  { prefix: 'toc.', group: 'contents', part: 'All levels', text: 'the table of contents' },
+  ...LEVELS.map((level): SettingPlace => ({ prefix: `toc.h${level}-`, group: 'contents', part: `Level ${level}`, text: `level ${level} headings in the table of contents` })),
+  { prefix: 'toc.title.', group: 'contents', part: 'Title', text: 'the title of the table of contents' },
+  { prefix: 'toc.dot-leader.', group: 'contents', part: 'Dots', text: 'the dots before the page numbers' },
+
+  ...runningContent('header', 'Header'),
+  ...runningContent('footer', 'Footer'),
+
+  { prefix: 'footnotes.', group: 'footnotes', subject: 'Footnote', section: 'Footnotes', text: 'footnotes' },
+  captions('footnotes', 'footnotes', 'footnote'),
+  { prefix: 'index.', group: 'footnotes', subject: 'Index', section: 'Index', text: 'the index' },
+
+  { prefix: 'font.', group: 'fonts', text: 'fonts' },
+  { prefix: 'role.<name>.', group: 'roles', text: 'text with this role' },
+];
+
+/** What a property is called, and the small heading it stands under. */
+export interface PropertyName {
+  /** What the names of the settings end in. */
+  readonly property: string;
+  /** What members read. */
+  readonly label: string;
+  /** The small heading. */
+  readonly section: string;
+}
+
+const under = (section: string, names: Readonly<Record<string, string>>): readonly PropertyName[] =>
+  Object.entries(names).map(([property, label]) => ({ property, label, section }));
+
+/** Every property that several places share, in the order they are shown. */
+export const PROPERTY_NAMES: readonly PropertyName[] = [
+  ...under('Content', { content: 'Content', image: 'Picture', display: 'Shown' }),
+  ...under('Text', {
+    'font-size': 'Size',
+    'font-color': 'Colour',
+    'font-family': 'Font',
+    'font-style': 'Style',
+    'text-align': 'Alignment',
+    'line-height': 'Line spacing',
+    'text-transform': 'Letter case',
+    'font-kerning': 'Kerning',
+    'font-size-min': 'Smallest size',
+  }),
+  ...under('Line under or through the text', { 'text-decoration': 'Line', 'text-decoration-color': 'Line colour', 'text-decoration-width': 'Line width' }),
+  ...under('Position', { align: 'Position', 'vertical-align': 'Height in the space', top: 'Distance from the top', width: 'Width', height: 'Height' }),
+  ...under('Background', { 'background-color': 'Background', 'background-image': 'Background picture' }),
+  ...under('Border', {
+    'border-color': 'Border colour',
+    'border-width': 'Border width',
+    'border-left-width': 'Left line width',
+    'border-style': 'Border style',
+    'border-radius': 'Corner radius',
+    'border-offset': 'Extra space',
+  }),
+  ...under('Space', {
+    padding: 'Inner space',
+    margin: 'Margins',
+    'margin-top': 'Space above',
+    'margin-bottom': 'Space below',
+    'margin-left': 'Space to the left',
+    'margin-right': 'Space to the right',
+    'margin-page-top': 'Space above at the top of a page',
+    'margin-inside': 'Space to the block',
+    'margin-outside': 'Space to the text around it',
+    'item-spacing': 'Space between items',
+    columns: 'Columns',
+    'column-gap': 'Space between columns',
+  }),
+  ...under('Dividing line', {
+    'column-rule-color': 'Dividing line colour',
+    'column-rule-width': 'Dividing line width',
+    'column-rule-style': 'Dividing line style',
+    'column-rule-spacing': 'Space around dividing lines',
+  }),
+  ...under('Caption', { end: 'Side of the block', 'max-width': 'Greatest width' }),
+];
+
+/** The names of settings that cannot be composed, or would be unclear. */
+export const NAMES: Readonly<Record<string, { readonly label: string; readonly section?: string; readonly group?: SettingGroupId }>> = {
+  extends: { label: 'Based on', section: 'Theme', group: 'page' },
+  'page.size': { label: 'Size', section: 'Paper' },
+  'page.layout': { label: 'Orientation', section: 'Paper' },
+  'page.margin-inner': { label: 'Inner margin for print', section: 'Space' },
+  'page.margin-outer': { label: 'Outer margin for print', section: 'Space' },
+  'page.margin-rotated': { label: 'Margins of turned pages', section: 'Space' },
+  'page.background-image.recto': { label: 'Background picture of right-hand pages', section: 'Background' },
+  'page.background-image.verso': { label: 'Background picture of left-hand pages', section: 'Background' },
+  'page.foreground-image': { label: 'Picture over the page', section: 'Background' },
+  'page.numbering.start-at': { label: 'First page with number 1', section: 'Page numbers' },
+  'page.initial-zoom': { label: 'Zoom when opened', section: 'In a PDF reader' },
+  'page.mode': { label: 'View when opened', section: 'In a PDF reader' },
+  'cover.front.image': { label: 'Front cover' },
+  'cover.back.image': { label: 'Back cover' },
+  'section.indent': { label: 'Indent of text under headings', section: 'Space' },
+  'horizontal-rhythm': { label: 'Unit for space to the side', section: 'Used in calculations', group: 'text' },
+  'vertical-rhythm': { label: 'Unit for space above and below', section: 'Used in calculations', group: 'text' },
+  'base.line-height-length': { label: 'Height of one line', section: 'Used in calculations' },
+  'base.font-size-large': { label: 'Large size', section: 'Used in calculations' },
+  'base.font-size-small': { label: 'Small size', section: 'Used in calculations' },
+  'base.border-color': { label: 'Colour of borders and lines', section: 'Border' },
+  'base.border-width': { label: 'Width of borders', section: 'Used in calculations' },
+  'base.border-radius': { label: 'Radius of corners', section: 'Used in calculations' },
+  'base.hyphens': { label: 'Hyphenation', section: 'Text' },
+  quotes: { label: 'Quotation marks', section: 'Text', group: 'text' },
+  'prose.margin-bottom': { label: 'Space after a paragraph', section: 'Paragraphs' },
+  'prose.margin-inner': { label: 'Space between paragraphs', section: 'Paragraphs' },
+  'prose.text-indent': { label: 'First line indent', section: 'Paragraphs' },
+  'prose.text-indent-inner': { label: 'First line indent of following paragraphs', section: 'Paragraphs' },
+  'block.margin-bottom': { label: 'Space after a block', section: 'Space' },
+  'block.anchor-top': { label: 'Space above the target of a link', section: 'Space' },
+  'thematic-break.border-color': { label: 'Dividing line colour' },
+  'thematic-break.border-width': { label: 'Dividing line width' },
+  'thematic-break.border-style': { label: 'Dividing line style' },
+  'thematic-break.padding': { label: 'Space around a dividing line' },
+  'thematic-break.margin-top': { label: 'Space above a dividing line' },
+  'heading.min-height-after': { label: 'Space needed after a heading', section: 'Space' },
+  'heading.chapter.break-before': { label: 'Start chapters on a new page', section: 'Page breaks' },
+  'heading.part.break-before': { label: 'Start parts on a new page', section: 'Page breaks' },
+  'heading.part.break-after': { label: 'New page after the title of a part', section: 'Page breaks' },
+  'link.text-decoration': { label: 'Link line' },
+  'link.text-decoration-color': { label: 'Link line colour' },
+  'link.text-decoration-width': { label: 'Link line width' },
+  'mark.background-color': { label: 'Highlight colour' },
+  'mark.font-color': { label: 'Highlighted text colour' },
+  'mark.font-style': { label: 'Highlighted text style' },
+  'kbd.separator': { label: 'Sign between keys' },
+  'menu.caret-content': { label: 'Sign between menu entries' },
+  'list.indent': { label: 'Indent', section: 'Space' },
+  'list.item-spacing': { label: 'Space between items', section: 'Space' },
+  'list.marker-font-color': { label: 'Colour of bullets and numbers', section: 'Text' },
+  'description-list.term-spacing': { label: 'Space after a term' },
+  'description-list.description-indent': { label: 'Description indent' },
+  'code.line-gap': { label: 'Gap between coloured lines', section: 'Space' },
+  'code.highlight-background-color': { label: 'Highlighted line background', section: 'Background' },
+  'code.linenum-font-color': { label: 'Line number colour', section: 'Text' },
+  'conum.glyphs': { label: 'Look of callout numbers' },
+  'callout-list.marker-font-color': { label: 'Explanation number colour' },
+  'callout-list.margin-top-after-code': { label: 'Space between code and explanations' },
+  'quote.border-left-width': { label: 'Quote line width' },
+  'verse.border-left-width': { label: 'Verse line width' },
+  'admonition.label.min-width': { label: 'Smallest width', section: 'Position' },
+  'admonition.icon.<name>.name': { label: 'Icon' },
+  'admonition.icon.<name>.image': { label: 'Own picture' },
+  'admonition.icon.<name>.stroke-color': { label: 'Icon colour' },
+  'admonition.icon.<name>.size': { label: 'Icon size' },
+  'table.cell.padding': { label: 'Space inside cells', section: 'Space' },
+  'table.cell.line-height': { label: 'Line spacing in cells', section: 'Text' },
+  'table.asciidoc-cell.style': { label: 'Text in AsciiDoc cells', section: 'Text' },
+  'table.grid-color': { label: 'Inner line colour', section: 'Lines between cells' },
+  'table.grid-width': { label: 'Inner line width', section: 'Lines between cells' },
+  'table.grid-style': { label: 'Inner line style', section: 'Lines between cells' },
+  'table.head.cell-padding': { label: 'Space inside cells', section: 'Space' },
+  'table.head.border-bottom-color': { label: 'Colour of the line under the row', section: 'Border' },
+  'table.head.border-bottom-width': { label: 'Width of the line under the row', section: 'Border' },
+  'table.head.border-bottom-style': { label: 'Style of the line under the row', section: 'Border' },
+  'table.body.stripe-background-color': { label: 'Stripe colour', section: 'Background' },
+  'image.border-fit': { label: 'Border goes around' },
+  'image.float-gap': { label: 'Space beside an image in the text' },
+  'image.alt.content': { label: 'Missing image text' },
+  'caption.align': { label: 'All captions: position' },
+  'caption.end': { label: 'All captions: side of the block' },
+  'svg.font-family': { label: 'Drawing font' },
+  'svg.fallback-font-family': { label: 'Drawing replacement font' },
+  'title-page': { label: 'Title page', section: 'Page', group: 'title-page' },
+  'title-page.authors.delimiter': { label: 'Sign between authors', section: 'Content' },
+  'title-page.authors.content-name-only': { label: 'Content for a name alone', section: 'Content' },
+  'title-page.authors.content-with-email': { label: 'Content with an email address', section: 'Content' },
+  'title-page.authors.content-with-url': { label: 'Content with a web address', section: 'Content' },
+  'title-page.revision.delimiter': { label: 'Sign between number and date', section: 'Content' },
+  'toc.indent': { label: 'Indent for each level', section: 'Space' },
+  'toc.hanging-indent': { label: 'Indent of further lines', section: 'Space' },
+  'toc.break-after': { label: 'New page after the contents', section: 'Space' },
+  'toc.dot-leader.content': { label: 'Characters', section: 'Content' },
+  'toc.dot-leader.levels': { label: 'Levels with dots', section: 'Content' },
+  'running-content.start-at': { label: 'First page with a header and footer', section: 'Pages', group: 'running-content' },
+  ...Object.fromEntries(
+    ['header', 'footer'].flatMap((area) => [
+      [`${area}.columns`, { label: 'Widths of the three parts', section: 'Position' }],
+      [`${area}.recto.columns`, { label: 'Widths of the three parts', section: 'Position' }],
+      [`${area}.verso.columns`, { label: 'Widths of the three parts', section: 'Position' }],
+      [`${area}.content-margin`, { label: 'Margins of the text', section: 'Space' }],
+      [`${area}.recto.content-margin`, { label: 'Margins of the text', section: 'Space' }],
+      [`${area}.verso.content-margin`, { label: 'Margins of the text', section: 'Space' }],
+      [`${area}.image-vertical-align`, { label: 'Height of pictures in the space', section: 'Position' }],
+      [`${area}.sectlevels`, { label: 'Heading levels it can name', section: 'Content' }],
+      [`${area}.title-style`, { label: 'Way titles are written', section: 'Content' }],
+      ...['recto', 'verso'].flatMap((side) => COLUMNS.map(([column, label]) => [`${area}.${side}.${column}.content`, { label }])),
+    ]),
+  ),
+  'footnotes.margin-top': { label: 'Space above the footnotes' },
+  'footnotes.item-spacing': { label: 'Space between footnotes' },
+  'font.catalog': { label: 'Fonts of this theme', section: 'Fonts' },
+  'font.fallbacks': { label: 'Fonts for missing characters', section: 'Fonts' },
+};
+
+/** The settings shown before "More settings" is opened. */
+export const COMMON_SETTINGS: ReadonlySet<string> = new Set([
+  ...['size', 'layout', 'margin'].map((name) => `page.${name}`),
+  ...['font-family', 'font-size', 'font-color', 'text-align', 'line-height'].map((name) => `base.${name}`),
+  ...['heading.', ...LEVELS.map((level) => `heading.h${level}-`)].flatMap((prefix) => ['font-color', 'font-family', 'font-style'].map((name) => prefix + name)),
+  ...LEVELS.map((level) => `heading.h${level}-font-size`),
+  'heading.chapter.break-before',
+  'heading.part.break-before',
+  'link.font-color', 'link.text-decoration', 'codespan.font-color', 'codespan.background-color', 'mark.background-color',
+  'list.indent', 'list.item-spacing', 'list.marker-font-color',
+  'code.font-family', 'code.font-size', 'code.background-color', 'code.border-color',
+  'quote.border-color', 'quote.border-left-width', 'quote.font-size', 'quote.font-color',
+  'admonition.background-color', 'admonition.column-rule-color', 'admonition.font-color',
+  'admonition.label.font-color', 'admonition.label.font-style', 'admonition.label.text-transform',
+  'admonition.icon.<name>.name', 'admonition.icon.<name>.stroke-color', 'admonition.label.<name>.font-color',
+  ...['sidebar', 'example'].flatMap((block) => [`${block}.background-color`, `${block}.border-color`]),
+  'table.border-color', 'table.border-width', 'table.font-size', 'table.cell.padding',
+  ...['table.head', 'table.foot'].flatMap((row) => [`${row}.background-color`, `${row}.font-color`, `${row}.font-style`]),
+  'table.body.background-color', 'table.body.stripe-background-color',
+  'image.align', 'caption.font-size', 'caption.font-color', 'caption.font-style',
+  'title-page.background-color', 'title-page.text-align', 'title-page.logo.image',
+  ...['title', 'subtitle', 'authors', 'revision'].flatMap((part) => [`title-page.${part}.font-size`, `title-page.${part}.font-color`]),
+  'toc.indent', 'toc.font-size', 'toc.font-color', 'toc.title.font-size', 'toc.title.font-color', 'toc.dot-leader.content', 'toc.dot-leader.font-color',
+  ...LEVELS.flatMap((level) => [`toc.h${level}-font-size`, `toc.h${level}-font-color`, `toc.h${level}-font-style`]),
+  ...['header', 'footer'].flatMap((area) => [
+    ...['recto', 'verso'].flatMap((side) => COLUMNS.map(([column]) => `${area}.${side}.${column}.content`)),
+    ...['height', 'font-size', 'font-color'].map((name) => `${area}.${name}`),
+  ]),
+  'footnotes.font-size', 'index.columns', 'font.catalog',
+  ...['font-color', 'background-color', 'font-style', 'font-size'].map((name) => `role.<name>.${name}`),
+]);
+
+/** The order words are shown in, for those that have one: the usual ones first, and sides from left to right. */
+const WORD_ORDER = [
+  'A4', 'A5', 'A3', 'LETTER', 'LEGAL',
+  'portrait', 'landscape', 'normal', 'bold', 'italic', 'bold_italic', 'normal_italic',
+  'none', 'underline', 'line-through', 'solid', 'dashed', 'dotted', 'double',
+  'uppercase', 'lowercase', 'capitalize', 'smallcaps',
+  'left', 'center', 'right', 'justify', 'top', 'middle', 'bottom', 'inherit',
+];
+
+const wordPlace = (word: string): number => (WORD_ORDER.includes(word) ? WORD_ORDER.indexOf(word) : WORD_ORDER.length);
+
+/**
+ * Puts the words of a setting in the order they are shown in.
+ *
+ * @param words - The words, in any order.
+ * @returns The same words. Those without a known place keep their order, after the others.
+ */
+export function orderWords(words: readonly string[]): readonly string[] {
+  return words.toSorted((a, b) => wordPlace(a) - wordPlace(b));
+}
+
+/** What a word of a setting is called, where it means the same everywhere. */
+const WORDS: Readonly<Record<string, string>> = {
+  bold_italic: 'Bold italic',
+  normal_italic: 'Italic, not bold',
+  uppercase: 'Capitals',
+  lowercase: 'Small letters',
+  capitalize: 'Capital first letters',
+  smallcaps: 'Small capitals',
+  center: 'Centre',
+  justify: 'Justified',
+  'line-through': 'Strikethrough',
+  inherit: 'Same as the block',
+  auto: 'Automatic',
+  toc: 'Contents',
+  'after-toc': 'After the contents',
+  title: 'Title page',
+  body: 'First chapter',
+  cover: 'Front cover',
+  circled: 'Number in a circle',
+  filled: 'Number in a filled circle',
+};
+/** What a word is called for certain settings only. The first pattern that fits decides. */
+const WORDS_OF: readonly (readonly [settings: RegExp, words: Readonly<Record<string, string>>])[] = [
+  [/font-kerning$/, { normal: 'On', none: 'Off' }],
+  [/text-transform$/, { none: 'As written' }],
+  [/\.display$/, { none: 'Hidden' }],
+  [/break-(before|after)$/, { always: 'Always', auto: 'Only when needed', avoid: 'Never' }],
+  [/^heading\.min-height-after$/, { auto: 'As much as the next block needs' }],
+  [/^footnotes\.margin-top$/, { auto: 'At the bottom of the page' }],
+  [/max-width$/, { none: 'No limit', 'fit-content': 'As wide as the block' }],
+  [/^image\.border-fit$/, { content: 'The image', auto: 'The full width' }],
+  [/^page\.initial-zoom$/, { Fit: 'Whole page', FitH: 'Page width', FitV: 'Page height' }],
+  [
+    /^page\.mode$/,
+    {
+      outline: 'With bookmarks',
+      none: 'Page only',
+      thumbs: 'With small pages',
+      fullscreen: 'Full screen',
+      'fullscreen outline': 'Full screen, then bookmarks',
+      'fullscreen none': 'Full screen, then page only',
+      'fullscreen thumbs': 'Full screen, then small pages',
+    },
+  ],
+  [/title-style$/, { document: 'As in the document', toc: 'As in the contents', basic: 'Without number or label' }],
+  [/^table\.asciidoc-cell\.style$/, { inherit: 'Same as other cells', initial: 'Same as the document' }],
+  [/^toc\.dot-leader\.levels$/, { all: 'All levels', none: 'No levels' }],
+];
+
+/**
+ * The plain name of a word that a setting accepts.
+ *
+ * @param key - Dotted name of the setting, since a word such as `none` means something else for each.
+ * @param word - The word as written in a theme.
+ * @returns The name to show.
+ */
+export function wordLabel(key: string, word: string): string {
+  const own = WORDS_OF.find(([settings, words]) => settings.test(key) && Object.hasOwn(words, word));
+  if (own) return own[1][word];
+  if (Object.hasOwn(WORDS, word)) return WORDS[word];
+  return /^[A-Z]{5,}$/.test(word) || /^[a-z]/.test(word) ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word;
+}
+
+/** Where a setting is shown and what it is called there. */
+export interface SettingName {
+  /** The part of the document. */
+  readonly group: SettingGroupId;
+  /** Which of the group's parts. */
+  readonly part?: string;
+  /** Which of the group's sides. */
+  readonly side?: string;
+  /** The small heading it stands under. */
+  readonly section: string;
+  /** What members read. */
+  readonly label: string;
+  /** Its place and property, or -1, for the order of display. */
+  readonly order: readonly [place: number, property: number];
+}
+
+/**
+ * The place a setting belongs to.
+ *
+ * @param key - Dotted name of the setting.
+ * @returns The place with the longest name that fits, or `undefined` for a setting that belongs to none.
+ */
+export function placeOf(key: string): SettingPlace | undefined {
+  let best: SettingPlace | undefined;
+  for (const place of SETTING_PLACES) {
+    if (key.startsWith(place.prefix) && place.prefix.length > (best?.prefix.length ?? 0)) best = place;
+  }
+  return best;
+}
+
+/**
+ * Composes the name of a setting.
+ *
+ * @param key - Dotted name of the setting.
+ * @returns Its name and where it is shown.
+ * @throws {Error} When neither its place nor a name of its own is known, which a test rules out for every
+ *   setting of the renderer.
+ */
+export function nameSetting(key: string): SettingName {
+  const place = placeOf(key);
+  const own = Object.hasOwn(NAMES, key) ? NAMES[key] : undefined;
+  const index = PROPERTY_NAMES.findIndex(({ property }) => property === key.slice(place?.prefix.length ?? 0));
+  const property = PROPERTY_NAMES[index];
+  const group = place?.group ?? own?.group;
+  const label = own?.label ?? (property && (place?.subject ? `${place.subject} ${property.label.toLowerCase()}` : property.label));
+  const section = own?.section ?? place?.section ?? property?.section;
+  if (!group || !label || !section) throw new Error(`The theme setting ${key} has no plain name`);
+  return {
+    group,
+    ...(place?.part ? { part: place.part } : {}),
+    ...(place?.side ? { side: place.side } : {}),
+    section,
+    label,
+    order: [place ? SETTING_PLACES.indexOf(place) : -1, index === -1 ? PROPERTY_NAMES.length + Object.keys(NAMES).indexOf(key) : index],
+  };
+}

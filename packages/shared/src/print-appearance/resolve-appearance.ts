@@ -11,7 +11,7 @@
  * from emptying a page.
  */
 
-import { GENERATED_THEME_DESCRIPTORS } from '../render-config/theme-descriptors.generated';
+import { GENERATED_SETTING_FACTS } from '../render-config/theme-facts.generated';
 import type { AppearanceDiagnostic, AppearanceDiagnosticCode } from './appearance-diagnostic';
 import type {
   AdmonitionAppearance,
@@ -63,14 +63,15 @@ import {
   readsColoursPerElement,
 } from './units';
 
-/** Each key's permitted keywords, in the flat key space, from the generated descriptor catalogue. */
+/** Each setting's words, in the flat key space, for the settings that take one of a fixed set. */
 const PERMITTED_KEYWORDS: ReadonlyMap<string, readonly string[]> = new Map(
-  GENERATED_THEME_DESCRIPTORS.filter((descriptor) => descriptor.permittedValues !== undefined).map(
-    (descriptor) => [flatThemeKey(descriptor.key), descriptor.permittedValues ?? []],
-  ),
+  GENERATED_SETTING_FACTS.flatMap(({ key, forms }): [string, readonly string[]][] => {
+    const words = forms.flatMap((form) => (form.kind === 'choice' ? form.words : []));
+    return words.length > 0 ? [[flatThemeKey(key), words]] : [];
+  }),
 );
 
-/** Font-style keywords, used for the handful of keys the descriptor catalogue does not enumerate. */
+/** Font-style keywords, used for the handful of keys the setting facts do not enumerate. */
 const FONT_STYLES: readonly string[] = ['normal', 'bold', 'italic', 'bold_italic', 'normal_italic'];
 
 /** Text alignments. */

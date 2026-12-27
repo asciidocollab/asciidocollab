@@ -23,7 +23,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { RangeSetBuilder, type Extension } from '@codemirror/state';
-import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
+import { findSetting, type SettingFact } from '@asciidocollab/shared/theme';
 import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
 
 /** A bare or hash-prefixed 6-digit hex colour. */
@@ -141,14 +141,12 @@ interface ValuePreview {
  */
 export function computeThemeValuePreviews(
   text: string,
-  contributed: readonly ThemeSettingDescriptor[] = [],
+  contributed: readonly SettingFact[] = [],
 ): ValuePreview[] {
   const previews: ValuePreview[] = [];
   for (const assignment of themeAssignments(text)) {
-    const descriptor = themeSetting(assignment.key, contributed);
-    if (descriptor === undefined) continue;
-
-    if (descriptor.valueKind === 'colour') {
+    const kind = findSetting(assignment.key, contributed)?.fact.forms[0].kind;
+    if (kind === 'colour') {
       const css = themeColourToCss(assignment.value);
       // A `$base-font-color` reference resolves to null here — no swatch rather than a wrong one.
       if (css === null) continue;
@@ -160,7 +158,7 @@ export function computeThemeValuePreviews(
       continue;
     }
 
-    if (descriptor.valueKind === 'font') {
+    if (kind === 'font') {
       const family = assignment.value.replaceAll(/^['"]|['"]$/g, '');
       if (family === '' || family.startsWith('$')) continue;
       previews.push({
@@ -176,7 +174,7 @@ export function computeThemeValuePreviews(
 /** Build the decoration set, skipping any range the cursor or selection touches. */
 function buildDecorations(
   view: EditorView,
-  contributed: readonly ThemeSettingDescriptor[],
+  contributed: readonly SettingFact[],
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { from: selectionFrom, to: selectionTo } = view.state.selection.main;
@@ -213,7 +211,7 @@ const themeWidgetTheme = EditorView.baseTheme({
  * @returns The widget extension.
  */
 export function createThemeValueWidgets(
-  getSettings: () => readonly ThemeSettingDescriptor[],
+  getSettings: () => readonly SettingFact[],
 ): Extension {
   return [
     ViewPlugin.fromClass(

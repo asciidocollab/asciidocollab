@@ -22,7 +22,7 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { linter, lintGutter } from '@codemirror/lint';
 import { syntaxHighlighting, indentUnit } from '@codemirror/language';
 import { yaml } from '@codemirror/lang-yaml';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
+import type { SettingFact } from '@asciidocollab/shared/theme';
 import { lineNumbersWithFold } from '@/lib/codemirror/line-fold-gutter';
 import { asciidocTheme } from '@/lib/codemirror/asciidoc-theme';
 import { searchPanelTheme } from '@/lib/codemirror/search-panel-theme';
@@ -64,7 +64,7 @@ export interface BuildThemeEditorExtensionsOptions {
    * The theme settings completion may offer, widened by whatever extensions the project has enabled.
    * Read lazily so enabling one widens completion without a remount (invariant D5).
    */
-  getThemeSettings: () => readonly ThemeSettingDescriptor[];
+  getThemeSettings: () => readonly SettingFact[];
   /** True on the collab path: native history is omitted, as the Yjs UndoManager owns undo. */
   collabActive: boolean;
   /** The collaboration binding extension, when present. */

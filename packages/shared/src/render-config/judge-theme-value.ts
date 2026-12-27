@@ -1,0 +1,238 @@
+/**
+ * @file The one place that says whether the renderer accepts a value, and what it does otherwise.
+ *
+ * It judges what the renderer would hold after loading the theme, not the text in the file: `'333333'`,
+ * `#333` and `333333` are one colour, and `0.5in` is a number. The reading is that of the print preview,
+ * so the two cannot disagree about it.
+ *
+ * It never calls a value wrong that the renderer accepts. Where that is not known, it does not judge.
+ */
+
+import { parseThemeDocument } from '../print-appearance/parse-theme';
+import { createExpansionBudget, resolveThemeValues } from '../print-appearance/resolve-values';
+import { colourRefusedAtLoad, numberValue, rubySpelling } from '../print-appearance/units';
+import type { InvalidOutcome, LengthUnit, SettingFact, SettingFamily, ValueForm } from './setting-fact';
+
+/** What the renderer makes of a value. */
+export type Judgement =
+  | { readonly state: 'accepted' }
+  /** Made with a `$name` or arithmetic. The result is there when it is known, and then it is accepted. */
+  | { readonly state: 'calculated'; readonly result?: unknown }
+  | ({ readonly state: 'not-accepted' } & InvalidOutcome)
+  /** Not known what the setting accepts, or not a single value. */
+  | { readonly state: 'not-judged' };
+
+/** What helps to judge a value, where the caller knows it. */
+export interface JudgementContext {
+  /** Every font family the theme has. Without them any name is accepted. */
+  readonly fonts?: ReadonlySet<string>;
+  /** The values of the theme so far, by flat key, for `$name`. */
+  readonly values?: ReadonlyMap<string, unknown>;
+}
+
+/** The fonts of every PDF reader, which a theme can use without declaring them. */
+const BUILT_IN_FONTS: ReadonlySet<string> = new Set(['Courier', 'Helvetica', 'Times-Roman', 'Symbol', 'ZapfDingbats']);
+
+const ACCEPTED: Judgement = { state: 'accepted' };
+const NOT_JUDGED: Judgement = { state: 'not-judged' };
+
+/** A reference to another value of the theme. */
+const REFERENCE = /\$[\da-z_-]/;
+/** A colour of six digits, or of three that each count twice. A list written without quotes turns black into 0. */
+const HEX = /^(?:[\da-f]{6}|[\da-f]{3}|0)$/i;
+/** Digits of another number. The renderer fills them up or cuts them off, to a colour nobody meant. */
+const HEX_DIGITS = /^[\da-f]+$/i;
+const CHANNEL = /^\d+(?:\.\d+)?%?$/;
+const ABSOLUTE_LENGTH = /^-?\d+(?:\.\d+)?(?:in|mm|cm|pt|px|pc)$/;
+const RELATIVE_LENGTH = /^-?(?:\d+(?:\.\d+)?|\.\d+) *(em|rem|%|vw|vh)$/;
+/** A code such as `de` or `en_us`, which `'true'` in quotes is not. */
+const LANGUAGE = /^[a-z]{2,3}(?:[_-][\da-z]+)?$/i;
+const FIT_CONTENT = /^fit-content(?:\(\d+(?:\.\d+)?%?\))?$/;
+
+const isRelative = (unit: string, units: readonly LengthUnit[]): boolean => new Set<string>(units).has(unit);
+
+/** Whether the renderer reads a value as a colour. */
+function isColour(value: unknown, transparent: boolean): boolean {
+  if (value === 'transparent') return transparent;
+  if (!Array.isArray(value)) return HEX.test(rubySpelling(value) ?? String(value));
+  if (value.length === 4) return value.every((channel) => numberValue(channel) !== undefined || CHANNEL.test(String(channel)));
+  if (value.length !== 3) return false;
+  return !colourRefusedAtLoad(value) && value.every((channel) => Number(channel) >= 0 && Number(channel) <= 255);
+}
+
+/** Whether a value is a length, as a number of points or in one of the relative units the setting takes. */
+function isLength(value: unknown, form: Extract<ValueForm, { kind: 'length' }>): boolean {
+  const points = numberValue(value);
+  if (points !== undefined) return points >= (form.min ?? -Infinity) && points <= (form.max ?? Infinity);
+  const unit = typeof value === 'string' ? RELATIVE_LENGTH.exec(value)?.[1] : undefined;
+  return unit !== undefined && isRelative(unit, form.units);
+}
+
+/** Whether a value is text the renderer can use. */
+function isText(value: unknown, form: Extract<ValueForm, { kind: 'text' }>): boolean {
+  if (form.syntax === 'fit-content') return typeof value === 'string' && FIT_CONTENT.test(value);
+  if (form.syntax === 'language' && typeof value === 'string') return LANGUAGE.test(value);
+  if (form.quoted) return typeof value === 'string';
+  return typeof value === 'string' || typeof value === 'boolean' || numberValue(value) !== undefined;
+}
+
+/** Whether a list has as many values as the form asks for, each of them accepted. */
+function isListOf(value: readonly unknown[], form: ValueForm, context: JudgementContext): boolean {
+  switch (form.kind) {
+    case 'sides': {
+      return value.length > 0 && (form.counts?.includes(value.length) ?? true) && value.every((side) => side === null || fits(side, form.of, context));
+    }
+    case 'pair': {
+      return value.length === 2 && value.every((part, index) => fits(part, form.of[index], context));
+    }
+    case 'list': {
+      return (form.names === undefined || value.length === form.names.length) && value.every((part) => fits(part, form.of, context));
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+/** Whether a loaded value is written in this way. */
+function fits(value: unknown, form: ValueForm, context: JudgementContext): boolean {
+  if (form.kind === 'colour') return isColour(value, form.transparent);
+  if (Array.isArray(value)) return isListOf(value, form, context);
+  switch (form.kind) {
+    case 'length': {
+      return isLength(value, form);
+    }
+    case 'number': {
+      const number = numberValue(value);
+      return number !== undefined && number >= (form.min ?? -Infinity) && number <= (form.max ?? Infinity);
+    }
+    case 'choice': {
+      return form.words.some((word) => word === value || (form.anyCase && typeof value === 'string' && word.toLowerCase() === value.toLowerCase()));
+    }
+    case 'font': {
+      return typeof value === 'string' && value !== '' && (context.fonts === undefined || context.fonts.has(value) || BUILT_IN_FONTS.has(value));
+    }
+    case 'flag': {
+      return typeof value === 'boolean';
+    }
+    case 'image': {
+      return typeof value === 'string';
+    }
+    case 'text': {
+      return isText(value, form);
+    }
+    case 'sides': {
+      return fits(value, form.of, context);
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+/** The key under which a single value is loaded. Its ending decides how the loader reads it. */
+function loadingKey(fact: SettingFact): string {
+  return fact.key.endsWith('color') ? 'x_color' : (fact.key.endsWith('content') ? 'x_content' : 'x_value');
+}
+
+const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.flatMap((part) => texts(part)) : (typeof value === 'string' ? [value] : []));
+
+/** A value with its arithmetic and its references worked out, as far as they are known. */
+function calculate(fact: SettingFact, value: unknown, values: ReadonlyMap<string, unknown> | undefined): { readonly result: unknown; readonly known: boolean; readonly refused: boolean } {
+  // The name is one no theme has, so that the setting cannot refer to itself.
+  const key = `\u0000_${loadingKey(fact)}`;
+  const resolved = resolveThemeValues([{ key, value, math: !fact.key.endsWith('color') }], values, createExpansionBudget());
+  const known = values !== undefined || !texts(value).some((text) => REFERENCE.test(text));
+  return { result: resolved.values.get(key), known: known && resolved.oversized.length === 0, refused: resolved.refusedNegation !== undefined };
+}
+
+/**
+ * Judge the value of a setting.
+ *
+ * @param fact - The setting.
+ * @param value - The value as the theme's YAML gives it, before references and arithmetic.
+ * @param context - The fonts and values of the theme, where they are known.
+ * @returns Whether the renderer accepts it, and what it does otherwise.
+ */
+export function judgeValue(fact: SettingFact, value: unknown, context: JudgementContext = {}): Judgement {
+  if (value === null || value === undefined) return ACCEPTED;
+  if (fact.forms.some(({ kind }) => kind === 'unknown' || kind === 'map')) return NOT_JUDGED;
+  // A text setting prints what a reference gives, and prints the reference itself when there is no such value.
+  if (fact.key.endsWith('content') && !Array.isArray(value)) return ACCEPTED;
+
+  const written = texts(value);
+  const { result, known, refused } = calculate(fact, value, context.values);
+  const calculated = written.some((text) => REFERENCE.test(text)) || (written.length > 0 && isArithmetic(value, result));
+  if (refused) return { state: 'not-accepted', outcome: 'fails' };
+  if (!known) return { state: 'calculated' };
+  if (result === null || result === undefined || fact.forms.some((form) => fits(result, form, context))) return calculated ? { state: 'calculated', result } : ACCEPTED;
+  const text = rubySpelling(result) ?? result;
+  if (fact.forms.some(({ kind }) => kind === 'colour') && typeof text === 'string' && HEX_DIGITS.test(text)) {
+    return { state: 'not-accepted', outcome: 'misrendered', uses: text.slice(0, 6).padStart(6, '0').toUpperCase() };
+  }
+  return { state: 'not-accepted', ...fact.onInvalid };
+}
+
+/** Whether a number was worked out from more than one length, such as `0.5in`. */
+function isArithmetic(value: unknown, result: unknown): boolean {
+  if (Array.isArray(value)) return Array.isArray(result) && value.some((part, index) => isArithmetic(part, result[index]));
+  return typeof value === 'string' && typeof result !== 'string' && !ABSOLUTE_LENGTH.test(value);
+}
+
+/**
+ * Judge the value of a setting from its text, such as what a member types.
+ *
+ * @param fact - The setting.
+ * @param written - What stands after the colon.
+ * @param context - The fonts and values of the theme, where they are known.
+ * @returns Whether the renderer accepts it, and what it does otherwise.
+ */
+export function judgeWrittenValue(fact: SettingFact, written: string, context: JudgementContext = {}): Judgement {
+  const key = loadingKey(fact);
+  const parsed = parseThemeDocument(`${key}: ${written}`);
+  if (!parsed.ok) return { state: 'not-accepted', outcome: 'fails' };
+  const entry = parsed.theme.entries.find((candidate) => candidate.key === key);
+  if (!entry) return NOT_JUDGED;
+  // `#12345678` is a comment for YAML, so the setting has no value although something is written.
+  if (entry.value === null && written.trimStart().startsWith('#')) return { state: 'not-accepted', outcome: 'ignored' };
+  return judgeValue(fact, entry.value, context);
+}
+
+/** Why a name cannot be used. */
+export type NameProblem = 'in-theme' | 'in-parent' | 'underscore' | 'hyphen' | 'characters';
+
+/** The names a family has already. */
+export interface TakenNames {
+  /** Those the theme itself sets. */
+  readonly theme: Iterable<string>;
+  /** Those of the themes it is based on. */
+  readonly parents: Iterable<string>;
+}
+
+const NAME_PATTERNS: Readonly<Record<SettingFamily['id'], RegExp>> = {
+  role: /^[a-z][\da-z-]{0,63}$/i,
+  admonition: /^[a-z]\w{0,63}$/i,
+  font: /^[a-z][\d a-z._-]{0,63}$/i,
+};
+
+const includesName = (names: Iterable<string>, name: string): boolean => [...names].some((taken) => taken.toLowerCase() === name.toLowerCase());
+
+/**
+ * Judge a name for a role, an admonition or a font.
+ *
+ * @param family - What the name is for. The renderer has a rule of its own for each.
+ * @param name - What the member typed.
+ * @param taken - The names that exist. Two that differ only in capitals are too easy to confuse.
+ * @returns Why it cannot be used, or `undefined` when it can.
+ */
+export function judgeName(family: SettingFamily['id'], name: string, taken?: TakenNames): NameProblem | undefined {
+  if (!NAME_PATTERNS[family].test(name)) {
+    const other = family === 'role' ? '_' : '-';
+    const allowed = family === 'role' ? '-' : '_';
+    if (family !== 'font' && name.includes(other) && NAME_PATTERNS[family].test(name.replaceAll(other, allowed))) return family === 'role' ? 'underscore' : 'hyphen';
+    return 'characters';
+  }
+  if (!taken) return undefined;
+  if (includesName(taken.theme, name)) return 'in-theme';
+  return includesName(taken.parents, name) ? 'in-parent' : undefined;
+}

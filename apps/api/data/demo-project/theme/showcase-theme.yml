@@ -14,8 +14,8 @@
 #
 # KEY VALIDITY:
 #   Every key below is a real Asciidoctor-PDF theme key. The vast majority are
-#   present in the app's generated descriptor set
-#   (packages/shared/src/render-config/theme-descriptors.generated.ts), which is
+#   present in the app's generated setting facts
+#   (packages/shared/src/render-config/theme-facts.generated.ts), which is
 #   derived from asciidoctor-pdf 2.3.24's own base-theme.yml + default-theme.yml.
 #   Colours are quoted where they are all-digits so YAML does not read them as
 #   numbers (e.g. '1A4E8A' is safe unquoted because of the letters, but we quote

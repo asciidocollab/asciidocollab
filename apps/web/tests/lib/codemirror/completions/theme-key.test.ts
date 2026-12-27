@@ -1,9 +1,15 @@
 import { EditorState } from '@codemirror/state';
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
+import { extensionThemeSettings, themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
 import { createThemeKeyCompletionSource } from '@/lib/codemirror/completions/theme-key';
 
-const source = createThemeKeyCompletionSource(() => THEME_SETTINGS);
+/** One setting as an enabled extension contributes it. */
+function contributedSetting(key: string, valueKind: 'colour' | 'measurement' | 'keyword', description: string): SettingFact {
+  const manifest = { id: 'demo', displayName: 'demo-extension', description: '', targeting: '', themeKeys: [{ key, valueKind, description }], sampleContent: '' };
+  return extensionThemeSettings([{ manifest, origin: 'shipped', available: true }], ['demo'])[0];
+}
+
+const source = createThemeKeyCompletionSource(() => themeSettingFacts());
 
 /** Run the completion source with the cursor at the end of `text`. */
 function complete(text: string, explicit = false): CompletionResult | null {
@@ -55,11 +61,11 @@ describe('theme key completion — keys', () => {
     const result = complete('page:\n  lay');
     const layout = result?.options.find((option) => option.label === 'layout');
     expect(layout?.detail).toBe('default: portrait');
-    expect(layout?.info).toMatch(/orientation/i);
+    expect(layout?.info).toMatch(/upright|sideways|portrait/i);
   });
 
   it('stays quiet on an untouched line until asked', () => {
-    // Offering all 181 settings on every newline makes the editor feel like it is fighting the author.
+    // Offering all 900 settings on every newline makes the editor feel like it is fighting the author.
     expect(complete('page:\n  ')).toBeNull();
     expect(labels('page:\n  ', true).length).toBeGreaterThan(0);
   });
@@ -83,6 +89,16 @@ describe('theme key completion — values', () => {
     expect(labels('page:\n  layout: ', true)).toEqual(['portrait', 'landscape']);
   });
 
+  it('offers the words of a setting that takes them for each side, and those of a switch', () => {
+    expect(labels('table:\n  border-style: ', true)).toEqual(['solid', 'dashed', 'dotted']);
+    expect(labels('title-page: ', true)).toEqual(['true', 'false']);
+  });
+
+  it('says in plain words what a word means', () => {
+    const option = complete('base:\n  font-kerning: ', true)?.options.find(({ label }) => label === 'none');
+    expect(option?.detail).toBe('Off');
+  });
+
   it('offers value completions once the author starts typing', () => {
     expect(labels('page:\n  layout: land')).toEqual(['portrait', 'landscape']);
   });
@@ -104,26 +120,38 @@ describe('theme key completion — values', () => {
   });
 });
 
-describe('theme key completion — extension-contributed settings', () => {
-  const CONTRIBUTED: ThemeSettingDescriptor = {
-    key: 'paragraph-numbering.font-color',
-    category: 'paragraph-numbering',
-    valueKind: 'colour',
-    description: 'Colour of the generated paragraph number.',
-    contributedBy: 'paragraph-numbering',
-  };
+describe('theme key completion — names the author chooses', () => {
+  it('offers the settings of a role once it has its name, and no placeholder before', () => {
+    expect(labels('role:\n  ', true)).toEqual([]);
+    expect(labels('role:\n  warning:\n    font-')).toEqual(['font-color', 'font-family', 'font-size', 'font-style']);
+    expect(labels('role:\n  my-role:\n    text-dec')).toContain('text-decoration-width');
+  });
 
-  /** Complete against a catalogue widened by an enabled extension. */
-  function completeWith(
-    settings: readonly ThemeSettingDescriptor[],
-    text: string,
-  ): string[] {
-    const widened = createThemeKeyCompletionSource(() => settings);
-    const state = EditorState.create({ doc: text, selection: { anchor: text.length } });
-    const context = { state, pos: text.length, explicit: false } as unknown as CompletionContext;
-    const result = widened(context) as CompletionResult | null;
-    return result?.options.map((option) => option.label) ?? [];
-  }
+  it('offers the usual admonitions, and their settings', () => {
+    expect(labels('admonition:\n  icon:\n    ', true)).toEqual(['caution', 'important', 'note', 'tip', 'warning']);
+    expect(labels('admonition:\n  icon:\n    my_type:\n      s')).toEqual(['size', 'stroke-color']);
+    expect(labels('admonition:\n  label:\n    ', true)).toEqual(expect.arrayContaining(['font-color', 'tip']));
+  });
+
+  it('offers no setting the PDF does not use', () => {
+    expect(labels('caption:\n  e')).toEqual([]);
+  });
+});
+
+/** Complete against a catalogue widened by an enabled extension. */
+function completeWith(
+  settings: readonly SettingFact[],
+  text: string,
+): string[] {
+  const widened = createThemeKeyCompletionSource(() => settings);
+  const state = EditorState.create({ doc: text, selection: { anchor: text.length } });
+  const context = { state, pos: text.length, explicit: false } as unknown as CompletionContext;
+  const result = widened(context) as CompletionResult | null;
+  return result?.options.map((option) => option.label) ?? [];
+}
+
+describe('theme key completion — extension-contributed settings', () => {
+  const CONTRIBUTED = contributedSetting('paragraph-numbering.font-color', 'colour', 'Colour of the generated paragraph number.');
 
   it('does not offer an extension’s settings while it is disabled', () => {
     // Completing a key nothing will read is worse than not offering it: the author gets no feedback
@@ -132,13 +160,13 @@ describe('theme key completion — extension-contributed settings', () => {
   });
 
   it('offers them once the extension is enabled', () => {
-    expect(completeWith([...THEME_SETTINGS, CONTRIBUTED], 'paragraph-num')).toContain(
+    expect(completeWith([...themeSettingFacts(), CONTRIBUTED], 'paragraph-num')).toContain(
       'paragraph-numbering',
     );
   });
 
   it('reads the catalogue lazily, so enabling an extension needs no remount', () => {
-    let settings: readonly ThemeSettingDescriptor[] = THEME_SETTINGS;
+    let settings: readonly SettingFact[] = themeSettingFacts();
     const lazy = createThemeKeyCompletionSource(() => settings);
     const run = (text: string): string[] => {
       const state = EditorState.create({ doc: text, selection: { anchor: text.length } });
@@ -146,7 +174,7 @@ describe('theme key completion — extension-contributed settings', () => {
       return ((lazy(context) as CompletionResult | null)?.options ?? []).map((o) => o.label);
     };
     expect(run('paragraph-num')).toEqual([]);
-    settings = [...THEME_SETTINGS, CONTRIBUTED];
+    settings = [...themeSettingFacts(), CONTRIBUTED];
     expect(run('paragraph-num')).toContain('paragraph-numbering');
   });
 });

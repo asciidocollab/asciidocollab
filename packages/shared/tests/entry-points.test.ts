@@ -41,19 +41,16 @@ describe('the entry points of the package', () => {
   });
 
   it('offers the theme settings, the default theme and the print appearance from the theme one', () => {
-    expect(theme.themeSetting('heading.font-color')?.key).toBe('heading.font-color');
+    expect(theme.findSetting('heading.font-color')?.fact.key).toBe('heading.font-color');
     expect(theme.DEFAULT_THEME_YAML).toContain('layout: portrait');
     expect(theme.resolveAppearance({ themeText: 'base:\n  font-size: 14\n' }).themeApplied).toBe(true);
   });
 
-  it('offers the catalogue lookups, and artefacts stamped with one renderer version', () => {
-    expect(theme.THEME_SETTINGS.length).toBeGreaterThan(0);
-    expect(theme.THEME_CATEGORIES).toContain('heading');
-    expect(theme.isKnownThemeKey('heading.h2.font-size')).toBe(true);
-    expect(theme.canonicalThemeKey('heading.h2-font-size')).toBe('heading_h2_font_size');
-    // The two are generated from one gem checkout, so a regeneration that updated only one of them
-    // would pair a theme with descriptors that no longer describe it.
-    expect(theme.DEFAULT_THEME_GEM_VERSION).toBe(theme.THEME_DESCRIPTOR_GEM_VERSION);
+  it('stamps the settings and the default theme with one renderer version', () => {
+    // Both are generated from one gem checkout, so a regeneration that updated only one of them would
+    // pair a theme with facts that no longer describe it.
+    expect(theme.themeSettingFacts().length).toBeGreaterThan(900);
+    expect(theme.DEFAULT_THEME_GEM_VERSION).toBe(theme.THEME_FACTS_GEM_VERSION);
   });
 
   it('exports each name from one entry point only', () => {

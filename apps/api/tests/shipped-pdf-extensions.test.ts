@@ -1,4 +1,4 @@
-import { canonicalThemeKey, themeSetting } from '@asciidocollab/shared/theme';
+import { canonicalThemeKey, findSetting } from '@asciidocollab/shared/theme';
 import {
   SHIPPED_PDF_EXTENSION_MANIFESTS,
   SHIPPED_PDF_EXTENSION_SOURCES,
@@ -181,7 +181,7 @@ describe('every shipped extension describes itself to an author', () => {
     // rather than by eye.
     for (const manifest of SHIPPED_PDF_EXTENSION_MANIFESTS) {
       for (const key of manifest.themeKeys) {
-        expect({ key: key.key, builtIn: themeSetting(key.key) !== undefined }).toEqual({
+        expect({ key: key.key, builtIn: findSetting(key.key) !== undefined }).toEqual({
           key: key.key,
           builtIn: false,
         });

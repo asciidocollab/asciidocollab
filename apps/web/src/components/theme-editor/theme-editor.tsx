@@ -27,7 +27,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
 import { AlertTriangle } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
+import { themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { buildThemeEditorExtensions } from '@/lib/codemirror/theme/theme-editor-extensions';
 import { minimapExtension } from '@/lib/codemirror/editor-extensions';
@@ -86,7 +86,7 @@ interface ThemeEditorProperties {
    * The theme settings completion offers, widened by the project's enabled extensions. Defaults to
    * the renderer's built-ins.
    */
-  themeSettings?: readonly ThemeSettingDescriptor[];
+  themeSettings?: readonly SettingFact[];
   /**
    * The converter extensions in force for this project, which the preview loads and the comparison
    * control lets the author hold one out of. Empty means the comparison control is absent.
@@ -132,7 +132,7 @@ export function ThemeEditor({
   connectionState,
   refusalNotice,
   collabUnavailable = false,
-  themeSettings = THEME_SETTINGS,
+  themeSettings = themeSettingFacts(),
   enabledExtensions = NO_EXTENSIONS,
   assetCache,
   onChange,
