@@ -2,7 +2,7 @@
 :description: Give your PDFs your own colours, fonts and margins, and see each change on a sample document as you make it.
 
 [.lead]
-A theme gives your PDFs their colours, fonts, margins, headers and footers. You edit it in AsciiDoCollab, beside a sample document that shows each change.
+A theme gives your PDFs their colours, fonts, margins, headers and footers. You change it with colour pickers, font lists and number fields, beside a sample document that shows each change.
 
 video::{media}/themes.mp4[poster={media}/themes.jpg,width=1280,height=800]
 
@@ -10,17 +10,25 @@ video::{media}/themes.mp4[poster={media}/themes.jpg,width=1280,height=800]
 
 The sample document has headings, lists, tables, code and notes, so you can see how a change looks on all of them. Change a colour or a size and the sample is drawn again.
 
-image::themes-editor.webp["A PDF theme open in the editor, with a page of the sample document beside it.",1280,800]
+image::themes-editor.webp["The settings of a PDF theme as controls, with a page of the sample document beside them.",1280,800]
+
+== Change it without learning the file format
+
+A theme opens in the *Design* view, with the settings of the page, the text, the headings, the tables and so on in groups. You see what the theme sets. *All settings* lists the rest, and the search finds a setting by a word such as "margin". Press the name of a setting to read what it does and what it is without your theme.
+
+An icon beside each setting says where its value comes from: your theme, the theme it is based on, or another setting that it follows. You can reset a value at any time.
 
 == Start from a theme that works
 
-A new theme begins as a copy of the default one, so you change what you want and leave the rest. If you already have an Asciidoctor PDF theme, add it to the project with the fonts it uses.
+A new theme is based on the default one and has nothing else in it, so you change what you want and leave the rest. You can base it on another theme of the project, and see what would change before you do. If you already have an Asciidoctor PDF theme, add it to the project with the fonts it uses.
 
 A theme is a text file in your project, with a name that ends in `-theme.yml`. You can edit it together, and it goes to Git with your documents.
 
-== Find the setting you need
+== Or write it as YAML
 
-Press kbd:[Ctrl+Space] and the editor lists the settings that fit where you are, with the default value and a short description of each. Point at a setting in the file to read what it does. Most colours have a swatch beside them.
+The *YAML* view shows the same file as text. Colours, fonts, sizes and words have a button that opens the control for them. A value that the PDF would not accept is marked, and stays as you wrote it until you change it.
+
+Press kbd:[Ctrl+Space] and the editor lists the settings that fit where you are, with the default value and a short description of each. Point at a setting in the file to read what it does.
 
 image::themes-completion.webp["The list of settings for code blocks, with their default values and a description of the selected one.",1023,480]
 

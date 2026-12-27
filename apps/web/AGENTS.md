@@ -43,6 +43,23 @@ manual Refresh button. The worker post-processes Asciidoctor's HTML with highlig
 Preview styling (`styles/asciidoc-preview.css`) is driven by the app's `--*` design tokens, so it follows light/dark
 theme automatically — never hard-code preview colors.
 
+**PDF theme editor** (`components/theme-editor`, `lib/theme-editing`): the Design view and the YAML view show one file, and
+the file is the only record.
+
+- **One way to change it:** every control makes a `ThemeEdit` and gives it to `applyThemeEdit`, which plans the smallest
+  change of the text and puts it in the CodeMirror view. That view stays mounted under both views, so undo, comments and
+  a colleague's edits keep working. Never write a theme's text in another way.
+- **One judge:** `judgeValue` and `judgeName` decide what the renderer accepts. A wrong value is shown as written and
+  marked, never corrected.
+- **One reader:** `readThemeSource` reads a file, `projectThemeChain` the themes it extends, `effectiveSettings` what
+  comes of them. Do not parse theme YAML anywhere else.
+- **Facts are generated:** the kinds, choices and defaults of all settings come from the renderer through
+  `packages/shared/scripts/generate-theme-facts.mjs`. Correct one in `theme-fact-corrections.ts` and run the script.
+  Import them from `@asciidocollab/shared/theme`, not from `@asciidocollab/shared`, which would put them in every page.
+- **A press must not redraw every row.** There are hundreds. `useShownTheme` keeps the setting objects that did not
+  change, and the parts of a row are memoised on them. Give a row stable functions, and take what it needs only when
+  something opens from `currentSettings()`. `e2e/theme-control-speed.spec.ts` fails when this breaks.
+
 **Cross-file editor intelligence:** A project can designate a **main file** (
 `PUT /projects/:id/main-file`, `SetProjectMainFileUseCase`, editor/owner only) — the root of the include tree that
 scopes cross-file resolution. The web `useProjectSymbolIndex` hook walks the cycle-guarded include graph (fetching each
