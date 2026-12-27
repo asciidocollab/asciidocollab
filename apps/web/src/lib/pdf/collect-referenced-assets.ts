@@ -22,6 +22,7 @@
 
 import { readsAsUri } from '@asciidocollab/asciidoc-core';
 import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
+import { readThemeSource } from '@asciidocollab/shared/theme';
 import { literalImagePath, resolveImageTarget } from '@/lib/asciidoc/include-path';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -191,16 +192,24 @@ export function isFontPath(path: string): boolean {
   return FONT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 
+/**
+ * The font files a theme names. The declared ones are read whole, whatever is in their names; the rest of
+ * the text is scanned, which finds the fonts also while the theme does not parse.
+ */
+function fontFilesNamed(themeContent: string): string[] {
+  const declared = readThemeSource(themeContent).families.flatMap(({ styles }) => Object.values(styles));
+  let rest = themeContent;
+  for (const path of declared) rest = path === '' ? rest : rest.replaceAll(path, ' ');
+  return [...declared, ...(rest.match(FONT_TOKEN_PATTERN) ?? [])].filter((path) => isFontPath(path));
+}
+
 /** Add the font files the theme YAML names, resolved relative to the theme file's directory, into `paths`. */
 function collectFontPaths(themePath: string, themeContent: string, paths: Set<string>): void {
-  const tokens = themeContent.match(FONT_TOKEN_PATTERN);
-  if (tokens === null) return;
-  for (const token of tokens) {
-    if (!isFontPath(token)) continue;
+  for (const named of fontFilesNamed(themeContent)) {
     // The renderer resolves these itself, out of its own bundle; the project has no such file and
     // asking for one produces a warning about a font that is actually working.
-    if (RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => token.startsWith(placeholder))) continue;
-    const resolved = resolveSandboxedPath(themePath, token);
+    if (RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => named.startsWith(placeholder))) continue;
+    const resolved = resolveSandboxedPath(themePath, named);
     if (resolved.ok) paths.add(resolved.path);
   }
 }

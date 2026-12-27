@@ -266,7 +266,7 @@ export function buildConvertAttributes(snapshot: ProjectSnapshot): ConvertAttrib
 
   // Wiring layer (overridable by the project's own attributes).
 
-  const fontsDirectory = buildFontsDirectory(snapshot.fontPaths, snapshot.extraFontDirs ?? []);
+  const fontsDirectory = buildFontsDirectory(snapshot);
   if (fontsDirectory !== null) {
     attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR] = fontsDirectory;
   }
@@ -328,15 +328,17 @@ function mountThemeAlias(vm: RubyPdfVm, snapshot: ProjectSnapshot): void {
   vm.writeFile(join(PROJECT_MOUNT, enginePath), vm.exists(mounted) ? vm.readFile(mounted) : new TextEncoder().encode(content));
 }
 
-/** Build the `pdf-fontsdir` (custom project font dirs + the baked default), or `null` if none. */
-function buildFontsDirectory(
-  fontPaths: readonly string[],
-  extraFontDirectories: readonly string[],
-): string | null {
+/**
+ * Build the `pdf-fontsdir` (the theme's folder + custom project font dirs + the baked default), or
+ * `null` if none. The engine looks for a font under the path the theme names it by in each of them, and
+ * a theme names a font from its own folder (`fonts/Brand.ttf`), so that folder comes first.
+ */
+function buildFontsDirectory({ fontPaths, extraFontDirs: extraFontDirectories = [], themePath }: ProjectSnapshot): string | null {
   if (fontPaths.length === 0 && extraFontDirectories.length === 0) {
     return null;
   }
   const directories = new Set<string>();
+  if (themePath !== undefined) directories.add(mountedDirectory(themePath));
   // Each font file contributes its own mounted directory...
   for (const path of fontPaths) {
     directories.add(mountedDirectory(path));

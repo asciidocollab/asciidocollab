@@ -1,8 +1,8 @@
 /**
  * @file Renders one book with many themes through the built wasm engine, and says what came out.
  *
- * `node render-themes.mjs <input> <output>`: the input is `{ files, cases: [{ id, theme,
- * document }] }`, the output `{ [id]: { digest, mediaBox } | { error } }`, both as JSON. Two themes that
+ * `node render-themes.mjs <input> <output>`: the input is `{ files, fonts?, cases: [{ id, theme,
+ * document, themePath? }] }`, with each font in base64, the output `{ [id]: { digest, mediaBox } | { error } }`, both as JSON. Two themes that
  * make the same PDF have the same digest. The cases are shared out among a few threads. Each has a warm VM and
  * replaces it after a number of renders: an old one gets slow, and then fails.
  */
@@ -25,7 +25,8 @@ const require = createRequire(import.meta.url);
 const load = (...path) => require(join(PACKAGE_ROOT, 'dist', ...path));
 
 /** Render every case of one thread, and send back what came out. */
-async function renderCases({ module, files, cases }) {
+async function renderCases({ module, files, fonts = {}, cases }) {
+  const binaryAssets = Object.fromEntries(Object.entries(fonts).map(([path, bytes]) => [path, new Uint8Array(Buffer.from(bytes, 'base64'))]));
   const { createWasiBridge } = load('vm', 'wasi-bridge.js');
   const { createRubyPdfVm } = load('vm', 'ruby-pdf-vm.js');
   const { populateProject } = load('vfs', 'populate.js');
@@ -34,8 +35,8 @@ async function renderCases({ module, files, cases }) {
   for (let start = 0; start < cases.length; start += RENDERS_PER_VM) {
     const vm = createRubyPdfVm({ createBridge: () => createWasiBridge({ module }) });
     await vm.warmup();
-    for (const { id, theme, document } of cases.slice(start, start + RENDERS_PER_VM)) {
-      const snapshot = { files: { ...files, [THEME]: theme }, binaryAssets: {}, rootPath: document, openPath: document, themePath: THEME, fontPaths: [], attributes: {} };
+    for (const { id, theme, document, themePath = THEME } of cases.slice(start, start + RENDERS_PER_VM)) {
+      const snapshot = { files: { ...files, [themePath]: theme }, binaryAssets, rootPath: document, openPath: document, themePath, fontPaths: Object.keys(binaryAssets), attributes: {} };
       populateProject(vm, snapshot);
       try {
         const result = await invokeConvert({ vm, request: { requestId: id, mode: 'export', snapshot, optimize: false } });
@@ -52,7 +53,7 @@ async function renderCases({ module, files, cases }) {
 }
 
 async function main(input, output) {
-  const { files, cases } = JSON.parse(readFileSync(input, 'utf8'));
+  const { files, fonts, cases } = JSON.parse(readFileSync(input, 'utf8'));
   const module = await WebAssembly.compile(readFileSync(join(PACKAGE_ROOT, 'ruby', 'asciidoctor-pdf.wasm')));
   const threads = Math.max(1, Math.min(MOST_THREADS, availableParallelism() - 1, Math.ceil(cases.length / 10)));
   const parts = await Promise.all(
@@ -61,7 +62,7 @@ async function main(input, output) {
       (_, thread) =>
         new Promise((resolve, reject) => {
           const worker = new Worker(new URL(import.meta.url), {
-            workerData: { module, files, cases: cases.filter((_case, index) => index % threads === thread) },
+            workerData: { module, files, fonts, cases: cases.filter((_case, index) => index % threads === thread) },
           });
           worker.once('message', resolve);
           worker.once('error', reject);

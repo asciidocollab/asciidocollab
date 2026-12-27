@@ -278,6 +278,12 @@ describe('buildConvertAttributes', () => {
     expect(fontsDirectory).toBe(`/project/fonts;/project/assets/fonts;/project/branding;${BAKED_FONTS_DIR}`);
   });
 
+  it('looks for a font from the folder of the theme first, where the theme names it from', () => {
+    const attributes = buildConvertAttributes(snapshot({ themePath: 'house/brand-theme.yml', fontPaths: ['house/fonts/Brand.ttf'] }));
+
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBe(`/project/house;/project/house/fonts;${BAKED_FONTS_DIR}`);
+  });
+
   it('sets pdf-fontsdir from extra dirs even when the project ships no font files', () => {
     const attributes = buildConvertAttributes(snapshot({ fontPaths: [], extraFontDirs: ['assets/fonts'] }));
 

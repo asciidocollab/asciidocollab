@@ -219,6 +219,22 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual([]);
     });
 
+    it('collects a font whose file name has spaces or marks in it, and no part of that name', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': "font:\n  catalog:\n    Brand: my fonts/Brand Sans.ttf\n    Other:\n      normal: 'fonts/Other [v2].otf'\n" },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['fonts/Other [v2].otf', 'my fonts/Brand Sans.ttf']);
+    });
+
+    it('collects the fonts of a theme that does not parse at present', () => {
+      const paths = collectReferencedAssetPaths({
+        files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: fonts/brand.ttf\nbase: [\n' },
+        attributes: attributes(),
+      });
+      expect(paths).toEqual(['fonts/brand.ttf']);
+    });
+
     it('skips a theme font token that escapes the sandbox', () => {
       const paths = collectReferencedAssetPaths({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    B:\n      normal: ../../secret/font.ttf' },
