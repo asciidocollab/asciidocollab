@@ -334,7 +334,7 @@ export function ThemeEditor({
                   <>The sample could not be rendered with this theme: {preview.error.message}</>
                 ) : (
                   <>
-                    {`${settingTitle(culprit[1])}: ${stopText(culprit[1])} This is the last sample that worked. `}
+                    {`${settingTitle(culprit[1])}: ${stopText(culprit[1])} ${preview.pdf === undefined ? '' : 'This is the last sample that worked. '}`}
                     <Button
                       size="compact"
                       variant="outline"

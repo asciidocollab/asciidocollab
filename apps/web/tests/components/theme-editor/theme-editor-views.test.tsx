@@ -40,7 +40,7 @@ function setSize(text: string) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
-const failed = () => mockPreview.mockReturnValue({ isRendering: false, diagnostics: [], error: new Error('undefined method') as never });
+const failed = (pdf?: Uint8Array) => mockPreview.mockReturnValue({ isRendering: false, diagnostics: [], error: new Error('undefined method') as never, ...(pdf === undefined ? {} : { pdf: pdf as never }) });
 
 describe('the two views of a theme', () => {
   it('opens in Design and comes back in the view chosen last', () => {
@@ -155,7 +155,7 @@ describe('the two views of a theme', () => {
 
 describe('a value with which no PDF can be made', () => {
   it('is named beside the sample, with the way to it', () => {
-    failed();
+    failed(new Uint8Array([1]));
     open({ content: 'extends: default\npage:\n  size: A5\nheading:\n  h3-font-color: bananas\n' });
     show('YAML');
     const message = screen.getByRole('alert');
@@ -175,6 +175,14 @@ describe('a value with which no PDF can be made', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('does not speak of an earlier sample when there is none', () => {
+    failed();
+    open({ content: 'extends: default\nheading:\n  h3-font-color: bananas\n' });
+    const message = screen.getByRole('alert');
+    expect(message).toHaveTextContent('“bananas” is not accepted here.');
+    expect(message).not.toHaveTextContent('last sample');
   });
 
   it('is not made up when the theme has none', () => {

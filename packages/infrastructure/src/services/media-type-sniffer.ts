@@ -63,6 +63,14 @@ function isMarkupText(bytes: Uint8Array): boolean {
 }
 
 /**
+ * Tells a TrueType or OpenType font. Either kind of outline may be in a file of either name, so both types
+ * take both.
+ */
+function isOpenType(bytes: Uint8Array): boolean {
+  return startsWith(bytes, [0x00, 0x01, 0x00, 0x00]) || startsWith(bytes, ascii('true')) || startsWith(bytes, ascii('OTTO'));
+}
+
+/**
  * The rules, one per type that uploads accept. A type that has no rule is refused, so a type added to the
  * upload allowlist without one here can never be accepted by mistake.
  */
@@ -74,6 +82,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
   ['image/bmp', isBitmap],
   ['image/tiff', (bytes) => startsWith(bytes, [0x49, 0x49, 0x2A, 0x00]) || startsWith(bytes, [0x4D, 0x4D, 0x00, 0x2A])],
   ['application/pdf', (bytes) => startsWith(bytes, ascii('%PDF-'))],
+  ['font/ttf', isOpenType],
+  ['font/otf', isOpenType],
+  ['font/woff', (bytes) => startsWith(bytes, ascii('wOFF'))],
+  ['font/woff2', (bytes) => startsWith(bytes, ascii('wOF2'))],
   ['image/svg+xml', isMarkupText],
   ['text/plain', (bytes) => utf8Text(bytes) !== null],
   ['text/csv', (bytes) => utf8Text(bytes) !== null],
@@ -82,7 +94,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
 ]);
 
 /**
- * Checks uploads against a hand-written table of signatures: the leading bytes of each image and PDF type,
+ * Checks uploads against a hand-written table of signatures: the leading bytes of each image, font and PDF type,
  * strict UTF-8 for the text types, markup text for SVG (whose content the SVG validator then checks), and
  * anything for `application/octet-stream`. Signatures are matched at the start of the file only.
  */

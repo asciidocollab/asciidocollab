@@ -294,6 +294,38 @@ test.describe('the Design view of a theme', () => {
     await expect(page.getByText('Nothing matches “house”.')).toBeVisible();
   });
 
+  test('uses a font that was uploaded in the page, also in a theme that is based on this one', async ({ page }) => {
+    requirePdfTools();
+    await createAdocFile(page, projectId, FILE, 'extends: default\n');
+    await createAdocFile(page, projectId, 'report-theme.yml', `extends: ./${FILE}\n`);
+    await setMainFile(page, projectId, await createAdocFile(page, projectId, 'main.adoc', DOC));
+    const saved = await page.request.put(`${API_URL}/api/projects/${projectId}/render-config`, { data: { pdfTheme: 'report-theme.yml' } });
+    expect(saved.ok()).toBe(true);
+    await openTheme(page, projectId);
+    const fonts = path.join(__dirname, '../../../site/video/sample-project/themes');
+    await page.getByTestId('upload-files-input').setInputFiles(['Regular', 'Bold'].map((style) => path.join(fonts, `IBMPlexSans-${style}.ttf`)));
+    await expect(page.getByTestId('tree-node-IBMPlexSans-Bold.ttf')).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'All settings' }).click();
+    const font = setting(page, 'base.font-family');
+    await expect(font.getByRole('combobox')).toBeEnabled({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    await pickOption(font.getByRole('combobox'), 'IBM Plex Sans');
+    await expect(font).toContainText('Text in italic is shown in normal.');
+
+    const scratch = mkdtempSync(path.join(tmpdir(), 'theme-font-'));
+    try {
+      await openProject(page, projectId);
+      const button = page.getByRole('button', { name: /export to pdf/i });
+      await expect(button).toBeEnabled({ timeout: 30_000 });
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), button.click()]);
+      const pdf = path.join(scratch, 'guide.pdf');
+      await download.saveAs(pdf);
+      expect(fontsOf(pdf)).toMatch(/plex/i);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   test('lets a viewer read the values and change nothing', async ({ page, browser }) => {
     await createAdocFile(page, projectId, FILE, 'extends: default\nbase:\n  font-size: 12\n  text-align: center\n');
     const viewer = await createViewerInProject(page, projectId);
