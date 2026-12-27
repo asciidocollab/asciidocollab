@@ -23,6 +23,10 @@ const field = (name: string | RegExp) => screen.getByRole('textbox', { name });
 const amount = (name: string | RegExp) => screen.getByRole('spinbutton', { name });
 const list = (name: string | RegExp) => screen.getByRole('combobox', { name });
 
+const colleague = (own: string) => fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: BASED + own } });
+const typed = (text: string) => fireEvent.change(amount('Text, size'), { target: { value: text } });
+const leave = () => fireEvent.blur(amount('Text, size'));
+
 describe('the control of a setting', () => {
   it('takes a colour as a code, in capitals or not and with or without a hash', () => {
     open('base.font-color', '# mine\nbase:\n  font-color: 333333 # grey\n');
@@ -49,6 +53,92 @@ describe('the control of a setting', () => {
     fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: `${BASED}base:\n  font-size: 13\n` } });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(amount('Text, size')).toHaveValue('13');
+  });
+
+  describe('while somebody else changes the same value', () => {
+    it('keeps what is being typed, and asks before it replaces the new value', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('base:\n  font-size: 13\n');
+      expect(amount('Text, size')).toHaveValue('14');
+      leave();
+      expect(file()).toBe('base:\n  font-size: 13\n');
+      expect(amount('Text, size')).toHaveValue('13');
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 13 while you entered 14.');
+      fireEvent.click(screen.getByRole('button', { name: 'Use 14' }));
+      expect(file()).toBe('base:\n  font-size: 14\n');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('lets the member take the new value', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('base:\n  font-size: 13\n');
+      leave();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep 13' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(file()).toBe('base:\n  font-size: 13\n');
+    });
+
+    it('says that the value was reset', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('');
+      leave();
+      expect(file()).toBe('');
+      expect(screen.getByRole('alert')).toHaveTextContent('This was reset while you entered 14.');
+      expect(screen.getByRole('button', { name: 'Keep it reset' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Use 14' }));
+      expect(file()).toBe('base:\n  font-size: 14\n');
+    });
+
+    it('asks nothing when only something else changed, or when both chose the same', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('base:\n  font-size: 12\n  font-color: FF0000\n');
+      leave();
+      expect(file()).toBe('base:\n  font-size: 14\n  font-color: FF0000\n');
+      typed('15');
+      colleague('base:\n  font-size: 15\n');
+      leave();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(file()).toBe('base:\n  font-size: 15\n');
+    });
+
+    it('keeps what was typed when the value is now one of another kind', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('base:\n  font-size: 6 * 2\n');
+      expect(file()).toBe('base:\n  font-size: 6 * 2\n');
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 6 * 2 while you entered 14.');
+    });
+
+    it('takes one side of a margin as a value of its own', () => {
+      open('page.margin', 'page:\n  margin: [10, 20, 30, 40]\n');
+      const left = amount('Page, margins, left');
+      fireEvent.change(left, { target: { value: '45' } });
+      colleague('page:\n  margin: [11, 20, 30, 40]\n');
+      fireEvent.blur(left);
+      expect(file()).toBe('page:\n  margin: [11, 20, 30, 45]\n');
+      fireEvent.change(left, { target: { value: '50' } });
+      colleague('page:\n  margin: [11, 20, 30, 46]\n');
+      fireEvent.blur(left);
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 46 while you entered 50.');
+      fireEvent.click(screen.getByRole('button', { name: 'Use 50' }));
+      expect(file()).toBe('page:\n  margin: [11, 20, 30, 50]\n');
+    });
+  });
+
+  it('keeps what was typed while the theme cannot be changed for a moment', () => {
+    const start = `${BASED}base:\n  font-size: 12\n`;
+    const { rerender } = open('base.font-size', 'base:\n  font-size: 12\n');
+    fireEvent.change(amount('Text, size'), { target: { value: '14' } });
+    rerender(<EditableTheme settingKey="base.font-size" start={start} disabledReason="Not connected" />);
+    expect(amount('Text, size')).toHaveValue('12');
+    fireEvent.blur(amount('Text, size'));
+    expect(file()).toBe('base:\n  font-size: 12\n');
+    rerender(<EditableTheme settingKey="base.font-size" start={start} />);
+    expect(file()).toBe('base:\n  font-size: 14\n');
   });
 
   it('offers no colour where the setting accepts that, and shows it as None', () => {

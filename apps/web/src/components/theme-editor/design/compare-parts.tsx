@@ -14,9 +14,9 @@ interface PartsProperties {
 }
 
 /** A general setting for every part, under its own row. */
-export function ComparedParts({ entries, design }: PartsProperties): React.JSX.Element {
+export function ComparedParts({ entries, design, general }: PartsProperties & { /** The dotted name of the general setting. */ general: string }): React.JSX.Element {
   return (
-    <div className="ml-4 border-l pl-1">
+    <div data-compared-with={general} className="ml-4 border-l pl-1">
       {entries.map(({ key, setting }) => (
         <SettingRow key={key} settingKey={key} design={design} label={setting.fact.part} />
       ))}
@@ -37,7 +37,9 @@ export function LevelsSideBySide({ entries, design }: PartsProperties): React.JS
               <OriginIcon origin={originText(setting, design.settings)} />
               {setting.fact.part}
             </span>
-            <SettingControl settingKey={key} setting={setting} theme={design.theme} onEdit={design.onEdit} disabledReason={design.disabledReason} />
+            <div data-control>
+              <SettingControl settingKey={key} setting={setting} theme={design.theme} onEdit={design.onEdit} disabledReason={design.disabledReason} />
+            </div>
           </div>
         ))}
       </div>

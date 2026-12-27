@@ -95,7 +95,7 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // Re-render once the view exists, so the chrome's toolbars receive a live view rather than null.
-  const [mountedView, setMountedView] = useState<EditorView | null>(null);
+  const [mounted, setMounted] = useState<{ readonly view: EditorView; readonly doc: Y.Doc | undefined }>();
   const [cursor, setCursor] = useState({ line: 1, col: 1, totalLines: 1 });
   // The live text drives the preview. Held in state (not a ref) because the preview must re-derive
   // when it changes — including when the change arrived from a collaborator rather than this keyboard.
@@ -171,14 +171,14 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
       parent: container.current,
     });
     view.current = instance;
-    setMountedView(instance);
+    setMounted({ view: instance, doc: collab?.doc });
     setText(instance.state.doc.toString());
     setCursor({ line: 1, col: 1, totalLines: instance.state.doc.lines });
 
     return () => {
       instance.destroy();
       view.current = null;
-      setMountedView(null);
+      setMounted(undefined);
     };
     // `content` and the callbacks are intentionally absent: `content` seeds the initial document
     // only (later changes arrive through the editor or Yjs), so depending on it would remount the
@@ -225,5 +225,7 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
     });
   }, [canEdit, compartments]);
 
-  return { container, view: mountedView, text, cursor, isLive: collab != null || !onCollabPath };
+  // For a moment after the connection is back, the view is still the one of the saved copy, and a change to it is lost.
+  const isLive = mounted !== undefined && mounted.doc === collab?.doc && (collab != null || !onCollabPath);
+  return { container, view: mounted?.view ?? null, text, cursor, isLive };
 }

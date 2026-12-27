@@ -14,7 +14,7 @@ const group = (name: string) => screen.getByRole('region', { name });
 const groupNames = () => screen.getAllByRole('region').map((region) => within(region).queryByRole('heading', { level: 3 })?.textContent).filter(Boolean);
 const press = (name: string | RegExp, within_: ReturnType<typeof within> | typeof screen = screen) => fireEvent.click(within_.getByRole('button', { name }));
 /** The names of the settings in the list, by their place in the file. */
-const rows = () => [...document.querySelectorAll<HTMLElement>('[data-setting]')].map((element) => element.dataset.setting);
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-setting]')].filter((element) => element.closest('[hidden]') === null).map((element) => element.dataset.setting);
 const row = (key: string) => {
   const found = document.querySelector<HTMLElement>(`[data-setting="${key}"]`);
   if (found === null) throw new Error(`no row for ${key}`);
@@ -100,6 +100,81 @@ describe('the settings of this theme', () => {
     expect(row('base.font-size').getByText(/Line 2 also sets this, to “11”, but a later part of the file replaces it/)).toBeInTheDocument();
     press('Show line 2', row('base.font-size'));
     expect(onShowInYaml).toHaveBeenCalledWith(2);
+  });
+});
+
+const colleague = (own: string) => fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: BASED + own } });
+/** Put the focus in the field of a setting and type, without Enter. */
+function beginToType(key: string, text: string) {
+  const field = row(key).getByRole('spinbutton');
+  act(() => field.focus());
+  fireEvent.change(field, { target: { value: text } });
+}
+
+describe('while a colleague works in the same theme', () => {
+  it('leaves the control the member is at in its place when the setting is reset', () => {
+    open('base:\n  font-size: 12\nlink:\n  font-color: 0B7285\n');
+    beginToType('base.font-size', '14');
+    colleague('link:\n  font-color: 0B7285\n');
+    const field = row('base.font-size').getByRole('spinbutton');
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('14');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(file()).toBe('link:\n  font-color: 0B7285\n');
+    fireEvent.click(row('base.font-size').getByRole('button', { name: 'Use 14' }));
+    expect(file()).toBe('link:\n  font-color: 0B7285\nbase:\n  font-size: 14\n');
+  });
+
+  it('lets it go once the member is somewhere else', () => {
+    open('base:\n  font-size: 12\nlink:\n  font-color: 0B7285\n');
+    act(() => row('base.font-size').getByRole('spinbutton').focus());
+    colleague('link:\n  font-color: 0B7285\n');
+    expect(rows()).toEqual(['base.font-size', 'link.font-color']);
+    act(() => screen.getByRole('searchbox').focus());
+    expect(rows()).toEqual(['link.font-color']);
+  });
+
+  it('leaves a new theme as it is while the member types the first value', () => {
+    open();
+    beginToType('base.font-size', '14');
+    colleague('page:\n  size: A5\n');
+    expect(row('base.font-size').getByRole('spinbutton')).toHaveFocus();
+    expect(rows()).toEqual(['page.size', 'base.font-size']);
+  });
+
+  it('leaves the member at the part of the group they are at', () => {
+    open('heading:\n  h2-font-size: 20\n');
+    beginToType('heading.h2-font-size', '22');
+    colleague('heading:\n  font-color: FF0000\n  h2-font-size: 20\n');
+    expect(row('heading.h2-font-size').getByRole('spinbutton')).toHaveValue('22');
+  });
+
+  it('leaves a less common setting and a compared one where they are', () => {
+    open();
+    press('All settings');
+    press(/^More settings/, within(group('Text')));
+    act(() => row('base.font-kerning').getByRole('combobox').focus());
+    const less = document.activeElement;
+    colleague('base:\n  font-kerning: none\n');
+    expect(less).toHaveFocus();
+
+    press('In this theme (1)');
+    colleague('heading:\n  font-color: FF0000\n');
+    press('Compare Headings, All levels, colour');
+    const level = row('heading.h2-font-color').getByRole('textbox');
+    act(() => level.focus());
+    colleague('link:\n  font-color: 0B7285\n');
+    expect(level).toHaveFocus();
+  });
+
+  it('keeps what is typed while the file cannot be read, and sets it once it can', () => {
+    open('base:\n  font-size: 12\n');
+    beginToType('base.font-size', '14');
+    colleague('base:\n  font-size: 12\nlink: [\n');
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    act(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    colleague('base:\n  font-size: 12\nlink:\n  font-color: 0B7285\n');
+    expect(file()).toBe('base:\n  font-size: 14\nlink:\n  font-color: 0B7285\n');
   });
 });
 

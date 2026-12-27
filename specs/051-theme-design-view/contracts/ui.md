@@ -107,7 +107,7 @@ The colour area, a hue bar, a code field, the colours the theme already uses, an
 | File cannot be read | The problem and its line, "Show in YAML"; no controls |
 | A value stops the PDF | The sample says so, stays at the last one that worked, and leads to the setting |
 | Parent missing | "house-theme.yml is not in this project", and that the PDF uses nothing from this theme; inherited values are "unknown" |
-| Colleague changes a setting in view | The row updates; an open, untouched control updates too; one with unsaved input says that the value changed and lets the member keep theirs or take the new one |
+| Colleague changes a setting in view | The row updates; an open, untouched control updates too; one with unsaved input stays in place, keeps the input, and when it is entered says that the value changed and lets the member use theirs or keep the new one |
 | Search | Every word must match the name, group, part, description or setting name; results stay in their groups and name their part; the number of results is announced |
 
 ## YAML view
@@ -116,9 +116,8 @@ Everything it does today, plus:
 
 - a button after each value of a known kind (a swatch for a colour), and `Alt-Enter` on the line;
 - one press reaches the choice: the popup shows the colour area, or the whole list of words or fonts, without a second control to open;
-- the popup also shows the name, the description, the message for a wrong value, the default, "Reset to default" and the documentation link. `Escape` closes it and returns to the cursor;
-- resting on a setting's name shows its description and what it accepts;
-- the menu entry "Show in Design".
+- the popup also shows the name, the description, the message for a wrong value, the default, "Reset to default", "Show in Design" and the documentation link. `Escape` closes it and returns to the cursor;
+- resting on a setting's name shows its description and what it accepts.
 
 ## Accessibility
 

@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingFact } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
+import { refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
 import type { DesignTheme } from './design-theme';
@@ -13,7 +14,7 @@ import { Note } from './note';
 import { FoundGroup, SettingGroup } from './setting-group';
 import { SettingSearch } from './setting-search';
 import { UnrecognisedSettings } from './unrecognised-settings';
-import type { DesignState } from './use-design-state';
+import { heldRows, type DesignState } from './use-design-state';
 
 /** What the Design view needs. */
 export interface DesignViewProperties {
@@ -47,14 +48,20 @@ const MARKED_MS = 1500;
  */
 export function DesignView({ effective, facts, state, onEdit, disabledReason, onShowInYaml }: DesignViewProperties): React.JSX.Element {
   const { settings, theme, source, problem } = effective;
+  const isUnreadable = problem !== undefined;
   const [message, setMessage] = useState('');
   // The same words twice in a row are said twice only if the text differs.
   const announce = useCallback((text: string) => setMessage((before) => (before === text ? `${text}\u00A0` : text)), []);
-  const design = useMemo<DesignTheme>(() => ({ settings, theme, onEdit, disabledReason, onShowInYaml, announce }), [settings, theme, onEdit, disabledReason, onShowInYaml, announce]);
+  const design = useMemo<DesignTheme>(() => ({ settings, theme, onEdit, disabledReason: isUnreadable ? refusalText({ reason: 'unreadable' }) : disabledReason, onShowInYaml, announce }), [isUnreadable, settings, theme, onEdit, disabledReason, onShowInYaml, announce]);
   const groups = useMemo(() => settingGroups(settings), [settings]);
   const count = useMemo(() => groups.flatMap(({ entries }) => entries).filter(({ setting }) => isWritten(setting)).length, [groups]);
 
   const { list, query, choose, marked } = state;
+  const root = useRef<HTMLDivElement>(null);
+  const hold = ({ target }: React.FocusEvent) => {
+    // The list of a drop-down and the colour area are elsewhere in the page, and belong to the control still.
+    if (root.current?.contains(target)) choose({ held: heldRows(target) });
+  };
   useEffect(() => {
     if (marked === undefined) return;
     // Once it has shown itself, or it would do so again whenever its group is opened.
@@ -73,22 +80,22 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   const foundCount = found.reduce((sum, { entries }) => sum + entries.length, 0);
   const changesNothing = count === 0 && source.unrecognised.length === 0;
 
-  if (problem !== undefined) {
-    return (
-      <div className="p-3 text-sm">
-        <Note tone="warning" role="alert">
-          {problem.line === undefined ? 'This file cannot be read as a theme' : `Line ${problem.line} cannot be read`}, so the controls wait until it is corrected. {problem.message}
-        </Note>
-        <div className="mt-2 pl-5">
-          <Button size="toolbar" variant="outline" onClick={() => onShowInYaml(problem.line ?? 1)}>
-            Show in YAML
-          </Button>
-        </div>
-      </div>
-    );
-  }
   return (
-    <div className="relative">
+    <>
+      {problem !== undefined && (
+        <div className="p-3 text-sm">
+          <Note tone="warning" role="alert">
+            {problem.line === undefined ? 'This file cannot be read as a theme' : `Line ${problem.line} cannot be read`}, so the controls wait until it is corrected. {problem.message}
+          </Note>
+          <div className="mt-2 pl-5">
+            <Button size="toolbar" variant="outline" onClick={() => onShowInYaml(problem.line ?? 1)}>
+              Show in YAML
+            </Button>
+          </div>
+        </div>
+      )}
+      {/* Hidden and not taken away, as a mistake can be a colleague's half-typed word, and what is typed here must outlast it. */}
+      <div ref={root} className="relative" hidden={problem !== undefined} onFocus={hold}>
       <div className="sticky top-0 z-10 space-y-2 border-b bg-background px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
@@ -131,6 +138,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
           {list === 'defined' && <UnrecognisedSettings definitions={source.unrecognised} facts={facts} onShowInYaml={onShowInYaml} />}
         </>
       )}
-    </div>
+      </div>
+    </>
   );
 }

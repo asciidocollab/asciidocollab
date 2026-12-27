@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { createAdocFile, editorContent, EDITOR_EDITABLE_TIMEOUT, getEditorText, openProject, setMainFile, showThemeYaml } from './helpers/editor';
+import { createAdocFile, editorContent, EDITOR_EDITABLE_TIMEOUT, getEditorText, liveReplaceLine, openFile, openProject, setMainFile, showThemeYaml, typeAtEnd } from './helpers/editor';
 import { fontsOf, pixelsNear, requirePdfTools, wordOf } from './helpers/pdf-file';
+import { addMemberToProject } from './helpers/review';
 import { expectChosen, pickOption } from './helpers/select';
 import { cleanupProject, createProject, createViewerInProject, signIn } from './helpers/test-project';
 import { ensureTestUser } from './helpers/test-user';
@@ -18,7 +19,7 @@ const DOC = '= The Guide\n\nToast, butter and orange Marmalade\n';
 const COLOUR = 'B03A2E';
 const RGB = [0xB0, 0x3A, 0x2E] as const;
 
-const setting = (page: Page, key: string) => page.locator(`[data-setting="${key}"]`);
+const setting = (page: Page, key: string) => page.locator('#theme-design-panel').locator(`[data-setting="${key}"]`);
 
 async function openTheme(page: Page, projectId: string): Promise<void> {
   await openProject(page, projectId);
@@ -148,6 +149,75 @@ test.describe('the Design view of a theme', () => {
       await expect(other.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
     } finally {
       await context.close();
+    }
+  });
+});
+
+test.describe('two members in one theme', () => {
+  test.describe.configure({ timeout: 120_000 });
+  test.beforeAll(ensureTestUser);
+
+  test('one in Design and one in the YAML keep each other’s changes, and undo only their own', async ({ page, browser }) => {
+    await signIn(page);
+    const projectId = await createProject(page, `Theme Together ${Date.now()}`);
+    const context = await browser.newContext();
+    try {
+      const theme = 'extends: default\n# ours\nbase:\n  font-size: 12 # big\n  font-color: 1A4E8A\n';
+      await createAdocFile(page, projectId, FILE, theme);
+      const editor = await addMemberToProject(page, projectId, 'editor');
+      const other = await context.newPage();
+      await signIn(other, editor.email, editor.password);
+      await openTheme(page, projectId);
+      await openProject(other, projectId);
+      await openFile(other, FILE, 'big');
+      await expect(editorContent(other)).toHaveAttribute('contenteditable', 'true', { timeout: EDITOR_EDITABLE_TIMEOUT });
+      const size = setting(page, 'base.font-size').getByRole('spinbutton');
+      await expect(size).toBeEditable({ timeout: EDITOR_EDITABLE_TIMEOUT });
+      const both = async (text: string) => expect.poll(() => getEditorText(other)).toBe(text);
+
+      // Both change something else.
+      await size.fill('14');
+      await typeAtEnd(other, 'link:\n  font-color: 0B7285');
+      await size.press('Enter');
+      const together = `${theme.replace('12', '14')}link:\n  font-color: 0B7285`;
+      await both(together);
+      await expect(setting(page, 'link.font-color').getByRole('textbox')).toHaveValue('0B7285');
+
+      // A colour that is dragged is one step to undo, and the colleague's change stays.
+      await setting(page, 'base.font-color').getByRole('button', { name: /Pick a colour$/ }).click();
+      const area = page.getByRole('dialog').getByRole('slider').first();
+      const box = await area.boundingBox();
+      if (box === null) throw new Error('no colour area');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step += 1) await page.mouse.move(box.x + box.width / 2 + step * 5, box.y + box.height / 2 - step * 3);
+      // Longer than a pause after which the file follows a drag.
+      await page.waitForTimeout(600);
+      for (let step = 11; step <= 15; step += 1) await page.mouse.move(box.x + box.width / 2 + step * 5, box.y + box.height / 2 - step * 3);
+      await page.mouse.up();
+      await expect.poll(() => getEditorText(other)).not.toContain('1A4E8A');
+      await page.keyboard.press('Escape');
+      const undo = page.getByRole('button', { name: 'Undo', exact: true });
+      await undo.click();
+      await both(together);
+      await undo.click();
+      await both(together.replace('14', '12'));
+      await expect(undo).toHaveAttribute('aria-disabled', 'true');
+
+      // Both change the same: the member is asked, and nothing is replaced before.
+      await size.fill('16');
+      await liveReplaceLine(other, 'font-size', 'font-size: 13 # big');
+      await expect.poll(() => getEditorText(other)).toContain('font-size: 13 # big');
+      await page.waitForTimeout(500);
+      await size.press('Enter');
+      const row = setting(page, 'base.font-size');
+      await expect(row).toContainText('This changed to 13 while you entered 16.');
+      await expect.poll(() => getEditorText(other)).toContain('font-size: 13 # big');
+      await row.getByRole('button', { name: 'Use 16' }).click();
+      await expect.poll(() => getEditorText(other)).toContain('font-size: 16 # big');
+    } finally {
+      await context.close();
+      await cleanupProject(page, projectId);
     }
   });
 });

@@ -7,6 +7,14 @@ import { isChanged } from '@/lib/theme-editing/setting-lists';
 /** Which settings are listed: those of the open theme, or every one there is. */
 export type DesignList = 'defined' | 'all';
 
+/** Where the member is at work. Its rows stay where they are, whatever happens to the file meanwhile. */
+export interface HeldRows {
+  /** The setting, and the general one that it is compared under. */
+  readonly keys: ReadonlySet<string>;
+  /** Whether it is among the less common settings. */
+  readonly inMore: boolean;
+}
+
 /** What a member has opened and chosen in the Design view. None of it is in the file. */
 export interface DesignChoices {
   /** Which settings are listed. */
@@ -23,6 +31,8 @@ export interface DesignChoices {
   readonly more: ReadonlySet<SettingGroupId>;
   /** The general settings that are shown for every part. */
   readonly compared: ReadonlySet<string>;
+  /** The control that has the focus, or had it last. */
+  readonly held?: HeldRows;
   /** The setting that the member was led to last, with something that is new each time. */
   readonly marked?: { readonly key: string; readonly at: symbol };
 }
@@ -45,6 +55,19 @@ export interface DesignState extends DesignChoices {
 }
 
 const START: DesignChoices = { list: 'defined', query: '', parts: {}, folded: new Set(), more: new Set(), compared: new Set() };
+
+/**
+ * Find the rows that must stay in place, because the member is at their control.
+ *
+ * @param target - What has got the focus in the Design view.
+ * @returns The rows, or undefined when it is something else than a control.
+ */
+export function heldRows(target: Element): HeldRows | undefined {
+  if (target.closest('[data-control]') === null) return undefined;
+  const { setting } = target.closest<HTMLElement>('[data-setting]')?.dataset ?? {};
+  const { comparedWith } = target.closest<HTMLElement>('[data-compared-with]')?.dataset ?? {};
+  return { keys: new Set([setting, comparedWith].filter((key) => key !== undefined)), inMore: target.closest('[data-more]') !== null };
+}
 
 /**
  * The same set with one thing in it, or without it if it was there.

@@ -1,7 +1,7 @@
 /**
  * @file Between a setting and its control: what the control shows, and what is meant by what is typed.
  */
-import { judgeValue, readThemeSource, wordLabel, type EffectiveSetting, type JudgementContext, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
+import { judgeValue, readThemeSource, wordLabel, type EffectiveSetting, type JudgementContext, type SettingFact, type ThemeDefinition, type ValueForm } from '@asciidocollab/shared/theme';
 import { notAcceptedText } from './setting-text';
 import type { ThemeValue } from './theme-value-text';
 import { expanded, isThemeValue, itemsOf, partsOf } from './value-parts';
@@ -92,8 +92,29 @@ export interface ShownValue {
 
 /** The text of the file for a value, without the quotes of a single one. */
 function writtenText({ definition, value }: EffectiveSetting): string {
-  if (definition === undefined) return textOf(value);
-  return typeof definition.value === 'string' ? definition.value : definition.text.trim();
+  return definition === undefined ? textOf(value) : definitionText(definition);
+}
+
+/**
+ * The text of a value in the file, without the quotes of a single one.
+ *
+ * @param definition - Where the file sets it.
+ * @returns What a control shows for it.
+ */
+export function definitionText({ value, text }: Pick<ThemeDefinition, 'value' | 'text'>): string {
+  return typeof value === 'string' ? value : text.trim();
+}
+
+/**
+ * What the file says at a moment, for a change that must not replace anything newer.
+ *
+ * @param setting - The setting as the member sees it.
+ * @param part - Which of its values is changed, if not all.
+ * @returns The text of the file, or `undefined` for a setting it does not have.
+ */
+export function seenText(setting: EffectiveSetting, part?: number): string | undefined {
+  if (setting.definition === undefined) return undefined;
+  return part === undefined ? definitionText(setting.definition) : shownParts(setting)[part]?.text;
 }
 
 /**

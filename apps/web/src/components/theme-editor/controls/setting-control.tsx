@@ -1,10 +1,11 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import type { EffectiveSetting, ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
-import { chosenOption, inputProblem, inputShape, shownParts, shownValue, typedValue, type FieldForm } from '@/lib/theme-editing/setting-input';
+import { chosenOption, inputProblem, inputShape, seenText, shownParts, shownValue, textOf, typedValue, type FieldForm } from '@/lib/theme-editing/setting-input';
 import { notAcceptedText, refusalText, settingName } from '@/lib/theme-editing/setting-text';
 import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
 import { cn } from '@/lib/utilities';
@@ -32,6 +33,9 @@ export interface SettingControlProperties {
   /** Shows the choices at once, for a popup. */
   inline?: boolean;
 }
+
+/** An edit that sets a value, and is not made over a newer one. */
+type ValueEdit = Extract<ThemeEdit, { value: ThemeValue }>;
 
 /** Stands in a list of words for what is typed instead. No word of the renderer has a space in front. */
 const OTHER = ' other';
@@ -61,17 +65,26 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
   const wrong = judgement?.state === 'not-accepted' ? notAcceptedText(fact, shown.text, judgement) : undefined;
   const message = refused ?? wrong;
 
+  // What was typed can be set later, by the function of the moment at which the typing began.
+  const latest = useRef(onEdit);
+  latest.current = onEdit;
+  const [overtaken, setOvertaken] = useState<{ readonly by: string | undefined; readonly change: ValueEdit }>();
+  // Only as long as the newer value is there.
+  const question = overtaken?.by === seenText(setting, overtaken?.change.kind === 'set-part' ? overtaken.change.part : undefined) ? overtaken : undefined;
+
   const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: shown.text });
   const apply = (change: ThemeEdit, adjustment?: symbol) => {
-    const result = onEdit(change, adjustment);
-    say('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined);
+    const result = latest.current(change, adjustment);
+    const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'value' in change;
+    setOvertaken(isOvertaken ? { by: result.refused.text, change } : undefined);
+    say(isOvertaken ? undefined : ('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined));
   };
   const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol) => {
     const wrongInput = inputProblem(fact, value, theme);
     if (wrongInput === undefined) apply(change, adjustment);
     else say(wrongInput);
   };
-  const setValue = (value: ThemeValue, adjustment?: symbol) => edit({ kind: 'set-value', key: settingKey, value }, value, adjustment);
+  const setValue = (value: ThemeValue, adjustment?: symbol) => edit({ kind: 'set-value', key: settingKey, value, seen: { text: seenText(setting) } }, value, adjustment);
 
   const basics: FieldBasics = {
     label: settingName(setting),
@@ -94,7 +107,7 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
           form={form}
           shown={shownParts(setting)}
           onAll={setValue}
-          onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value }, value, adjustment)}
+          onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value, seen: { text: seenText(setting, part) } }, value, adjustment)}
         />
       );
     }
@@ -141,6 +154,34 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
           {message}
         </p>
       )}
+      {question !== undefined && <Overtaken {...question} onKeep={() => setOvertaken(undefined)} onUse={() => apply({ ...question.change, seen: undefined })} />}
+    </div>
+  );
+}
+
+interface OvertakenProperties {
+  /** The value that came between, or nothing when the setting was reset. */
+  by: string | undefined;
+  /** What the member entered. */
+  change: ValueEdit;
+  onKeep: () => void;
+  onUse: () => void;
+}
+
+/** Asks which value counts, when one came into the file while the member entered another. */
+function Overtaken({ by, change, onKeep, onUse }: OvertakenProperties) {
+  const entered = textOf(change.value);
+  return (
+    <div role="alert" className="space-y-1 text-xs text-[hsl(var(--warning))]">
+      <p className="break-words">{`This ${by === undefined ? 'was reset' : `changed to ${by}`} while you entered ${entered}.`}</p>
+      <div className="flex flex-wrap gap-1">
+        <Button size="compact" variant="outline" onClick={onUse}>
+          <span className="max-w-40 truncate">Use {entered}</span>
+        </Button>
+        <Button size="compact" variant="ghost" onClick={onKeep}>
+          <span className="max-w-40 truncate">{by === undefined ? 'Keep it reset' : `Keep ${by}`}</span>
+        </Button>
+      </div>
     </div>
   );
 }

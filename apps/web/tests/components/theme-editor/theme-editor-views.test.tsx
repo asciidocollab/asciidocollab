@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
+import { Awareness } from 'y-protocols/awareness';
+import { Doc } from 'yjs';
+import { COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
 import { ThemeEditor } from '@/components/theme-editor/theme-editor';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 
@@ -90,6 +93,45 @@ describe('the two views of a theme', () => {
     expect(yaml()).not.toHaveClass('hidden');
     const { from, to } = editor().state.selection.main;
     expect(file().slice(from, to)).toBe('  h2-font-color: FF0000');
+  });
+
+  it('goes from a value in the YAML to its place in Design', () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    open();
+    show('YAML');
+    fireEvent.click(button('Change Headings, Level 2, colour'));
+    fireEvent.click(button('Show in Design'));
+    expect(screen.queryByTestId('theme-value-popup')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
+    expect(document.querySelector('[data-setting="heading.h2-font-color"]')).toHaveClass('animate-row-flash');
+    expect(screen.getByRole('textbox', { name: 'Headings, Level 2, colour, code' })).toHaveFocus();
+  });
+
+  it('waits with a change until the connection is back', async () => {
+    const collab = { doc: new Doc(), awareness: new Awareness(new Doc()), yjsStateId: 'state' };
+    collab.doc.getText(COLLAB_YTEXT_KEY).insert(0, THEME);
+    const properties = { canEdit: true, path: '/themes/my-theme.yml', content: THEME } as const;
+    const { rerender } = render(<ThemeEditor {...properties} collab={collab} connectionState="synced" />);
+    fireEvent.change(size(), { target: { value: '14' } });
+    rerender(<ThemeEditor {...properties} collab={null} connectionState="offline" />);
+    expect(size()).toHaveAttribute('readonly');
+    expect(size()).toHaveValue('12');
+    expect(screen.getByText(/^Not connected/)).toBeInTheDocument();
+    fireEvent.blur(size());
+    expect(collab.doc.getText(COLLAB_YTEXT_KEY).toString()).toBe(THEME);
+    rerender(<ThemeEditor {...properties} collab={collab} connectionState="synced" />);
+    await waitFor(() => expect(collab.doc.getText(COLLAB_YTEXT_KEY).toString()).toBe(THEME.replace('12', '14')));
+  });
+
+  it('changes nothing more once the member may not', () => {
+    const { rerender } = render(<ThemeEditor content={THEME} canEdit path="/themes/my-theme.yml" />);
+    fireEvent.change(size(), { target: { value: '14' } });
+    rerender(<ThemeEditor content={THEME} canEdit={false} path="/themes/my-theme.yml" />);
+    fireEvent.blur(size());
+    expect(size()).toHaveValue('12');
+    expect(file()).toBe(THEME);
+    expect(screen.getByText('You can read this theme but not change it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
   it('lets a member who may not change the theme look at both, without undo', () => {

@@ -9,6 +9,7 @@ export interface DraftInputProperties extends Omit<React.InputHTMLAttributes<HTM
   value: string;
   /**
    * Called with Enter, on leaving the field, and when the field goes away. Not when the text is the value already.
+   * It is the function of the moment at which the typing began, so that its owner knows the value the member saw.
    *
    * @param value - The text.
    */
@@ -25,42 +26,49 @@ export interface DraftInputProperties extends Omit<React.InputHTMLAttributes<HTM
  * A text field for a value that is of no use half typed, such as a size or a colour code. Escape brings the value back;
  * a second Escape is left to what the field is in.
  *
+ * What is typed stays when the value changes meanwhile. While the field cannot be changed it shows the value, and the
+ * typed text is back, or set if the field was left, once it can be.
+ *
  * @param props - The value and what to call.
  * @returns The field.
  */
 export function DraftInput({ value, onCommit, invalid = false, disabledReason, keepsSpaces = false, className, onKeyDown, onBlur, ...properties }: DraftInputProperties) {
-  const [draft, setDraft] = React.useState<string>();
-  const latest = React.useRef({ value, draft, onCommit, keepsSpaces });
-  latest.current = { value, draft, onCommit, keepsSpaces };
-  // A step from outside, such as with an arrow key, replaces what was typed.
-  const [shownValue, setShownValue] = React.useState(value);
-  if (shownValue !== value) {
-    setShownValue(value);
-    setDraft(undefined);
-  }
+  const input = React.useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = React.useState<{ text: string; over: string; onCommit: (value: string) => void }>();
+  const isFixed = Boolean(disabledReason);
+  const latest = React.useRef({ value, draft, keepsSpaces, isFixed });
+  latest.current = { value, draft, keepsSpaces, isFixed };
 
   const commit = React.useCallback(() => {
     const { current } = latest;
-    if (current.draft === undefined) return;
-    const text = current.keepsSpaces ? current.draft : current.draft.trim();
+    if (current.draft === undefined || current.isFixed) return;
+    const { text: typed, over, onCommit: commitTyped } = current.draft;
+    const text = current.keepsSpaces ? typed : typed.trim();
     latest.current = { ...current, draft: undefined };
     setDraft(undefined);
-    if (text !== current.value) current.onCommit(text);
+    if (text !== current.value && text !== over) commitTyped(text);
   }, []);
+  React.useEffect(() => {
+    if (!isFixed && document.activeElement !== input.current) commit();
+  }, [isFixed, commit]);
   // A press elsewhere can take a popup away before the field in it is left.
   React.useEffect(() => commit, [commit]);
 
   return (
     <Tooltip content={disabledReason || undefined}>
       <input
+        ref={input}
         type="text"
         spellCheck={false}
         autoComplete="off"
         aria-invalid={invalid || undefined}
         {...properties}
-        readOnly={Boolean(disabledReason)}
-        value={draft ?? value}
-        onChange={(event) => setDraft(event.target.value)}
+        readOnly={isFixed}
+        value={isFixed ? value : (draft?.text ?? value)}
+        onChange={(event) => {
+          const { value: text } = event.target;
+          setDraft((now) => ({ over: value, onCommit, ...now, text }));
+        }}
         onBlur={(event) => {
           commit();
           onBlur?.(event);

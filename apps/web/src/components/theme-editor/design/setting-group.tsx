@@ -94,7 +94,7 @@ function SettingRows({ entries, all, design, state }: RowsProperties) {
             )
           }
         />
-        {isCompared && <ComparedParts entries={following} design={design} />}
+        {isCompared && <ComparedParts general={key} entries={following} design={design} />}
       </Fragment>
     );
   });
@@ -148,7 +148,7 @@ function MoreSettings({ entries, all, design, state, group }: RowsProperties & {
       </div>
       {isOpen &&
         [...Map.groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
-          <div key={section} role="group" aria-label={section}>
+          <div key={section} data-more role="group" aria-label={section}>
             <h4 className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">{section}</h4>
             <SettingRows entries={found} all={all} design={design} state={state} />
           </div>
@@ -165,7 +165,8 @@ function MoreSettings({ entries, all, design, state, group }: RowsProperties & {
  * @returns The group, or nothing when none of its settings is listed.
  */
 export function SettingGroup({ group, entries, design, state, showsAll }: SettingGroupProperties): React.JSX.Element | null {
-  const isListed = (entry: NamedSetting) => showsAll || isChanged(entry);
+  const { held } = state;
+  const isListed = (entry: NamedSetting) => showsAll || isChanged(entry) || held?.keys.has(entry.key) === true;
   const listed = entries.filter((entry) => isListed(entry));
   if (listed.length === 0) return null;
 
@@ -173,14 +174,15 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
   const parts = (group.parts ?? []).filter((name) => entries.some(({ setting }) => setting.fact.part === name));
   const hasParts = parts.length > 0;
   const firstChanged = (names: readonly string[], isIn: (entry: NamedSetting, name: string) => boolean) => (showsAll ? undefined : names.find((name) => listed.some((entry) => isIn(entry, name))));
-  const chosen = state.parts[group.id];
+  const { part: heldPart, side: heldSide } = entries.find(({ key }) => held?.keys.has(key))?.setting.fact ?? {};
+  const chosen = state.parts[group.id] ?? heldPart;
   const part = (chosen !== undefined && parts.includes(chosen) ? chosen : undefined) ?? firstChanged(parts, ({ setting }, name) => setting.fact.part === name) ?? parts.at(0) ?? '';
   const sides = group.sides ?? [];
-  const side = state.side ?? firstChanged(sides, ({ setting }, name) => isInPart(setting.fact, part, name)) ?? sides.at(0);
+  const side = state.side ?? heldSide ?? firstChanged(sides, ({ setting }, name) => isInPart(setting.fact, part, name)) ?? sides.at(0);
 
   const whole = hasParts ? listed.filter(({ setting }) => setting.fact.part === undefined) : [];
   const shown = hasParts ? listed.filter(({ setting }) => isInPart(setting.fact, part, side)) : listed;
-  const isFirst = ({ setting }: NamedSetting) => !showsAll || setting.fact.common || isWritten(setting);
+  const isFirst = ({ key, setting }: NamedSetting) => (held?.keys.has(key) ? !held.inMore : !showsAll || setting.fact.common || isWritten(setting));
   const levels = part === parts.at(0) ? settingsOfLevelsOnly(entries).map((found) => found.filter((entry) => isListed(entry))).filter((found) => found.length > 0) : [];
   const rows = { all: entries, design, state };
   return (

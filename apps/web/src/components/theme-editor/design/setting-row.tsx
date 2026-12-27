@@ -38,7 +38,10 @@ export function SettingRow({ settingKey, design, label, action, marked }: Settin
   const setting = settings.get(settingKey);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (marked !== undefined) row.current?.scrollIntoView({ block: 'center' });
+    if (marked === undefined) return;
+    row.current?.scrollIntoView({ block: 'center' });
+    const control = row.current?.querySelector('[data-control]');
+    (control?.querySelector('input') ?? control?.querySelector('button'))?.focus({ preventScroll: true });
   }, [marked]);
   // It is about the setting as it was then. Any change of the file is a new state of affairs.
   const [refusal, setRefusal] = useState<{ readonly text: string; readonly about: EffectiveSetting }>();
@@ -58,7 +61,7 @@ export function SettingRow({ settingKey, design, label, action, marked }: Settin
           <OriginIcon origin={originText(setting, settings)} />
           <SettingHelp settingKey={settingKey} setting={setting} settings={settings} label={label ?? setting.fact.label} />
         </div>
-        <div className="order-3 col-span-2 min-w-0 @min-[330px]:order-none @min-[330px]:col-span-1">
+        <div data-control className="order-3 col-span-2 min-w-0 @min-[330px]:order-none @min-[330px]:col-span-1">
           <SettingControl settingKey={settingKey} setting={setting} theme={theme} onEdit={onEdit} disabledReason={disabledReason} />
         </div>
         <span className="flex h-8 items-center">

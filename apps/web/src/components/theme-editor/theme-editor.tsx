@@ -217,11 +217,17 @@ export function ThemeEditor({
     setTarget(undefined);
   }, [view, isDesign, target]);
 
+  const showInDesign = (key: string, setting: EffectiveSetting) => {
+    design.reveal(key, setting);
+    showView('design');
+  };
+
   const changeTheme = useCallback(
     (edit: ThemeEdit, adjustment?: symbol): ThemeChangeResult =>
       view === null ? { refused: { reason: 'not-connected' } } : applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective?.settings, families: effective?.theme.families }),
     [view, isLive, themeSettings, effective],
   );
+  const openSetting = openValue === undefined || openValue === 'extends' ? undefined : effective?.settings.get(openValue);
   const readOnlyReason = canEdit ? null : refusalText({ reason: 'read-only' });
   const disabledReason = readOnlyReason ?? (isLive ? null : refusalText({ reason: 'not-connected' }));
   // Of what the file sets, the first value with which no PDF can be made.
@@ -321,10 +327,7 @@ export function ThemeEditor({
                     <Button
                       size="compact"
                       variant="outline"
-                      onClick={() => {
-                        design.reveal(...culprit);
-                        showView('design');
-                      }}
+                      onClick={() => showInDesign(...culprit)}
                     >
                       Go to this setting
                     </Button>
@@ -370,6 +373,7 @@ export function ThemeEditor({
                 facts={themeSettings}
                 canEdit={canEdit}
                 onEdit={changeTheme}
+                onShowInDesign={openSetting === undefined ? undefined : () => showInDesign(openValue, openSetting)}
                 onClose={() => setOpenValue(undefined)}
               />
             )}

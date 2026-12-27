@@ -118,10 +118,10 @@ a deliverable into separate "write test" and "write implementation" tasks — on
 
 **Independent Test**: change one value of a commented file in Design; only that value differs, also while a second member edits in YAML.
 
-- [ ] T042 [US3] Connect the views: "Show in YAML" selects the line and "Show in Design" opens the right group and part and marks the row, in `apps/web/src/components/theme-editor/theme-editor.tsx` and `apps/web/src/lib/codemirror/theme/theme-editor-extensions.ts` (depends on T039).
-- [ ] T043 [US3] Keep a member's unsaved input when a colleague changes or resets the same setting, and never write a stale value, as contracts/ui.md says, in `apps/web/src/components/theme-editor/controls/use-setting-draft.ts` (depends on T028).
-- [ ] T044 [US3] Follow a lost connection and withdrawn access in the Design view on the same terms as the YAML view, in `apps/web/src/components/theme-editor/design/design-view.tsx` (depends on T038).
-- [ ] T045 [US3] Prove the story in a browser with two members, in `apps/web/e2e/`: one in each view, both changes stay, each undo takes back only its own, and one colour drag is one undo step (SC-008) (depends on T042, T043).
+- [X] T042 [US3] Connect the views: "Show in YAML" selects the line and "Show in Design" opens the right group and part and marks the row, in `apps/web/src/components/theme-editor/theme-editor.tsx` and `apps/web/src/components/theme-editor/theme-value-popup.tsx` (depends on T039).
+- [X] T043 [US3] Keep a member's unsaved input when a colleague changes or resets the same setting, and never write a stale value, as contracts/ui.md says, in `apps/web/src/components/ui/draft-input.tsx`, `apps/web/src/components/theme-editor/controls/setting-control.tsx` and `apps/web/src/lib/theme-editing/plan-theme-edit.ts` (depends on T028).
+- [X] T044 [US3] Follow a lost connection and withdrawn access in the Design view on the same terms as the YAML view, in `apps/web/src/components/theme-editor/design/design-view.tsx` (depends on T038).
+- [X] T045 [US3] Prove the story in a browser with two members, in `apps/web/e2e/`: one in each view, both changes stay, each undo takes back only its own, and one colour drag is one undo step (SC-008) (depends on T042, T043).
 
 **Checkpoint**: all P1 stories work.
 

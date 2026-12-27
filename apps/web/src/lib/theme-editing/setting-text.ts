@@ -204,6 +204,9 @@ export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['
     case 'unreadable': {
       return 'This file has a mistake that must be corrected in the YAML first.';
     }
+    case 'changed': {
+      return refusal.text === undefined ? 'This was reset meanwhile.' : `This changed to ${refusal.text} meanwhile.`;
+    }
     case 'unknown-setting': {
       return 'The PDF does not know this setting.';
     }

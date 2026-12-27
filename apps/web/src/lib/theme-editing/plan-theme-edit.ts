@@ -27,15 +27,22 @@ import {
 } from '@asciidocollab/shared/theme';
 import { FACE_STYLES } from '@/lib/print-preview/font-faces';
 import { distinctName, hasFiles, STYLE_KEYS, type DeclaredFont } from './project-fonts';
+import { definitionText, textOf } from './setting-input';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
 import { movedText, sameValue, valueText, type ThemeValue } from './theme-value-text';
 import { expanded, isThemeValue, itemsOf, nothingFor, partsOf } from './value-parts';
 
+/** What the file said when the member began to enter a value. A newer one is then not replaced. */
+export interface SeenValue {
+  /** The text of the value, or `undefined` when the file did not have the setting. */
+  readonly text: string | undefined;
+}
+
 /** A change to a theme. Settings have their dotted names, such as `heading.h2-font-color`. */
 export type ThemeEdit =
-  | { readonly kind: 'set-value'; readonly key: string; readonly value: ThemeValue }
+  | { readonly kind: 'set-value'; readonly key: string; readonly value: ThemeValue; readonly seen?: SeenValue }
   /** One value of several, such as the left margin. The others stay as they are in the PDF. */
-  | { readonly kind: 'set-part'; readonly key: string; readonly part: number; readonly value: ThemeValue }
+  | { readonly kind: 'set-part'; readonly key: string; readonly part: number; readonly value: ThemeValue; readonly seen?: SeenValue }
   /** Let one value of several be what it would be without this theme. */
   | { readonly kind: 'reset-part'; readonly key: string; readonly part: number }
   /** Let settings be what they would be without this theme. */
@@ -49,6 +56,8 @@ export type ThemeEdit =
 export type ThemeEditRefusal =
   /** The file cannot be read as it is. */
   | { readonly reason: 'unreadable' }
+  /** The value is another one than the member saw. The text is that of now, if the file still has the setting. */
+  | { readonly reason: 'changed'; readonly text: string | undefined }
   | { readonly reason: 'unknown-setting' }
   /** A name chosen for a role or an admonition that the PDF cannot use. */
   | { readonly reason: 'name'; readonly problem: NameProblem }
@@ -112,6 +121,8 @@ type Planned = Expected | Refusal;
 const NOTHING_TO_DO: Expected = { edits: [], keys: new Set() };
 const NO_SUCH_VALUE: Refusal = { refused: { reason: 'value' } };
 
+const isNewer = (seen: SeenValue | undefined, now: string | undefined): boolean => seen !== undefined && seen.text !== now;
+
 const isInEffect = ({ replacedBy }: ThemeDefinition): boolean => replacedBy === undefined;
 
 function flattened(dotted: string): string {
@@ -167,6 +178,8 @@ class Planner {
     const [target] = targets;
     const definition = this.definitionOf(target.flat);
     if (edit.kind !== 'set-value') return definition?.indirect ? { refused: { reason: 'shared', line: definition.line } } : this.setPart(target, definition, edit);
+    const now = definition === undefined ? undefined : definitionText(definition);
+    if (isNewer(edit.seen, now) && !sameValue(definition?.value, edit.value)) return { refused: { reason: 'changed', text: now } };
     return this.write(target, edit.value);
   }
 
@@ -189,6 +202,8 @@ class Planner {
     const setting = this.settings.get(target.dotted);
     const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(isThemeValue(value) ? value : nothingFor(of), parts), names.length);
     const value = edit.kind === 'set-part' ? edit.value : partsIn(setting?.inherited?.value)[edit.part];
+    const now = definition === undefined ? undefined : textOf(partsIn(definition.value)[edit.part]);
+    if (edit.kind === 'set-part' && isNewer(edit.seen, now) && now !== textOf(value)) return { refused: { reason: 'changed', text: now } };
     if (definition === undefined) return this.add(target, partsIn(setting?.value).with(edit.part, value));
 
     const old = partsIn(definition.value);
