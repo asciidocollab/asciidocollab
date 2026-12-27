@@ -100,7 +100,10 @@ const noStep = () => {};
 /** A size with its unit, whose movements are counted. */
 function Length({ onEnd = noStep, onCommit = noStep, max = 100 }: { onEnd?: () => void; onCommit?: (text: string) => void; max?: number }) {
   const [size, setSize] = useState(10);
-  const stepBy = (by: number, from = `${size}pt`) => setSize(Number.parseFloat(from) + by);
+  const stepBy = (by: number, from = `${size}pt`) => {
+    setSize(Number.parseFloat(from) + by);
+    return true;
+  };
   return (
     <Stepper
       size="compact"

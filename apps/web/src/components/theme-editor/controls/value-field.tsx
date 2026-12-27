@@ -102,9 +102,10 @@ function AmountValue({ form, shown, onText, label, disabledReason, invalid, desc
   const { pending, adjust, end } = useAdjustment(onText);
   const text = pending ?? shown.text;
   const amount = amountOf(text);
-  const step = (by: number, from = text) => {
+  const step = (by: number, from = text): boolean => {
     const next = steppedText(from, by, form);
     if (next !== undefined) adjust(next);
+    return next !== undefined;
   };
   const reason = disabledReason ?? (amount === undefined ? 'Type a number first' : undefined);
   return (

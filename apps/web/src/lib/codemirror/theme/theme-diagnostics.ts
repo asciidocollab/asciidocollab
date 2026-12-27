@@ -38,11 +38,18 @@ function checkKey(key: string, { keyFrom, keyTo }: ThemeDefinition, contributed:
   return at(keyFrom, keyTo, 'warning', message);
 }
 
+/** What is wrong with a setting without a value, or nothing, as for all but a few. */
+function checkEmpty({ text, keyFrom, keyTo }: ThemeDefinition, fact: SettingFact): Diagnostic | null {
+  const judgement = judgeValue(fact, null);
+  return judgement.state === 'not-accepted' ? at(keyFrom, keyTo, 'warning', notAcceptedText(fact, text.trimEnd(), judgement)) : null;
+}
+
 /** What is wrong with a value, or nothing. */
-function checkValue({ value, text, valueFrom, keyTo }: ThemeDefinition, { fact }: FoundSetting, file: Text): Diagnostic | null {
+function checkValue(definition: ThemeDefinition, { fact }: FoundSetting, file: Text): Diagnostic | null {
+  const { value, text, valueFrom, keyTo } = definition;
   if (value === null) {
     const comment = COLOUR_IN_COMMENT.exec(file.sliceString(keyTo, file.lineAt(keyTo).to));
-    if (comment === null || text !== '') return null;
+    if (comment === null || text !== '') return checkEmpty(definition, fact);
     const [before, colour] = comment;
     const to = keyTo + before.length;
     return at(to - colour.length, to, 'warning', notAcceptedText(fact, colour, { state: 'not-accepted', outcome: 'ignored' }));

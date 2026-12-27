@@ -222,6 +222,11 @@ describe('the fonts of a theme', () => {
     expect(missingFiles({ name: 'Own', styles: { normal: 'GEM_FONTS_DIR/a.ttf', bold: '/etc/b.ttf' } }, 'house.yml', new Set())).toEqual(['/etc/b.ttf']);
   });
 
+  it('misses none that comes with the renderer, also when it is named without its folder', () => {
+    const styles = { normal: 'notoserif-regular-subset.ttf', bold: 'fonts/notoserif-bold-subset.ttf', italic: 'notoserif-gone.ttf' };
+    expect(missingFiles({ name: 'Noto Serif', styles }, 'house.yml', new Set())).toEqual(['fonts/notoserif-bold-subset.ttf', 'notoserif-gone.ttf']);
+  });
+
   it('says which styles look like another', () => {
     expect(replacedStyles(FILE_FOR_ALL)).toEqual([{ style: 'italic', by: 'normal' }, { style: 'boldItalic', by: 'bold' }]);
     expect(replacedStyles({ name: 'Brand', styles: { normal: 'n.ttf' } })).toEqual([]);

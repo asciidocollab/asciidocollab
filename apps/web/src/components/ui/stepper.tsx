@@ -230,8 +230,9 @@ export interface StepperInputProperties {
    *
    * @param by - 1 or -1, or ten times as much with Page Up, Page Down or Shift.
    * @param from - The text in the field, which may not have been set yet.
+   * @returns Whether there was a number to step from. If not, what was typed stays.
    */
-  onStep: (by: number, from: string) => void;
+  onStep: (by: number, from: string) => boolean;
   // Called when a key that steps comes up.
   onStepEnd: () => void;
   /**
@@ -273,9 +274,8 @@ export function StepperInput({ value, number, onStep, onStepEnd, onCommit, label
       onCommit={onCommit}
       onKeyDown={(event) => {
         if (properties.disabledReason || event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(STEP_KEYS, event.key)) return;
-        event.preventDefault();
         const isLarge = event.shiftKey && Math.abs(STEP_KEYS[event.key]) === 1;
-        onStep(STEP_KEYS[event.key] * (isLarge ? LARGE_STEP : 1), event.currentTarget.value);
+        if (onStep(STEP_KEYS[event.key] * (isLarge ? LARGE_STEP : 1), event.currentTarget.value)) event.preventDefault();
       }}
       onKeyUp={(event) => {
         if (Object.hasOwn(STEP_KEYS, event.key)) onStepEnd();

@@ -55,6 +55,15 @@ describe('the control of a setting', () => {
     expect(amount('Text, size')).toHaveValue('13');
   });
 
+  it.each(['ArrowUp', 'PageDown'])('keeps a calculation that is being typed when %s finds no number to step from', (key) => {
+    open('base.font-size', 'base:\n  font-size: 12\n');
+    typed('$base-line-height * 10');
+    fireEvent.keyDown(amount('Text, size'), { key });
+    fireEvent.keyUp(amount('Text, size'), { key });
+    expect(amount('Text, size')).toHaveValue('$base-line-height * 10');
+    expect(file()).toBe('base:\n  font-size: 12\n');
+  });
+
   describe('while somebody else changes the same value', () => {
     it('keeps what is being typed, and asks before it replaces the new value', () => {
       open('base.font-size', 'base:\n  font-size: 12\n');

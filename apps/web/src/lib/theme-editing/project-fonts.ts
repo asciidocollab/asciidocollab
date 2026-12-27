@@ -5,7 +5,7 @@
  * files say about themselves decides which belong together, and their names decide where that is unknown.
  */
 
-import { judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
+import { BUNDLED_THEMES, judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { FACE_STYLES, type FaceStyle } from '@/lib/print-preview/font-faces';
 import { readFaceIdentity, type FaceIdentity } from '@/lib/print-preview/font-metrics';
@@ -61,6 +61,11 @@ export const STYLE_KEYS: Readonly<Record<FaceStyle, string>> = { normal: 'normal
 
 /** What the path of a font starts with that comes with the renderer. */
 const RENDERER_FONTS = 'GEM_FONTS_DIR';
+
+/** The files that come with the renderer. It looks among them last, also for one that is named without the folder. */
+const RENDERER_FILES: ReadonlySet<string> = new Set(
+  [...BUNDLED_THEMES.values()].flatMap((theme) => [...theme.matchAll(/GEM_FONTS_DIR\/([\w.-]+)/g)].map(([, file]) => file)),
+);
 
 /** The files the renderer can embed, the best kind first. It stops at any other. */
 const USABLE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff2'];
@@ -261,7 +266,7 @@ export function hasFiles({ styles }: ThemeFontFamily, { paths }: DeclaredFont): 
  */
 export function missingFiles(family: ThemeFontFamily, themePath: string, files: ReadonlySet<string>): readonly string[] {
   return [...new Set(Object.values(family.styles))].filter((written) => {
-    if (written.startsWith(RENDERER_FONTS)) return false;
+    if (written.startsWith(RENDERER_FONTS) || RENDERER_FILES.has(written)) return false;
     const read = resolveSandboxedPath(themePath, written);
     return !read.ok || !files.has(read.path);
   });

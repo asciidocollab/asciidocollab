@@ -21,6 +21,16 @@ function messages(text: string): string[] {
   return themeDiagnostics(text).map((diagnostic) => diagnostic.message);
 }
 
+describe('themeDiagnostics — settings without a value', () => {
+  it.each(['', ' ~'])('says on the name what an empty size of the text does, written as "%s"', (written) => {
+    const text = `base:\n  font-size:${written}\nlink:\n  font-color:${written}\n`;
+    const [problem, ...others] = themeDiagnostics(text);
+    expect(others).toEqual([]);
+    expect(text.slice(problem.from, problem.to)).toBe('font-size');
+    expect(problem).toMatchObject({ severity: 'warning', message: expect.stringContaining('the PDF of a document with a table that has AsciiDoc cells cannot be made') });
+  });
+});
+
 describe('themeDiagnostics — unknown settings', () => {
   it('accepts a document of real settings without complaint', () => {
     expect(
