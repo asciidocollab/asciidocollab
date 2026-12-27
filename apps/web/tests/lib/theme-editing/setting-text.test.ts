@@ -1,5 +1,5 @@
 import { findSetting, themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
-import { acceptedText, nameProblemText, notAcceptedText, outcomeText } from '@/lib/theme-editing/setting-text';
+import { acceptedText, nameProblemText, notAcceptedText, outcomeText, refusalText, settingName } from '@/lib/theme-editing/setting-text';
 
 function setting(key: string): SettingFact {
   const found = findSetting(key);
@@ -57,4 +57,36 @@ it('explains why a name cannot be used, differently for each kind of problem', (
   const problems = (['in-theme', 'in-parent', 'underscore', 'hyphen', 'characters'] as const).map((problem) => nameProblemText('role', problem));
   expect(new Set(problems).size).toBe(5);
   expect(nameProblemText('admonition', 'characters')).toContain('underscores');
+});
+
+describe('the full name of a setting', () => {
+  it.each([
+    ['heading.h2-font-color', undefined, 'Headings, Level 2, colour'],
+    ['base.font-size', undefined, 'Text, size'],
+    ['role.warning.font-color', 'warning', 'Roles, warning, colour'],
+  ])('of %s has its group and its part', (key, family, name) => {
+    expect(settingName({ fact: setting(key), family })).toBe(name);
+  });
+});
+
+describe('why the file was not changed', () => {
+  it('has words of its own for every reason', () => {
+    const texts = [
+      refusalText({ reason: 'read-only' }),
+      refusalText({ reason: 'not-connected' }),
+      refusalText({ reason: 'unreadable' }),
+      refusalText({ reason: 'unknown-setting' }),
+      refusalText({ reason: 'value' }),
+      refusalText({ reason: 'other-changes' }),
+      refusalText({ reason: 'name', problem: 'underscore' }),
+      refusalText({ reason: 'name', problem: 'hyphen' }, 'admonition'),
+    ];
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it('names the lines to look at', () => {
+    expect(refusalText({ reason: 'shared', line: 4 })).toContain('Line 4 ');
+    expect(refusalText({ reason: 'used', lines: [7] })).toContain('in line 7.');
+    expect(refusalText({ reason: 'used', lines: [7, 9, 12] })).toContain('in lines 7, 9 and 12.');
+  });
 });

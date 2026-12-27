@@ -238,7 +238,8 @@ export interface StepperInputProperties {
   placeholder?: string;
   // Marks a value that is not accepted. What is wrong is in the element `aria-describedby` names.
   invalid?: boolean;
-  disabled?: boolean;
+  // Why it cannot be changed.
+  disabledReason?: string | false | null;
   size?: "form" | "toolbar" | "compact";
   "aria-describedby"?: string;
   "data-testid"?: string;
@@ -266,7 +267,7 @@ export function StepperInput({ value, number, onStep, onStepEnd, onCommit, label
       value={value}
       onCommit={onCommit}
       onKeyDown={(event) => {
-        if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(STEP_KEYS, event.key)) return;
+        if (properties.disabledReason || event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(STEP_KEYS, event.key)) return;
         event.preventDefault();
         const isLarge = event.shiftKey && Math.abs(STEP_KEYS[event.key]) === 1;
         onStep(STEP_KEYS[event.key] * (isLarge ? LARGE_STEP : 1), event.currentTarget.value);

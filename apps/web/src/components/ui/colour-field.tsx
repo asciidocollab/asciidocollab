@@ -15,6 +15,8 @@ import { Pressable } from "./pressable";
 export type ColourState =
   /** A colour of six hexadecimal digits. */
   | { readonly kind: "colour"; readonly colour: string }
+  /** A colour for a printing press, with about the look it has. */
+  | { readonly kind: "print"; readonly colour: string }
   /** No colour, by choice. */
   | { readonly kind: "none" }
   /** Nothing has been set. */
@@ -50,12 +52,13 @@ export interface ColourFieldProperties {
   swatches?: readonly string[];
   // Shows the colour area at once, for a field that is in a popup already.
   open?: boolean;
-  disabled?: boolean;
+  // Why it cannot be changed.
+  disabledReason?: string | false | null;
   "aria-describedby"?: string;
 }
 
-const STATE_WORDS = { colour: "", none: "none", unset: "not set", "not-accepted": "not a colour", calculated: "calculated" } as const;
-const STATE_ICONS = { none: Ban, unset: null, "not-accepted": TriangleAlert, calculated: Calculator } as const;
+const STATE_WORDS = { colour: "", print: "print colour", none: "none", unset: "not set", "not-accepted": "not a colour", calculated: "calculated" } as const;
+const STATE_ICONS = { print: null, none: Ban, unset: null, "not-accepted": TriangleAlert, calculated: Calculator } as const;
 
 const SWATCH = "flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-input bg-background text-muted-foreground";
 
@@ -73,7 +76,7 @@ function paintedColour(state: ColourState): string | undefined {
  * @param props - The colour and what to call.
  * @returns The swatch, the code and "None" in one row, with the area under it while `open` is set.
  */
-export function ColourField({ label, state, text, onPick, onText, onNone, swatches, open = false, disabled = false, "aria-describedby": describedBy }: ColourFieldProperties) {
+export function ColourField({ label, state, text, onPick, onText, onNone, swatches, open = false, disabledReason, "aria-describedby": describedBy }: ColourFieldProperties) {
   const swatch = React.useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = React.useState(false);
   const { pending, adjust, end } = useAdjustment(onPick);
@@ -88,7 +91,7 @@ export function ColourField({ label, state, text, onPick, onText, onNone, swatch
   return (
     <div className={cn("min-w-0", open && "space-y-3")}>
       <div className="flex min-w-0 items-center gap-1.5">
-        {open ? (
+        {open || disabledReason ? (
           <span role="img" aria-label={`${label}: ${words}`} className={SWATCH} style={paint}>
             {icon}
           </span>
@@ -99,7 +102,6 @@ export function ColourField({ label, state, text, onPick, onText, onNone, swatch
             aria-haspopup="dialog"
             aria-expanded={picking}
             tooltip="Pick a colour"
-            disabled={disabled}
             onClick={() => setPicking(!picking)}
             className={SWATCH}
             style={paint}
@@ -114,17 +116,17 @@ export function ColourField({ label, state, text, onPick, onText, onNone, swatch
           onCommit={onText}
           placeholder="Not set"
           invalid={shown.kind === "not-accepted"}
-          disabled={disabled}
+          disabledReason={disabledReason}
           className={cn("w-full flex-1 font-mono text-xs", colour !== undefined && shown.kind === "colour" && "uppercase")}
         />
         {onNone !== undefined && shown.kind !== "none" && (
-          <Button size="toolbar" variant="ghost" tooltip="Use no colour here" disabledReason={disabled && "This cannot be changed"} onClick={onNone}>
+          <Button size="toolbar" variant="ghost" tooltip="Use no colour here" disabledReason={disabledReason} onClick={onNone}>
             None
           </Button>
         )}
       </div>
-      {open && !disabled && area}
-      {picking && !open && (
+      {open && !disabledReason && area}
+      {picking && !open && !disabledReason && (
         <AnchoredPanel anchor={swatch} label={`${label}: pick a colour`} width="narrow" onClose={() => setPicking(false)}>
           <div className="p-3">{area}</div>
         </AnchoredPanel>

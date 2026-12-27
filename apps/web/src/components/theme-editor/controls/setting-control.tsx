@@ -1,0 +1,147 @@
+'use client';
+
+import { useId, useState } from 'react';
+import type { EffectiveSetting, ValueForm } from '@asciidocollab/shared/theme';
+import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
+import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { chosenOption, inputProblem, inputShape, shownParts, shownValue, typedValue, type FieldForm } from '@/lib/theme-editing/setting-input';
+import { notAcceptedText, refusalText, settingName } from '@/lib/theme-editing/setting-text';
+import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
+import { cn } from '@/lib/utilities';
+import { NamedPartsField, SidesField } from './parts-field';
+import { OptionsField, ValueField, type ControlTheme, type FieldBasics } from './value-field';
+
+/** What the control of a setting needs. */
+export interface SettingControlProperties {
+  /** The dotted name, with the name of its role or admonition in it. */
+  settingKey: string;
+  /** What is known about it in this theme. */
+  setting: EffectiveSetting;
+  /** The fonts, values and colours of the theme. */
+  theme: ControlTheme;
+  /**
+   * Changes the file.
+   *
+   * @param edit - What to change.
+   * @param adjustment - The same for all changes of one movement, which are undone together.
+   * @returns Whether it is done.
+   */
+  onEdit: (edit: ThemeEdit, adjustment?: symbol) => ThemeChangeResult;
+  /** Why nothing can be changed, if so. */
+  disabledReason?: string | null;
+  /** Shows the choices at once, for a popup. */
+  inline?: boolean;
+}
+
+/** Stands in a list of words for what is typed instead. No word of the renderer has a space in front. */
+const OTHER = ' other';
+const OTHER_LABELS: Readonly<Partial<Record<FieldForm['kind'], string>>> = {
+  length: 'A size…',
+  number: 'A number…',
+  pair: 'Own values…',
+};
+
+/**
+ * The control for a setting, suited to the kind of value it takes.
+ *
+ * It shows what the file says, right or wrong, and never corrects it. What the PDF would not accept is
+ * refused with the reason and leaves the file as it is.
+ *
+ * @param props - The setting and what changes the file.
+ * @returns The control, and under it what is wrong with the value or with what was typed.
+ */
+export function SettingControl({ settingKey, setting, theme, onEdit, disabledReason, inline = false }: SettingControlProperties): React.JSX.Element {
+  const { fact, judgement } = setting;
+  const messageId = useId();
+  const shown = shownValue(setting);
+  const [problem, setProblem] = useState<{ readonly text: string; readonly at: string }>();
+  const [wantsOther, setWantsOther] = useState(false);
+  // A change from elsewhere answers the question, whatever was typed before it.
+  const refused = problem?.at === shown.text ? problem.text : undefined;
+  const wrong = judgement?.state === 'not-accepted' ? notAcceptedText(fact, shown.text, judgement) : undefined;
+  const message = refused ?? wrong;
+
+  const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol) => {
+    let text = inputProblem(fact, value, theme);
+    if (text === undefined) {
+      const result = onEdit(change, adjustment);
+      if ('refused' in result) text = refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role');
+    }
+    setProblem(text === undefined ? undefined : { text, at: shown.text });
+  };
+  const setValue = (value: ThemeValue, adjustment?: symbol) => edit({ kind: 'set-value', key: settingKey, value }, value, adjustment);
+
+  const basics: FieldBasics = {
+    label: settingName(setting),
+    theme,
+    inline,
+    disabledReason,
+    invalid: wrong !== undefined,
+    ...(message === undefined ? {} : { describedBy: messageId }),
+  };
+  const { options, field } = inputShape(settingKey, fact.forms);
+  const chosen = chosenOption(fact.forms, options, shown.text);
+
+  const fieldFor = (form: FieldForm): React.JSX.Element => {
+    if (form.kind === 'map') return <p className="text-sm text-muted-foreground">This has values under names of its own. Change it in the YAML.</p>;
+    if (form.kind === 'sides') {
+      return (
+        <SidesField
+          {...basics}
+          settingKey={settingKey}
+          form={form}
+          shown={shownParts(setting)}
+          onAll={setValue}
+          onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value }, value, adjustment)}
+        />
+      );
+    }
+    const named = namedParts(form);
+    if (named !== undefined) return <NamedPartsField {...basics} {...named} settingKey={settingKey} shown={shownParts(setting)} onList={setValue} />;
+    return (
+      <ValueField
+        {...basics}
+        form={form}
+        // The field beside a list of words is for everything else.
+        shown={chosen === undefined ? shown : { text: '', value: undefined, calculated: false }}
+        onText={(text, adjustment) => {
+          const value = typedValue(fact.forms, text);
+          if (value !== undefined) setValue(value, adjustment);
+        }}
+      />
+    );
+  };
+
+  const words = options.length > 0 && !(shown.calculated && field === undefined);
+  const showsOther = field !== undefined && (wantsOther || !words || (chosen === undefined && shown.text !== ''));
+  return (
+    <div className={cn('min-w-0 space-y-2', setting.state !== 'defined' && 'text-muted-foreground')}>
+      {words && (
+        <OptionsField
+          {...basics}
+          options={field === undefined ? options : [...options, { value: OTHER, label: OTHER_LABELS[field.kind] ?? 'Own text…' }]}
+          chosen={showsOther && wrong === undefined ? OTHER : chosen}
+          text={shown.text}
+          onChoose={(value) => {
+            setWantsOther(value === OTHER);
+            const option = options.find((candidate) => candidate.value === value);
+            if (option !== undefined) setValue(option.written);
+          }}
+        />
+      )}
+      {showsOther && fieldFor(field)}
+      {field === undefined && !words && fieldFor({ kind: 'unknown' })}
+      {message !== undefined && (
+        <p id={messageId} role={refused === undefined ? undefined : 'alert'} className="text-xs text-[hsl(var(--warning))]">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The parts of a value that is a list with a name for each place. */
+function namedParts(form: FieldForm): { readonly names: readonly string[]; readonly forms: readonly ValueForm[] } | undefined {
+  if (form.kind === 'pair') return { names: form.names, forms: form.of };
+  return form.kind === 'list' && form.names !== undefined ? { names: form.names, forms: form.names.map(() => form.of) } : undefined;
+}

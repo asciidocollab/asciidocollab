@@ -70,6 +70,18 @@ describe('AnchoredPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('is drawn above everything, and stays when the window itself loses the focus', () => {
+    const showPopover = jest.fn();
+    HTMLElement.prototype.showPopover = showPopover;
+    const panel = openPanel();
+    expect(showPopover).toHaveBeenCalled();
+    fireEvent.blur(panel, { relatedTarget: null });
+    fireEvent.blur(panel, { relatedTarget: screen.getByRole('button', { name: 'Agents' }) });
+    fireEvent.keyDown(panel, { key: 'a' });
+    expect(panel).toBeInTheDocument();
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+  });
+
   describe('its place', () => {
     function openAt(top: number, contentHeight: number) {
       jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(contentHeight);

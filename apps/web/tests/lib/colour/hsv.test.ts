@@ -1,4 +1,4 @@
-import { hexToHsv, hsvToHex, isHexColour } from '@/lib/colour/hsv';
+import { hexToHsv, hsvToHex, isHexColour, printColour } from '@/lib/colour/hsv';
 
 describe('colours by hue, strength and brightness', () => {
   test.each([
@@ -29,5 +29,18 @@ describe('colours by hue, strength and brightness', () => {
   test('accepts six hexadecimal digits alone as a colour to paint', () => {
     expect(isHexColour('1a4E8a')).toBe(true);
     for (const text of ['1A4E8', '#1A4E8A', '1A4E8A;background:url(x)', 'bananas', '1A4E8A\n', '']) expect(isHexColour(text)).toBe(false);
+  });
+
+  test.each([
+    [[0, 100, 100, 0], 'FF0000'],
+    [[0, 0, 0, 100], '000000'],
+    [['0%', '0%', '0%', '50%'], '808080'],
+    [[0, 0, 0, 900], '000000'],
+  ])('shows the print colour %j about as %s', (inks, colour) => {
+    expect(printColour(inks)).toBe(colour);
+  });
+
+  test('takes nothing else for a print colour', () => {
+    for (const value of [[1, 2, 3], ['a', 0, 0, 0], '1A4E8A', undefined]) expect(printColour(value)).toBeUndefined();
   });
 });

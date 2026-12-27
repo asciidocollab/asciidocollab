@@ -101,7 +101,9 @@ describe('setting one part of a value', () => {
     ['of a list that leaves one out', 'page:\n  margin:\n    -\n    - 2\n    - 3\n    - 4\n', setPart('page.margin', 3, 9), 'page:\n  margin: [~, 2, 3, 9]\n'],
     ['of rows and columns', 'table:\n  grid-width: 1\n', setPart('table.grid-width', 1, 0), 'table:\n  grid-width: [1, 0]\n'],
     ['that is a colour, of one colour in digits', 'table:\n  border-color: 112233\n', setPart('table.border-color', 0, 'FF0000'), "table:\n  border-color: [FF0000, '112233', '112233', '112233']\n"],
-    ['that is a colour, of one written as numbers', 'table:\n  border-color: [1, 2, 3]\n', setPart('table.border-color', 1, 'FF0000'), 'table:\n  border-color: [[1, 2, 3], FF0000, [1, 2, 3], [1, 2, 3]]\n'],
+    // The renderer takes a list for a border as a colour for each side, and one for the lines as a single colour.
+    ['that is a colour, of three written as digits', 'table:\n  border-color: [1, 2, 3]\n', setPart('table.border-color', 1, 'FF0000'), 'table:\n  border-color: [1, FF0000, 3, 2]\n'],
+    ['that is a colour, of one written as numbers', 'table:\n  grid-color: [1, 2, 3]\n', setPart('table.grid-color', 1, 'FF0000'), 'table:\n  grid-color: [[1, 2, 3], FF0000]\n'],
     ['of a page size in numbers', 'page:\n  size: [400, 600]\n', setPart('page.size', 1, 500), 'page:\n  size: [400, 500]\n'],
     ['of a value that comes from a parent', 'extends: default\n', setPart('page.margin', 3, 9), 'extends: default\npage:\n  margin: [36, 48.24, 48.24, 9]\n'],
     ['of a length that nothing sets', '', setPart('abstract.padding', 0, 9), 'abstract:\n  padding: [9, 0, 0, 0]\n'],

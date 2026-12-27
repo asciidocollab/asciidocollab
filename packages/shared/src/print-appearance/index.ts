@@ -110,7 +110,7 @@ export { themeReferences } from './resolve-values';
 export { readThemeSource } from './theme-source';
 export type { ThemeBlock, ThemeDefinition, ThemePlace, ThemeSource, ThemeValuePart } from './theme-source';
 export type { Colour, MeasurementBox } from './units';
-export { MAX_FONT_FAMILY_LENGTH } from './units';
+export { MAX_FONT_FAMILY_LENGTH, parseColour } from './units';
 export {
   CLAIMED_THEME_KEYS,
   NAMED_THEME_KEYS,

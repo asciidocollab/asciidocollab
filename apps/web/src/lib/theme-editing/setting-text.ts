@@ -4,7 +4,8 @@
  * One place for all of them, so that the YAML editor and the controls explain a setting and a wrong value
  * in the same words.
  */
-import type { Judgement, NameProblem, SettingFact, SettingFamily, ValueForm } from '@asciidocollab/shared/theme';
+import { SETTING_GROUPS, type EffectiveSetting, type Judgement, type NameProblem, type SettingFact, type SettingFamily, type ValueForm } from '@asciidocollab/shared/theme';
+import type { ThemeChangeRefusal } from './apply-theme-edit';
 
 type NotAccepted = Extract<Judgement, { state: 'not-accepted' }>;
 type FormOf<Kind extends ValueForm['kind']> = Extract<ValueForm, { kind: Kind }>;
@@ -154,6 +155,59 @@ export function nameProblemText(family: SettingFamily['id'], problem: NameProble
     }
     case 'characters': {
       return NAME_RULES[family];
+    }
+  }
+}
+
+/**
+ * The full name of a setting, as a control says it to assistive technology.
+ *
+ * @param setting - The setting, with the name of its role or admonition.
+ * @returns Such as "Headings, Level 2, colour".
+ */
+export function settingName({ fact, family }: Pick<EffectiveSetting, 'fact' | 'family'>): string {
+  const group = SETTING_GROUPS.find(({ id }) => id === fact.group)?.label;
+  const label = /^[A-Z]{2}/.test(fact.label) ? fact.label : fact.label.charAt(0).toLowerCase() + fact.label.slice(1);
+  return [group, fact.part, fact.side, family, label].filter((part) => part !== undefined).join(', ');
+}
+
+const linesText = (lines: readonly number[]): string => (lines.length === 1 ? `line ${lines[0]}` : `lines ${joined(lines.map(String), 'and')}`);
+
+/**
+ * Why the file was not changed, and what the member can do.
+ *
+ * @param refusal - The reason.
+ * @param family - What a refused name was for.
+ * @returns The sentences to show at the control.
+ */
+export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['id'] = 'role'): string {
+  switch (refusal.reason) {
+    case 'read-only': {
+      return 'You can read this theme but not change it.';
+    }
+    case 'not-connected': {
+      return 'Not connected, so this change was not made. Try again when the connection is back.';
+    }
+    case 'unreadable': {
+      return 'This file has a mistake that must be corrected in the YAML first.';
+    }
+    case 'unknown-setting': {
+      return 'The PDF does not know this setting.';
+    }
+    case 'name': {
+      return nameProblemText(family, refusal.problem);
+    }
+    case 'value': {
+      return 'A theme file cannot hold this value.';
+    }
+    case 'shared': {
+      return `Line ${refusal.line} sets this together with other settings, which would change too. Change it in the YAML.`;
+    }
+    case 'used': {
+      return `The value is used for a calculation in ${linesText(refusal.lines)}. Change that first.`;
+    }
+    case 'other-changes': {
+      return 'This file is written in a way in which other settings would change too. Change it in the YAML.';
     }
   }
 }

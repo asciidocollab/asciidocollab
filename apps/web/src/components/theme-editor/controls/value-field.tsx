@@ -1,0 +1,204 @@
+'use client';
+
+import { parseColour, type JudgementContext } from '@asciidocollab/shared/theme';
+import { ChoiceList } from '@/components/ui/choice-list';
+import { ColourField, type ColourState } from '@/components/ui/colour-field';
+import { DraftInput } from '@/components/ui/draft-input';
+import { Select, type SelectOption } from '@/components/ui/select';
+import { Stepper, StepperInput } from '@/components/ui/stepper';
+import { useAdjustment } from '@/hooks/use-adjustment';
+import { isHexColour, printColour } from '@/lib/colour/hsv';
+import { amountOf, steppedText, textOf, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
+import { cn } from '@/lib/utilities';
+
+/** What controls know about the theme they change. */
+export interface ControlTheme extends JudgementContext {
+  /** The fonts to offer. */
+  readonly fontNames: readonly string[];
+  /** The colours the theme uses already, six hexadecimal digits each. */
+  readonly palette: readonly string[];
+}
+
+/** What every field of a setting is given. */
+export interface FieldBasics {
+  /** Its full name for assistive technology. */
+  label: string;
+  /** The fonts, values and colours of the theme. */
+  theme: ControlTheme;
+  /** Shows the choices at once, for a popup. */
+  inline: boolean;
+  /** Why it cannot be changed, if so. */
+  disabledReason?: string | null;
+  /** Marks a value that the PDF does not accept. */
+  invalid: boolean;
+  /** The element that says what is wrong. */
+  describedBy?: string;
+}
+
+interface ValueFieldProperties extends FieldBasics {
+  form: FieldForm;
+  shown: ShownValue;
+  /**
+   * Called with what was typed, picked or stepped to.
+   *
+   * @param text - The value as a member would write it.
+   * @param adjustment - The same for all changes of one movement.
+   */
+  onText: (text: string, adjustment?: symbol) => void;
+}
+
+const TRANSPARENT = 'transparent';
+
+function colourState({ text, value, calculated }: ShownValue, invalid: boolean): ColourState {
+  if (invalid) return { kind: 'not-accepted' };
+  const print = printColour(value);
+  if (print !== undefined && !calculated) return { kind: 'print', colour: print };
+  const colour = parseColour(value) ?? print;
+  if (calculated) return colour === undefined || !isHexColour(colour) ? { kind: 'calculated' } : { kind: 'calculated', colour };
+  if (colour === TRANSPARENT) return { kind: 'none' };
+  if (text === '' || colour === undefined) return { kind: 'unset' };
+  return { kind: 'colour', colour };
+}
+
+function ColourValue({ form, shown, onText, label, theme, inline, disabledReason, invalid, describedBy }: ValueFieldProperties) {
+  const canBeNone = form.kind === 'colour' && form.transparent;
+  return (
+    <ColourField
+      label={label}
+      aria-describedby={describedBy}
+      state={colourState(shown, invalid)}
+      text={shown.text === TRANSPARENT ? 'None' : shown.text}
+      swatches={theme.palette}
+      open={inline}
+      disabledReason={disabledReason}
+      onPick={onText}
+      onText={onText}
+      onNone={canBeNone ? () => onText(TRANSPARENT) : undefined}
+    />
+  );
+}
+
+/** A size or a number, with buttons that make it smaller and larger. */
+function AmountValue({ form, shown, onText, label, disabledReason, invalid, describedBy }: ValueFieldProperties) {
+  const { pending, adjust, end } = useAdjustment(onText);
+  const text = pending ?? shown.text;
+  const amount = amountOf(text);
+  const step = (by: number, from = text) => {
+    const next = steppedText(from, by, form);
+    if (next !== undefined) adjust(next);
+  };
+  const reason = disabledReason ?? (amount === undefined ? 'Type a number first' : undefined);
+  return (
+    <span className="flex items-center gap-1.5">
+      <Stepper
+        size="toolbar"
+        decrease={{ label: `Less: ${label}`, tooltip: 'Less', onStep: () => step(-1), onStepEnd: end, disabledReason: reason ?? (amount?.number === 0 && 'Already 0') }}
+        increase={{ label: `More: ${label}`, tooltip: 'More', onStep: () => step(1), onStepEnd: end, disabledReason: reason }}
+      >
+        <StepperInput
+          size="toolbar"
+          label={label}
+          aria-describedby={describedBy}
+          value={text}
+          number={text === '' ? undefined : amount?.number}
+          placeholder="Not set"
+          invalid={invalid}
+          disabledReason={disabledReason}
+          onStep={step}
+          onStepEnd={end}
+          onCommit={onText}
+        />
+      </Stepper>
+      {form.kind === 'length' && text !== '' && amount?.unit === '' && <span className="text-xs text-muted-foreground">pt</span>}
+    </span>
+  );
+}
+
+/** Text, and everything that has no control of its own. */
+function TextValue({ form, shown, onText, label, disabledReason, invalid, describedBy }: ValueFieldProperties) {
+  const result = shown.calculated ? textOf(shown.value) : '';
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <DraftInput
+        aria-label={shown.calculated ? `${label}, calculated` : label}
+        aria-describedby={describedBy}
+        value={shown.text}
+        placeholder="Not set"
+        invalid={invalid}
+        disabledReason={disabledReason}
+        keepsSpaces={form.kind === 'text'}
+        onCommit={onText}
+        className="w-full flex-1 font-mono text-xs"
+      />
+      {result !== '' && result !== shown.text && <span className="shrink-0 text-sm tabular-nums text-muted-foreground">= {result}</span>}
+    </span>
+  );
+}
+
+interface OptionsFieldProperties extends FieldBasics {
+  options: readonly SelectOption[];
+  /** The option that is chosen, or `undefined` when the value is none of them. */
+  chosen: string | undefined;
+  /** What the file says instead of an option. */
+  text: string;
+  /**
+   * Called with the option that was picked.
+   *
+   * @param value - Its `value`.
+   */
+  onChoose: (value: string) => void;
+}
+
+/**
+ * A choice of words or fonts, closed in a row and as a whole list in a popup.
+ *
+ * @param props - The options, and the one that is chosen.
+ * @returns A drop-down, or the list itself.
+ */
+export function OptionsField({ options, chosen, text, onChoose, label, inline, disabledReason, invalid, describedBy }: OptionsFieldProperties) {
+  if (inline) return <ChoiceList label={label} options={options} value={chosen ?? ''} onChange={onChoose} disabledReason={disabledReason} />;
+  return (
+    <span className={cn('block rounded-md', invalid && 'ring-1 ring-[hsl(var(--warning))]')}>
+      <Select
+        size="toolbar"
+        aria-label={label}
+        aria-describedby={describedBy}
+        placeholder={text === '' ? 'Not set' : text}
+        options={options}
+        value={chosen ?? ''}
+        onChange={onChoose}
+        disabledReason={disabledReason}
+      />
+    </span>
+  );
+}
+
+function FontValue({ shown, onText, form: _form, ...basics }: ValueFieldProperties) {
+  const names = basics.theme.fontNames;
+  const isKnown = names.includes(shown.text);
+  return (
+    <OptionsField
+      {...basics}
+      options={names.map((name) => ({ value: name, label: name }))}
+      chosen={isKnown ? shown.text : undefined}
+      text={isKnown || shown.text === '' ? shown.text : `${shown.text} (not available)`}
+      onChoose={onText}
+    />
+  );
+}
+
+/**
+ * The field for one value that is not a choice of words.
+ *
+ * @param props - How the value is written, what it is now, and what to call.
+ * @returns The field for that kind of value.
+ */
+export function ValueField(properties: ValueFieldProperties): React.JSX.Element {
+  const { form, shown } = properties;
+  if (form.kind === 'colour') return <ColourValue {...properties} />;
+  // A calculation is a text of its own. Typing a plain value in its place ends it.
+  if (shown.calculated) return <TextValue {...properties} />;
+  if (form.kind === 'font') return <FontValue {...properties} />;
+  if (form.kind === 'length' || form.kind === 'number') return <AmountValue {...properties} />;
+  return <TextValue {...properties} />;
+}

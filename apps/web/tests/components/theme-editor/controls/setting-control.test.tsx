@@ -1,0 +1,284 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { effectiveSettings, readThemeSource, themeSettingFacts } from '@asciidocollab/shared/theme';
+import { SettingControl } from '@/components/theme-editor/controls/setting-control';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { settingName } from '@/lib/theme-editing/setting-text';
+import { EditableTheme } from '../../../helpers/editable-theme';
+
+const BASED = 'extends: default\n';
+
+function open(settingKey: string, own = '', properties: { inline?: boolean; disabledReason?: string } = {}) {
+  return render(<EditableTheme settingKey={settingKey} start={BASED + own} {...properties} />);
+}
+
+/** What the file has besides its first line. */
+const file = () => screen.getByTestId('file').textContent?.slice(BASED.length);
+
+function type(field: HTMLElement, text: string) {
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+}
+
+const field = (name: string | RegExp) => screen.getByRole('textbox', { name });
+const amount = (name: string | RegExp) => screen.getByRole('spinbutton', { name });
+const list = (name: string | RegExp) => screen.getByRole('combobox', { name });
+
+describe('the control of a setting', () => {
+  it('takes a colour as a code, in capitals or not and with or without a hash', () => {
+    open('base.font-color', '# mine\nbase:\n  font-color: 333333 # grey\n');
+    type(field('Text, colour, code'), '#1a4e8a');
+    expect(file()).toBe('# mine\nbase:\n  font-color: 1a4e8a # grey\n');
+    type(field('Text, colour, code'), '000');
+    expect(file()).toBe("# mine\nbase:\n  font-color: '000' # grey\n");
+  });
+
+  it('refuses a colour the PDF would not accept, says why, and leaves the file alone', () => {
+    open('base.font-color', 'base:\n  font-color: 333333\n');
+    type(field('Text, colour, code'), 'bananas');
+    expect(screen.getByRole('alert')).toHaveTextContent('“bananas” is not accepted here. Use a colour, such as 1A4E8A.');
+    expect(field('Text, colour, code')).toHaveAccessibleDescription(/bananas/);
+    expect(file()).toBe('base:\n  font-color: 333333\n');
+    type(field('Text, colour, code'), '444444');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('forgets what was refused when somebody else changes the value', () => {
+    open('base.font-size');
+    type(amount('Text, size'), 'big');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: `${BASED}base:\n  font-size: 13\n` } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(amount('Text, size')).toHaveValue('13');
+  });
+
+  it('offers no colour where the setting accepts that, and shows it as None', () => {
+    open('table.background-color', 'table:\n  background-color: FFEE00\n');
+    fireEvent.click(screen.getByRole('button', { name: 'None' }));
+    expect(file()).toBe('table:\n  background-color: transparent\n');
+    expect(field(/code$/)).toHaveValue('None');
+    type(field(/code$/), 'FFEE00');
+    type(field(/code$/), 'none');
+    expect(file()).toBe('table:\n  background-color: transparent\n');
+  });
+
+  it('paints a print colour and shows it as written', () => {
+    open('base.font-color', 'base:\n  font-color: [0, 100, 100, 0]\n');
+    expect(field(/code$/)).toHaveValue('[0, 100, 100, 0]');
+    expect(screen.getByRole('button', { name: 'Text, colour: print colour. Pick a colour' })).toHaveStyle({ background: '#FF0000' });
+  });
+
+  it('shows a calculated value with its result, and replaces it by a plain one', () => {
+    open('heading.h2-font-size', 'base:\n  font-size: 10\nheading:\n  h2-font-size: $base-font-size * 2\n');
+    const calculated = field('Headings, Level 2, size, calculated');
+    expect(calculated).toHaveValue('$base-font-size * 2');
+    expect(screen.getByText('= 20')).toBeInTheDocument();
+    type(calculated, '18');
+    expect(file()).toBe('base:\n  font-size: 10\nheading:\n  h2-font-size: 18\n');
+    expect(amount('Headings, Level 2, size')).toHaveValue('18');
+  });
+
+  it('shows a calculated colour and the result on the swatch', () => {
+    open('heading.font-color', 'base:\n  font-color: 112233\nheading:\n  font-color: $base-font-color\n');
+    expect(screen.getByRole('button', { name: /calculated\. Pick a colour/ })).toHaveStyle({ background: '#112233' });
+    type(field(/code$/), '$base-nothing');
+    expect(screen.getByRole('alert')).toHaveTextContent('“$base-nothing” is not accepted here');
+  });
+
+  it('steps a size in the unit it has, once for each movement', () => {
+    open('page.margin-inner', 'page:\n  margin-inner: 0.5in\n');
+    const size = amount('Page, inner margin for print');
+    fireEvent.keyDown(size, { key: 'ArrowUp' });
+    fireEvent.keyDown(size, { key: 'ArrowUp' });
+    expect(size).toHaveValue('0.7in');
+    expect(file()).toBe('page:\n  margin-inner: 0.5in\n');
+    fireEvent.keyUp(size, { key: 'ArrowUp' });
+    expect(file()).toBe('page:\n  margin-inner: 0.7in\n');
+    fireEvent.click(screen.getByRole('button', { name: /^Less/ }));
+    expect(file()).toBe('page:\n  margin-inner: 0.6in\n');
+  });
+
+  it('stops a size at 0, and says pt for a number alone', () => {
+    open('base.font-size', 'base:\n  font-size: 0.5\n');
+    expect(screen.getByText('pt')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Less/ }));
+    expect(amount('Text, size')).toHaveValue('0');
+    expect(screen.getByRole('button', { name: /^Less/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('does not step a text that is no size', () => {
+    open('base.font-size', 'base:\n  font-size: bananas\n');
+    expect(amount('Text, size')).toHaveValue('bananas');
+    expect(amount('Text, size')).toBeInvalid();
+    fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    fireEvent.keyDown(amount('Text, size'), { key: 'ArrowUp' });
+    expect(file()).toBe('base:\n  font-size: bananas\n');
+  });
+
+  it('picks a word by its plain name', () => {
+    open('base.text-align');
+    fireEvent.keyDown(list('Text, alignment'), { key: 'c' });
+    expect(file()).toBe('base:\n  text-align: center\n');
+    expect(list('Text, alignment')).toHaveTextContent('Centre');
+  });
+
+  it('shows a wrong word as written, with nothing chosen, until another is picked', () => {
+    open('page.layout', 'page:\n  layout: bananas\n', { inline: true });
+    expect(screen.queryByRole('option', { selected: true })).toBeNull();
+    expect(screen.getByText(/“bananas” is not accepted here\. Use one of portrait or landscape\./)).toBeInTheDocument();
+    expect(file()).toBe('page:\n  layout: bananas\n');
+    fireEvent.click(screen.getByRole('option', { name: 'Landscape' }));
+    expect(file()).toBe('page:\n  layout: landscape\n');
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Landscape');
+  });
+
+  it('knows a word in the spelling the PDF accepts', () => {
+    open('page.size', 'page:\n  size: letter\n');
+    expect(list('Page, size')).toHaveTextContent('Letter');
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('calculates a word as a text', () => {
+    open('heading.font-style', 'base:\n  font-style: bold\nheading:\n  font-style: $base-font-style\n');
+    expect(field(/calculated$/)).toHaveValue('$base-font-style');
+    expect(screen.getByText('= bold')).toBeInTheDocument();
+  });
+
+  it('turns something on and off', () => {
+    open('title-page', '', { inline: true });
+    fireEvent.click(screen.getByRole('option', { name: 'On' }));
+    expect(file()).toBe('title-page: true\n');
+    fireEvent.click(screen.getByRole('option', { name: 'Off' }));
+    expect(file()).toBe('title-page: false\n');
+  });
+
+  it('offers the fonts of the theme and shows one it does not have as not available', () => {
+    open('base.font-family', 'base:\n  font-family: Papyrus\n');
+    expect(list('Text, font')).toHaveTextContent('Papyrus (not available)');
+    fireEvent.keyDown(list('Text, font'), { key: 'n' });
+    expect(file()).toBe('base:\n  font-family: Noto Serif\n');
+    expect(list('Text, font')).toHaveTextContent('Noto Serif');
+  });
+
+  it('takes text as it is, with its spaces', () => {
+    open('kbd.separator');
+    type(field(/sign between keys/), ' : ');
+    expect(file()).toBe("kbd:\n  separator: ' : '\n");
+  });
+
+  it('leaves a font catalogue to the YAML', () => {
+    open('font.catalog');
+    expect(screen.getByText(/Change it in the YAML/)).toBeInTheDocument();
+  });
+
+  it('says why nothing can be changed', () => {
+    open('page.margin', '', { disabledReason: 'You can read this theme but not change it' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
+    const top = amount('Page, margins, top');
+    expect(top).toHaveAttribute('readonly');
+    fireEvent.keyDown(top, { key: 'ArrowUp' });
+    fireEvent.keyUp(top, { key: 'ArrowUp' });
+    expect(file()).toBe('');
+  });
+
+  it('says why the file could not be changed', () => {
+    open('base.font-size', 'a: &same\n  font-size: 10\nbase: *same\n');
+    type(amount('Text, size'), '11');
+    expect(screen.getByRole('alert')).toHaveTextContent(/sets this together with other settings/);
+  });
+});
+
+describe('a setting with several sides', () => {
+  it('has one field while all are equal, and one for each on request', () => {
+    open('page.margin', 'page:\n  margin: 1in\n');
+    type(amount('Page, margins'), '2in');
+    expect(file()).toBe('page:\n  margin: 2in\n');
+    fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
+    type(amount('Page, margins, left'), '3in');
+    expect(file()).toBe('page:\n  margin: [2in, 2in, 2in, 3in]\n');
+  });
+
+  it('shows each side however the file writes them', () => {
+    open('page.margin', 'page:\n  margin: [1in, 2in]\n');
+    expect(['top', 'right', 'bottom', 'left'].map((side) => amount(`Page, margins, ${side}`))).toEqual([
+      expect.objectContaining({ value: '1in' }),
+      expect.objectContaining({ value: '2in' }),
+      expect.objectContaining({ value: '1in' }),
+      expect.objectContaining({ value: '2in' }),
+    ]);
+    fireEvent.click(screen.getByRole('radio', { name: 'All sides' }));
+    expect(screen.getByRole('radio', { name: 'Each side' })).toBeChecked();
+  });
+
+  it('has colours and words for sides too', () => {
+    open('table.border-color', 'table:\n  border-color: [111111, 222222, 333333, 444444]\n');
+    type(field(/bottom, code$/), 'none');
+    expect(file()).toContain('transparent');
+  });
+
+  it('picks a word for one side', () => {
+    open('table.grid-style', 'table:\n  grid-style: solid\n', { inline: true });
+    fireEvent.click(screen.getByRole('option', { name: 'Dashed' }));
+    expect(file()).toBe('table:\n  grid-style: dashed\n');
+    fireEvent.click(screen.getByRole('radio', { name: 'Each' }));
+    fireEvent.keyDown(list(/columns$/), { key: 's' });
+    expect(file()).toBe('table:\n  grid-style: [dashed, solid]\n');
+  });
+
+  it('says which side the PDF does not use', () => {
+    open('header.margin', 'header:\n  margin: [1, 2, 3, 4]\n');
+    expect(amount(/bottom$/)).toHaveAttribute('readonly');
+    expect(amount(/top$/)).not.toHaveAttribute('readonly');
+  });
+});
+
+describe('a setting with words and other values', () => {
+  it('sets own values together when none is missing', () => {
+    open('page.size', '', { inline: true });
+    fireEvent.click(screen.getByRole('option', { name: 'Own values…' }));
+    type(amount('Page, size, width'), '10cm');
+    expect(file()).toBe('');
+    expect(amount('Page, size, width')).toHaveValue('10cm');
+    type(amount('Page, size, height'), '20cm');
+    expect(file()).toBe('page:\n  size: [10cm, 20cm]\n');
+    type(amount('Page, size, height'), '25cm');
+    expect(file()).toBe('page:\n  size: [10cm, 25cm]\n');
+    fireEvent.click(screen.getByRole('option', { name: 'A5' }));
+    expect(file()).toBe('page:\n  size: A5\n');
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('takes a size in place of a word', () => {
+    open('heading.min-height-after', 'heading:\n  min-height-after: auto\n', { inline: true });
+    fireEvent.click(screen.getByRole('option', { name: 'A size…' }));
+    expect(file()).toBe('heading:\n  min-height-after: auto\n');
+    type(amount(/./), '40');
+    expect(file()).toBe('heading:\n  min-height-after: 40\n');
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('A size…');
+  });
+
+  it('has a field for each of four quotation marks', () => {
+    open('quotes', 'quotes: ["«", "»", "‹", "›"]\n');
+    type(field(/double open$/), '„');
+    expect(file()).toBe('quotes: ["„", "»", "‹", "›"]\n');
+  });
+});
+
+describe('every setting of the renderer', () => {
+  const own = 'extends: default\nrole:\n  mark:\n    font-color: 112233\n';
+  const chain = projectThemeChain('my-theme.yml', own, {});
+  const settings = effectiveSettings({ source: readThemeSource(own), chain });
+  const theme = { fontNames: ['Noto Serif'], palette: [] };
+  const onEdit = jest.fn(() => ({ done: true as const }));
+
+  it.each([false, true])('has a control that shows its value and changes nothing by itself, open: %s', (inline) => {
+    expect(settings.size).toBeGreaterThan(themeSettingFacts().filter(({ key }) => !key.includes('<')).length);
+    for (const [key, setting] of settings) {
+      const { container, unmount } = render(<SettingControl settingKey={key} setting={setting} theme={theme} inline={inline} onEdit={onEdit} />);
+      const named = container.querySelectorAll(`[aria-label*="${settingName(setting)}"]`);
+      if (key !== 'font.catalog' && named.length === 0) throw new Error(`${key} has no control with its name`);
+      expect(screen.queryByRole('alert')).toBeNull();
+      act(() => unmount());
+    }
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+});

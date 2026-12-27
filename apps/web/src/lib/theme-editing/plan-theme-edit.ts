@@ -20,10 +20,10 @@ import {
   type SettingFact,
   type ThemeDefinition,
   type ThemeSource,
-  type ValueForm,
 } from '@asciidocollab/shared/theme';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
 import { movedText, sameValue, valueText, type ThemeValue } from './theme-value-text';
+import { expanded, isThemeValue, itemsOf, nothingFor, partsOf } from './value-parts';
 
 /** A change to a theme. Settings have their dotted names, such as `heading.h2-font-color`. */
 export type ThemeEdit =
@@ -87,7 +87,6 @@ interface Expected {
 }
 
 const NAME = '<name>';
-const RECT_PARTS = 4;
 const PARENTS_KEY = 'extends';
 
 type Refusal = Extract<ThemeEditPlan, { refused: ThemeEditRefusal }>;
@@ -112,36 +111,6 @@ function targetOf(key: string, facts: readonly SettingFact[]): Target | undefine
     fact,
     family: { name: family, from: before.length, to: before.length + family.length },
   };
-}
-
-/** The names of the parts of a value that has several, and what each part is. */
-function partsOf({ forms }: SettingFact): { readonly names: readonly string[]; readonly of?: ValueForm } | undefined {
-  for (const form of forms) {
-    if (form.kind === 'sides') return { names: form.order, of: form.of };
-    if (form.kind === 'pair' || (form.kind === 'list' && form.names !== undefined)) return { names: form.names ?? [] };
-  }
-  return undefined;
-}
-
-/** Repeat the values of a short list for the parts it leaves out, as the renderer does. */
-function expanded<Item>(items: readonly Item[], length: number): readonly Item[] {
-  if (items.length >= length) return items;
-  const [first, second = first, third = first] = items;
-  return length === RECT_PARTS ? [first, second, third, second] : [first, second];
-}
-
-/** A value as one item for each value in it. A colour written as a list of numbers is one value. */
-function itemsOf(value: ThemeValue, of: ValueForm | undefined): readonly ThemeValue[] {
-  if (typeof value !== 'object' || value === null) return [value];
-  const isColour = of?.kind === 'colour' && value.length > 2 && value.every((part) => typeof part === 'number');
-  return isColour ? [value] : value;
-}
-
-/** What stands for a part that nothing sets. */
-const nothingFor = (of: ValueForm | undefined): ThemeValue => (of?.kind === 'length' || of?.kind === 'number' ? 0 : null);
-
-function isThemeValue(value: unknown): value is ThemeValue {
-  return value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every((part) => isThemeValue(part)));
 }
 
 /** Texts of which none is missing. */
@@ -190,10 +159,11 @@ class Planner {
   }
 
   private setPart(target: Target, definition: ThemeDefinition | undefined, edit: Extract<ThemeEdit, { part: number }>): Planned {
-    const { names, of } = partsOf(target.fact) ?? { names: [] };
+    const parts = partsOf(target.fact) ?? { names: [] };
+    const { names, of } = parts;
     if (!Object.hasOwn(names, edit.part)) return NO_SUCH_VALUE;
     const setting = this.settings.get(target.dotted);
-    const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(isThemeValue(value) ? value : nothingFor(of), of), names.length);
+    const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(isThemeValue(value) ? value : nothingFor(of), parts), names.length);
     const value = edit.kind === 'set-part' ? edit.value : partsIn(setting?.inherited?.value)[edit.part];
     if (definition === undefined) return this.add(target, partsIn(setting?.value).with(edit.part, value));
 
@@ -201,7 +171,7 @@ class Planner {
     if (sameValue(old[edit.part], value)) return NOTHING_TO_DO;
     const values = old.with(edit.part, value);
     // A single value is repeated as the member wrote it, such as `$base_font_size`.
-    const isList = Array.isArray(definition.value) && definition.parts?.length === itemsOf(definition.value, of).length;
+    const isList = Array.isArray(definition.value) && definition.parts?.length === itemsOf(definition.value, parts).length;
     const written = isList ? (definition.parts ?? []).map((part) => part.text.trimEnd()) : [definition.text.trimEnd()];
     const texts = complete(
       expanded(written, names.length).map((text, index) => {

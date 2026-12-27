@@ -207,9 +207,9 @@ describe('ColourField', () => {
   });
 
   it('changes nothing for a reader', () => {
-    const { onNone } = show({ kind: 'colour', colour: '1A4E8A' }, { disabled: true, open: true });
-    expect(screen.queryByRole('slider')).toBeNull();
-    expect(screen.getByRole('textbox')).toBeDisabled();
+    const { onNone } = show({ kind: 'colour', colour: '1A4E8A' }, { disabledReason: 'You can read this theme but not change it' });
+    expect(screen.queryByRole('button', { name: /Pick a colour/ })).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
     fireEvent.click(screen.getByRole('button', { name: 'None' }));
     expect(onNone).not.toHaveBeenCalled();
   });
