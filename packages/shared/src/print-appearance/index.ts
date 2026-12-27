@@ -109,6 +109,8 @@ export type {
   VerseAppearance,
 } from './appearance-model';
 export { ADMONITION_TYPES, HEADING_LEVELS } from './appearance-model';
+export { readThemeSource } from './theme-source';
+export type { ThemeBlock, ThemeDefinition, ThemePlace, ThemeSource, ThemeValuePart } from './theme-source';
 export type { Colour, MeasurementBox } from './units';
 export { MAX_FONT_FAMILY_LENGTH } from './units';
 export {
