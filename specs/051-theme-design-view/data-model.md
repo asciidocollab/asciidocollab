@@ -53,7 +53,7 @@ Settings whose names the author partly chooses: `role.<name>.*`, `admonition.ico
 
 ## SettingGroup
 
-Page · Text · Headings · Links and inline · Lists · Code · Quotes · Admonitions · Sidebars and examples · Tables · Images and captions · Title page · Contents · Header and footer · Footnotes and index · Fonts · Roles · Extensions. The order is fixed. Every fact belongs to exactly one. A group may have ordered parts, of which the first is the general one; `contracts/ui.md` lists them. A setting of a part follows the setting of the same name in the general part through `fallsBackTo`.
+Page · Text · Headings · Abstract · Links · Inline text · Lists · Code · Quotes · Admonitions · Sidebars · Examples · Tables · Images and captions · Title page · Contents · Header and footer · Footnotes · Index · Fonts · Roles · Extensions. The order is fixed. Every fact belongs to exactly one. A group may have ordered parts, of which the first is the general one; `contracts/ui.md` lists them. A setting of a part follows the setting of the same name in the general part through `fallsBackTo`.
 
 ## ThemeSource (derived from the text)
 

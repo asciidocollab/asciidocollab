@@ -40,7 +40,7 @@ describe('the control of a value in the YAML', () => {
   it.each([
     ['Page, size', 'option'],
     ['Text, size', 'spinbutton'],
-    ['Links and inline, link colour', 'slider'],
+    ['Links, colour', 'slider'],
   ])('has the focus on the choice at once: %s', (name, role) => {
     open(`${THEME}base:\n  font-size: 11\n`);
     press(name);
@@ -114,8 +114,8 @@ describe('the control of a value in the YAML', () => {
     press('Page, size');
     expect(screen.queryByRole('dialog')).toBeNull();
     press('Page, size');
-    press('Links and inline, link colour');
-    expect(popup()).toHaveAccessibleName('Links and inline › Link colour');
+    press('Links, colour');
+    expect(popup()).toHaveAccessibleName('Links › Colour');
   });
 
   it('closes when the value goes away, such as by a colleague', () => {
@@ -140,14 +140,14 @@ describe('the control of a value in the YAML', () => {
     const view = open();
     act(() => view.dispatch({ changes: { from: text(view).indexOf('1A4E8A'), to: text(view).indexOf('1A4E8A') + 6, insert: '0B7285' } }));
     act(() => view.dispatch({ changes: { from: text(view).length, insert: 'code: [\n' } }));
-    press('Links and inline, link colour');
+    press('Links, colour');
     expect(within(popup()).getByRole('textbox')).toHaveValue('0B7285');
     expect(within(popup()).getByRole('status')).toHaveTextContent(/must be corrected in the YAML first/);
   });
 
   it('opens in a file that could never be read, with what can be read of it', () => {
     open(`${THEME}code: [\n`);
-    press('Links and inline, link colour');
+    press('Links, colour');
     expect(within(popup()).getByRole('textbox')).toHaveValue('1A4E8A');
   });
 

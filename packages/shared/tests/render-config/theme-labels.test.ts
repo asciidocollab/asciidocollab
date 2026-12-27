@@ -44,6 +44,16 @@ describe('the plain names of theme settings', () => {
     expect(SETTING_GROUPS.map(({ id }) => id).filter((id) => !shown.has(id))).toEqual(['extensions']);
   });
 
+  it.each(['abstract', 'inline', 'sidebars'])('shows some settings of every part of %s first', (id) => {
+    const shown = new Set(facts.filter(({ common, group }) => common && group === id).map(({ part }) => part));
+    expect([...shown].toSorted()).toEqual([...(SETTING_GROUPS.find((group) => group.id === id)?.parts ?? [])].toSorted());
+  });
+
+  it('keeps what is a block or a chapter of its own apart from others', () => {
+    const groups = ['abstract.', 'link.', 'sidebar.', 'example.', 'footnotes.', 'index.'].map((prefix) => [...new Set(facts.filter(({ key }) => key.startsWith(prefix)).map(({ group }) => group))]);
+    expect(groups).toEqual([['abstract'], ['links'], ['sidebars'], ['examples'], ['footnotes'], ['index']]);
+  });
+
   it('refuses a setting that has no name or description', () => {
     expect(() => nameSetting('page.nonsense')).toThrow('page.nonsense has no plain name');
     expect(() => describeSetting('page.nonsense')).toThrow('page.nonsense has no description');

@@ -58,6 +58,9 @@ A group whose settings repeat for several parts has a switch. The chosen part sh
 | Group | Parts |
 |---|---|
 | Headings | All levels · 1 to 6 · Chapters |
+| Abstract | Whole abstract · First line · Title |
+| Inline text | Code · Highlight · Keys · Buttons · Menus |
+| Sidebars | Whole sidebar · Title |
 | Tables | Whole table · Heading row · Body rows · Footer row |
 | Title page | Whole page · Title · Subtitle · Authors · Revision |
 | Header and footer | Header · Footer, then Right-hand pages · Left-hand pages · Style |

@@ -86,7 +86,7 @@ describe('themeValuePlaces', () => {
   it('puts a button behind every value that has a control, in the order of the file', () => {
     const text = 'page:\n  layout: portrait\nbase:\n  font-family: Noto Serif\n  font-color: 333333\nlink:\n  font-color: 428BCA';
     expect(marked(text)).toBe('page:\n  layout: portrait|\nbase:\n  font-family: Noto Serif|\n  font-color: 333333|\nlink:\n  font-color: 428BCA|');
-    expect(places(text).map(({ name }) => name)).toEqual(['Page, orientation', 'Text, font', 'Text, colour', 'Links and inline, link colour']);
+    expect(places(text).map(({ name }) => name)).toEqual(['Page, orientation', 'Text, font', 'Text, colour', 'Links, colour']);
   });
 
   it.each([

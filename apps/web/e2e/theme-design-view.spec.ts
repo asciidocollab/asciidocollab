@@ -149,7 +149,7 @@ test.describe('the Design view of a theme', () => {
     const design = page.locator('#theme-design-panel');
     await expect(design.getByRole('combobox', { name: 'Based on' })).toHaveText(/parent-theme\.yml/, { timeout: 20_000 });
     await design.getByRole('button', { name: '2 values equal to parent-theme.yml' }).click();
-    const colour = design.getByRole('checkbox', { name: /Link colour/ });
+    const colour = design.getByRole('checkbox', { name: /Links › Colour/ });
     await expect(colour).toBeEnabled({ timeout: EDITOR_EDITABLE_TIMEOUT });
     await colour.check();
     await design.getByRole('button', { name: 'Let 1 follow' }).click();

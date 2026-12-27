@@ -27,7 +27,7 @@ describe('the theme that this one is based on', () => {
     choose('house-theme.yml');
     expect(file()).toBe('extends: default\nbase:\n  font-size: 12\n');
     expect(dialog().getByRole('status')).toHaveTextContent('2 values change in the PDF. What this theme sets itself stays as it is.');
-    expect(dialog().getByRole('row', { name: 'Links and inline › Link colour 428BCA 0B7285' })).toBeInTheDocument();
+    expect(dialog().getByRole('row', { name: 'Links › Colour 428BCA 0B7285' })).toBeInTheDocument();
     press('Base it on this');
     expect(file()).toBe("extends: './house-theme.yml'\nbase:\n  font-size: 12\n");
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -100,7 +100,7 @@ describe('the theme that this one is based on', () => {
   it('is changed only by a file that can still be written when the member decides', () => {
     open('extends: default\n', { files: { 'house-theme.yml': 'extends: default\nlink:\n  font-color: bananas\n' } });
     choose('house-theme.yml');
-    expect(dialog().getByRole('row', { name: /Links and inline › Link colour 428BCA bananas/ })).toHaveTextContent('The PDF does not accept this then');
+    expect(dialog().getByRole('row', { name: /Links › Colour 428BCA bananas/ })).toHaveTextContent('The PDF does not accept this then');
   });
 
   it('offers the default theme to a full copy that is based on none', () => {
@@ -230,7 +230,7 @@ describe('values equal to those of the parent', () => {
     open(EQUAL);
     expect(list('2 values equal to house-theme.yml')).toHaveAttribute('aria-expanded', 'false');
     press('2 values equal to house-theme.yml');
-    expect(names()).toEqual([expect.stringMatching(/^Text › Size14/), 'Links and inline › Link colour0B7285']);
+    expect(names()).toEqual([expect.stringMatching(/^Text › Size14/), 'Links › Colour0B7285']);
     expect(screen.getByText(/stay as they are, even when house-theme\.yml changes/)).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe('values equal to those of the parent', () => {
     open(EQUAL);
     press('2 values equal to house-theme.yml');
     expect(list('Let them follow')).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Links and inline › Link colour/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Links › Colour/ }));
     press('Let 1 follow');
     expect(file()).toBe('extends: ./house-theme.yml\nbase:\n  font-size: 14\n  align: center\n');
     expect(screen.getByText('1 value now follows house-theme.yml.')).toBeInTheDocument();

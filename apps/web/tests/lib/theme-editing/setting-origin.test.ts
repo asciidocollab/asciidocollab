@@ -108,10 +108,14 @@ describe('what a change does not reach', () => {
     expect(limits(settingsOf('base:\n  font-size: 14\ncode:\n  font-size: $base_font_size\n'), 'base.font-size').join(' ')).not.toContain('calculated');
   });
 
-  it('counts what is too much to name, also what a parent has calculated already', () => {
-    const settings = settingsOf('extends: default\nbase:\n  font-size: 14\n');
-    const [text] = limits(settings, 'base.font-size');
+  it('counts what is too much to name', () => {
+    const settings = settingsOf('extends: default\nheading:\n  font-color: 1A4E8A\n  h1-font-color: FF0000\n  h2-font-color: FF0000\n  h3-font-color: FF0000\n  h4-font-color: FF0000\n  h5-font-color: FF0000\n');
+    const [text] = limits(settings, 'heading.font-color');
     expect(text).toMatch(/^.+, .+, .+ and \d+ more have their own values and will not change\.$/);
+  });
+
+  it('names what a parent has calculated already', () => {
+    expect(limits(settingsOf('extends: default\nbase:\n  font-size: 14\n'), 'base.font-size')).toEqual(['Smallest size, large size and small size have their own values and will not change.']);
   });
 
   it('says that the options of the project decide for exports', () => {

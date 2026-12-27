@@ -39,7 +39,7 @@ describe('the settings of this theme', () => {
   it('opens on exactly what the file sets, in the order of the document', () => {
     open('link:\n  font-color: 0B7285\npage:\n  margin: 1in\nbase_font_size: 12\n');
     expect(rows()).toEqual(['page.margin', 'base.font-size', 'link.font-color']);
-    expect(groupNames()).toEqual(['Page', 'Text', 'Links and inline']);
+    expect(groupNames()).toEqual(['Page', 'Text', 'Links']);
     expect(screen.getByRole('button', { name: 'In this theme (3)' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -51,7 +51,7 @@ describe('the settings of this theme', () => {
 
   it('offers the colours that the theme uses already', () => {
     open('link:\n  font-color: 0B7285\nbase:\n  font-color: 123456\n');
-    press(/^Links and inline, link colour: 0B7285/);
+    press(/^Links, colour: 0B7285/);
     press(/123456/, within(screen.getByRole('dialog')));
     expect(file()).toBe("link:\n  font-color: '123456'\nbase:\n  font-color: 123456\n");
   });
