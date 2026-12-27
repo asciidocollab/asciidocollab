@@ -111,6 +111,16 @@ describe('choosing a font', () => {
     expect(file()).toBe(DECLARED);
   });
 
+  it.each([
+    [['docs/a-theme.yml'], /^docs\/a-theme\.yml is based on this theme from another folder.*Put this theme and it into one folder\.$/],
+    [['docs/a-theme.yml', 'more/b-theme.yml'], /^docs\/a-theme\.yml, more\/b-theme\.yml are based on this theme/],
+  ])('says that %j cannot find the font', (basedOnThis, message) => {
+    render(<EditableTheme settingKey="base.font-family" start={'extends: default\n'} projectFonts={choices()} basedOnThis={basedOnThis} />);
+    expect(screen.queryByText(message)).toBeNull();
+    pickOption(box(), 'Brand');
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it('calls no font missing while the files are not known', () => {
     open(DECLARED, choices({ files: undefined }));
     expect(box()).toHaveTextContent(/^Brand$/);

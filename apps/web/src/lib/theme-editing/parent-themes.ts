@@ -3,6 +3,7 @@
  */
 import { BUNDLED_THEMES, resolveThemeChain, type ThemeChain, type ThemeChainEntry, type ThemeSource } from '@asciidocollab/shared/theme';
 import { relativeIncludePath } from '@/lib/asciidoc/include-path';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 /** A theme to choose as the parent. */
 export interface ParentOption {
@@ -32,6 +33,8 @@ const BUNDLED: readonly ParentOption[] = [
   { value: 'base', label: 'Base theme', description: 'Plain, with the fonts every PDF reader has' },
 ];
 
+/** The folder a file is in, with the slash behind it, or nothing for the top one. */
+const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 
 /**
@@ -86,6 +89,21 @@ export function parentOptions(path: string, files: Readonly<Record<string, strin
       };
     });
   return [...BUNDLED, ...own];
+}
+
+/**
+ * Find the themes in other folders that are based on the open one. The renderer looks for every font of a
+ * theme from the folder of the theme that is selected, so theirs differ from those of the open one.
+ *
+ * @param path - The project path of the open theme.
+ * @param files - The project files held at present, which are the theme files among others.
+ * @returns Their project paths.
+ */
+export function themesBasedOn(path: string, files: Readonly<Record<string, string>>): readonly string[] {
+  return Object.keys(files)
+    .filter((file) => /\.ya?ml$/i.test(file) && folderOf(file) !== folderOf(path))
+    .filter((file) => projectThemeChain(file, files[file], files).entries.slice(0, -1).some((entry) => entry.path === path))
+    .toSorted((a, b) => a.localeCompare(b));
 }
 
 /** Why one theme cannot be used, or `undefined` when it can. */

@@ -10,7 +10,7 @@ import { useAdjustment } from '@/hooks/use-adjustment';
 import { isHexColour, printColour } from '@/lib/colour/hsv';
 import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
 import { hasFiles, missingFiles, replacedStyles, type ProjectFont } from '@/lib/theme-editing/project-fonts';
-import { fontFilesText, replacedStylesText } from '@/lib/theme-editing/setting-text';
+import { fontFilesText, fontOutOfReachText, replacedStylesText } from '@/lib/theme-editing/setting-text';
 import { amountOf, steppedText, usedText, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
 import { cn } from '@/lib/utilities';
 
@@ -20,6 +20,8 @@ export interface ControlTheme extends JudgementContext {
   readonly families: readonly ThemeFontFamily[];
   /** Where the theme is in the project, which is where the files of its fonts are named from. */
   readonly path: string;
+  /** The themes in other folders that are based on this one, by project path. Their fonts are looked for from there. */
+  readonly basedOnThis?: readonly string[];
   /** The fonts among the files of the project, for a theme that is in one. */
   readonly projectFonts?: ProjectFontChoices;
   /** The colours the theme uses already, six hexadecimal digits each. */
@@ -215,7 +217,7 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
 }
 
 function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
-  const { families, path, projectFonts } = basics.theme;
+  const { families, path, projectFonts, basedOnThis = [] } = basics.theme;
   const files = projectFonts?.files;
   const missing = (family: ThemeFontFamily) => (files === undefined ? [] : missingFiles(family, path, files));
   const own = onProjectFont === undefined ? [] : projectOptions(basics.theme);
@@ -224,6 +226,7 @@ function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: Val
   const lacking = current === undefined ? [] : missing(current);
   const isKnown = current !== undefined && lacking.length === 0;
   const replaced = isKnown ? replacedStyles(current) : [];
+  const outOfReach = isKnown && files !== undefined ? basedOnThis.filter((other) => missingFiles(current, other, files).length > 0) : [];
   return (
     <div className="min-w-0 space-y-2" onFocus={projectFonts?.load} onPointerEnter={projectFonts?.load}>
       <OptionsField
@@ -238,6 +241,7 @@ function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: Val
         }}
       />
       {lacking.length > 0 && <p className="text-xs text-[hsl(var(--warning))]">{fontFilesText(lacking)}</p>}
+      {outOfReach.length > 0 && <p className="text-xs text-[hsl(var(--warning))]">{fontOutOfReachText(outOfReach)}</p>}
       {replaced.length > 0 && <p className="text-xs text-muted-foreground">{replacedStylesText(replaced)}</p>}
     </div>
   );

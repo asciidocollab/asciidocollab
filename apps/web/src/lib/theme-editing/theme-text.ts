@@ -255,8 +255,18 @@ export class ThemeText {
     const brace = block.to - 1;
     const added = `${names.join(': {')}: ${written}${'}'.repeat(names.length - 1)}`;
     const before = this.text.slice(0, brace).trimEnd();
-    // Behind a comment nothing can follow on the same line.
-    if (this.commentsIn(block.keyTo, brace).length > 0) return { from: brace, to: brace, insert: `, ${added}` };
+    const entries = this.places.filter((place) => place.keyFrom > block.keyTo && place.keyFrom < block.to);
+    const end = Math.max(this.text.indexOf('{', block.keyTo) + 1, ...entries.map((entry) => Math.max(entry.keyTo, this.endOf(entry))));
+    const comments = this.commentsIn(end, brace);
+    if (comments.length > 0) {
+      // Behind a comment nothing can follow on the same line, so the comma goes before it and the setting below.
+      let rest = this.text.slice(end, brace);
+      for (const comment of comments) rest = rest.replace(comment, '');
+      const comma = entries.length === 0 || rest.includes(',') ? '' : ',';
+      const first = entries.find(({ keyFrom }) => this.indentAt(keyFrom).length === this.columnOf(keyFrom));
+      const indent = first === undefined ? this.indentAt(block.keyFrom) + ' '.repeat(this.step()) : this.indentAt(first.keyFrom);
+      return { from: end, to: before.length, insert: `${comma}${this.text.slice(end, before.length)}${this.eol}${indent}${added}` };
+    }
     const joint = before.endsWith('{') ? '' : (before.endsWith(',') ? ' ' : ', ');
     return { from: before.length, to: before.length, insert: `${joint}${added}` };
   }

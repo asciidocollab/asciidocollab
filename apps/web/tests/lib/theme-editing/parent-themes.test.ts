@@ -1,6 +1,6 @@
 import { readThemeSource } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { chainProblem, circularParent, parentLabel, parentOptions, parentsText } from '@/lib/theme-editing/parent-themes';
+import { chainProblem, circularParent, parentLabel, parentOptions, parentsText, themesBasedOn } from '@/lib/theme-editing/parent-themes';
 
 const chainOf = (text: string, files: Record<string, string> = {}, path = 'themes/mine.yml') => projectThemeChain(path, text, files);
 const textOf = (text: string) => parentsText(readThemeSource(text));
@@ -112,4 +112,17 @@ describe('what is wrong with a parent', () => {
     const files = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`themes/t${index}.yml`, `extends: ./t${index + 1}.yml`]));
     expect(chainProblem(chainOf('extends: ./t0.yml', files))).toMatch(/more themes than can be read/);
   });
+});
+
+it('finds the themes in other folders that are based on the open one, also through another', () => {
+  const files = {
+    'brand/base-theme.yml': 'extends: default\n',
+    'brand/beside-theme.yml': 'extends: ./base-theme.yml\n',
+    'docs/house-theme.yml': 'extends: ../brand/beside-theme.yml\n',
+    'docs/other-theme.yml': 'extends: default\n',
+    'notes.txt': 'extends: ./brand/base-theme.yml\n',
+    'root-theme.yaml': 'extends: ./brand/base-theme.yml\n',
+  };
+  expect(themesBasedOn('brand/base-theme.yml', files)).toEqual(['docs/house-theme.yml', 'root-theme.yaml']);
+  expect(themesBasedOn('docs/other-theme.yml', files)).toEqual([]);
 });

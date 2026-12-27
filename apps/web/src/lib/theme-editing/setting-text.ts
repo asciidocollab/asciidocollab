@@ -280,6 +280,17 @@ export function fontFilesText(files: readonly string[]): string {
   return `${files.join(', ')} ${verb} not in the project. The PDF cannot be made without ${them}.`;
 }
 
+/**
+ * Say that a theme in another folder cannot use a font of the open one.
+ *
+ * @param themes - The project paths of the themes that are based on the open one.
+ * @returns Which themes, why, and what helps.
+ */
+export function fontOutOfReachText(themes: readonly string[]): string {
+  const [verb, them] = themes.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${themes.join(', ')} ${verb} based on this theme from another folder, and the PDF looks for the files of this font from there. It will not find them. Put this theme and ${them} into one folder.`;
+}
+
 const DOCUMENTATION = 'https://docs.asciidoctor.org/pdf-converter/latest/theme/';
 
 /**

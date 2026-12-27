@@ -24,6 +24,18 @@ describe('the settings that the controls show', () => {
     expect(result.current?.settings).toBe(settings);
   });
 
+  it('come with the themes in other folders that are based on this one', () => {
+    const themeFiles = {
+      getAuxiliaryFiles: () => ({ 'docs/house-theme.yml': 'extends: ../a-theme.yml\n' }),
+      auxiliaryVersion: 1,
+      whenAuxiliaryFilesLoaded: async () => [],
+      loadAuxiliaryFile: async () => true,
+      loadThemeParents: async () => [],
+    };
+    const { result } = renderHook(() => useEffectiveTheme({ ...INPUT, themeFiles }));
+    expect(result.current?.theme.basedOnThis).toEqual(['docs/house-theme.yml']);
+  });
+
   it('are not worked out while nothing shows them', () => {
     const { result, rerender } = start();
     rerender({ ...INPUT, isNeeded: false });

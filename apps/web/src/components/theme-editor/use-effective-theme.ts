@@ -5,6 +5,7 @@ import { effectiveSettings, readThemeSource, resolveThemeChain, type EffectiveSe
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import { useProjectFonts } from '@/hooks/use-project-fonts';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { themesBasedOn } from '@/lib/theme-editing/parent-themes';
 import { themePalette } from '@/lib/theme-editing/theme-palette';
 import type { ControlTheme } from './controls/value-field';
 
@@ -80,9 +81,12 @@ export function useEffectiveTheme({ text, getReadable, path, projectId, themeFil
     // The files are behind a stable function, and the version says when one has changed.
   }, [read, themePath, getThemeFiles, version, facts, projectOptions]);
 
+  // Reads every theme of the project, so it waits for a file to change and not for each key.
+  const basedOnThis = useMemo(() => (isNeeded ? themesBasedOn(themePath, getThemeFiles?.() ?? {}) : []), [isNeeded, themePath, getThemeFiles, version]);
+
   const problem = source?.problem;
   return useMemo(
-    () => (worked === undefined ? undefined : { ...worked, theme: { ...worked.theme, projectFonts }, ...(problem === undefined ? {} : { problem }) }),
-    [worked, projectFonts, problem],
+    () => (worked === undefined ? undefined : { ...worked, theme: { ...worked.theme, projectFonts, basedOnThis }, ...(problem === undefined ? {} : { problem }) }),
+    [worked, projectFonts, basedOnThis, problem],
   );
 }
