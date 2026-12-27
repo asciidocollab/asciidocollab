@@ -23,6 +23,8 @@ What the editor knows about those settings is not good enough to build controls 
 ### Session 2026-12-27
 
 - Q: Should the Design view let members change every theme setting, or only the common ones? → A: Every known setting, each with its correct kind and accepted values determined first.
+- Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
+- Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -56,7 +58,8 @@ A member who knows neither YAML nor theme setting names opens a theme file. The 
 
 **Acceptance Scenarios**:
 
-1. **Given** a theme file, **When** a member opens it in the Design view, **Then** they see named groups with common settings first, beside the live PDF sample.
+1. **Given** a theme file, **When** a member opens it in the Design view, **Then** they see the settings this theme defines, in named groups beside the live PDF sample, and can switch to all settings.
+1a. **Given** a theme that defines nothing yet, **When** it is opened in the Design view, **Then** the common settings of all groups are shown, so the member has something to change.
 2. **Given** the Design view, **When** the member changes a control, **Then** the sample updates as it does for the same change typed in the YAML view.
 3. **Given** a colour setting, **When** the member edits it, **Then** they can pick a colour visually or type a colour code.
 4. **Given** a size or spacing setting, **When** the member edits it, **Then** they see its unit, and changing the number keeps that unit.
@@ -90,7 +93,7 @@ A member who knows themes well has a file with comments, their own ordering, and
 
 ### User Story 4 - See what this theme changes, and take it back (Priority: P2)
 
-A member returns to a theme after some weeks. Each control shows whether the theme sets it or inherits it. They filter to the settings this theme changes, and reset two of them.
+A member returns to a theme after some weeks. Each control shows whether the theme sets it or inherits it. The Design view lists the settings this theme changes, and they reset two of them.
 
 **Why this priority**: It makes experiments safe, but the first three stories are useful without it.
 
@@ -101,7 +104,9 @@ A member returns to a theme after some weeks. Each control shows whether the the
 1. **Given** a theme that sets some settings, **When** it is shown in the Design view, **Then** each control is marked as set here or inherited, and an inherited one shows the value in effect.
 2. **Given** a setting set in the theme, **When** the member resets it, **Then** it is removed from the file and the control shows the value that now applies.
 3. **Given** a setting that other values in the file are calculated from, **When** the member resets it, **Then** those values still work, or the member is told which ones prevent the reset.
-4. **Given** the Design view, **When** the member asks for changed settings only, **Then** exactly the settings the file sets are listed.
+4. **Given** the Design view showing the defined settings, **When** the member switches to all settings, **Then** the inherited ones appear in the same groups, and switching back lists exactly the settings the file sets.
+5. **Given** a page margin written as one list of four, **When** the member changes the left margin, **Then** only the fourth part of that list changes and no second setting is added.
+6. **Given** a general setting and a more specific one that overrides it, such as a colour for all headings and another for first-level headings, **When** the member views the general one, **Then** they are told where it is overridden and can go there.
 
 ---
 
@@ -133,14 +138,21 @@ A member creates a theme file. It contains only a line saying that it builds on 
 **Acceptance Scenarios**:
 
 1. **Given** a project without a theme, **When** a member creates a theme file, **Then** exported documents look the same as before.
-2. **Given** a new theme file, **When** the member filters to changed settings, **Then** none are listed.
+2. **Given** a new theme file, **When** the member looks at the defined settings, **Then** the view says there are none yet and shows the common ones.
 3. **Given** a theme file created earlier as a full copy, **When** it is opened, **Then** its content is unchanged and it works in both views.
 
 ### Edge Cases
 
 - **What a theme inherits varies.** A theme may build on the default theme, the renderer's plainer base theme, another theme file, or nothing. Inherited values and the result of a reset must follow the theme's own choice. An earlier full copy names no parent, so a reset there does not necessarily return the default theme's value.
 - **The parent theme is missing or unreadable.** Inherited values are shown as unknown, never as a guess.
-- **A setting is written twice**, or in two of the spellings the renderer treats as equal. The control shows and changes the one that takes effect.
+- **One setting, several places.** The renderer accepts the same thing in different ways:
+  - *Spelling*: nested or on one line, with hyphens or underscores (`heading.h1-font-size`, `heading_h1_font_size`).
+  - *Older names*: `heading.align` for `heading.text-align`, or `blockquote` for `quote`.
+  - *Parts*: a margin or padding written as one value, two, three or four.
+  - *General and specific*: `footer.padding` and `footer.recto-padding`; `page.margin` and, for prepress output, `page.margin-inner` and `page.margin-outer`; `quote.border-width` and `quote.border-left-width`.
+- **The same setting is defined twice** in one file. The control shows and changes the one that takes effect, and says that the other has none.
+- **A name that looks right but does nothing**, such as `page.margin-left`: the renderer has only `page.margin` with four parts. The member is told, and offered the setting that works.
+- **A project option overrides the theme**, such as the project's page size. The control says so, since changing the theme would have no visible effect in exports.
 - **Values with several parts**, such as four margins, may be written as one value or as a list. Changing one part keeps the others.
 - **The file already holds a wrong value**: an unknown word ("bananas" as a page size), a number without a sensible unit, text where a colour belongs, one value where several are needed, or a heading with nothing beneath it. No control may show a valid choice, such as the first in its list or black, as if it were the file's value. Other settings stay editable.
 - **A value may be wrong or merely unknown to us.** A setting for which the accepted values are not known is shown as written, without calling it wrong.
@@ -179,6 +191,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-005**: Both views MUST offer a control suited to each kind of value: colour, font, size or spacing, number, fixed choice, on/off and free text.
 - **FR-006**: Every control MUST have a plain-language name. Its description and theme setting name MUST be available on request.
 - **FR-007**: Settings MUST be grouped by the part of the document they affect, with common settings first and the rest under "More settings".
+- **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones.
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
@@ -200,7 +213,13 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 - **FR-018**: Each control MUST show whether its value is set in this theme or inherited, by more than colour alone.
 - **FR-019**: An inherited value MUST be the one the renderer would use, given the theme's own parent. Where it cannot be determined, the control MUST say so.
-- **FR-020**: Members MUST be able to list only the settings the file sets.
+- **FR-020**: The defined settings listed MUST be exactly those the file sets, whichever way they are written.
+- **FR-020a**: The product MUST know every way the renderer accepts of writing a setting: spellings, older names, a part of a value with several parts, and general settings with more specific overrides. Each setting MUST appear once in the Design view, however it is written.
+- **FR-020b**: Changing a setting MUST change it where the file already defines it, in the form the file already uses. A second definition MUST NOT be added.
+- **FR-020c**: When a value with several parts is written in fewer parts than the change needs, it MUST be extended so that the other parts keep their effective values.
+- **FR-020d**: When several definitions affect the same result, both views MUST show which one takes effect, following the renderer's own order, and which have no effect.
+- **FR-020e**: Resetting a setting defined more than once MUST remove every definition of that same setting, but not a more general or more specific one. Resetting one part of a value with several parts MUST keep the other parts.
+- **FR-020f**: A control MUST say when a project option overrides its setting.
 
 **Working together**
 
@@ -232,6 +251,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **SC-003**: Across all theme files kept as examples and test documents in the product, changing any one setting with a control, in either view, leaves every unrelated character of the file unchanged.
 - **SC-004**: For every setting, the inherited value shown matches the value the renderer uses, or is shown as unknown; no wrong value is shown.
 - **SC-004a**: For every kind of setting, a wrong value placed in the file is marked in both views and left unchanged until the member corrects it; no value used in the product's example themes is marked.
+- **SC-004b**: For every known overlap between settings, changing the value through a control changes the rendered result, or the control states beforehand what overrides it.
 - **SC-005**: A change in the Design view appears in the sample as soon as the same change typed in the YAML view does.
 - **SC-006**: Controls respond to input within 100 milliseconds, including while the sample is rendering.
 - **SC-007**: A document exported with a newly created, unedited theme file is visually identical to one exported without a theme.
