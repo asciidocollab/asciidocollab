@@ -23,6 +23,7 @@ function open(content = THEME, own: { canEdit?: boolean; connectionState?: 'offl
 }
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Change ${name}` }));
 const popup = () => screen.getByRole('dialog');
+const field = () => within(popup()).getByRole('spinbutton');
 const text = (view: EditorView) => view.state.doc.toString();
 
 describe('the control of a value in the YAML', () => {
@@ -164,7 +165,37 @@ describe('the control of a value in the YAML', () => {
     const view = open(THEME, { connectionState: 'offline' });
     press('Page, size');
     fireEvent.click(within(popup()).getByRole('option', { name: 'A5' }));
+    fireEvent.click(within(popup()).getByRole('button', { name: /^Reset to default/ }));
     expect(text(view)).toBe(THEME);
-    expect(within(popup()).getByRole('alert')).toHaveTextContent(/Not connected/);
+    expect(within(popup()).getByRole('status')).toHaveTextContent(/Not connected/);
+  });
+
+  it('keeps what is being typed while the connection is away', () => {
+    const editor = (connectionState?: 'offline') => <ThemeEditor content={`${THEME}base:\n  font-size: 11\n`} canEdit path="/themes/a-theme.yml" connectionState={connectionState} />;
+    const { rerender } = render(editor());
+    press('Text, size');
+    fireEvent.change(field(), { target: { value: '31' } });
+    rerender(editor('offline'));
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    // The file's own value, until there is a file to write to again.
+    expect(field()).toHaveValue('11');
+    rerender(editor());
+    expect(field()).toHaveValue('31');
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(EditorView.findFromDOM(screen.getByTestId('theme-editor-source'))?.state.doc.toString()).toContain('  font-size: 31\n');
+  });
+
+  it('stays at its value when a colleague adds lines above it', () => {
+    const view = open();
+    let top = 100;
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function place(this: HTMLElement) {
+      return new DOMRect(20, this.dataset.setting === 'link.font-color' ? top : 0, 40, 20);
+    });
+    press('Links, colour');
+    expect(popup()).toHaveStyle({ top: '126px' });
+    top = 160;
+    act(() => view.dispatch({ changes: { from: 0, insert: '# one\n# two\n# three\n' } }));
+    expect(popup()).toHaveStyle({ top: '186px' });
+    jest.restoreAllMocks();
   });
 });

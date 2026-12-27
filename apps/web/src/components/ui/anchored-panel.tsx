@@ -23,6 +23,10 @@ function placeAt(anchor: Pick<DOMRect, "top" | "bottom" | "left">, width: number
   return { left, top: anchor.bottom + GAP, bottom: "auto", maxHeight: Math.max(0, below) };
 }
 
+function isSamePlace(a: React.CSSProperties, b: React.CSSProperties): boolean {
+  return a.left === b.left && a.top === b.top && a.bottom === b.bottom && a.maxHeight === b.maxHeight;
+}
+
 /** Props of a panel a button opens below itself. */
 export interface AnchoredPanelProperties {
   /** The button that opened it (`opens="panel"`), or another place. The panel hangs on it, and gives the focus back to it. */
@@ -53,15 +57,17 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
   const close = React.useRef(onClose);
   close.current = onClose;
 
+  const update = React.useCallback(() => {
+    const element = panel.current;
+    if (element === null || anchor.current === null) return;
+    const next = placeAt(anchor.current.getBoundingClientRect(), element.offsetWidth, element.scrollHeight);
+    setPlace((now) => (isSamePlace(now, next) ? now : next));
+  }, [anchor]);
   React.useLayoutEffect(() => {
     const element = panel.current;
     if (element === null) return;
     // The top layer is the one place no ancestor can clip. jsdom has none.
     if ("showPopover" in element) element.showPopover();
-    const update = () => {
-      if (anchor.current !== null) setPlace(placeAt(anchor.current.getBoundingClientRect(), element.offsetWidth, element.scrollHeight));
-    };
-    update();
     const onPress = (event: PointerEvent) => {
       const pressed = event.target;
       // The button toggles the panel itself.
@@ -76,7 +82,9 @@ export function AnchoredPanel({ anchor, label, onClose, children, width = "wide"
       document.removeEventListener("scroll", update, true);
       document.removeEventListener("pointerdown", onPress, true);
     };
-  }, [anchor]);
+  }, [anchor, update]);
+  // What it hangs on moves too when the page around it is drawn again, as with a new line in a text. So this runs each time.
+  React.useLayoutEffect(update);
   React.useLayoutEffect(() => {
     // Once it is in place, so that nothing scrolls to where it was before.
     if (takesFocus) (panel.current?.querySelector<HTMLElement>("[data-initial-focus]") ?? panel.current)?.focus({ preventScroll: true });

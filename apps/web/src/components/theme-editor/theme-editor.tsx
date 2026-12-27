@@ -383,7 +383,7 @@ export function ThemeEditor({
                 settingKey={openValue}
                 effective={effective}
                 facts={themeSettings}
-                canEdit={canEdit}
+                disabledReason={disabledReason}
                 onEdit={changeTheme}
                 onShowInDesign={openSetting === undefined ? undefined : () => showInDesign(openValue, openSetting)}
                 onClose={() => setOpenValue(undefined)}

@@ -69,7 +69,9 @@ export function parentsText({ parents }: Pick<ThemeSource, 'parents'>): string {
  */
 export function parentOptions(path: string, files: Readonly<Record<string, string>>, chain: ThemeChain, parents: readonly string[]): readonly ParentOption[] {
   const written = parents.length === 1 ? parents[0] : undefined;
-  const now = chain.entries.find(({ name }) => name === written?.replace(IMPORTANT, ''))?.path;
+  // A parent's own parents come before it, and may be written the same way from another folder.
+  const open = chain.entries.at(-1)?.path;
+  const now = chain.entries.find(({ name, extendedBy }) => extendedBy === open && name === written?.replace(IMPORTANT, ''))?.path;
   // The renderer finds a file by `.yml` alone, although it reads a selected theme with either ending.
   const own = Object.keys(files)
     .filter((file) => file !== path && file.endsWith('.yml'))

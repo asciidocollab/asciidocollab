@@ -27,8 +27,8 @@ export interface ThemeValuePopupProperties {
   facts: readonly SettingFact[];
   /** Changes the file. */
   onEdit: SettingControlProperties['onEdit'];
-  /** False when the viewer may not modify the file. */
-  canEdit: boolean;
+  /** Why the file cannot be changed at present, or `null`. */
+  disabledReason: string | null;
   /** Goes to the setting among the others in the Design view, for one that is there. */
   onShowInDesign?: () => void;
   /** Called when the member is done, or when the value is no longer in the file. */
@@ -42,7 +42,7 @@ export interface ThemeValuePopupProperties {
  * @param props - The setting, its theme and what changes the file.
  * @returns The panel, or nothing when the file has no such value.
  */
-export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, canEdit, onShowInDesign, onClose }: ThemeValuePopupProperties): React.JSX.Element | null {
+export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, disabledReason: fileReason, onShowInDesign, onClose }: ThemeValuePopupProperties): React.JSX.Element | null {
   const setting = effective.settings.get(settingKey);
   const isThere = setting?.state === 'defined';
   const anchor = useRef<PanelAnchor | null>(null);
@@ -68,8 +68,7 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
 
   const { fact, inherited } = setting;
   const standard = usedText(inherited?.value);
-  const unreadable = effective.problem === undefined ? null : refusalText({ reason: 'unreadable' });
-  const disabledReason = canEdit ? unreadable : refusalText({ reason: 'read-only' });
+  const disabledReason = fileReason ?? (effective.problem === undefined ? null : refusalText({ reason: 'unreadable' }));
   const title = settingTitle(setting);
   const finish = () => {
     view.focus();

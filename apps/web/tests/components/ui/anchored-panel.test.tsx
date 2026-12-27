@@ -31,6 +31,20 @@ function anchorAt(top: number) {
   return { getBoundingClientRect: () => new DOMRect(20, top, 40, 20), contains: () => false, focus: jest.fn() };
 }
 
+/** Open a panel at a place, with content of a height. */
+function openAt(top: number, contentHeight: number) {
+  jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(contentHeight);
+  const anchor = { current: anchorAt(top) };
+  const content = () => (
+    <AnchoredPanel anchor={anchor} label="Colour" width="narrow" onClose={() => {}}>
+      <Button>First</Button>
+      <Button data-initial-focus="">Second</Button>
+    </AnchoredPanel>
+  );
+  const { rerender } = render(content());
+  return { anchor, panel: screen.getByRole('dialog'), rerender: () => rerender(content()) };
+}
+
 describe('AnchoredPanel', () => {
   it('takes the focus when it opens, from a button with a chevron', () => {
     expect(openPanel()).toHaveFocus();
@@ -83,18 +97,6 @@ describe('AnchoredPanel', () => {
   });
 
   describe('its place', () => {
-    function openAt(top: number, contentHeight: number) {
-      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(contentHeight);
-      const anchor = { current: anchorAt(top) };
-      render(
-        <AnchoredPanel anchor={anchor} label="Colour" width="narrow" onClose={() => {}}>
-          <Button>First</Button>
-          <Button data-initial-focus="">Second</Button>
-        </AnchoredPanel>,
-      );
-      return { anchor, panel: screen.getByRole('dialog') };
-    }
-
     afterEach(() => jest.restoreAllMocks());
 
     it('is below a place in a text, and above it when it fits there only', () => {
@@ -113,6 +115,13 @@ describe('AnchoredPanel', () => {
       anchor.current = anchorAt(40);
       fireEvent.scroll(document.body);
       expect(panel).toHaveStyle({ top: '66px' });
+    });
+
+    it('follows its anchor when what is around it is drawn again', () => {
+      const { anchor, panel, rerender } = openAt(100, 300);
+      anchor.current = anchorAt(260);
+      rerender();
+      expect(panel).toHaveStyle({ top: '286px' });
     });
 
     it('gives the focus to the element that asks for it, and back to the place', () => {

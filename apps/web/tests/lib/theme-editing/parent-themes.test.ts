@@ -40,6 +40,15 @@ describe('the themes to choose from', () => {
     expect(own({ 'themes/b.yml': 'extends: default' }, 'extends: ././b.yml', ['././b.yml'])[0]?.value).toBe('././b.yml');
   });
 
+  it('does not take a theme further up for the present one because it is written the same way', () => {
+    const files = { 'themes/house.yml': 'extends: ./../brand/brand.yml', 'brand/brand.yml': 'extends: ././house.yml', 'brand/house.yml': '' };
+    expect(own(files, 'extends: ././house.yml', ['././house.yml']).map(({ path, value }) => [path, value])).toEqual([
+      ['brand/brand.yml', './../brand/brand.yml'],
+      ['brand/house.yml', './../brand/house.yml'],
+      ['themes/house.yml', '././house.yml'],
+    ]);
+  });
+
   it('offers names that find the file again', () => {
     const files = { 'brand/a.yml': 'extends: default' };
     const [option] = own(files);
