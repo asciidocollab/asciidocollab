@@ -23,6 +23,7 @@ What the editor knows about those settings is not good enough to build controls 
 ### Session 2026-12-27
 
 - Q: Should the Design view let members change every theme setting, or only the common ones? → A: Every known setting, each with its correct kind and accepted values determined first.
+- Q: Should a new theme file start with only a line that builds on the default theme, or with a full copy of it? → A: Only the line; the file grows with the member's changes.
 - Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
 - Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
@@ -259,9 +260,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 ## Assumptions
 
-- **Awaiting confirmation**: these two were recommended to the project owner and not yet answered.
-  - A new theme file is short and builds on the default theme, replacing today's full copy (FR-024).
-  - The Design view opens first (FR-002).
+- **Awaiting confirmation**: the Design view opens first (FR-002). Recommended to the project owner and not yet answered.
 - Which files count as themes, who may edit them, and how a project selects its theme do not change.
 - The sample document and its rendering do not change.
 - Adding font files to a theme stays in the YAML view; the Design view chooses among fonts the theme can already use.
