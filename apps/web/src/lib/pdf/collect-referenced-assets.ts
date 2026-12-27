@@ -22,7 +22,7 @@
 
 import { readsAsUri } from '@asciidocollab/asciidoc-core';
 import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
-import { readThemeSource, type ThemeSource } from '@asciidocollab/shared/theme';
+import { readThemeSource, resolveThemeChain, type ThemeChain, type ThemeSource } from '@asciidocollab/shared/theme';
 import { literalImagePath, resolveImageTarget } from '@/lib/asciidoc/include-path';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -293,6 +293,27 @@ function collectFontPaths(themePath: string, themeContent: string, isRead: boole
   }
 }
 
+/** Whether a theme writes the file of a font with a variable, such as `$dir/brand.ttf`. */
+function hasFontVariables({ entries }: ThemeChain): boolean {
+  return entries.some(({ theme }) => theme?.fontFamilies.some(({ styles }) => Object.values(styles).some((path) => path.includes('$'))));
+}
+
+/** Put the files that fonts written with a variable come to in the place of what is written. */
+function resolveFontVariables(themePath: string, chain: ThemeChain, paths: Set<string>): void {
+  if (!hasFontVariables(chain)) return;
+  const { result, broken, refusal } = resolveThemeChain(chain);
+  // The renderer drops such a theme, so what is written is all there is to go by.
+  if (broken || refusal !== undefined) return;
+  for (const path of paths) if (isFontPath(path) && path.includes('$')) paths.delete(path);
+  for (const { styles } of result.fontFamilies) {
+    for (const written of Object.values(styles)) {
+      if (!isFontPath(written) || RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => written.startsWith(placeholder))) continue;
+      const resolved = resolveSandboxedPath(themePath, written);
+      if (resolved.ok) paths.add(resolved.path);
+    }
+  }
+}
+
 /**
  * Collect the project-relative paths of every binary asset the reachable document references.
  *
@@ -313,7 +334,8 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
     const themeContent = input.files[themePath];
     if (themeContent !== undefined) {
       // The theme itself is read even while it does not parse, when nothing is known of what it extends.
-      const inherited = parentThemeFiles(projectThemeChain(themePath, themeContent, input.files), input.files);
+      const chain = projectThemeChain(themePath, themeContent, input.files);
+      const inherited = parentThemeFiles(chain, input.files);
       let characters = 0;
       for (const [path, content] of [[themePath, themeContent], ...Object.entries(inherited)]) {
         const isRead = path === themePath || (content.length <= MOST_THEME_CHARACTERS && characters + content.length <= MOST_PARENT_CHARACTERS);
@@ -321,6 +343,7 @@ export function collectReferencedAssetPaths(input: CollectReferencedAssetsInput)
         collectFontPaths(themePath, content, isRead, paths);
         collectThemeImagePaths(themePath, content, paths);
       }
+      resolveFontVariables(themePath, chain, paths);
     }
   }
   return [...paths].toSorted();

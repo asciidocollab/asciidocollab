@@ -241,6 +241,22 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['Brand Sans.ttf', 'Sans.ttf']);
     });
 
+    it('collects the file that a path with a variable comes to, also when a parent has the variable or the font', () => {
+      const own = 'dir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n    B: GEM_FONTS_DIR/notosans-regular-subset.ttf\n    C: ../../$dir/out.ttf\n';
+      for (const files of [
+        { 'brand-theme.yml': own },
+        { 'brand-theme.yml': 'extends: ./house.yml\nfont:\n  catalog:\n    A: $dir/brand.ttf\n', 'house.yml': 'dir: fonts\n' },
+        { 'brand-theme.yml': 'extends: ./house.yml\n', 'house.yml': own },
+      ]) {
+        expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['fonts/brand.ttf']);
+      }
+    });
+
+    it('collects what is written while the theme cannot be used', () => {
+      const files = { 'brand-theme.yml': 'extends: ./gone.yml\ndir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n' };
+      expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['$dir/brand.ttf']);
+    });
+
     it('collects a font with spaces in its name that is named for a variable', () => {
       const paths = collectReferencedAssetPaths({
         files: { 'brand-theme.yml': 'brand:\n  file: My Sans.ttf\nfont:\n  catalog:\n    A:\n      normal: $brand_file\n' },

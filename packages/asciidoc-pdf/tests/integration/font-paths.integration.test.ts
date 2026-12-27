@@ -28,6 +28,7 @@ const CASES = [
   { id: 'in another folder', themePath: 'branding/house-theme.yml', theme: themeWith('../fonts/Brand.ttf') },
   { id: 'with spaces in its name', themePath: 'house-theme.yml', theme: themeWith("'my fonts/Brand Sans.ttf'") },
   { id: 'with one file for every style', themePath: 'house-theme.yml', theme: themeWith('\n      normal: fonts/Brand.ttf\n      bold: fonts/Brand.ttf\n      italic: fonts/Brand.ttf\n      bold_italic: fonts/Brand.ttf') },
+  { id: 'with a variable in its path', themePath: 'house-theme.yml', theme: `dir: fonts\n${themeWith('$dir/Brand.ttf')}` },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },
 ];
 

@@ -475,16 +475,48 @@ describe('useThemePreview — fonts of a parent in another folder', () => {
     expect(missing('')).toEqual(['brand.ttf']);
   });
 
-  it('warns about one whose path the parent writes with a variable', () => {
-    expect(missing('', 'dir: fonts\nfont:\n  catalog:\n    Brand: $dir/brand.ttf\n')).toEqual(['$dir/brand.ttf']);
+  it('names the file that a path with a variable comes to', () => {
+    const parent = 'dir: fonts\nfont:\n  catalog:\n    Brand: $dir/brand.ttf\n';
+    expect(missing('', parent)).toEqual(['fonts/brand.ttf']);
+    expect(missing('font:\n  catalog:\n    merge: true\n    Brand: house.ttf\n', parent)).toEqual([]);
   });
 
   it('says nothing of one that the theme has another file for', () => {
     expect(missing('font:\n  catalog:\n    merge: true\n    Brand: house.ttf\n')).toEqual([]);
   });
 
-  it('still warns about one that the theme names itself, though it is replaced further down', () => {
-    expect(missing('old: mine.ttf\nfont:\n  catalog:\n    merge: true\n    Brand: house.ttf\n')).toEqual(['mine.ttf']);
+  it('says nothing of one that only a comment or an unused name mentions', () => {
+    expect(missing('# was: old-brand.ttf\nold: mine.ttf\nfont:\n  catalog:\n    merge: true\n    Brand: house.ttf\n')).toEqual([]);
+  });
+
+  it('says nothing of a file that comes with the renderer', () => {
+    expect(missing('font:\n  catalog:\n    Brand: notoserif-regular-subset.ttf\n')).toEqual([]);
+  });
+
+  it('names every font while a parent cannot be read, and does not say that the PDF stops', () => {
+    const { cache } = cacheWith([]);
+    const { result } = renderHook(() => useThemePreview('extends: ./broken.yml\nfont:\n  catalog:\n    Brand: brand.ttf\n', true, [], undefined, 'house-theme.yml', cache, themeFiles({ 'broken.yml': 'base: [\nold: other.ttf\n' })));
+    const fonts = result.current.diagnostics.filter(({ code }) => code === 'font-unavailable');
+    expect(fonts.map(({ resource }) => resource)).toEqual(['brand.ttf', 'other.ttf']);
+    expect(fonts[0]?.message).not.toContain('cannot be made');
+  });
+});
+
+/** What is said of a font of the project that is not in the sample. */
+function warningsWhen(isAnswered: boolean): string[] {
+  const cache = { ...cacheWith([]).cache, assetsSettled: () => isAnswered };
+  const files = { ...themeFiles({}), projectPaths: ['brand.ttf'] };
+  const { result } = renderHook(() => useThemePreview('font:\n  catalog:\n    Brand: brand.ttf\n', true, [], undefined, 'house-theme.yml', cache, files));
+  return result.current.diagnostics.map(({ message }) => message);
+}
+
+describe('useThemePreview — a font that is in the project', () => {
+  it('is not mentioned while it is on its way', () => {
+    expect(warningsWhen(false)).toEqual([]);
+  });
+
+  it('is said to have failed to load, not to be absent', () => {
+    expect(warningsWhen(true)).toEqual(['brand.ttf is in the project but could not be loaded. The PDF cannot be made without it. Reload the page to try again.']);
   });
 });
 

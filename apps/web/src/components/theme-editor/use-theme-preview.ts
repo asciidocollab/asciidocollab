@@ -32,6 +32,7 @@ import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { collectReferencedAssetPaths, isFontPath } from '@/lib/pdf/collect-referenced-assets';
+import { missingFiles } from '@/lib/theme-editing/project-fonts';
 import { missingThemePaths, parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
 import {
@@ -55,6 +56,9 @@ const THEME_CONUM_RESOURCE = 'callout numbers';
 
 /** No project files, for a theme opened outside a project. */
 const NO_FILES: Readonly<Record<string, string>> = {};
+
+/** No paths, to ask for every file that the renderer does not have itself. */
+const NO_PATHS: ReadonlySet<string> = new Set();
 
 /** No role chosen. */
 const NO_ROLES: readonly string[] = [];
@@ -210,68 +214,75 @@ export function themeResourcePaths(
 }
 
 /**
- * Find the fonts that only a parent names and that the theme has another file for. The PDF never looks for them.
+ * Find the font files without which the PDF of a theme cannot be made. It loads every font that is declared in the
+ * end, used or not, and none that another one replaced or that only a comment names.
  *
- * @param missing - The project paths that are not there.
- * @param themeText - The open theme.
- * @param themePath - Its project path.
+ * @param referenced - Every resource path the theme and its parents name.
+ * @param themePath - The project path of the open theme.
  * @param chain - The theme with those it extends.
- * @returns Those of the paths that make no difference.
+ * @returns The project paths and whether the PDF stops without them, which is unknown when a parent cannot be read.
  */
-function replacedFonts(missing: readonly string[], themeText: string, themePath: string, chain: ThemeChain): ReadonlySet<string> {
-  // A path with a variable in it is not the one that the theme comes to, so nothing can be said of it.
-  const named = new Set(themeResourcePaths(themeText, themePath));
-  for (const { styles } of resolveThemeChain(chain).result.fontFamilies) {
-    for (const written of Object.values(styles)) {
-      const read = resolveSandboxedPath(themePath, written);
-      if (read.ok) named.add(read.path);
-    }
-  }
-  return new Set(missing.filter((path) => isFontPath(path) && !path.includes('$') && !named.has(path)));
+function neededFonts(referenced: readonly string[], themePath: string, chain: ThemeChain): { readonly paths: readonly string[]; readonly stopsPdf: boolean } {
+  const { result, broken, refusal } = resolveThemeChain(chain);
+  if (broken || refusal !== undefined) return { paths: referenced.filter((path) => isFontPath(path)), stopsPdf: false };
+  const written = new Set(result.fontFamilies.flatMap((family) => missingFiles(family, themePath, NO_PATHS)));
+  return { paths: [...written].filter((path) => isFontPath(path)).map((path) => projectPathOf(path, themePath)), stopsPdf: true };
+}
+
+/** The project path of a file that a theme names, or the name itself when it leads out of the project. */
+function projectPathOf(written: string, themePath: string): string {
+  const read = resolveSandboxedPath(themePath, written);
+  return read.ok ? read.path : written;
 }
 
 /** Why a file that is beside a theme this one is based on may not be found. */
 const FOLDER_OF_FILES = 'Files are looked for from the folder of the open theme, also those of a theme it is based on.';
 
+/** What is known of the files that a theme names. */
+interface ThemeResources {
+  /** Every resource path the theme and its parents name. */
+  readonly referenced: readonly string[];
+  /** The paths that are in the sample. */
+  readonly available: ReadonlySet<string>;
+  /**
+   * Whether a file has been asked for and answered.
+   *
+   * @param path - Its project path.
+   */
+  readonly isAnswered: (path: string) => boolean;
+  /** The files of the project, as far as they are known. */
+  readonly projectPaths: ReadonlySet<string>;
+}
+
 /**
- * Non-fatal warnings for resources the theme names that could not be fetched from the project.
+ * Warn about files the theme needs that are not in the sample, once it is known that they do not come.
  *
- * The preview DOES load the project's fonts, so this now reports a genuine gap — a theme naming a
- * file the project does not have, or one that has not arrived yet — rather than a standing
- * limitation. That distinction matters: the old blanket message said the preview never loads project
- * files, which trained an author to ignore it, and would now be simply untrue.
+ * A file on its way is not mentioned: telling a member to take out a font that is there would harm the theme.
  *
- * @param referenced - Every resource path the theme names.
- * @param availablePaths - The paths actually mounted into the preview snapshot.
- * @returns One warning per resource still missing, in path order.
+ * @param resources - The files, and what is known of them.
+ * @param themePath - The project path of the open theme.
+ * @param chain - The theme with those it extends.
+ * @returns One warning per missing file, in path order.
  */
-export function unresolvedThemeResources(
-  referenced: readonly string[],
-  availablePaths: ReadonlySet<string>,
-): RenderDiagnostic[] {
-  return referenced
-    .filter((resource) => !availablePaths.has(resource))
-    .map((resource): RenderDiagnostic =>
-      isFontPath(resource)
-        ? {
-            severity: 'warning',
-            code: 'font-unavailable',
-            resource,
-            message:
-              `${resource} is named by this theme but is not in the project at that path. ` +
-              'The PDF cannot be made without it. Add the file there, or take the font out of the theme. ' +
-              FOLDER_OF_FILES,
-          }
-        : {
-            severity: 'warning',
-            code: 'unsupported-image',
-            resource,
-            message:
-              `${resource} is named by this theme but is not in the project at that path, so the sample is rendered ` +
-              'without it. Add the file there to see it applied. ' +
-              FOLDER_OF_FILES,
-          },
-    );
+function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, themePath: string, chain: ThemeChain): RenderDiagnostic[] {
+  const fonts = neededFonts(referenced, themePath, chain);
+  const needed = new Set([...referenced.filter((path) => !isFontPath(path)), ...fonts.paths]);
+  return [...needed]
+    .filter((path) => !available.has(path) && isAnswered(path))
+    .toSorted()
+    .map((resource): RenderDiagnostic => {
+      const isFont = isFontPath(resource);
+      const isThere = projectPaths.has(resource);
+      const problem = isThere ? 'is in the project but could not be loaded' : 'is named by this theme but is not in the project at that path';
+      const effect = isFont && fonts.stopsPdf ? 'The PDF cannot be made without it.' : 'The sample is made without it.';
+      const remedy = isFont && fonts.stopsPdf ? 'Add the file there, or take the font out of the theme.' : 'Add the file there to see it applied.';
+      return {
+        severity: 'warning',
+        code: isFont ? 'font-unavailable' : 'unsupported-image',
+        resource,
+        message: `${resource} ${problem}. ${effect} ${isThere ? 'Reload the page to try again.' : `${remedy} ${FOLDER_OF_FILES}`}`,
+      };
+    });
 }
 
 /**
@@ -445,14 +456,17 @@ export function useThemePreview(
     () => new Set(fontAssets.map((asset: SnapshotFile) => asset.path)),
     [fontAssets],
   );
+  const assetsSettled = assets?.assetsSettled;
+  const assetVersion = assets?.assetVersion;
   const unresolved = useMemo(
-    () => {
-      const missing = referenced.filter((path) => !available.has(path));
-      if (missing.length === 0) return [];
-      const replaced = replacedFonts(missing, renderedText, themePath, chain);
-      return unresolvedThemeResources(missing.filter((path) => !replaced.has(path)), available);
-    },
-    [referenced, available, renderedText, themePath, chain],
+    () =>
+      unresolvedThemeResources(
+        { referenced, available, isAnswered: (path) => assetsSettled?.([path]) !== false, projectPaths: new Set(projectPaths) },
+        themePath,
+        chain,
+      ),
+    // The version is what says that a file was answered: the function stays the same.
+    [referenced, available, assetsSettled, assetVersion, projectPaths, themePath, chain],
   );
   // Same principle as the font warning above: derived from `renderedText`, the version actually on
   // screen, so it always describes the PDF the author is looking at.
