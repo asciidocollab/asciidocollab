@@ -266,9 +266,15 @@ describe('the control of a setting', () => {
     expect(file()).toBe("kbd:\n  separator: ' : '\n");
   });
 
-  it('leaves a font catalogue to the YAML', () => {
+  it('names the fonts of the theme, and says how to add one and to take one out', () => {
     open('font.catalog');
-    expect(screen.getByText(/Change it in the YAML/)).toBeInTheDocument();
+    expect(screen.getByText(/^Noto Serif, /)).toBeInTheDocument();
+    expect(screen.getByText(/To add a font of the project, choose it in any setting for a font.*in the YAML/)).toBeInTheDocument();
+  });
+
+  it('says so when a theme has no fonts of its own', () => {
+    render(<EditableTheme settingKey="font.catalog" start={'font:\n  catalog: {}\n'} />);
+    expect(screen.getByText('No fonts yet')).toBeInTheDocument();
   });
 
   it('says why nothing can be changed', () => {

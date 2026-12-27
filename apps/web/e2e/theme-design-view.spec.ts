@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { DEFAULT_THEME_YAML } from '@asciidocollab/shared/theme';
 import { createAdocFile, editorContent, EDITOR_EDITABLE_TIMEOUT, getEditorText, liveReplaceLine, openFile, openProject, setMainFile, showThemeYaml, typeAtEnd } from './helpers/editor';
 import { fontsOf, pixelsNear, requirePdfTools, wordOf } from './helpers/pdf-file';
@@ -28,21 +28,32 @@ async function openTheme(page: Page, projectId: string): Promise<void> {
   await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
 }
 
+/** How much of a drawn page is in the colour. */
+function coloured(canvas: Locator): Promise<number> {
+  return canvas.evaluate((element, [red, green, blue]) => {
+    if (!(element instanceof HTMLCanvasElement) || element.width === 0) return 0;
+    const pixels = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data ?? [];
+    let count = 0;
+    for (let at = 0; at < pixels.length; at += 4) {
+      if (Math.abs(pixels[at] - red) < 24 && Math.abs(pixels[at + 1] - green) < 24 && Math.abs(pixels[at + 2] - blue) < 24) count += 1;
+    }
+    return count;
+  }, RGB);
+}
+
+const samplePages = (page: Page) => page.getByRole('region', { name: 'PDF preview' }).locator('canvas');
+
 /** How much of the first page of the sample is drawn in the colour. */
-function colouredInSample(page: Page): Promise<number> {
-  return page
-    .getByRole('region', { name: 'PDF preview' })
-    .locator('canvas')
-    .first()
-    .evaluate((canvas, [red, green, blue]) => {
-      if (!(canvas instanceof HTMLCanvasElement) || canvas.width === 0) return 0;
-      const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
-      let count = 0;
-      for (let at = 0; at < pixels.length; at += 4) {
-        if (Math.abs(pixels[at] - red) < 24 && Math.abs(pixels[at + 1] - green) < 24 && Math.abs(pixels[at + 2] - blue) < 24) count += 1;
-      }
-      return count;
-    }, RGB);
+const colouredInSample = (page: Page): Promise<number> => coloured(samplePages(page).first());
+
+/** Looks through the sample for the page with a text, a screen at each call, as only pages in view are drawn. */
+async function colouredBeside(page: Page, text: string): Promise<number> {
+  const sample = page.getByRole('region', { name: 'PDF preview' });
+  const drawn = sample.locator('div:has(> canvas)').filter({ hasText: text });
+  if ((await drawn.count()) > 0) return coloured(drawn.first().locator('canvas'));
+  await sample.getByLabel('Rendered PDF pages').hover();
+  await page.mouse.wheel(0, 700);
+  return 0;
 }
 
 test.describe('the Design view of a theme', () => {
@@ -189,6 +200,98 @@ test.describe('the Design view of a theme', () => {
     await design.getByRole('button', { name: /^Let \d+ follow$/ }).click();
     await expect(equal).toHaveCount(0);
     await expect(setting(page, 'link.font-color').getByRole('textbox')).toHaveValue('B03A2E');
+  });
+
+  test('finds any setting: by its part, beside the same setting of other parts, and by a word', async ({ page }) => {
+    await createAdocFile(page, projectId, FILE, 'extends: default\nheading:\n  font-color: 1A4E8A\n');
+    await openTheme(page, projectId);
+    const design = page.locator('#theme-design-panel');
+    await page.getByRole('button', { name: 'All settings' }).click();
+    const levels = design.getByRole('group', { name: 'Headings: which part' });
+    await levels.getByRole('button', { name: '2', exact: true }).click();
+    const colour = setting(page, 'heading.h2-font-color').getByRole('textbox');
+    await expect(colour).toBeEditable({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    await colour.fill(COLOUR);
+    await colour.press('Enter');
+
+    await levels.getByRole('button', { name: 'All levels' }).click();
+    await setting(page, 'heading.font-color').getByRole('button', { name: /^Compare / }).click();
+    await expect(setting(page, 'heading.h2-font-color').getByRole('textbox')).toHaveValue(COLOUR);
+    await expect(setting(page, 'heading.h3-font-color').getByRole('textbox')).toBeVisible();
+
+    await design.getByRole('searchbox').fill('contents');
+    await expect(design.getByRole('heading', { level: 3 }).filter({ hasText: 'Contents' })).toBeVisible();
+    await expect(design.getByRole('region', { name: 'Headings' })).toHaveCount(0);
+    await showThemeYaml(page);
+    await expect.poll(() => getEditorText(page)).toBe(`extends: default\nheading:\n  font-color: 1A4E8A\n  h2-font-color: ${COLOUR}\n`);
+  });
+
+  test('adds a role, seen in the sample and in a document that uses it', async ({ page }) => {
+    requirePdfTools();
+    await createAdocFile(page, projectId, FILE, 'extends: default\n');
+    await setMainFile(page, projectId, await createAdocFile(page, projectId, 'main.adoc', '= The Guide\n\nToast and [.house-red]#Marmalade#\n'));
+    const saved = await page.request.put(`${API_URL}/api/projects/${projectId}/render-config`, { data: { pdfTheme: FILE } });
+    expect(saved.ok()).toBe(true);
+    await openTheme(page, projectId);
+    await page.getByRole('button', { name: 'All settings' }).click();
+    const roles = page.locator('#theme-design-panel').getByRole('region', { name: 'Roles' });
+    await roles.getByRole('button', { name: 'Add role' }).click({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    const name = roles.getByRole('textbox', { name: 'Name of the new role' });
+    await expect(name).toBeFocused();
+    await name.fill('house_red');
+    await expect(roles.getByText('The PDF cannot use an underscore in this name. Use a hyphen.')).toBeVisible();
+    await name.fill('house-red');
+    await name.press('Enter');
+    // Thin letters have hardly a pixel in their full colour.
+    const size = setting(page, 'role.house-red.font-size').getByRole('spinbutton');
+    await size.fill('24');
+    await size.press('Enter');
+    const colour = setting(page, 'role.house-red.font-color').getByRole('textbox');
+    await colour.fill(COLOUR);
+    await colour.press('Enter');
+    await expect.poll(() => colouredBeside(page, 'has the role “house-red”'), { timeout: 150_000, intervals: [400] }).toBeGreaterThan(50);
+
+    const scratch = mkdtempSync(path.join(tmpdir(), 'theme-role-'));
+    try {
+      await openProject(page, projectId);
+      const button = page.getByRole('button', { name: /export to pdf/i });
+      await expect(button).toBeEnabled({ timeout: 30_000 });
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), button.click()]);
+      const pdf = path.join(scratch, 'guide.pdf');
+      await download.saveAs(pdf);
+      expect(pixelsNear(pdf, RGB)).toBeGreaterThan(50);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('finds a role among many, renames it and takes that back, also in a narrow panel', async ({ page }) => {
+    const names = Array.from({ length: 30 }, (_, index) => `style-${index + 1}`);
+    const theme = `extends: default\nrole:\n${names.map((name) => `  ${name}:\n    font-size: 9\n`).join('')}`;
+    await createAdocFile(page, projectId, FILE, theme);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await openTheme(page, projectId);
+    const design = page.locator('#theme-design-panel');
+    const role = design.getByRole('button', { name: /^Role: / });
+    await role.click({ timeout: 20_000 });
+    const field = page.getByRole('combobox', { name: 'Search roles' });
+    await field.fill('27');
+    await expect(page.getByRole('option')).toHaveCount(1);
+    await field.press('Enter');
+    await expect(role).toHaveAccessibleName('Role: style-27');
+
+    await design.getByRole('button', { name: 'Rename style-27' }).click({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    const name = design.getByRole('textbox', { name: 'New name for style-27' });
+    await name.fill('house-red');
+    await name.press('Enter');
+    await expect(role).toHaveAccessibleName('Role: house-red');
+    // Nothing of the panel is cut off at its side.
+    expect(await design.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(role).toHaveAccessibleName('Role: style-27');
+    await role.click();
+    await field.fill('house');
+    await expect(page.getByText('Nothing matches “house”.')).toBeVisible();
   });
 
   test('lets a viewer read the values and change nothing', async ({ page, browser }) => {

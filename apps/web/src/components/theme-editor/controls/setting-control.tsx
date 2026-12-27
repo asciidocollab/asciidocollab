@@ -99,6 +99,7 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
   const chosen = chosenOption(fact.forms, options, shown.text);
 
   const fieldFor = (form: FieldForm): React.JSX.Element => {
+    if (settingKey === 'font.catalog') return <FontNames names={theme.families.map(({ name }) => name)} />;
     if (form.kind === 'map') return <p className="text-sm text-muted-foreground">This has values under names of its own. Change it in the YAML.</p>;
     if (form.kind === 'sides') {
       return (
@@ -156,6 +157,16 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
         </p>
       )}
       {question !== undefined && <Overtaken by={valueNow} change={question} onKeep={() => setOvertaken(undefined)} onUse={() => apply({ ...question, seen: undefined })} />}
+    </div>
+  );
+}
+
+/** The fonts of a theme. One gets into the list by being chosen, so there is nothing to type here. */
+function FontNames({ names }: { names: readonly string[] }) {
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="break-words">{names.length === 0 ? 'No fonts yet' : names.join(', ')}</p>
+      <p className="text-xs text-muted-foreground">To add a font of the project, choose it in any setting for a font. To take one out, change this in the YAML.</p>
     </div>
   );
 }
