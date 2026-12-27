@@ -65,6 +65,12 @@ it('has every new value after hundreds of changes at once in a file that cannot 
   expect(source.definitions.map(({ value }) => value)).toEqual(changes.map(() => 12));
 });
 
+it('does not guess the values that a merge brings in, which are all written in one place', () => {
+  const state = EditorState.create({ doc: 'base:\n  <<: {font-size: 12, font-color: 333333}\ncode: [\n', extensions: [themeSourceField] });
+  const broken = state.update({ changes: { from: state.doc.toString().indexOf('12'), insert: '[' } }).state;
+  expect(broken.field(themeSourceField).source.definitions.map(({ value }) => value)).toEqual([undefined, undefined]);
+});
+
 it('forgets a setting that is deleted while the rest cannot be read', () => {
   const state = EditorState.create({ doc: 'base:\n  font-size: 12\npage:\n  size: A4\n', extensions: [themeSourceField] });
   const from = state.doc.line(3).from;

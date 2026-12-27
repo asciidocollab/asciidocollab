@@ -2461,7 +2461,8 @@ interface ExpansionCost {
   /** How many nodes materialising the subtree produces. */
   readonly nodes: number;
   /**
-   * How many characters of flat key {@link flatten} would build for it, relative to this node.
+   * How many characters of flat key {@link flatten} would build for it, relative to this node, and of
+   * text in its values. A long text that thousands of settings name is read again for each of them.
    *
    * Relative, so it is a property of the subtree rather than of where the subtree sits — which is
    * what lets it be memoised across the many places an anchored subtree is named. The path ABOVE a
@@ -2479,6 +2480,11 @@ interface ExpansionCost {
 
 /** A leaf: one node, and no key of its own — the key naming it belongs to the mapping that holds it. */
 const ONE_LEAF: ExpansionCost = { nodes: 1, keyChars: 0, stringifiedKeys: 0 };
+
+/** What a value costs that holds no others. */
+function leafCost(node: unknown): ExpansionCost {
+  return isScalar(node) && typeof node.value === 'string' ? { ...ONE_LEAF, keyChars: node.value.length } : ONE_LEAF;
+}
 
 /**
  * How many characters a mapping key adds to the flat key of everything beneath it.
@@ -2760,7 +2766,7 @@ function expansionCost(
     onPath.delete(node);
     cost = { nodes, keyChars, stringifiedKeys };
   } else {
-    cost = ONE_LEAF;
+    cost = leafCost(node);
   }
 
   memo.set(node, cost);
@@ -2773,7 +2779,7 @@ export interface ThemeAllowance {
   characters: number;
   /** Nodes after every alias and merge has been followed. */
   nodes: number;
-  /** Characters of flat key. */
+  /** Characters of flat key and of the texts in values, after every alias and merge has been followed. */
   keyChars: number;
 }
 

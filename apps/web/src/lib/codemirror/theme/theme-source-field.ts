@@ -39,7 +39,9 @@ function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc,
     const valueFrom = changes.mapPos(definition.valueFrom, -1);
     const valueTo = Math.max(valueFrom, changes.mapPos(definition.valueTo, 1));
     const written = text.sliceString(valueFrom, valueTo);
-    const value = written === definition.text ? definition.value : valueOf(definition.path.at(-1) ?? '', written);
+    // What is written elsewhere may have changed there.
+    const isElsewhere = definition.indirect || written.startsWith('*');
+    const value = isElsewhere ? undefined : (written === definition.text ? definition.value : valueOf(definition.path.at(-1) ?? '', written));
     // The pieces of a list are of no use without a reading of the list.
     return [{ ...definition, value, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: written }];
   });

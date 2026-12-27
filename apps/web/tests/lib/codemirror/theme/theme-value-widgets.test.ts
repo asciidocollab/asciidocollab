@@ -150,6 +150,11 @@ describe('a value that is changed while its part of the file cannot be read', ()
     expect(themeValuePlaces(change(broken, '333333', written)).find(({ settingKey }) => settingKey === 'base.font-color')?.colour).toBe(colour);
   });
 
+  it('shows no colour for one that is written elsewhere, which may be another now', () => {
+    const state = change(stateOf('base:\n  font-color: &c 333333\nheading:\n  font-color: *c\ncode: 1'), 'code: 1', 'code: [');
+    expect(themeValuePlaces(change(state, '333333', 'FF0000')).map(({ colour }) => colour)).toEqual(['#FF0000', undefined]);
+  });
+
   it('keeps the colour of one that is not changed, and shows a font by its present name', () => {
     const [colour, font] = themeValuePlaces(change(broken, 'Noto Serif', 'M+ 1mn'));
     expect(colour.colour).toBe('#333333');

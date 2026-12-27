@@ -709,6 +709,18 @@ it('judges a long value made to slow it down in the time of a glance', () => {
   expectWithinBudget(performance.now() - started, 500);
 });
 
+/** Settings that all take the value marked `c`. */
+function uses(count: number): string {
+  return Array.from({ length: count }, (_, index) => `role_r${index}_font-color: *c\n`).join('');
+}
+
+it('does not read a theme that names one long text thousands of times', () => {
+  const long = `c: &c "${'1'.repeat(250_000)}x"\n`;
+  expect(readThemeSource(long + uses(8000)).problem).toMatchObject({ tooLarge: true });
+  expect(readThemeSource(long + uses(3)).problem).toBeUndefined();
+  expect(readThemeSource(`c: &c 1A4E8A\n${uses(8000)}`).problem).toBeUndefined();
+});
+
 it('finds the places of a theme of the largest size that is all on one line', () => {
   const pairs = Array.from({ length: 45_000 }, (_, index) => `"a${index.toString(36)}":1`);
   const text = `{${pairs.join(',')}}`;
