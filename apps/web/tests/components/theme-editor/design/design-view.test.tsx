@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { themeSettingFacts } from '@asciidocollab/shared/theme';
+import { extensionThemeSettings, themeSettingFacts } from '@asciidocollab/shared/theme';
 import { EditableDesign } from '../../../helpers/editable-design';
 import { hoverTooltipOf, tooltipOf } from '../../../helpers/tooltip';
 
@@ -471,5 +471,26 @@ describe('the search', () => {
     press('Clear search');
     expect(screen.getByRole('searchbox')).toHaveFocus();
     expect(rows()).toEqual(['page.size']);
+  });
+});
+
+const manifest = (id: string, displayName: string, key: string) => ({ origin: 'shipped', available: true, manifest: { id, displayName, description: '', targeting: '', sampleContent: '', themeKeys: [{ key, valueKind: 'colour', description: 'Colour of the stripe.' }] } }) as const;
+
+describe('settings of extensions', () => {
+  const facts = themeSettingFacts(extensionThemeSettings([manifest('banner', 'Page banner', 'banner.stripe-color'), manifest('watermark', 'Watermark', 'watermark.font-color')], ['banner', 'watermark']));
+
+  it('stand under the name of their extension, and can be changed', () => {
+    open('', { facts });
+    press('All settings');
+    const section = within(group('Extensions')).getByRole('group', { name: 'Page banner' });
+    expect(within(section).queryByText('Watermark')).not.toBeInTheDocument();
+    typeInto(within(section).getByRole('textbox'), '1A4E8A');
+    expect(file()).toBe('banner:\n  stripe-color: 1A4E8A\n');
+  });
+
+  it('are found with the extension in front of them', () => {
+    open('', { facts });
+    search('watermark');
+    expect(row('watermark.font-color').getByText('Watermark ›')).toBeInTheDocument();
   });
 });

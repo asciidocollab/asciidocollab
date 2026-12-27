@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_THEME_YAML } from '@asciidocollab/shared/theme';
 import { createAdocFile, editorContent, EDITOR_EDITABLE_TIMEOUT, getEditorText, liveReplaceLine, openFile, openProject, setMainFile, showThemeYaml, typeAtEnd } from './helpers/editor';
 import { fontsOf, pixelsNear, requirePdfTools, wordOf } from './helpers/pdf-file';
 import { addMemberToProject } from './helpers/review';
@@ -128,6 +129,66 @@ test.describe('the Design view of a theme', () => {
     await page.reload();
     await page.getByTestId(`tree-node-${FILE}`).click();
     await expect(page.getByRole('tab', { name: 'YAML' })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+  });
+
+  test('keeps a value or lets it follow while the theme it is based on changes', async ({ page, context }) => {
+    await createAdocFile(page, projectId, 'parent-theme.yml', 'extends: default\nbase:\n  font-size: 14\nlink:\n  font-color: 0B7285\n');
+    await createAdocFile(page, projectId, FILE, 'extends: ./parent-theme.yml\nbase:\n  font-size: 14\nlink:\n  font-color: 0B7285\n');
+    await openTheme(page, projectId);
+    const design = page.locator('#theme-design-panel');
+    await expect(design.getByRole('combobox', { name: 'Based on' })).toHaveText(/parent-theme\.yml/, { timeout: 20_000 });
+    await design.getByRole('button', { name: '2 values equal to parent-theme.yml' }).click();
+    const colour = design.getByRole('checkbox', { name: /Link colour/ });
+    await expect(colour).toBeEnabled({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    await colour.check();
+    await design.getByRole('button', { name: 'Let 1 follow' }).click();
+    await expect(design.getByRole('button', { name: '1 value equal to parent-theme.yml' })).toBeVisible();
+    await page.getByRole('button', { name: 'All settings' }).click();
+
+    const other = await context.newPage();
+    await openProject(other, projectId);
+    await openFile(other, 'parent-theme.yml');
+    await liveReplaceLine(other, 'font-size: 14', '  font-size: 16');
+    await liveReplaceLine(other, 'font-color: 0B7285', '  font-color: B03A2E');
+
+    // One followed, and the other stayed.
+    await expect(setting(page, 'link.font-color').getByRole('textbox')).toHaveValue('B03A2E', { timeout: 30_000 });
+    await expect(setting(page, 'base.font-size').getByRole('spinbutton')).toHaveValue('14');
+    await expect(design.getByRole('button', { name: /equal to/ })).toHaveCount(0);
+  });
+
+  test('replaces a missing parent, after a look at what changes', async ({ page }) => {
+    await createAdocFile(page, projectId, FILE, 'extends: ./gone-theme.yml\nbase:\n  font-size: 17\n');
+    await openTheme(page, projectId);
+    const design = page.locator('#theme-design-panel');
+    await expect(design.getByText(/gone-theme\.yml is not in this project/)).toBeVisible({ timeout: 20_000 });
+    const parent = design.getByRole('combobox', { name: 'Based on' });
+    await expect(parent).toBeEnabled({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    // The first is the default theme of the renderer.
+    await parent.click();
+    await page.getByRole('option').first().click();
+    const dialog = page.getByRole('dialog', { name: 'Base this theme on another one' });
+    await expect(dialog.getByRole('row', { name: /Text › Size 10\.5 pt 17 pt/ })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Base it on this' }).click();
+    await expect(design.getByText(/is not in this project/)).toHaveCount(0);
+    await showThemeYaml(page);
+    await expect.poll(() => getEditorText(page)).toBe('extends: default\nbase:\n  font-size: 17\n');
+  });
+
+  test('turns a full copy into a theme that has only what differs', async ({ page }) => {
+    // A theme that is based on nothing, as new ones were until now.
+    await createAdocFile(page, projectId, FILE, DEFAULT_THEME_YAML.replace('font_color: 428BCA', 'font_color: B03A2E'));
+    await openTheme(page, projectId);
+    const design = page.locator('#theme-design-panel');
+    await design.getByRole('button', { name: 'Base it on the default theme' }).click({ timeout: EDITOR_EDITABLE_TIMEOUT });
+    const dialog = page.getByRole('dialog', { name: 'Base this theme on another one' });
+    await dialog.getByRole('button', { name: 'Base it on this' }).click();
+    const equal = design.getByRole('button', { name: /^\d+ values equal to the default theme$/ });
+    await equal.click();
+    await design.getByRole('button', { name: 'Select all' }).click();
+    await design.getByRole('button', { name: /^Let \d+ follow$/ }).click();
+    await expect(equal).toHaveCount(0);
+    await expect(setting(page, 'link.font-color').getByRole('textbox')).toHaveValue('B03A2E');
   });
 
   test('lets a viewer read the values and change nothing', async ({ page, browser }) => {

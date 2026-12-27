@@ -107,7 +107,7 @@ function FoundSettings({ entries, design, state, group }: Omit<SettingGroupPrope
   return (
     <>
       {shown.map(({ key, setting: { fact, family } }) => {
-        const place = [fact.part, fact.side, family].filter((name) => name !== undefined);
+        const place = [fact.contributedBy, fact.part, fact.side, family].filter((name) => name !== undefined);
         return (
           <SettingRow
             key={key}
@@ -135,6 +135,16 @@ function FoundSettings({ entries, design, state, group }: Omit<SettingGroupPrope
   );
 }
 
+/** Settings under small headings, such as the name of the extension that they belong to. */
+function Sections({ entries, isMore = false, ...rows }: RowsProperties & { isMore?: boolean }) {
+  return [...Map.groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
+    <div key={section} data-more={isMore ? true : undefined} role="group" aria-label={section}>
+      <h4 className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">{section}</h4>
+      <SettingRows entries={found} {...rows} />
+    </div>
+  ));
+}
+
 /** The less common settings, under small headings. */
 function MoreSettings({ entries, all, design, state, group }: RowsProperties & { group: Group }) {
   const isOpen = state.more.has(group.id);
@@ -146,13 +156,7 @@ function MoreSettings({ entries, all, design, state, group }: RowsProperties & {
           {isOpen ? 'Fewer settings' : `More settings (${entries.length})`}
         </Button>
       </div>
-      {isOpen &&
-        [...Map.groupBy(entries, ({ setting }) => setting.fact.section)].map(([section, found]) => (
-          <div key={section} data-more role="group" aria-label={section}>
-            <h4 className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">{section}</h4>
-            <SettingRows entries={found} all={all} design={design} state={state} />
-          </div>
-        ))}
+      {isOpen && <Sections entries={entries} all={all} design={design} state={state} isMore />}
     </>
   );
 }
@@ -202,7 +206,7 @@ export function SettingGroup({ group, entries, design, state, showsAll }: Settin
       {levels.map((found) => (
         <LevelsSideBySide key={found[0].key} entries={found} design={design} />
       ))}
-      <SettingRows entries={shown.filter((entry) => isFirst(entry))} {...rows} />
+      {group.id === 'extensions' ? <Sections entries={shown} {...rows} /> : <SettingRows entries={shown.filter((entry) => isFirst(entry))} {...rows} />}
       <MoreSettings entries={shown.filter((entry) => !isFirst(entry))} group={group} {...rows} />
       {hasParts && shown.length === 0 && levels.length === 0 && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
