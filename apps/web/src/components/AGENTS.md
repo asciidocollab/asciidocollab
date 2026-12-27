@@ -13,6 +13,7 @@ component cannot do what you need, extend it there; never add an exception.
 | A choice between a few options, or tabs | `SegmentedControl` |
 | A whole row, card, tile or fold header that can be pressed | `Pressable` |
 | A drop-down choice, long lists included (typing finds an option) | `Select`, never a native `<select>` |
+| One of any number of names that a person made up, such as roles | `SearchSelect`: a search field over the list, in named parts, each option with a `sample` of its look; for a list that people know, `Select` is one press less |
 | A value stepped down and up (font size, zoom) | `Stepper`: `StepperValue` between the steps, a `StepperInput` when it is typed too (a size with its unit; not in a toolbar), or a `Select` with `frame="joined"` when the values have names; never a number `<input>` |
 | A colour | `ColourField`: swatch, code and "None", with `ColourArea` to pick in; pass a colour, never a file's text, as the one to paint |
 | A text that is of no use half typed (a code, a size) | `DraftInput`: sets it with Enter or on leaving, `Escape` brings it back |
