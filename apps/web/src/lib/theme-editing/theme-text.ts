@@ -148,7 +148,7 @@ export class ThemeText {
   add(heading: Place | undefined, names: readonly string[], written: string): TextEdit {
     if (heading !== undefined && isBlock(heading) && heading.flow) return this.addBetweenBraces(heading, names, written);
     const root = this.lastRootPlace();
-    const column = heading === undefined ? this.columnOf(root?.keyFrom ?? 0) : this.columnInside(heading);
+    const column = heading === undefined ? (root === undefined ? 0 : this.columnOf(root.keyFrom)) : this.columnInside(heading);
     const lines = names.map((name, index) => `${' '.repeat(column + index * this.step())}${name}:${index === names.length - 1 ? ` ${written}` : ''}`);
     const after = heading ?? root;
     if (after === undefined) return this.addAtEnd(lines.join(this.eol));
@@ -293,6 +293,7 @@ export class ThemeText {
   }
 
   private indentAt(offset: number): string {
-    return /^\s*/.exec(this.text.slice(this.lineStart(offset), offset))?.[0] ?? '';
+    const before = this.text.slice(this.lineStart(offset), offset);
+    return before.slice(0, before.length - before.trimStart().length);
   }
 }

@@ -67,6 +67,10 @@ describe('the full name of a setting', () => {
   ])('of %s has its group and its part', (key, family, name) => {
     expect(settingName({ fact: setting(key), family })).toBe(name);
   });
+
+  it('keeps the capitals of an abbreviation', () => {
+    expect(settingName({ fact: { ...setting('base.font-size'), label: 'URL size' } })).toBe('Text, URL size');
+  });
 });
 
 describe('why the file was not changed', () => {
@@ -82,6 +86,11 @@ describe('why the file was not changed', () => {
       refusalText({ reason: 'name', problem: 'hyphen' }, 'admonition'),
     ];
     expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it('says what a value has become meanwhile', () => {
+    expect(refusalText({ reason: 'changed', text: 'A5' })).toBe('This changed to A5 meanwhile.');
+    expect(refusalText({ reason: 'changed', text: undefined })).toBe('This was reset meanwhile.');
   });
 
   it('names the lines to look at', () => {

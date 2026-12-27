@@ -311,6 +311,12 @@ describe('themeDiagnostics — a line that another one replaces', () => {
     for (const { message, severity } of found) expect([message, severity]).toEqual([`This has no effect, because line ${line} replaces it.`, 'warning']);
   });
 
+  it('is left alone while the file cannot be read, as the lines may be others then', () => {
+    const [mistake, ...others] = themeDiagnostics('page:\n  size: A4\n  size: A5\ncode: [\n');
+    expect(mistake.severity).toBe('error');
+    expect(others).toEqual([]);
+  });
+
   it('is not judged for its value as well', () => {
     expect(messages('page:\n  size: bananas\npage_size: A5')).toEqual(['This has no effect, because line 3 replaces it.']);
   });

@@ -84,6 +84,19 @@ describe('the fonts of a project', () => {
     expect(families[0].files).toEqual({ boldItalic: 'a.ttf' });
   });
 
+  it('has a name for a font whose file is called by its style alone', () => {
+    expect(group([{ path: 'fonts/Bold.woff2', bytes: webFont('courier-bold') }]).families).toEqual([{ name: distinctName('Project font', []), files: { bold: 'fonts/Bold.woff2' } }]);
+  });
+
+  it('goes by the name of the file when the list of names in it ends too early', () => {
+    const cut = new Uint8Array(calledBrand('Brand'));
+    // Room for the start of the list and half of its first name.
+    new DataView(cut.buffer).setUint32(entryOf(cut, 'name') + 12, 10);
+    expect(namesOf([{ path: 'House-Regular.ttf', bytes: cut }])).toEqual(['House']);
+    new DataView(cut.buffer).setUint32(entryOf(cut, 'name') + 12, 6);
+    expect(namesOf([{ path: 'House-Regular.ttf', bytes: cut }])).toEqual(['House']);
+  });
+
   it('goes by the name of a file that says nothing itself', () => {
     const { families } = group([
       { path: 'fonts/BrandSans-Regular.ttf', bytes: without(REGULAR, 'name') },

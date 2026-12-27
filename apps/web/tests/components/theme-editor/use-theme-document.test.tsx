@@ -52,6 +52,17 @@ describe('useThemeDocument', () => {
     expect(screen.getByRole('textbox', { name: 'Theme file, in YAML' })).toBeInTheDocument();
   });
 
+  test('follows a preference without a new view', () => {
+    let latest: ThemeDocument | undefined;
+    const element = (input: Partial<ThemeDocumentInput>) => <Harness input={input} onDocument={(opened) => { latest = opened; }} />;
+    const { rerender } = render(element({}));
+    const before = latest?.view;
+    rerender(element({ softWrap: true, canEdit: false }));
+    expect(latest?.view).toBe(before);
+    expect(before?.contentDOM).toHaveClass('cm-lineWrapping');
+    expect(before?.state.readOnly).toBe(true);
+  });
+
   test.each<[string, Partial<ThemeDocumentInput>, boolean]>([
     ['a file without a shared document', {}, true],
     ['a shared document that is connected', { collab: sharedDocument(), connectionState: 'synced' }, true],

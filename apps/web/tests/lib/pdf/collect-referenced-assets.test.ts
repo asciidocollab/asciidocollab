@@ -6,6 +6,12 @@ const attributes = (entries: Record<string, string> = {}): ReadonlyMap<string, s
   new Map(Object.entries(entries));
 
 describe('collectReferencedAssetPaths', () => {
+  it('finds the fonts of a theme that leaves one without a file, and of one that names none', () => {
+    const files = { 'a-theme.yml': "font:\n  catalog:\n    Brand:\n      normal: brand one.ttf\n      bold: ''\n", 'b-theme.yml': 'base:\n  font-size: 12\n' };
+    expect(collectReferencedAssetPaths({ files, attributes: attributes({ 'pdf-theme': 'a-theme.yml' }) })).toEqual(['brand one.ttf']);
+    expect(collectReferencedAssetPaths({ files, attributes: attributes({ 'pdf-theme': 'b-theme.yml' }) })).toEqual([]);
+  });
+
   describe('image enumeration', () => {
     it('collects block and inline image macro targets, de-duplicated and sorted', () => {
       const paths = collectReferencedAssetPaths({

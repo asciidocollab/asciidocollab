@@ -4,6 +4,7 @@
 import { SETTING_GROUPS, type EffectiveSetting, type SettingFact, type SettingGroup } from '@asciidocollab/shared/theme';
 import { NAME_GROUPS } from './setting-names';
 import { isWritten, type Settings } from './setting-origin';
+import { groupLabel } from './setting-text';
 
 /** A setting with its dotted name. */
 export interface NamedSetting {
@@ -96,8 +97,7 @@ export function settingsOfLevelsOnly(entries: readonly NamedSetting[]): readonly
 export function settingSearch(query: string): (entry: NamedSetting) => boolean {
   const words = query.toLowerCase().split(/\s+/).filter((word) => word !== '');
   return ({ key, setting: { fact, family } }) => {
-    const group = SETTING_GROUPS.find(({ id }) => id === fact.group)?.label;
-    const text = [group, fact.part, fact.side, family, fact.section, fact.label, fact.description, fact.contributedBy, key, key.replaceAll(/[._-]/g, ' '), key.replaceAll(/[.-]/g, '_')].join('\n').toLowerCase();
+    const text = [groupLabel(fact), fact.part, fact.side, family, fact.section, fact.label, fact.description, fact.contributedBy, key, key.replaceAll(/[._-]/g, ' '), key.replaceAll(/[.-]/g, '_')].join('\n').toLowerCase();
     return words.every((word) => text.includes(word));
   };
 }

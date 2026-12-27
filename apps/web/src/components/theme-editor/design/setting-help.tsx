@@ -28,7 +28,7 @@ interface SettingHelpProperties {
 /** What a setting would be without this theme, and why. */
 function standardText(settingKey: string, setting: EffectiveSetting, settings: Settings): string {
   if (setting.state === 'unknown' || (setting.state === 'defined' && setting.inherited === undefined)) return 'Unknown, because a theme this one is based on cannot be used';
-  const without: EffectiveSetting = setting.state === 'defined' ? { ...setting, ...setting.inherited, state: 'inherited' } : setting;
+  const without: EffectiveSetting = setting.state === 'defined' ? { ...setting, state: 'inherited', origin: setting.inherited?.origin } : setting;
   const { kind, text } = originText({ ...without, ineffective: [] }, settings);
   const value = valueLabel(settingKey, setting, setting.state === 'defined' ? setting.inherited?.value : setting.value);
   return kind === 'unset' ? value : `${value} (${text.charAt(0).toLowerCase()}${text.slice(1)})`;

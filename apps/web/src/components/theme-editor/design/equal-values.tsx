@@ -37,8 +37,6 @@ interface EqualValuesProperties {
    * @returns The values that differ, or why the change cannot be made.
    */
   onPreview: (edit: ThemeEdit) => ThemeChangePreview | { readonly refused: ThemeEditRefusal };
-  /** Offers another theme to be based on, for a theme that is based on none. */
-  onBaseOnDefault?: () => void;
 }
 
 const follow = (keys: readonly string[]): ThemeEdit => ({ kind: 'reset', keys });
@@ -51,7 +49,7 @@ const countText = (count: number): string => (count === 1 ? '1 value' : `${count
  * @param props - The values and what changes them.
  * @returns The folded list, or nothing when there are none.
  */
-export function EqualValues({ entries, design, parents, isFolded, onFold, onPreview, onBaseOnDefault }: EqualValuesProperties): React.JSX.Element | null {
+export function EqualValues({ entries, design, parents, isFolded, onFold, onPreview }: EqualValuesProperties): React.JSX.Element | null {
   const id = useId();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<string>();
@@ -120,36 +118,27 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
           )}
         </div>
       )}
-      <AppDialog
-        open={asked !== undefined}
-        onOpenChange={(open) => !open && setAsked(undefined)}
-        icon={Equal}
-        size="md"
-        dismissal="escape"
-        title={asked?.keys.length === 1 ? 'Let 1 value follow?' : `Let ${asked?.keys.length ?? 0} values follow?`}
-        description={`${changeCountText(asked?.changes.length ?? 0)} Others in this theme are calculated from them.`}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setAsked(undefined)}>
-              Cancel
-            </Button>
-            {onBaseOnDefault !== undefined && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setAsked(undefined);
-                  onBaseOnDefault();
-                }}
-              >
-                Base it on the default theme first
+      {asked !== undefined && (
+        <AppDialog
+          open
+          onOpenChange={(open) => !open && setAsked(undefined)}
+          icon={Equal}
+          size="md"
+          dismissal="escape"
+          title={`Let ${countText(asked.keys.length)} follow?`}
+          description={`${changeCountText(asked.changes.length)} Others in this theme are calculated from them.`}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAsked(undefined)}>
+                Cancel
               </Button>
-            )}
-            <Button onClick={() => letFollow(asked?.keys ?? [])}>Let them follow</Button>
-          </>
-        }
-      >
-        <ChangedValues changes={asked?.changes ?? []} />
-      </AppDialog>
+              <Button onClick={() => letFollow(asked.keys)}>Let them follow</Button>
+            </>
+          }
+        >
+          <ChangedValues changes={asked.changes} />
+        </AppDialog>
+      )}
     </section>
   );
 }

@@ -80,6 +80,17 @@ describe('the roles of a theme', () => {
     expect(within(screen.getByRole('option', { name: 'brand' })).getByText('Sample')).toHaveStyle({ color: '#1A4E8A', backgroundColor: '#FFFF00', fontWeight: 'bold', fontStyle: 'italic', textDecorationLine: 'underline', textTransform: 'uppercase' });
   });
 
+  it('look so on the colour of the page, and go by their picture when they have no colour', () => {
+    open(`page:\n  background-color: 102030\nadmonition:\n  icon:\n    exercise:\n      stroke-color: AA5500\n${TWO_ROLES}`);
+    fireEvent.click(picker());
+    expect(screen.getByRole('option', { name: /^brand/ }).querySelector('.rounded.border')).toHaveStyle({ color: 'rgb(26, 78, 138)', backgroundColor: 'rgb(16, 32, 48)' });
+    fireEvent.click(picker());
+    showAll();
+    press('One kind');
+    fireEvent.click(kind());
+    expect(screen.getByRole('option', { name: /^exercise/ }).querySelector('.rounded.border')).toHaveStyle({ color: 'rgb(170, 85, 0)' });
+  });
+
   it('stay on the one the member is at while a colleague adds and removes others', () => {
     open(TWO_ROLES);
     fireEvent.focus(roles().getByRole('textbox', { name: 'Roles, brand, colour, code' }));
@@ -162,11 +173,24 @@ describe('a new role', () => {
   it('is given up with Escape or Cancel, and the focus goes back', () => {
     open(TWO_ROLES);
     press('Add role');
+    fireEvent.keyDown(nameField(), { key: 'a' });
+    expect(nameField()).toHaveFocus();
     fireEvent.keyDown(nameField(), { key: 'Escape' });
     expect(picker()).toHaveFocus();
     press('Add role');
     press('Cancel');
     expect(picker()).toHaveAccessibleName('Role: brand');
+  });
+
+  it('is not added once the member may not change the theme any more', async () => {
+    const { rerender } = open(TWO_ROLES);
+    press('Add role');
+    typeName('extra');
+    rerender(<EditableDesign start="" disabledReason="You can view this theme." />);
+    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('aria-disabled', 'true');
+    enter();
+    expect(file()).toBe(TWO_ROLES);
+    expect(nameField()).toHaveValue('extra');
   });
 
   it('can be the first of a theme that is based on nothing', () => {

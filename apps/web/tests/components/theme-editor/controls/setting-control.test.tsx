@@ -198,6 +198,12 @@ describe('the control of a setting', () => {
     expect(file()).toBe('page:\n  margin-inner: 0.6in\n');
   });
 
+  it('makes a size larger with its button', () => {
+    open('base.font-size', 'base:\n  font-size: 12\n');
+    fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    expect(amount('Text, size')).toHaveValue('12.5');
+  });
+
   it('stops a size at 0, and says pt for a number alone', () => {
     open('base.font-size', 'base:\n  font-size: 0.5\n');
     expect(screen.getByText('pt')).toBeInTheDocument();

@@ -52,6 +52,17 @@ describe('choosing a font', () => {
     expect(screen.queryByRole('group')).toBeNull();
   });
 
+  it('says nothing of styles for a font that has them all, nor of a project it does not know', () => {
+    const whole: ProjectFont = { ...BRAND, name: 'Whole', replaced: [] };
+    const { unmount } = render(<EditableTheme settingKey="base.font-family" start={'extends: default\n'} projectFonts={choices({ fonts: [whole] })} />);
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'Whole' })).not.toHaveAccessibleDescription();
+    unmount();
+    open('extends: default\n');
+    openOptions(box());
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
   it('works in a popup, where the letters and arrows still move through the whole list', () => {
     open('extends: default\n', choices(), true);
     const first = screen.getByRole('option', { name: 'Noto Serif' });

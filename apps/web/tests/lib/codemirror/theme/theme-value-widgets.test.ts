@@ -88,6 +88,7 @@ describe('themeValuePlaces', () => {
     ['base: { font-size: 12, font-color: 333333 }', 'base: { font-size: 12|, font-color: 333333| }'],
     ['base:\n  font-size:\n  font-color: 333333', 'base:\n  font-size:|\n  font-color: 333333|'],
     ['base:\n  font-size:   # to do\n', 'base:\n  font-size:|   # to do\n'],
+    ['base: {font-size, font-color: 333333}', 'base: {font-size|, font-color: 333333|}'],
     ['page:\n  margin:\n    - 1in\n    - 2cm\n', 'page:\n  margin:|\n    - 1in\n    - 2cm\n'],
     ['header:\n  recto:\n    left:\n      content: |\n        Two\n        lines\n', 'header:\n  recto:\n    left:\n      content: ||\n        Two\n        lines\n'],
   ])('stays on the line of the name and leaves a comment alone in %j', (text, expected) => {

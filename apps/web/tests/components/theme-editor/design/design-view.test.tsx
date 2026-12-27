@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { extensionThemeSettings, themeSettingFacts } from '@asciidocollab/shared/theme';
 import { EditableDesign } from '../../../helpers/editable-design';
 import { hoverTooltipOf, tooltipOf } from '../../../helpers/tooltip';
@@ -49,6 +49,13 @@ describe('the settings of this theme', () => {
     expect(file()).toBe('# ours\nbase:\n  font-size: 13 # big\nlink:\n  font-color: 0B7285\n');
   });
 
+  it('offers the colours that the theme uses already', () => {
+    open('link:\n  font-color: 0B7285\nbase:\n  font-color: 123456\n');
+    press(/^Links and inline, link colour: 0B7285/);
+    press(/123456/, within(screen.getByRole('dialog')));
+    expect(file()).toBe("link:\n  font-color: '123456'\nbase:\n  font-color: 123456\n");
+  });
+
   it('says that the theme changes nothing yet, and offers the common settings of every group', () => {
     open();
     expect(screen.getByText(/This theme changes nothing yet/)).toBeInTheDocument();
@@ -73,6 +80,13 @@ describe('the settings of this theme', () => {
     expect(list.getByText('made-up: 1')).toBeInTheDocument();
     press('Show made-up in YAML', list);
     expect(onShowInYaml).toHaveBeenCalledWith(2);
+  });
+
+  it('names what to use instead, in words for one', () => {
+    open('page:\n  margin-left: 12\n');
+    const list = screen.getByRole('region', { name: 'Settings that are not recognised' });
+    expect(list).toHaveTextContent('1 setting is not recognised. The PDF ignores it, unless this theme calculates with it.');
+    expect(list).toHaveTextContent('page.margin-left: 12 Use page.margin instead.');
   });
 
   it('explains what cannot be read, leads to its line and offers no controls', () => {
@@ -259,6 +273,19 @@ describe('the menu of a setting', () => {
     expect(onShowInYaml).toHaveBeenCalledWith(3);
   });
 
+  it('tells the same thing a second time', () => {
+    open('page:\n  size: A5\nlink:\n  font-color: 0B7285\n');
+    const told: (string | undefined)[] = [];
+    while (told.length < 2) {
+      fireEvent.click(openMenu('page.size').getByRole('menuitem', { name: /^Reset to default/ }));
+      told.push(screen.getAllByRole('status').map(({ textContent }) => textContent).join(''));
+      colleague('page:\n  size: A5\nlink:\n  font-color: 0B7285\n');
+    }
+    // A screen reader speaks only when the text differs, so it ends in a space that nobody sees.
+    expect(told[0]).not.toBe('');
+    expect(told[1]).toBe(`${told[0]}\u00A0`);
+  });
+
   it('writes a calculated value with the digits that can make a difference', () => {
     open('page:\n  layout: landscape\n');
     press('All settings');
@@ -344,8 +371,12 @@ describe('the explanation of a setting', () => {
 
   it('does not open for a finger that passes, nor for a pointer that leaves at once', () => {
     open('page:\n  size: A5\n');
-    fireEvent.pointerEnter(nameOfSize(), { pointerType: 'touch' });
+    // React hears of a pointer that enters by the event for "over", and jsdom gives none of them a kind.
+    const finger = createEvent.pointerOver(nameOfSize());
+    Object.defineProperty(finger, 'pointerType', { value: 'touch' });
+    fireEvent(nameOfSize(), finger);
     wait(1000);
+    expect(cardOfSize()).not.toBeInTheDocument();
     fireEvent.pointerEnter(nameOfSize());
     fireEvent.pointerLeave(nameOfSize());
     wait(1000);
@@ -363,6 +394,14 @@ describe('the explanation of a setting', () => {
     expect(dialog).toHaveTextContent('Added by the Chapter banner extension.');
     expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
     expect(dialog.querySelector('img')).toBeNull();
+  });
+
+  it('says what there is without this theme, also when that is nothing or another setting', () => {
+    open("page:\n  background-image: 'image:paper.png[]'\nheading:\n  h2-font-color: FF0000\n");
+    fireEvent.click(screen.getByRole('button', { name: 'About Page, background picture' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('If not setNot setIn the file');
+    fireEvent.click(screen.getByRole('button', { name: 'About Headings, Level 2, colour' }));
+    expect(screen.getByRole('dialog', { name: 'About Headings › Level 2 › Colour' })).toHaveTextContent('If not set333333 (same as “all levels”)');
   });
 
   it('says that nothing is known while a theme it is based on is missing', () => {
@@ -451,6 +490,13 @@ describe('the search', () => {
     const before = rows().length;
     press(/more found$/, within(group('Headings')));
     expect(rows().length).toBeGreaterThan(before);
+  });
+
+  it('keeps what is looked for with any key but Escape', () => {
+    open();
+    search('size');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'a' });
+    expect(screen.getByRole('searchbox')).toHaveValue('size');
   });
 
   it('offers to clear a search without a result, and goes back to the list there was', () => {

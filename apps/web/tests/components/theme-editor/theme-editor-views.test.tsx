@@ -39,6 +39,7 @@ function setSize(text: string) {
   fireEvent.keyDown(size(), { key: 'Enter' });
 }
 
+const levelColour = () => screen.queryByRole('textbox', { name: 'Headings, Level 2, colour, code' });
 const button = (name: string) => screen.getByRole('button', { name });
 const failed = (pdf?: Uint8Array) => mockPreview.mockReturnValue({ isRendering: false, diagnostics: [], error: new Error('undefined method') as never, ...(pdf === undefined ? {} : { pdf: pdf as never }) });
 
@@ -106,6 +107,41 @@ describe('the two views of a theme', () => {
     expect(screen.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
     expect(document.querySelector('[data-setting="heading.h2-font-color"]')).toHaveClass('animate-row-flash');
     expect(screen.getByRole('textbox', { name: 'Headings, Level 2, colour, code' })).toHaveFocus();
+  });
+
+  it.each([
+    ['of a role', 'role.big.font-size', 'role:\n  other:\n    font-size: 9\n  big:\n    font-size: 20\n'],
+    ['of a side of the page', 'footer.recto.left.content', 'footer:\n  recto:\n    left:\n      content: Ours\n'],
+    ['that is seldom used', 'heading.text-decoration', 'heading:\n  text-decoration: underline\n'],
+    ['equal to that of the parent', 'page.size', 'page:\n  size: A4\n'],
+    ['of a picture behind the page', 'page.background-image', "page:\n  background-image: 'image:paper.png[]'\n"],
+  ])('finds the place in Design of a value %s, and puts the focus in it', (_which, key, own) => {
+    Element.prototype.scrollIntoView = jest.fn();
+    open({ content: `extends: default\n${own}` });
+    show('YAML');
+    const [last] = screen.getAllByRole('button', { name: /^Change / }).slice(-1);
+    fireEvent.click(last);
+    fireEvent.click(button('Show in Design'));
+    const row = document.querySelector(`[data-setting="${key}"]`);
+    expect(row).toHaveClass('animate-row-flash');
+    expect(row?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('opens a closed group for it', () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    open();
+    fireEvent.click(button('Headings'));
+    expect(levelColour()).not.toBeInTheDocument();
+    show('YAML');
+    fireEvent.click(button('Change Headings, Level 2, colour'));
+    fireEvent.click(button('Show in Design'));
+    expect(levelColour()).toHaveFocus();
+  });
+
+  it('works out what comes from the other themes of the project', () => {
+    const files = { 'themes/house-theme.yml': 'extends: default\nbase:\n  font-size: 17\n' };
+    open({ content: 'extends: ./house-theme.yml\n', themeFiles: { getAuxiliaryFiles: () => files, auxiliaryVersion: 1, whenAuxiliaryFilesLoaded: jest.fn(), loadThemeParents: jest.fn() } });
+    expect(size()).toHaveValue('17');
   });
 
   it('waits with a change until the connection is back', async () => {
@@ -194,6 +230,16 @@ describe('a value with which no PDF can be made', () => {
 });
 
 describe('the theme that this one is based on, from the YAML', () => {
+  it('waits while the file cannot be read, and gives the focus back to Design when it was opened there', async () => {
+    open({ content: 'base:\n  font-size: 12\n' });
+    fireEvent.click(button('Base it on the default theme'));
+    act(() => editor().dispatch({ changes: { from: 0, insert: 'code: [\n' } }));
+    expect(button('Base it on this')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(editor().hasFocus).toBe(false);
+  });
+
   it('opens the same dialog as in Design, and puts the caret back in the text', async () => {
     open();
     show('YAML');

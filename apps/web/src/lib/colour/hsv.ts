@@ -70,7 +70,7 @@ export function printColour(inks: unknown): string | undefined {
   if (!Array.isArray(inks) || inks.length !== 4) return undefined;
   const shares = inks.map((ink) => Math.min(1, Math.max(0, Number.parseFloat(String(ink)) / 100)));
   if (shares.some((share) => Number.isNaN(share))) return undefined;
-  const [black = 0] = shares.slice(3);
+  const black = shares[3];
   return shares
     .slice(0, 3)
     .map((share) => Math.round(CHANNEL_MAX * (1 - share) * (1 - black)).toString(16).padStart(2, '0'))

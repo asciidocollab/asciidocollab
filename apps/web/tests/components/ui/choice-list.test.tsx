@@ -74,6 +74,13 @@ describe('ChoiceList', () => {
     expect(option('Left')).toHaveFocus();
   });
 
+  it('leaves other keys and shortcuts alone', () => {
+    render(<List />);
+    act(() => option(/^Centre/).focus());
+    for (const [key, more] of [['Shift', {}], ['F2', {}], ['l', { ctrlKey: true }], ['x', {}]] as const) press(key, more);
+    expect(option(/^Centre/)).toHaveFocus();
+  });
+
   it('takes no choice that is not available, nor any when it cannot be changed', () => {
     const onChange = jest.fn();
     const { rerender } = render(<List onChange={onChange} />);

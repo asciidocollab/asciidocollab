@@ -84,6 +84,15 @@ describe('a choice with a search field', () => {
     expect(screen.getByRole('status')).toHaveTextContent('2 found');
   });
 
+  it('has a name and a list also before anything is chosen, and without groups', () => {
+    render(<Choice value="gone" options={[{ value: 'a', label: 'One', icon: <i>*</i> }, { value: 'b', label: 'Two' }]} />);
+    fireEvent.click(box('Role: none'));
+    expect(names()).toEqual(['One', 'Two']);
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    // Otherwise the first press would only leave the search field.
+    expect(fireEvent.pointerDown(screen.getByRole('option', { name: /Two/ }))).toBe(false);
+  });
+
   it('says that nothing was found, and takes nothing then', () => {
     const onChange = jest.fn();
     render(<Choice onChange={onChange} />);

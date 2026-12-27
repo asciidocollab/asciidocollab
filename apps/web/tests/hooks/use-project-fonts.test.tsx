@@ -75,6 +75,30 @@ describe('the fonts of a project', () => {
     expect(result.current.fonts).toHaveLength(1);
   });
 
+  it('shows nothing of an earlier project, whose answers come late', async () => {
+    const answers: (() => void)[] = [];
+    asset.mockImplementation((project) => (project === 'p' ? new Promise((resolve) => answers.push(() => resolve(FONT))) : Promise.resolve(BOLD)));
+    const { result, rerender } = renderHook(({ project }) => useProjectFonts(project, 'my-theme.yml'), { initialProps: { project: 'p' } });
+    await waitFor(() => expect(result.current.files).toBeDefined());
+    act(() => result.current.load());
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    const { promise, resolve } = Promise.withResolvers<FileTreeNode>();
+    tree.mockReturnValueOnce(promise);
+    rerender({ project: 'second' });
+    const list = () => resolve({ id: 'root', name: '', path: '/', type: 'folder', parentId: null, children: [{ id: 'z', name: 'z.ttf', path: '/z.ttf', type: 'file', parentId: 'root', children: [] }] });
+    projectHas('b.ttf');
+    rerender({ project: 'third' });
+    await waitFor(() => expect(result.current.fonts[0]?.paths.bold).toBe('b.ttf'));
+    await act(async () => {
+      list();
+      for (const answer of answers) answer();
+      await promise;
+    });
+    expect(result.current.files).toEqual(new Set(['b.ttf']));
+    expect(result.current.fonts).toMatchObject([{ paths: { bold: 'b.ttf' } }]);
+  });
+
   it('knows no files when the list cannot be read or there is no project', async () => {
     tree.mockRejectedValue(new Error('offline'));
     const { result } = start();

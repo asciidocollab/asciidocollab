@@ -120,6 +120,10 @@ describe('setting one part of a value', () => {
     expect(plan('page:\n  margin: 1in\n', setPart('page.margin', 3, '1in'))).toEqual({ edits: [] });
   });
 
+  it('refuses a part of a value that other settings share', () => {
+    expect(change('page:\n  margin: &sides [1in, 2in]\n  margin-rotated: *sides\n', setPart('page.margin-rotated', 0, '3in'))).toEqual({ reason: 'shared', line: expect.any(Number) });
+  });
+
   it('refuses a part that there is not', () => {
     expect(change('', setPart('page.margin', 4, 1))).toEqual({ reason: 'value' });
     expect(change('', setPart('base.font-size', 0, 1))).toEqual({ reason: 'value' });

@@ -8,7 +8,7 @@ import { keepUnchanged, showsTheSame } from '@/lib/theme-editing/keep-unchanged'
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
-import { DEFAULT_PARENT, parentsText } from '@/lib/theme-editing/parent-themes';
+import { parentsText } from '@/lib/theme-editing/parent-themes';
 import { refusalText } from '@/lib/theme-editing/setting-text';
 import { cn } from '@/lib/utilities';
 import type { SettingControlProperties } from '../controls/setting-control';
@@ -223,7 +223,6 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
               isFolded={isEqualFolded}
               onFold={onFoldEqual}
               onPreview={(edit) => previewThemeChange({ text, path: theme.path, files, facts, settings: effective.settings, families: theme.families }, edit)}
-              onBaseOnDefault={source.parents.length === 0 ? () => onProposeParent(DEFAULT_PARENT) : undefined}
             />
           )}
           {list === 'defined' && <UnrecognisedSettings definitions={source.unrecognised} facts={facts} onShowInYaml={onShowInYaml} />}

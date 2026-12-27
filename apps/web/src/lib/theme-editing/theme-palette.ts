@@ -35,6 +35,6 @@ export function themePalette(settings: ReadonlyMap<string, EffectiveSetting>): r
     uses.set(colour, (uses.get(colour) ?? 0) + 1);
     if (state === 'defined') own.add(colour);
   }
-  const byUse = [...uses.keys()].toSorted((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0));
-  return [...own, ...byUse.filter((colour) => !own.has(colour))].slice(0, MOST_COLOURS);
+  const others = [...uses].filter(([colour]) => !own.has(colour)).toSorted(([, a], [, b]) => b - a);
+  return [...own, ...others.map(([colour]) => colour)].slice(0, MOST_COLOURS);
 }

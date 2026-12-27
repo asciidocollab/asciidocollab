@@ -71,6 +71,22 @@ describe('the theme that this one is based on', () => {
     expect(screen.getByText(/house-theme\.yml is based on this theme as well\. The PDF reads each theme once/)).toBeInTheDocument();
   });
 
+  it('can be one that is based on this theme as well, which is said before', () => {
+    open('extends: default\n', { files: { 'house-theme.yml': 'extends: ./my-theme.yml\nlink:\n  font-color: 0B7285\n' } });
+    choose('house-theme.yml');
+    expect(dialog().getByText('house-theme.yml is based on this theme as well. The PDF then reads each of them once.')).toBeInTheDocument();
+    expect(dialog().getByRole('status')).toHaveTextContent(/values change in the PDF/);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(file()).toBe('extends: default\n');
+  });
+
+  it('is changed only by a file that can still be written when the member decides', () => {
+    open('extends: default\n', { files: { 'house-theme.yml': 'extends: default\nlink:\n  font-color: bananas\n' } });
+    choose('house-theme.yml');
+    expect(dialog().getByRole('row', { name: /Links and inline › Link colour 428BCA bananas/ })).toHaveTextContent('The PDF does not accept this then');
+  });
+
   it('offers the default theme to a full copy that is based on none', () => {
     open('base:\n  font-size: 10.5\n');
     expect(screen.getByText(/based on no other, so every value in it counts as its own/)).toBeInTheDocument();
@@ -78,6 +94,14 @@ describe('the theme that this one is based on', () => {
     press('Base it on this');
     expect(file()).toBe('extends: default\nbase:\n  font-size: 10.5\n');
     expect(screen.getByRole('button', { name: '1 value equal to the default theme' })).toBeInTheDocument();
+  });
+
+  it('cannot be decided once the member may not change the theme any more', () => {
+    const { rerender } = open('extends: default\n');
+    choose('house-theme.yml');
+    rerender(<EditableDesign start="" files={{ 'house-theme.yml': HOUSE }} disabledReason="You can view this theme." />);
+    press('Base it on this');
+    expect(file()).toBe('extends: default\n');
   });
 
   it('cannot be changed by a viewer', async () => {
@@ -94,6 +118,58 @@ describe('the theme that this one is based on', () => {
     press('Base it on this');
     expect(dialog().getByRole('alert')).toBeInTheDocument();
     expect(file()).toBe('base: [\n');
+  });
+});
+
+function letOneFollow() {
+  press('1 value equal to house-theme.yml');
+  press('Select all');
+  press('Let 1 follow');
+}
+
+describe('equal values from which others are calculated', () => {
+  /** What looks the same as 14, and makes a difference once it is multiplied. */
+  const NEARLY = 'extends: ./house-theme.yml\nbase:\n  font-size: 14.00004\nheading:\n  h1-font-size: $base_font_size * 10000\n';
+  it('follow only after the member has seen what would change', () => {
+    open(NEARLY);
+    letOneFollow();
+    expect(file()).toBe(NEARLY);
+    expect(screen.getByRole('dialog', { name: 'Let 1 value follow?' })).toHaveTextContent('1 value changes in the PDF. Others in this theme are calculated from them.');
+    expect(dialog().getByRole('row', { name: /Level 1 › Size 140000\.4 pt 140000 pt/ })).toBeInTheDocument();
+    press('Let them follow');
+    expect(file()).not.toContain('14.00004');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('stay when the member cancels', () => {
+    open(NEARLY);
+    letOneFollow();
+    press('Cancel');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    press('Let 1 follow');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(file()).toBe(NEARLY);
+  });
+
+  it('stay when a colleague has shared one of them meanwhile', () => {
+    open(NEARLY);
+    letOneFollow();
+    const shared = `${NEARLY.replace('14.00004', '&size 14.00004')}  h2-font-size: *size\n`;
+    typeAsColleague(shared);
+    press('Let them follow');
+    expect(screen.getByRole('alert')).toHaveTextContent('Line 3 sets this together with other settings');
+    expect(file()).toBe(shared);
+  });
+
+  it('stay when no other theme has a value to calculate with', () => {
+    const none = 'heading:\n  font-color: FF0000\n  h2-font-color: FF0000\n  h3-font-color: $heading_h2_font_color\n';
+    open(none);
+    press(/values? equal to/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Level 2 › Colour/ }));
+    press('Let 1 follow');
+    expect(screen.getByRole('alert')).toHaveTextContent('The value is used for a calculation in line 4. Change that first.');
+    expect(file()).toBe(none);
   });
 });
 
@@ -129,6 +205,22 @@ describe('values equal to those of the parent', () => {
     press('Let 2 follow');
     expect(file()).toBe('extends: ./house-theme.yml\nbase:\n  align: center\n');
     expect(screen.queryByRole('button', { name: /equal to/ })).not.toBeInTheDocument();
+  });
+
+  it('say why they cannot follow when another value is written from one of them', () => {
+    const shared = 'extends: ./house-theme.yml\nbase:\n  font-size: &size 14\nheading:\n  h1-font-size: *size\n';
+    open(shared);
+    press('1 value equal to house-theme.yml');
+    press('Select all');
+    press('Let 1 follow');
+    expect(screen.getByRole('alert')).toHaveTextContent('Line 3 sets this together with other settings, which would change too.');
+    expect(file()).toBe(shared);
+  });
+
+  it('are those of several themes in words for several', () => {
+    open('extends: [default, ./house-theme.yml]\nbase:\n  font-size: 14\n');
+    press(/^1 value equal to/);
+    expect(screen.getByText(/stay as they are, even when the themes .* change\./)).toBeInTheDocument();
   });
 
   it('leave out one that a colleague changed after it was chosen', () => {
