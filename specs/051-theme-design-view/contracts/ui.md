@@ -111,10 +111,10 @@ The colour area, a hue bar, a code field, the colours the theme already uses, an
 
 | Situation | Behaviour |
 |---|---|
-| Nothing defined | "This theme changes nothing yet", then the common settings of every group |
+| Nothing defined | "This theme changes nothing yet", then the common settings of every group. They stay after the first change, with "Show only what this theme sets" |
 | In this theme | Exactly the settings in the file; equal values folded, with their number |
 | Several selected | "Let 3 follow"; asks first when the look would change, listing each value before and after |
-| Changing the parent | A dialog lists what would change, before confirming |
+| Changing the parent | A dialog lists what would change, before confirming, and names the fonts that the PDF would not find from the folder of this theme |
 | A theme that extends nothing | It says so, and offers to build on the default theme to see what was really changed |
 | File cannot be read | The problem and its line, "Show in YAML"; the settings that were read last are faded and cannot be used |
 | A value stops the PDF | The sample says so, stays at the last one that worked, and leads to the setting |

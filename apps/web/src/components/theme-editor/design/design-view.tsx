@@ -122,7 +122,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   const count = useMemo(() => groups.flatMap(({ entries }) => entries).filter(({ setting }) => isWritten(setting)).length, [groups]);
 
   const equal = useMemo(() => groups.flatMap(({ entries }) => entries.filter(({ setting }) => isWritten(setting) && setting.equalsInherited)), [groups]);
-  const { list, query, choose, marked } = state;
+  const { list, suggests, query, choose, marked } = state;
   const root = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement>(null);
   const hold = ({ target }: React.FocusEvent<HTMLElement>) => {
@@ -152,6 +152,9 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   }, [groups, isSearch, query]);
   const foundCount = found.reduce((sum, { entries }) => sum + entries.length, 0);
   const changesNothing = count === 0 && source.unrecognised.length === 0;
+  useEffect(() => {
+    if (changesNothing && !isUnreadable && !suggests) choose({ suggests: true });
+  }, [changesNothing, isUnreadable, suggests, choose]);
 
   return (
     <>
@@ -184,7 +187,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
           <SegmentedControl
             label="Settings shown"
             value={isSearch ? 'all' : list}
-            onChange={(next) => choose({ list: next, query: '' })}
+            onChange={(next) => choose({ list: next, suggests: false, query: '' })}
             options={[
               { value: 'defined', label: `In this theme (${count})` },
               { value: 'all', label: 'All settings' },
@@ -216,8 +219,16 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
       {!isSearch && (
         <>
           {changesNothing && list === 'defined' && <p className="border-b p-4 text-center text-sm text-muted-foreground">This theme changes nothing yet. These are the settings that most themes change.</p>}
+          {!changesNothing && suggests && list === 'defined' && (
+            <div className="flex flex-wrap items-center justify-center gap-2 border-b p-3 text-sm text-muted-foreground">
+              The settings that most themes change are listed too.
+              <Button size="compact" variant="outline" onClick={() => choose({ suggests: false })}>
+                Show only what this theme sets
+              </Button>
+            </div>
+          )}
           {groups.map(({ group, entries }) => (
-            <SettingGroup key={group.id} group={group} entries={entries} design={design} state={state} showsAll={list === 'all' || changesNothing} />
+            <SettingGroup key={group.id} group={group} entries={entries} design={design} state={state} showsAll={list === 'all' || changesNothing || suggests} />
           ))}
           {list === 'defined' && (
             <EqualValues

@@ -281,6 +281,17 @@ export function fontFilesText(files: readonly string[]): string {
 }
 
 /**
+ * Say that the fonts of another theme would not be found once the open one is based on it.
+ *
+ * @param files - The files, as that theme names them.
+ * @returns Which files, why, and what helps.
+ */
+export function parentFontsText(files: readonly string[]): string {
+  const [verb, them] = files.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${files.join(', ')} ${verb} not found from the folder of this theme, where the PDF looks for the fonts of both. It cannot be made without ${them}. Put the two themes and their fonts into one folder.`;
+}
+
+/**
  * Say that a theme in another folder cannot use a font of the open one.
  *
  * @param themes - The project paths of the themes that are based on the open one.

@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
 import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, unloadedParent, type ParentOption } from '@/lib/theme-editing/parent-themes';
-import { refusalText } from '@/lib/theme-editing/setting-text';
+import { missingFiles } from '@/lib/theme-editing/project-fonts';
+import { parentFontsText, refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
 import { useRefusal } from '../use-refusal';
@@ -139,6 +140,14 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
   }, [result, projectPaths]);
   const unloadedNow = unloadedParent(chain, projectPaths);
   const circular = result === undefined ? undefined : circularParent(result.chain);
+  const lostFonts = useMemo(() => {
+    // Without a project there are no files to look among.
+    if (result === undefined || projectPaths === undefined || projectPaths.length === 0) return [];
+    const paths = new Set(projectPaths);
+    const missingIn = (families: typeof theme.families) => families.flatMap((family) => missingFiles(family, theme.path, paths));
+    const already = new Set(missingIn(theme.families));
+    return [...new Set(missingIn(result.fontsInUse))].filter((file) => !already.has(file));
+  }, [result, projectPaths, theme.families, theme.path]);
   const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
 
   return (
@@ -183,6 +192,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
           )}
           {unloadedNow === undefined && isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
+          {lostFonts.length > 0 && <Note tone="warning">{parentFontsText(lostFonts)}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
           {unloadedNow === undefined && <ChangedValues changes={result.changes} />}
         </div>

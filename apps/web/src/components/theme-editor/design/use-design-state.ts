@@ -22,6 +22,11 @@ export interface HeldRows {
 export interface DesignChoices {
   /** Which settings are listed. */
   readonly list: DesignList;
+  /**
+   * Whether the common settings are listed beside those of the theme. They are when it had none, so that the
+   * first change does not take the others away.
+   */
+  readonly suggests: boolean;
   /** What is searched for. Empty when nothing is. */
   readonly query: string;
   /** The chosen part of each group, for those where one was chosen. */
@@ -64,7 +69,7 @@ export interface DesignState extends DesignChoices {
   reveal: (key: string, setting: EffectiveSetting) => void;
 }
 
-const START: DesignChoices = { list: 'defined', query: '', parts: {}, names: {}, added: {}, folded: new Set(), more: new Set(), compared: new Set() };
+const START: DesignChoices = { list: 'defined', suggests: false, query: '', parts: {}, names: {}, added: {}, folded: new Set(), more: new Set(), compared: new Set() };
 
 /**
  * Find the rows that must stay in place, because the member is at their control.

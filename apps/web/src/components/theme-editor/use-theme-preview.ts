@@ -30,6 +30,7 @@ import { useReferencedAssets } from '@/hooks/use-referenced-assets';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
+import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { collectReferencedAssetPaths, isFontPath } from '@/lib/pdf/collect-referenced-assets';
 import { missingThemePaths, parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
@@ -206,6 +207,26 @@ export function themeResourcePaths(
     files: { ...parents, [themePath]: themeText },
     attributes: new Map([['pdf-theme', themePath]]),
   });
+}
+
+/**
+ * Find the fonts that only a parent names and that the theme has another file for. The PDF never looks for them.
+ *
+ * @param missing - The project paths that are not there.
+ * @param themeText - The open theme.
+ * @param themePath - Its project path.
+ * @param chain - The theme with those it extends.
+ * @returns Those of the paths that make no difference.
+ */
+function replacedFonts(missing: readonly string[], themeText: string, themePath: string, chain: ThemeChain): ReadonlySet<string> {
+  const named = new Set(themeResourcePaths(themeText, themePath));
+  for (const { styles } of resolveThemeChain(chain).result.fontFamilies) {
+    for (const written of Object.values(styles)) {
+      const read = resolveSandboxedPath(themePath, written);
+      if (read.ok) named.add(read.path);
+    }
+  }
+  return new Set(missing.filter((path) => isFontPath(path) && !named.has(path)));
 }
 
 /** Why a file that is beside a theme this one is based on may not be found. */
@@ -424,8 +445,13 @@ export function useThemePreview(
     [fontAssets],
   );
   const unresolved = useMemo(
-    () => unresolvedThemeResources(referenced, available),
-    [referenced, available],
+    () => {
+      const missing = referenced.filter((path) => !available.has(path));
+      if (missing.length === 0) return [];
+      const replaced = replacedFonts(missing, renderedText, themePath, chain);
+      return unresolvedThemeResources(missing.filter((path) => !replaced.has(path)), available);
+    },
+    [referenced, available, renderedText, themePath, chain],
   );
   // Same principle as the font warning above: derived from `renderedText`, the version actually on
   // screen, so it always describes the PDF the author is looking at.

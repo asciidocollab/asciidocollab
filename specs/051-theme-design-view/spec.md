@@ -152,7 +152,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 **Acceptance Scenarios**:
 
 1. **Given** a project without a theme, **When** a member creates a theme file, **Then** exported documents look the same as before.
-2. **Given** a new theme file, **When** the member looks at the defined settings, **Then** the view says there are none yet and shows the common ones.
+2. **Given** a new theme file, **When** the member looks at the defined settings, **Then** the view says there are none yet and shows the common ones, and the first change takes none of them away.
 3. **Given** a theme file created earlier as a full copy, **When** it is opened, **Then** its content is unchanged and it works in both views.
 
 ### Edge Cases
@@ -211,7 +211,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-005**: Both views MUST offer a control suited to each kind of value: colour, font, size or spacing, number, fixed choice, on/off and free text.
 - **FR-006**: Every control MUST have a plain-language name. Its description, accepted values, default, theme setting name and documentation link MUST open from that name, in one step.
 - **FR-007**: Settings MUST be grouped by the part of the document they affect, with common settings first and the rest under "More settings".
-- **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones.
+- **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones, which stay listed after the first change until the member asks for those of the theme only.
 - **FR-007b**: Settings that repeat for several parts, such as heading levels, table rows, and the header and footer of right-hand and left-hand pages, MUST be shown one part at a time, in the same way in the list of defined settings and in all settings, with the parts the theme changes marked. Members MUST be able to compare one setting across the parts that share it.
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
 - **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add, rename and remove such names in the Design view. Any number of names MUST stay easy to search, and each MUST be listed once. A name that already exists in the theme or its parents, also when only capitals differ, MUST be refused. Which characters a name may have MUST follow the renderer, which differs between roles and admonitions. Renaming MUST be one undo step, MUST keep the values, and MUST tell the member that documents using the old name are not changed. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.

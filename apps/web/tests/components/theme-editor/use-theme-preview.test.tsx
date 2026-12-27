@@ -462,6 +462,27 @@ describe('useThemePreview — themes it extends', () => {
   });
 });
 
+describe('useThemePreview — fonts of a parent in another folder', () => {
+  const PARENT = 'font:\n  catalog:\n    Brand: brand.ttf\n';
+  const missing = (own: string) => {
+    const { cache } = cacheWith(['house.ttf']);
+    const { result } = renderHook(() => useThemePreview(`extends: ./themes/parent.yml\n${own}`, true, [], undefined, 'house-theme.yml', cache, themeFiles({ 'themes/parent.yml': PARENT })));
+    return result.current.diagnostics.filter(({ code }) => code === 'font-unavailable').map(({ resource }) => resource);
+  };
+
+  it('warns about one that the theme uses', () => {
+    expect(missing('')).toEqual(['brand.ttf']);
+  });
+
+  it('says nothing of one that the theme has another file for', () => {
+    expect(missing('font:\n  catalog:\n    merge: true\n    Brand: house.ttf\n')).toEqual([]);
+  });
+
+  it('still warns about one that the theme names itself, though it is replaced further down', () => {
+    expect(missing('old: mine.ttf\nfont:\n  catalog:\n    merge: true\n    Brand: house.ttf\n')).toEqual(['mine.ttf']);
+  });
+});
+
 /** A theme with everything it extends, found among the given files. */
 function chainOf(themeText: string, files: Record<string, string> = {}): ThemeChain {
   return projectThemeChain('house-theme.yml', themeText, files);

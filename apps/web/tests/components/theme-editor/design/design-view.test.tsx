@@ -66,6 +66,23 @@ describe('the settings of this theme', () => {
     expect(groupNames()).toContain('Tables');
     typeInto(row('base.font-size').getByRole('spinbutton'), '13');
     expect(file()).toBe('base:\n  font-size: 13\n');
+  });
+
+  it('keeps the common settings after the first change, until the member wants only those of the theme', () => {
+    open();
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    expect(rows()).toContain('page.size');
+    expect(screen.queryByText(/This theme changes nothing yet/)).not.toBeInTheDocument();
+    press('Show only what this theme sets');
+    expect(rows()).toEqual(['base.font-size']);
+    expect(screen.queryByRole('button', { name: 'Show only what this theme sets' })).not.toBeInTheDocument();
+  });
+
+  it('lists only the settings of the theme after a look at all of them', () => {
+    open();
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    press('All settings');
+    press('In this theme (1)');
     expect(rows()).toEqual(['base.font-size']);
   });
 
@@ -153,10 +170,11 @@ describe('while a colleague works in the same theme', () => {
 
   it('leaves a new theme as it is while the member types the first value', () => {
     open();
+    const before = rows();
     beginToType('base.font-size', '14');
     colleague('page:\n  size: A5\n');
     expect(row('base.font-size').getByRole('spinbutton')).toHaveFocus();
-    expect(rows()).toEqual(['page.size', 'base.font-size']);
+    expect(rows()).toEqual(before);
   });
 
   it('leaves the member at the part of the group they are at', () => {

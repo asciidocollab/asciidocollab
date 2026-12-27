@@ -37,6 +37,21 @@ describe('the theme that this one is based on', () => {
     expect(basedOn()).toHaveTextContent('house-theme.yml');
   });
 
+  it('says before it is chosen that the PDF will not find its fonts from here', () => {
+    const files = { 'themes/house-theme.yml': 'extends: default\nfont:\n  catalog:\n    merge: true\n    House:\n      normal: House.ttf\n      bold: House.ttf\n      italic: House.ttf\n      bold_italic: House.ttf\nbase:\n  font-family: House\n' };
+    open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'themes/House.ttf'] });
+    choose('house-theme.yml');
+    expect(dialog().getByText(/^House\.ttf is not found from the folder of this theme.*into one folder/)).toBeInTheDocument();
+  });
+
+  it('says nothing of fonts that are found, or that no text has', () => {
+    const files = { 'house-theme.yml': 'extends: default\nfont:\n  catalog:\n    merge: true\n    House: House.ttf\n    Spare: Spare.ttf\nbase:\n  font-family: House\n' };
+    open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'House.ttf'] });
+    choose('house-theme.yml');
+    expect(dialog().getByRole('status')).toBeInTheDocument();
+    expect(dialog().queryByText(/not found from the folder/)).not.toBeInTheDocument();
+  });
+
   it('refuses one at which the PDF stops, and shows no values for it', () => {
     open('extends: default\n', { files: { 'house-theme.yml': 'v: true\nz: -$v\n' } });
     choose('house-theme.yml');
