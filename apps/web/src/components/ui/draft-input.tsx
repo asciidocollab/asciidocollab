@@ -75,6 +75,11 @@ export function DraftInput({ value, onCommit, invalid = false, disabledReason, k
           onBlur?.(event);
         }}
         onKeyDown={(event) => {
+          // The key chooses among the characters offered for what is being typed, and is for nothing else.
+          if (event.nativeEvent.isComposing) {
+            event.stopPropagation();
+            return;
+          }
           if (event.key === "Enter") commit();
           if (event.key === "Escape" && draft !== undefined) {
             event.stopPropagation();

@@ -38,6 +38,18 @@ const key = (name: string) => fireEvent.keyDown(field(), { key: name });
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
 
 describe('a choice with a search field', () => {
+  it('takes nothing with the Enter that ends the composing of a character', () => {
+    const onChange = jest.fn();
+    render(<Choice onChange={onChange} />);
+    fireEvent.click(box());
+    type('b');
+    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true });
+    expect(onChange).not.toHaveBeenCalled();
+    key('Enter');
+    expect(onChange).toHaveBeenCalledWith('brand');
+  });
+
   it('opens at the present choice, with the focus in the search field', () => {
     render(<Choice />);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();

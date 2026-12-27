@@ -67,6 +67,8 @@ function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
   };
   return {
     onPointerDown: (event: React.PointerEvent) => {
+      // A second finger on the button begins anew, or the steps of the first would go on for ever.
+      release();
       held.current = false;
       // The key that led here can have come up elsewhere.
       keyDown.current = false;

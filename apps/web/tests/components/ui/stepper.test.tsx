@@ -187,6 +187,21 @@ describe('a stepper whose value is typed too', () => {
     expect(value()).toHaveValue('10pt');
   });
 
+  test('stops when a second finger on the button is lifted as well', () => {
+    const onEnd = jest.fn();
+    render(<Length onEnd={onEnd} />);
+    pressDown(larger());
+    wait(600);
+    pressDown(larger());
+    wait(600);
+    fireEvent.pointerUp(larger());
+    fireEvent.pointerUp(larger());
+    const lifted = value().getAttribute('aria-valuenow');
+    wait(2000);
+    expect(value()).toHaveAttribute('aria-valuenow', lifted);
+    expect(onEnd).toHaveBeenCalledTimes(2);
+  });
+
   test('steps on while a button is held, as one movement', () => {
     const onEnd = jest.fn();
     render(<Length onEnd={onEnd} />);

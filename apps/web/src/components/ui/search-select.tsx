@@ -132,6 +132,11 @@ function SearchList({ options, value, searchLabel, onTake }: Pick<SearchSelectPr
             setAt(0);
           }}
           onKeyDown={(event) => {
+            // The key chooses among the characters offered for what is being typed, and is for nothing else.
+            if (event.nativeEvent.isComposing) {
+              event.stopPropagation();
+              return;
+            }
             if (event.key === "Enter") {
               event.preventDefault();
               take(found[at]);

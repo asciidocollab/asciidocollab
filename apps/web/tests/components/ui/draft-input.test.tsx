@@ -14,6 +14,23 @@ function Slider({ onWrite }: { readonly onWrite: (value: number) => void }) {
   return <button onClick={() => adjust(5)}>Move</button>;
 }
 
+describe('a field in which characters are composed from several keys', () => {
+  it('leaves Enter and Escape to the choice of the characters', () => {
+    const onCommit = jest.fn();
+    const onOuterKey = jest.fn();
+    render(<div onKeyDown={onOuterKey}><DraftInput aria-label="Content" value="" onCommit={onCommit} /></div>);
+    const field = screen.getByRole('textbox', { name: 'Content' });
+    fireEvent.change(field, { target: { value: 'にほん' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onOuterKey).not.toHaveBeenCalled();
+    expect(field).toHaveValue('にほん');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onCommit).toHaveBeenCalledWith('にほん');
+  });
+});
+
 describe('a field that goes away with the page it is in', () => {
   it('sets what was typed while there still is a file', () => {
     const log: string[] = [];
