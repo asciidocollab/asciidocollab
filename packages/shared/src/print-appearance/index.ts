@@ -107,6 +107,7 @@ export type { ResolvedChain, ResolvedChainPart, ThemeState, ThemeValueOrigin } f
 export { loadThemeChain } from './theme-chain';
 export type { ThemeChain, ThemeChainEntry, ThemeChainInput, ThemeChainState } from './theme-chain';
 export { themeReferences } from './resolve-values';
+export type { ThemeFontFamily } from './parse-theme';
 export { readThemeSource } from './theme-source';
 export type { ThemeBlock, ThemeDefinition, ThemePlace, ThemeSource, ThemeValuePart } from './theme-source';
 export type { Colour, MeasurementBox } from './units';

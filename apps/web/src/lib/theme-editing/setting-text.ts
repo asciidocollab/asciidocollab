@@ -4,6 +4,8 @@
  * One place for all of them, so that the YAML editor and the controls explain a setting and a wrong value
  * in the same words.
  */
+import type { FaceStyle } from '@/lib/print-preview/font-faces';
+import type { ReplacedStyle } from './project-fonts';
 import { SETTING_GROUPS, type EffectiveSetting, type Judgement, type NameProblem, type SettingFact, type SettingFamily, type ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeChangeRefusal } from './apply-theme-edit';
 
@@ -210,4 +212,36 @@ export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['
       return 'This file is written in a way in which other settings would change too. Change it in the YAML.';
     }
   }
+}
+
+const STYLE_NAMES: Readonly<Record<FaceStyle, string>> = { normal: 'normal', bold: 'bold', italic: 'italic', boldItalic: 'bold italic' };
+
+/** Join names as in a sentence. */
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+}
+
+/**
+ * Say which styles a font has no file for and what is seen in their place.
+ *
+ * @param replaced - The styles, each with the one used instead.
+ * @returns One sentence for the lack, and one for each style that stands in.
+ */
+export function replacedStylesText(replaced: readonly ReplacedStyle[]): string {
+  const stands = [...new Set(replaced.map(({ by }) => by))].map((by) => {
+    const styles = replaced.filter((entry) => entry.by === by).map(({ style }) => STYLE_NAMES[style]);
+    return `Text in ${listed(styles)} is shown in ${STYLE_NAMES[by]}.`;
+  });
+  return [`No file for ${listed(replaced.map(({ style }) => STYLE_NAMES[style]))}.`, ...stands].join(' ');
+}
+
+/**
+ * Say that files of a font are not there.
+ *
+ * @param files - The files, as the theme names them.
+ * @returns What is missing and what that means.
+ */
+export function fontFilesText(files: readonly string[]): string {
+  const [verb, them] = files.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${files.join(', ')} ${verb} not in the project. The PDF cannot be made without ${them}.`;
 }

@@ -267,7 +267,7 @@ describe('every setting of the renderer', () => {
   const own = 'extends: default\nrole:\n  mark:\n    font-color: 112233\n';
   const chain = projectThemeChain('my-theme.yml', own, {});
   const settings = effectiveSettings({ source: readThemeSource(own), chain });
-  const theme = { fontNames: ['Noto Serif'], palette: [] };
+  const theme = { families: [{ name: 'Noto Serif', styles: {} }], path: 'my-theme.yml', palette: [] };
   const onEdit = jest.fn(() => ({ done: true as const }));
 
   it.each([false, true])('has a control that shows its value and changes nothing by itself, open: %s', (inline) => {

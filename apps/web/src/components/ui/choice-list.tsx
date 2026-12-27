@@ -4,6 +4,7 @@ import * as React from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utilities";
 import { Pressable } from "./pressable";
+import { OptionGroups } from "./option-groups";
 import type { SelectOption } from "./select";
 
 /** Settings of a list that shows every choice at once. */
@@ -37,14 +38,16 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
   const [stop, setStop] = React.useState(chosen);
   const isLocked = Boolean(disabledReason);
 
+  const rowAt = (index: number) => list.current?.querySelectorAll("[role='option']")[index];
+
   React.useLayoutEffect(() => {
     // Only the list scrolls, never the page around it. jsdom has no layout to scroll in.
-    const row = list.current?.children[chosen];
+    const row = rowAt(chosen);
     if (row instanceof HTMLElement && list.current !== null) list.current.scrollTop = row.offsetTop - list.current.offsetTop - list.current.clientHeight / 2;
   }, [chosen]);
 
   const goTo = (index: number) => {
-    const row = list.current?.children[index];
+    const row = rowAt(index);
     if (row instanceof HTMLElement) row.focus();
   };
 
@@ -68,7 +71,7 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
         }
       }}
     >
-      {options.map((option, index) => {
+      <OptionGroups options={options} render={(option, index) => {
         const isChosen = option.value === value;
         const reason = disabledReason || option.unavailable;
         return (
@@ -97,7 +100,7 @@ export function ChoiceList<Value extends string>({ label, options, value, onChan
             {isChosen && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
           </Pressable>
         );
-      })}
+      }} />
     </div>
   );
 }

@@ -10,7 +10,7 @@
 // documentation, with the names and descriptions people write.
 export { canonicalThemeKey, extensionThemeSettings, findSetting, judgeKey, themeSettingFacts } from './render-config/theme-catalogue';
 export type { FoundSetting, KeyJudgement } from './render-config/theme-catalogue';
-export { judgeName, judgeValue, judgeWrittenValue } from './render-config/judge-theme-value';
+export { BUILT_IN_FONTS, judgeName, judgeValue, judgeWrittenValue } from './render-config/judge-theme-value';
 export type { Judgement, JudgementContext, NameProblem, TakenNames } from './render-config/judge-theme-value';
 export { SETTING_GROUPS, wordLabel } from './render-config/theme-labels';
 export { SETTING_FAMILIES } from './render-config/setting-fact';

@@ -572,6 +572,106 @@ function readFaceMetrics(bytes: Uint8Array): FaceMetrics | undefined {
   };
 }
 
+/** Tables without which the renderer cannot embed a face, whatever its outlines are written in. */
+const REQUIRED_TABLES: readonly string[] = ['head', 'hhea', 'maxp', 'hmtx', 'cmap'];
+
+/** The tables that hold the outlines, in each of the two ways a font may write them. */
+const OUTLINE_TABLES: ReadonlyArray<readonly string[]> = [['glyf', 'loca'], ['CFF ']];
+
+/** The fields that say how a face is drawn, and which bits of them mean bold and italic. */
+const HEAD_MAC_STYLE = { offset: 44, bold: 0x01, italic: 0x02 };
+const OS2_SELECTION = { offset: 62, bold: 0x20, italic: 0x01 };
+
+/** The layout of the `name` table, whose family name here is the one that joins at most four styles. */
+const NAME_COUNT = 2;
+const NAME_STORAGE = 4;
+const NAME_RECORDS = 6;
+const NAME_RECORD_SIZE = 12;
+const NAME_ID_FAMILY = 1;
+const PLATFORM_UNICODE = 0;
+const PLATFORM_MACINTOSH = 1;
+const PLATFORM_WINDOWS = 3;
+const LANGUAGE_ENGLISH = 0x04_09;
+
+/** The longest name that is read, in bytes. A longer one is no name to offer to anybody. */
+const MAX_NAME_BYTES = 512;
+
+/** What a font file says it is. */
+export interface FaceIdentity {
+  /** The family, which has no more than the four usual styles. Absent when the file names none. */
+  readonly family?: string;
+  /** Which of its styles the file holds. */
+  readonly style: FaceStyle;
+}
+
+/** How good a record is as the family name: English on Windows first, as nearly every font has it. */
+function nameRank(platform: number, language: number): number {
+  if (platform === PLATFORM_WINDOWS) return language === LANGUAGE_ENGLISH ? 3 : 2;
+  if (platform === PLATFORM_UNICODE) return 2;
+  return platform === PLATFORM_MACINTOSH ? 1 : 0;
+}
+
+/** Read the name of the family. */
+function familyNameOf(view: DataView, table: TableRecord | undefined): string | undefined {
+  const storage = uint16At(view, table, NAME_STORAGE);
+  if (table === undefined || storage === undefined) return undefined;
+  const count = uint16At(view, table, NAME_COUNT) ?? 0;
+  let best = { rank: 0, record: 0, platform: 0 };
+  for (let index = 0; index < count; index += 1) {
+    const record = NAME_RECORDS + index * NAME_RECORD_SIZE;
+    const platform = uint16At(view, table, record);
+    if (platform === undefined) break;
+    if (uint16At(view, table, record + 6) !== NAME_ID_FAMILY) continue;
+    const rank = nameRank(platform, uint16At(view, table, record + 4) ?? 0);
+    if (rank > best.rank) best = { rank, record, platform };
+  }
+  if (best.rank === 0) return undefined;
+  const length = uint16At(view, table, best.record + 8) ?? 0;
+  const offset = storage + (uint16At(view, table, best.record + 10) ?? 0);
+  if (length > MAX_NAME_BYTES || offset + length > table.length) return undefined;
+  const bytes = new Uint8Array(view.buffer, view.byteOffset + table.offset + offset, length);
+  const name = new TextDecoder(best.platform === PLATFORM_MACINTOSH ? 'macintosh' : 'utf-16be').decode(bytes).trim();
+  return name === '' ? undefined : name;
+}
+
+/** Whether every table is inside the file and none that the renderer needs is absent. */
+function isWhole(view: DataView, tables: ReadonlyMap<string, TableRecord>): boolean {
+  return (
+    [...tables.values()].every(({ offset, length }) => offset + length <= view.byteLength) &&
+    REQUIRED_TABLES.every((tag) => tables.has(tag)) &&
+    OUTLINE_TABLES.some((tags) => tags.every((tag) => tables.has(tag)))
+  );
+}
+
+/**
+ * Read the family and the style that a font file gives itself.
+ *
+ * Total, as {@link parseFaceMetrics} is and for the same reason.
+ *
+ * @param bytes - The font file.
+ * @returns What it says it is, or undefined when it is no plain sfnt file or a damaged one, with which
+ *   the renderer stops.
+ */
+export function readFaceIdentity(bytes: Uint8Array): FaceIdentity | undefined {
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const tables = sfntTables(view);
+    if (tables === undefined || !isWhole(view, tables)) return undefined;
+    const os2 = uint16At(view, tables.get('OS/2'), OS2_SELECTION.offset);
+    const mask = os2 === undefined ? HEAD_MAC_STYLE : OS2_SELECTION;
+    const bits = os2 ?? uint16At(view, tables.get('head'), HEAD_MAC_STYLE.offset) ?? 0;
+    const isItalic = (bits & mask.italic) !== 0;
+    const upright: FaceStyle = isItalic ? 'italic' : 'normal';
+    const family = familyNameOf(view, tables.get('name'));
+    return {
+      style: (bits & mask.bold) === 0 ? upright : (isItalic ? 'boldItalic' : 'bold'),
+      ...(family === undefined ? {} : { family }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The manifest's own spelling of each face style. */
 const MANIFEST_STYLE: Readonly<Record<FaceStyle, string>> = {
   normal: 'normal',

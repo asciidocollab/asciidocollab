@@ -1,0 +1,102 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
+import type { ProjectFont } from '@/lib/theme-editing/project-fonts';
+import { EditableTheme } from '../../../helpers/editable-theme';
+import { openOptions, pickOption } from '../../../helpers/select';
+
+const BRAND: ProjectFont = {
+  name: 'Brand',
+  paths: { normal: 'fonts/n.ttf', bold: 'fonts/b.ttf', italic: 'fonts/n.ttf', boldItalic: 'fonts/b.ttf' },
+  replaced: [{ style: 'italic', by: 'normal' }, { style: 'boldItalic', by: 'bold' }],
+};
+const DECLARED = 'extends: default\nfont:\n  catalog:\n    merge: true\n    Brand:\n      normal: fonts/n.ttf\n      bold: fonts/b.ttf\n      italic: fonts/n.ttf\n      bold_italic: fonts/b.ttf\nbase:\n  font-family: Brand\n';
+const NOTE = 'No file for italic or bold italic. Text in italic is shown in normal. Text in bold italic is shown in bold.';
+
+const load = jest.fn();
+const choices = (own: Partial<ProjectFontChoices> = {}): ProjectFontChoices => ({ isLoading: false, fonts: [BRAND], unusable: [], files: new Set(['fonts/n.ttf', 'fonts/b.ttf']), load, ...own });
+
+function open(start: string, projectFonts?: ProjectFontChoices, inline = false) {
+  render(<EditableTheme settingKey="base.font-family" start={start} projectFonts={projectFonts} inline={inline} />);
+}
+
+const box = () => screen.getByRole('combobox', { name: 'Text, font' });
+const file = () => screen.getByTestId('file').textContent;
+
+beforeEach(() => load.mockClear());
+
+describe('choosing a font', () => {
+  it('looks into the files of the project only when somebody comes to choose', () => {
+    open('extends: default\n', choices());
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.focus(box());
+    expect(load).toHaveBeenCalled();
+  });
+
+  it('offers the fonts of the project apart from those of the theme, with the styles they lack', () => {
+    open('extends: default\n', choices());
+    openOptions(box());
+    expect(within(screen.getByRole('group', { name: 'Fonts of this theme' })).getByRole('option', { name: 'Noto Serif' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Fonts in this project' })).getByRole('option', { name: 'Brand' })).toHaveAccessibleDescription(NOTE);
+  });
+
+  it('declares a font of the project and uses it, and goes on saying what stands in for what', () => {
+    open('extends: default\n', choices());
+    pickOption(box(), 'Brand');
+
+    expect(file()).toBe(DECLARED);
+    expect(box()).toHaveTextContent('Brand');
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    openOptions(box());
+    // It is one of the theme now, and is not offered a second time.
+    expect(screen.getAllByRole('option', { name: 'Brand' })).toHaveLength(1);
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('works in a popup, where the letters and arrows still move through the whole list', () => {
+    open('extends: default\n', choices(), true);
+    const first = screen.getByRole('option', { name: 'Noto Serif' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'End' });
+    const brand = screen.getByRole('option', { name: /^Brand/ });
+    expect(brand).toHaveFocus();
+    fireEvent.click(brand);
+    expect(file()).toBe(DECLARED);
+  });
+
+  it('names files that cannot be used, and says when it is still looking', () => {
+    open('extends: default\n', choices({ fonts: [], unusable: ['fonts/cut.ttf'] }));
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'fonts/cut.ttf (cannot be used in a PDF)' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  });
+
+  it('says when it is still looking', () => {
+    open('extends: default\n', choices({ fonts: [], isLoading: true }));
+    openOptions(box());
+    expect(screen.getByRole('option', { name: /Looking for fonts/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each([
+    [['fonts/n.ttf'], 'fonts/b.ttf is not in the project. The PDF cannot be made without it.'],
+    [[], 'fonts/n.ttf, fonts/b.ttf are not in the project. The PDF cannot be made without them.'],
+  ])('shows a font as not available when only %j of its files are left', (files, message) => {
+    open(DECLARED, choices({ files: new Set(files), fonts: [] }));
+    expect(box()).toHaveTextContent('Brand (not available)');
+    expect(screen.getByText(message)).toBeInTheDocument();
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'Brand (file missing)' })).toHaveAttribute('aria-disabled', 'true');
+    expect(file()).toBe(DECLARED);
+  });
+
+  it('calls no font missing while the files are not known', () => {
+    open(DECLARED, choices({ files: undefined }));
+    expect(box()).toHaveTextContent(/^Brand$/);
+  });
+
+  it('says why a font could not be declared', () => {
+    open('a: &a\n  merge: true\nfont:\n  catalog: *a\n', choices());
+    pickOption(box(), 'Brand');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(file()).not.toContain('Brand');
+  });
+});

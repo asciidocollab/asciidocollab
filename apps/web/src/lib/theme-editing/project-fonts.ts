@@ -1,0 +1,277 @@
+/**
+ * @file Makes families out of the font files of a project, so that a member can pick one.
+ *
+ * A theme names every file of a font. A member knows the name of the font and not its files, so what the
+ * files say about themselves decides which belong together, and their names decide where that is unknown.
+ */
+
+import { judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
+import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { FACE_STYLES, type FaceStyle } from '@/lib/print-preview/font-faces';
+import { readFaceIdentity, type FaceIdentity } from '@/lib/print-preview/font-metrics';
+
+/** A font file of the project. */
+export interface ProjectFontFile {
+  /** Its path in the project. */
+  readonly path: string;
+  /** What {@link identifyFont} found in it. */
+  readonly identity: FaceIdentity | undefined;
+}
+
+/** A font found in the project. */
+export interface ProjectFontFamily {
+  /** A name that a theme can use for it. */
+  readonly name: string;
+  /** The project path of the file for each style there is one for. */
+  readonly files: Readonly<Partial<Record<FaceStyle, string>>>;
+}
+
+/** The fonts of a project, and the files that hold none. */
+export interface ProjectFonts {
+  /** The families, by name. */
+  readonly families: readonly ProjectFontFamily[];
+  /** Paths of the files that the PDF cannot use. */
+  readonly unusable: readonly string[];
+}
+
+/** A font to declare in a theme. */
+export interface DeclaredFont {
+  /** The name to give it, unless the theme has another font of that name. */
+  readonly name: string;
+  /** Its file for each style, as the theme is to name it. */
+  readonly paths: Readonly<Record<FaceStyle, string>>;
+}
+
+/** A style without a file, and the one that is used in its place. */
+export interface ReplacedStyle {
+  /** The style that has no file. */
+  readonly style: FaceStyle;
+  /** The style that is seen instead. */
+  readonly by: FaceStyle;
+}
+
+/** A font of the project, ready for a theme. */
+export interface ProjectFont extends DeclaredFont {
+  /** The styles it has no file for. */
+  readonly replaced: readonly ReplacedStyle[];
+}
+
+/** The styles of a font as a theme names them. */
+export const STYLE_KEYS: Readonly<Record<FaceStyle, string>> = { normal: 'normal', bold: 'bold', italic: 'italic', boldItalic: 'bold_italic' };
+
+/** What the path of a font starts with that comes with the renderer. */
+const RENDERER_FONTS = 'GEM_FONTS_DIR';
+
+/** The files the renderer can embed, the best kind first. It stops at any other. */
+const USABLE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff2'];
+
+/** `wOF2`, which such a file starts with, and where it says how long it is. */
+const WOFF2_SIGNATURE = 0x77_4F_46_32;
+const WOFF2_HEADER_BYTES = 48;
+const WOFF2_LENGTH = 8;
+
+/** The words at the end of a file name that say which style is in it. */
+const BOLD_WORDS: ReadonlySet<string> = new Set(['bold', 'bolditalic', 'boldoblique']);
+const ITALIC_WORDS: ReadonlySet<string> = new Set(['italic', 'oblique', 'bolditalic', 'boldoblique']);
+const STYLE_WORDS: ReadonlySet<string> = new Set([...BOLD_WORDS, ...ITALIC_WORDS, 'regular', 'normal', 'roman', 'book']);
+
+/** Which style is closest to one without a file. */
+const CLOSEST: Readonly<Record<FaceStyle, readonly FaceStyle[]>> = {
+  normal: ['normal', 'italic', 'bold', 'boldItalic'],
+  bold: ['bold', 'normal', 'boldItalic', 'italic'],
+  italic: ['italic', 'normal', 'boldItalic', 'bold'],
+  boldItalic: ['boldItalic', 'bold', 'italic', 'normal'],
+};
+
+const MAX_NAME_LENGTH = 64;
+
+/** The name under which a font without any usable name of its own is offered. */
+const UNNAMED = 'Project font';
+
+const extensionOf = (path: string): string => /\.[^./]*$/.exec(path)?.[0].toLowerCase() ?? '';
+
+/** The style of a face that is bold, italic, both or neither. */
+function styleOf(isBold: boolean, isItalic: boolean): FaceStyle {
+  if (isBold) return isItalic ? 'boldItalic' : 'bold';
+  return isItalic ? 'italic' : 'normal';
+}
+
+/** Read a file name such as `BrandSans-BoldItalic.ttf` for what it says. */
+function identityOfPath(path: string): FaceIdentity {
+  const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '');
+  const words = stem.replaceAll(/([\da-z])([A-Z])/g, '$1 $2').split(/[ _-]+/).filter((word) => word !== '');
+  const nameLength = words.findLastIndex((word) => !STYLE_WORDS.has(word.toLowerCase())) + 1;
+  const ending = words.slice(nameLength).map((word) => word.toLowerCase());
+  const family = words.slice(0, nameLength).join(' ');
+  return { style: styleOf(ending.some((word) => BOLD_WORDS.has(word)), ending.some((word) => ITALIC_WORDS.has(word))), ...(family === '' ? {} : { family }) };
+}
+
+/** Whether a file is all there, as far as can be seen without unpacking it. */
+function isWholeWebFont(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < WOFF2_HEADER_BYTES) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getUint32(0) === WOFF2_SIGNATURE && view.getUint32(WOFF2_LENGTH) === bytes.byteLength;
+}
+
+/**
+ * Find out which font a file holds.
+ *
+ * @param path - Its path in the project.
+ * @param bytes - What is in it, or null when it could not be loaded.
+ * @returns The family and the style, or undefined for a file that would stop the PDF: one that is damaged
+ *   or of a kind that the renderer does not know.
+ */
+export function identifyFont(path: string, bytes: Uint8Array | null): FaceIdentity | undefined {
+  if (bytes === null || !USABLE_EXTENSIONS.includes(extensionOf(path))) return undefined;
+  const fromPath = identityOfPath(path);
+  const inside = readFaceIdentity(bytes);
+  if (inside !== undefined) return { ...fromPath, ...inside, ...(inside.family === undefined ? { style: fromPath.style } : {}) };
+  return isWholeWebFont(bytes) ? fromPath : undefined;
+}
+
+/** Whether a theme can use a name for a font. Beside the names, its catalogue has the word `merge`. */
+function isUsableName(name: string): boolean {
+  return name !== 'merge' && judgeName('font', name) === undefined;
+}
+
+/** A name for a family that a theme can use, as close to its own as it can be. */
+function usableName(own: string): string {
+  const plain = own
+    .normalize('NFKD')
+    .replaceAll(/[^\d a-z._-]/gi, '')
+    .replace(/^[^a-z]+/i, '')
+    .slice(0, MAX_NAME_LENGTH)
+    .trim();
+  return isUsableName(plain) ? plain : UNNAMED;
+}
+
+/**
+ * Tell a name apart from others by a number.
+ *
+ * @param name - The name wanted.
+ * @param taken - The names there are. Capitals make no difference.
+ * @returns The name, with a number behind it when it is taken.
+ */
+export function distinctName(name: string, taken: Iterable<string>): string {
+  const names = new Set([...taken].map((other) => other.toLowerCase()));
+  let distinct = name;
+  for (let number = 2; names.has(distinct.toLowerCase()); number += 1) {
+    const suffix = ` ${number}`;
+    distinct = name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+  }
+  return distinct;
+}
+
+/** The same for all spellings of a name, such as `BrandSans` and `Brand Sans`. */
+const spelling = (name: string): string => name.toLowerCase().replaceAll(/[ _-]/g, '');
+
+/**
+ * Group font files into families.
+ *
+ * @param files - The font files of the project.
+ * @returns The families with a name each that a theme can use, and the files that are damaged or of a
+ *   kind that the PDF cannot have.
+ */
+export function groupProjectFonts(files: readonly ProjectFontFile[]): ProjectFonts {
+  const found = new Map<string, { readonly own: string; readonly files: Partial<Record<FaceStyle, string>> }>();
+  const unusable: string[] = [];
+  const kind = ({ path }: ProjectFontFile): number => USABLE_EXTENSIONS.indexOf(extensionOf(path));
+  for (const { path, identity } of files.toSorted((a, b) => kind(a) - kind(b) || a.path.localeCompare(b.path))) {
+    if (identity === undefined) {
+      unusable.push(path);
+      continue;
+    }
+    const own = identity.family ?? UNNAMED;
+    const family = found.get(spelling(own)) ?? { own, files: {} };
+    family.files[identity.style] ??= path;
+    found.set(spelling(own), family);
+  }
+  const families: ProjectFontFamily[] = [];
+  for (const { own, files: byStyle } of found.values()) {
+    families.push({ name: distinctName(usableName(own), families.map(({ name }) => name)), files: byStyle });
+  }
+  return { families: families.toSorted((a, b) => a.name.localeCompare(b.name)), unusable: unusable.toSorted() };
+}
+
+/**
+ * Write a project path as a theme names it, from the folder of the theme.
+ *
+ * @param themePath - Where the theme is in the project.
+ * @param path - Where the file is in the project.
+ * @returns The path from the one to the other, or undefined when a theme would read it as another one.
+ */
+export function pathFromTheme(themePath: string, path: string): string | undefined {
+  const from = themePath.split('/').slice(0, -1);
+  const to = path.split('/');
+  let shared = 0;
+  while (shared < from.length && shared < to.length - 1 && from[shared] === to[shared]) shared += 1;
+  const written = [...from.slice(shared).map(() => '..'), ...to.slice(shared)].join('/');
+  // The renderer puts values in the place of `$` names and has a folder of its own under this one.
+  if (written.includes('$') || written.startsWith(RENDERER_FONTS)) return undefined;
+  const read = resolveSandboxedPath(themePath, written);
+  return read.ok && read.path === path ? written : undefined;
+}
+
+/**
+ * Work out which files a theme names for a font. The renderer stops at a style without a file, so each
+ * of the four gets one.
+ *
+ * @param family - What was found in the project.
+ * @param themePath - Where the theme is in the project.
+ * @returns The files, and what stands in for the styles that have none. Undefined when the theme cannot
+ *   name them.
+ */
+export function declareFont(family: ProjectFontFamily, themePath: string): ProjectFont | undefined {
+  const paths: Partial<Record<FaceStyle, string>> = {};
+  const replaced: ReplacedStyle[] = [];
+  for (const style of FACE_STYLES) {
+    const by = CLOSEST[style].find((candidate) => family.files[candidate] !== undefined);
+    const written = by === undefined ? undefined : pathFromTheme(themePath, family.files[by] ?? '');
+    if (by === undefined || written === undefined) return undefined;
+    paths[style] = written;
+    if (by !== style) replaced.push({ style, by });
+  }
+  const { normal, bold, italic, boldItalic } = paths;
+  if (normal === undefined || bold === undefined || italic === undefined || boldItalic === undefined) return undefined;
+  return { name: family.name, paths: { normal, bold, italic, boldItalic }, replaced };
+}
+
+/**
+ * Whether a font of a theme has these files and no others.
+ *
+ * @param family - The font of the theme.
+ * @param font - The font to compare it with.
+ * @returns True when there is no need to declare it again.
+ */
+export function hasFiles({ styles }: ThemeFontFamily, { paths }: DeclaredFont): boolean {
+  return Object.keys(styles).length === FACE_STYLES.length && FACE_STYLES.every((style) => styles[STYLE_KEYS[style]] === paths[style]);
+}
+
+/**
+ * Find the files of a theme's font that the project does not have. The PDF cannot be made without them.
+ *
+ * @param family - The font of the theme.
+ * @param themePath - Where the theme is in the project.
+ * @param files - The project paths of all font files.
+ * @returns The files, as the theme names them.
+ */
+export function missingFiles(family: ThemeFontFamily, themePath: string, files: ReadonlySet<string>): readonly string[] {
+  return [...new Set(Object.values(family.styles))].filter((written) => {
+    if (written.startsWith(RENDERER_FONTS)) return false;
+    const read = resolveSandboxedPath(themePath, written);
+    return !read.ok || !files.has(read.path);
+  });
+}
+
+/**
+ * Find the styles of a theme's font that use the file of another one.
+ *
+ * @param family - The font of the theme.
+ * @returns Each such style with the one it looks like.
+ */
+export function replacedStyles({ styles }: ThemeFontFamily): readonly ReplacedStyle[] {
+  return FACE_STYLES.flatMap((style, index) => {
+    const by = FACE_STYLES.slice(0, index).find((other) => styles[STYLE_KEYS[other]] !== undefined && styles[STYLE_KEYS[other]] === styles[STYLE_KEYS[style]]);
+    return by === undefined ? [] : [{ style, by }];
+  });
+}

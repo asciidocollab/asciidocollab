@@ -31,7 +31,7 @@ export interface JudgementContext {
 }
 
 /** The fonts of every PDF reader, which a theme can use without declaring them. */
-const BUILT_IN_FONTS: ReadonlySet<string> = new Set(['Courier', 'Helvetica', 'Times-Roman', 'Symbol', 'ZapfDingbats']);
+export const BUILT_IN_FONTS: ReadonlySet<string> = new Set(['Courier', 'Helvetica', 'Times-Roman', 'Symbol', 'ZapfDingbats']);
 
 const ACCEPTED: Judgement = { state: 'accepted' };
 const NOT_JUDGED: Judgement = { state: 'not-judged' };

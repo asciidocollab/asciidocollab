@@ -1,0 +1,115 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useProjectFileChanges } from '@/hooks/use-project-file-changes';
+import { fetchProjectFileTree } from '@/lib/api/file-tree';
+import { buildFilePathIndex } from '@/lib/codemirror/file-path-index';
+import { isFontPath } from '@/lib/pdf/collect-referenced-assets';
+import { fetchProjectAsset } from '@/lib/pdf/fetch-project-asset';
+import type { FaceIdentity } from '@/lib/print-preview/font-metrics';
+import { declareFont, groupProjectFonts, identifyFont, type ProjectFont } from '@/lib/theme-editing/project-fonts';
+
+/** The fonts that a member can take from the files of the project. */
+export interface ProjectFontChoices {
+  /** Whether the files are still being looked into. */
+  readonly isLoading: boolean;
+  /** The fonts found, as this theme would declare them. */
+  readonly fonts: readonly ProjectFont[];
+  /** The font files that the PDF cannot use. */
+  readonly unusable: readonly string[];
+  /** The project paths of all font files, or undefined while they are not known. */
+  readonly files: ReadonlySet<string> | undefined;
+  /** Look into the files. They can be large, so this waits until somebody wants to choose. */
+  readonly load: () => void;
+}
+
+/** How many font files are fetched at the same time. */
+const PARALLEL_FETCHES = 4;
+
+interface Found {
+  /** The files that were looked into. */
+  readonly files: ReadonlySet<string>;
+  readonly families: ReturnType<typeof groupProjectFonts>['families'];
+  readonly unusable: readonly string[];
+}
+
+/** Look into every file that is not known yet. The files themselves are not kept. */
+async function identifyAll(projectId: string, paths: Iterable<string>, known: Map<string, FaceIdentity | undefined>): Promise<void> {
+  const waiting = [...paths].filter((path) => !known.has(path));
+  const next = async (): Promise<void> => {
+    for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
+      known.set(path, identifyFont(path, await fetchProjectAsset(projectId, path)));
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_FETCHES }, next));
+}
+
+/**
+ * Finds the fonts among the files of a project.
+ *
+ * @param projectId - The project, or undefined for a theme outside of one.
+ * @param themePath - Where the theme is that is to use them.
+ * @returns The fonts, once {@link ProjectFontChoices.load} was called.
+ */
+export function useProjectFonts(projectId: string | undefined, themePath: string): ProjectFontChoices {
+  const [files, setFiles] = useState<ReadonlySet<string>>();
+  const [found, setFound] = useState<Found>();
+  const [isWanted, setIsWanted] = useState(false);
+  const [revision, setRevision] = useState(0);
+  // Another map after every change, so that a file fetched before it cannot answer for the one after it.
+  const known = useRef(new Map<string, FaceIdentity | undefined>());
+
+  useProjectFileChanges(projectId ?? '', {
+    onFileChanged: (path) => {
+      known.current = new Map([...known.current].filter(([other]) => other !== path));
+      setRevision((current) => current + 1);
+    },
+    onAllFilesChanged: () => {
+      known.current = new Map();
+      setRevision((current) => current + 1);
+    },
+  });
+
+  useEffect(() => {
+    if (projectId === undefined) return;
+    let isCurrent = true;
+    const read = async (): Promise<void> => {
+      try {
+        const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
+        if (isCurrent) setFiles(new Set([...pathById.values()].filter((path) => isFontPath(path))));
+      } catch {
+        // Without the list nothing is known to be missing, so what is shown stays as it is.
+      }
+    };
+    void read();
+    return () => {
+      isCurrent = false;
+    };
+  }, [projectId, revision]);
+
+  useEffect(() => {
+    if (projectId === undefined || files === undefined || !isWanted) return;
+    let isCurrent = true;
+    const identities = known.current;
+    const look = async (): Promise<void> => {
+      await identifyAll(projectId, files, identities);
+      if (isCurrent) setFound({ files, ...groupProjectFonts([...files].map((path) => ({ path, identity: identities.get(path) }))) });
+    };
+    void look();
+    return () => {
+      isCurrent = false;
+    };
+  }, [projectId, files, isWanted]);
+
+  const load = useCallback(() => setIsWanted(true), []);
+  return useMemo(
+    () => ({
+      isLoading: isWanted && files !== undefined && found?.files !== files,
+      fonts: (found?.families ?? []).flatMap((family) => declareFont(family, themePath) ?? []),
+      unusable: found?.unusable ?? [],
+      files,
+      load,
+    }),
+    [isWanted, files, found, themePath, load],
+  );
+}

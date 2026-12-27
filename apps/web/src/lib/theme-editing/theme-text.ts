@@ -186,9 +186,12 @@ export class ThemeText {
     return [...onLines.map((place) => this.removeLines(place)), ...this.removeBetweenBraces(between)];
   }
 
-  /** The names as the file joins their words: with hyphens, unless it uses more underscores. */
+  /**
+   * The names as the file joins their words: with hyphens, unless it uses more underscores. Those in the
+   * font catalogue do not count, where `bold_italic` is the only way to write it.
+   */
   separator(): '-' | '_' {
-    const names = this.places.map(({ path }) => path.at(-1) ?? '').join(' ');
+    const names = this.places.filter(({ key }) => !key.startsWith('font_catalog')).map(({ path }) => path.at(-1) ?? '').join(' ');
     return names.split('_').length > names.split('-').length ? '_' : '-';
   }
 

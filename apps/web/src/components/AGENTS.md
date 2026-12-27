@@ -16,6 +16,7 @@ component cannot do what you need, extend it there; never add an exception.
 | A value stepped down and up (font size, zoom) | `Stepper`: `StepperValue` between the steps, a `StepperInput` when it is typed too (a size with its unit; not in a toolbar), or a `Select` with `frame="joined"` when the values have names; never a number `<input>` |
 | A colour | `ColourField`: swatch, code and "None", with `ColourArea` to pick in; pass a colour, never a file's text, as the one to paint |
 | A text that is of no use half typed (a code, a size) | `DraftInput`: sets it with Enter or on leaving, `Escape` brings it back |
+| Every choice in the open, in a popup | `ChoiceList`: takes the options of a `Select`, whose `group` puts a heading over them in both |
 
 - **A list that a text field opens** (matches while typing) is an `AnchoredPopup`. It is drawn above the page; a list
   positioned inside a dialog gets cut off by it.

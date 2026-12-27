@@ -61,13 +61,15 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
   const wrong = judgement?.state === 'not-accepted' ? notAcceptedText(fact, shown.text, judgement) : undefined;
   const message = refused ?? wrong;
 
+  const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: shown.text });
+  const apply = (change: ThemeEdit, adjustment?: symbol) => {
+    const result = onEdit(change, adjustment);
+    say('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined);
+  };
   const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol) => {
-    let text = inputProblem(fact, value, theme);
-    if (text === undefined) {
-      const result = onEdit(change, adjustment);
-      if ('refused' in result) text = refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role');
-    }
-    setProblem(text === undefined ? undefined : { text, at: shown.text });
+    const wrongInput = inputProblem(fact, value, theme);
+    if (wrongInput === undefined) apply(change, adjustment);
+    else say(wrongInput);
   };
   const setValue = (value: ThemeValue, adjustment?: symbol) => edit({ kind: 'set-value', key: settingKey, value }, value, adjustment);
 
@@ -108,6 +110,7 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
           const value = typedValue(fact.forms, text);
           if (value !== undefined) setValue(value, adjustment);
         }}
+        onProjectFont={(font) => apply({ kind: 'use-project-font', key: settingKey, font })}
       />
     );
   };

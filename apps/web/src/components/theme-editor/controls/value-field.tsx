@@ -1,6 +1,6 @@
 'use client';
 
-import { parseColour, type JudgementContext } from '@asciidocollab/shared/theme';
+import { parseColour, type JudgementContext, type ThemeFontFamily } from '@asciidocollab/shared/theme';
 import { ChoiceList } from '@/components/ui/choice-list';
 import { ColourField, type ColourState } from '@/components/ui/colour-field';
 import { DraftInput } from '@/components/ui/draft-input';
@@ -8,13 +8,20 @@ import { Select, type SelectOption } from '@/components/ui/select';
 import { Stepper, StepperInput } from '@/components/ui/stepper';
 import { useAdjustment } from '@/hooks/use-adjustment';
 import { isHexColour, printColour } from '@/lib/colour/hsv';
+import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
+import { hasFiles, missingFiles, replacedStyles, type ProjectFont } from '@/lib/theme-editing/project-fonts';
+import { fontFilesText, replacedStylesText } from '@/lib/theme-editing/setting-text';
 import { amountOf, steppedText, textOf, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
 import { cn } from '@/lib/utilities';
 
 /** What controls know about the theme they change. */
 export interface ControlTheme extends JudgementContext {
-  /** The fonts to offer. */
-  readonly fontNames: readonly string[];
+  /** The fonts of the theme, with those of the themes it extends. */
+  readonly families: readonly ThemeFontFamily[];
+  /** Where the theme is in the project, which is where the files of its fonts are named from. */
+  readonly path: string;
+  /** The fonts among the files of the project, for a theme that is in one. */
+  readonly projectFonts?: ProjectFontChoices;
   /** The colours the theme uses already, six hexadecimal digits each. */
   readonly palette: readonly string[];
 }
@@ -45,6 +52,12 @@ interface ValueFieldProperties extends FieldBasics {
    * @param adjustment - The same for all changes of one movement.
    */
   onText: (text: string, adjustment?: symbol) => void;
+  /**
+   * Called with a font of the project that the theme may not have yet.
+   *
+   * @param font - The font to declare and use.
+   */
+  onProjectFont?: (font: ProjectFont) => void;
 }
 
 const TRANSPARENT = 'transparent';
@@ -173,17 +186,49 @@ export function OptionsField({ options, chosen, text, onChoose, label, inline, d
   );
 }
 
-function FontValue({ shown, onText, form: _form, ...basics }: ValueFieldProperties) {
-  const names = basics.theme.fontNames;
-  const isKnown = names.includes(shown.text);
+/** Tells a font of the project from one of the theme in the list. No font name has a `/` in it. */
+const PROJECT = 'project/';
+const LOOKING = 'project/ looking';
+const UNUSABLE = 'project/ unusable/';
+const THEME_GROUP = 'Fonts of this theme';
+const PROJECT_GROUP = 'Fonts in this project';
+
+function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[] {
+  if (projectFonts === undefined) return [];
+  if (projectFonts.isLoading) return [{ value: LOOKING, label: 'Looking for fonts…', group: PROJECT_GROUP, unavailable: 'one moment' }];
+  const found = projectFonts.fonts.filter((font) => !families.some((family) => hasFiles(family, font)));
+  return [
+    ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, ...(font.replaced.length === 0 ? {} : { description: replacedStylesText(font.replaced) }) })),
+    ...projectFonts.unusable.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'cannot be used in a PDF' })),
+  ];
+}
+
+function FontValue({ shown, onText, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
+  const { families, path, projectFonts } = basics.theme;
+  const files = projectFonts?.files;
+  const missing = (family: ThemeFontFamily) => (files === undefined ? [] : missingFiles(family, path, files));
+  const own = onProjectFont === undefined ? [] : projectOptions(basics.theme);
+  const group = own.length === 0 ? {} : { group: THEME_GROUP };
+  const current = families.find(({ name }) => name === shown.text);
+  const lacking = current === undefined ? [] : missing(current);
+  const isKnown = current !== undefined && lacking.length === 0;
+  const replaced = isKnown ? replacedStyles(current) : [];
   return (
-    <OptionsField
-      {...basics}
-      options={names.map((name) => ({ value: name, label: name }))}
-      chosen={isKnown ? shown.text : undefined}
-      text={isKnown || shown.text === '' ? shown.text : `${shown.text} (not available)`}
-      onChoose={onText}
-    />
+    <div className="min-w-0 space-y-2" onFocus={projectFonts?.load} onPointerEnter={projectFonts?.load}>
+      <OptionsField
+        {...basics}
+        options={[...families.map((family) => ({ value: family.name, label: family.name, ...group, ...(missing(family).length > 0 ? { unavailable: 'file missing' } : {}) })), ...own]}
+        chosen={isKnown ? shown.text : undefined}
+        text={isKnown || shown.text === '' ? shown.text : `${shown.text} (not available)`}
+        onChoose={(value) => {
+          const font = projectFonts?.fonts.find(({ name }) => value === PROJECT + name);
+          if (font === undefined) onText(value);
+          else onProjectFont?.(font);
+        }}
+      />
+      {lacking.length > 0 && <p className="text-xs text-[hsl(var(--warning))]">{fontFilesText(lacking)}</p>}
+      {replaced.length > 0 && <p className="text-xs text-muted-foreground">{replacedStylesText(replaced)}</p>}
+    </div>
   );
 }
 

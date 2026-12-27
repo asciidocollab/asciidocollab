@@ -9,7 +9,9 @@
  * costs the member a change by hand, and never a setting.
  */
 
+import { ChangeSet } from '@codemirror/state';
 import {
+  BUILT_IN_FONTS,
   findSetting,
   judgeName,
   readThemeSource,
@@ -18,9 +20,13 @@ import {
   type EffectiveSetting,
   type NameProblem,
   type SettingFact,
+  type SettingFamily,
   type ThemeDefinition,
+  type ThemeFontFamily,
   type ThemeSource,
 } from '@asciidocollab/shared/theme';
+import { FACE_STYLES } from '@/lib/print-preview/font-faces';
+import { distinctName, hasFiles, STYLE_KEYS, type DeclaredFont } from './project-fonts';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
 import { movedText, sameValue, valueText, type ThemeValue } from './theme-value-text';
 import { expanded, isThemeValue, itemsOf, nothingFor, partsOf } from './value-parts';
@@ -35,7 +41,9 @@ export type ThemeEdit =
   /** Let settings be what they would be without this theme. */
   | { readonly kind: 'reset'; readonly keys: readonly string[] }
   /** Base the theme on other themes, given as the renderer expects their names. */
-  | { readonly kind: 'set-parents'; readonly parents: readonly string[] };
+  | { readonly kind: 'set-parents'; readonly parents: readonly string[] }
+  /** Set a font that the theme may not have yet, and declare it if so. */
+  | { readonly kind: 'use-project-font'; readonly key: string; readonly font: DeclaredFont };
 
 /** Why a change is not made. */
 export type ThemeEditRefusal =
@@ -62,6 +70,8 @@ export interface ThemeEditContext {
   readonly facts?: readonly SettingFact[];
   /** What the settings come to, from `effectiveSettings`. */
   readonly settings?: ReadonlyMap<string, EffectiveSetting>;
+  /** The fonts the theme can use, with those of the themes it extends. */
+  readonly families?: readonly ThemeFontFamily[];
 }
 
 /** A setting as the file may have it. */
@@ -70,9 +80,10 @@ interface Target {
   readonly dotted: string;
   /** The same text as the renderer stores it, so that places in one are places in the other. */
   readonly flat: string;
-  readonly fact: SettingFact;
-  /** The chosen name of a role or an admonition, and where it is in the two above. */
-  readonly family?: { readonly name: string; readonly from: number; readonly to: number };
+  /** What is known about it. The files of a font have no facts of their own. */
+  readonly fact?: SettingFact;
+  /** The name an author chose, what it is the name of, and where it is in the two above. */
+  readonly family?: { readonly id: SettingFamily['id']; readonly name: string; readonly from: number; readonly to: number };
 }
 
 /** What a finished change must have done. */
@@ -82,12 +93,18 @@ interface Expected {
   readonly keys: ReadonlySet<string>;
   /** Which value a setting must have. */
   readonly value?: { readonly key: string; readonly is: unknown };
-  /** An empty setting that becomes the heading of the new one. */
-  readonly heading?: ThemeDefinition;
+  /** The font it declares, and whether the theme then keeps the fonts of those it extends. */
+  readonly font?: DeclaredFont & { readonly merges: boolean };
 }
 
 const NAME = '<name>';
 const PARENTS_KEY = 'extends';
+
+/** Said outright, as the editor would otherwise count a line that ends in two characters as if it had one. */
+const LINE_END = '\n';
+
+const FONT_CATALOGUE = 'font.catalog.';
+const FONT_MERGE = targetNamed(FONT_CATALOGUE, '', 'merge');
 
 type Refusal = Extract<ThemeEditPlan, { refused: ThemeEditRefusal }>;
 type Planned = Expected | Refusal;
@@ -96,7 +113,20 @@ const NOTHING_TO_DO: Expected = { edits: [], keys: new Set() };
 const NO_SUCH_VALUE: Refusal = { refused: { reason: 'value' } };
 
 const isInEffect = ({ replacedBy }: ThemeDefinition): boolean => replacedBy === undefined;
-const flattened = (dotted: string): string => dotted.replaceAll(/[.-]/g, '_');
+
+function flattened(dotted: string): string {
+  return dotted.replaceAll(/[.-]/g, '_');
+}
+
+/** A setting with a chosen name between the two parts of its own. */
+function targetNamed(before: string, name: string, after: string, id: SettingFamily['id'] = 'font', fact?: SettingFact): Target {
+  return {
+    dotted: before + name + after,
+    flat: flattened(before) + name + flattened(after),
+    ...(fact === undefined ? {} : { fact }),
+    ...(name === '' ? {} : { family: { id, name, from: before.length, to: before.length + name.length } }),
+  };
+}
 
 /** Find a setting by its dotted name. */
 function targetOf(key: string, facts: readonly SettingFact[]): Target | undefined {
@@ -105,12 +135,7 @@ function targetOf(key: string, facts: readonly SettingFact[]): Target | undefine
   const { fact, family } = found;
   const [before, after] = fact.key.split(NAME);
   if (family === undefined || after === undefined) return { dotted: fact.key, flat: flattened(fact.key), fact };
-  return {
-    dotted: before + family + after,
-    flat: flattened(before) + family + flattened(after),
-    fact,
-    family: { name: family, from: before.length, to: before.length + family.length },
-  };
+  return targetNamed(before, family, after, before.startsWith('role.') ? 'role' : 'admonition', fact);
 }
 
 /** Texts of which none is missing. */
@@ -132,7 +157,7 @@ class Planner {
     this.file = new ThemeText(text, source);
   }
 
-  plan(edit: ThemeEdit): Planned {
+  plan(edit: Exclude<ThemeEdit, { font: DeclaredFont }>): Planned {
     if (edit.kind === 'set-parents') return this.setParents(edit.parents);
     const keys = edit.kind === 'reset' ? edit.keys : [edit.key];
     const targets = keys.flatMap((key) => targetOf(key, this.facts) ?? []);
@@ -141,9 +166,8 @@ class Planner {
 
     const [target] = targets;
     const definition = this.definitionOf(target.flat);
-    if (definition?.indirect) return { refused: { reason: 'shared', line: definition.line } };
-    if (edit.kind !== 'set-value') return this.setPart(target, definition, edit);
-    return definition === undefined ? this.add(target, edit.value) : this.rewrite(definition, edit.value);
+    if (edit.kind !== 'set-value') return definition?.indirect ? { refused: { reason: 'shared', line: definition.line } } : this.setPart(target, definition, edit);
+    return this.write(target, edit.value);
   }
 
   /** Make a value another one, and leave alone the parts of it that stay. */
@@ -159,7 +183,7 @@ class Planner {
   }
 
   private setPart(target: Target, definition: ThemeDefinition | undefined, edit: Extract<ThemeEdit, { part: number }>): Planned {
-    const parts = partsOf(target.fact) ?? { names: [] };
+    const parts = (target.fact === undefined ? undefined : partsOf(target.fact)) ?? { names: [] };
     const { names, of } = parts;
     if (!Object.hasOwn(names, edit.part)) return NO_SUCH_VALUE;
     const setting = this.settings.get(target.dotted);
@@ -189,7 +213,7 @@ class Planner {
   }
 
   /** Put a setting under the innermost heading that the file has for it. */
-  private add({ dotted, flat, fact, family }: Target, value: ThemeValue): Planned {
+  add({ dotted, flat, family }: Target, value: ThemeValue): Planned {
     const isPartOfName = (length: number): boolean => family !== undefined && length >= family.from && length < family.to;
     const heading = [...this.source.blocks, ...this.source.definitions.filter(({ text }) => text === '')]
       .filter(({ key, replacedBy }) => replacedBy === undefined && flat.startsWith(`${key}_`) && !isPartOfName(key.length))
@@ -198,26 +222,22 @@ class Planner {
     if (heading?.indirect) return { refused: { reason: 'shared', line: heading.line } };
     const from = heading === undefined ? 0 : heading.key.length + 1;
     if (family !== undefined && from <= family.from) {
-      const problem = judgeName(fact.key.startsWith('role.') ? 'role' : 'admonition', family.name);
+      const problem = judgeName(family.id, family.name);
       if (problem !== undefined) return { refused: { reason: 'name', problem } };
     }
-    const names = complete(this.namesOf(dotted, from, family?.from));
+    const names = complete(this.namesOf(dotted, from, family));
     const written = valueText(value);
     if (names === undefined || written === undefined) return NO_SUCH_VALUE;
-    const expected = this.changed(flat, [this.file.add(heading, names, written)], value);
-    return heading === undefined || 'flow' in heading ? expected : { ...expected, heading };
+    return this.changed(flat, [this.file.add(heading, names, written)], value);
   }
 
   /** The names of a setting from a place in its dotted name on, with their words joined as in this file. */
-  private namesOf(dotted: string, from: number, familyFrom: number | undefined): readonly (string | undefined)[] {
+  private namesOf(dotted: string, from: number, family: Target['family']): readonly (string | undefined)[] {
     const separator = this.file.separator();
-    let next = from;
-    return dotted.slice(from).split('.').map((name) => {
-      const at = next;
-      next += name.length + 1;
-      // A word such as `no` is a good name for a role, and needs quotes to be one in a file.
-      return at === familyFrom ? valueText(name) : name.replaceAll('-', separator);
-    });
+    const own = (text: string): readonly string[] => text.split('.').filter((name) => name !== '').map((name) => name.replaceAll('-', separator));
+    if (family === undefined || from > family.from) return own(dotted.slice(from));
+    // A word such as `no` is a good name for a role, and needs quotes to be one in a file.
+    return [...own(dotted.slice(from, family.from)), valueText(family.name), ...own(dotted.slice(family.to))];
   }
 
   private reset(targets: readonly Target[]): Planned {
@@ -249,20 +269,32 @@ class Planner {
     return written === undefined ? NO_SUCH_VALUE : this.changed(PARENTS_KEY, [this.file.addFirst(`${PARENTS_KEY}: ${written}`)], value);
   }
 
+  /** Change a setting that has no fact of its own, such as the file of a font. */
+  write(target: Target, value: ThemeValue): Planned {
+    const definition = this.definitionOf(target.flat);
+    if (definition === undefined) return this.add(target, value);
+    return definition.indirect ? { refused: { reason: 'shared', line: definition.line } } : this.rewrite(definition, value);
+  }
+
   /** Where the file sets the value that counts. */
   private definitionOf(flat: string): ThemeDefinition | undefined {
     return this.source.definitions.find((definition) => definition.key === flat && isInEffect(definition));
   }
 }
 
+/** Whether a definition is a name with nothing in it, which becomes the heading of a new setting. */
+function isHeadingOf(definition: ThemeDefinition, keys: ReadonlySet<string>): boolean {
+  return definition.text === '' && [...keys].some((key) => key.startsWith(`${definition.key}_`));
+}
+
 /** Everything in a file that a change must leave as it is, in the order of the file. */
-function untouched(text: string, source: ThemeSource, { keys, heading }: Expected): string {
-  const definitions = source.definitions.filter((definition) => !keys.has(definition.key) && definition !== heading);
+function untouched(text: string, source: ThemeSource, { keys, font }: Expected): string {
+  const definitions = source.definitions.filter((definition) => !keys.has(definition.key) && !isHeadingOf(definition, keys));
   const isExtendsChange = keys.has(PARENTS_KEY);
   return JSON.stringify([
     definitions.map(({ key, path, text: value, replacedBy }) => [key, path, value.trimEnd(), replacedBy === undefined]),
-    source.families,
-    source.mergesFamilies,
+    source.families.filter(({ name }) => name !== font?.name),
+    font === undefined && source.mergesFamilies,
     isExtendsChange ? [] : source.parents,
     commentsOf(text).map(({ from, to }) => text.slice(from, to)).toSorted(),
   ]);
@@ -273,10 +305,57 @@ function holds(text: string, source: ThemeSource, expected: Expected): boolean {
   const after = applyTextEdits(text, expected.edits);
   const result = readThemeSource(after);
   if (result.problem !== undefined || untouched(text, source, expected) !== untouched(after, result, expected)) return false;
+  const { value, font } = expected;
+  if (font !== undefined && (result.mergesFamilies !== font.merges || !result.families.some((family) => family.name === font.name && hasFiles(family, font)))) return false;
   const changed = result.definitions.filter((definition) => expected.keys.has(definition.key) && isInEffect(definition));
-  const { value } = expected;
   if (value === undefined) return changed.length === 0;
-  return changed.length === 1 && changed[0].key === value.key && sameValue(changed[0].value, value.is);
+  const settled = font === undefined ? changed : changed.filter(({ key }) => key === value.key);
+  return settled.length === 1 && settled[0].key === value.key && sameValue(settled[0].value, value.is);
+}
+
+/** Whether a theme uses a font that its own catalogue lacks, so that it needs those it inherits. */
+function usesInheritedFont({ families }: ThemeSource, settings: ReadonlyMap<string, EffectiveSetting>): boolean {
+  const names = new Set(families.map(({ name }) => name));
+  return [...settings.values()].some(
+    ({ fact, value }) => typeof value === 'string' && fact.forms.some(({ kind }) => kind === 'font') && !names.has(value) && !BUILT_IN_FONTS.has(value),
+  );
+}
+
+/**
+ * Plan a setting together with the font it names. The changes are planned one after the other, each for
+ * the text that those before it leave, and come out as changes to the text as it was.
+ */
+function planFont(text: string, source: ThemeSource, { key, font }: Extract<ThemeEdit, { font: DeclaredFont }>, context: Required<ThemeEditContext>): Planned {
+  const { facts, settings, families } = context;
+  const setting = targetOf(key, facts);
+  if (setting === undefined) return { refused: { reason: 'unknown-setting' } };
+  const available = [...source.families, ...families];
+  const same = available.find((family) => hasFiles(family, font));
+  if (same !== undefined) return new Planner(text, source, facts, settings).write(setting, same.name);
+
+  const name = distinctName(font.name, [...available.map((family) => family.name), ...BUILT_IN_FONTS]);
+  const needsMerge = !source.mergesFamilies && (source.families.length === 0 || usesInheritedFont(source, settings));
+  const changes: ReadonlyArray<readonly [Target, ThemeValue]> = [
+    ...(needsMerge ? [[FONT_MERGE, true] as const] : []),
+    ...FACE_STYLES.map((style) => [targetNamed(FONT_CATALOGUE, name, `.${STYLE_KEYS[style]}`), font.paths[style]] as const),
+    [setting, name],
+  ];
+  let now = text;
+  let all = ChangeSet.empty(text.length);
+  for (const [target, value] of changes) {
+    const planned = new Planner(now, readThemeSource(now, facts), facts, settings).write(target, value);
+    if ('refused' in planned) return planned;
+    all = all.compose(ChangeSet.of(planned.edits.map(({ from, to, insert }) => ({ from, to, insert })), now.length, LINE_END));
+    now = applyTextEdits(now, planned.edits);
+  }
+  const edits: TextEdit[] = [];
+  all.iterChanges((from, to, _fromNow, _toNow, inserted) => edits.push({ from, to, insert: inserted.toString() }));
+  return {
+    edits,
+    keys: new Set(changes.map(([{ flat }]) => flat)),
+    value: { key: setting.flat, is: name },
+    font: { name, paths: font.paths, merges: source.mergesFamilies || needsMerge },
+  };
 }
 
 /**
@@ -292,7 +371,8 @@ export function planThemeEdit(text: string, edit: ThemeEdit, context: ThemeEditC
   const source = readThemeSource(text, context.facts);
   if (source.problem !== undefined) return { refused: { reason: 'unreadable' } };
   const facts = context.facts ?? themeSettingFacts();
-  const planned = new Planner(text, source, facts, context.settings ?? new Map()).plan(edit);
+  const { settings = new Map<string, EffectiveSetting>(), families = [] } = context;
+  const planned = edit.kind === 'use-project-font' ? planFont(text, source, edit, { facts, settings, families }) : new Planner(text, source, facts, settings).plan(edit);
   if ('refused' in planned) return planned;
   if (planned.edits.length > 0 && !holds(text, source, planned)) return { refused: { reason: 'other-changes' } };
   return { edits: planned.edits };

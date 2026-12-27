@@ -6,6 +6,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utilities";
 import { OVERLAY_ENTER_MOTION } from "./motion";
 import { SCROLL_AREA_CLASS } from "./scroll-area";
+import { OptionGroups } from "./option-groups";
 import { Tooltip } from "./tooltip";
 
 /** One choice of a select. */
@@ -17,6 +18,8 @@ export interface SelectOption<Value extends string = string> {
   icon?: React.ReactElement;
   // Says what the choice means, on lines of its own under the label in the list.
   description?: string;
+  // A heading for this option and those after it with the same one, in the open list.
+  group?: string;
   // Why the option cannot be picked. It stays in the list, disabled, with this reason after its label.
   unavailable?: string | null;
 }
@@ -219,7 +222,7 @@ export function Select<Value extends string>({
           >
             <SelectPrimitive.Viewport className={cn("p-1", SCROLL_AREA_CLASS)}>
               {/* Only while open: Radix would otherwise keep every option of every select mounted. */}
-              {open && options.map((option) => <Item key={option.value} option={option} />)}
+              {open && <OptionGroups options={options} Group={SelectPrimitive.Group} Label={SelectPrimitive.Label} render={(option) => <Item key={option.value} option={option} />} />}
             </SelectPrimitive.Viewport>
           </SelectPrimitive.Content>
         </SelectPrimitive.Portal>
