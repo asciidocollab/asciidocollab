@@ -101,14 +101,22 @@ function ColourValue({ form, shown, onText, label, theme, inline, disabledReason
 
 /** A size or a number, with buttons that make it smaller and larger. */
 function AmountValue({ form, shown, onText, label, disabledReason, invalid, describedBy }: ValueFieldProperties) {
-  const { pending, adjust, end } = useAdjustment(onText);
+  const { pending, movement, adjust, end } = useAdjustment(onText);
   const text = pending ?? shown.text;
   const amount = amountOf(text);
   const step = (by: number, from = text): boolean => {
     const next = steppedText(from, by, form);
-    // Less than 0 is 0 again, which must not become a value of this theme.
-    if (next !== undefined && amountOf(next)?.number !== amountOf(from)?.number) adjust(next);
-    return next !== undefined;
+    if (next === undefined) return false;
+    // Less than 0 is 0 again, which must not become a value of this theme when nobody typed it.
+    const was = text === '' && from !== '' ? undefined : amount;
+    const { number, unit } = amountOf(next) ?? {};
+    if (number !== was?.number || unit !== was?.unit) adjust(next);
+    return true;
+  };
+  const commit = (typed: string) => {
+    // A key that steps can still be down. Its step comes first, and what was typed over it replaces it.
+    end();
+    onText(typed, movement);
   };
   const reason = disabledReason ?? (amount === undefined ? 'Type a number first' : undefined);
   return (
@@ -129,7 +137,7 @@ function AmountValue({ form, shown, onText, label, disabledReason, invalid, desc
           disabledReason={disabledReason}
           onStep={step}
           onStepEnd={end}
-          onCommit={onText}
+          onCommit={commit}
         />
       </Stepper>
       {form.kind === 'length' && text !== '' && amount?.unit === '' && <span className="text-xs text-muted-foreground">pt</span>}

@@ -171,6 +171,44 @@ describe('the control of a setting', () => {
       expect(Number(field.getAttribute('value'))).toBeGreaterThan(12.5);
     });
 
+    it('does not ask about a step of its own when typing goes on before the key is up', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      const size = amount('Text, size');
+      fireEvent.keyDown(size, { key: 'ArrowUp' });
+      fireEvent.change(size, { target: { value: '20' } });
+      fireEvent.keyUp(size, { key: 'ArrowUp' });
+      fireEvent.keyDown(size, { key: 'Enter' });
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(file()).toBe('base:\n  font-size: 20\n');
+    });
+
+    it('sets what was typed after a step, also when the step was not written yet', () => {
+      jest.useFakeTimers();
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      const size = amount('Text, size');
+      fireEvent.keyDown(size, { key: 'ArrowUp' });
+      type(size, '20');
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      fireEvent.keyUp(size, { key: 'ArrowUp' });
+      jest.useRealTimers();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(file()).toBe('base:\n  font-size: 20\n');
+    });
+
+    it('asks when a colleague changes the value after the step and while another is typed', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      const size = amount('Text, size');
+      fireEvent.keyDown(size, { key: 'ArrowUp' });
+      fireEvent.change(size, { target: { value: '20' } });
+      fireEvent.keyUp(size, { key: 'ArrowUp' });
+      colleague('base:\n  font-size: 9\n');
+      fireEvent.keyDown(size, { key: 'Enter' });
+      expect(file()).toBe('base:\n  font-size: 9\n');
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 9 while you entered 20.');
+    });
+
     it('forgets half of a pair when there is another pair', () => {
       open('page.size', 'page:\n  size: A4\n');
       fireEvent.keyDown(list('Page, size'), { key: 'End' });
@@ -430,6 +468,26 @@ describe('a setting with several sides', () => {
       expect(file()).toBe(before);
       unmount();
     }
+  });
+
+  it.each([
+    ['0', '0'],
+    ['', '0'],
+    ['0in', '0in'],
+  ])('sets 0 when “%s” was typed over a size and a key cannot make it smaller', (text, written) => {
+    open('base.font-size', 'base:\n  font-size: 12\n');
+    fireEvent.change(amount('Text, size'), { target: { value: text } });
+    fireEvent.keyDown(amount('Text, size'), { key: 'ArrowDown' });
+    fireEvent.keyUp(amount('Text, size'), { key: 'ArrowDown' });
+    expect(file()).toBe(`base:\n  font-size: ${written}\n`);
+  });
+
+  it('sets a 0 that was typed where nothing is set', () => {
+    open('image.width', '');
+    fireEvent.change(amount(/./), { target: { value: '0' } });
+    fireEvent.keyDown(amount(/./), { key: 'ArrowDown' });
+    fireEvent.keyUp(amount(/./), { key: 'ArrowDown' });
+    expect(file()).toContain('width: 0');
   });
 
   it('marks only the side that is wrong', () => {

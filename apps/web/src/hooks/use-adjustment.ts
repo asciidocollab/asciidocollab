@@ -9,6 +9,8 @@ export const ADJUSTMENT_PAUSE_MS = 400;
 export interface AdjustmentControl<Value> {
   /** The value the control shows while the movement goes on, before it is written. */
   readonly pending: Value | undefined;
+  /** The movement `pending` belongs to. A value given in its place is written with it, as the rest of the movement. */
+  readonly movement: symbol | undefined;
   /**
    * Take the next value of the movement.
    *
@@ -30,7 +32,7 @@ export interface AdjustmentControl<Value> {
  * @returns What the control calls, and the value it shows meanwhile.
  */
 export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) => void): AdjustmentControl<Value> {
-  const [pending, setPending] = useState<{ readonly value: Value }>();
+  const [pending, setPending] = useState<{ readonly value: Value; readonly symbol: symbol }>();
   const latestWrite = useRef(write);
   latestWrite.current = write;
   const movement = useRef<{ symbol: symbol; waiting?: { readonly value: Value; readonly write: typeof write }; timer?: ReturnType<typeof setTimeout> }>(undefined);
@@ -58,7 +60,7 @@ export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) =
       // can have changed it since.
       movement.current.waiting = { value, write: movement.current.waiting?.write ?? latestWrite.current };
       movement.current.timer = setTimeout(flush, ADJUSTMENT_PAUSE_MS);
-      setPending({ value });
+      setPending({ value, symbol: movement.current.symbol });
     },
     [flush],
   );
@@ -67,5 +69,5 @@ export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) =
   // of what it is in end, so that there still is a file to write to.
   useLayoutEffect(() => end, [end]);
 
-  return useMemo(() => ({ pending: pending?.value, adjust, end }), [pending, adjust, end]);
+  return useMemo(() => ({ pending: pending?.value, movement: pending?.symbol, adjust, end }), [pending, adjust, end]);
 }
