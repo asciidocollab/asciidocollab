@@ -22,7 +22,7 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { linter, lintGutter } from '@codemirror/lint';
 import { syntaxHighlighting, indentUnit } from '@codemirror/language';
 import { yaml } from '@codemirror/lang-yaml';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import type { ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { lineNumbersWithFold } from '@/lib/codemirror/line-fold-gutter';
 import { asciidocTheme } from '@/lib/codemirror/asciidoc-theme';
 import { searchPanelTheme } from '@/lib/codemirror/search-panel-theme';

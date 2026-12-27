@@ -3,7 +3,7 @@ import {
   themeSettingsFor,
   themeSetting,
   isPlausibleThemeKey,
-} from '../../src/render-config';
+} from '../../src/theme';
 import type { PdfExtensionCatalogueEntry } from '@asciidocollab/asciidoc-core';
 
 /** A catalogue entry contributing `themeKeys`. */

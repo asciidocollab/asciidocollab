@@ -1,11 +1,11 @@
 import { renderHook } from '@testing-library/react';
-import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared';
+import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared/theme';
 import { usePrintAppearance } from '@/hooks/use-print-appearance';
 
 // The real resolver, counted. Counting is the point of two of these tests — the hook's whole job is
 // to decide how often resolution happens — and a module namespace cannot be spied on in place.
-jest.mock('@asciidocollab/shared', () => {
-  const actual = jest.requireActual('@asciidocollab/shared');
+jest.mock('@asciidocollab/shared/theme', () => {
+  const actual = jest.requireActual('@asciidocollab/shared/theme');
   return { ...actual, resolveAppearance: jest.fn(actual.resolveAppearance) };
 });
 

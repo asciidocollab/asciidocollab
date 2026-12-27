@@ -21,8 +21,8 @@
  */
 import type { Diagnostic } from '@codemirror/lint';
 import type { EditorView } from '@codemirror/view';
-import { isPlausibleThemeKey, themeSetting } from '@asciidocollab/shared';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { isPlausibleThemeKey, themeSetting } from '@asciidocollab/shared/theme';
+import type { ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { themeAssignments, type ThemeAssignment } from '@/lib/codemirror/theme/theme-yaml';
 
 /** A `$variable` reference or theme function call — resolved by the renderer, not judged here. */

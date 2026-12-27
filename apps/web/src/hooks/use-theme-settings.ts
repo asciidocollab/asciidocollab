@@ -21,7 +21,7 @@ import {
   themeSettingsFor,
   THEME_SETTINGS,
   type ThemeSettingDescriptor,
-} from '@asciidocollab/shared';
+} from '@asciidocollab/shared/theme';
 import { usePdfExtensions } from '@/hooks/use-pdf-extensions';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 

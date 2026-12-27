@@ -26,7 +26,7 @@
  * property's value in a stylesheet. Splitting here is what lets the stylesheet stay static.
  */
 
-import { ADMONITION_TYPES, HEADING_LEVELS, MAX_FONT_FAMILY_LENGTH } from '@asciidocollab/shared';
+import { ADMONITION_TYPES, HEADING_LEVELS, MAX_FONT_FAMILY_LENGTH } from '@asciidocollab/shared/theme';
 import { metricFamilyOf } from './font-faces';
 import { NO_FACE_METRICS } from './font-metrics';
 import type { FaceBoxLookup } from './font-metrics';
@@ -39,7 +39,7 @@ import type {
   MeasurementBox,
   Typography,
   UnalignedTypography,
-} from '@asciidocollab/shared';
+} from '@asciidocollab/shared/theme';
 
 /** CSS pixels per PDF point, at the 96 dpi the browser lays out in. */
 const PIXELS_PER_POINT = 96 / 72;

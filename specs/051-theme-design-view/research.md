@@ -160,4 +160,6 @@ A `$variable` always has its hyphens turned into underscores, so no value can re
 
 **Decision**: `@asciidocollab/shared/theme` becomes a second entry point, for the facts, the bundled themes and `print-appearance`. The main entry point no longer re-exports them. Only the theme editor and the print-style preview import it. What other code needs, such as `resolveThemePath` and the project's render options, stays in the main one.
 
+**Result**, same measurement after the change: one page loads that code, the project editor.
+
 **Alternatives considered**: *A new package*: a new workspace, layer and diagram for code that has one consumer today. *Loading the theme editor lazily*: does not help, because the main entry point brings the code along anyway.

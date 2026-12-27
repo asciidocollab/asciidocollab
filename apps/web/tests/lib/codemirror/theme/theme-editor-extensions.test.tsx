@@ -1,6 +1,6 @@
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { THEME_SETTINGS } from '@asciidocollab/shared';
+import { THEME_SETTINGS } from '@asciidocollab/shared/theme';
 import {
   buildThemeEditorExtensions,
   type BuildThemeEditorExtensionsOptions,

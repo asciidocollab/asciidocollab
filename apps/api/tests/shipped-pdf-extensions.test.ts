@@ -1,4 +1,4 @@
-import { canonicalThemeKey, themeSetting } from '@asciidocollab/shared';
+import { canonicalThemeKey, themeSetting } from '@asciidocollab/shared/theme';
 import {
   SHIPPED_PDF_EXTENSION_MANIFESTS,
   SHIPPED_PDF_EXTENSION_SOURCES,

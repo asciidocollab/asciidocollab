@@ -23,7 +23,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { RangeSetBuilder, type Extension } from '@codemirror/state';
-import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
 
 /** A bare or hash-prefixed 6-digit hex colour. */

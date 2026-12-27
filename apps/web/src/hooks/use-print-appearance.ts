@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';
-import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared';
-import type { AppearanceDiagnostic, AppearanceModel } from '@asciidocollab/shared';
+import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared/theme';
+import type { AppearanceDiagnostic, AppearanceModel } from '@asciidocollab/shared/theme';
 
 /**
  * The appearance the Print preview presents, resolved from the project's theme document.

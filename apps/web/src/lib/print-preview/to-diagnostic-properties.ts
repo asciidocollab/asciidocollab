@@ -11,7 +11,7 @@
  * neither belongs on the surface.
  */
 
-import type { AppearanceDiagnostic } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic } from '@asciidocollab/shared/theme';
 import type { ReportedDiagnostic } from '@/components/pdf-diagnostics';
 
 /**

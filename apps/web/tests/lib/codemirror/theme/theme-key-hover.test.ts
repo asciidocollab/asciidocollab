@@ -6,8 +6,8 @@ import {
   themeHoverLines,
   createThemeKeyHover,
 } from '@/lib/codemirror/theme/theme-key-hover';
-import { THEME_SETTINGS, canonicalThemeKey, themeSetting } from '@asciidocollab/shared';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { THEME_SETTINGS, canonicalThemeKey, themeSetting } from '@asciidocollab/shared/theme';
+import type { ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 
 // jsdom environment — the tooltip half of the module builds DOM nodes inside a mounted editor.
 

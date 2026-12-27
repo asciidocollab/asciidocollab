@@ -22,7 +22,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { load as loadAsciidoc } from 'asciidoctor';
-import { resolveAppearance } from '@asciidocollab/shared';
+import { resolveAppearance } from '@asciidocollab/shared/theme';
 import type { Page } from '@playwright/test';
 import { appearanceToCssProperties } from '@/lib/print-preview/appearance-to-css';
 import { faceMetricDeclarations, metricFamilyOf, planFontFaces } from '@/lib/print-preview/font-faces';

@@ -59,7 +59,7 @@ import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // The stand-ins' `browser.json`, for the reason `font-faces.ts` sets out beside the same import: the
 // manifest carries the evidence the conversion is auditable by, and none of it is read here.
 import base14Manifest from '@asciidocollab/asciidoc-pdf/assets/base14-fonts/browser.json';
-import type { AppearanceDiagnostic } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic } from '@asciidocollab/shared/theme';
 import { FACE_STYLES } from './font-faces';
 import type { FaceMetricOverrides, FaceRegistration, FaceStyle, FontPlan } from './font-faces';
 

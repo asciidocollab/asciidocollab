@@ -1,7 +1,7 @@
 /* @jest-environment jsdom */
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import type { ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import {
   themeDiagnostics,
   createThemeDiagnosticsSource,

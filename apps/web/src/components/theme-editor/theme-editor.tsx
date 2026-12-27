@@ -27,7 +27,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
 import { AlertTriangle } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { buildThemeEditorExtensions } from '@/lib/codemirror/theme/theme-editor-extensions';
 import { minimapExtension } from '@/lib/codemirror/editor-extensions';

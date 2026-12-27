@@ -29,7 +29,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { resolveAppearance } from '@asciidocollab/shared';
+import { resolveAppearance } from '@asciidocollab/shared/theme';
 import { appearanceToCssProperties } from '@/lib/print-preview/appearance-to-css';
 import { planFontFaces } from '@/lib/print-preview/font-faces';
 import { resolveFaceMetrics } from '@/lib/print-preview/font-metrics';

@@ -1,4 +1,8 @@
-/** @file Barrel for the project-level render-configuration model, validation, and resolver. */
+/**
+ * @file Barrel for the project-level render-configuration model, validation, and resolver.
+ *
+ * What is known about theme settings lives in this folder too, but is exported from `../theme.ts`.
+ */
 
 export {
   renderConfigSchema,
@@ -29,19 +33,3 @@ export {
   RENDER_OPTION_CATALOG,
   type ResolvedRenderConfig,
 } from './resolve';
-// The theme-setting catalogue driving completion, inline widgets and validation in the theme editor.
-// Structure is GENERATED from the vendored gem; prose is hand-maintained and merged in.
-export {
-  THEME_SETTINGS,
-  THEME_CATEGORIES,
-  themeSetting,
-  themeSettingsFor,
-  isKnownThemeKey,
-  isPlausibleThemeKey,
-  canonicalThemeKey,
-} from './theme-catalogue';
-export { extensionThemeSettings } from './extension-theme-keys';
-export { THEME_DESCRIPTOR_GEM_VERSION } from './theme-descriptors.generated';
-export type { ThemeSettingDescriptor, ThemeValueKind, GeneratedThemeDescriptor } from './theme-descriptor-types';
-// A verbatim copy of the gem's default theme, the starting point a newly created theme is seeded from.
-export { DEFAULT_THEME_YAML, DEFAULT_THEME_GEM_VERSION } from './default-theme.generated';

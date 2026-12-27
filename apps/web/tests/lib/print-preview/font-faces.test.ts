@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { defaultAppearance, MAX_FONT_FAMILY_LENGTH, resolveAppearance } from '@asciidocollab/shared';
-import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared';
+import { defaultAppearance, MAX_FONT_FAMILY_LENGTH, resolveAppearance } from '@asciidocollab/shared/theme';
+import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared/theme';
 import {
   CATALOGUE_FAMILIES,
   CATALOGUE_FONT_BASE,

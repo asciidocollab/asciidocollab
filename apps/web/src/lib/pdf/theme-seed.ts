@@ -11,7 +11,7 @@
  * byte-identical to what they saw before creating the file, so every subsequent difference is
  * something they did.
  */
-import { DEFAULT_THEME_GEM_VERSION, DEFAULT_THEME_YAML } from '@asciidocollab/shared';
+import { DEFAULT_THEME_GEM_VERSION, DEFAULT_THEME_YAML } from '@asciidocollab/shared/theme';
 
 /**
  * A short header explaining where the content came from, prepended to the copy.

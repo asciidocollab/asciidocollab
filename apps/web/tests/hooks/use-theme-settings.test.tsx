@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
-import { THEME_SETTINGS, type PdfExtensionCatalogueEntry, type RenderConfig } from '@asciidocollab/shared';
+import { type PdfExtensionCatalogueEntry, type RenderConfig } from '@asciidocollab/shared';
+import { THEME_SETTINGS } from '@asciidocollab/shared/theme';
 import { useThemeSettings } from '@/hooks/use-theme-settings';
 
 const mockUsePdfExtensions = jest.fn();

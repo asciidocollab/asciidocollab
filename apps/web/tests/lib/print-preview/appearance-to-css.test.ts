@@ -5,8 +5,8 @@ import {
   MAX_FONT_FAMILY_LENGTH,
   defaultAppearance,
   resolveAppearance,
-} from '@asciidocollab/shared';
-import type { AppearanceModel } from '@asciidocollab/shared';
+} from '@asciidocollab/shared/theme';
+import type { AppearanceModel } from '@asciidocollab/shared/theme';
 import {
   PRINT_CSS_PROPERTIES,
   appearanceToCssProperties,

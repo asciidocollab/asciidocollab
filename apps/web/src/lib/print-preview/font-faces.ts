@@ -26,7 +26,7 @@
  * built from {@link CATALOGUE_FONT_BASE} and a file name out of the committed manifest.
  */
 
-import type { AppearanceDiagnostic, FontRequirement, FontSourceKind } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic, FontRequirement, FontSourceKind } from '@asciidocollab/shared/theme';
 import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // The stand-ins' `browser.json` and not their `manifest.json`: the manifest is an audit record as
 // much as a lookup table — a content hash, a source hash, a byte count and the two dozen divergent

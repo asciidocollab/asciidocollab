@@ -1,6 +1,6 @@
 import { EditorState } from '@codemirror/state';
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { createThemeKeyCompletionSource } from '@/lib/codemirror/completions/theme-key';
 
 const source = createThemeKeyCompletionSource(() => THEME_SETTINGS);

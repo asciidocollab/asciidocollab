@@ -22,7 +22,7 @@
  * wrong, and driving a real CodeMirror hover to ask it would test the framework instead.
  */
 import { hoverTooltip, type Tooltip } from '@codemirror/view';
-import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
 import type { ThemeSettingsGetter } from '@/lib/codemirror/completions/theme-key';
 

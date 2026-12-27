@@ -11,7 +11,7 @@
  * `heading.heading.font-color` once the indentation is accounted for.
  */
 import type { CompletionSource, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { canonicalThemeKey, themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { canonicalThemeKey, themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared/theme';
 import { themeCursorContext } from '@/lib/codemirror/theme/theme-yaml';
 
 /** Supplies the settings currently valid, which widens when a project enables an extension. */
