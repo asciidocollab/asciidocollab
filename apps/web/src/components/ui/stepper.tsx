@@ -86,6 +86,12 @@ function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
       keyDown.current = false;
       onStepEnd();
     },
+    // The key comes up elsewhere then.
+    onBlur: () => {
+      if (!keyDown.current) return;
+      keyDown.current = false;
+      onStepEnd();
+    },
     onClick: () => {
       // The click that ends the holding is not one step more.
       if (held.current) {
@@ -235,7 +241,7 @@ export interface StepperInputProperties {
    * @returns Whether there was a number to step from. If not, what was typed stays.
    */
   onStep: (by: number, from: string) => boolean;
-  // Called when a key that steps comes up.
+  // Called when a key that steps comes up, and on leaving the field.
   onStepEnd: () => void;
   /**
    * Sets what was typed.
@@ -282,6 +288,8 @@ export function StepperInput({ value, number, onStep, onStepEnd, onCommit, label
       onKeyUp={(event) => {
         if (Object.hasOwn(STEP_KEYS, event.key)) onStepEnd();
       }}
+      // A key that is still down comes up elsewhere.
+      onBlur={onStepEnd}
       className={cn("rounded-none border-y-0 bg-transparent text-center tabular-nums focus-visible:ring-inset", INPUT_SIZES[size])}
     />
   );

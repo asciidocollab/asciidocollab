@@ -259,4 +259,18 @@ describe('a stepper whose value is typed too', () => {
     fireEvent.keyUp(larger(), { key: 'Enter' });
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
+
+  test('ends the presses of a held key when the focus leaves before it comes up', () => {
+    const onEnd = jest.fn();
+    render(<Length onEnd={onEnd} />);
+    fireEvent.blur(larger());
+    expect(onEnd).not.toHaveBeenCalled();
+    fireEvent.keyDown(larger(), { key: 'Enter' });
+    fireEvent.click(larger());
+    fireEvent.blur(larger());
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    press('ArrowUp');
+    fireEvent.blur(value());
+    expect(onEnd).toHaveBeenCalledTimes(2);
+  });
 });

@@ -72,6 +72,18 @@ describe('ColourArea', () => {
     expect(colourNow()).toBe('0000FF');
   });
 
+  it('ends a movement when the focus leaves before the key comes up, and leaves a drag alone', () => {
+    const onEnd = jest.fn();
+    render(<Area start="FF0000" onEnd={onEnd} />);
+    const area = screen.getByRole('slider', { name: AREA });
+    fireEvent.blur(area);
+    expect(onEnd).not.toHaveBeenCalled();
+    fireEvent.keyDown(area, { key: 'ArrowLeft' });
+    fireEvent.blur(area);
+    fireEvent.blur(area);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('moves with the arrow keys, further with Shift, and says the value', () => {
     const onEnd = jest.fn();
     render(<Area start="FF0000" onEnd={onEnd} />);
@@ -204,6 +216,19 @@ describe('ColourField', () => {
     expect(outside).toHaveBeenCalledTimes(1);
     fireEvent.blur(code);
     expect(onText).not.toHaveBeenCalled();
+  });
+
+  it('leaves the area closed once the colour can be changed again', () => {
+    const field = (disabledReason?: string) => (
+      <ColourField label="Text colour" state={{ kind: 'unset' }} text="" onPick={jest.fn()} onText={jest.fn()} disabledReason={disabledReason} />
+    );
+    const { rerender } = render(field());
+    fireEvent.click(swatch());
+    expect(screen.getByRole('slider', { name: AREA })).toBeInTheDocument();
+    rerender(field('The connection is away'));
+    rerender(field());
+    expect(swatch()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('slider', { name: AREA })).toBeNull();
   });
 
   it('changes nothing for a reader', () => {

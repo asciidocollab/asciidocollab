@@ -79,6 +79,8 @@ function paintedColour(state: ColourState): string | undefined {
 export function ColourField({ label, state, text, onPick, onText, onNone, swatches, open = false, disabledReason, "aria-describedby": describedBy }: ColourFieldProperties) {
   const swatch = React.useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = React.useState(false);
+  // The area does not come back by itself, with the focus, when the colour can be changed again.
+  if (picking && disabledReason) setPicking(false);
   const { pending, adjust, end } = useAdjustment(onPick);
   const shown: ColourState = pending === undefined ? state : { kind: "colour", colour: pending };
   const colour = paintedColour(shown);

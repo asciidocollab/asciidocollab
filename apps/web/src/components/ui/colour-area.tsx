@@ -83,15 +83,25 @@ export function ColourArea({ label, value, swatches, onChange, onChangeEnd }: Co
     onChange(hsvToHex(next));
   };
   const { hue, strength, brightness } = picked;
+  const isKeyDown = React.useRef(false);
   const onKeys = (moves: (by: number) => Record<string, Hsv>) => ({
     onKeyDown: (event: React.KeyboardEvent) => {
       const next = moves(event.shiftKey ? LARGE_STEP : 1);
       if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(next, event.key)) return;
       event.preventDefault();
+      isKeyDown.current = true;
       pick(next[event.key]);
     },
     onKeyUp: (event: React.KeyboardEvent) => {
-      if (event.key.startsWith("Arrow")) onChangeEnd();
+      if (!event.key.startsWith("Arrow")) return;
+      isKeyDown.current = false;
+      onChangeEnd();
+    },
+    // The key comes up elsewhere then. Without one, a drag in the other part can have begun, and that goes on.
+    onBlur: () => {
+      if (!isKeyDown.current) return;
+      isKeyDown.current = false;
+      onChangeEnd();
     },
   });
 
