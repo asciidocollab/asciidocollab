@@ -64,11 +64,11 @@ The live sample currently receives only the edited theme, so any theme extending
 
 **Decision**:
 
-- The sample's snapshot includes every project theme in the chain. They come from the existing auxiliary text cache, which already holds all theme files and refreshes on every content change.
+- The sample's snapshot includes every project theme in the chain. They come from the existing auxiliary text cache, which refreshes on every content change. Today it holds only files named `*-theme.yml` or `*-theme.yaml`, while a parent may have any `.yml` name, such as `./colors.yml`. Without that parent the renderer drops the whole theme, so the cache also fetches each project file that a chain names, and those files' own parents. It does not fetch every `.yml` file of the project. The sample, the print-style preview and exports all read this cache, and an export waits until the chain is loaded.
 - Fonts and pictures named anywhere in the chain are fetched for the sample and the export. The renderer resolves all of them from the folder of the **selected** theme, not of the parent that names them (`theme.__dir__`), and so does the collector.
 - The print-style preview layers the same chain instead of reporting it as unsupported.
 - Only `.yml` files can be extended by path: the loader adds `-theme.yml` to any other name, so `./house-theme.yaml` never resolves. A `.yaml` parent is reported, and is not offered as a parent.
-- A parent path is resolved by the existing sandbox path resolver; anything outside the project is refused and reported. A chain is limited to 32 files, and all its files **share** one size and expansion allowance, so that 32 files cannot cost 32 times as much.
+- A parent path is resolved by the web app's existing sandbox path resolver, which `loadThemeChain` receives as an input because `packages/shared` cannot import from an app. There is no second path check. Anything outside the project is refused and reported. A chain is limited to 32 files, and all its files **share** one size and expansion allowance, so that 32 files cannot cost 32 times as much.
 
 ## R6. Changing one value in the file
 

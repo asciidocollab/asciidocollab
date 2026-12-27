@@ -40,7 +40,7 @@ It is **one delivery: one branch and one pull request**. Inside it, work is orde
 | V, VI Tokens, isolation | Controls use `components/ui` and tokens. Colours from a theme appear only in swatches |
 | VII Preferences | View choice stays in the browser and never alters the file |
 | VIII Pipeline integrity | Sanitising and scroll sync are not touched. The print-style preview gains parent themes and passes through the same sanitiser |
-| IX Untrusted input | A theme is untrusted: parents resolve only inside the project, with limits on size, expansion and chain length. Font files are read only in the browser, by the existing bounds-checked reader. Swatches take a parsed colour, never raw text. Everything written into the file is encoded as a YAML value |
+| IX Untrusted input | A theme is untrusted: parents resolve only inside the project, through the web app's one path check, which the chain loader receives as an input. A whole chain shares one limit on size and one on expansion, and has a limit on length. Font files are read only in the browser, by the existing bounds-checked reader. Swatches take a parsed colour, never raw text. Everything written into the file is encoded as a YAML value |
 | X Client-side | Everything runs in the browser. The documentation download is a developer's command, never part of the product or a build |
 | XI, XV Fidelity | Facts and inherited values are compared with the engine. A new theme file and themes with parents join the parity suite |
 | XII Determinism | Generated files are byte-stable and checked in the gate |
@@ -98,7 +98,7 @@ packages/asciidoc-pdf/tests/integration/   # facts and chains against the engine
 apps/web/src/
 ├── lib/theme-editing/                     # new: plan-theme-edit, apply-theme-edit, project-fonts, parent-change
 ├── lib/codemirror/theme/                  # value buttons and popup; warnings use judgeValue
-├── lib/pdf/                               # theme-seed.ts short file; collect-referenced-assets.ts follows parents; theme-preview-sample.ts role line
+├── lib/pdf/                               # theme-seed.ts short file; collect-referenced-assets.ts and auxiliary-text-cache.ts follow parents; theme-preview-sample.ts role line
 ├── lib/print-preview/                     # parents in the print-style preview
 ├── components/ui/                         # colour-area.tsx and colour-field.tsx new; anchored-panel.tsx opens upwards too; search-select.tsx new; stepper.tsx gains StepperInput
 ├── components/theme-editor/
@@ -140,6 +140,7 @@ Phase 2 depends on 1, 3 on 2, and 4 on 3. Phases 5 and 6 depend on 4.
 | The engine test becomes slow | Its time is measured first; settings are batched, never dropped |
 | Existing themes get new warnings | Every new warning is tested against the renderer; all themes in the repository must stay free of false ones |
 | Opening in Design breaks tools that expect the YAML editor | `apps/web/e2e/demo/site/themes.video.ts` and existing e2e specs select the YAML view first |
+| A parent whose name does not end in `-theme.yml` is not loaded today, and the export then drops the whole theme | The auxiliary text cache follows the chain and fetches the files it names; exports wait for them (research R5, T018) |
 | Another branch works on issue #102 (theme missing in an early export) | Not part of this feature. Both use the auxiliary text cache, so rebase before touching it |
 
 ## Complexity Tracking

@@ -66,7 +66,7 @@ A second result of the parse that `ParsedTheme` comes from, never of another rea
 
 ## ThemeChain
 
-The edited theme and all its ancestors in load order. Each entry has a name, a kind (`bundled` or `project`), its path and text, and a state: `loaded`, `missing`, `unreadable`, `outside-project`, `unsupported-name`, `repeated` or `too-many`. With any project parent missing or unreadable, the chain is `broken` and inherited values are `unknown`.
+The edited theme and all its ancestors in load order. Each entry has a name, a kind (`bundled` or `project`), its path and text (a `missing` entry keeps its path, so that it can be fetched), and a state: `loaded`, `missing`, `unreadable`, `outside-project`, `unsupported-name`, `repeated` or `too-many`. With any project parent missing or unreadable, the chain is `broken` and inherited values are `unknown`.
 
 ## EffectiveSetting
 

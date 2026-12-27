@@ -4,7 +4,9 @@
 
 ```ts
 readThemeSource(text): ThemeSource                            // from the parser's one reading of the text
-loadThemeChain({ path, text, readTheme }): ThemeChain        // readTheme: (projectPath) => string | undefined
+loadThemeChain({ path, text, resolvePath, readTheme }): ThemeChain
+    // resolvePath: (fromPath, target) => projectPath | undefined, undefined when it leaves the project
+    // readTheme: (projectPath) => string | undefined
 effectiveSettings(source, chain, facts, projectOptions): ReadonlyMap<string, EffectiveSetting>
 planThemeEdit(text, edit, facts, takenNames): { edits: TextEdit[] } | { refused: Reason }
 previewParentChange(source, chain, edit): ChangedValue[]     // what would look different
@@ -24,6 +26,8 @@ previewParentChange(source, chain, edit): ChangedValue[]     // what would look 
 
 **Fonts and pictures**: `collect-referenced-assets.ts` collects them from every theme in the chain, for the sample and for exports, resolved from the selected theme's folder.
 
-**Limits**: a chain has at most 32 files. The parser's size limit applies to each file, and the expansion limits apply to the chain as a whole.
+**Parent files**: `loadThemeChain` reads no files and checks no paths itself. The web app passes its sandbox path resolver as `resolvePath` and the auxiliary text cache as `readTheme`. A parent the cache does not hold is `missing` and carries its project path, so the cache can fetch it if the project has it, whatever its `.yml` name.
+
+**Limits**: a chain has at most 32 files. All its files share one size limit and one expansion limit, the ones the parser applies to a single file today.
 
 **Agreement with the renderer**: an engine test compares `effectiveSettings` with the engine's own loaded theme for every theme in the repository and for chains by path, by name, as a list, with `!important`, repeated and circular.
