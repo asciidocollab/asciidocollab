@@ -31,6 +31,7 @@ function PartField({ settingKey, form, shown, onValue, ...basics }: PartProperti
       {...basics}
       form={field}
       shown={shown}
+      onFont={onValue}
       onText={(text, adjustment) => {
         const value = typedValue([form], text);
         if (value !== undefined) onValue(value, adjustment);

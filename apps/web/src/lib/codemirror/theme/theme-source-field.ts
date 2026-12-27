@@ -109,7 +109,9 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
     const text = state.doc.toString();
     const { problem, ...source } = readThemeSource(text);
     if (problem === undefined) return { source, readable: text };
-    return { source: { ...value.source, definitions: moved(value.source.definitions, changes, state.doc), problem }, problem, readable: value.readable };
+    const definitions = moved(value.source.definitions, changes, state.doc);
+    // It is another file when nothing is left of the one before.
+    return definitions.length === 0 ? readOpenTheme(text) : { source: { ...value.source, definitions, problem }, problem, readable: value.readable };
   },
 });
 

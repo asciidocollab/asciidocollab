@@ -10,7 +10,7 @@
  */
 
 import { isAlias, isMap, isNode, isScalar, isSeq, type Pair, type YAMLMap } from 'yaml';
-import { findSetting } from '../render-config/theme-catalogue';
+import { judgeKey } from '../render-config/theme-catalogue';
 import type { SettingFact } from '../render-config/setting-fact';
 import { DEPRECATED_THEME_CATEGORIES } from './deprecated-keys.generated';
 import {
@@ -309,6 +309,6 @@ export function readThemeSource(text: string, facts?: readonly SettingFact[]): T
     families: fontFamilies,
     mergesFamilies: fontCatalogueMerges,
     repeated: [...definitions, ...blocks].filter(({ replacedBy }) => replacedBy !== undefined),
-    unrecognised: definitions.filter(({ path }) => findSetting(path.join('.'), facts) === undefined),
+    unrecognised: definitions.filter(({ path }) => judgeKey(path.join('.'), facts).state !== 'known'),
   };
 }

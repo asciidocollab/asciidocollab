@@ -19,6 +19,14 @@ describe('the settings of a theme file with a mistake in it', () => {
   });
 });
 
+it('reads the parts of a text that takes the place of the whole one', () => {
+  const state = EditorState.create({ doc: 'link:\n  font-size: 12\n', extensions: [themeSourceField] });
+  const { source, readable } = state.update({ changes: { from: 0, to: state.doc.length, insert: 'code: [\npage:\n  size: A4\n' } }).state.field(themeSourceField);
+  expect(source.definitions.map(({ path }) => path.join('.'))).toEqual(['page.size']);
+  expect(readable).toContain('size: A4');
+  expect(readable).not.toContain('link');
+});
+
 it('forgets a setting that is deleted while the rest cannot be read', () => {
   const state = EditorState.create({ doc: 'base:\n  font-size: 12\npage:\n  size: A4\n', extensions: [themeSourceField] });
   const from = state.doc.line(3).from;

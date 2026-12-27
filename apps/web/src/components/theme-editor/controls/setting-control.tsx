@@ -125,6 +125,7 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
           const value = typedValue(fact.forms, text);
           if (value !== undefined) setValue(value, adjustment);
         }}
+        onFont={setValue}
         onProjectFont={(font) => apply({ kind: 'use-project-font', key: settingKey, font })}
       />
     );

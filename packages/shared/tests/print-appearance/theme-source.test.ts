@@ -219,6 +219,8 @@ describe('what a theme has that means nothing', () => {
   it('gives the names that are no settings, but not those that are', () => {
     const { unrecognised } = readThemeSource('page:\n  layuot: portrait\n  layout: portrait\nrole:\n  x:\n    font-color: FF0000\nbrand: AABBCC\n');
     expect(unrecognised.map(({ path: written }) => written.join('.'))).toEqual(['page.layuot', 'brand']);
+    // The renderer tells capitals from small letters.
+    expect(readThemeSource('Base:\n  font-color: B03A2E\nbase:\n  font_size: 9\nrole:\n  Warn:\n    font-size: 9\n').unrecognised.map(({ path: written }) => written.join('.'))).toEqual(['Base.font-color']);
   });
 });
 

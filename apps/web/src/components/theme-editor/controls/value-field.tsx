@@ -53,6 +53,12 @@ interface ValueFieldProperties extends FieldBasics {
    */
   onText: (text: string, adjustment?: symbol) => void;
   /**
+   * Called with a font of the theme that was chosen.
+   *
+   * @param name - Its name, which is a text even when it looks like something else.
+   */
+  onFont: (name: string) => void;
+  /**
    * Called with a font of the project that the theme may not have yet.
    *
    * @param font - The font to declare and use.
@@ -207,7 +213,7 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
   ];
 }
 
-function FontValue({ shown, onText, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
+function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
   const { families, path, projectFonts } = basics.theme;
   const files = projectFonts?.files;
   const missing = (family: ThemeFontFamily) => (files === undefined ? [] : missingFiles(family, path, files));
@@ -226,7 +232,7 @@ function FontValue({ shown, onText, onProjectFont, form: _form, ...basics }: Val
         text={isKnown || BUILT_IN_FONTS.has(shown.text) || shown.text === '' ? shown.text : `${shown.text} (not available)`}
         onChoose={(value) => {
           const font = projectFonts?.fonts.find(({ name }) => value === PROJECT + name);
-          if (font === undefined) onText(value);
+          if (font === undefined) onFont(value);
           else onProjectFont?.(font);
         }}
       />

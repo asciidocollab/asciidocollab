@@ -298,6 +298,14 @@ describe('the control of a setting', () => {
     expect(screen.getByText(/To add a font of the project, choose it in any setting for a font.*in the YAML/)).toBeInTheDocument();
   });
 
+  it.each([['Brand #2', "'Brand #2'"], ['2024', "!!str '2024'"]])('chooses a font by its name, whatever that would mean as a value: %s', (name, written) => {
+    const catalogue = `font:\n  catalog:\n    merge: true\n    '${name}': brand.ttf\n`;
+    open('base.font-family', catalogue, { inline: true });
+    fireEvent.click(screen.getByRole('option', { name }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(file()).toBe(`${catalogue}base:\n  font-family: ${written}\n`);
+  });
+
   it('says so when a theme has no fonts of its own', () => {
     render(<EditableTheme settingKey="font.catalog" start={'font:\n  catalog: {}\n'} />);
     expect(screen.getByText('No fonts yet')).toBeInTheDocument();

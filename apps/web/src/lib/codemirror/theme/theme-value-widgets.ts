@@ -11,7 +11,7 @@
  */
 import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { findSetting, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
+import { judgeKey, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { settingName } from '@/lib/theme-editing/setting-text';
 import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-source-field';
 
@@ -87,8 +87,8 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
   const places: ThemeValuePlace[] = [];
   for (const definition of settingsWithPlace(openThemeSource(state), state.doc)) {
     if (definition.replacedBy !== undefined) continue;
-    const found = findSetting(definition.path.join('.'), contributed);
-    if (found === undefined) continue;
+    const found = judgeKey(definition.path.join('.'), contributed);
+    if (found.state !== 'known') continue;
     const { fact, family } = found;
     const [{ kind }] = fact.forms;
     if (kind === 'map' || kind === 'unknown') continue;
