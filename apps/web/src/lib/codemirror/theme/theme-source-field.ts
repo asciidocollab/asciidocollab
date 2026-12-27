@@ -15,6 +15,8 @@ export interface OpenThemeSource {
   readonly source: ThemeSource;
   /** Why the text cannot be read at present, if so. */
   readonly problem?: ThemeSource['problem'];
+  /** The last text that could be read. For a file that never could be, it is what can be read of it. */
+  readonly readable: string;
 }
 
 /** The definitions that are still there after a change, where they are now. */
@@ -49,16 +51,17 @@ function sectionsOf(text: string): { readonly text: string; readonly from: numbe
 /** How often a piece is tried again without the lines from its mistake on. */
 const MOST_CUTS = 4;
 
-/** The settings of a piece of a file, or of the lines in it above a mistake. */
-function readPiece(text: string): readonly ThemeDefinition[] {
+/** The settings of a piece of a file, or of the lines in it above a mistake, and those lines. */
+function readPiece(text: string): { readonly definitions: readonly ThemeDefinition[]; readonly readable: string } {
   let lines = text.trimEnd().split('\n');
   for (let cuts = 0; cuts <= MOST_CUTS; cuts += 1) {
-    const { definitions, problem } = readThemeSource(lines.join('\n'));
-    if (problem === undefined) return definitions;
+    const readable = lines.join('\n');
+    const { definitions, problem } = readThemeSource(readable);
+    if (problem === undefined) return { definitions, readable };
     // What is not closed is noticed only below it.
     lines = lines.slice(0, Math.min(problem.line ?? lines.length, lines.length) - 1);
   }
-  return [];
+  return { definitions: [], readable: '' };
 }
 
 /**
@@ -70,14 +73,17 @@ function readPiece(text: string): readonly ThemeDefinition[] {
 export function readOpenTheme(text: string): OpenThemeSource {
   const source = readThemeSource(text);
   const { problem } = source;
-  if (problem === undefined) return { source };
+  if (problem === undefined) return { source, readable: text };
   let line = 0;
+  const pieces: string[] = [];
   const definitions = sectionsOf(text).flatMap((section) => {
     const before = line;
     line += section.text.split('\n').length - 1;
-    return readPiece(section.text).map((definition) => placedAt(definition, section.from, before));
+    const { definitions: found, readable } = readPiece(section.text);
+    pieces.push(readable);
+    return found.map((definition) => placedAt(definition, section.from, before));
   });
-  return { source: { ...source, definitions }, problem };
+  return { source: { ...source, definitions }, problem, readable: pieces.join('\n') };
 }
 
 /** A setting of a piece of a file, with its place in the whole one. */
@@ -100,9 +106,10 @@ export const themeSourceField = StateField.define<OpenThemeSource>({
   create: ({ doc }) => readOpenTheme(doc.toString()),
   update: (value, { docChanged, changes, state }) => {
     if (!docChanged) return value;
-    const { problem, ...source } = readThemeSource(state.doc.toString());
-    if (problem === undefined) return { source };
-    return { source: { ...value.source, definitions: moved(value.source.definitions, changes, state.doc), problem }, problem };
+    const text = state.doc.toString();
+    const { problem, ...source } = readThemeSource(text);
+    if (problem === undefined) return { source, readable: text };
+    return { source: { ...value.source, definitions: moved(value.source.definitions, changes, state.doc), problem }, problem, readable: value.readable };
   },
 });
 

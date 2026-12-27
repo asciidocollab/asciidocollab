@@ -113,9 +113,11 @@ export function createThemeKeyCompletionSource(getSettings: ThemeSettingsGetter)
       // Only a setting that takes words has a closed set of values worth offering; a colour or a length
       // has no list, and inventing one would be a guess presented as authority.
       const fact = findSetting(cursor.key, getSettings())?.fact;
-      const words = fact === undefined ? [] : wordsOf(fact.forms);
-      if (fact === undefined || words.length === 0) return null;
-      if (!context.explicit && cursor.typed === '') return null;
+      if (fact === undefined || (!context.explicit && cursor.typed === '')) return null;
+      // Enter takes the first word, so there may be none that is something else than what was typed, such as a length.
+      const typed = cursor.typed.toLowerCase();
+      const words = wordsOf(fact.forms).filter((word) => word.toLowerCase().startsWith(typed));
+      if (words.length === 0) return null;
       return {
         from: cursor.from,
         options: words.map((label) => ({ label, type: 'enum', detail: wordLabel(fact.key, label) })),

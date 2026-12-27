@@ -47,6 +47,18 @@ describe('useAdjustment', () => {
     expect(write).toHaveBeenCalledTimes(1);
   });
 
+  it('writes with the function there was when the movement began, or began again after a pause', () => {
+    const [first, second] = [jest.fn(), jest.fn()];
+    const { result, rerender } = renderHook(({ write }) => useAdjustment<number>(write), { initialProps: { write: first } });
+    act(() => result.current.adjust(1));
+    rerender({ write: second });
+    act(() => result.current.adjust(2));
+    act(() => jest.advanceTimersByTime(ADJUSTMENT_PAUSE_MS));
+    act(() => result.current.adjust(3));
+    act(() => result.current.end());
+    expect([first.mock.calls, second.mock.calls].map((calls) => calls.map(([value]) => value))).toEqual([[2], [3]]);
+  });
+
   it('writes what is waiting when the control goes away', () => {
     const { write, result, unmount } = start();
     act(() => result.current.adjust(5));

@@ -12,6 +12,8 @@ import type { ControlTheme } from './controls/value-field';
 export interface EffectiveThemeInput {
   /** The theme's text at present. */
   readonly text: string;
+  /** Gives the last text that could be read, for while the present one cannot be. */
+  readonly getReadable?: () => string | undefined;
   /** Its place in the project, with or without the leading slash the file tree gives it. */
   readonly path: string;
   /** The project, for the fonts in it. */
@@ -52,7 +54,7 @@ const NOTHING_READ: { readonly text: string; readonly source: ThemeSource } = { 
  * @param input - The theme and what is around it.
  * @returns The settings, or undefined while nothing needs them.
  */
-export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, projectOptions, isNeeded }: EffectiveThemeInput): EffectiveTheme | undefined {
+export function useEffectiveTheme({ text, getReadable, path, projectId, themeFiles, facts, projectOptions, isNeeded }: EffectiveThemeInput): EffectiveTheme | undefined {
   const themePath = path.replace(/^\/+/, '');
   const projectFonts = useProjectFonts(projectId, themePath);
   const getThemeFiles = themeFiles?.getAuxiliaryFiles;
@@ -61,7 +63,11 @@ export function useEffectiveTheme({ text, path, projectId, themeFiles, facts, pr
   const source = useMemo(() => (isNeeded ? readThemeSource(text, facts) : undefined), [text, facts, isNeeded]);
   // While somebody types, the text cannot be read at every moment.
   const lastRead = useRef(NOTHING_READ);
-  if (source !== undefined && source.problem === undefined && source !== lastRead.current.source) lastRead.current = { text, source };
+  if (source?.problem !== undefined) {
+    // It can have changed since the settings were needed last.
+    const readable = getReadable?.() ?? lastRead.current.text;
+    if (readable !== lastRead.current.text) lastRead.current = { text: readable, source: readThemeSource(readable, facts) };
+  } else if (source !== undefined && source !== lastRead.current.source) lastRead.current = { text, source };
   const read = isNeeded ? lastRead.current : undefined;
 
   const worked = useMemo(() => {

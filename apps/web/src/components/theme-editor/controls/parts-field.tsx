@@ -130,6 +130,8 @@ interface NamedPartsFieldProperties extends FieldBasics {
   forms: readonly ValueForm[];
   /** One value for each name, all empty when the file has something else. */
   shown: readonly ShownValue[];
+  /** What the file has as a whole. When it changes, what was entered for some of the parts is out of date. */
+  current: string;
   /**
    * Called when every part has a value.
    *
@@ -145,8 +147,9 @@ interface NamedPartsFieldProperties extends FieldBasics {
  * @param props - The parts and what to call.
  * @returns One field for each. The file changes when none is empty.
  */
-export function NamedPartsField({ settingKey, names, forms, shown, onList, ...basics }: NamedPartsFieldProperties) {
-  const [drafts, setDrafts] = useState<ReadonlyMap<number, ThemeValue>>(new Map());
+export function NamedPartsField({ settingKey, names, forms, shown, current, onList, ...basics }: NamedPartsFieldProperties) {
+  const [{ drafts, of }, setEntered] = useState<{ readonly drafts: ReadonlyMap<number, ThemeValue>; readonly of: string }>({ drafts: new Map(), of: current });
+  if (of !== current) setEntered({ drafts: new Map(), of: current });
   return (
     <div className={GRID}>
       {names.map((name, index) => {
@@ -163,12 +166,9 @@ export function NamedPartsField({ settingKey, names, forms, shown, onList, ...ba
               onValue={(value, adjustment) => {
                 const values = names.map((_, at) => (at === index ? value : (drafts.get(at) ?? shown[at].written)));
                 const complete = values.flatMap((part) => (part === undefined || part === null || part === '' ? [] : [part]));
-                if (complete.length < names.length) {
-                  setDrafts(new Map(drafts).set(index, value));
-                  return;
-                }
-                setDrafts(new Map());
-                onList(complete, adjustment);
+                // They stay until the file has them, as they can be refused.
+                setEntered({ drafts: new Map(drafts).set(index, value), of: current });
+                if (complete.length === names.length) onList(complete, adjustment);
               }}
             />
           </PartRow>

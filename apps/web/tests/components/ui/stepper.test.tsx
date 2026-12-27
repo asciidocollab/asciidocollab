@@ -192,7 +192,9 @@ describe('a stepper whose value is typed too', () => {
     const held = Number.parseFloat(value().getAttribute('aria-valuenow') ?? '');
     expect(held).toBeGreaterThan(12);
     expect(onEnd).not.toHaveBeenCalled();
+    // A finger that is lifted leaves the button as well, before the click.
     fireEvent.pointerUp(larger());
+    fireEvent.pointerLeave(larger());
     fireEvent.click(larger());
     wait(1000);
     expect(value()).toHaveValue(`${held}pt`);

@@ -100,7 +100,12 @@ describe('theme key completion — values', () => {
   });
 
   it('offers value completions once the author starts typing', () => {
-    expect(labels('page:\n  layout: land')).toEqual(['portrait', 'landscape']);
+    expect(labels('page:\n  layout: land')).toEqual(['landscape']);
+    expect(labels('page:\n  size: let')).toEqual(['LETTER']);
+  });
+
+  it.each(['image:\n  caption:\n    max-width: 50%', 'footnotes:\n  margin-top: 12', 'page:\n  size: bananas'])('leaves a value alone that no word begins with: %j', (text) => {
+    expect(complete(text)).toBeNull();
   });
 
   it('replaces the typed value rather than appending to it', () => {

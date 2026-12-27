@@ -136,6 +136,21 @@ describe('the control of a value in the YAML', () => {
     expect(text(view)).toBe(before);
   });
 
+  it('opens in a text that cannot be read, with the values of before', () => {
+    const view = open();
+    act(() => view.dispatch({ changes: { from: text(view).indexOf('1A4E8A'), to: text(view).indexOf('1A4E8A') + 6, insert: '0B7285' } }));
+    act(() => view.dispatch({ changes: { from: text(view).length, insert: 'code: [\n' } }));
+    press('Links and inline, link colour');
+    expect(within(popup()).getByRole('textbox')).toHaveValue('0B7285');
+    expect(within(popup()).getByRole('status')).toHaveTextContent(/must be corrected in the YAML first/);
+  });
+
+  it('opens in a file that could never be read, with what can be read of it', () => {
+    open(`${THEME}code: [\n`);
+    press('Links and inline, link colour');
+    expect(within(popup()).getByRole('textbox')).toHaveValue('1A4E8A');
+  });
+
   it('lets a viewer read everything and change nothing', () => {
     const view = open(THEME, { canEdit: false });
     press('Page, size');

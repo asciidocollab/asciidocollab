@@ -31,6 +31,9 @@ describe('setting a value that the file has', () => {
     ['keeps double quotes', 'base:\n  font-color: "333333"\n', set('base.font-color', '1A4E8A'), 'base:\n  font-color: "1A4E8A"\n'],
     ['keeps single quotes', "base:\n  font-family: 'Noto Serif'\n", set('base.font-family', "It's"), "base:\n  font-family: 'It''s'\n"],
     ['writes a colour without quotes where they are not needed', 'link:\n  font-color: 333333\n', set('link.font-color', '1A4E8A'), 'link:\n  font-color: 1A4E8A\n'],
+    ['takes a colour with a hash and no quotes for no comment', 'link:\n  font-color: #333333\n', set('link.font-color', '1A4E8A'), 'link:\n  font-color: 1A4E8A\n'],
+    ['keeps the comment behind such a colour', 'link:\n  font-color: #333333  # brand\n', set('link.font-color', '1A4E8A'), 'link:\n  font-color: 1A4E8A  # brand\n'],
+    ['keeps such a colour beside what changes', 'link:\n  font-color: #333333 # brand\n  font-style: bold\n', set('link.font-style', 'italic'), 'link:\n  font-color: #333333 # brand\n  font-style: italic\n'],
     ['puts a colour of digits in quotes', 'link:\n  font-color: 1A4E8A\n', set('link.font-color', '112233'), "link:\n  font-color: '112233'\n"],
     ['writes a calculation as it is', 'code:\n  font-size: 9\n', set('code.font-size', '$base_font_size * 0.9'), 'code:\n  font-size: $base_font_size * 0.9\n'],
     ['uses the spelling that is there', 'heading_h2_font_color: 333333\n', set('heading.h2-font-color', 'AA0000'), 'heading_h2_font_color: AA0000\n'],
@@ -146,6 +149,7 @@ describe('resetting', () => {
   it.each<Case>([
     ['takes the setting out', 'base:\n  font-size: 12\n  font-color: 333333\n', reset('base.font-size'), 'base:\n  font-color: 333333\n'],
     ['takes an empty heading out', 'extends: default\nheading:\n  h2:\n    font-size: 12\nbase:\n  font-size: 9\n', reset('heading.h2-font-size'), 'extends: default\nbase:\n  font-size: 9\n'],
+    ['leaves nothing of a colour with a hash', 'link:\n  font-color: #333333\nbase:\n  font-size: 12\n', reset('link.font-color'), 'base:\n  font-size: 12\n'],
     ['keeps every comment', '# mine\nbase: # text\n  # how big\n  font-size: 12 # big\n  # end\nlink:\n  font-color: 333333\n', reset('base.font-size'), '# mine\n# text\n  # how big\n  # big\n  # end\nlink:\n  font-color: 333333\n'],
     ['takes every spelling out', 'base:\n  font-size: 12\n  font_size: 13\nbase_font_size: 14\nlink:\n  font-color: 333333\n', reset('base.font-size'), 'link:\n  font-color: 333333\n'],
     ['keeps settings that are more general or more specific', 'heading:\n  font-color: 111111\n  h2-font-color: 222222\n  h3-font-color: 333333\n', reset('heading.h2-font-color'), 'heading:\n  font-color: 111111\n  h3-font-color: 333333\n'],

@@ -114,7 +114,7 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
       );
     }
     const named = namedParts(form);
-    if (named !== undefined) return <NamedPartsField {...basics} {...named} settingKey={settingKey} shown={shownParts(setting)} onList={setValue} />;
+    if (named !== undefined) return <NamedPartsField {...basics} {...named} settingKey={settingKey} shown={shownParts(setting)} current={shown.text} onList={setValue} />;
     return (
       <ValueField
         {...basics}

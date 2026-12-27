@@ -39,7 +39,7 @@ function factsFor(text: string): readonly SettingFact[] {
 /** The settings of a theme, without its parents and fonts, which are changed in other ways. */
 const settingsOf = (definitions: readonly ThemeDefinition[]) => definitions.filter(({ key }) => key !== 'extends' && !key.startsWith('font_catalog'));
 const placesOf = (definitions: readonly ThemeDefinition[]) => definitions.map(({ key, text }) => `${key}=${text.trimEnd()}`);
-const commentTexts = (text: string) => commentsOf(text).map(({ from, to }) => text.slice(from, to)).toSorted();
+const commentTexts = (text: string) => commentsOf(text, readThemeSource(text).definitions).map(({ from, to }) => text.slice(from, to)).toSorted();
 
 describe('changing the themes of this repository', () => {
   it('finds them', () => {

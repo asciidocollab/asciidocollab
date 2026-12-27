@@ -42,6 +42,7 @@ function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
   const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
   // Whether the pointer has been down long enough to step by itself, and whether a key is down.
   const held = React.useRef(false);
+  const isDown = React.useRef(false);
   const keyDown = React.useRef(false);
   React.useEffect(() => () => clearTimeout(timer.current), []);
   if (onStepEnd === undefined) return { onClick: onStep };
@@ -53,11 +54,14 @@ function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
     timer.current = setTimeout(repeat, HOLD_STEP_MS);
   };
   const release = () => {
+    if (!isDown.current) return;
+    isDown.current = false;
     clearTimeout(timer.current);
     if (held.current) onStepEnd();
   };
-  // Without the click that follows a release on the button.
+  // Without the click that follows a release on the button. A finger that was lifted leaves it too, before that click.
   const leave = () => {
+    if (!isDown.current) return;
     release();
     held.current = false;
   };
@@ -66,7 +70,8 @@ function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
       held.current = false;
       // The key that led here can have come up elsewhere.
       keyDown.current = false;
-      if (event.button === 0) timer.current = setTimeout(repeat, HOLD_DELAY_MS);
+      isDown.current = event.button === 0;
+      if (isDown.current) timer.current = setTimeout(repeat, HOLD_DELAY_MS);
     },
     onPointerUp: release,
     onPointerLeave: leave,

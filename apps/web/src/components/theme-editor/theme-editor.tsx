@@ -31,6 +31,7 @@ import { useDesignState } from '@/components/theme-editor/design/use-design-stat
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
 import { ThemeValuePopup } from '@/components/theme-editor/theme-value-popup';
+import { openThemeSource } from '@/lib/codemirror/theme/theme-source-field';
 import { useEffectiveTheme } from '@/components/theme-editor/use-effective-theme';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 import { ExtensionComparisonToggle } from '@/components/theme-editor/extension-comparison-toggle';
@@ -199,7 +200,7 @@ export function ThemeEditor({
   const preview = useThemePreview(text, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles, design.names.role);
 
   const isDesign = shownView === 'design';
-  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, projectOptions, isNeeded: isDesign || openValue !== undefined || parentChange !== undefined || preview.error !== undefined });
+  const effective = useEffectiveTheme({ text, getReadable: () => (view === null ? undefined : openThemeSource(view.state).readable), path, projectId, themeFiles, facts: themeSettings, projectOptions, isNeeded: isDesign || openValue !== undefined || parentChange !== undefined || preview.error !== undefined });
 
   const showView = useCallback(
     (next: ThemeEditorView) => {

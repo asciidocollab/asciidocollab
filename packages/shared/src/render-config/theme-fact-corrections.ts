@@ -171,8 +171,8 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
   },
   {
     settings: ['caption.align', '*.caption.align'],
-    reason: 'The converter accepts `inherit` for the caption of every block; the table names it only for images and tables.',
-    forms: [{ kind: 'choice', words: ['left', 'center', 'right', 'inherit'] }],
+    reason: 'The converter accepts `inherit` for the caption of every block; the table names it only for images and tables. The text takes this alignment too when it has none of its own, so `justify` works.',
+    forms: [{ kind: 'choice', words: ['left', 'center', 'right', 'justify', 'inherit'] }],
   },
   {
     settings: ['caption.text-align', '*.caption.text-align'],

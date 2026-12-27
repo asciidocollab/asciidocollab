@@ -26,14 +26,14 @@ export interface AdjustmentControl<Value> {
  * when it holds still for a moment, and every write of the movement has the same symbol, so that they
  * can be undone together.
  *
- * @param write - Writes a value.
+ * @param write - Writes a value. The one from before the values that were not written yet is called.
  * @returns What the control calls, and the value it shows meanwhile.
  */
 export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) => void): AdjustmentControl<Value> {
   const [pending, setPending] = useState<{ readonly value: Value }>();
   const latestWrite = useRef(write);
   latestWrite.current = write;
-  const movement = useRef<{ symbol: symbol; waiting?: { readonly value: Value }; timer?: ReturnType<typeof setTimeout> }>(undefined);
+  const movement = useRef<{ symbol: symbol; waiting?: { readonly value: Value; readonly write: typeof write }; timer?: ReturnType<typeof setTimeout> }>(undefined);
 
   const flush = useCallback(() => {
     const { current } = movement;
@@ -42,7 +42,7 @@ export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) =
     const { waiting } = current;
     current.waiting = undefined;
     setPending(undefined);
-    if (waiting !== undefined) latestWrite.current(waiting.value, current.symbol);
+    if (waiting !== undefined) waiting.write(waiting.value, current.symbol);
   }, []);
 
   const end = useCallback(() => {
@@ -54,7 +54,9 @@ export function useAdjustment<Value>(write: (value: Value, adjustment: symbol) =
     (value: Value) => {
       movement.current ??= { symbol: Symbol('adjustment') };
       clearTimeout(movement.current.timer);
-      movement.current.waiting = { value };
+      // The function of the moment at which these values began knows what they are to replace. A colleague
+      // can have changed it since.
+      movement.current.waiting = { value, write: movement.current.waiting?.write ?? latestWrite.current };
       movement.current.timer = setTimeout(flush, ADJUSTMENT_PAUSE_MS);
       setPending({ value });
     },

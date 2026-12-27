@@ -458,7 +458,7 @@ function linesOf(definitions: readonly ThemeDefinition[]): string {
 /** Whether a file says the same as before with one name changed. */
 function holdsRenamed(source: ThemeSource, after: string, renaming: Renaming, text: string): boolean {
   const result = readThemeSource(after);
-  const rest = ({ families, mergesFamilies, parents }: ThemeSource, file: string): string => JSON.stringify([families, mergesFamilies, parents, commentsOf(file).map(({ from, to }) => file.slice(from, to))]);
+  const rest = ({ families, mergesFamilies, parents, definitions }: ThemeSource, file: string): string => JSON.stringify([families, mergesFamilies, parents, commentsOf(file, definitions).map(({ from, to }) => file.slice(from, to))]);
   return result.problem === undefined && linesRenamed(source.definitions, renaming) === linesOf(result.definitions) && rest(source, text) === rest(result, after);
 }
 
@@ -476,7 +476,7 @@ function untouched(text: string, source: ThemeSource, { keys, font, dropsFonts =
     dropsFonts ? [] : source.families.filter(({ name }) => name !== font?.name),
     font === undefined && !dropsFonts && source.mergesFamilies,
     isExtendsChange ? [] : source.parents,
-    commentsOf(text).map(({ from, to }) => text.slice(from, to)).toSorted(),
+    commentsOf(text, source.definitions).map(({ from, to }) => text.slice(from, to)).toSorted(),
   ]);
 }
 

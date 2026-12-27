@@ -124,6 +124,26 @@ describe('the control of a setting', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('This changed to 6 * 2 while you entered 14.');
     });
 
+    it('asks also when the value is stepped and not typed', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      fireEvent.keyDown(amount('Text, size'), { key: 'ArrowUp' });
+      colleague('base:\n  font-size: 9\n');
+      fireEvent.keyUp(amount('Text, size'), { key: 'ArrowUp' });
+      expect(file()).toBe('base:\n  font-size: 9\n');
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 9 while you entered 12.5.');
+    });
+
+    it('forgets half of a pair when there is another pair', () => {
+      open('page.size', 'page:\n  size: A4\n');
+      fireEvent.keyDown(list('Page, size'), { key: 'End' });
+      type(amount('Page, size, width'), '500');
+      expect(amount('Page, size, width')).toHaveValue('500');
+      colleague('page:\n  size: [400, 700]\n');
+      expect(amount('Page, size, width')).toHaveValue('400');
+      type(amount('Page, size, height'), '800');
+      expect(file()).toBe('page:\n  size: [400, 800]\n');
+    });
+
     it('takes one side of a margin as a value of its own', () => {
       open('page.margin', 'page:\n  margin: [10, 20, 30, 40]\n');
       const left = amount('Page, margins, left');

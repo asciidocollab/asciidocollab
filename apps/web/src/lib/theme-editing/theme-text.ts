@@ -51,9 +51,12 @@ export function applyTextEdits(text: string, edits: readonly TextEdit[]): string
  * Find the comments of a theme file.
  *
  * @param text - The whole file.
+ * @param definitions - The settings in it. The renderer takes a colour such as `#333333` for a value, which
+ *   is a comment by the rules of YAML.
  * @returns Where each one is, from its `#` to the end of its line.
  */
-export function commentsOf(text: string): readonly Span[] {
+export function commentsOf(text: string, definitions: readonly ThemeDefinition[]): readonly Span[] {
+  const colourEnds = new Map(definitions.flatMap(({ valueFrom, valueTo }) => (text[valueFrom] === '#' ? [[valueFrom, valueTo]] : [])));
   const comments: Span[] = [];
   let from = 0;
   let mark = '';
@@ -64,8 +67,13 @@ export function commentsOf(text: string): readonly Span[] {
       mark = token;
       continue;
     }
-    if (token.startsWith('#') && mark !== VALUE_MARK) comments.push({ from, to: from + token.length });
-    from += token.length;
+    const to = from + token.length;
+    if (token.startsWith('#') && mark !== VALUE_MARK) {
+      const colourEnd = colourEnds.get(from);
+      const start = colourEnd === undefined ? from : text.indexOf('#', colourEnd);
+      if (start !== -1 && start < to) comments.push({ from: start, to });
+    }
+    from = to;
     mark = '';
   }
   return comments;
@@ -88,7 +96,7 @@ export class ThemeText {
     private readonly source: ThemeSource,
   ) {
     this.eol = text.includes('\r\n') ? '\r\n' : '\n';
-    this.comments = commentsOf(text);
+    this.comments = commentsOf(text, source.definitions);
     this.places = [...source.definitions, ...source.blocks];
   }
 
