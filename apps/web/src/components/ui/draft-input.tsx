@@ -55,7 +55,7 @@ export function DraftInput({ value, onCommit, invalid = false, disabledReason, k
   React.useEffect(() => commit, [commit]);
 
   return (
-    <Tooltip content={disabledReason || undefined}>
+    <Tooltip content={disabledReason || undefined} comesAndGoes>
       <input
         ref={input}
         type="text"

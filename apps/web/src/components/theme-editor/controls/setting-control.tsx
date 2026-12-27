@@ -68,15 +68,16 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
   // What was typed can be set later, by the function of the moment at which the typing began.
   const latest = useRef(onEdit);
   latest.current = onEdit;
-  const [overtaken, setOvertaken] = useState<{ readonly by: string | undefined; readonly change: ValueEdit }>();
-  // Only as long as the newer value is there.
-  const question = overtaken?.by === seenText(setting, overtaken?.change.kind === 'set-part' ? overtaken.change.part : undefined) ? overtaken : undefined;
+  const [overtaken, setOvertaken] = useState<ValueEdit>();
+  const valueNow = seenText(setting, overtaken?.kind === 'set-part' ? overtaken.part : undefined);
+  // It stays while the newer value changes further, as when a colleague types it, and is answered when both are the same.
+  const question = overtaken !== undefined && textOf(overtaken.value) !== valueNow ? overtaken : undefined;
 
   const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: shown.text });
   const apply = (change: ThemeEdit, adjustment?: symbol) => {
     const result = latest.current(change, adjustment);
     const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'value' in change;
-    setOvertaken(isOvertaken ? { by: result.refused.text, change } : undefined);
+    setOvertaken(isOvertaken ? change : undefined);
     say(isOvertaken ? undefined : ('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined));
   };
   const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol) => {
@@ -154,7 +155,7 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
           {message}
         </p>
       )}
-      {question !== undefined && <Overtaken {...question} onKeep={() => setOvertaken(undefined)} onUse={() => apply({ ...question.change, seen: undefined })} />}
+      {question !== undefined && <Overtaken by={valueNow} change={question} onKeep={() => setOvertaken(undefined)} onUse={() => apply({ ...question, seen: undefined })} />}
     </div>
   );
 }

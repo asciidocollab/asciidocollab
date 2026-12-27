@@ -25,6 +25,8 @@ export interface TooltipProperties {
   // The one element the tooltip belongs to. It must accept a ref and pointer/focus handlers.
   children: React.ReactElement;
   side?: "top" | "right" | "bottom" | "left";
+  // For a child that can have the focus while the content comes or goes: it stays the same element and keeps the focus.
+  comesAndGoes?: boolean;
 }
 
 /** Keys that move the focus from control to control. */
@@ -45,11 +47,12 @@ if (typeof document !== "undefined") {
  * The app's one tooltip. Replaces the native `title` on controls, which keyboard and touch users never
  * see. Works without a surrounding provider too, so a component can be rendered on its own.
  */
-export function Tooltip({ content, children, side = "bottom" }: TooltipProperties) {
+export function Tooltip({ content, children, side = "bottom", comesAndGoes = false }: TooltipProperties) {
   const provided = React.useContext(HasProvider);
-  if (!content) return children;
+  const [open, setOpen] = React.useState(false);
+  if (!content && !comesAndGoes) return children;
   const tooltip = (
-    <TooltipPrimitive.Root>
+    <TooltipPrimitive.Root open={open && Boolean(content)} onOpenChange={setOpen}>
       <TooltipPrimitive.Trigger
         asChild
         onFocus={(event) => {

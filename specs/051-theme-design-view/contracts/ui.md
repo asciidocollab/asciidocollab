@@ -104,7 +104,7 @@ The colour area, a hue bar, a code field, the colours the theme already uses, an
 | Several selected | "Let 3 follow"; asks first when the look would change, listing each value before and after |
 | Changing the parent | A dialog lists what would change, before confirming |
 | A theme that extends nothing | It says so, and offers to build on the default theme to see what was really changed |
-| File cannot be read | The problem and its line, "Show in YAML"; no controls |
+| File cannot be read | The problem and its line, "Show in YAML"; the settings that were read last are faded and cannot be used |
 | A value stops the PDF | The sample says so, stays at the last one that worked, and leads to the setting |
 | Parent missing | "house-theme.yml is not in this project", and that the PDF uses nothing from this theme; inherited values are "unknown" |
 | Colleague changes a setting in view | The row updates; an open, untouched control updates too; one with unsaved input stays in place, keeps the input, and when it is entered says that the value changed and lets the member use theirs or keep the new one |

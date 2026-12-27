@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SettingFact } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
 import { refusalText } from '@/lib/theme-editing/setting-text';
+import { cn } from '@/lib/utilities';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
 import type { DesignTheme } from './design-theme';
@@ -58,10 +59,17 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
 
   const { list, query, choose, marked } = state;
   const root = useRef<HTMLDivElement>(null);
-  const hold = ({ target }: React.FocusEvent) => {
+  const focused = useRef<HTMLElement>(null);
+  const hold = ({ target }: React.FocusEvent<HTMLElement>) => {
     // The list of a drop-down and the colour area are elsewhere in the page, and belong to the control still.
-    if (root.current?.contains(target)) choose({ held: heldRows(target) });
+    if (root.current?.contains(target) !== true) return;
+    focused.current = target;
+    choose({ held: heldRows(target) });
   };
+  useLayoutEffect(() => {
+    // A colleague's half-typed word took the focus away, unless the member has moved on since.
+    if (!isUnreadable && document.activeElement === document.body) focused.current?.focus({ preventScroll: true });
+  }, [isUnreadable]);
   useEffect(() => {
     if (marked === undefined) return;
     // Once it has shown itself, or it would do so again whenever its group is opened.
@@ -83,7 +91,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
   return (
     <>
       {problem !== undefined && (
-        <div className="p-3 text-sm">
+        <div className="sticky top-0 z-20 border-b bg-background p-3 text-sm">
           <Note tone="warning" role="alert">
             {problem.line === undefined ? 'This file cannot be read as a theme' : `Line ${problem.line} cannot be read`}, so the controls wait until it is corrected. {problem.message}
           </Note>
@@ -94,8 +102,18 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
           </div>
         </div>
       )}
-      {/* Hidden and not taken away, as a mistake can be a colleague's half-typed word, and what is typed here must outlast it. */}
-      <div ref={root} className="relative" hidden={problem !== undefined} onFocus={hold}>
+      {/* It stays as it was last, as a mistake can be a colleague's half-typed word, and what is typed here must outlast it. */}
+      <div
+        ref={root}
+        className={cn('relative', isUnreadable && 'opacity-40')}
+        inert={isUnreadable}
+        aria-hidden={isUnreadable}
+        hidden={isUnreadable && changesNothing}
+        onFocus={hold}
+        onBlur={() => {
+          if (!isUnreadable) focused.current = null;
+        }}
+      >
       <div className="sticky top-0 z-10 space-y-2 border-b bg-background px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl

@@ -92,6 +92,17 @@ describe('the control of a setting', () => {
       expect(file()).toBe('base:\n  font-size: 14\n');
     });
 
+    it('goes on asking while the new value is still being typed', () => {
+      open('base.font-size', 'base:\n  font-size: 12\n');
+      typed('14');
+      colleague('base:\n  font-size: 1\n');
+      leave();
+      colleague('base:\n  font-size: 13\n');
+      expect(screen.getByRole('alert')).toHaveTextContent('This changed to 13 while you entered 14.');
+      colleague('base:\n  font-size: 14\n');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('asks nothing when only something else changed, or when both chose the same', () => {
       open('base.font-size', 'base:\n  font-size: 12\n');
       typed('14');

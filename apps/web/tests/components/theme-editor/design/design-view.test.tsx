@@ -14,7 +14,7 @@ const group = (name: string) => screen.getByRole('region', { name });
 const groupNames = () => screen.getAllByRole('region').map((region) => within(region).queryByRole('heading', { level: 3 })?.textContent).filter(Boolean);
 const press = (name: string | RegExp, within_: ReturnType<typeof within> | typeof screen = screen) => fireEvent.click(within_.getByRole('button', { name }));
 /** The names of the settings in the list, by their place in the file. */
-const rows = () => [...document.querySelectorAll<HTMLElement>('[data-setting]')].filter((element) => element.closest('[hidden]') === null).map((element) => element.dataset.setting);
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-setting]')].filter((element) => element.closest('[inert]') === null).map((element) => element.dataset.setting);
 const row = (key: string) => {
   const found = document.querySelector<HTMLElement>(`[data-setting="${key}"]`);
   if (found === null) throw new Error(`no row for ${key}`);
@@ -167,13 +167,18 @@ describe('while a colleague works in the same theme', () => {
     expect(level).toHaveFocus();
   });
 
-  it('keeps what is typed while the file cannot be read, and sets it once it can', () => {
+  it('keeps what is typed while the file cannot be read, and goes on where the member was', () => {
     open('base:\n  font-size: 12\n');
     beginToType('base.font-size', '14');
     colleague('base:\n  font-size: 12\nlink: [\n');
     expect(screen.queryByRole('spinbutton')).toBeNull();
+    // A browser takes the focus away from what cannot be used.
     act(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     colleague('base:\n  font-size: 12\nlink:\n  font-color: 0B7285\n');
+    const field = row('base.font-size').getByRole('spinbutton');
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('14');
+    fireEvent.keyDown(field, { key: 'Enter' });
     expect(file()).toBe('base:\n  font-size: 14\nlink:\n  font-color: 0B7285\n');
   });
 });
