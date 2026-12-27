@@ -25,6 +25,7 @@ What the editor knows about those settings is not good enough to build controls 
 - Q: Should the Design view let members change every theme setting, or only the common ones? → A: Every known setting, each with its correct kind and accepted values determined first.
 - Q: Should a new theme file start with only a line that builds on the default theme, or with a full copy of it? → A: Only the line; the file grows with the member's changes.
 - Q: Which view should a member see when opening a theme file for the first time? → A: The Design view; after that, the view they last used.
+- Q: Should the font list let members pick font files they have uploaded to the project? → A: Yes; picking one also declares it in the theme. Uploading from the font list is not included.
 - Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
 - Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
@@ -66,7 +67,7 @@ A member who knows neither YAML nor theme setting names opens a theme file. The 
 3. **Given** a colour setting, **When** the member edits it, **Then** they can pick a colour visually or type a colour code.
 4. **Given** a size or spacing setting, **When** the member edits it, **Then** they see its unit, and changing the number keeps that unit.
 5. **Given** a setting with a fixed set of accepted words, **When** the member opens it, **Then** they choose from those words, shown in plain language.
-6. **Given** a font setting, **When** the member opens it, **Then** they choose from the fonts the theme can use.
+6. **Given** a font setting, **When** the member opens it, **Then** they choose from the fonts the theme can use and the font families found in the project.
 7. **Given** a value the renderer would not accept, **When** the member enters it, **Then** the control says what is wrong and the theme file is unchanged.
 8. **Given** a member who may not modify the file, **When** they open it, **Then** they see the same values and sample, and every control is read-only.
 
@@ -162,6 +163,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **Settings the Design view does not recognise**, including roles and names invented by the author, are not hidden: the view says how many there are and leads to them in the YAML view.
 - **A colleague changes or resets the setting being edited.** The control must not write a stale value over the colleague's change unless the member goes on to make a change of their own.
 - **Dragging in a colour picker** produces many values in a moment. This must not flood the sample, colleagues or the undo history.
+- **Project font files** may be damaged, have names that do not reveal their style, or be renamed or deleted after being picked. The font is then shown as unavailable, never silently replaced in the file.
 - **The file is empty.** The Design view works, and the first change produces a theme that still builds on the default theme.
 - **The connection is lost, or access is withdrawn, while the view is open.** The controls follow the same rules as the YAML view.
 
@@ -197,10 +199,12 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
-- **FR-011**: The font control MUST offer the fonts the theme can use, and MUST show a font named in the file that is not available as unavailable.
+- **FR-011**: The font control MUST offer the fonts the theme can use and, separately, the font families found among the project's files. It MUST show a font named in the file that is not available as unavailable.
 
 **Editing the file**
 
+- **FR-011a**: Picking a font from the project's files MUST declare it in the theme together with the setting, as one step to undo, and MUST keep every font the theme could already use.
+- **FR-011b**: When a font family lacks a file for normal, bold, italic or bold italic, the member MUST be told which ones and what will be used instead, and the theme MUST still render.
 - **FR-012**: The theme file MUST remain the only record of the theme.
 - **FR-013**: Changing a setting MUST change only that setting's value; comments, ordering, spacing and all other values MUST stay exactly as they were.
 - **FR-014**: Setting something not yet in the file MUST add only that setting and any heading lines it needs.
@@ -263,6 +267,6 @@ A member creates a theme file. It contains only a line saying that it builds on 
 
 - Which files count as themes, who may edit them, and how a project selects its theme do not change.
 - The sample document and its rendering do not change.
-- Adding font files to a theme stays in the YAML view; the Design view chooses among fonts the theme can already use.
+- Font files are uploaded to the project as today, not from the font list.
 - Out of scope: ready-made theme galleries, clicking the PDF sample to find a setting, converting existing full-copy themes to short ones, and editing converter extensions.
 - The names and descriptions are in English, like the rest of the interface.
