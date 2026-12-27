@@ -1,3 +1,4 @@
+import * as sandbox from '@/lib/asciidoc/sandbox-path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditableDesign } from '../../../helpers/editable-design';
 import { openOptions } from '../../../helpers/select';
@@ -49,6 +50,21 @@ describe('the theme that this one is based on', () => {
     open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'House.ttf'] });
     choose('house-theme.yml');
     expect(dialog().getByText('Spare.ttf is not in the project. The PDF cannot be made without it.')).toBeInTheDocument();
+  });
+
+  it('looks for and names only the first of very many fonts, and each folder once', () => {
+    const lookUps = jest.spyOn(sandbox, 'resolveSandboxedPath');
+    try {
+      const fonts = Array.from({ length: 60 }, (_, index) => `    F${index}: lost/${index}.ttf\n`).join('');
+      const files = { 'house-theme.yml': `extends: [${'./x.yml, '.repeat(300)}default]\nfont:\n  catalog:\n    merge: true\n${fonts}`, 'x.yml': 'base: {}\n' };
+      open('extends: default\n', { files, projectPaths: Object.keys(files) });
+      choose('house-theme.yml');
+      expect(dialog().getByText(/^lost\/0\.ttf, .*lost\/19\.ttf are not in the project/)).toBeInTheDocument();
+      expect(dialog().getByText('40 more font files are not found.')).toBeInTheDocument();
+      expect(lookUps.mock.calls.filter(([, target]) => target === 'lost/0.ttf').length).toBeLessThan(50);
+    } finally {
+      lookUps.mockRestore();
+    }
   });
 
   it('does not blame the chosen theme for a font that this one lacks itself', () => {

@@ -6,7 +6,7 @@ import type { SettingFact } from '@asciidocollab/shared/theme';
 import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
-import { previewThemeChange } from '@/lib/theme-editing/parent-change';
+import { previewThemeChange, type ThemeChangePreview } from '@/lib/theme-editing/parent-change';
 import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, unloadedParent, type ParentOption } from '@/lib/theme-editing/parent-themes';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 import { missingFiles } from '@/lib/theme-editing/project-fonts';
@@ -113,6 +113,38 @@ export interface ParentThemeDialogProperties {
   onCloseAutoFocus?: (event: Event) => void;
 }
 
+/** Fonts that the PDF would not find. */
+interface LostFonts {
+  /** Those that are beside another theme of the chain, where moving the themes together helps. */
+  readonly elsewhere: readonly string[];
+  /** Those that are nowhere. */
+  readonly nowhere: readonly string[];
+  /** How many there are beyond the ones that were looked at. */
+  readonly more: number;
+}
+
+const NO_LOST_FONTS: LostFonts = { elsewhere: [], nowhere: [], more: 0 };
+
+/** How many missing fonts are looked for and named. A theme can declare thousands, with very long paths. */
+const MOST_LOST_FONTS = 20;
+
+/** Find the fonts that a theme would not have from its own folder, and whether another theme of its chain has them. */
+function findLostFonts({ families, chain }: ThemeChangePreview, themePath: string, files: ReadonlySet<string>): LostFonts {
+  const all = [...new Set(families.flatMap((family) => missingFiles(family, themePath, files)))];
+  // One theme for each folder: a chain can name the same theme many times.
+  const themes = new Map(chain.entries.flatMap(({ path }) => (path === undefined ? [] : [[path.slice(0, path.lastIndexOf('/') + 1), path] as const])));
+  const elsewhere: string[] = [];
+  const nowhere: string[] = [];
+  for (const font of all.slice(0, MOST_LOST_FONTS)) {
+    const isBeside = [...themes.values()].some((path) => {
+      const read = resolveSandboxedPath(path, font);
+      return read.ok && files.has(read.path);
+    });
+    (isBeside ? elsewhere : nowhere).push(font);
+  }
+  return { elsewhere, nowhere, more: Math.max(0, all.length - MOST_LOST_FONTS) };
+}
+
 /**
  * Asks which theme this one is to be based on, and shows what that would change before it is done.
  *
@@ -141,19 +173,11 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
   }, [result, projectPaths]);
   const unloadedNow = unloadedParent(chain, projectPaths);
   const circular = result === undefined ? undefined : circularParent(result.chain);
-  const lostFonts = useMemo(() => {
+  const lostFonts = useMemo(
     // Without a project there are no files to look among.
-    if (result === undefined || projectPaths === undefined || projectPaths.length === 0) return { elsewhere: [], nowhere: [] };
-    const paths = new Set(projectPaths);
-    const all = [...new Set(result.families.flatMap((family) => missingFiles(family, theme.path, paths)))];
-    // Moving the themes together helps only when the file is beside one of the others.
-    const isBeside = (font: string) =>
-      result.chain.entries.some(({ path }) => {
-        const read = path === undefined ? undefined : resolveSandboxedPath(path, font);
-        return read?.ok === true && paths.has(read.path);
-      });
-    return { elsewhere: all.filter((font) => isBeside(font)), nowhere: all.filter((font) => !isBeside(font)) };
-  }, [result, projectPaths, theme.path]);
+    () => (result === undefined || projectPaths === undefined || projectPaths.length === 0 ? NO_LOST_FONTS : findLostFonts(result, theme.path, new Set(projectPaths))),
+    [result, projectPaths, theme.path],
+  );
   const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
 
   return (
@@ -200,6 +224,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
           {lostFonts.elsewhere.length > 0 && <Note tone="warning">{parentFontsText(lostFonts.elsewhere)}</Note>}
           {lostFonts.nowhere.length > 0 && <Note tone="warning">{fontFilesText(lostFonts.nowhere)}</Note>}
+          {lostFonts.more > 0 && <Note tone="warning">{`${lostFonts.more} more font files are not found.`}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
           {unloadedNow === undefined && <ChangedValues changes={result.changes} />}
         </div>

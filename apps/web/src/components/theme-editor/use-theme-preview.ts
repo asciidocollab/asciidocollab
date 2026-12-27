@@ -213,6 +213,14 @@ export function themeResourcePaths(
   });
 }
 
+/** The font files that a theme needs. */
+interface NeededFonts {
+  /** Their project paths. */
+  readonly paths: readonly string[];
+  /** Whether the PDF is known to stop without them. */
+  readonly stopsPdf: boolean;
+}
+
 /**
  * Find the font files without which the PDF of a theme cannot be made. It loads every font that is declared in the
  * end, used or not, and none that another one replaced or that only a comment names.
@@ -222,7 +230,7 @@ export function themeResourcePaths(
  * @param chain - The theme with those it extends.
  * @returns The project paths and whether the PDF stops without them, which is unknown when a parent cannot be read.
  */
-function neededFonts(referenced: readonly string[], themePath: string, chain: ThemeChain): { readonly paths: readonly string[]; readonly stopsPdf: boolean } {
+function neededFonts(referenced: readonly string[], themePath: string, chain: ThemeChain): NeededFonts {
   const { result, broken, refusal } = resolveThemeChain(chain);
   if (broken || refusal !== undefined) return { paths: referenced.filter((path) => isFontPath(path)), stopsPdf: false };
   const written = new Set(result.fontFamilies.flatMap((family) => missingFiles(family, themePath, NO_PATHS)));
@@ -260,12 +268,10 @@ interface ThemeResources {
  * A file on its way is not mentioned: telling a member to take out a font that is there would harm the theme.
  *
  * @param resources - The files, and what is known of them.
- * @param themePath - The project path of the open theme.
- * @param chain - The theme with those it extends.
+ * @param fonts - The fonts among them that the PDF needs.
  * @returns One warning per missing file, in path order.
  */
-function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, themePath: string, chain: ThemeChain): RenderDiagnostic[] {
-  const fonts = neededFonts(referenced, themePath, chain);
+function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, fonts: NeededFonts): RenderDiagnostic[] {
   // Only what is referenced is ever asked for: a path that leads out of the project gets no answer.
   const asked = new Set(referenced);
   const needed = new Set([...referenced.filter((path) => !isFontPath(path)), ...fonts.paths]);
@@ -463,15 +469,16 @@ export function useThemePreview(
   const assetVersion = assets?.assetVersion;
   // Outside a project there are no files at all.
   const listed = useMemo(() => (themeFiles !== undefined && projectPaths === undefined ? undefined : new Set(projectPaths)), [themeFiles === undefined, projectPaths]);
+  // On its own, so that the chain is not worked out again for each file that arrives.
+  const fonts = useMemo(() => neededFonts(referenced, themePath, chain), [referenced, themePath, chain]);
   const unresolved = useMemo(
     () =>
       unresolvedThemeResources(
         { referenced, available, isAnswered: (path) => assetsSettled?.([path]) !== false, projectPaths: listed },
-        themePath,
-        chain,
+        fonts,
       ),
     // The version is what says that a file was answered: the function stays the same.
-    [referenced, available, assetsSettled, assetVersion, listed, themePath, chain],
+    [referenced, available, assetsSettled, assetVersion, listed, fonts],
   );
   // Same principle as the font warning above: derived from `renderedText`, the version actually on
   // screen, so it always describes the PDF the author is looking at.
