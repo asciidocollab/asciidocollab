@@ -206,6 +206,7 @@ export const DESCRIPTIONS: Readonly<Record<string, string>> = {
     ]),
   ),
 
+  'role.<name>.font-style': 'Normal, bold or italic letters for text with this role. “Italic, not bold” is for words within a line. It stops the export when a whole paragraph has this role.',
   'footnotes.margin-top': 'The space above the footnotes, or whether they are kept at the bottom of the page.',
   'footnotes.item-spacing': 'The space between two footnotes.',
   'font.catalog': 'The fonts this theme can use, each with its files. Without fonts of its own, a theme has those of the theme it is based on.',

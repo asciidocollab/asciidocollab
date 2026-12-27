@@ -153,6 +153,12 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     onInvalid: { outcome: 'ignored' },
   },
   {
+    settings: ['role.<name>.font-style'],
+    reason: 'The default theme uses `normal_italic` for a role, and it works for words within a line. Only a whole paragraph with the role stops the export, which the description says.',
+    forms: [{ kind: 'choice', words: [...STYLES, 'normal_italic'] }],
+    onInvalid: { outcome: 'fails' },
+  },
+  {
     settings: ['abstract.first-line.font-style'],
     reason: 'It is added to the style of the abstract as one style, and `bold_italic` is none, so it is skipped like an unknown word.',
     forms: [{ kind: 'choice', words: ['normal', 'bold', 'italic', 'normal_italic'] }],

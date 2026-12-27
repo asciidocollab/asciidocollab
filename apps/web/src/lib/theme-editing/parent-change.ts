@@ -1,7 +1,7 @@
 /**
  * @file What a change to a theme file would make different in the PDF, worked out before it is made.
  */
-import { effectiveSettings, readThemeSource, type EffectiveSetting, type SettingFact, type ThemeChain } from '@asciidocollab/shared/theme';
+import { effectiveSettings, judgeValue, readThemeSource, resolveThemeChain, type EffectiveSetting, type SettingFact, type ThemeChain } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { planThemeEdit, type ThemeEdit, type ThemeEditContext, type ThemeEditRefusal } from './plan-theme-edit';
 import { settingGroups } from './setting-lists';
@@ -58,18 +58,32 @@ const WITHOUT_LOOK: ReadonlySet<string> = new Set(['font.catalog', 'font.fallbac
 
 const NOTHING: ValueLook = { label: 'Not set', value: undefined, isWrong: false };
 
-function lookOf(key: string, settings: Settings): ValueLook {
+/** A theme as the PDF has it. */
+interface UsedTheme {
+  readonly settings: Settings;
+  /** The theme itself, also when it cannot be used. */
+  readonly chain: ThemeChain;
+  readonly fonts: ReadonlySet<string>;
+}
+
+function lookOf(key: string, { settings, fonts }: UsedTheme): ValueLook {
   const setting = settings.get(key);
   if (setting === undefined) return NOTHING;
-  const isWrong = setting.judgement?.state === 'not-accepted';
+  // A value from a parent can be as wrong as one of this theme. What the renderer fills in is right by nature.
+  const isFromTheme = setting.origin !== undefined && !('renderer' in setting.origin);
+  const isWrong = isFromTheme && judgeValue(setting.fact, setting.value, { fonts }).state === 'not-accepted';
   return { label: valueLabel(key, setting, setting.value), value: setting.value, isWrong };
 }
 
 /** The settings of a theme in the PDF, which are those of the default theme when it cannot be used. */
-function usedSettings({ path, files, facts }: ThemeInProject, text: string): { readonly settings: Settings; readonly chain: ThemeChain } {
+function usedTheme({ path, files, facts }: ThemeInProject, text: string): UsedTheme {
   const chain = projectThemeChain(path, text, files);
-  if (!chain.broken) return { chain, settings: effectiveSettings({ source: readThemeSource(text, facts), chain, facts }) };
-  return { chain, settings: effectiveSettings({ source: readThemeSource(WITHOUT_THEME, facts), chain: projectThemeChain(path, WITHOUT_THEME, {}), facts }) };
+  const [read, used] = chain.broken ? [WITHOUT_THEME, projectThemeChain(path, WITHOUT_THEME, {})] : [text, chain];
+  return {
+    chain,
+    settings: effectiveSettings({ source: readThemeSource(read, facts), chain: used, facts }),
+    fonts: new Set(resolveThemeChain(used).result.fontFamilies.map(({ name }) => name)),
+  };
 }
 
 /**
@@ -82,10 +96,10 @@ function usedSettings({ path, files, facts }: ThemeInProject, text: string): { r
 export function previewThemeChange(theme: ThemeInProject, edit: ThemeEdit): ThemeChangePreview | { readonly refused: ThemeEditRefusal } {
   const plan = planThemeEdit(theme.text, edit, theme);
   if ('refused' in plan) return plan;
-  const { settings: before } = usedSettings(theme, theme.text);
-  const { settings: after, chain } = usedSettings(theme, applyTextEdits(theme.text, plan.edits));
+  const before = usedTheme(theme, theme.text);
+  const after = usedTheme(theme, applyTextEdits(theme.text, plan.edits));
   // After comes first, so that a setting that both have is named as it will be.
-  const all = settingGroups(new Map([...before, ...after]));
+  const all = settingGroups(new Map([...before.settings, ...after.settings]));
   const changes = all.flatMap(({ entries }) =>
     entries.flatMap(({ key, setting }): ChangedValue[] => {
       if (WITHOUT_LOOK.has(key)) return [];
@@ -93,5 +107,5 @@ export function previewThemeChange(theme: ThemeInProject, edit: ThemeEdit): Them
       return change.before.label === change.after.label && change.before.isWrong === change.after.isWrong ? [] : [change];
     }),
   );
-  return { changes, chain };
+  return { changes, chain: after.chain };
 }

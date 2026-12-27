@@ -40,6 +40,16 @@ describe('what a change of a theme makes different', () => {
     expect(changes('extends: default\n', basedOn('./house.yml'), files)).toEqual([expect.stringMatching(/^role\.brand\.font-color: Not set → .*FF0000/i)]);
   });
 
+  it('finds nothing when a value as wrong as that of the parent follows it', () => {
+    expect(changes('extends: ./house.yml\npage:\n  size: bananas\n', { kind: 'reset', keys: ['page.size'] }, { 'house.yml': 'extends: default\npage:\n  size: bananas\n' })).toEqual([]);
+  });
+
+  it('says that a font is no longer there', () => {
+    const result = previewThemeChange({ text: 'extends: default\nbase:\n  font-family: Noto Serif\n', path: 'a.yml', files: {}, facts }, basedOn('base'));
+    const font = 'changes' in result ? result.changes.find(({ key }) => key === 'base.font-family') : undefined;
+    expect([font?.before.isWrong, font?.after.isWrong]).toEqual([false, true]);
+  });
+
   it('gives the reason why the change cannot be made', () => {
     expect(changes('base: [\n', basedOn('default'))).toBe('unreadable');
   });
