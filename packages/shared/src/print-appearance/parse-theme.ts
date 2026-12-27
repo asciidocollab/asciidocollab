@@ -2734,23 +2734,47 @@ function expansionCost(
   return cost;
 }
 
+/** What the documents of one theme may still hold and denote together. Reading one charges it. */
+export interface ThemeAllowance {
+  /** Characters of text. */
+  characters: number;
+  /** Nodes after every alias and merge has been followed. */
+  nodes: number;
+  /** Characters of flat key. */
+  keyChars: number;
+}
+
+/**
+ * A full allowance, which is what a theme of one document has.
+ *
+ * A theme that extends others passes the same one to the reading of each of them, so that a chain of
+ * files cannot cost more than one file.
+ *
+ * @returns An allowance to pass to {@link parseThemeDocument}.
+ */
+export function createThemeAllowance(): ThemeAllowance {
+  return { characters: MAX_THEME_BYTES, nodes: MAX_EXPANDED_NODES, keyChars: MAX_EXPANDED_KEY_CHARS };
+}
+
 /**
  * Why a composed document may not be read, or undefined when it may.
  *
  * @param contents - The document's root node.
  * @param bytes - The length of the text it was composed from.
  * @param anchors - What each alias names and how many anchors there are. See {@link aliasTargets}.
+ * @param allowance - What is left for this document, which is charged for what it denotes.
  * @returns The sentence explaining what it is over, or undefined when it is within every bound.
  */
 function expansionBudgetFailure(
   contents: unknown,
   bytes: number,
   anchors: DocumentAnchors,
+  allowance: ThemeAllowance,
 ): string | undefined {
   if (!isMap(contents) && !isSeq(contents)) return undefined;
   const budget: ExpansionCost = {
-    nodes: Math.min(MAX_EXPANDED_NODES, MAX_EXPANSION_NODES_PER_BYTE * bytes),
-    keyChars: Math.min(MAX_EXPANDED_KEY_CHARS, MAX_EXPANSION_KEY_CHARS_PER_BYTE * bytes),
+    nodes: Math.min(allowance.nodes, MAX_EXPANSION_NODES_PER_BYTE * bytes),
+    keyChars: Math.min(allowance.keyChars, MAX_EXPANSION_KEY_CHARS_PER_BYTE * bytes),
     // The allowance is a product, so the count a document may write is what is left of it once the
     // anchor list each one is re-serialised against has been divided out. A document that sets no
     // anchors re-serialises against nothing, and the node bound is what limits it.
@@ -2761,6 +2785,8 @@ function expansionBudgetFailure(
   // is true of it is that it denotes infinitely many nodes rather than anything about its keys.
   if (cost.nodes > budget.nodes || cost.keyChars > budget.keyChars) return EXPANSION_BUDGET_FAILURE;
   if (cost.stringifiedKeys > budget.stringifiedKeys) return STRINGIFIED_KEY_FAILURE;
+  allowance.nodes -= cost.nodes;
+  allowance.keyChars -= cost.keyChars;
   return undefined;
 }
 
@@ -2910,9 +2936,10 @@ interface DocumentNodes {
  *
  * @param source - The document's text, after any hexadecimal-colour quoting.
  * @param nodes - Filled with the document's nodes when it could be read.
+ * @param allowance - What the document may denote, charged for what it does.
  * @returns The flattened theme, or the reason it could not be read.
  */
-function readThemeDocument(source: string, nodes: DocumentNodes = {}): ParseThemeResult {
+function readThemeDocument(source: string, nodes: DocumentNodes, allowance: ThemeAllowance): ParseThemeResult {
   // `uniqueKeys: false` turns OFF the parser's own duplicate-key check, for two separate reasons.
   //
   // It is WRONG. `revive_hash` writes `hash[key] = val` for every pair in turn
@@ -2991,7 +3018,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes = {}): ParseThem
   const refusedKey = installPsychKeys(anchors.keys);
   const refused = firstRefusal(refusedKey, refusedValue);
   if (refused !== undefined) return { ok: false, failure: failureOf(refused.message, lineAt(refused.at, lineStartsOf(source))) };
-  const overBudget = expansionBudgetFailure(parsed.contents, source.length, anchors);
+  const overBudget = expansionBudgetFailure(parsed.contents, source.length, anchors, allowance);
   if (overBudget !== undefined) return { ok: false, failure: { message: overBudget } };
   installAliasResolution(anchors.targets);
   // Before the merge semantics and before the materialisation, because both read the key nodes this
@@ -3101,6 +3128,17 @@ function readThemeDocument(source: string, nodes: DocumentNodes = {}): ParseThem
   };
 }
 
+/** How to read a theme document. */
+export interface ParseThemeOptions {
+  /**
+   * Whether it is one of the renderer's own themes, which it reads verbatim without the
+   * bare-hexadecimal quoting it applies to project documents.
+   */
+  readonly bundled?: boolean;
+  /** What is left for it, when it is one of several documents that share an allowance. */
+  readonly allowance?: ThemeAllowance;
+}
+
 /**
  * Read one theme document into flat entries.
  *
@@ -3109,28 +3147,26 @@ function readThemeDocument(source: string, nodes: DocumentNodes = {}): ParseThem
  * exceptional one.
  *
  * @param text - The theme document's text, exactly as stored.
- * @param options - Set `bundled` for the renderer's own vendored theme, which it reads verbatim
- *   without the bare-hexadecimal quoting it applies to project documents.
+ * @param options - Whose document it is, and what is left for it.
  * @returns The flattened theme, or the reason it could not be read.
  */
-export function parseThemeDocument(
-  text: string,
-  options: { readonly bundled?: boolean } = {},
-): ParseThemeResult {
+export function parseThemeDocument(text: string, options: ParseThemeOptions = {}): ParseThemeResult {
   return parseThemeText(text, options, {});
 }
 
 /** The reading behind both entry points. Nothing it does throws. */
-function parseThemeText(text: string, options: { readonly bundled?: boolean }, nodes: DocumentNodes): ParseThemeResult {
-  if (text.length > MAX_THEME_BYTES) {
+function parseThemeText(text: string, options: ParseThemeOptions, nodes: DocumentNodes): ParseThemeResult {
+  const { bundled = false, allowance = createThemeAllowance() } = options;
+  if (text.length > allowance.characters) {
     return {
       ok: false,
       failure: { message: `Theme document is larger than ${MAX_THEME_BYTES / 1024} KB and was not read.` },
     };
   }
+  allowance.characters -= text.length;
 
   try {
-    return readThemeDocument(options.bundled === true ? text : quoteHexColours(text), nodes);
+    return readThemeDocument(bundled ? text : quoteHexColours(text), nodes, allowance);
   } catch (error) {
     // Only ever a sentence of this module's own: the parser's own text for the named case
     // interpolates the anchor the document wrote, and a diagnostic never carries the document's text.
