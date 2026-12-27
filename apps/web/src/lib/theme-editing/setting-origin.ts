@@ -137,9 +137,15 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
     if ('option' in winner) texts.push(`This project’s PDF options set the ${lowerFirst(fact.label)} to ${valueLabel(fact.key, setting, winner.value === '' ? true : winner.value)}, so its exports use that. The sample does not show it.`);
     else if (!follows.has(flat(winner.key))) (winner.when === 'prepress' ? forPress : always).add(winner.key);
   }
-  if (calculatedByParents.length > 0) {
+  const early = new Set<string>();
+  // Only then, as this is asked for every row after every change, and there are hundreds of both.
+  if (calculatedByParents.length > 0 || above.size > 0) {
     const calculated = new Set(calculatedByParents);
-    for (const key of settings.keys()) if (calculated.has(flat(key))) always.add(key);
+    for (const key of settings.keys()) {
+      const name = flat(key);
+      if (calculated.has(name)) always.add(key);
+      if (above.has(name)) early.add(key);
+    }
   }
   const isHere = (key: string) => settings.get(key)?.state === 'defined';
   const isNear = (key: string) => settings.get(key)?.fact.group === fact.group;
@@ -149,9 +155,9 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
     const near = [...keys].filter((key) => (setting.state === 'defined' ? isNear(key) || isHere(key) : isNear(key) && isHere(key)));
     return (near.length > 0 || setting.state !== 'defined' ? near : [...keys]).map((key) => settingBeside(key, setting, settings));
   };
-  const [own, press, early] = [named(always), named(forPress), named(new Set([...settings.keys()].filter((key) => above.has(flat(key)))))];
+  const [own, press, sooner] = [named(always), named(forPress), named(early)];
   if (own.length > 0) texts.push(`${namesText(own)} ${own.length === 1 ? 'has its own value' : 'have their own values'} and will not change.`);
-  if (early.length > 0) texts.push(`${namesText(early)} ${early.length === 1 ? 'is' : 'are'} calculated further up in the file and will not change.`);
+  if (sooner.length > 0) texts.push(`${namesText(sooner)} ${sooner.length === 1 ? 'is' : 'are'} calculated further up in the file and will not change.`);
   if (press.length > 0) texts.push(`${namesText(press)} ${press.length === 1 ? 'is' : 'are'} used instead in a PDF for a printing press.`);
   return texts;
 }
