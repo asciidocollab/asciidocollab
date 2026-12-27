@@ -25,6 +25,7 @@ import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
 import { readThemeSource, resolveThemeChain, type ThemeChain, type ThemeSource } from '@asciidocollab/shared/theme';
 import { literalImagePath, resolveImageTarget } from '@/lib/asciidoc/include-path';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 /**
@@ -288,8 +289,8 @@ function collectFontPaths(themePath: string, themeContent: string, isRead: boole
     // The renderer resolves these itself, out of its own bundle; the project has no such file and
     // asking for one produces a warning about a font that is actually working.
     if (RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => named.startsWith(placeholder))) continue;
-    const resolved = resolveSandboxedPath(themePath, named);
-    if (resolved.ok) paths.add(resolved.path);
+    const path = pathNamedInTheme(themePath, named);
+    if (path !== undefined) paths.add(path);
   }
 }
 
@@ -308,8 +309,8 @@ function resolveFontVariables(themePath: string, chain: ThemeChain, paths: Set<s
   for (const { styles } of result.fontFamilies) {
     for (const written of Object.values(styles)) {
       if (!isFontPath(written) || RENDERER_FONT_DIR_PLACEHOLDERS.some((placeholder) => written.startsWith(placeholder))) continue;
-      const resolved = resolveSandboxedPath(themePath, written);
-      if (resolved.ok) paths.add(resolved.path);
+      const path = pathNamedInTheme(themePath, written);
+      if (path !== undefined) paths.add(path);
     }
   }
 }

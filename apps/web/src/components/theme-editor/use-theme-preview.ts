@@ -30,7 +30,7 @@ import { useReferencedAssets } from '@/hooks/use-referenced-assets';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { collectReferencedAssetPaths, isFontPath } from '@/lib/pdf/collect-referenced-assets';
 import { missingFiles } from '@/lib/theme-editing/project-fonts';
 import { missingThemePaths, parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -239,8 +239,7 @@ function neededFonts(referenced: readonly string[], themePath: string, chain: Th
 
 /** The project path of a file that a theme names, or the name itself when it leads out of the project. */
 function projectPathOf(written: string, themePath: string): string {
-  const read = resolveSandboxedPath(themePath, written);
-  return read.ok ? read.path : written;
+  return pathNamedInTheme(themePath, written) ?? written;
 }
 
 /** Why a file that is beside a theme this one is based on may not be found. */

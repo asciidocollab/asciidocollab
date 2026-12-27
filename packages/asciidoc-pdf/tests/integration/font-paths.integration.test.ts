@@ -32,6 +32,7 @@ const CASES = [
   { id: 'with a variable in its path', themePath: 'house-theme.yml', theme: `dir: fonts\n${themeWith('$dir/Brand.ttf')}` },
   // The decoded file is there in the place of the WOFF2 one.
   { id: 'as a WOFF2 file whose name is put together from variables', themePath: 'house-theme.yml', theme: `dir: woff2\ntail: -Bold.woff2 # was old.woff2\n${themeWith('$dir/Brand$tail')}` },
+  { id: 'with an escape for a space', themePath: 'house-theme.yml', theme: themeWith('my%20fonts/Brand%20Sans.ttf') },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },
 ];
 
@@ -51,8 +52,15 @@ beforeAll(() => {
   }
 }, 5 * 60 * 1000);
 
-it.each(CASES.slice(1).map(({ id }) => id))('a font %s is used', (id) => {
+const NOT_FOUND = 'with an escape for a space';
+
+it.each(CASES.slice(1).flatMap(({ id }) => (id === NOT_FOUND ? [] : [id])))('a font %s is used', (id) => {
   expect(rendered[id].error).toBeUndefined();
   expect(rendered[id].digest).toBeDefined();
   expect(rendered[id].digest).not.toBe(rendered.none.digest);
+});
+
+it('a font named with an escape is not found, as the name is read as it is written', () => {
+  expect(rendered[NOT_FOUND].error).toBeDefined();
+  expect(rendered[NOT_FOUND].digest).toBeUndefined();
 });

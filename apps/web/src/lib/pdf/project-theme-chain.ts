@@ -7,20 +7,7 @@
  */
 
 import { loadThemeChain, type ThemeChain } from '@asciidocollab/shared/theme';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
-
-/**
- * Find the path a theme means by a name in `extends`. The renderer reads `%` as it is written, so it is
- * kept from being decoded.
- *
- * @param fromPath - Project path of the theme with the name in it.
- * @param target - The name, for a file.
- * @returns The project path, or `undefined` when the path check refuses the name.
- */
-export function parentThemePath(fromPath: string, target: string): string | undefined {
-  const resolved = resolveSandboxedPath(fromPath, target.replaceAll('%', '%25'));
-  return resolved.ok ? resolved.path : undefined;
-}
+import { pathNamedInTheme } from './theme-path';
 
 /**
  * Find every theme a project's theme is made of.
@@ -34,7 +21,7 @@ export function projectThemeChain(path: string, text: string, files: Readonly<Re
   return loadThemeChain({
     path,
     text,
-    resolvePath: parentThemePath,
+    resolvePath: pathNamedInTheme,
     readTheme: (target) => {
       if (target === path) return text;
       return Object.hasOwn(files, target) ? files[target] : undefined;

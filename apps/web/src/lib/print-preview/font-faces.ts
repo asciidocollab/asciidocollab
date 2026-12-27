@@ -36,7 +36,7 @@ import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // and its `--check` compares both; `tests/fonts/base14-fonts.test.ts` holds this one to being the
 // manifest projected.
 import base14Manifest from '@asciidocollab/asciidoc-pdf/assets/base14-fonts/browser.json';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 
 /** Where the catalogue faces are served from. Kept in step with `scripts/build-catalogue-fonts.mjs`. */
 export const CATALOGUE_FONT_BASE = '/vendor/catalogue-fonts/';
@@ -298,8 +298,7 @@ function declaredPath(
   if (path === undefined || path.trim() === '') return undefined;
   // The renderer resolves its own bundled faces out of its own directory; the project has no such file.
   if (path.startsWith(GEM_FONTS_DIR)) return undefined;
-  const resolved = resolveSandboxedPath(themePath, path);
-  return resolved.ok ? resolved.path : undefined;
+  return pathNamedInTheme(themePath, path);
 }
 
 /**

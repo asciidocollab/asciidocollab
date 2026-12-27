@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { previewThemeChange, type ThemeChangePreview } from '@/lib/theme-editing/parent-change';
 import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, unloadedParent, type ParentOption } from '@/lib/theme-editing/parent-themes';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { missingFiles } from '@/lib/theme-editing/project-fonts';
 import { fontFilesText, parentFontsText, refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
@@ -146,8 +146,8 @@ function findLostFonts({ families, chain }: ThemeChangePreview, themePath: strin
     characters += font.length * themes.size;
     if (characters > MOST_CHARACTERS_LOOKED_UP) break;
     const isBeside = [...themes.values()].some((path) => {
-      const read = resolveSandboxedPath(path, font);
-      return read.ok && files.has(read.path);
+      const named = pathNamedInTheme(path, font);
+      return named !== undefined && files.has(named);
     });
     (isBeside ? elsewhere : nowhere).push(font);
   }

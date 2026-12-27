@@ -6,7 +6,7 @@
  */
 
 import { BUNDLED_THEMES, judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { FACE_STYLES, type FaceStyle } from '@/lib/print-preview/font-faces';
 import { readFaceIdentity, type FaceIdentity } from '@/lib/print-preview/font-metrics';
 
@@ -273,8 +273,7 @@ export function pathFromTheme(themePath: string, path: string): string | undefin
   const written = [...from.slice(shared).map(() => '..'), ...to.slice(shared)].join('/');
   // The renderer puts values in the place of `$` names and has a folder of its own under this one.
   if (written.includes('$') || written.startsWith(RENDERER_FONTS)) return undefined;
-  const read = resolveSandboxedPath(themePath, written);
-  return read.ok && read.path === path ? written : undefined;
+  return pathNamedInTheme(themePath, written) === path ? written : undefined;
 }
 
 /**
@@ -323,8 +322,8 @@ export function hasFiles({ styles }: ThemeFontFamily, { paths }: DeclaredFont): 
 export function missingFiles(family: ThemeFontFamily, themePath: string, files: ReadonlySet<string>): readonly string[] {
   return [...new Set(Object.values(family.styles))].filter((written) => {
     if (written.startsWith(RENDERER_FONTS) || RENDERER_FILES.has(written)) return false;
-    const read = resolveSandboxedPath(themePath, written);
-    return !read.ok || !files.has(read.path);
+    const path = pathNamedInTheme(themePath, written);
+    return path === undefined || !files.has(path);
   });
 }
 

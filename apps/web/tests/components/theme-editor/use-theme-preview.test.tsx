@@ -511,6 +511,10 @@ function warningsWhen(isAnswered: boolean, projectPaths: string[] = ['brand.ttf'
 }
 
 describe('useThemePreview — a font that is in the project', () => {
+  it('is mentioned when the theme names it with an escape, which the renderer does not read as a space', () => {
+    expect(warningsWhen(false, ['My Font.ttf'], 'My%20Font.ttf')).toEqual([expect.stringMatching(/^My%20Font\.ttf is named by this theme but is not in the project at that path/)]);
+  });
+
   it('is not mentioned while it is on its way', () => {
     expect(warningsWhen(false)).toEqual([]);
   });

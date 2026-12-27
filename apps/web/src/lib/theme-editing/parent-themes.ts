@@ -3,7 +3,8 @@
  */
 import { BUNDLED_THEMES, resolveThemeChain, type ThemeChain, type ThemeChainEntry, type ThemeSource } from '@asciidocollab/shared/theme';
 import { relativeIncludePath } from '@/lib/asciidoc/include-path';
-import { parentThemePath, projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 
 /** A theme to choose as the parent. */
 export interface ParentOption {
@@ -92,7 +93,7 @@ export function parentOptions(path: string, files: Readonly<Record<string, strin
       };
     });
   // A name that the path check refuses, or takes for another file, would only make the theme useless.
-  return [...BUNDLED, ...own.filter(({ value, path: file }) => file === now || parentThemePath(path, value) === file)];
+  return [...BUNDLED, ...own.filter(({ value, path: file }) => file === now || pathNamedInTheme(path, value) === file)];
 }
 
 /**
