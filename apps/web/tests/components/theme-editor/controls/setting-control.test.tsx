@@ -458,6 +458,15 @@ describe('a setting with words and other values', () => {
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('A size…');
   });
 
+  it('shows the word again when the size is taken back', () => {
+    open('heading.min-height-after', 'heading:\n  min-height-after: auto\n', { inline: true });
+    fireEvent.click(screen.getByRole('option', { name: 'A size…' }));
+    type(amount(/./), '40');
+    colleague('heading:\n  min-height-after: auto\n');
+    expect(screen.getByRole('option', { selected: true })).not.toHaveTextContent('A size…');
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
   it('has a field for each of four quotation marks', () => {
     open('quotes', 'quotes: ["«", "»", "‹", "›"]\n');
     type(field(/double open$/), '„');

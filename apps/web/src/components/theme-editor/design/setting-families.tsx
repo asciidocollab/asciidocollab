@@ -256,6 +256,7 @@ export function FamilySettings({ family, group, design, state, showsAll, naming,
     } else {
       const refused = change({ kind: 'rename-name', family, name: rename, to: name }, `${rename} is now ${name}. Undo brings the old name back.`);
       if (refused !== undefined) return refused;
+      state.choose(({ added: now }) => ({ added: { ...now, [family]: now[family] === rename ? undefined : now[family] } }));
     }
     pick(...(rename === undefined ? [name] : [name, rename]));
     onNaming(undefined);

@@ -140,7 +140,10 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
   const words = options.length > 0 && !(shown.calculated && field === undefined);
   // A wrong word says nothing in the fields of a list. The message quotes it.
   const isLost = wrong !== undefined && field?.kind === 'pair' && !Array.isArray(shown.value);
-  const showsOther = field !== undefined && (wantsOther || !words || (chosen === undefined && shown.text !== '' && !isLost));
+  const isOther = chosen === undefined && shown.text !== '' && !isLost;
+  // The wish is met. When the value becomes a word again, that is what the list says.
+  if (wantsOther && isOther) setWantsOther(false);
+  const showsOther = field !== undefined && (wantsOther || !words || isOther);
   return (
     <div className={cn('min-w-0 space-y-2', setting.state !== 'defined' && 'text-muted-foreground')}>
       {words && (

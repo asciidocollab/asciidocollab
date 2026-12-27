@@ -224,6 +224,22 @@ describe('the name of a role', () => {
     expect(picker()).toHaveAccessibleName('Role: warning');
   });
 
+  it('leaves nothing of the old name in the list, also when the role was added just before', () => {
+    open(TWO_ROLES);
+    press('Add role');
+    typeName('house');
+    enter();
+    const added = `${TWO_ROLES}  house:\n    font-color: 112233\n`;
+    colleagueWrites(added);
+    press('Rename house');
+    typeName('home');
+    enter();
+    expect(file()).toBe(added.replace('house', 'home'));
+    fireEvent.click(picker());
+    expect(screen.getByRole('option', { name: /^home/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^house/ })).not.toBeInTheDocument();
+  });
+
   it('stays when it is entered unchanged', () => {
     open(TWO_ROLES);
     press('Rename brand');
