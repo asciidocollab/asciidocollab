@@ -1,38 +1,10 @@
 /**
- * @file Reading an Asciidoctor-PDF theme document's structure by line.
+ * @file Reading an Asciidoctor-PDF theme document by line, for completion.
  *
- * The theme editor's three capabilities — key completion, inline colour/font previews, and
- * validation — all need the same two answers: *what dotted key does this line assign?* and *what
- * path is the cursor nested under?* Deriving those separately in three places is how a swatch comes
- * to appear on a line the validator calls unknown, so all three read this module.
- *
- * This is a deliberately small, indentation-driven reader rather than a YAML parser. A theme is a
- * plain nested mapping of scalars: no anchors, no flow mappings, no multi-document streams. Parsing
- * it structurally would mean re-deriving line offsets from a syntax tree to place decorations and
- * diagnostics, which is more work for a shape that never occurs here. Anything this reader cannot
- * make sense of is reported as "no key on this line", and the caller simply does nothing to it —
- * offering no swatch is always safe, whereas guessing at a key is not.
+ * Completion asks what is being written at the cursor, which is a file that no parser can read yet. So
+ * this goes by indentation and needs nothing but the lines above. Everything that asks what a finished
+ * file sets reads it through `theme-source-field.ts` instead, which knows all of YAML.
  */
-
-/** A single `key: value` assignment on one line of a theme document. */
-export interface ThemeAssignment {
-  /** The full dotted path, e.g. `heading.h2.font-color`. */
-  readonly key: string;
-  /** The final segment only, as written on this line. */
-  readonly leaf: string;
-  /** 1-based line number. */
-  readonly line: number;
-  /** Document offset where the key's text begins. */
-  readonly keyFrom: number;
-  /** Document offset just past the key's text. */
-  readonly keyTo: number;
-  /** The raw value text, trimmed and with any trailing comment removed. Empty for a container. */
-  readonly value: string;
-  /** Document offset where the raw value begins; equal to `valueTo` when there is no value. */
-  readonly valueFrom: number;
-  /** Document offset just past the raw value. */
-  readonly valueTo: number;
-}
 
 /** A line's indentation depth in spaces, or null when the line carries no mapping key. */
 interface LineShape {
@@ -101,58 +73,6 @@ function shapeOf(line: string, lineStart: number): LineShape | null {
     rest,
     restOffset: lineStart + indent.length + leaf.length + line.slice(indent.length + leaf.length).indexOf(':') + 1,
   };
-}
-
-/**
- * Every key assignment in a theme document, with its full dotted path and value range.
- *
- * Container lines (`heading:` with nothing after the colon) are NOT returned as assignments — they
- * carry no value to preview or validate — but they do establish the path their children nest under.
- *
- * @param text - The whole theme document.
- * @returns One entry per line that assigns a value, in document order.
- */
-export function themeAssignments(text: string): ThemeAssignment[] {
-  const assignments: ThemeAssignment[] = [];
-  /** The open path, as (indent, segment) pairs — anything indented further nests beneath it. */
-  const stack: { indent: number; segment: string }[] = [];
-  let offset = 0;
-
-  const lines = text.split('\n');
-  for (const [index, line] of lines.entries()) {
-    const lineStart = offset;
-    offset += line.length + 1;
-
-    const shape = shapeOf(line, lineStart);
-    if (shape === null) continue;
-
-    // Close every path segment at this indentation or deeper before opening a new one.
-    while ((stack.at(-1)?.indent ?? -1) >= shape.indent) stack.pop();
-
-    const path = [...stack.map((entry) => entry.segment), shape.leaf].join('.');
-    const rawValue = stripComment(shape.rest);
-    const trimmed = rawValue.trim();
-
-    if (trimmed === '') {
-      // A container: it opens a path for the lines below it rather than assigning anything.
-      stack.push({ indent: shape.indent, segment: shape.leaf });
-      continue;
-    }
-
-    const leadingSpace = rawValue.length - rawValue.trimStart().length;
-    assignments.push({
-      key: path,
-      leaf: shape.leaf,
-      line: index + 1,
-      keyFrom: shape.keyOffset,
-      keyTo: shape.keyOffset + shape.leaf.length,
-      value: trimmed,
-      valueFrom: shape.restOffset + leadingSpace,
-      valueTo: shape.restOffset + leadingSpace + trimmed.length,
-    });
-  }
-
-  return assignments;
 }
 
 /** Where the cursor sits in a theme document, for deciding what to complete. */

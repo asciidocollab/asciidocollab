@@ -6,18 +6,19 @@
  * typed, so the settings an author most needs explained — the ones already in the file, seeded from
  * the default theme or inherited from a colleague — are precisely the ones it can never describe.
  *
- * Resolved through {@link themeAssignments}, NOT `themeCursorContext`. The cursor reader answers
+ * Resolved through the settings read from the file, NOT `themeCursorContext`. The cursor reader answers
  * "what is being typed here", returning an empty key unless the caret is past the colon; hover needs
- * "what does this line assign", which is a different question with a different answer on every key a
+ * "what is set here", which is a different question with a different answer on every key a
  * hover would actually land on.
  *
  * Split into a pure resolver and a DOM builder so both are testable without mounting a view: the
  * question "which key is under this offset, and what do we know about it" is the part that can be
  * wrong, and driving a real CodeMirror hover to ask it would test the framework instead.
  */
+import { Text } from '@codemirror/state';
 import { hoverTooltip, type Tooltip } from '@codemirror/view';
 import { findSetting, type SettingFact } from '@asciidocollab/shared/theme';
-import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
+import { openThemeSource, readOpenTheme, settingsWithPlace, type OpenThemeSource } from '@/lib/codemirror/theme/theme-source-field';
 import { acceptedText } from '@/lib/theme-editing/setting-text';
 import type { ThemeSettingsGetter } from '@/lib/codemirror/completions/theme-key';
 
@@ -41,23 +42,25 @@ export interface ThemeHover {
  * @param text - The whole theme document.
  * @param position - The document offset the pointer is over.
  * @param settings - The settings currently offerable, including any an enabled extension contributes.
+ * @param opened - The settings of the document, when they have been read already.
  * @returns What to show, or null when the offset is not over a recognised setting.
  */
 export function themeHoverAt(
   text: string,
   position: number,
   settings: readonly SettingFact[],
+  opened: OpenThemeSource = readOpenTheme(text),
 ): ThemeHover | null {
   // The VALUE side counts too: `font-style: italic` is where an author most wants to know which
   // other words are legal, and that is the one moment completion has already closed.
-  const hit = themeAssignments(text).find(
-    (assignment) =>
-      (position >= assignment.keyFrom && position <= assignment.keyTo) ||
-      (position >= assignment.valueFrom && position <= assignment.valueTo),
+  const hit = settingsWithPlace(opened, Text.of(text.split('\n'))).find(
+    ({ keyFrom, keyTo, valueFrom, text: written }) =>
+      (position >= keyFrom && position <= keyTo) || (position >= valueFrom && position <= valueFrom + written.trimEnd().length),
   );
   if (hit === undefined) return null;
 
-  const found = findSetting(hit.key, settings);
+  const key = hit.path.join('.');
+  const found = findSetting(key, settings);
   // An unrecognised key gets nothing. The linter already underlines it with a message saying so, and
   // a tooltip repeating "unknown" would be a second voice saying less.
   if (found === undefined) return null;
@@ -65,8 +68,8 @@ export function themeHoverAt(
   const overKey = position >= hit.keyFrom && position <= hit.keyTo;
   return {
     from: overKey ? hit.keyFrom : hit.valueFrom,
-    to: overKey ? hit.keyTo : hit.valueTo,
-    key: hit.key,
+    to: overKey ? hit.keyTo : hit.valueFrom + hit.text.trimEnd().length,
+    key,
     fact: found.fact,
     overKey,
   };
@@ -128,7 +131,7 @@ export function createThemeKeyHover(
   getSettings: ThemeSettingsGetter,
 ): ReturnType<typeof hoverTooltip> {
   return hoverTooltip((view, position): Tooltip | null => {
-    const hover = themeHoverAt(view.state.doc.toString(), position, getSettings());
+    const hover = themeHoverAt(view.state.doc.toString(), position, getSettings(), openThemeSource(view.state));
     if (hover === null) return null;
     return {
       pos: hover.from,

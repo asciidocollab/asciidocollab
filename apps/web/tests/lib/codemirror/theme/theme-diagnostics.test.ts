@@ -241,6 +241,25 @@ describe('themeDiagnostics — structure', () => {
     expect(diagnostics[0].severity).toBe('error');
   });
 
+  it('says why the file cannot be read, and goes on with the rest', () => {
+    const text = 'page:\n  layout: "portrait\nbase:\n  font-color: nope\n';
+    expect(messages(text).toSorted()).toEqual(['A bracket, brace or quotation mark in the theme document is never closed.', expect.stringContaining('“nope” is not accepted here')]);
+    expect(themeDiagnostics(text).map(({ severity }) => severity)).toEqual(['error', 'error']);
+  });
+
+  it('names one mistake once', () => {
+    expect(themeDiagnostics('page:\n\tlayout: landscape')).toHaveLength(1);
+  });
+
+  it('judges what goes on below its line, or is written between braces', () => {
+    expect(messages('page:\n  margin:\n    - 1in\n    - wide\n')).toEqual([expect.stringContaining('is not accepted here')]);
+    expect(messages('page: { layout: sideways }')).toEqual([expect.stringContaining('“sideways”')]);
+  });
+
+  it('has nothing against a block that is used again', () => {
+    expect(themeDiagnostics('example: &frame\n  border-width: 1\nsidebar: *frame\n')).toEqual([]);
+  });
+
   it('reports diagnostics in document order', () => {
     const text = ['base:', '  font-color: nope', 'page:', '  layout: sideways'].join('\n');
     const diagnostics = themeDiagnostics(text);

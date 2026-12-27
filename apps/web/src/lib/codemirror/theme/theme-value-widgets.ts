@@ -13,7 +13,7 @@ import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/s
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { findSetting, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { settingName } from '@/lib/theme-editing/setting-text';
-import { openThemeSource, themeSourceField } from './theme-source-field';
+import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-source-field';
 
 /** A bare or hash-prefixed 6-digit hex colour. */
 const HEX6 = /^#?([\da-f]{6})$/i;
@@ -85,7 +85,7 @@ function behindValue({ keyTo, valueFrom, valueTo, text }: ThemeDefinition, file:
  */
 export function themeValuePlaces(state: EditorState, contributed: readonly SettingFact[] = []): ThemeValuePlace[] {
   const places: ThemeValuePlace[] = [];
-  for (const definition of openThemeSource(state).source.definitions) {
+  for (const definition of settingsWithPlace(openThemeSource(state), state.doc)) {
     if (definition.replacedBy !== undefined) continue;
     const found = findSetting(definition.path.join('.'), contributed);
     if (found === undefined) continue;

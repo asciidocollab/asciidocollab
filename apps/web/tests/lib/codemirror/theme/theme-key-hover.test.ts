@@ -110,6 +110,27 @@ describe('themeHoverAt', () => {
   });
 });
 
+describe('themeHoverAt, however the theme is written', () => {
+  it('reads names in quotes and settings between braces', () => {
+    const text = 'heading: { "font-color": 191970, font-style: bold }';
+    expect(themeHoverAt(text, offsetOf(text, 'font-color'), [])?.key).toBe('heading.font-color');
+    expect(themeHoverAt(text, offsetOf(text, 'bold'), [])?.key).toBe('heading.font-style');
+  });
+
+  it('says nothing over a block that is used again, which is many settings', () => {
+    const text = 'example: &frame\n  border-width: 1\n  border-color: 191970\nsidebar: *frame\n';
+    expect(themeHoverAt(text, offsetOf(text, 'sidebar'), [])).toBeNull();
+    expect(themeHoverAt(text, offsetOf(text, 'border-color'), [])?.key).toBe('example.border-color');
+  });
+
+  it('goes on in the rest of a file that has a mistake', () => {
+    const text = 'page:\n  layout: portrait\n  margin: [1in\nheading:\n  font-color: 191970\n';
+    expect(themeHoverAt(text, offsetOf(text, 'layout'), [])?.key).toBe('page.layout');
+    const hover = themeHoverAt(text, offsetOf(text, '191970'), []);
+    expect(text.slice(hover?.from, hover?.to)).toBe('191970');
+  });
+});
+
 describe('themeHoverLines', () => {
   it('leads with the full key, so a deeply nested leaf is identifiable', () => {
     const nested = ['abstract:', '  title:', '    font-style: italic', ''].join('\n');
@@ -136,7 +157,11 @@ describe('themeHoverLines', () => {
     // Swept across the whole catalogue rather than sampled, because the fallback's whole job is to
     // hold for the keys nobody thought about.
     for (const setting of themeSettingFacts()) {
-      const hover = hoverFor(setting.key.replace('<name>', 'demo'));
+      const key = setting.key.replace('<name>', 'demo');
+      // The renderer reads the settings of an icon only under its name.
+      const icon = /^(admonition)\.(icon)\.(demo)\.(.+)$/.exec(key);
+      const text = icon === null ? '' : `${icon[1]}: { ${icon[2]}: { ${icon[3]}: { ${icon[4]}: x } } }`;
+      const hover = icon === null ? hoverFor(key) : themeHoverAt(text, text.indexOf(`${icon[4]}:`), []);
       expect(hover).not.toBeNull();
       for (const text of themeHoverLines(hover!)) expect(text.trim()).not.toBe('');
     }

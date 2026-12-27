@@ -10,16 +10,17 @@
  * words of real settings may be one the theme calculates with. A wall of warnings on a theme that works
  * teaches authors to ignore them all.
  */
+import { Text } from '@codemirror/state';
 import type { Diagnostic } from '@codemirror/lint';
 import type { EditorView } from '@codemirror/view';
-import { canonicalThemeKey, findSetting, judgeKey, judgeName, judgeWrittenValue, SETTING_FAMILIES, type FoundSetting, type SettingFact } from '@asciidocollab/shared/theme';
-import { themeAssignments, type ThemeAssignment } from '@/lib/codemirror/theme/theme-yaml';
+import { canonicalThemeKey, findSetting, judgeKey, judgeName, judgeValue, SETTING_FAMILIES, type FoundSetting, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
+import { openThemeSource, readOpenTheme, settingsWithPlace, type OpenThemeSource } from '@/lib/codemirror/theme/theme-source-field';
 import { nameProblemText, notAcceptedText } from '@/lib/theme-editing/setting-text';
 
 /** A tab in the indentation, which YAML forbids outright and which silently breaks nesting. */
 const LEADING_TAB = /^[ ]*\t/;
-/** The start of a value that goes on below its line, or stands for one written elsewhere. */
-const NOT_ON_THIS_LINE = /^(?:[&*|>!]|\[[^\]]*$|\{[^}]*$)/;
+/** What a member meant as a colour and YAML reads as a comment, with more or fewer digits than the renderer looks for. */
+const COLOUR_IN_COMMENT = /^\s*:\s+(#[\da-f]{3,8})(?![\w-])/i;
 /** A use of another value of the theme. */
 const REFERENCE = /\$([\da-z_-]+)/g;
 
@@ -29,8 +30,7 @@ function at(from: number, to: number, severity: Diagnostic['severity'], message:
 }
 
 /** What is wrong with the name of a setting, or nothing. */
-function checkKey(assignment: ThemeAssignment, contributed: readonly SettingFact[], used: ReadonlySet<string>): Diagnostic | null {
-  const { key, keyFrom, keyTo } = assignment;
+function checkKey(key: string, { keyFrom, keyTo }: ThemeDefinition, contributed: readonly SettingFact[], used: ReadonlySet<string>): Diagnostic | null {
   const judged = judgeKey(key, contributed);
   // Something in this theme calculates with it, so it has a use whatever it is called.
   if (judged.state === 'known' || judged.state === 'plausible' || used.has(canonicalThemeKey(key))) return null;
@@ -39,15 +39,29 @@ function checkKey(assignment: ThemeAssignment, contributed: readonly SettingFact
 }
 
 /** What is wrong with a value, or nothing. */
-function checkValue({ value, valueFrom, valueTo }: ThemeAssignment, { fact }: FoundSetting): Diagnostic | null {
-  if (NOT_ON_THIS_LINE.test(value)) return null;
-  const judgement = judgeWrittenValue(fact, value);
+function checkValue({ value, text, valueFrom, keyTo }: ThemeDefinition, { fact }: FoundSetting, file: Text): Diagnostic | null {
+  if (value === null) {
+    const comment = COLOUR_IN_COMMENT.exec(file.sliceString(keyTo, file.lineAt(keyTo).to));
+    if (comment === null || text !== '') return null;
+    const [before, colour] = comment;
+    const to = keyTo + before.length;
+    return at(to - colour.length, to, 'warning', notAcceptedText(fact, colour, { state: 'not-accepted', outcome: 'ignored' }));
+  }
+  const judgement = judgeValue(fact, value);
   if (judgement.state !== 'not-accepted') return null;
-  return at(valueFrom, valueTo, judgement.outcome === 'fails' ? 'error' : 'warning', notAcceptedText(fact, value, judgement));
+  const written = text.trimEnd();
+  return at(valueFrom, valueFrom + written.length, judgement.outcome === 'fails' ? 'error' : 'warning', notAcceptedText(fact, written, judgement));
+}
+
+/** Why the file cannot be read, on the line where that shows. */
+function checkSyntax({ problem }: OpenThemeSource, file: Text): Diagnostic[] {
+  if (problem === undefined) return [];
+  const { from, to } = file.line(Math.min(problem.line ?? 1, file.lines));
+  return [at(from, to, 'error', problem.message)];
 }
 
 /** What is wrong with the name of a role or an admonition, or nothing. */
-function checkName({ keyFrom, keyTo }: ThemeAssignment, { fact, family }: FoundSetting): Diagnostic | null {
+function checkName({ keyFrom, keyTo }: ThemeDefinition, { fact, family }: FoundSetting): Diagnostic | null {
   const kind = SETTING_FAMILIES.find(({ prefixes }) => prefixes.some((prefix) => fact.key.startsWith(prefix)))?.id;
   if (family === undefined || kind === undefined) return null;
   const problem = judgeName(kind, family);
@@ -63,12 +77,15 @@ function checkName({ keyFrom, keyTo }: ThemeAssignment, { fact, family }: FoundS
  * @param contributed - Settings contributed by the project's enabled extensions. Without these, a
  *   key an enabled extension declares would be reported as having no effect — the opposite of the
  *   truth, and precisely the false warning that teaches an author to ignore the validation.
+ * @param opened - The settings of the document, when they have been read already.
  * @returns The diagnostics, in document order.
  */
 export function themeDiagnostics(
   text: string,
   contributed: readonly SettingFact[] = [],
+  opened: OpenThemeSource = readOpenTheme(text),
 ): Diagnostic[] {
+  const file = Text.of(text.split('\n'));
   const diagnostics: Diagnostic[] = [];
 
   // Structural problems first: a tab in the indentation makes every nested key below it wrong, so
@@ -84,18 +101,21 @@ export function themeDiagnostics(
     offset += line.length + 1;
   }
 
+  if (diagnostics.length === 0) diagnostics.push(...checkSyntax(opened, file));
+
   const used = new Set([...text.matchAll(REFERENCE)].map(([, name]) => canonicalThemeKey(name)));
   const namesReported = new Set<string>();
-  for (const assignment of themeAssignments(text)) {
-    const keyProblem = checkKey(assignment, contributed, used);
+  for (const definition of settingsWithPlace(opened, file)) {
+    const key = definition.path.join('.');
+    const keyProblem = definition.value === null ? null : checkKey(key, definition, contributed, used);
     if (keyProblem !== null) diagnostics.push(keyProblem);
 
-    const found = findSetting(assignment.key, contributed);
+    const found = findSetting(key, contributed);
     if (keyProblem !== null || found === undefined) continue;
-    const valueProblem = checkValue(assignment, found);
+    const valueProblem = checkValue(definition, found, file);
     if (valueProblem !== null) diagnostics.push(valueProblem);
 
-    const nameProblem = checkName(assignment, found);
+    const nameProblem = checkName(definition, found);
     // Once for each name, however many settings it has.
     if (nameProblem === null || namesReported.has(nameProblem.message)) continue;
     namesReported.add(nameProblem.message);
@@ -116,5 +136,5 @@ export function themeDiagnostics(
 export function createThemeDiagnosticsSource(
   getSettings: () => readonly SettingFact[],
 ): (view: EditorView) => Diagnostic[] {
-  return (view: EditorView): Diagnostic[] => themeDiagnostics(view.state.doc.toString(), getSettings());
+  return (view: EditorView): Diagnostic[] => themeDiagnostics(view.state.doc.toString(), getSettings(), openThemeSource(view.state));
 }
