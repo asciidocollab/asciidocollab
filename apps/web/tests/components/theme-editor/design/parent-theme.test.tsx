@@ -53,12 +53,12 @@ describe('the theme that this one is based on', () => {
   });
 
   it('says that moving the themes together helps, also for a font after many that are nowhere', () => {
-    const fonts = Array.from({ length: 21 }, (_, index) => `    F${index}: ${index}.ttf\n`).join('');
+    const fonts = Array.from({ length: 400 }, (_, index) => `    F${index}: ${index}.ttf\n`).join('');
     const files = { 'themes/house-theme.yml': `extends: default\nfont:\n  catalog:\n    merge: true\n${fonts}    Last: last.ttf\n` };
     open('extends: default\n', { files, projectPaths: [...Object.keys(files), 'themes/last.ttf'] });
     choose('house-theme.yml');
     expect(dialog().getByText(/^last\.ttf is not found from the folder of this theme.*into one folder/)).toBeInTheDocument();
-    expect(dialog().getByText('One more font file is not found.')).toBeInTheDocument();
+    expect(dialog().getByText('380 more font files are not found.')).toBeInTheDocument();
   });
 
   it('looks for and names only the first of very many fonts, and each folder once', () => {
@@ -71,6 +71,20 @@ describe('the theme that this one is based on', () => {
       expect(dialog().getByText(/^lost\/0\.ttf, .*lost\/19\.ttf are not in the project/)).toBeInTheDocument();
       expect(dialog().getByText('40 more font files are not found.')).toBeInTheDocument();
       expect(lookUps.mock.calls.filter(([, target]) => target === 'lost/0.ttf').length).toBeLessThan(50);
+    } finally {
+      lookUps.mockRestore();
+    }
+  });
+
+  it('stops looking when the paths are far too long, and still says how many are missing', () => {
+    const lookUps = jest.spyOn(sandbox, 'resolveSandboxedPath');
+    try {
+      const fonts = Array.from({ length: 3000 }, (_, index) => `    F${index}: $long/${index}.ttf\n`).join('');
+      const files = { 'house-theme.yml': `long: ${'a'.repeat(4000)}\nfont:\n  catalog:\n${fonts}` };
+      open('extends: default\n', { files, projectPaths: Object.keys(files) });
+      choose('house-theme.yml');
+      expect(dialog().getByText(/more font files are not found\.$/)).toBeInTheDocument();
+      expect(new Set(lookUps.mock.calls.filter(([from]) => from === 'house-theme.yml').map(([, target]) => target)).size).toBeLessThanOrEqual(2500);
     } finally {
       lookUps.mockRestore();
     }

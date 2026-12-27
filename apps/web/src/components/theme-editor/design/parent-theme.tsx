@@ -125,8 +125,11 @@ interface LostFonts {
 
 const NO_LOST_FONTS: LostFonts = { elsewhere: [], nowhere: [], more: 0 };
 
-/** How many missing fonts are looked for beside the other themes. A theme can declare thousands, with very long paths. */
-const MOST_LOST_FONTS = 300;
+/**
+ * How many characters of paths are looked up beside the other themes, some 10,000 fonts of a usual length. A theme
+ * written to be slow has thousands of fonts with paths of thousands of characters.
+ */
+const MOST_CHARACTERS_LOOKED_UP = 10_000_000;
 
 /** How many are named of those that are elsewhere, and of those that are nowhere. */
 const MOST_NAMED_FONTS = 20;
@@ -138,7 +141,10 @@ function findLostFonts({ families, chain }: ThemeChangePreview, themePath: strin
   const themes = new Map(chain.entries.flatMap(({ path }) => (path === undefined ? [] : [[path.slice(0, path.lastIndexOf('/') + 1), path] as const])));
   const elsewhere: string[] = [];
   const nowhere: string[] = [];
-  for (const font of all.slice(0, MOST_LOST_FONTS)) {
+  let characters = 0;
+  for (const font of all) {
+    characters += font.length * themes.size;
+    if (characters > MOST_CHARACTERS_LOOKED_UP) break;
     const isBeside = [...themes.values()].some((path) => {
       const read = resolveSandboxedPath(path, font);
       return read.ok && files.has(read.path);
