@@ -25,26 +25,73 @@ export interface OpenThemeSource {
   readonly readable: string;
 }
 
+/** Whether a name in the file is that of the setting, and not that of what brings it in. */
+function isOwnName(written: string, path: readonly string[]): boolean {
+  return written.replaceAll(/^["']|["']$/g, '') === path.at(-1);
+}
+
 /** What a text comes to as the value of a setting, or nothing for one that cannot be told by itself. */
 function valueOf(name: string, text: string): unknown {
   const { definitions } = readThemeSource(`${name}: ${text}`);
   return definitions.length === 1 && definitions[0].path.length === 1 ? definitions[0].value : undefined;
 }
 
+/** Find the last of some places in order that is not behind another place, or the first of them. */
+function indexAt(place: number, starts: readonly number[]): number {
+  let [low, high] = [0, starts.length - 1];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (starts[middle] <= place) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/**
+ * Get the way of places through a change, as `changes.mapPos` has it. That looks at every changed range for
+ * each place, and there can be thousands of both.
+ *
+ * @param changes - The change.
+ * @returns Where a place is after it, and on which side of a text that is put there: before it for -1, behind it for 1.
+ */
+export function placesThrough(changes: ChangeDesc): (place: number, side: -1 | 1) => number {
+  const ranges: { readonly from: number; readonly to: number; readonly newFrom: number; readonly newTo: number }[] = [];
+  changes.iterChangedRanges((from, to, newFrom, newTo) => ranges.push({ from, to, newFrom, newTo }), true);
+  const starts = ranges.map(({ from }) => from);
+  return (place, side) => {
+    if (ranges.length === 0 || place < starts[0]) return place;
+    const { from, to, newFrom, newTo } = ranges[indexAt(place, starts)];
+    const isInside = place < to || (place === to && from === to);
+    if (!isInside) return place - to + newTo;
+    if (from === to) return side < 0 ? newFrom : newTo;
+    return place === from || side < 0 ? newFrom : newTo;
+  };
+}
+
+/** Whether a value is written where its setting is, and not where an alias or a merge takes it from. */
+function isWrittenInPlace({ indirect, path, text }: ThemeDefinition, name: string): boolean {
+  return !text.startsWith('*') && (!indirect || isOwnName(name, path));
+}
+
 /** The definitions that are still there after a change, where they are now. */
-function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: Text): OpenThemeDefinition[] {
-  return definitions.flatMap((definition) => {
-    const [keyFrom, keyTo] = [changes.mapPos(definition.keyFrom, 1), changes.mapPos(definition.keyTo, -1)];
-    if (keyFrom >= keyTo) return [];
-    const valueFrom = changes.mapPos(definition.valueFrom, -1);
-    const valueTo = Math.max(valueFrom, changes.mapPos(definition.valueTo, 1));
+function moved(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, before: Text, text: Text): OpenThemeDefinition[] {
+  const placeOf = placesThrough(changes);
+  let isSharedChanged = false;
+  const present = definitions.flatMap((definition) => {
+    const isInPlace = isWrittenInPlace(definition, before.sliceString(definition.keyFrom, definition.keyTo));
+    const [keyFrom, keyTo] = [placeOf(definition.keyFrom, 1), placeOf(definition.keyTo, -1)];
+    const valueFrom = placeOf(definition.valueFrom, -1);
+    const valueTo = Math.max(valueFrom, placeOf(definition.valueTo, 1));
     const written = text.sliceString(valueFrom, valueTo);
-    // What is written elsewhere may have changed there.
-    const isElsewhere = definition.indirect || written.startsWith('*');
-    const value = isElsewhere ? undefined : (written === definition.text ? definition.value : valueOf(definition.path.at(-1) ?? '', written));
+    const isSame = written === definition.text;
+    // An anchor on it or around it lets others take the value.
+    isSharedChanged ||= isInPlace && definition.indirect && (!isSame || keyFrom >= keyTo);
+    if (keyFrom >= keyTo) return [];
+    const value = isSame ? definition.value : (isInPlace ? valueOf(definition.path.at(-1) ?? '', written) : undefined);
     // The pieces of a list are of no use without a reading of the list.
-    return [{ ...definition, value, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: written }];
+    return [{ isInPlace, definition: { ...definition, value, parts: undefined, keyFrom, keyTo, valueFrom, valueTo, line: text.lineAt(keyFrom).number, text: written } }];
   });
+  return present.map(({ isInPlace, definition }) => (isInPlace || !isSharedChanged ? definition : { ...definition, value: undefined }));
 }
 
 /** The start of a name at the left edge. */
@@ -102,17 +149,6 @@ export function readOpenTheme(text: string): OpenThemeSource {
   return { source: { ...source, definitions }, problem, readable: pieces.join('\n') };
 }
 
-/** Find the last of some places in order that is not behind another place, or the first of them. */
-function indexAt(place: number, starts: readonly number[]): number {
-  let [low, high] = [0, starts.length - 1];
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (starts[middle] <= place) low = middle;
-    else high = middle - 1;
-  }
-  return low;
-}
-
 /** Read the parts of a file again that were changed. In one that still cannot be read, nothing is known for certain. */
 function withChangedParts(definitions: readonly OpenThemeDefinition[], changes: ChangeDesc, text: string): readonly OpenThemeDefinition[] {
   const sections = sectionsOf(text);
@@ -152,27 +188,15 @@ function placedAt(definition: ThemeDefinition, offset: number, linesBefore: numb
   };
 }
 
-/** The most changes at once through which each setting is followed. Following costs as much as there are of both together. */
-const MOST_CHANGES = 500;
-
-function changesIn(changes: ChangeDesc): number {
-  let count = 0;
-  changes.iterChangedRanges(() => {
-    count += 1;
-  });
-  return count;
-}
-
 /** Keeps the settings of the file up to date. */
 export const themeSourceField = StateField.define<OpenThemeSource>({
   create: ({ doc }) => readOpenTheme(doc.toString()),
-  update: (value, { docChanged, changes, state }) => {
+  update: (value, { docChanged, changes, startState, state }) => {
     if (!docChanged) return value;
     const text = state.doc.toString();
     const { problem, ...source } = readThemeSource(text);
     if (problem === undefined) return { source, readable: text };
-    if (changesIn(changes) > MOST_CHANGES) return readOpenTheme(text);
-    const definitions = moved(value.source.definitions, changes, state.doc);
+    const definitions = moved(value.source.definitions, changes, startState.doc, state.doc);
     // It is another file when nothing is left of the one before.
     if (definitions.length === 0) return readOpenTheme(text);
     return { source: { ...value.source, definitions: withChangedParts(definitions, changes, text), problem }, problem, readable: value.readable };
@@ -197,5 +221,5 @@ export function openThemeSource(state: EditorState): OpenThemeSource {
  * @returns The settings, without those that a merge or a repeated block brings in, which have no place of their own.
  */
 export function settingsWithPlace({ source }: OpenThemeSource, text: Pick<Text, 'sliceString'>): readonly OpenThemeDefinition[] {
-  return source.definitions.filter(({ path, keyFrom, keyTo, indirect }) => !indirect || text.sliceString(keyFrom, keyTo).replaceAll(/^["']|["']$/g, '') === path.at(-1));
+  return source.definitions.filter(({ path, keyFrom, keyTo, indirect }) => !indirect || isOwnName(text.sliceString(keyFrom, keyTo), path));
 }

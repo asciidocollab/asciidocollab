@@ -136,6 +136,11 @@ function change(state: EditorState, from: string, to: string): EditorState {
   return state.update({ changes: { from: at, to: at + from.length, insert: to } }).state;
 }
 
+/** What the editor shows beside each value. */
+function looks(state: EditorState): unknown[] {
+  return themeValuePlaces(state).map(({ settingKey, colour, font }) => [settingKey, colour, font?.family]);
+}
+
 describe('a value that is changed while its part of the file cannot be read', () => {
   const TEXT = 'base:\n  font-color: 333333\n  font-family: Noto Serif\n  font-size: 12';
   const broken = change(stateOf(TEXT), '12', '[');
@@ -153,6 +158,14 @@ describe('a value that is changed while its part of the file cannot be read', ()
   it('shows no colour for one that is written elsewhere, which may be another now', () => {
     const state = change(stateOf('base:\n  font-color: &c 333333\nheading:\n  font-color: *c\ncode: 1'), 'code: 1', 'code: [');
     expect(themeValuePlaces(change(state, '333333', 'FF0000')).map(({ colour }) => colour)).toEqual(['#FF0000', undefined]);
+  });
+
+  it('keeps everything about shared values that are not changed', () => {
+    const text = 'base:\n  font-color: &c 333333\n  font-family: &f Noto Serif\nheading: &h\n  font-color: *c\nlink:\n  <<: *h\n  font-size: 1\ncode: 1';
+    const state = change(stateOf(text), 'code: 1', 'code: [');
+    expect(looks(stateOf(text))).toContainEqual(['heading.font-color', '#333333', undefined]);
+    expect(looks(state)).toEqual(looks(stateOf(text)));
+    expect(looks(change(state, ': 1\n', ': 12\n'))).toEqual(looks(stateOf(text)));
   });
 
   it('keeps the colour of one that is not changed, and shows a font by its present name', () => {

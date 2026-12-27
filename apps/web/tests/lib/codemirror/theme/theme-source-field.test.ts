@@ -1,5 +1,5 @@
-import { EditorState } from '@codemirror/state';
-import { readOpenTheme, themeSourceField } from '@/lib/codemirror/theme/theme-source-field';
+import { ChangeSet, EditorState } from '@codemirror/state';
+import { placesThrough, readOpenTheme, themeSourceField } from '@/lib/codemirror/theme/theme-source-field';
 
 const seen = (text: string) => readOpenTheme(text).source.definitions.toSorted((a, b) => a.line - b.line).map(({ path, line }) => `${path.join('.')} in ${line}`);
 
@@ -69,6 +69,41 @@ it('does not guess the values that a merge brings in, which are all written in o
   const state = EditorState.create({ doc: 'base:\n  <<: {font-size: 12, font-color: 333333}\ncode: [\n', extensions: [themeSourceField] });
   const broken = state.update({ changes: { from: state.doc.toString().indexOf('12'), insert: '[' } }).state;
   expect(broken.field(themeSourceField).source.definitions.map(({ value }) => value)).toEqual([undefined, undefined]);
+});
+
+it('keeps what it knew of a part that cannot be read through hundreds of changes at once elsewhere', () => {
+  const roles = Array.from({ length: 600 }, (_, index) => `  r${index}:\n    font-size: 1\n`).join('');
+  let state = EditorState.create({ doc: `base:\n  font-size: 12\n  font-style: bold\nrole:\n${roles}`, extensions: [themeSourceField] });
+  state = state.update({ changes: { from: state.doc.line(2).to - 2, insert: '[' } }).state;
+  const changes = Array.from({ length: 600 }, (_, index) => ({ from: state.doc.line(6 + index * 2).to, insert: '2' }));
+  const { source, readable } = state.update({ changes }).state.field(themeSourceField);
+  expect(source.definitions.map(({ path, value }) => [path.join('.'), value])).toEqual([
+    ['base.font-size', undefined],
+    ['base.font-style', 'bold'],
+    ...changes.map((_, index) => [`role.r${index}.font-size`, 12]),
+  ]);
+  expect(readable).toContain('font-style: bold');
+});
+
+it('finds the way of places through a change as the editor does', () => {
+  // Repeatable, so that a failure can be looked at again.
+  let seed = 7;
+  const random = (below: number): number => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed % below;
+  };
+  const { doc } = EditorState.create({ doc: 'x'.repeat(40) });
+  for (let round = 0; round < 500; round += 1) {
+    const cuts = Array.from({ length: random(9) }, () => random(41)).toSorted((a, b) => a - b);
+    const changes = ChangeSet.of(
+      cuts.flatMap((from, index) => (index % 2 === 0 ? [{ from, to: cuts[index + 1] ?? from, insert: 'y'.repeat(random(4)) }] : [])),
+      doc.length,
+    );
+    const placeOf = placesThrough(changes);
+    for (let place = 0; place <= doc.length; place += 1) {
+      expect([changes.toJSON(), place, placeOf(place, -1), placeOf(place, 1)]).toEqual([changes.toJSON(), place, changes.mapPos(place, -1), changes.mapPos(place, 1)]);
+    }
+  }
 });
 
 it('forgets a setting that is deleted while the rest cannot be read', () => {
