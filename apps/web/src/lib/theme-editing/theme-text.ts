@@ -187,6 +187,22 @@ export class ThemeText {
   }
 
   /**
+   * Change a part of a name.
+   *
+   * @param place - Where the name is.
+   * @param written - The name as the file means it.
+   * @param part - What to replace in it.
+   * @returns The change, or `undefined` for a name with escaped characters, where the places differ.
+   */
+  renamed({ keyFrom, keyTo }: Pick<Place, 'keyFrom' | 'keyTo'>, written: string, part: TextEdit): TextEdit | undefined {
+    const text = this.text.slice(keyFrom, keyTo);
+    const quote = /^["']/.exec(text)?.[0] ?? '';
+    if (text !== `${quote}${written}${quote}`) return undefined;
+    const from = keyFrom + quote.length;
+    return { from: from + part.from, to: from + part.to, insert: part.insert };
+  }
+
+  /**
    * The names as the file joins their words: with hyphens, unless it uses more underscores. Those in the
    * font catalogue do not count, where `bold_italic` is the only way to write it.
    */

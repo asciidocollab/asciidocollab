@@ -21,12 +21,14 @@ import {
   type NameProblem,
   type SettingFact,
   type SettingFamily,
+  type ThemeBlock,
   type ThemeDefinition,
   type ThemeFontFamily,
   type ThemeSource,
 } from '@asciidocollab/shared/theme';
 import { FACE_STYLES } from '@/lib/print-preview/font-faces';
 import { distinctName, hasFiles, STYLE_KEYS, type DeclaredFont } from './project-fonts';
+import { nameIn, themeNames, type NameFamily } from './setting-names';
 import { definitionText, textOf } from './setting-input';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
 import { movedText, sameValue, valueText, type ThemeValue } from './theme-value-text';
@@ -47,6 +49,10 @@ export type ThemeEdit =
   | { readonly kind: 'reset-part'; readonly key: string; readonly part: number }
   /** Let settings be what they would be without this theme. */
   | { readonly kind: 'reset'; readonly keys: readonly string[] }
+  /** Take out everything that the file says about a role or a kind of admonition. */
+  | { readonly kind: 'remove-name'; readonly family: NameFamily; readonly name: string }
+  /** Give a role or a kind of admonition another name, wherever the file has it. */
+  | { readonly kind: 'rename-name'; readonly family: NameFamily; readonly name: string; readonly to: string }
   /** Base the theme on other themes, given as the renderer expects their names. */
   | { readonly kind: 'set-parents'; readonly parents: readonly string[] }
   /** Set a font that the theme may not have yet, and declare it if so. */
@@ -104,6 +110,15 @@ interface Expected {
   readonly value?: { readonly key: string; readonly is: unknown };
   /** The font it declares, and whether the theme then keeps the fonts of those it extends. */
   readonly font?: DeclaredFont & { readonly merges: boolean };
+  /** What a name is changed to. Nothing else may differ. */
+  readonly renaming?: Renaming;
+}
+
+/** Another name for a role or a kind of admonition. */
+interface Renaming {
+  readonly family: NameFamily;
+  readonly name: string;
+  readonly to: string;
 }
 
 const NAME = '<name>';
@@ -170,6 +185,8 @@ class Planner {
 
   plan(edit: Exclude<ThemeEdit, { font: DeclaredFont }>): Planned {
     if (edit.kind === 'set-parents') return this.setParents(edit.parents);
+    if (edit.kind === 'remove-name') return this.removeName(edit);
+    if (edit.kind === 'rename-name') return this.rename(edit);
     const keys = edit.kind === 'reset' ? edit.keys : [edit.key];
     const targets = keys.flatMap((key) => targetOf(key, this.facts) ?? []);
     if (targets.length < keys.length) return { refused: { reason: 'unknown-setting' } };
@@ -257,13 +274,69 @@ class Planner {
 
   private reset(targets: readonly Target[]): Planned {
     const keys = new Set(targets.map(({ flat }) => flat));
+    return this.remove(keys, new Set(targets.filter(({ dotted }) => !this.isSetByParent(dotted)).map(({ flat }) => flat)));
+  }
+
+  private removeName({ family, name }: Omit<Renaming, 'to'>): Planned {
+    const keys = new Set(this.definitionsOf(family, name).map(({ key }) => key));
+    const kept = new Set([...this.settings].filter(([dotted, setting]) => setting.family === name && this.isSetByParent(dotted)).map(([dotted]) => targetOf(dotted, this.facts)?.flat));
+    return this.remove(keys, new Set([...keys].filter((key) => !kept.has(key))));
+  }
+
+  /** Take settings out of the file. Nothing may calculate with those that no other theme has. */
+  private remove(keys: ReadonlySet<string>, lost: ReadonlySet<string>): Planned {
     const removed = this.source.definitions.filter(({ key }) => keys.has(key));
     const shared = removed.find(({ indirect }) => indirect);
     if (shared !== undefined) return { refused: { reason: 'shared', line: shared.line } };
-    const lost = new Set(targets.filter(({ dotted }) => !this.isSetByParent(dotted)).map(({ flat }) => flat));
     const users = this.source.definitions.filter((definition) => !keys.has(definition.key) && isInEffect(definition) && themeReferences(definition.value).some((name) => lost.has(name)));
     if (removed.length > 0 && users.length > 0) return { refused: { reason: 'used', lines: [...new Set(users.map(({ line }) => line))] } };
     return { edits: this.file.remove(removed), keys };
+  }
+
+  /** Everything that the file says about a role or a kind of admonition, also what a later line replaces. */
+  private definitionsOf(family: NameFamily, name: string): readonly ThemeDefinition[] {
+    return this.source.definitions.filter((definition) => nameIn(definition, family)?.name === name);
+  }
+
+  private rename(renaming: Renaming): Planned {
+    const { family, name, to } = renaming;
+    if (name === to) return NOTHING_TO_DO;
+    const { own, inherited, usual } = themeNames(this.source, this.settings, family);
+    // Other capitals in the same name are no second one.
+    const problem = judgeName(family, to, { theme: own.filter((other) => other !== name), parents: [...inherited, ...usual] });
+    if (problem !== undefined) return { refused: { reason: 'name', problem } };
+    const definitions = this.definitionsOf(family, name);
+    if (definitions.length === 0) return { refused: { reason: 'unknown-setting' } };
+    const shared = definitions.find(({ indirect }) => indirect);
+    if (shared !== undefined) return { refused: { reason: 'shared', line: shared.line } };
+
+    const places = placesOfName(this.source.definitions, renaming);
+    const edits: TextEdit[] = [];
+    for (const place of [...definitions, ...this.blocksOf(definitions)]) {
+      const from = nameStart(place, definitions, family);
+      const written = place.path.at(-1) ?? '';
+      const at = from - (place.path.join('_').length - written.length);
+      // It is in a block around this one, or in this one's settings.
+      if (at < 0 || at >= written.length) continue;
+      const edit = this.file.renamed(place, written, { from: at, to: at + name.length, insert: at === 0 && written === name ? (valueText(to) ?? to) : to });
+      if (edit === undefined) return { refused: { reason: 'other-changes' } };
+      edits.push(edit);
+    }
+    const users = this.source.definitions.filter(({ text }) => referencesIn(text, places).length > 0);
+    // Only small letters, digits and underscores can be referred to.
+    if (users.length > 0 && !/^[\da-z_]+$/.test(to)) return { refused: { reason: 'used', lines: [...new Set(users.map(({ line }) => line))] } };
+    for (const { text, valueFrom } of users) edits.push(...referencesIn(text, places).map((from) => ({ from: valueFrom + from, to: valueFrom + from + name.length, insert: to })));
+    // Several settings can share one text.
+    return { edits: [...new Map(edits.map((edit) => [edit.from, edit])).values()], keys: new Set(places.keys()), renaming };
+  }
+
+  /** The blocks that have nothing else in them than some settings. */
+  private blocksOf(definitions: readonly ThemeDefinition[]): readonly ThemeBlock[] {
+    const wanted = new Set(definitions);
+    return this.source.blocks.filter((block) => {
+      const inside = this.source.definitions.filter((definition) => isInside(definition, block));
+      return inside.length > 0 && inside.every((definition) => wanted.has(definition));
+    });
   }
 
   /** Whether a theme this one extends has a value to calculate with. What the renderer adds later is none. */
@@ -297,6 +370,55 @@ class Planner {
   }
 }
 
+const isInside = ({ keyFrom }: ThemeDefinition, { keyTo, to }: ThemeBlock): boolean => keyFrom > keyTo && keyFrom < to;
+
+/** Where a chosen name begins in the names of a line, or in those of a block with such lines. */
+function nameStart(place: ThemeDefinition | ThemeBlock, definitions: readonly ThemeDefinition[], family: NameFamily): number {
+  const line = 'flow' in place ? definitions.find((definition) => isInside(definition, place)) : place;
+  return (line === undefined ? undefined : nameIn(line, family)?.from) ?? 0;
+}
+
+/** The stored names of the settings of a role or a kind of admonition, each with the place of its name in it. */
+function placesOfName(definitions: readonly ThemeDefinition[], { family, name }: Pick<Renaming, 'family' | 'name'>): ReadonlyMap<string, number> {
+  return new Map(
+    definitions.flatMap((definition) => {
+      const place = nameIn(definition, family);
+      return place?.name === name ? [[definition.key, place.from] as const] : [];
+    }),
+  );
+}
+
+/** Where a value uses one of some settings: the places of the chosen name in it. */
+function referencesIn(text: string, places: ReadonlyMap<string, number>): readonly number[] {
+  return [...text.matchAll(/\$([\da-z_-]+)/g)].flatMap(({ 1: key, index }) => {
+    const from = places.get(key.replaceAll('-', '_'));
+    return from === undefined ? [] : [index + 1 + from];
+  });
+}
+
+/** What the lines of a file say, in order, once a name is another one. */
+function linesRenamed(definitions: readonly ThemeDefinition[], renaming: Renaming): string {
+  const places = placesOfName(definitions, renaming);
+  const renamed = (text: string, starts: readonly number[]): string => applyTextEdits(text, starts.map((from) => ({ from, to: from + renaming.name.length, insert: renaming.to })));
+  return linesOf(
+    definitions.map((definition) => {
+      const from = places.get(definition.key);
+      return { ...definition, key: renamed(definition.key, from === undefined ? [] : [from]), text: renamed(definition.text, referencesIn(definition.text, places)) };
+    }),
+  );
+}
+
+function linesOf(definitions: readonly ThemeDefinition[]): string {
+  return JSON.stringify(definitions.map(({ key, text, replacedBy }) => [key, text.trimEnd(), replacedBy === undefined]));
+}
+
+/** Whether a file says the same as before with one name changed. */
+function holdsRenamed(source: ThemeSource, after: string, renaming: Renaming, text: string): boolean {
+  const result = readThemeSource(after);
+  const rest = ({ families, mergesFamilies, parents }: ThemeSource, file: string): string => JSON.stringify([families, mergesFamilies, parents, commentsOf(file).map(({ from, to }) => file.slice(from, to))]);
+  return result.problem === undefined && linesRenamed(source.definitions, renaming) === linesOf(result.definitions) && rest(source, text) === rest(result, after);
+}
+
 /** Whether a definition is a name with nothing in it, which becomes the heading of a new setting. */
 function isHeadingOf(definition: ThemeDefinition, keys: ReadonlySet<string>): boolean {
   return definition.text === '' && [...keys].some((key) => key.startsWith(`${definition.key}_`));
@@ -318,6 +440,7 @@ function untouched(text: string, source: ThemeSource, { keys, font }: Expected):
 /** Whether the changes do what was asked and nothing else. */
 function holds(text: string, source: ThemeSource, expected: Expected): boolean {
   const after = applyTextEdits(text, expected.edits);
+  if (expected.renaming !== undefined) return holdsRenamed(source, after, expected.renaming, text);
   const result = readThemeSource(after);
   if (result.problem !== undefined || untouched(text, source, expected) !== untouched(after, result, expected)) return false;
   const { value, font } = expected;

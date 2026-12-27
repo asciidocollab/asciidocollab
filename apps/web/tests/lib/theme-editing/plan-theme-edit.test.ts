@@ -234,3 +234,72 @@ describe('text that tries to be more than a value', () => {
     expect('font-size' in {}).toBe(false);
   });
 });
+
+const removeName = (family: 'role' | 'admonition', name: string): ThemeEdit => ({ kind: 'remove-name', family, name });
+const rename = (family: 'role' | 'admonition', name: string, to: string): ThemeEdit => ({ kind: 'rename-name', family, name, to });
+
+describe('removing a role or a kind of admonition', () => {
+  it.each<Case>([
+    ['takes out its block and leaves the others', 'role:\n  warning:\n    font-color: FF0000 # red\n  brand:\n    font-size: 12\n', removeName('role', 'warning'), 'role:\n    # red\n  brand:\n    font-size: 12\n'],
+    ['takes out the heading of the last one', 'extends: default\nrole:\n  warning:\n    font-color: FF0000\n    font-style: bold\nbase:\n  font-size: 12\n', removeName('role', 'warning'), 'extends: default\nbase:\n  font-size: 12\n'],
+    ['finds it in every form', 'role:\n  warning:\n    font-color: FF0000\nrole_warning_font_size: 12\nbase:\n  font-size: 12\n', removeName('role', 'warning'), 'base:\n  font-size: 12\n'],
+    ['takes out a setting in it that nobody knows', 'role:\n  warning:\n    font-color: FF0000\n    shine: 5\n  brand:\n    font-size: 12\n', removeName('role', 'warning'), 'role:\n  brand:\n    font-size: 12\n'],
+    ['takes out both the icon and the label', 'admonition:\n  icon:\n    brand:\n      stroke-color: FF0000\n  label:\n    font-color: 333333\n    brand:\n      font-color: FF0000\n', removeName('admonition', 'brand'), 'admonition:\n  label:\n    font-color: 333333\n'],
+    ['takes out one with nothing in it', 'role:\n  warning:\n  brand:\n    font-size: 12\n', removeName('role', 'warning'), 'role:\n  brand:\n    font-size: 12\n'],
+    ['takes out a block that comes twice', 'role:\n  warning:\n    font-size: 10\nrole:\n  warning:\n    font-size: 12\nbase:\n  font-size: 12\n', removeName('role', 'warning'), 'base:\n  font-size: 12\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('is refused while something calculates with it, unless a parent has the value as well', () => {
+    const text = 'extends: ./p.yml\nrole:\n  warning:\n    font-color: FF0000\nlink:\n  font-color: $role-warning-font-color\n';
+    expect(change(text, removeName('role', 'warning'), { 'p.yml': 'extends: default\n' })).toEqual({ reason: 'used', lines: [6] });
+    expect(change(text, removeName('role', 'warning'), { 'p.yml': 'role:\n  warning:\n    font-color: 00FF00\n' })).toBe('extends: ./p.yml\nlink:\n  font-color: $role-warning-font-color\n');
+  });
+});
+
+describe('giving a role or a kind of admonition another name', () => {
+  it.each<Case>([
+    ['changes the name and nothing else', 'role:\n  warning: # ours\n    font-color: FF0000\n', rename('role', 'warning', 'alert'), 'role:\n  alert: # ours\n    font-color: FF0000\n'],
+    ['keeps the quotes', 'role:\n  "warning":\n    font-color: FF0000\n', rename('role', 'warning', 'alert'), 'role:\n  "alert":\n    font-color: FF0000\n'],
+    ['quotes a name that would mean something else', 'role:\n  warning:\n    font-color: FF0000\n', rename('role', 'warning', 'no'), "role:\n  'no':\n    font-color: FF0000\n"],
+    ['changes capitals only', 'role:\n  Warning:\n    font-color: FF0000\n', rename('role', 'Warning', 'warning'), 'role:\n  warning:\n    font-color: FF0000\n'],
+    ['corrects a name that the PDF ignores', 'role:\n  my_role:\n    font-color: FF0000\n', rename('role', 'my_role', 'my-role'), 'role:\n  my-role:\n    font-color: FF0000\n'],
+    [
+      'finds every form, and what calculates with it',
+      'role:\n  warning:\n    font-color: FF0000\n    border-width: 1\nrole_warning_font_size: 12\nlink:\n  font-color: $role-warning-font-color\nkbd:\n  font-size: $role_warning_font_size * 2 + $role_warning_font_size\n',
+      rename('role', 'warning', 'alert'),
+      'role:\n  alert:\n    font-color: FF0000\n    border-width: 1\nrole_alert_font_size: 12\nlink:\n  font-color: $role-alert-font-color\nkbd:\n  font-size: $role_alert_font_size * 2 + $role_alert_font_size\n',
+    ],
+    ['changes the name of an icon and of its label', 'admonition:\n  icon:\n    brand:\n      stroke-color: FF0000\n  label:\n    brand:\n      font-color: FF0000\n', rename('admonition', 'brand', 'house'), 'admonition:\n  icon:\n    house:\n      stroke-color: FF0000\n  label:\n    house:\n      font-color: FF0000\n'],
+    ['changes it between braces', 'role: { warning: { font-color: FF0000 }, brand: { font-size: 12 } }\n', rename('role', 'warning', 'alert'), 'role: { alert: { font-color: FF0000 }, brand: { font-size: 12 } }\n'],
+    ['changes both blocks when one comes again', 'role:\n  warning:\n    font-size: 10\nrole:\n  warning:\n    font-size: 12\n', rename('role', 'warning', 'alert'), 'role:\n  alert:\n    font-size: 10\nrole:\n  alert:\n    font-size: 12\n'],
+    ['does nothing for the same name', 'role:\n  warning:\n    font-size: 10\n', rename('role', 'warning', 'warning'), 'role:\n  warning:\n    font-size: 10\n'],
+  ])('%s', (_label, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it.each([
+    ['one that this theme has', 'brand', 'in-theme'],
+    ['one with other capitals', 'BRAND', 'in-theme'],
+    ['one of a parent', 'lead', 'in-parent'],
+    ['one that the PDF cannot use', 'my_role', 'underscore'],
+    ['one that is no name', 'a b', 'characters'],
+  ])('refuses %s', (_label, to, problem) => {
+    expect(change('extends: default\nrole:\n  warning:\n    font-size: 10\n  brand:\n    font-size: 12\n', rename('role', 'warning', to))).toEqual({ reason: 'name', problem });
+  });
+
+  it('refuses a usual kind of admonition as a name for another one', () => {
+    expect(change('admonition:\n  label:\n    brand:\n      font-color: FF0000\n', rename('admonition', 'brand', 'tip'))).toEqual({ reason: 'name', problem: 'in-parent' });
+  });
+
+  it.each([
+    ['a name that a calculation cannot refer to', 'role:\n  warning:\n    font-color: FF0000\nlink:\n  font-color: $role-warning-font-color\n', 'my-role', { reason: 'used', lines: [5] }],
+    ['a name that a place in one line cannot have', 'role_warning_font_color: FF0000\n', 'my-role', { reason: 'other-changes' }],
+    ['a place that others share', 'x: &x\n  font-color: FF0000\nrole:\n  warning: *x\n', 'alert', { reason: 'shared', line: expect.any(Number) }],
+    ['a name written with a code for a letter', 'role:\n  "w\\u0061rning":\n    font-size: 10\n', 'alert', { reason: 'other-changes' }],
+    ['one that is not there', 'role:\n  brand:\n    font-size: 10\n', 'alert', { reason: 'unknown-setting' }],
+  ])('refuses %s', (_label, text, to, reason) => {
+    expect(change(text, rename('role', 'warning', to))).toEqual(reason);
+  });
+});
