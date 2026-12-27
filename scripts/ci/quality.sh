@@ -195,7 +195,7 @@ pnpm --filter @asciidocollab/web check:hljs-language-map
 #
 # This is the guard for a defect this repository has now produced twice. Five drift checks
 # (`check:catalogue-fonts`, `check:admonition-icons`, `check:base14-fonts`, `check:rouge-palette`,
-# `check:theme-descriptors`) existed as `run:` lines inside .github/workflows/ci.yml and were invoked
+# `check:theme-facts`) existed as `run:` lines inside .github/workflows/ci.yml and were invoked
 # by NO script under scripts/ci/ at any opt-in level — while ci.yml states in several places that
 # scripts/ci/*.sh is the single source of truth and that a green local gate means a green CI job.
 # Hand-editing `packages/asciidoc-pdf/assets/rouge/palette.json` and running the whole gate,

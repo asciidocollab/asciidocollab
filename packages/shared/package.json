@@ -20,9 +20,9 @@
     "test": "jest",
     "test:gem": "jest --config jest.gem.config.cjs",
     "generate:theme-docs": "node scripts/generate-theme-docs.mjs",
-    "generate:theme-descriptors": "node scripts/generate-theme-descriptors.mjs",
-    "check:theme-descriptors": "node scripts/generate-theme-descriptors.mjs --check",
-    "prebuild": "node scripts/generate-theme-descriptors.mjs --if-available",
+    "generate:theme-facts": "node scripts/generate-theme-facts.mjs",
+    "check:theme-facts": "node scripts/generate-theme-facts.mjs --check",
+    "prebuild": "node scripts/generate-theme-facts.mjs --if-available",
     "typecheck": "tsc --noEmit -p tsconfig.eslint.json"
   },
   "dependencies": {

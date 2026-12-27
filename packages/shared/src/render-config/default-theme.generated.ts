@@ -4,7 +4,7 @@
  * A verbatim copy of asciidoctor-pdf 2.3.24's `default-theme.yml`, the file a newly created
  * project theme is seeded from. Regenerate with:
  *
- *     `pnpm --filter @asciidocollab/shared generate:theme-descriptors`
+ *     `pnpm --filter @asciidocollab/shared generate:theme-facts`
  */
 
 /** The asciidoctor-pdf release this theme was copied from. */

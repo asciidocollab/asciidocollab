@@ -850,7 +850,10 @@ jobs:
             packages/asciidoc-pdf/assets \
             packages/asciidoc-pdf/vendor \
             packages/asciidoc-pdf/scripts \
-            packages/shared/scripts/generate-theme-descriptors.mjs \
+            packages/shared/scripts/generate-theme-facts.mjs \
+            packages/shared/scripts/theme-facts \
+            packages/shared/scripts/data/theme-docs.json \
+            packages/shared/src/render-config/theme-fact-corrections.ts \
             'packages/shared/src/*/*.generated.ts' \
             scripts/ci/artifacts.sh \
             pnpm-lock.yaml

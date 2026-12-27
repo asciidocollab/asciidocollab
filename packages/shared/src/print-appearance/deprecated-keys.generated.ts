@@ -3,9 +3,9 @@
  *
  * The spellings asciidoctor-pdf 2.3.24's `ThemeLoader` still honours, read from
  * `lib/asciidoctor/pdf/theme_loader.rb` by
- * `packages/shared/scripts/generate-theme-descriptors.mjs`. Regenerate after a gem bump:
+ * `packages/shared/scripts/generate-theme-facts.mjs`. Regenerate after a gem bump:
  *
- *     `pnpm --filter @asciidocollab/shared generate:theme-descriptors`
+ *     `pnpm --filter @asciidocollab/shared generate:theme-facts`
  *
  * `process_entry` renames a key BEFORE storing it, and says nothing while doing so. The export
  * therefore applies `sidebar: title: align` exactly as if it had been written `text-align`, and a
