@@ -111,7 +111,7 @@ export type { ThemeFontFamily } from './parse-theme';
 export { readThemeSource } from './theme-source';
 export type { ThemeBlock, ThemeDefinition, ThemePlace, ThemeSource, ThemeValuePart } from './theme-source';
 export type { Colour, MeasurementBox } from './units';
-export { MAX_FONT_FAMILY_LENGTH, parseColour } from './units';
+export { MAX_FONT_FAMILY_LENGTH, numberValue, parseColour } from './units';
 export {
   CLAIMED_THEME_KEYS,
   NAMED_THEME_KEYS,

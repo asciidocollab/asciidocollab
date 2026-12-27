@@ -35,8 +35,8 @@ import { DEFAULT_PARENT } from './parent-themes';
 import { nameIn, themeNames, type NameFamily } from './setting-names';
 import { definitionText, textOf } from './setting-input';
 import { applyTextEdits, commentsOf, ThemeText, type TextEdit } from './theme-text';
-import { movedText, sameValue, valueText, type ThemeValue } from './theme-value-text';
-import { expanded, isThemeValue, itemsOf, nothingFor, partsOf } from './value-parts';
+import { movedText, sameValue, textBehind, valueText, type ThemeValue } from './theme-value-text';
+import { expanded, itemsOf, nothingFor, partsOf, themeValueOf } from './value-parts';
 
 /** What the file said when the member began to enter a value. A newer one is then not replaced. */
 export interface SeenValue {
@@ -77,6 +77,8 @@ export type ThemeEditRefusal =
   | { readonly reason: 'shared'; readonly line: number }
   /** Other settings of the file calculate with the value and would lose it. */
   | { readonly reason: 'used'; readonly lines: readonly number[] }
+  /** The value would refer to one that is set further down, which the renderer does not know yet at that point. */
+  | { readonly reason: 'set-later'; readonly lines: readonly number[] }
   /** The font of the theme that would go is used by other settings of the file. */
   | { readonly reason: 'font-used'; readonly lines: readonly number[] }
   /** The renderer takes an icon from one theme as a whole, and the file has other values of this one. */
@@ -218,9 +220,12 @@ class Planner {
   private rewrite(definition: ThemeDefinition, value: ThemeValue): Planned {
     const { key, value: old, parts, text } = definition;
     if (sameValue(old, value)) return NOTHING_TO_DO;
+    const refusal = this.refusedOrder(definition, value);
+    if (refusal !== undefined) return refusal;
     if (typeof value !== 'object' || value === null || parts === undefined || !Array.isArray(old)) {
       const written = valueText(value, text);
-      return written === undefined ? NO_SUCH_VALUE : this.changed(key, this.file.replaceValue(definition, written), value);
+      if (written === undefined) return NO_SUCH_VALUE;
+      return this.changed(key, this.file.replaceValue(definition, textBehind(definition.path.at(-1) ?? '', written, value)), value);
     }
     const texts = complete(value.map((part, index) => (index < parts.length && sameValue(old[index], part) ? parts[index].text.trimEnd() : valueText(part, parts[index]?.text))));
     return texts === undefined ? NO_SUCH_VALUE : this.changed(key, this.file.replaceParts(definition, texts), value);
@@ -231,7 +236,9 @@ class Planner {
     const { names, of } = parts;
     if (!Object.hasOwn(names, edit.part)) return NO_SUCH_VALUE;
     const setting = this.settings.get(target.dotted);
-    const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(isThemeValue(value) ? value : nothingFor(of), parts), names.length);
+    // Nothing stands for a value that is not there, but never for one that is and cannot be taken apart.
+    if ([definition?.value, setting?.value, setting?.inherited?.value].some((there) => there !== undefined && themeValueOf(there) === undefined)) return { refused: { reason: 'other-changes' } };
+    const partsIn = (value: unknown): readonly ThemeValue[] => expanded(itemsOf(themeValueOf(value) ?? nothingFor(of), parts), names.length);
     const value = edit.kind === 'set-part' ? edit.value : partsIn(setting?.inherited?.value)[edit.part];
     const now = definition === undefined ? undefined : textOf(partsIn(definition.value)[edit.part]);
     if (edit.kind === 'set-part' && isNewer(edit.seen, now) && now !== textOf(value)) return { refused: { reason: 'changed', text: now } };
@@ -239,6 +246,8 @@ class Planner {
 
     const old = partsIn(definition.value);
     if (sameValue(old[edit.part], value)) return NOTHING_TO_DO;
+    const refusal = this.refusedOrder(definition, value);
+    if (refusal !== undefined) return refusal;
     const values = old.with(edit.part, value);
     // A single value is repeated as the member wrote it, such as `$base_font_size`.
     const isList = Array.isArray(definition.value) && definition.parts?.length === itemsOf(definition.value, parts).length;
@@ -258,8 +267,22 @@ class Planner {
     return { edits, keys: new Set([key]), value: { key, is: value } };
   }
 
+  /** The settings of this file that a value refers to. A setting that refers to itself means its value of before. */
+  private referredTo(flat: string, value: ThemeValue): readonly ThemeDefinition[] {
+    const names = new Set(themeReferences(value));
+    return this.source.definitions.filter((definition) => definition.key !== flat && isInEffect(definition) && names.has(definition.key)).toSorted((a, b) => a.keyFrom - b.keyFrom);
+  }
+
+  /** Why a value cannot refer to something new from where the setting is. The renderer calculates from the top down. */
+  private refusedOrder({ key, value: old, keyFrom }: ThemeDefinition, value: ThemeValue): Refusal | undefined {
+    const before = new Set(themeReferences(old));
+    const later = this.referredTo(key, value).filter((other) => other.keyFrom > keyFrom && !before.has(other.key));
+    return later.length === 0 ? undefined : { refused: { reason: 'set-later', lines: later.map(({ line }) => line) } };
+  }
+
   /** Put a setting under the innermost heading that the file has for it. */
-  add({ dotted, flat, family }: Target, value: ThemeValue): Planned {
+  add(target: Target, value: ThemeValue): Planned {
+    const { dotted, flat, family } = target;
     const isPartOfName = (length: number): boolean => family !== undefined && length >= family.from && length < family.to;
     const heading = [...this.source.blocks, ...this.source.definitions.filter(({ text }) => text === '')]
       .filter(({ key, replacedBy }) => replacedBy === undefined && flat.startsWith(`${key}_`) && !isPartOfName(key.length))
@@ -271,16 +294,44 @@ class Planner {
       const problem = judgeName(family.id, family.name);
       if (problem !== undefined) return { refused: { reason: 'name', problem } };
     }
-    const names = complete(this.namesOf(dotted, from, family));
+    const needed = this.referredTo(flat, value).at(-1);
+    const isTooHigh = needed !== undefined && heading !== undefined && this.file.isBelow(needed, heading);
+    // The settings of a role count only under its heading.
+    if (isTooHigh && family !== undefined) return { refused: { reason: 'set-later', lines: [needed.line] } };
+    const place = isTooHigh ? { names: [this.inOneLine(dotted)] } : this.placeFor(target, heading, from);
+    const names = complete(place.names);
     const written = valueText(value);
     if (names === undefined || written === undefined) return NO_SUCH_VALUE;
-    return this.changed(flat, [this.file.add(heading, names, written, this.firstUserOf(flat, value))], value);
+    // A calculation has to stay below what it is calculated from.
+    const before = needed === undefined ? this.firstUserOf(flat) : undefined;
+    return this.changed(flat, [this.file.add(place.heading, names, textBehind(names.at(-1) ?? '', written, value), before)], value);
+  }
+
+  /** All names of a setting as one. */
+  private inOneLine(dotted: string): string {
+    return dotted.replaceAll(/[.-]/g, this.file.separator());
+  }
+
+  /** Where a setting goes and under which names, so that none of them is there already with something else. */
+  private placeFor({ dotted, flat, family }: Target, heading: ThemeBlock | ThemeDefinition | undefined, from: number): { readonly heading?: ThemeBlock | ThemeDefinition; readonly names: readonly (string | undefined)[] } {
+    const names = this.namesOf(dotted, from, family);
+    const same = this.source.blocks.find(({ key }) => key === flat)?.path.at(-1);
+    if (same !== undefined) {
+      const other = same.replaceAll(/[-_]/g, same.includes('-') ? '_' : '-');
+      // The renderer takes both marks for the same, and the file for two names.
+      return other === same ? { names: [this.inOneLine(dotted)] } : { heading, names: [other] };
+    }
+    // A value cannot have settings under it, so their names begin with its own.
+    const taken = new Set(this.source.definitions.filter(({ text }) => text !== '').map(({ key }) => key));
+    const ends = [...dotted.matchAll(/\./g)].map(({ index }) => index).filter((index) => index > from && taken.has(flat.slice(0, index)));
+    const end = ends.at(-1);
+    if (end === undefined || family !== undefined) return { heading, names };
+    const next = `${dotted}.`.indexOf('.', end + 1);
+    return { heading, names: [this.inOneLine(dotted.slice(from, next)), ...this.namesOf(dotted, next, family)] };
   }
 
   /** The first setting that is calculated from one that is still to be added. The renderer calculates from the top down. */
-  private firstUserOf(flat: string, value: ThemeValue): ThemeDefinition | undefined {
-    // A calculation has to stay below what it is calculated from.
-    if (themeReferences(value).length > 0) return undefined;
+  private firstUserOf(flat: string): ThemeDefinition | undefined {
     return this.source.definitions
       .filter((definition) => !definition.indirect && isInEffect(definition) && themeReferences(definition.value).includes(flat))
       .toSorted((a, b) => a.keyFrom - b.keyFrom)
@@ -549,7 +600,7 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
 /** The value that the themes a theme extends give a setting. */
 function valueOfParents(setting: EffectiveSetting | undefined): ThemeValue | undefined {
   const { value, origin } = (setting?.state === 'inherited' ? setting : setting?.inherited) ?? {};
-  return origin !== undefined && 'theme' in origin && value !== null && isThemeValue(value) ? value : undefined;
+  return origin !== undefined && 'theme' in origin ? (themeValueOf(value) ?? undefined) : undefined;
 }
 
 /**

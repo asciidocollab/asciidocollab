@@ -98,7 +98,62 @@ describe('setting a value that the file does not have', () => {
   });
 });
 
+describe('a calculation, which only knows what is above it', () => {
+  it.each<Case>([
+    ['gets a line of its own when its heading ends before what it refers to', 'table:\n  border-width: 1\nbrand_color: 1A4E8A\n', set('table.border-color', '$brand_color'), 'table:\n  border-width: 1\nbrand_color: 1A4E8A\ntable-border-color: $brand_color\n'],
+    ['goes under its heading when that is no higher', 'brand_color: 1A4E8A\ntable:\n  border-width: 1\nlink:\n  font-size: 9\n', set('table.border-color', '$brand_color'), 'brand_color: 1A4E8A\ntable:\n  border-width: 1\n  border-color: $brand_color\nlink:\n  font-size: 9\n'],
+    ['goes above what is calculated from it when it refers to nothing in this file', 'code:\n  font-size: $base_font_size\n', set('base.font-size', '$base_line_height_length'), 'base:\n  font-size: $base_line_height_length\ncode:\n  font-size: $base_font_size\n'],
+    ['can refer to what it replaces', 'base:\n  font-size: 12\n', set('base.font-size', '$base_font_size * 2'), 'base:\n  font-size: $base_font_size * 2\n'],
+    ['stays where it is when it referred to the same before', 'code:\n  font-size: $link_font_size * 2\nlink:\n  font-size: 9\n', set('code.font-size', '$link_font_size * 3'), 'code:\n  font-size: $link_font_size * 3\nlink:\n  font-size: 9\n'],
+  ])('%s', (_, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it.each<[string, string, ThemeEdit, number]>([
+    ['a value that is higher already', 'base:\n  font-size: 10.5\n  line-height-length: 15\n', set('base.font-size', '$base_line_height_length * 0.7'), 3],
+    ['one side of such a value', 'page:\n  margin: [1, 2, 3, 4]\nbase:\n  font-size: 12\n', setPart('page.margin', 0, '$base_font_size'), 4],
+    ['a value of a role, which needs its heading', 'role:\n  warn:\n    font-size: 9\nbrand_color: 1A4E8A\n', set('role.warn.font-color', '$brand_color'), 4],
+  ])('is refused, with the line it needs, for %s', (_, before, edit, line) => {
+    expect(change(before, edit)).toEqual({ reason: 'set-later', lines: [line] });
+  });
+});
+
+describe('a setting whose name others begin with', () => {
+  it.each<Case>([
+    ['is written with the other mark beside a heading of the same name', 'title-page:\n  text-align: left\n', set('title-page', true), 'title-page:\n  text-align: left\ntitle_page: true\n'],
+    ['is written with a hyphen beside one with an underscore', 'title_page:\n  text_align: left\n', set('title-page', true), 'title_page:\n  text_align: left\ntitle-page: true\n'],
+    ['is written in one line when its name has no such mark', 'page:\n  margin:\n    inner: 9\n', set('page.margin', 5), 'page:\n  margin:\n    inner: 9\npage-margin: 5\n'],
+    ['leaves room for the others', 'extends: default\ntitle-page: true\n', set('title-page.text-align', 'left'), 'extends: default\ntitle-page: true\ntitle-page-text-align: left\n'],
+    ['leaves room for others with more names', 'title-page: true\n', set('title-page.logo.top', '10%'), 'title-page: true\ntitle-page-logo:\n  top: 10%\n'],
+  ])('%s', (_, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+});
+
+describe('a text of digits, which the renderer would read as a number even in quotes', () => {
+  it.each<Case>([
+    ['is marked as a text', 'extends: default\n', set('footer.recto.right.content', '2024'), "extends: default\nfooter:\n  recto:\n    right:\n      content: !!str '2024'\n"],
+    ['is marked in the place of another', 'footer:\n  recto-right-content: Page # end\n', set('footer.recto.right.content', '007'), "footer:\n  recto-right-content: !!str '007' # end\n"],
+    ['keeps the mark that is there', "footer:\n  recto-right-content: !!str '2024'\n", set('footer.recto.right.content', '2025'), "footer:\n  recto-right-content: !!str '2025'\n"],
+    ['loses the mark when it is no longer needed', "footer:\n  recto-right-content: !!str '2024' # end\n", set('footer.recto.right.content', 'Page'), "footer:\n  recto-right-content: 'Page' # end\n"],
+    ['needs none between braces or for a colour', 'link: {font-size: 9}\n', set('link.font-color', '112233'), "link: {font-size: 9, font-color: '112233'}\n"],
+  ])('%s', (_, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+});
+
 describe('setting one part of a value', () => {
+  it.each<Case>([
+    ['keeps the others of a single number with a point', 'page:\n  margin: 10.0\n', setPart('page.margin', 0, 20), 'page:\n  margin: [20, 10.0, 10.0, 10.0]\n'],
+    ['keeps the others in a list of such numbers', 'page:\n  margin: [0.5in, 12.0, 10, 12]\n', setPart('page.margin', 0, 20), 'page:\n  margin: [20, 12.0, 10, 12]\n'],
+  ])('%s', (_, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+  });
+
+  it('never takes a value for nothing that cannot be a part', () => {
+    expect(change('page:\n  margin: [{a: 1}, 2]\n', setPart('page.margin', 1, 20))).toEqual({ reason: 'other-changes' });
+  });
+
   it.each<Case>([
     ['of a list with all parts', 'page:\n  margin: [1in, 2, 3, 4]\n', setPart('page.margin', 3, 9), 'page:\n  margin: [1in, 2, 3, 9]\n'],
     ['of one value for all', 'page:\n  margin: 1in\n', setPart('page.margin', 3, 9), 'page:\n  margin: [1in, 1in, 1in, 9]\n'],

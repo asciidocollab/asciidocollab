@@ -1,7 +1,7 @@
 /**
  * @file Values that have several parts, such as the four margins of a page.
  */
-import type { SettingFact, ValueForm } from '@asciidocollab/shared/theme';
+import { numberValue, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeValue } from './theme-value-text';
 
 const RECT_PARTS = 4;
@@ -63,11 +63,14 @@ export function itemsOf(value: ThemeValue, { names, of }: ValueParts): readonly 
 export const nothingFor = (of: ValueForm | undefined): ThemeValue => (of?.kind === 'length' || of?.kind === 'number' ? 0 : null);
 
 /**
- * Whether something read from a theme is a value that a file can say on one line.
+ * Take something read from a theme as a value that a file can say on one line.
  *
- * @param value - Anything.
- * @returns Whether it is a single value, or a list of such values.
+ * @param value - Anything. A number such as `10.0` comes with its spelling, which is left out.
+ * @returns The single value, or the list of such values, or `undefined` for anything else.
  */
-export function isThemeValue(value: unknown): value is ThemeValue {
-  return value === null || ['string', 'number', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.every((part) => isThemeValue(part)));
+export function themeValueOf(value: unknown): ThemeValue | undefined {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (!Array.isArray(value)) return numberValue(value);
+  const parts = value.map((part) => themeValueOf(part)).filter((part) => part !== undefined);
+  return parts.length === value.length ? parts : undefined;
 }

@@ -8,7 +8,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { originText, sourceText, valueLabel, type Settings } from '@/lib/theme-editing/setting-origin';
 import { settingName } from '@/lib/theme-editing/setting-text';
-import { isThemeValue } from '@/lib/theme-editing/value-parts';
+import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
+import { themeValueOf } from '@/lib/theme-editing/value-parts';
 
 /** A choice about where the value of a setting comes from. */
 interface OriginChoice {
@@ -23,8 +24,8 @@ interface OriginChoice {
 /** The digits that a value is written with when it was calculated. More make no difference on a page. */
 const WRITTEN_DIGITS = 4;
 
-function rounded(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((part) => rounded(part));
+function rounded(value: ThemeValue): ThemeValue {
+  if (typeof value === 'object' && value !== null) return value.map((part) => rounded(part));
   return typeof value === 'number' ? Number(value.toFixed(WRITTEN_DIGITS)) : value;
 }
 
@@ -48,15 +49,15 @@ export function originChoice(settingKey: string, setting: EffectiveSetting, sett
     return { title: `Reset to default (${label})`, detail: source === undefined ? 'What the PDF has when no theme sets it' : `The value of ${source}`, edit: reset, outcome };
   }
   if (kind === 'unused') return { title: 'Remove from this theme', detail: 'It has no effect at present', edit: reset, outcome: 'No longer in this theme' };
-  const fixed = rounded(value);
+  const known = themeValueOf(value);
   // Its names alone declare no fonts.
-  if (settingKey === 'font.catalog' || state !== 'inherited' || value === undefined || !isThemeValue(fixed)) return undefined;
+  if (settingKey === 'font.catalog' || state !== 'inherited' || known === undefined) return undefined;
   const label = valueLabel(settingKey, setting, value);
   const source = sourceText(setting, setting.origin, settings);
   return {
     title: `Always use ${label} in this theme`,
     detail: source === undefined ? 'Whatever other themes say' : `Even if ${source} changes`,
-    edit: { kind: 'set-value', key: settingKey, value: fixed },
+    edit: { kind: 'set-value', key: settingKey, value: rounded(known) },
     outcome: `Always ${label} in this theme`,
   };
 }

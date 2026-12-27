@@ -230,6 +230,9 @@ export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['
     case 'used': {
       return `The value is used for a calculation in ${linesText(refusal.lines)}. Change that first.`;
     }
+    case 'set-later': {
+      return `The PDF calculates from the top down, and what this refers to is set further down, in ${linesText(refusal.lines)}. Move this below it in the YAML.`;
+    }
     case 'font-used': {
       return `A font of this theme is used in ${linesText(refusal.lines)}. Choose another one there first.`;
     }

@@ -97,6 +97,7 @@ describe('why the file was not changed', () => {
   it('names the lines to look at', () => {
     expect(refusalText({ reason: 'shared', line: 4 })).toContain('Line 4 ');
     expect(refusalText({ reason: 'used', lines: [7] })).toContain('in line 7.');
+    expect(refusalText({ reason: 'set-later', lines: [7] })).toBe('The PDF calculates from the top down, and what this refers to is set further down, in line 7. Move this below it in the YAML.');
     expect(refusalText({ reason: 'font-used', lines: [7] })).toBe('A font of this theme is used in line 7. Choose another one there first.');
     expect(refusalText({ reason: 'used', lines: [7, 9, 12] })).toContain('in lines 7, 9 and 12.');
   });

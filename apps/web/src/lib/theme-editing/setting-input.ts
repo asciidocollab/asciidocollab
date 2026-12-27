@@ -1,10 +1,10 @@
 /**
  * @file Between a setting and its control: what the control shows, and what is meant by what is typed.
  */
-import { judgeValue, readThemeSource, wordLabel, type EffectiveSetting, type JudgementContext, type SettingFact, type ThemeDefinition, type ValueForm } from '@asciidocollab/shared/theme';
+import { judgeValue, numberValue, readThemeSource, wordLabel, type EffectiveSetting, type JudgementContext, type SettingFact, type ThemeDefinition, type ValueForm } from '@asciidocollab/shared/theme';
 import { notAcceptedText } from './setting-text';
 import type { ThemeValue } from './theme-value-text';
-import { expanded, isThemeValue, itemsOf, partsOf } from './value-parts';
+import { expanded, itemsOf, partsOf, themeValueOf } from './value-parts';
 
 /** A way of writing a value that is not a choice of words. */
 export type FieldForm = Exclude<ValueForm, { /** Which way it is. */ kind: 'choice' | 'flag' }>;
@@ -75,7 +75,7 @@ const rounded = (value: number, digits = SHOWN_DIGITS): number => Math.round(val
 export function textOf(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return `[${value.map((part) => textOf(part)).join(', ')}]`;
-  return typeof value === 'object' ? '' : String(value);
+  return typeof value === 'object' ? String(numberValue(value) ?? '') : String(value);
 }
 
 /**
@@ -86,7 +86,8 @@ export function textOf(value: unknown): string {
  */
 export function usedText(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((part) => usedText(part)).join(', ')}]`;
-  return textOf(typeof value === 'number' ? rounded(value) : value);
+  const number = numberValue(value);
+  return textOf(number === undefined ? value : rounded(number));
 }
 
 /** Text without the meaning that a file would give to some of its characters. */
@@ -152,7 +153,10 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
   if (parts === undefined) return [];
   const { names, of } = parts;
   const calculated = setting.judgement?.state === 'calculated';
-  const itemsIn = (value: unknown): readonly ThemeValue[] => (isThemeValue(value) ? itemsOf(value, parts) : []);
+  const itemsIn = (value: unknown): readonly ThemeValue[] => {
+    const known = themeValueOf(value);
+    return known === undefined ? [] : itemsOf(known, parts);
+  };
   const used = itemsIn(setting.value);
   const written = setting.definition === undefined ? used : itemsIn(setting.definition.value);
   // Only the values of a border or a margin are repeated for the parts that a list leaves out.
@@ -171,8 +175,11 @@ function readText(text: string): ThemeValue {
   const { definitions, problem } = readThemeSource(`x: ${text}\n`);
   const [definition] = definitions;
   const isValue = problem === undefined && definitions.length === 1 && definition.path.length === 1;
-  return isValue && definition.value !== null && isThemeValue(definition.value) ? definition.value : text;
+  return (isValue ? themeValueOf(definition.value) : undefined) ?? text;
 }
+
+/** A number as people write it. In a theme file a comma means nothing in a number, and a 0 in front another way to count. */
+const asDecimal = (text: string): string => text.replace(/^([+-]?\d*),(\d+\s*[a-z%]*)$/i, '$1.$2').replace(/^([+-]?)0+(?=\d)/, '$1');
 
 /**
  * Work out which value is meant by what a member typed.
@@ -192,7 +199,7 @@ export function typedValue(forms: readonly ValueForm[], text: string): ThemeValu
     const digits = COLOUR.exec(bare)?.[1];
     if (digits !== undefined) return digits;
   }
-  return readText(trimmed);
+  return readText(forms.some(({ kind }) => kind === 'length' || kind === 'number') ? asDecimal(trimmed) : trimmed);
 }
 
 /**

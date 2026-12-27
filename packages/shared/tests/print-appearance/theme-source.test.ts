@@ -185,6 +185,12 @@ describe('settings written once for several places', () => {
     expect(new Map(counted(text))).toEqual(parsed(text));
   });
 
+  it('lets a value be changed that is marked as a text, and points behind the mark', () => {
+    const text = "x: !!str '2024'\ny: &y !!str '2024'\n";
+    expect(one(text, 'x')).toMatchObject({ indirect: false, value: '2024', text: "'2024'" });
+    expect(one(text, 'y')).toMatchObject({ indirect: true });
+  });
+
   it('reads a merge with the block around it', () => {
     const text = 'a: &a\n  k: 1\n  y:\n    <<: *a\n    m: 2\n';
     expect(new Map(counted(text)).get('a_y_m')).toBe(2);

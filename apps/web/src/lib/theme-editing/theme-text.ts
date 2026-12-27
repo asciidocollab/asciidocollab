@@ -114,11 +114,23 @@ export class ThemeText {
     const to = this.endOf(definition);
     if (definition.text === '') return [{ from: afterColon, to: afterColon, insert: `${colon ? '' : ':'} ${written}` }];
     const comments = this.commentsIn(afterColon, to);
-    if (comments.length === 0 && !/[\n\r]/.test(this.text.slice(afterColon, valueFrom))) return [{ from: valueFrom, to, insert: written }];
-    // A value that was spread over lines comes to stand on one, and the comments in it go above.
+    if (comments.length === 0 && !/[\n\r!]/.test(this.text.slice(afterColon, valueFrom))) return [{ from: valueFrom, to, insert: written }];
+    // A value that was spread over lines comes to stand on one, and the comments in it go above. A mark in
+    // front of the old value goes with it.
     const line = this.lineStart(keyFrom);
     const above = comments.map((comment) => `${this.indentAt(keyFrom)}${comment}${this.eol}`).join('');
     return [...(above === '' ? [] : [{ from: line, to: line, insert: above }]), { from: afterColon, to, insert: ` ${written}` }];
+  }
+
+  /**
+   * Whether a setting is below everything that can go under a heading.
+   *
+   * @param definition - What has to come first.
+   * @param heading - The innermost one that the file has.
+   * @returns Whether it begins after the end of what is there now.
+   */
+  isBelow({ keyFrom }: ThemeDefinition, heading: Place): boolean {
+    return keyFrom >= this.endOf(heading);
   }
 
   /**

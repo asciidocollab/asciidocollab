@@ -41,7 +41,7 @@ export interface ThemePlace {
   /** Where it ends. */
   readonly keyTo: number;
   /**
-   * Whether it is written with an anchor, an alias, a merge or a tag. It cannot be changed by itself
+   * Whether it is written with an anchor, an alias, a merge or a tag, but for the one of a text. It cannot be changed by itself
    * then, since other places may use the same text.
    */
   readonly indirect: boolean;
@@ -126,9 +126,12 @@ interface Position {
   readonly replacedBy: number | undefined;
 }
 
+/** Says that a value is a text, which is the way to write one such as `2024`. It changes nothing elsewhere. */
+const TEXT_TAG = 'tag:yaml.org,2002:str';
+
 /** Whether a node carries an anchor or a tag, or stands for another one. */
 function isMarked(node: unknown): boolean {
-  return isAlias(node) || (isNode(node) && (node.anchor !== undefined || node.tag !== undefined));
+  return isAlias(node) || (isNode(node) && (node.anchor !== undefined || (node.tag !== undefined && !(isScalar(node) && node.tag === TEXT_TAG))));
 }
 
 /** Collects the places of one document. */

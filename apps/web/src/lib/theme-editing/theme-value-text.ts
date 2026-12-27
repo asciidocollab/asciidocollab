@@ -6,7 +6,7 @@
  * a heading or a comment.
  */
 
-import { readThemeSource } from '@asciidocollab/shared/theme';
+import { numberValue, readThemeSource } from '@asciidocollab/shared/theme';
 
 /** A single value. */
 export type ThemeScalar = string | number | boolean | null;
@@ -25,10 +25,11 @@ const BROKEN = /\p{Cs}/u;
  *
  * @param a - A value from the file or from a control.
  * @param b - The value to compare it with.
- * @returns Whether type, value and order are equal.
+ * @returns Whether type, value and order are equal. `10.0` is the same number as `10`.
  */
 export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  const [first, second] = [a, b].map((value) => JSON.stringify(value, (_, part: unknown) => numberValue(part) ?? part));
+  return first === second;
 }
 
 /** Whether a text means a value, both by itself and in a list. */
@@ -69,6 +70,21 @@ export function valueText(value: ThemeValue, before = ''): string | undefined {
   }
   const text = String(value);
   return readsAs(text, value) ? text : undefined;
+}
+
+/**
+ * Write a value behind its name. The renderer takes the quotes away from a text such as `'2024'` that stands
+ * by itself on its line, unless it is a colour, and has a number then.
+ *
+ * @param name - The last name on the line, as written there.
+ * @param text - The value as {@link valueText} writes it.
+ * @param value - What it has to mean.
+ * @returns The text, marked as one where it needs that.
+ */
+export function textBehind(name: string, text: string, value: ThemeValue): string {
+  if (typeof value !== 'string') return text;
+  const [definition] = readThemeSource(`${name}: ${text}\n`).definitions;
+  return definition === undefined || sameValue(definition.value, value) ? text : `!!str ${text}`;
 }
 
 /**

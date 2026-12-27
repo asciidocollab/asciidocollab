@@ -1,4 +1,4 @@
-import { findSetting, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
+import { findSetting, readThemeSource, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
 import { amountOf, chosenOption, inputProblem, inputShape, steppedText, textOf, typedValue, usedText } from '@/lib/theme-editing/setting-input';
 
 function setting(key: string): SettingFact {
@@ -7,6 +7,8 @@ function setting(key: string): SettingFact {
   return found.fact;
 }
 
+/** What a value in a file is read as. */
+const definitionValue = (text: string): unknown => readThemeSource(`x: ${text}\n`).definitions[0].value;
 const formsOf = (key: string): readonly ValueForm[] => setting(key).forms;
 
 describe('what is meant by what is typed', () => {
@@ -19,6 +21,14 @@ describe('what is meant by what is typed', () => {
     ['base.font-color', 'none', 'none'],
     ['page.background-color', 'NONE', 'transparent'],
     ['base.font-size', '12', 12],
+    ['base.font-size', '12.0', 12],
+    ['base.line-height', '1.0', 1],
+    ['base.font-size', '10,5', 10.5],
+    ['base.font-size', '1,5 in', '1.5 in'],
+    ['base.font-size', '010', 10],
+    ['base.font-size', '0', 0],
+    ['base.font-size', '-0,5', -0.5],
+    ['page.margin', '[1, 2]', [1, 2]],
     ['base.font-size', '0.5in', '0.5in'],
     ['base.font-size', 'a: b', 'a: b'],
     ['base.font-size', '{a: 1}', '{a: 1}'],
@@ -41,6 +51,8 @@ describe('the text of a value', () => {
     [48.238_999, '48.238999', '48.24'],
     [['1in', 2.005, null], '[1in, 2.005, ]', '[1in, 2.01, ]'],
     [true, 'true', 'true'],
+    [definitionValue('10.0'), '10', '10'],
+    [definitionValue('[10.0, 1.0]'), '[10, 1]', '[10, 1]'],
     [{ a: 1 }, '', ''],
   ])('%j has every digit where it is written, and is rounded where it is only used', (value, written, used) => {
     expect(textOf(value)).toBe(written);
