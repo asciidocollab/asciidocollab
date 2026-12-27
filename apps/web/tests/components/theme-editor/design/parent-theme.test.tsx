@@ -34,6 +34,22 @@ describe('the theme that this one is based on', () => {
     expect(basedOn()).toHaveTextContent('house-theme.yml');
   });
 
+  it('refuses one at which the PDF stops, and shows no values for it', () => {
+    open('extends: default\n', { files: { 'house-theme.yml': 'v: true\nz: -$v\n' } });
+    choose('house-theme.yml');
+    expect(dialog().getByRole('alert')).toHaveTextContent('house-theme.yml has a value at which the PDF stops, in line 2. With it, the PDF would use the default theme and nothing from this one.');
+    expect(dialog().queryByRole('row')).not.toBeInTheDocument();
+    expect(list('Base it on this')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('counts from the default theme while the PDF stops at the present one', () => {
+    open('extends: ./house-theme.yml\n', { files: { 'house-theme.yml': 'v: true\nz: -$v\n' } });
+    expect(screen.getByText(/Until that is corrected, the PDF uses the default theme/)).toBeInTheDocument();
+    choose('Default theme');
+    expect(dialog().getByRole('status')).toHaveTextContent('Nothing in the PDF changes.');
+    expect(dialog().getByText(/At present the PDF uses the default theme and nothing from this one/)).toBeInTheDocument();
+  });
+
   it('changes nothing when the member cancels', () => {
     open('extends: default\n');
     choose('house-theme.yml');

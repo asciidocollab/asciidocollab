@@ -4,6 +4,7 @@
 import { effectiveSettings, judgeValue, readThemeSource, resolveThemeChain, type EffectiveSetting, type SettingFact, type ThemeChain } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { planThemeEdit, type ThemeEdit, type ThemeEditContext, type ThemeEditRefusal } from './plan-theme-edit';
+import { isDropped } from './parent-themes';
 import { settingGroups } from './setting-lists';
 import { valueLabel, type Settings } from './setting-origin';
 import { applyTextEdits } from './theme-text';
@@ -78,7 +79,7 @@ function lookOf(key: string, { settings, fonts }: UsedTheme): ValueLook {
 /** The settings of a theme in the PDF, which are those of the default theme when it cannot be used. */
 function usedTheme({ path, files, facts }: ThemeInProject, text: string): UsedTheme {
   const chain = projectThemeChain(path, text, files);
-  const [read, used] = chain.broken ? [WITHOUT_THEME, projectThemeChain(path, WITHOUT_THEME, {})] : [text, chain];
+  const [read, used] = isDropped(chain) ? [WITHOUT_THEME, projectThemeChain(path, WITHOUT_THEME, {})] : [text, chain];
   return {
     chain,
     settings: effectiveSettings({ source: readThemeSource(read, facts), chain: used, facts }),

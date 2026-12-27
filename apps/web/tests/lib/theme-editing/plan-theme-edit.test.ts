@@ -112,13 +112,13 @@ describe('setting one part of a value', () => {
     ['of a page size in numbers', 'page:\n  size: [400, 600]\n', setPart('page.size', 1, 500), 'page:\n  size: [400, 500]\n'],
     ['of a value that comes from a parent', 'extends: default\n', setPart('page.margin', 3, 9), 'extends: default\npage:\n  margin: [36, 48.24, 48.24, 9]\n'],
     ['of a length that nothing sets', '', setPart('abstract.padding', 0, 9), 'extends: default\nabstract:\n  padding: [9, 0, 0, 0]\n'],
-    ['of a colour that follows another setting', '', setPart('table.grid-color', 0, 'FF0000'), "extends: default\ntable:\n  grid-color: [FF0000, '000000']\n"],
+    ['of a colour that follows another setting', 'base:\n  font-size: 9\n', setPart('table.grid-color', 0, 'FF0000'), "base:\n  font-size: 9\ntable:\n  grid-color: [FF0000, '000000']\n"],
   ])('%s', (_label, before, edit, after) => {
     expect(change(before, edit)).toBe(after);
   });
 
   it('leaves the other parts empty when it is not known what they are', () => {
-    expect(planThemeEdit('', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 0, to: 0, insert: 'extends: default\ntable:\n  grid-color: [FF0000, ~]\n' }] });
+    expect(planThemeEdit('v: 1\n', setPart('table.grid-color', 0, 'FF0000'))).toEqual({ edits: [{ from: 4, to: 4, insert: '\ntable:\n  grid-color: [FF0000, ~]' }] });
   });
 
   it('changes nothing when the part has the value already', () => {
@@ -166,6 +166,58 @@ describe('resetting', () => {
     const text = 'brand:\n  accent-color: AA0000\nlink:\n  font-color: $base_font_color\nbase:\n  font-color: 112233\ncode:\n  font-color: $base-font-color\n';
     expect(change(text, reset('base.font-color'))).toEqual({ reason: 'used', lines: [4, 8] });
     expect(change(text, reset('base.font-color', 'link.font-color', 'code.font-color'))).toBe('brand:\n  accent-color: AA0000\n');
+  });
+});
+
+describe('the first part of a value in an empty file', () => {
+  it.each([
+    ['', 'page.margin', 0, '1in', 'extends: default\npage:\n  margin: [1in, 0.67in, 0.67in, 0.67in]\n'],
+    ['# ours\n', 'code.padding', 1, 9, '# ours\nextends: default\ncode:\n  padding: [11, 9, 11, 11]\n'],
+  ])('leaves the others as the default theme has them: %j, %s', (text, key, part, value, after) => {
+    const settings = effectiveSettings({ source: readThemeSource(after), chain: loadThemeChain({ path: 'my-theme.yml', text: after, resolvePath: () => undefined, readTheme: () => undefined }) });
+    const changed = change(text, setPart(key, part, value));
+    expect(typeof changed).toBe('string');
+    const result = effectiveSettings({ source: readThemeSource(String(changed)), chain: loadThemeChain({ path: 'my-theme.yml', text: String(changed), resolvePath: () => undefined, readTheme: () => undefined }) });
+    expect(result.get(key)?.value).toEqual(settings.get(key)?.value);
+  });
+});
+
+describe('an icon, which the PDF takes from one theme as a whole', () => {
+  const FILES = { 'house.yml': 'extends: default\nadmonition:\n  icon:\n    tip:\n      name: far-bell\n      stroke-color: FF0000\n      size: 30\n' };
+  const BASED = 'extends: ./house.yml\n';
+  const WHOLE = `${BASED}admonition:\n  icon:\n    tip:\n      name: far-bell\n      stroke-color: FF0000\n      size: 40\n`;
+
+  it('keeps its other inherited values when one is set', () => {
+    expect(change(BASED, set('admonition.icon.tip.size', 40), FILES)).toBe(WHOLE);
+    expect(change(WHOLE, set('admonition.icon.tip.size', 50), FILES)).toBe(WHOLE.replace('40', '50'));
+    expect(change('extends: default\n', set('admonition.icon.tip.size', 40))).toBe('extends: default\nadmonition:\n  icon:\n    tip:\n      size: 40\n');
+  });
+
+  it('gets the inherited value back for one that is reset beside others', () => {
+    expect(change(WHOLE, reset('admonition.icon.tip.size'), FILES)).toBe(WHOLE.replace('40', '30'));
+    expect(change(WHOLE, reset('admonition.icon.tip.name'), FILES)).toEqual({ reason: 'icon' });
+    expect(change(WHOLE, reset('admonition.icon.tip.name', 'admonition.icon.tip.stroke-color', 'admonition.icon.tip.size'), FILES)).toBe(BASED);
+    expect(change('admonition:\n  icon:\n    tip:\n      name: far-bell\n      size: 9\n', reset('admonition.icon.tip.size'))).toBe('admonition:\n  icon:\n    tip:\n      name: far-bell\n');
+  });
+});
+
+describe('the fonts a theme declares', () => {
+  const OWN = 'extends: default\nfont:\n  catalog:\n    merge: true\n    # ours\n    Brand:\n      normal: brand.ttf\n      bold: brand.ttf\n';
+
+  it('are taken out as a whole', () => {
+    expect(change(`${OWN}  fallbacks: [M+ 1p Fallback]\n`, reset('font.catalog'))).toBe('extends: default\nfont:\n    # ours\n  fallbacks: [M+ 1p Fallback]\n');
+    expect(change(OWN, reset('font.catalog'))).toBe('extends: default\n    # ours\n');
+    expect(change('extends: default\nfont_catalog:\n  Brand: brand.ttf\n', reset('font.catalog'))).toBe('extends: default\n');
+  });
+
+  it('stay while the theme uses one of them', () => {
+    const used = `${OWN}  fallbacks: [Brand]\nbase:\n  font-family: Brand\n`;
+    expect(change(used, reset('font.catalog'))).toEqual({ reason: 'font-used', lines: [9, 11] });
+    expect(change(used, reset('font.catalog', 'base.font-family', 'font.fallbacks'))).toBe('extends: default\n    # ours\n');
+  });
+
+  it('are no value to be set', () => {
+    expect(change('extends: default\n', set('font.catalog', ['Noto Serif']))).toEqual({ reason: 'value' });
   });
 });
 

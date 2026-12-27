@@ -19,6 +19,8 @@ export interface ProjectFontChoices {
   readonly unusable: readonly string[];
   /** The font files that could not be loaded. The next call of {@link load} tries them again. */
   readonly unread: readonly string[];
+  /** Whether the list of files could not be loaded, so that nothing is known. The next call of {@link load} asks again. */
+  readonly isListMissing: boolean;
   /** The project paths of all font files, or undefined while they are not known. */
   readonly files: ReadonlySet<string> | undefined;
   /** Look into the files. They can be large, so this waits until somebody wants to choose. */
@@ -58,6 +60,7 @@ async function identifyAll(projectId: string, paths: Iterable<string>, known: Ma
 export function useProjectFonts(projectId: string | undefined, themePath: string): ProjectFontChoices {
   const [files, setFiles] = useState<ReadonlySet<string>>();
   const [found, setFound] = useState<Found>();
+  const [isListMissing, setIsListMissing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** Whether another look would find more than the last one. */
   const isWorthwhile = useRef(true);
@@ -82,9 +85,12 @@ export function useProjectFonts(projectId: string | undefined, themePath: string
     const read = async (): Promise<void> => {
       try {
         const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
-        if (isCurrent) setFiles(new Set([...pathById.values()].filter((path) => isFontPath(path))));
+        if (!isCurrent) return;
+        setFiles(new Set([...pathById.values()].filter((path) => isFontPath(path))));
+        setIsListMissing(false);
       } catch {
         // Without the list nothing is known to be missing, so what is shown stays as it is.
+        if (isCurrent) setIsListMissing(true);
       }
     };
     void read();
@@ -111,19 +117,24 @@ export function useProjectFonts(projectId: string | undefined, themePath: string
   }, [projectId, files, attempt]);
 
   const load = useCallback(() => {
+    if (isListMissing) {
+      setIsListMissing(false);
+      setRevision((current) => current + 1);
+    }
     if (!isWorthwhile.current) return;
     isWorthwhile.current = false;
     setAttempt((current) => current + 1);
-  }, []);
+  }, [isListMissing]);
   return useMemo(
     () => ({
-      isLoading: attempt > 0 && files !== undefined && found?.files !== files,
+      isLoading: projectId !== undefined && attempt > 0 && (files === undefined ? !isListMissing : found?.files !== files),
+      isListMissing: isListMissing && files === undefined,
       fonts: (found?.families ?? []).flatMap((family) => declareFont(family, themePath) ?? []),
       unusable: found?.unusable ?? [],
       unread: found?.unread ?? [],
       files,
       load,
     }),
-    [attempt, files, found, themePath, load],
+    [projectId, attempt, files, isListMissing, found, themePath, load],
   );
 }

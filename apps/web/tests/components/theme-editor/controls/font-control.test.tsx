@@ -13,7 +13,7 @@ const DECLARED = 'extends: default\nfont:\n  catalog:\n    merge: true\n    Bran
 const NOTE = 'No file for italic or bold italic. Text in italic is shown in normal. Text in bold italic is shown in bold.';
 
 const load = jest.fn();
-const choices = (own: Partial<ProjectFontChoices> = {}): ProjectFontChoices => ({ isLoading: false, fonts: [BRAND], unusable: [], unread: [], files: new Set(['fonts/n.ttf', 'fonts/b.ttf']), load, ...own });
+const choices = (own: Partial<ProjectFontChoices> = {}): ProjectFontChoices => ({ isLoading: false, fonts: [BRAND], unusable: [], unread: [], isListMissing: false, files: new Set(['fonts/n.ttf', 'fonts/b.ttf']), load, ...own });
 
 function open(start: string, projectFonts?: ProjectFontChoices, inline = false) {
   render(<EditableTheme settingKey="base.font-family" start={start} projectFonts={projectFonts} inline={inline} />);
@@ -80,6 +80,17 @@ describe('choosing a font', () => {
     expect(screen.getByRole('option', { name: 'fonts/slow.ttf (could not be loaded)' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('option', { name: 'fonts/cut.ttf (cannot be used in a PDF)' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  });
+
+  it('says when the files of the project are not known', () => {
+    open('extends: default\n', choices({ fonts: [], isListMissing: true }));
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'The files of this project (could not be loaded)' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('takes a font that every PDF reader has for one that is there', () => {
+    open('extends: base\nbase:\n  font-family: Helvetica\n');
+    expect(box()).toHaveTextContent(/^Helvetica$/);
   });
 
   it('says when it is still looking', () => {

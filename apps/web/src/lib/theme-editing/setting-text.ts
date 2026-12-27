@@ -230,6 +230,12 @@ export function refusalText(refusal: ThemeChangeRefusal, family: SettingFamily['
     case 'used': {
       return `The value is used for a calculation in ${linesText(refusal.lines)}. Change that first.`;
     }
+    case 'font-used': {
+      return `A font of this theme is used in ${linesText(refusal.lines)}. Choose another one there first.`;
+    }
+    case 'icon': {
+      return 'The PDF takes an icon as a whole from one theme. Reset its other values in this theme together with this one.';
+    }
     case 'other-changes': {
       return 'This file is written in a way in which other settings would change too. Change it in the YAML.';
     }

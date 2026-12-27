@@ -1,7 +1,7 @@
 /**
  * @file The themes a theme can be based on, and what is wrong with the ones it is based on.
  */
-import { BUNDLED_THEMES, type ThemeChain, type ThemeChainEntry, type ThemeSource } from '@asciidocollab/shared/theme';
+import { BUNDLED_THEMES, resolveThemeChain, type ThemeChain, type ThemeChainEntry, type ThemeSource } from '@asciidocollab/shared/theme';
 import { relativeIncludePath } from '@/lib/asciidoc/include-path';
 
 /** A theme to choose as the parent. */
@@ -117,12 +117,26 @@ function entryProblem({ name, path, state, problem }: ThemeChainEntry): string |
  * @param chain - The themes it is made of.
  * @returns One sentence or more, or `undefined` when everything can be used.
  */
-export function chainProblem({ entries }: ThemeChain): string | undefined {
+export function chainProblem(chain: ThemeChain): string | undefined {
+  const { entries } = chain;
   for (const entry of entries.slice(0, -1)) {
     const problem = entryProblem(entry);
     if (problem !== undefined) return problem;
   }
-  return undefined;
+  const { refusal, refusedBy } = resolveThemeChain(chain);
+  if (refusedBy === undefined || refusedBy === entries.at(-1)?.path) return undefined;
+  return `${fileName(refusedBy)} has a value at which the PDF stops${refusal?.line === undefined ? '' : `, in line ${refusal.line}`}.`;
+}
+
+/**
+ * Whether the renderer uses nothing of a theme, because of a mistake in it or in one it is based on.
+ *
+ * @param chain - The themes it is made of.
+ * @returns Whether the PDF has the default theme instead.
+ */
+export function isDropped(chain: ThemeChain): boolean {
+  const { broken, refusal } = resolveThemeChain(chain);
+  return broken || refusal !== undefined;
 }
 
 /**

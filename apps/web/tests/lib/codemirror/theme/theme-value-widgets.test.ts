@@ -76,6 +76,13 @@ function marked(text: string): string {
 }
 
 describe('themeValuePlaces', () => {
+  it('names a kind of admonition as the PDF stores it, and a role as it is written', () => {
+    expect(places('admonition:\n  icon:\n    my-kind:\n      stroke-color: FF0000\nrole:\n  my-role:\n    font-color: FF0000\n').map(({ settingKey }) => settingKey)).toEqual([
+      'admonition.icon.my_kind.stroke-color',
+      'role.my-role.font-color',
+    ]);
+  });
+
   it('puts a button behind every value that has a control, in the order of the file', () => {
     const text = 'page:\n  layout: portrait\nbase:\n  font-family: Noto Serif\n  font-color: 333333\nlink:\n  font-color: 428BCA';
     expect(marked(text)).toBe('page:\n  layout: portrait|\nbase:\n  font-family: Noto Serif|\n  font-color: 333333|\nlink:\n  font-color: 428BCA|');

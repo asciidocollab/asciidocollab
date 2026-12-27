@@ -36,6 +36,8 @@ describe('colours by hue, strength and brightness', () => {
     [[0, 0, 0, 100], '000000'],
     [['0%', '0%', '0%', '50%'], '808080'],
     [[0, 0, 0, 900], '000000'],
+    [[0, 0.5, 1, 0], 'FF8000'],
+    [['0%', '1%', '100%', '0%'], 'FFFC00'],
   ])('shows the print colour %j about as %s', (inks, colour) => {
     expect(printColour(inks)).toBe(colour);
   });

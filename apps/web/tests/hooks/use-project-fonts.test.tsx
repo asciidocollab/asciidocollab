@@ -122,17 +122,31 @@ describe('the fonts of a project', () => {
     expect(result.current.fonts).toMatchObject([{ paths: { bold: 'b.ttf' } }]);
   });
 
-  it('knows no files when the list cannot be read or there is no project', async () => {
-    tree.mockRejectedValue(new Error('offline'));
+  it('says that the list could not be loaded, and asks for it again', async () => {
+    tree.mockRejectedValueOnce(new Error('offline'));
     const { result } = start();
-    act(() => result.current.load());
-    await act(async () => {});
+    await waitFor(() => expect(result.current.isListMissing).toBe(true));
     expect(result.current).toMatchObject({ files: undefined, isLoading: false, fonts: [] });
 
-    tree.mockClear();
-    const { result: outside } = renderHook(() => useProjectFonts(undefined, 'my-theme.yml'));
-    act(() => outside.current.load());
+    act(() => result.current.load());
+    expect(result.current).toMatchObject({ isListMissing: false, isLoading: true });
+    await waitFor(() => expect(result.current.fonts).toHaveLength(1));
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('keeps the fonts it has when the list cannot be loaded again', async () => {
+    const { result } = start();
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.fonts).toHaveLength(1));
+    tree.mockRejectedValue(new Error('offline'));
+    await act(async () => changes().onFileChanged('b.ttf'));
+    expect(result.current).toMatchObject({ isListMissing: false, isLoading: false, fonts: [{ name: 'Liberation Mono' }] });
+  });
+
+  it('knows no files outside of a project', () => {
+    const { result } = renderHook(() => useProjectFonts(undefined, 'my-theme.yml'));
+    act(() => result.current.load());
     expect(tree).not.toHaveBeenCalled();
-    expect(outside.current.isLoading).toBe(false);
+    expect(result.current).toMatchObject({ isLoading: false, isListMissing: false });
   });
 });

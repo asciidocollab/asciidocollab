@@ -1,6 +1,6 @@
 'use client';
 
-import { parseColour, type JudgementContext, type ThemeFontFamily } from '@asciidocollab/shared/theme';
+import { BUILT_IN_FONTS, parseColour, type JudgementContext, type ThemeFontFamily } from '@asciidocollab/shared/theme';
 import { ChoiceList } from '@/components/ui/choice-list';
 import { ColourField, type ColourState } from '@/components/ui/colour-field';
 import { DraftInput } from '@/components/ui/draft-input';
@@ -196,6 +196,7 @@ const PROJECT_GROUP = 'Fonts in this project';
 function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[] {
   if (projectFonts === undefined) return [];
   if (projectFonts.isLoading) return [{ value: LOOKING, label: 'Looking for fonts…', group: PROJECT_GROUP, unavailable: 'one moment' }];
+  if (projectFonts.isListMissing) return [{ value: LOOKING, label: 'The files of this project', group: PROJECT_GROUP, unavailable: 'could not be loaded' }];
   const found = projectFonts.fonts.filter((font) => !families.some((family) => hasFiles(family, font)));
   return [
     ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, ...(font.replaced.length === 0 ? {} : { description: replacedStylesText(font.replaced) }) })),
@@ -220,7 +221,7 @@ function FontValue({ shown, onText, onProjectFont, form: _form, ...basics }: Val
         {...basics}
         options={[...families.map((family) => ({ value: family.name, label: family.name, ...group, ...(missing(family).length > 0 ? { unavailable: 'file missing' } : {}) })), ...own]}
         chosen={isKnown ? shown.text : undefined}
-        text={isKnown || shown.text === '' ? shown.text : `${shown.text} (not available)`}
+        text={isKnown || BUILT_IN_FONTS.has(shown.text) || shown.text === '' ? shown.text : `${shown.text} (not available)`}
         onChoose={(value) => {
           const font = projectFonts?.fonts.find(({ name }) => value === PROJECT + name);
           if (font === undefined) onText(value);

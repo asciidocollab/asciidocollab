@@ -49,7 +49,8 @@ export function originChoice(settingKey: string, setting: EffectiveSetting, sett
   }
   if (kind === 'unused') return { title: 'Remove from this theme', detail: 'It has no effect at present', edit: reset, outcome: 'No longer in this theme' };
   const fixed = rounded(value);
-  if (state !== 'inherited' || value === undefined || !isThemeValue(fixed)) return undefined;
+  // Its names alone declare no fonts.
+  if (settingKey === 'font.catalog' || state !== 'inherited' || value === undefined || !isThemeValue(fixed)) return undefined;
   const label = valueLabel(settingKey, setting, value);
   const source = sourceText(setting, setting.origin, settings);
   return {

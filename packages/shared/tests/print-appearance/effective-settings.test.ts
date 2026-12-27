@@ -160,6 +160,14 @@ describe('values calculated from other values', () => {
   });
 });
 
+describe('the fonts of a theme beside those it inherits', () => {
+  const PARENT = { 'house.yml': 'extends: default\nfont:\n  catalog:\n    Brand: a.ttf\nbase:\n  font-family: Brand\n' };
+
+  it.each([['a.ttf', true], ['b.ttf', false]])('are the same only with the same files: %s', (path, equal) => {
+    expect(settingsOf(`extends: ./house.yml\nfont:\n  catalog:\n    Brand: ${path}\n`, PARENT).get('font.catalog')).toMatchObject({ state: 'defined', value: ['Brand'], equalsInherited: equal });
+  });
+});
+
 describe('the fonts for missing characters', () => {
   const PARENT = { 'house.yml': 'extends: default-with-font-fallbacks\n' };
 

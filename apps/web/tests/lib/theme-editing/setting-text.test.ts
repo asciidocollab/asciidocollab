@@ -81,6 +81,7 @@ describe('why the file was not changed', () => {
       refusalText({ reason: 'unreadable' }),
       refusalText({ reason: 'unknown-setting' }),
       refusalText({ reason: 'value' }),
+      refusalText({ reason: 'icon' }),
       refusalText({ reason: 'other-changes' }),
       refusalText({ reason: 'name', problem: 'underscore' }),
       refusalText({ reason: 'name', problem: 'hyphen' }, 'admonition'),
@@ -96,6 +97,7 @@ describe('why the file was not changed', () => {
   it('names the lines to look at', () => {
     expect(refusalText({ reason: 'shared', line: 4 })).toContain('Line 4 ');
     expect(refusalText({ reason: 'used', lines: [7] })).toContain('in line 7.');
+    expect(refusalText({ reason: 'font-used', lines: [7] })).toBe('A font of this theme is used in line 7. Choose another one there first.');
     expect(refusalText({ reason: 'used', lines: [7, 9, 12] })).toContain('in lines 7, 9 and 12.');
   });
 });

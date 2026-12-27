@@ -63,12 +63,13 @@ export function hsvToHex({ hue, strength, brightness }: Hsv): string {
 /**
  * Put a print colour on a screen, about as it will look on paper. The real look depends on the press.
  *
- * @param inks - Cyan, magenta, yellow and black, from 0 to 100, with or without a percent sign.
+ * @param inks - Cyan, magenta, yellow and black, from 0 to 100 with or without a percent sign, or as numbers up to 1.
  * @returns Six hexadecimal digits, or `undefined` for anything but four such amounts.
  */
 export function printColour(inks: unknown): string | undefined {
   if (!Array.isArray(inks) || inks.length !== 4) return undefined;
-  const shares = inks.map((ink) => Math.min(1, Math.max(0, Number.parseFloat(String(ink)) / 100)));
+  // The renderer takes a plain number up to 1 for a share of the whole.
+  const shares = inks.map((ink) => Math.min(1, Math.max(0, typeof ink === 'number' && ink <= 1 ? ink : Number.parseFloat(String(ink)) / 100)));
   if (shares.some((share) => Number.isNaN(share))) return undefined;
   const black = shares[3];
   return shares

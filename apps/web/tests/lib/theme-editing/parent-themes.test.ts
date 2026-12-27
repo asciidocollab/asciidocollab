@@ -57,6 +57,11 @@ describe('what is wrong with a parent', () => {
     expect(chainProblem(chainOf(text, files))).toEqual(typeof words === 'string' ? words : expect.stringMatching(words));
   });
 
+  it('knows a parent whose text can be read and at which the PDF stops all the same', () => {
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nz: -$v\n' }))).toBe('b.yml has a value at which the PDF stops, in line 2.');
+    expect(chainProblem(chainOf('extends: default\nv: true\nz: -$v\n'))).toBeUndefined();
+  });
+
   it('finds the mistake in the parent of a parent', () => {
     expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toBe('gone.yml is not in this project.');
   });

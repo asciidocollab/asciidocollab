@@ -12,9 +12,11 @@
 import { ChangeSet } from '@codemirror/state';
 import {
   BUILT_IN_FONTS,
+  effectiveSettings,
   findSetting,
   judgeName,
   readThemeSource,
+  resolveThemeChain,
   themeReferences,
   themeSettingFacts,
   type EffectiveSetting,
@@ -26,6 +28,7 @@ import {
   type ThemeFontFamily,
   type ThemeSource,
 } from '@asciidocollab/shared/theme';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { FACE_STYLES } from '@/lib/print-preview/font-faces';
 import { distinctName, hasFiles, STYLE_KEYS, type DeclaredFont } from './project-fonts';
 import { DEFAULT_PARENT } from './parent-themes';
@@ -74,6 +77,10 @@ export type ThemeEditRefusal =
   | { readonly reason: 'shared'; readonly line: number }
   /** Other settings of the file calculate with the value and would lose it. */
   | { readonly reason: 'used'; readonly lines: readonly number[] }
+  /** The font of the theme that would go is used by other settings of the file. */
+  | { readonly reason: 'font-used'; readonly lines: readonly number[] }
+  /** The renderer takes an icon from one theme as a whole, and the file has other values of this one. */
+  | { readonly reason: 'icon' }
   /** The file is written in a way in which something else would change as well. */
   | { readonly reason: 'other-changes' };
 
@@ -111,6 +118,8 @@ interface Expected {
   readonly value?: { readonly key: string; readonly is: unknown };
   /** The font it declares, and whether the theme then keeps the fonts of those it extends. */
   readonly font?: DeclaredFont & { readonly merges: boolean };
+  /** Whether it takes out all fonts that the theme declares. */
+  readonly dropsFonts?: boolean;
   /** What a name is changed to. Nothing else may differ. */
   readonly renaming?: Renaming;
 }
@@ -129,6 +138,8 @@ const PARENTS_KEY = 'extends';
 const LINE_END = '\n';
 
 const FONT_CATALOGUE = 'font.catalog.';
+const FONTS_KEY = 'font_catalog';
+const ICON = `admonition.icon.${NAME}.`;
 const FONT_MERGE = targetNamed(FONT_CATALOGUE, '', 'merge');
 
 type Refusal = Extract<ThemeEditPlan, { refused: ThemeEditRefusal }>;
@@ -194,6 +205,8 @@ class Planner {
     if (edit.kind === 'reset') return this.reset(targets);
 
     const [target] = targets;
+    // It has files under names, and the names alone declare nothing.
+    if (target.flat === FONTS_KEY) return NO_SUCH_VALUE;
     const definition = this.definitionOf(target.flat);
     if (edit.kind !== 'set-value') return definition?.indirect ? { refused: { reason: 'shared', line: definition.line } } : this.setPart(target, definition, edit);
     const now = definition === undefined ? undefined : definitionText(definition);
@@ -285,7 +298,26 @@ class Planner {
 
   private reset(targets: readonly Target[]): Planned {
     const keys = new Set(targets.map(({ flat }) => flat));
-    return this.remove(keys, new Set(targets.filter(({ dotted }) => !this.isSetByParent(dotted)).map(({ flat }) => flat)));
+    const dropsFonts = keys.has(FONTS_KEY);
+    if (dropsFonts) {
+      for (const { key } of this.source.definitions) if (key.startsWith(`${FONTS_KEY}_`)) keys.add(key);
+      const lines = this.usesOfOwnFonts(keys);
+      if (lines.length > 0) return { refused: { reason: 'font-used', lines } };
+    }
+    const planned = this.remove(keys, new Set(targets.filter(({ dotted }) => !this.isSetByParent(dotted)).map(({ flat }) => flat)));
+    return 'refused' in planned ? planned : { ...planned, dropsFonts };
+  }
+
+  /** The lines, but for those of some settings, with a font that only this theme declares. */
+  private usesOfOwnFonts(except: ReadonlySet<string>): readonly number[] {
+    const inherited = this.settings.get('font.catalog')?.inherited?.value;
+    const others: ReadonlySet<unknown> = new Set([...(Array.isArray(inherited) ? inherited : []), ...BUILT_IN_FONTS]);
+    const own: ReadonlySet<unknown> = new Set(this.source.families.map(({ name }) => name).filter((name) => !others.has(name)));
+    const uses = this.source.definitions.filter((definition) => {
+      const { key, value } = definition;
+      return !except.has(key) && isInEffect(definition) && key.includes('font') && [value].flat().some((name) => own.has(name));
+    });
+    return [...new Set(uses.map(({ line }) => line))];
   }
 
   private removeName({ family, name }: Omit<Renaming, 'to'>): Planned {
@@ -436,13 +468,13 @@ function isHeadingOf(definition: ThemeDefinition, keys: ReadonlySet<string>): bo
 }
 
 /** Everything in a file that a change must leave as it is, in the order of the file. */
-function untouched(text: string, source: ThemeSource, { keys, font }: Expected): string {
+function untouched(text: string, source: ThemeSource, { keys, font, dropsFonts = false }: Expected): string {
   const definitions = source.definitions.filter((definition) => !keys.has(definition.key) && !isHeadingOf(definition, keys));
   const isExtendsChange = keys.has(PARENTS_KEY);
   return JSON.stringify([
     definitions.map(({ key, path, text: value, replacedBy }) => [key, path, value.trimEnd(), replacedBy === undefined]),
-    source.families.filter(({ name }) => name !== font?.name),
-    font === undefined && source.mergesFamilies,
+    dropsFonts ? [] : source.families.filter(({ name }) => name !== font?.name),
+    font === undefined && !dropsFonts && source.mergesFamilies,
     isExtendsChange ? [] : source.parents,
     commentsOf(text).map(({ from, to }) => text.slice(from, to)).toSorted(),
   ]);
@@ -454,7 +486,8 @@ function holds(text: string, source: ThemeSource, expected: Expected): boolean {
   if (expected.renaming !== undefined) return holdsRenamed(source, after, expected.renaming, text);
   const result = readThemeSource(after);
   if (result.problem !== undefined || untouched(text, source, expected) !== untouched(after, result, expected)) return false;
-  const { value, font } = expected;
+  const { value, font, dropsFonts = false } = expected;
+  if (dropsFonts && result.families.length > 0) return false;
   if (font !== undefined && (result.mergesFamilies !== font.merges || !result.families.some((family) => family.name === font.name && hasFiles(family, font)))) return false;
   const changed = result.definitions.filter((definition) => expected.keys.has(definition.key) && isInEffect(definition));
   if (value === undefined) return changed.length === 0;
@@ -514,6 +547,67 @@ function planFont(text: string, source: ThemeSource, { key, font }: Extract<Them
   };
 }
 
+/** The value that the themes a theme extends give a setting. */
+function valueOfParents(setting: EffectiveSetting | undefined): ThemeValue | undefined {
+  const { value, origin } = (setting?.state === 'inherited' ? setting : setting?.inherited) ?? {};
+  return origin !== undefined && 'theme' in origin && value !== null && isThemeValue(value) ? value : undefined;
+}
+
+/**
+ * The renderer takes an icon from the last theme that says anything about it, and nothing of the same icon
+ * from the themes before. So the first value of an icon brings along those it would lose, and one that is
+ * reset beside others is written as the parent has it.
+ */
+function withWholeIcon(edit: ThemeEdit, source: ThemeSource, { facts, settings }: Required<ThemeEditContext>): readonly ThemeEdit[] | Refusal {
+  const written = new Set(source.definitions.filter((definition) => isInEffect(definition)).map(({ key }) => key));
+  const partsOfIcon = (key: string): readonly string[] => {
+    const { fact, family } = findSetting(key, facts) ?? {};
+    if (fact?.key.startsWith(ICON) !== true || family === undefined) return [];
+    return facts.filter((other) => other.key.startsWith(ICON)).map((other) => other.key.replace(NAME, family.replaceAll('-', '_')));
+  };
+  if (edit.kind === 'set-value') {
+    const parts = partsOfIcon(edit.key);
+    if (parts.some((part) => written.has(flattened(part)))) return [edit];
+    const others = parts.filter((part) => flattened(part) !== flattened(edit.key));
+    const kept = others.flatMap((key): ThemeEdit[] => {
+      const value = valueOfParents(settings.get(key));
+      return value === undefined ? [] : [{ kind: 'set-value', key, value }];
+    });
+    return [...kept, edit];
+  }
+  if (edit.kind !== 'reset') return [edit];
+
+  const asked = new Set(edit.keys.map((key) => flattened(key)));
+  const back: ThemeEdit[] = [];
+  for (const key of edit.keys) {
+    const staysBesideOthers = partsOfIcon(key).some((part) => written.has(flattened(part)) && !asked.has(flattened(part)));
+    const setting = settings.get(key);
+    const value = staysBesideOthers ? valueOfParents(setting) : undefined;
+    if (value === undefined) continue;
+    if (setting?.equalsInherited === true) return { refused: { reason: 'icon' } };
+    back.push({ kind: 'set-value', key, value });
+  }
+  const isBack = new Set(back.map((change) => ('key' in change ? change.key : '')));
+  const keys = edit.keys.filter((key) => !isBack.has(key));
+  return keys.length === 0 ? back : [...back, { kind: 'reset', keys }];
+}
+
+/** The settings and fonts of a theme that is based on the default theme and has nothing of its own. */
+function contextOfDefault(text: string, facts: readonly SettingFact[]): Required<ThemeEditContext> {
+  const chain = projectThemeChain('', text, {});
+  return { facts, settings: effectiveSettings({ source: readThemeSource(text, facts), chain, facts }), families: resolveThemeChain(chain).result.fontFamilies };
+}
+
+/** Plan one change, and make sure that it does nothing else. */
+function planOne(text: string, edit: ThemeEdit, context: Required<ThemeEditContext>): ThemeEditPlan {
+  const { facts, settings } = context;
+  const source = readThemeSource(text, facts);
+  const planned = edit.kind === 'use-project-font' ? planFont(text, source, edit, context) : new Planner(text, source, facts, settings).plan(edit);
+  if ('refused' in planned) return planned;
+  if (planned.edits.length > 0 && !holds(text, source, planned)) return { refused: { reason: 'other-changes' } };
+  return { edits: planned.edits };
+}
+
 /** The changes that put something into a file. */
 const SETS_VALUE: ReadonlySet<ThemeEdit['kind']> = new Set(['set-value', 'set-part', 'use-project-font']);
 
@@ -527,16 +621,15 @@ const SETS_VALUE: ReadonlySet<ThemeEdit['kind']> = new Set(['set-value', 'set-pa
  * @returns The changes to the text, or the reason that there are none.
  */
 export function planThemeEdit(text: string, edit: ThemeEdit, context: ThemeEditContext = {}): ThemeEditPlan {
-  const source = readThemeSource(text, context.facts);
+  const { facts = themeSettingFacts(), settings = new Map<string, EffectiveSetting>(), families = [] } = context;
+  const known = { facts, settings, families };
+  const source = readThemeSource(text, facts);
   if (source.problem !== undefined) return { refused: { reason: 'unreadable' } };
   // A theme that is based on nothing has no fonts and hardly a look, which nobody wants who sets one value.
   if (SETS_VALUE.has(edit.kind) && source.definitions.length === 0 && source.blocks.length === 0) {
-    return inOrder(text, [(now) => planThemeEdit(now, { kind: 'set-parents', parents: [DEFAULT_PARENT] }, context), (now) => planThemeEdit(now, edit, context)]);
+    return inOrder(text, [(now) => planOne(now, { kind: 'set-parents', parents: [DEFAULT_PARENT] }, known), (now) => planThemeEdit(now, edit, contextOfDefault(now, facts))]);
   }
-  const facts = context.facts ?? themeSettingFacts();
-  const { settings = new Map<string, EffectiveSetting>(), families = [] } = context;
-  const planned = edit.kind === 'use-project-font' ? planFont(text, source, edit, { facts, settings, families }) : new Planner(text, source, facts, settings).plan(edit);
-  if ('refused' in planned) return planned;
-  if (planned.edits.length > 0 && !holds(text, source, planned)) return { refused: { reason: 'other-changes' } };
-  return { edits: planned.edits };
+  const steps = withWholeIcon(edit, source, known);
+  if ('refused' in steps) return steps;
+  return steps.length === 1 ? planOne(text, steps[0], known) : inOrder(text, steps.map((step) => (now) => planOne(now, step, known)));
 }

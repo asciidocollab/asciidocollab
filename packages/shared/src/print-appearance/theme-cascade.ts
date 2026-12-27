@@ -308,6 +308,8 @@ export interface ResolvedChain {
   readonly broken: boolean;
   /** Why the renderer drops the theme, although every file of it can be read. */
   readonly refusal?: ThemeParseFailure;
+  /** The theme with that value: its path, or its name when it comes with the renderer. */
+  readonly refusedBy?: string;
 }
 
 /** The font keys, which are no settings of the cascade, by the part of a theme that declares them. */
@@ -376,16 +378,16 @@ export function resolveThemeChain(chain: ThemeChain): ResolvedChain {
   let state = NOTHING_SET;
   let inherited: ResolvedChainPart = { ...NOTHING_SET, origins: new Map() };
   let unresolved: ReadonlySet<string> = new Set();
-  let refusal: ThemeParseFailure | undefined;
+  let refused: { readonly refusal: ThemeParseFailure; readonly refusedBy: string } | undefined;
   let { broken } = chain;
   for (const [index, { theme, name, kind, path }] of chain.entries.entries()) {
     if (index === chain.entries.length - 1) {
       inherited = { ...state, origins: new Map(origins) };
-      broken ||= refusal !== undefined;
+      broken ||= refused !== undefined;
     }
     if (theme === undefined) continue;
     const applied = applyTheme(theme, state, budget);
-    refusal ??= applied.refusal;
+    if (applied.refusal !== undefined) refused ??= { refusal: applied.refusal, refusedBy: path ?? name };
     state = applied;
     unresolved = new Set([...applied.unresolved, ...applied.oversized].map(({ key }) => key));
     const from = { name, kind, ...(path === undefined ? {} : { path }) };
@@ -397,6 +399,6 @@ export function resolveThemeChain(chain: ThemeChain): ResolvedChain {
     result: { fontFamilies: state.fontFamilies, fontFallbacks: state.fontFallbacks, values: finishThemeValues(state.values), origins },
     unresolved,
     broken,
-    ...(refusal === undefined ? {} : { refusal }),
+    ...refused,
   };
 }

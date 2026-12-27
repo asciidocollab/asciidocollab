@@ -261,6 +261,15 @@ describe('the menu of a setting', () => {
     expect(file()).toBe('page:\n  layout: landscape\n');
   });
 
+  it('does not write the names of inherited fonts into the file, and takes a list of its own out again', () => {
+    open('base:\n  font-size: 12\nfont:\n  catalog:\n    merge: true\n    Brand: brand.ttf\n');
+    fireEvent.click(openMenu('font.catalog').getByRole('menuitem', { name: /^Reset to default/ }));
+    expect(file()).toBe('base:\n  font-size: 12\n');
+    press(/^All settings/);
+    search('fonts of this theme');
+    expect(row('font.catalog').getByRole('button', { name: /^More for/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('names the setting a value follows instead of the theme', () => {
     open('heading:\n  h2-font-color: FF0000\n');
     expect(openMenu('heading.h2-font-color').getByRole('menuitem', { name: /Reset to default/ })).toHaveTextContent('The value of “all levels”');

@@ -7,7 +7,7 @@ import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
-import { DEFAULT_PARENT, chainProblem, circularParent, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
+import { DEFAULT_PARENT, chainProblem, circularParent, isDropped, parentLabel, parentOptions, type ParentOption } from '@/lib/theme-editing/parent-themes';
 import { refusalText } from '@/lib/theme-editing/setting-text';
 import type { SettingControlProperties } from '../controls/setting-control';
 import type { EffectiveTheme } from '../use-effective-theme';
@@ -53,7 +53,7 @@ export function BasedOn({ effective, disabledReason, changesNothing, onPropose }
   const { chain, source } = effective;
   const { parents } = source;
   const options = useParentOptions(effective);
-  const problem = chainProblem(chain);
+  const problem = useMemo(() => chainProblem(chain), [chain]);
   const circular = circularParent(chain);
   const only = parents.length === 1 && options.some(({ value }) => value === parents[0]) ? parents[0] : undefined;
   return (
@@ -127,7 +127,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
   );
   const result = preview === undefined || 'refused' in preview ? undefined : preview;
   const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
-  const problem = result === undefined ? undefined : chainProblem(result.chain);
+  const problem = useMemo(() => (result === undefined ? undefined : chainProblem(result.chain)), [result]);
   const circular = result === undefined ? undefined : circularParent(result.chain);
   const stopped = disabledReason ?? refused ?? problem ?? (isNew ? undefined : 'Choose another theme first');
 
@@ -167,7 +167,7 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
           <p role="status" className="text-sm">
             {changeCountText(result.changes.length)} What this theme sets itself stays as it is.
           </p>
-          {chain.broken && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
+          {isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
           <ChangedValues changes={result.changes} />

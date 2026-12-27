@@ -96,7 +96,8 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     const colour = kind === 'colour' ? themeColourToCss(written) : null;
     const fontName = kind === 'font' && typeof definition.value === 'string' && !definition.value.startsWith('$') ? definition.value : '';
     places.push({
-      settingKey: family === undefined ? fact.key : fact.key.replace('<name>', family),
+      // The renderer stores the name of an admonition with underscores, and that of a role as it is.
+      settingKey: family === undefined ? fact.key : fact.key.replace('<name>', fact.key.startsWith('role.') ? family : family.replaceAll('-', '_')),
       name: settingName(found),
       at: behindValue(definition, state.doc),
       ...(colour === null ? {} : { colour }),

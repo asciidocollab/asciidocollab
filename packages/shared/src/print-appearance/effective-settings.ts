@@ -184,7 +184,7 @@ class EffectiveSettingsReader {
       ...(definition === undefined ? {} : { definition }),
       judgement: judged.state === 'calculated' && 'value' in own ? { ...judged, result: own.value } : judged,
       ...own,
-      ...(inherited === undefined ? {} : { inherited, equalsInherited: comparable(own.value) === comparable(inherited.value) }),
+      ...(inherited === undefined ? {} : { inherited, equalsInherited: isCatalogue ? comparable(before.fontFamilies) === comparable(result.fontFamilies) : comparable(own.value) === comparable(inherited.value) }),
     };
   }
 
