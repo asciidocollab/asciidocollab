@@ -17,10 +17,11 @@ previewParentChange(source, chain, edit): ChangedValue[]     // what would look 
 3. Setting a value that is already there returns no edits.
 4. A setting is changed where it already is, in the spelling already used.
 5. A reset refuses, naming the lines, when other definitions in the file are calculated from the value and would lose it.
-6. Edits do not depend on the time, locale or order of calls.
+6. A new value is written as one YAML scalar, or a list of them. No input can add a line, a key or a comment.
+7. Edits do not depend on the time, locale or order of calls.
 
 **Applying** (`applyThemeEdit(view, edit)`) is the only way a control changes the file. It refuses without write access or a live document, plans against the view's current text, applies all edits in one transaction and makes it one undo step.
 
-**Limits**: the existing size and expansion limits of the theme parser apply to every file in a chain; a chain has at most 32 files.
+**Limits**: a chain has at most 32 files. The parser's size limit applies to each file, and the expansion limits apply to the chain as a whole.
 
 **Agreement with the renderer**: an engine test compares `effectiveSettings` with the engine's own loaded theme for every theme in the repository and for chains by path, by name, as a list, with `!important`, repeated and circular.

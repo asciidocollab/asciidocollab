@@ -6,7 +6,7 @@
 
 Members change a PDF theme with colour pickers, lists and steppers, in the YAML editor and in a new Design view. It rests on three foundations: correct facts about every setting, a reader that follows parent themes the way the renderer does, and a function that changes one value and nothing else in the file. Both views send their changes through the existing CodeMirror document, so collaboration, undo, saving and the PDF sample need no second mechanism.
 
-It is **one delivery: one branch and one pull request**. Inside it, work is ordered in phases that each leave the application working.
+It is **one delivery: one branch and one pull request**. Inside it, work is ordered in phases that each leave the application working. **No implementation starts before the owner has approved a mockup.**
 
 ## Technical Context
 
@@ -40,7 +40,7 @@ It is **one delivery: one branch and one pull request**. Inside it, work is orde
 | V, VI Tokens, isolation | Controls use `components/ui` and tokens. Colours from a theme appear only in swatches |
 | VII Preferences | View choice stays in the browser and never alters the file |
 | VIII Pipeline integrity | Sanitising and scroll sync are not touched. The print-style preview gains parent themes and passes through the same sanitiser |
-| IX Untrusted input | A theme is untrusted: parents resolve only inside the project, with limits on size, expansion and chain length. Font files are parsed for names with bounds checks and only in the browser. Swatches take a parsed colour, never raw text |
+| IX Untrusted input | A theme is untrusted: parents resolve only inside the project, with limits on size, expansion and chain length. Font files are read only in the browser, by the existing bounds-checked reader. Swatches take a parsed colour, never raw text. Everything written into the file is encoded as a YAML value |
 | X Client-side | Everything runs in the browser. The documentation download is a developer's command, never part of the product or a build |
 | XI, XV Fidelity | Facts and inherited values are compared with the engine. A new theme file and themes with parents join the parity suite |
 | XII Determinism | Generated files are byte-stable and checked in the gate |
@@ -74,13 +74,14 @@ specs/051-theme-design-view/
 ```text
 packages/shared/
 ├── scripts/
-│   ├── generate-theme-docs.mjs            # new: official tables → committed file
+│   ├── generate-theme-docs.mjs            # new: official tables → data/theme-docs.json
+│   ├── data/theme-docs.json               # new, committed; not shipped to the browser
 │   └── generate-theme-facts.mjs           # replaces generate-theme-descriptors.mjs
 ├── src/render-config/
-│   ├── theme-docs.generated.ts            # new
 │   ├── theme-facts.generated.ts           # replaces theme-descriptors.generated.ts
 │   ├── theme-fact-corrections.ts          # new
-│   ├── theme-labels.ts                    # new; takes over theme-descriptions.ts
+│   ├── theme-descriptions.ts              # kept; gains the missing descriptions
+│   ├── theme-labels.ts                    # new: names, groups, common settings
 │   ├── theme-catalogue.ts                 # lookup
 │   ├── judge-theme-value.ts               # new
 │   └── bundled-themes.generated.ts        # replaces default-theme.generated.ts
@@ -114,12 +115,15 @@ apps/web/e2e/                              # Design, YAML controls, two members,
 
 | Phase | Result | Covers |
 |---|---|---|
+| 0. Mockup | A clickable mockup of both views, **approved by the owner**; `contracts/ui.md` updated to match | Gate for all later phases |
 | 1. Facts | Correct completion, hover and warnings in today's editor | FR-000a–g, FR-016a–c |
 | 2. Reading and editing | Chain, effective values, edit planner; sample and print-style preview follow parents | FR-012–015, FR-019–019c, FR-020a–f |
 | 3. YAML controls | Controls beside values, project fonts | Story 1, FR-003a–b, FR-005, FR-010–011b |
 | 4. Design view | Groups, defined and all, search, switching, undo | Stories 2, 3 and 5 |
 | 5. Origin and parents | Origin, reset, keep or follow, folding, choosing a parent | Story 4, FR-019d–h |
 | 6. New files and finish | Short new file, accessibility, e2e, screenshots, website clip, full gate and reviews | Story 6 |
+
+Phase 0 shows: a new theme, a theme with a few defined settings, all settings, search, a wrong value, a calculated value, a value equal to the parent's, choosing a parent, a missing parent, the read-only state, a narrow panel, dark mode, and the popup in the YAML view. It is throwaway and is not merged.
 
 Phase 2 depends on 1, 3 on 2, and 4 on 3. Phases 5 and 6 depend on 4.
 

@@ -65,7 +65,7 @@ The live sample currently receives only the edited theme, so any theme extending
 - The sample's snapshot includes every project theme in the chain. They come from the existing auxiliary text cache, which already holds all theme files and refreshes on every content change.
 - The print-style preview layers the same chain instead of reporting it as unsupported.
 - Only `.yml` files can be extended by path: the loader adds `-theme.yml` to any other name, so `./house-theme.yaml` never resolves. A `.yaml` parent is reported, and is not offered as a parent.
-- A parent path is resolved by the existing sandbox path resolver; anything outside the project is refused and reported. A chain is limited to 32 files.
+- A parent path is resolved by the existing sandbox path resolver; anything outside the project is refused and reported. A chain is limited to 32 files, and all its files **share** one size and expansion allowance, so that 32 files cannot cost 32 times as much.
 
 ## R6. Changing one value in the file
 
@@ -75,11 +75,12 @@ The live sample currently receives only the edited theme, so any theme extending
 - Value absent: insert under the deepest existing parent mapping, after its last child, with that mapping's indentation; otherwise add the needed headings at the end.
 - One part of a list: replace that element. Shorthand is extended in the renderer's order (1 → 4 equal, 2 → vertical and horizontal, 3 → top, sides, bottom).
 - Reset: remove every definition of the same setting in all its spellings, and headings left empty. Comments stay.
+- Everything written is encoded as one YAML scalar on one line. Typed text and names read from font files are untrusted: a line break, colon or `#` in them must not become structure.
 - Refusal, with a reason, for text that does not parse and for places inside anchors, aliases or merge keys, where one edit would change something else. The YAML view remains available.
 
 After planning, the function applies the edit to a copy and parses it. If any other setting differs, it refuses. This check makes "nothing else changes" hold by construction.
 
-**Alternatives considered**: *`yaml`'s `Document.toString()`*: rewrites spacing and quotes. *The line reader `theme-yaml.ts`*: cannot see lists, several lines, flow mappings or anchors; completion, hover and warnings keep using it for the cursor's place.
+**Alternatives considered**: *`yaml`'s `Document.toString()`*: rewrites spacing and quotes. *The line reader `theme-yaml.ts`*: cannot see lists, several lines, flow mappings or anchors; It stays only for completion at the cursor, where the line is unfinished and does not parse. Warnings, hover and value buttons move to the new reader, so that two readers cannot disagree about a finished document.
 
 ## R7. One text, two views
 
@@ -124,7 +125,7 @@ After planning, the function applies the edit to a copy and parses it. If any ot
 
 **M**: A font catalogue without `merge: true` replaces the inherited one and stops the export, because the inherited fonts vanish. A family declared with only a `normal` file also stops the export as soon as bold text appears. A family declared with a single file for all styles works.
 
-**Decision**: Font files are grouped into families by the names inside the files, read in the browser, and by file name when that fails. Picking a family writes `font.catalog.merge: true` and all four styles. A missing style points to the closest file that exists, and the member is told which. The declaration and the setting are one edit and one undo step.
+**Decision**: Font files are grouped into families by the names inside the files, and by file name when that fails. The names are read by extending `lib/print-preview/font-metrics.ts`, which already reads font tables with bounds checks. A family name is limited to the existing 64 characters. Picking a family writes `font.catalog.merge: true` and all four styles. A missing style points to the closest file that exists, and the member is told which. The declaration and the setting are one edit and one undo step.
 
 If the theme already has a catalogue without `merge` that declares the fonts it uses, the family is added to it and `merge` is not touched.
 

@@ -16,10 +16,10 @@ judgeValue(fact, value): Judgement   // the only place that says whether a value
 
 | File | Written by |
 |---|---|
-| `theme-docs.generated.ts` | `pnpm --filter @asciidocollab/shared generate:theme-docs`, by hand, with network access |
+| `scripts/data/theme-docs.json`, not shipped | `pnpm --filter @asciidocollab/shared generate:theme-docs`, by hand, with network access |
 | `theme-facts.generated.ts` | `generate:theme-facts`, from the file above and the gem |
 | `theme-fact-corrections.ts` | People, each entry with a reason |
-| `theme-labels.ts` | People: labels, groups, common settings, descriptions |
+| `theme-labels.ts`, `theme-descriptions.ts` | People: labels, groups and common settings; descriptions |
 
 **Checks**
 
