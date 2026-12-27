@@ -412,7 +412,7 @@ class Planner {
       const at = from - (place.path.join('_').length - written.length);
       // It is in a block around this one, or in this one's settings.
       if (at < 0 || at >= written.length) continue;
-      const edit = this.file.renamed(place, written, { from: at, to: at + name.length, insert: at === 0 && written === name ? (valueText(to) ?? to) : to });
+      const edit = this.file.renamed(place, written, { from: at, to: at + name.length, insert: to }, at === 0 && written === name ? valueText(to) : undefined);
       if (edit === undefined) return { refused: { reason: 'other-changes' } };
       edits.push(edit);
     }

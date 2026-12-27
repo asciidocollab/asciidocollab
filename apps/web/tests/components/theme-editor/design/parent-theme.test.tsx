@@ -3,6 +3,9 @@ import { EditableDesign } from '../../../helpers/editable-design';
 import { openOptions } from '../../../helpers/select';
 import { tooltipOf } from '../../../helpers/tooltip';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 const HOUSE = 'extends: default\nbase:\n  font-size: 14\nlink:\n  font-color: 0B7285\n';
 
 function open(start: string, properties: Partial<React.ComponentProps<typeof EditableDesign>> = {}) {

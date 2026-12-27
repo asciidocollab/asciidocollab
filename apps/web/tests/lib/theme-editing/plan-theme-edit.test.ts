@@ -386,6 +386,8 @@ describe('giving a role or a kind of admonition another name', () => {
     ['changes the name and nothing else', 'role:\n  warning: # ours\n    font-color: FF0000\n', rename('role', 'warning', 'alert'), 'role:\n  alert: # ours\n    font-color: FF0000\n'],
     ['keeps the quotes', 'role:\n  "warning":\n    font-color: FF0000\n', rename('role', 'warning', 'alert'), 'role:\n  "alert":\n    font-color: FF0000\n'],
     ['quotes a name that would mean something else', 'role:\n  warning:\n    font-color: FF0000\n', rename('role', 'warning', 'no'), "role:\n  'no':\n    font-color: FF0000\n"],
+    ['adds no quotes to a name that has some', 'role:\n  "big":\n    font-color: FF0000\n', rename('role', 'big', 'yes'), 'role:\n  "yes":\n    font-color: FF0000\n'],
+    ['adds none to a name that needed them before', "role:\n  'no':\n    font-color: FF0000\n", rename('role', 'no', 'yes'), "role:\n  'yes':\n    font-color: FF0000\n"],
     ['changes capitals only', 'role:\n  Warning:\n    font-color: FF0000\n', rename('role', 'Warning', 'warning'), 'role:\n  warning:\n    font-color: FF0000\n'],
     ['corrects a name that the PDF ignores', 'role:\n  my_role:\n    font-color: FF0000\n', rename('role', 'my_role', 'my-role'), 'role:\n  my-role:\n    font-color: FF0000\n'],
     [
@@ -424,5 +426,19 @@ describe('giving a role or a kind of admonition another name', () => {
     ['one that is not there', 'role:\n  brand:\n    font-size: 10\n', 'alert', { reason: 'unknown-setting' }],
   ])('refuses %s', (_label, text, to, reason) => {
     expect(change(text, rename('role', 'warning', to))).toEqual(reason);
+  });
+});
+
+describe('a file that begins with a byte order mark', () => {
+  const MARK = '\uFEFF';
+
+  it.each<Case>([
+    ['adds a block below', 'extends: default\n', set('heading.h2-font-size', 20), 'extends: default\nheading:\n  h2-font-size: 20\n'],
+    ['adds to the first block', 'base:\n  font-size: 12\n', set('base.font-color', '1A4E8A'), 'base:\n  font-size: 12\n  font-color: 1A4E8A\n'],
+    ['adds the parent above', 'base:\n  font-size: 12\n', setParents('base'), 'extends: base\nbase:\n  font-size: 12\n'],
+    ['takes the first setting out', 'base:\n  font-size: 12\n', reset('base.font-size'), ''],
+    ['adds above what is calculated from it, and above its comment', '# ours\nlink:\n  font-size: $base_font_size\n', set('base.font-size', 14), 'base:\n  font-size: 14\n# ours\nlink:\n  font-size: $base_font_size\n'],
+  ])('%s, and keeps the mark first', (_label, before, edit, after) => {
+    expect(change(MARK + before, edit)).toBe(MARK + after);
   });
 });

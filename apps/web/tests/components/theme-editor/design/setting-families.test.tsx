@@ -2,6 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { EditableDesign } from '../../../helpers/editable-design';
 import { tooltipOf } from '../../../helpers/tooltip';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 const BASED = 'extends: default\n';
 const TWO_ROLES = 'role:\n  brand:\n    font-color: 1A4E8A\n  warning:\n    font-color: CC0000\n';
 

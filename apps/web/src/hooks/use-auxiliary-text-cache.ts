@@ -69,6 +69,10 @@ export function useProjectAuxiliaryTextCache(
   /** The latest read of the tree and the files in it. */
   const loading = useRef<Promise<void>>(Promise.resolve());
 
+  /** How many times the tree was asked for, and which of those times gave the list that is held. */
+  const asked = useRef(0);
+  const held = useRef(0);
+
   // A project switch invalidates everything held: paths are project-relative, and a stale theme from
   // the previous project would otherwise be discovered and applied to this one's renders.
   useEffect(() => {
@@ -89,6 +93,8 @@ export function useProjectAuxiliaryTextCache(
 
   const load = useCallback(async (): Promise<void> => {
     const target = cache.current;
+    asked.current += 1;
+    const order = asked.current;
     let entries: AuxiliaryFileEntry[];
     try {
       const { pathById } = buildFilePathIndex(await fetchProjectFileTree(projectId));
@@ -98,6 +104,9 @@ export function useProjectAuxiliaryTextCache(
       // dropping the theme mid-session; the next frame retries.
       return;
     }
+    // An older answer can arrive after a newer one, and would take out what was added in between.
+    if (order < held.current) return;
+    held.current = order;
     const changed = await target.sync(entries);
     // Only signal a rebuild while this cache is still the active one — a late resolve after a
     // project switch must not make the new project re-render against the old project's files. A read

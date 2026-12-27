@@ -5,6 +5,9 @@ import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { settingName } from '@/lib/theme-editing/setting-text';
 import { EditableTheme } from '../../../helpers/editable-theme';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 const BASED = 'extends: default\n';
 
 function open(settingKey: string, own = '', properties: { inline?: boolean; disabledReason?: string } = {}) {

@@ -1190,8 +1190,10 @@ describe('resolveAppearance and what a theme extends', () => {
   });
 
   it('lays a theme whose parents extend nothing over the default theme', () => {
-    const { appearance } = resolveInProject('extends: ./house-theme.yml\n', { 'theme/house-theme.yml': 'base:\n  font_size: 14\n' });
+    const { appearance, diagnostics } = resolveInProject('extends: ./house-theme.yml\n', { 'theme/house-theme.yml': 'base:\n  font_size: 14\n' });
     expect(appearance.base).toMatchObject({ fontFamily: 'Noto Serif', fontSizePt: 14 });
+    // The renderer has nothing there, so the member is told.
+    expect(diagnostics).toMatchObject([{ severity: 'warning', themeKey: 'extends', message: expect.stringContaining('may differ'), location: { path: 'theme/x-theme.yml' } }]);
   });
 
   it.each([

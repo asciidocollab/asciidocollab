@@ -321,9 +321,19 @@ it('includes the settings of extensions', () => {
   expect(effectiveSettings({ source: readThemeSource(text, facts), chain, facts }).get('license-page.font-color')).toMatchObject({ state: 'defined', value: '112233' });
 });
 
-it('answers fast enough for typing, even for a theme with many roles', () => {
-  const text = `extends: default\nrole:\n${Array.from({ length: 2000 }, (_, index) => `  r${index}:\n    font-color: 112233\n    font-size: 9\n`).join('')}`;
-  const started = performance.now();
-  expect(settingsOf(text).get('role.r1999.font-size')).toMatchObject({ value: 9 });
-  expect(performance.now() - started).toBeLessThan(2000);
-});
+/** How long the settings of a theme with this many roles take, in milliseconds: the fastest of three. */
+function timeForRoles(count: number): number {
+  const text = `extends: default\nrole:\n${Array.from({ length: count }, (_, index) => `  r${index}:\n    font-color: 112233\n    font-size: 9\n`).join('')}`;
+  const times = Array.from({ length: 3 }, () => {
+    const started = performance.now();
+    expect(settingsOf(text).get(`role.r${count - 1}.font-size`)).toMatchObject({ value: 9 });
+    return performance.now() - started;
+  });
+  return Math.min(...times);
+}
+
+// Compared with itself and not with a clock, so a slow computer gives the same answer as a fast one.
+it('takes eight times as long for eight times as many roles, and not the square of it', () => {
+  timeForRoles(250);
+  expect(timeForRoles(2000) / timeForRoles(250)).toBeLessThan(16);
+}, 60_000);

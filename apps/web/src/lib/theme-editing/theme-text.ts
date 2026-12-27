@@ -82,6 +82,8 @@ export function commentsOf(text: string, definitions: readonly ThemeDefinition[]
 /** A theme file with the places in it. */
 export class ThemeText {
   private readonly eol: string;
+  /** Where the file begins, which is behind a byte order mark. */
+  private readonly start: number;
   private readonly comments: readonly Span[];
   private readonly places: readonly Place[];
 
@@ -95,6 +97,7 @@ export class ThemeText {
     private readonly text: string,
     private readonly source: ThemeSource,
   ) {
+    this.start = text.startsWith('\uFEFF') ? 1 : 0;
     this.eol = text.includes('\r\n') ? '\r\n' : '\n';
     this.comments = commentsOf(text, source.definitions);
     this.places = [...source.definitions, ...source.blocks];
@@ -218,14 +221,15 @@ export class ThemeText {
    * @param place - Where the name is.
    * @param written - The name as the file means it.
    * @param part - What to replace in it.
+   * @param quoted - The text that takes its place when the name has no quotes yet and needs them.
    * @returns The change, or `undefined` for a name with escaped characters, where the places differ.
    */
-  renamed({ keyFrom, keyTo }: Pick<Place, 'keyFrom' | 'keyTo'>, written: string, part: TextEdit): TextEdit | undefined {
+  renamed({ keyFrom, keyTo }: Pick<Place, 'keyFrom' | 'keyTo'>, written: string, part: TextEdit, quoted = part.insert): TextEdit | undefined {
     const text = this.text.slice(keyFrom, keyTo);
     const quote = /^["']/.exec(text)?.[0] ?? '';
     if (text !== `${quote}${written}${quote}`) return undefined;
     const from = keyFrom + quote.length;
-    return { from: from + part.from, to: from + part.to, insert: part.insert };
+    return { from: from + part.from, to: from + part.to, insert: quote === '' ? quoted : part.insert };
   }
 
   /**
@@ -296,7 +300,7 @@ export class ThemeText {
   /** Where the line of a name begins, or the first of the comments right above it. */
   private startWithComments({ keyFrom }: Place): number {
     let start = this.lineStart(keyFrom);
-    while (start > 0) {
+    while (start > this.start) {
       const above = this.lineStart(start - 1);
       if (!this.text.slice(above, start).trimStart().startsWith('#')) break;
       start = above;
@@ -323,8 +327,9 @@ export class ThemeText {
     return this.comments.filter((comment) => comment.from >= from && comment.to <= to).map((comment) => this.text.slice(comment.from, comment.to));
   }
 
+  /** Where the line of a place begins. In the first one that is behind a byte order mark. */
   private lineStart(offset: number): number {
-    return this.text.slice(0, offset).lastIndexOf('\n') + 1;
+    return Math.max(this.start, this.text.slice(0, offset).lastIndexOf('\n') + 1);
   }
 
   private lineEnd(offset: number): number {

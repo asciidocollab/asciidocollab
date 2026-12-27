@@ -9,7 +9,7 @@
  */
 
 import { parseThemeDocument } from '../print-appearance/parse-theme';
-import { createExpansionBudget, resolveThemeValues } from '../print-appearance/resolve-values';
+import { createExpansionBudget, referencedValues, resolveThemeValues } from '../print-appearance/resolve-values';
 import { colourRefusedAtLoad, numberValue, rubySpelling } from '../print-appearance/units';
 import type { InvalidOutcome, LengthUnit, SettingFact, SettingFamily, ValueForm } from './setting-fact';
 
@@ -159,7 +159,7 @@ const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? val
 function calculate(fact: SettingFact, value: unknown, values: ReadonlyMap<string, unknown> | undefined): { readonly result: unknown; readonly known: boolean; readonly refused: boolean } {
   // The name is one no theme has, so that the setting cannot refer to itself.
   const key = `\u0000_${loadingKey(fact)}`;
-  const resolved = resolveThemeValues([{ key, value, math: !fact.key.endsWith('color') }], values, createExpansionBudget());
+  const resolved = resolveThemeValues([{ key, value, math: !fact.key.endsWith('color') }], values && referencedValues(value, values), createExpansionBudget());
   const known = values !== undefined || !texts(value).some((text) => REFERENCE.test(text));
   return { result: resolved.values.get(key), known: known && resolved.oversized.length === 0, refused: resolved.refusedNegation !== undefined };
 }

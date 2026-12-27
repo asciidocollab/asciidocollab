@@ -56,6 +56,20 @@ describe('useProjectAuxiliaryTextCache', () => {
     expect(result.current.auxiliaryVersion).toBe(before + 1);
   });
 
+  it('keeps the newer list of files when an older one arrives after it', async () => {
+    const withNew = tree();
+    withNew.children = [...(withNew.children ?? []), { id: 'new', name: 'new-theme.yml', type: 'file', path: '/new-theme.yml', parentId: 'root', children: [] }];
+    const first = Promise.withResolvers<FileTreeNode>();
+    jest.mocked(fetchProjectFileTree).mockReset().mockReturnValueOnce(first.promise).mockResolvedValue(withNew);
+    mockContent.mockResolvedValue('page: {}\n');
+    const { result, rerender } = renderHook(({ nonce }) => useProjectAuxiliaryTextCache('p1', nonce, null), { initialProps: { nonce: 0 } });
+    rerender({ nonce: 1 });
+    await waitFor(() => expect(result.current.getAuxiliaryFiles()).toHaveProperty(['new-theme.yml']));
+    await act(async () => first.resolve(tree()));
+    expect(result.current.getAuxiliaryFiles()).toHaveProperty(['new-theme.yml']);
+    expect(await result.current.whenAuxiliaryFilesLoaded()).toContain('new-theme.yml');
+  });
+
   it('fetches what a typed text extends and signals it once', async () => {
     jest.mocked(fetchProjectFileTree).mockResolvedValue(tree());
     mockContent.mockResolvedValue('page: {}\n');

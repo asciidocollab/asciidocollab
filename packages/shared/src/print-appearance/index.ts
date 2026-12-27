@@ -250,13 +250,20 @@ const UNUSABLE_PARENT_FAILURES: Readonly<Partial<Record<ThemeChainState, string>
 
 const TOO_LARGE_FAILURE = 'With the theme files it extends, it is more than this preview reads.';
 
+const isBundled = ({ kind }: ThemeChain['entries'][number]): boolean => kind === 'bundled';
+
+/** Whether a theme extends others, and none of them leads to one that comes with the renderer. */
+function startsFromNothing({ entries }: ThemeChain): boolean {
+  return entries.length > 1 && !entries.some((entry) => isBundled(entry));
+}
+
 /** What the themes a theme extends amount to, or why nothing can be laid over them. */
 function inheritedState(chain: ThemeChain, budget: ExpansionBudget): ThemeState | { readonly reason: string } {
   const parents = chain.entries.slice(0, -1);
   const unusable = parents.map(({ state, problem }) => (problem?.tooLarge ? TOO_LARGE_FAILURE : UNUSABLE_PARENT_FAILURES[state])).find((reason) => reason !== undefined);
   if (unusable !== undefined) return { reason: unusable };
 
-  let state: ThemeState = parents.some(({ kind }) => kind === 'bundled') ? NOTHING_SET : DEFAULT_CASCADE;
+  let state: ThemeState = parents.some((entry) => isBundled(entry)) ? NOTHING_SET : DEFAULT_CASCADE;
   for (const { kind, name, theme } of parents) {
     if (theme === undefined) continue;
     if (state === NOTHING_SET && kind === 'bundled' && name === 'default') {
@@ -503,6 +510,19 @@ export function resolveAppearance(input: ResolveAppearanceInput = {}): ResolveAp
               ...(themePath === undefined ? {} : { location: { path: themePath } }),
             } satisfies AppearanceDiagnostic,
           ]),
+      ...(startsFromNothing(chain)
+        ? [
+            {
+              severity: 'warning',
+              code: 'theme-value-rejected',
+              message:
+                'None of the themes this one extends is based on a theme that comes with the renderer. This preview shows the default theme beneath them and the renderer does not, so the exported page may differ.',
+              themeKey: 'extends',
+              resource: themePath ?? 'theme',
+              ...(themePath === undefined ? {} : { location: { path: themePath } }),
+            } satisfies AppearanceDiagnostic,
+          ]
+        : []),
     ],
     themeApplied: true,
   };

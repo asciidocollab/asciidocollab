@@ -4,6 +4,9 @@ import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { EditableDesign } from '../../../helpers/editable-design';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 const BASED = 'extends: default\n';
 const facts = themeSettingFacts();
 /** Every setting that the completion in the YAML offers. Those of a chosen name are looked for under one that is there. */

@@ -616,6 +616,21 @@ function resolvedVariableKey(name: string, values: ReadonlyMap<string, unknown>)
   return renamed !== undefined && values.has(renamed) ? renamed : undefined;
 }
 
+/**
+ * The values that a value is calculated from, for working it out by itself.
+ *
+ * A theme can have tens of thousands of values. Passing all of them for every one that is worked out
+ * would take the square of that time.
+ *
+ * @param value - A value as the document wrote it.
+ * @param values - All values of the theme, by flat key.
+ * @returns Only those it refers to, under the names they have there.
+ */
+export function referencedValues(value: unknown, values: ReadonlyMap<string, unknown>): ReadonlyMap<string, unknown> {
+  const keys = themeReferences(value).flatMap((name) => resolvedVariableKey(name, values) ?? []);
+  return new Map(keys.map((key) => [key, values.get(key)]));
+}
+
 /** Expand every `$reference` in one string against the values resolved so far. */
 function expandVariables(
   expression: string,

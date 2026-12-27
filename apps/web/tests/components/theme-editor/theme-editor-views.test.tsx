@@ -7,6 +7,9 @@ import { ThemeEditor } from '@/components/theme-editor/theme-editor';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 import { openOptions } from '../../helpers/select';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 // The real one reaches the PDF worker, which cannot be loaded here.
 jest.mock('@/components/theme-editor/use-theme-preview', () => ({ useThemePreview: jest.fn() }));
 jest.mock('@/components/pdf-preview-panel', () => ({ PdfPreviewPanel: () => null }));

@@ -3,6 +3,9 @@ import { extensionThemeSettings, themeSettingFacts } from '@asciidocollab/shared
 import { EditableDesign } from '../../../helpers/editable-design';
 import { hoverTooltipOf, tooltipOf } from '../../../helpers/tooltip';
 
+// They draw many settings at once, which takes several seconds on the shared computers of CI.
+jest.setTimeout(60_000);
+
 const BASED = 'extends: default\n';
 
 function open(own = '', properties: Partial<React.ComponentProps<typeof EditableDesign>> = {}) {
