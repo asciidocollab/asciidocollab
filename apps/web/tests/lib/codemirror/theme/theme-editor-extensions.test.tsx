@@ -26,6 +26,7 @@ function build(overrides: Partial<BuildThemeEditorExtensionsOptions> = {}) {
     softWrap: overrides.softWrap ?? false,
     minimapEnabled: overrides.minimapEnabled ?? false,
     getThemeSettings: overrides.getThemeSettings ?? (() => themeSettingFacts()),
+    openThemeValue: overrides.openThemeValue ?? jest.fn(),
     collabActive: overrides.collabActive ?? false,
     collabExtension: overrides.collabExtension,
     hookExtensions: overrides.hookExtensions,

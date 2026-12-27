@@ -24,6 +24,8 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
+import { ThemeValuePopup } from '@/components/theme-editor/theme-value-popup';
+import { useEffectiveTheme } from '@/components/theme-editor/use-effective-theme';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 import { ExtensionComparisonToggle } from '@/components/theme-editor/extension-comparison-toggle';
 import type { EnabledExtension } from '@/hooks/use-theme-settings';
@@ -35,6 +37,7 @@ import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { EditorStatusBar } from '@/components/editor/editor-status-bar';
 import type { ConnectionState } from '@/hooks/use-collab-document';
 import { useEditorPreferences } from '@/hooks/use-editor-preferences';
+import { applyThemeEdit } from '@/lib/theme-editing/apply-theme-edit';
 
 interface ThemeEditorProperties {
   /** The project the theme belongs to; its converter extensions are read by it. */
@@ -130,7 +133,8 @@ export function ThemeEditor({
     setMinimapEnabled,
   } = useEditorPreferences();
 
-  const { container, view, text, cursor } = useThemeDocument({
+  const [openValue, setOpenValue] = useState<string>();
+  const { container, view, text, cursor, isLive } = useThemeDocument({
     content,
     canEdit,
     collab,
@@ -139,7 +143,10 @@ export function ThemeEditor({
     softWrap: preferredSoftWrap,
     minimapEnabled: preferredMinimap,
     onChange,
+    // A second press on the same button closes it.
+    onOpenValue: (settingKey) => setOpenValue((open) => (open === settingKey ? undefined : settingKey)),
   });
+  const effective = useEffectiveTheme({ text, path, projectId, themeFiles, facts: themeSettings, isNeeded: openValue !== undefined });
 
   // Which extension is held OUT of the preview, for comparison. Preview-only: nothing here writes to
   // the project's selection, so what the project renders is unaffected (FR-031b1).
@@ -257,6 +264,20 @@ export function ThemeEditor({
               data-testid="theme-editor-source"
               className="min-h-0 flex-1 overflow-auto"
             />
+            {view !== null && openValue !== undefined && effective !== undefined && (
+              <ThemeValuePopup
+                key={openValue}
+                view={view}
+                settingKey={openValue}
+                effective={effective}
+                facts={themeSettings}
+                canEdit={canEdit}
+                onEdit={(edit, adjustment) =>
+                  applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective.settings, families: effective.theme.families })
+                }
+                onClose={() => setOpenValue(undefined)}
+              />
+            )}
 
             {/*
               The same status bar the document editor carries. Save state is the part that matters

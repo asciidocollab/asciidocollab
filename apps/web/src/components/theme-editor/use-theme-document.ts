@@ -16,6 +16,7 @@ import type { ConnectionState } from '@/hooks/use-collab-document';
 import { minimapExtension } from '@/lib/codemirror/editor-extensions';
 import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
 import { buildThemeEditorExtensions } from '@/lib/codemirror/theme/theme-editor-extensions';
+import type { OpenThemeValue } from '@/lib/codemirror/theme/theme-value-widgets';
 
 /**
  * Live collaboration binding for the theme file, when it has one.
@@ -57,6 +58,8 @@ export interface ThemeDocumentInput {
    * @param value - The whole file.
    */
   readonly onChange?: (value: string) => void;
+  /** Opens the control of a value in the text. */
+  readonly onOpenValue?: OpenThemeValue;
 }
 
 /** The open theme file. */
@@ -79,7 +82,7 @@ export interface ThemeDocument {
  * @param input - The file, its shared document and the member's preferences.
  * @returns The view and what the rest of the page shows of the file.
  */
-export function useThemeDocument({ content, canEdit, collab, connectionState, themeSettings, softWrap, minimapEnabled, onChange }: ThemeDocumentInput): ThemeDocument {
+export function useThemeDocument({ content, canEdit, collab, connectionState, themeSettings, softWrap, minimapEnabled, onChange, onOpenValue }: ThemeDocumentInput): ThemeDocument {
   // The collab path is broader than "a binding is present right now". A document that is
   // reconnecting has no binding for that moment, and treating it as non-collaborative would seed the
   // REST copy over content Yjs owns. This mirrors `AsciiDocEditor`'s `onCollabPath` exactly; when the
@@ -102,6 +105,8 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
   // remount. The ref is what keeps the extension array stable across a settings change.
   const settingsReference = useRef(themeSettings);
   settingsReference.current = themeSettings;
+  const openValue = useRef(onOpenValue);
+  openValue.current = onOpenValue;
 
   const compartments = useMemo(
     () => ({ readOnly: new Compartment(), lineWrap: new Compartment(), minimap: new Compartment() }),
@@ -157,6 +162,7 @@ export function useThemeDocument({ content, canEdit, collab, connectionState, th
           softWrap,
           minimapEnabled,
           getThemeSettings: () => settingsReference.current,
+          openThemeValue: (settingKey) => openValue.current?.(settingKey),
           collabActive: collab != null,
           collabExtension,
           hookExtensions: [reportChanges],

@@ -1,0 +1,118 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { EditorView } from '@codemirror/view';
+import { ExternalLink, X } from 'lucide-react';
+import type { SettingFact } from '@asciidocollab/shared/theme';
+import { AnchoredPanel, type PanelAnchor } from '@/components/ui/anchored-panel';
+import { Button, IconButton } from '@/components/ui/button';
+import { themeValueAnchor } from '@/lib/codemirror/theme/theme-value-widgets';
+import { textOf } from '@/lib/theme-editing/setting-input';
+import { documentationAddress, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
+import { SettingControl, type SettingControlProperties } from './controls/setting-control';
+import type { EffectiveTheme } from './use-effective-theme';
+
+/** What the popup of a value needs. */
+export interface ThemeValuePopupProperties {
+  /** The editor that the value is in. */
+  view: EditorView;
+  /** The dotted name of the setting. */
+  settingKey: string;
+  /** The settings of the theme. */
+  effective: EffectiveTheme;
+  /** Every setting, with those of the enabled extensions. */
+  facts: readonly SettingFact[];
+  /** Changes the file. */
+  onEdit: SettingControlProperties['onEdit'];
+  /** False when the viewer may not modify the file. */
+  canEdit: boolean;
+  /** Called when the member is done, or when the value is no longer in the file. */
+  onClose: () => void;
+}
+
+/**
+ * The control of a value in the YAML, below the button behind it, with what there is to know about the
+ * setting. It stays open after a choice, so that the member sees the sample change and can choose again.
+ *
+ * @param props - The setting, its theme and what changes the file.
+ * @returns The panel, or nothing when the file has no such value.
+ */
+export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, canEdit, onClose }: ThemeValuePopupProperties): React.JSX.Element | null {
+  const setting = effective.settings.get(settingKey);
+  const isThere = setting?.state === 'defined';
+  const anchor = useRef<PanelAnchor | null>(null);
+  anchor.current = useMemo(() => themeValueAnchor(view, settingKey, facts), [view, settingKey, facts]);
+  const [refusal, setRefusal] = useState<string>();
+
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (isThere) return;
+    // It had the focus, which would otherwise be nowhere.
+    view.focus();
+    close.current();
+  }, [isThere, view]);
+  if (setting === undefined || !isThere) return null;
+
+  const { fact, inherited } = setting;
+  const standard = textOf(inherited?.value);
+  const address = documentationAddress(fact);
+  const unreadable = effective.problem === undefined ? null : refusalText({ reason: 'unreadable' });
+  const disabledReason = canEdit ? unreadable : refusalText({ reason: 'read-only' });
+  const title = settingTitle(setting);
+  const finish = () => {
+    view.focus();
+    onClose();
+  };
+
+  return (
+    <AnchoredPanel anchor={anchor} label={title} width="narrow" onClose={onClose} data-testid="theme-value-popup">
+      <div className="space-y-3 p-3">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-medium">{title}</h2>
+            <p className="text-xs text-muted-foreground">{fact.description}</p>
+          </div>
+          <IconButton size="compact" variant="ghost" label="Close" icon={<X />} onClick={finish} />
+        </div>
+        <SettingControl settingKey={settingKey} setting={setting} theme={effective.theme} onEdit={onEdit} disabledReason={disabledReason} inline />
+        {disabledReason !== null && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {disabledReason}
+          </p>
+        )}
+        <div className="space-y-1 border-t pt-2">
+          <Button
+            size="compact"
+            variant="ghost"
+            disabledReason={disabledReason}
+            onClick={() => {
+              const result = onEdit({ kind: 'reset', keys: [settingKey] });
+              if ('refused' in result) setRefusal(refusalText(result.refused));
+              else finish();
+            }}
+          >
+            {standard === '' ? 'Reset to default' : <span className="max-w-60 truncate">Reset to default ({standard})</span>}
+          </Button>
+          {refusal !== undefined && (
+            <p role="alert" className="text-xs text-[hsl(var(--warning))]">
+              {refusal}
+            </p>
+          )}
+          {address !== undefined && (
+            <a
+              href={address}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mx-2 inline-flex items-center gap-1 rounded-sm text-xs text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Asciidoctor PDF documentation
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          )}
+        </div>
+      </div>
+    </AnchoredPanel>
+  );
+}

@@ -116,7 +116,9 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
   };
 
   const words = options.length > 0 && !(shown.calculated && field === undefined);
-  const showsOther = field !== undefined && (wantsOther || !words || (chosen === undefined && shown.text !== ''));
+  // A wrong word says nothing in the fields of a list. The message quotes it.
+  const isLost = wrong !== undefined && field?.kind === 'pair' && !Array.isArray(shown.value);
+  const showsOther = field !== undefined && (wantsOther || !words || (chosen === undefined && shown.text !== '' && !isLost));
   return (
     <div className={cn('min-w-0 space-y-2', setting.state !== 'defined' && 'text-muted-foreground')}>
       {words && (

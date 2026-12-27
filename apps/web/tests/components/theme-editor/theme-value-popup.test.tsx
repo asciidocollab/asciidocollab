@@ -1,0 +1,124 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { ThemeEditor } from '@/components/theme-editor/theme-editor';
+import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
+
+jest.mock('@/components/theme-editor/use-theme-preview', () => ({ useThemePreview: jest.fn() }));
+jest.mock('@/components/pdf-preview-panel', () => ({ PdfPreviewPanel: () => null }));
+jest.mock('@/hooks/use-editor-preferences', () => ({
+  useEditorPreferences: () => ({ fontSize: 15, theme: 'default', softWrap: true, minimapEnabled: false, setFontSize: jest.fn(), setTheme: jest.fn(), setSoftWrap: jest.fn(), setMinimapEnabled: jest.fn() }),
+}));
+
+const THEME = 'extends: default\npage:\n  size: bananas\nlink:\n  font-color: 1A4E8A # ours\nheading:\n  font-size: 20\n  h1-font-size: $heading-font-size * 2\n';
+
+beforeEach(() => {
+  jest.mocked(useThemePreview).mockReturnValue({ isRendering: false, diagnostics: [] });
+});
+
+function open(content = THEME, own: { canEdit?: boolean; connectionState?: 'offline' } = {}): EditorView {
+  render(<ThemeEditor content={content} canEdit={own.canEdit ?? true} path="/themes/a-theme.yml" connectionState={own.connectionState} />);
+  const view = EditorView.findFromDOM(screen.getByTestId('theme-editor-source'));
+  if (view === null) throw new Error('no editor');
+  return view;
+}
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Change ${name}` }));
+const popup = () => screen.getByRole('dialog');
+const text = (view: EditorView) => view.state.doc.toString();
+
+describe('the control of a value in the YAML', () => {
+  it('opens with the choices, the name, the description, what is wrong and the documentation', () => {
+    open();
+    press('Page, size');
+    expect(popup()).toHaveAccessibleName('Page › Size');
+    expect(within(popup()).getByRole('option', { name: 'A5' })).toBeInTheDocument();
+    // The fields for a width and a height would have nothing of it to show.
+    expect(within(popup()).queryByRole('spinbutton')).toBeNull();
+    expect(within(popup()).getByText(/“bananas” is not accepted here/)).toBeInTheDocument();
+    expect(within(popup()).getByRole('link', { name: /documentation/ })).toHaveAttribute('href', 'https://docs.asciidoctor.org/pdf-converter/latest/theme/page/#page');
+  });
+
+  it('changes only the value, and stays for another choice', () => {
+    const view = open();
+    press('Page, size');
+    fireEvent.click(within(popup()).getByRole('option', { name: 'A5' }));
+    expect(text(view)).toBe(THEME.replace('bananas', 'A5'));
+    fireEvent.click(within(popup()).getByRole('option', { name: 'Letter' }));
+    expect(text(view)).toBe(THEME.replace('bananas', 'LETTER'));
+    expect(within(popup()).queryByText(/not accepted/)).toBeNull();
+  });
+
+  it('goes back to the default, and to the text', () => {
+    const view = open();
+    press('Page, size');
+    fireEvent.click(within(popup()).getByRole('button', { name: 'Reset to default (A4)' }));
+    expect(text(view)).toBe(THEME.replace('page:\n  size: bananas\n', ''));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it('says why the default cannot be used', () => {
+    const view = open('brand:\n  size: 9\nbase:\n  font-size-small: 8\ncode:\n  font-size: $base-font-size-small * 2\n');
+    press('Text, small size');
+    fireEvent.click(within(popup()).getByRole('button', { name: /^Reset to default/ }));
+    expect(within(popup()).getByRole('alert')).toHaveTextContent('The value is used for a calculation in line 6.');
+    expect(text(view)).toContain('font-size-small: 8');
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(popup(), { key: 'Escape' })],
+    ['its own button', () => fireEvent.click(within(popup()).getByRole('button', { name: 'Close' }))],
+  ])('closes with %s and gives the cursor back', (_label, close) => {
+    const view = open();
+    act(() => view.dispatch({ selection: { anchor: 9 } }));
+    press('Page, size');
+    close();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(view.hasFocus).toBe(true);
+    expect(view.state.selection.main.head).toBe(9);
+  });
+
+  it('closes with a second press on the button, and moves to another value with one press', () => {
+    open();
+    press('Page, size');
+    press('Page, size');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    press('Page, size');
+    press('Links and inline, link colour');
+    expect(popup()).toHaveAccessibleName('Links and inline › Link colour');
+  });
+
+  it('closes when the value goes away, such as by a colleague', () => {
+    const view = open();
+    press('Page, size');
+    act(() => view.dispatch({ changes: { from: THEME.indexOf('page:'), to: THEME.indexOf('link:') } }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it('shows the last values and changes nothing while the text cannot be read', () => {
+    const view = open();
+    press('Page, size');
+    act(() => view.dispatch({ changes: { from: text(view).length, insert: 'code: [\n' } }));
+    expect(within(popup()).getByRole('status')).toHaveTextContent(/must be corrected in the YAML first/);
+    const before = text(view);
+    fireEvent.click(within(popup()).getByRole('option', { name: 'A5' }));
+    expect(text(view)).toBe(before);
+  });
+
+  it('lets a viewer read everything and change nothing', () => {
+    const view = open(THEME, { canEdit: false });
+    press('Page, size');
+    fireEvent.click(within(popup()).getByRole('option', { name: 'A5' }));
+    fireEvent.click(within(popup()).getByRole('button', { name: /^Reset to default/ }));
+    expect(text(view)).toBe(THEME);
+    expect(within(popup()).getByRole('status')).toHaveTextContent('You can read this theme but not change it.');
+  });
+
+  it('changes nothing in a text that is not the live one, and says so', () => {
+    const view = open(THEME, { connectionState: 'offline' });
+    press('Page, size');
+    fireEvent.click(within(popup()).getByRole('option', { name: 'A5' }));
+    expect(text(view)).toBe(THEME);
+    expect(within(popup()).getByRole('alert')).toHaveTextContent(/Not connected/);
+  });
+});

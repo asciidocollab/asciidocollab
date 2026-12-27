@@ -23,10 +23,10 @@ export interface ProjectFileChangeHandlers {
  *
  * Edits of an open text document are not among them; those arrive as `content-changed` frames.
  *
- * @param projectId - The project to watch.
+ * @param projectId - The project to watch, or undefined for none.
  * @param handlers - What to do about each kind of change.
  */
-export function useProjectFileChanges(projectId: string, handlers: ProjectFileChangeHandlers): void {
+export function useProjectFileChanges(projectId: string | undefined, handlers: ProjectFileChangeHandlers): void {
   // Whatever happened while the stream was down was never announced, so its return counts as a change
   // to everything. The first connection of a page is no such return.
   const streamWasInterrupted = useRef(false);

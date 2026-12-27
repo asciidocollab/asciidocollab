@@ -173,6 +173,17 @@ export function settingName({ fact, family }: Pick<EffectiveSetting, 'fact' | 'f
   return [group, fact.part, fact.side, family, label].filter((part) => part !== undefined).join(', ');
 }
 
+/**
+ * The place and name of a setting, as a heading shows it.
+ *
+ * @param setting - The setting, with the name of its role or admonition.
+ * @returns Such as "Headings › Level 2 › Colour".
+ */
+export function settingTitle({ fact, family }: Pick<EffectiveSetting, 'fact' | 'family'>): string {
+  const group = SETTING_GROUPS.find(({ id }) => id === fact.group)?.label;
+  return [group, fact.part, fact.side, family, fact.label].filter((part) => part !== undefined).join(' › ');
+}
+
 const linesText = (lines: readonly number[]): string => (lines.length === 1 ? `line ${lines[0]}` : `lines ${joined(lines.map(String), 'and')}`);
 
 /**
@@ -244,4 +255,18 @@ export function replacedStylesText(replaced: readonly ReplacedStyle[]): string {
 export function fontFilesText(files: readonly string[]): string {
   const [verb, them] = files.length === 1 ? ['is', 'it'] : ['are', 'them'];
   return `${files.join(', ')} ${verb} not in the project. The PDF cannot be made without ${them}.`;
+}
+
+const DOCUMENTATION = 'https://docs.asciidoctor.org/pdf-converter/latest/theme/';
+
+/**
+ * Where the renderer's documentation describes a setting.
+ *
+ * @param fact - The setting.
+ * @returns The address, or undefined for a setting it does not describe, such as one of an extension.
+ */
+export function documentationAddress({ documentation }: SettingFact): string | undefined {
+  if (documentation === undefined) return undefined;
+  const { page, anchor } = documentation;
+  return `${DOCUMENTATION}${page.replace(/\.adoc$/, '')}/${anchor === undefined || anchor === '' ? '' : `#${anchor}`}`;
 }

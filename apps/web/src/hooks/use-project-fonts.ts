@@ -59,7 +59,7 @@ export function useProjectFonts(projectId: string | undefined, themePath: string
   // Another map after every change, so that a file fetched before it cannot answer for the one after it.
   const known = useRef(new Map<string, FaceIdentity | undefined>());
 
-  useProjectFileChanges(projectId ?? '', {
+  useProjectFileChanges(projectId, {
     onFileChanged: (path) => {
       known.current = new Map([...known.current].filter(([other]) => other !== path));
       setRevision((current) => current + 1);
