@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import { CommentsPanelView } from '@/components/editor/comments-panel-view';
 
 jest.mock('@/components/review', () => ({
@@ -18,8 +19,11 @@ function renderView(overrides: Partial<React.ComponentProps<typeof CommentsPanel
   const properties: React.ComponentProps<typeof CommentsPanelView> = {
     view: 'threads',
     onViewChange: jest.fn(),
+    hasToolbar: false,
     canStepThreads: false,
     onStepThread: jest.fn(),
+    filter: FIRST_REVIEW_FILTER,
+    onFilterChange: noop,
     projectId: 'p1',
     documentId: 'd1',
     ydoc: null,
@@ -32,7 +36,7 @@ function renderView(overrides: Partial<React.ComponentProps<typeof CommentsPanel
     onPendingResolved: noop,
     hoveredItemId: null,
     setHoveredItemId: noop,
-    activeThreadId: null,
+    selectedThread: null,
     setActiveThreadId: noop,
     onReattach: noop,
     onMutated: noop,
@@ -84,16 +88,21 @@ describe('CommentsPanelView', () => {
   test('puts the prev/next thread walk in the header, like the left panel puts its actions there', () => {
     const onStepThread = jest.fn();
     renderView({ canStepThreads: true, onStepThread });
-    const next = screen.getByRole('button', { name: 'Next comment' });
+    const next = screen.getByRole('button', { name: 'Next comment, task or suggestion' });
     expect(screen.getByText('Comments').parentElement).toBe(next.parentElement?.parentElement);
     fireEvent.click(next);
-    fireEvent.click(screen.getByRole('button', { name: 'Previous comment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous comment, task or suggestion' }));
     expect(onStepThread).toHaveBeenNthCalledWith(1, 1);
     expect(onStepThread).toHaveBeenNthCalledWith(2, -1);
   });
 
   test('hides the thread walk when there is nothing to step through', () => {
     renderView({ canStepThreads: false });
-    expect(screen.queryByRole('button', { name: 'Next comment' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next comment, task or suggestion' })).toBeNull();
+  });
+
+  test('hides the thread walk where the toolbar offers it', () => {
+    renderView({ canStepThreads: true, hasToolbar: true });
+    expect(screen.queryByRole('button', { name: 'Next comment, task or suggestion' })).toBeNull();
   });
 });

@@ -118,6 +118,6 @@ test.describe('Git branches — a comment degrades across a checkout that drops 
       timeout: 15_000,
     });
     await page.getByRole('button', { name: 'Switch branch' }).click();
-    await expect(page.getByRole('menuitem', { name: newBranchName, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('menuitemradio', { name: newBranchName, exact: true })).toBeVisible({ timeout: 10_000 });
   });
 });

@@ -1,4 +1,6 @@
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import type { SuggestionDto } from '@asciidocollab/shared';
+import type { FileToReview } from '@/lib/review/files-with-review-items';
 import { suggestionDto } from '../../../../helpers/suggestions';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -36,7 +38,7 @@ jest.mock('@/hooks/use-project-render-config', () => ({
 type EditorProperties = {
   content: string;
   activeReviewId?: string | null;
-  scrollToReviewId?: string | null;
+  scrollToReview?: { id: string } | null;
   onReviewMarkerClick?: (id: string) => void;
   onReviewMarkerHover?: (id: string | null) => void;
   onCreateCommentFromSelection?: (anchor: unknown, changed: unknown, answer: 'comment' | 'suggestion') => void;
@@ -44,17 +46,20 @@ type EditorProperties = {
   onDecideSuggestion?: (id: string, decision: 'accept' | 'reject') => void;
   agentChanges?: readonly { id: string }[];
   onGrammarStateChange?: (state: unknown) => void;
+  reviewTools?: { canStep: boolean; onStep: (delta: number) => void; decisions?: { onRejectProject: () => void } };
 };
 jest.mock('@/components/editor/asciidoc-editor', () => ({
   AsciiDocEditor: (properties: EditorProperties) => (
     <div
       data-testid="asciidoc-editor"
       data-active-review={properties.activeReviewId ?? ''}
-      data-scroll-review={properties.scrollToReviewId ?? ''}
+      data-scroll-review={properties.scrollToReview?.id ?? ''}
     >
       {properties.onReviewMarkerClick && (
         <button onClick={() => properties.onReviewMarkerClick?.('t2')}>click marker</button>
       )}
+      <button onClick={() => properties.reviewTools?.onStep(1)}>toolbar next</button>
+      <button onClick={() => properties.reviewTools?.decisions?.onRejectProject()}>toolbar reject project</button>
       {properties.onReviewMarkerHover && (
         <>
           <button onClick={() => properties.onReviewMarkerHover?.('t1')}>hover marker</button>
@@ -62,11 +67,11 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
         </>
       )}
       {properties.onCreateCommentFromSelection && (
-        <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: 'q', start: 0, end: 1 }, 'whole passage', 'comment')}>
+        <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: { prefix: '', exact: 'q', suffix: '' }, lineHint: 1 }, 'whole passage', 'comment')}>
           comment on selection
         </button>
       )}
-      <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: 'q', start: 0, end: 1 }, 'whole passage', 'suggestion')}>
+      <button onClick={() => properties.onCreateCommentFromSelection?.({ quote: { prefix: '', exact: 'q', suffix: '' }, lineHint: 1 }, 'whole passage', 'suggestion')}>
         suggest for selection
       </button>
       <span data-testid="shown-suggestions">{JSON.stringify(properties.suggestions ?? null)}</span>
@@ -104,32 +109,42 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
   ),
 }));
 
+// What the panel does once a form of the file it shows is stored.
+let mockSent: (id: string) => void = () => {};
+
 // Comment/writing panel stubs exposing every callback the layout supplies as a button.
 jest.mock('@/components/editor/comments-panel-view', () => ({
   CommentsPanelView: ({ onStepThread, onNavigateToItem, onReattach, onPendingResolved, pendingAnchor,
-    pendingSuggestion, activeThreadId, view, onViewChange, canStepThreads }: {
+    pendingSuggestion, selectedThread, view, onViewChange, hasToolbar, canStepThreads, filter, onFilterChange, setActiveThreadId }: {
+    setActiveThreadId: (id: string | null) => void;
+    filter: ReviewFilter;
+    onFilterChange: (filter: ReviewFilter) => void;
     onStepThread: (delta: number) => void;
     onNavigateToItem: (item: { id: string; documentId: string; fileNodeId: string | null }) => void;
     onReattach: (itemId: string) => void;
     onPendingResolved: () => void;
     pendingAnchor: unknown;
     pendingSuggestion: unknown;
-    activeThreadId: string | null;
+    selectedThread: { id: string } | null;
     view: string;
     onViewChange: (view: string) => void;
+    hasToolbar: boolean;
     canStepThreads: boolean;
-  }) => (
+  }) => { mockSent = (id) => { setActiveThreadId(id); onPendingResolved(); }; return (
     <div
       data-testid="comments-panel-view"
-      data-active-thread={activeThreadId ?? ''}
+      data-active-thread={selectedThread?.id ?? ''}
       data-pending-anchor={pendingAnchor === null ? 'none' : 'set'}
       data-view={view}
       data-pending-suggestion={JSON.stringify(pendingSuggestion)}
-      data-can-step={String(canStepThreads)}
+      data-can-step={String(canStepThreads && !hasToolbar)}
+      data-filter={JSON.stringify(filter)}
     >
       <button onClick={() => onStepThread(1)}>next thread</button>
       <button onClick={() => onStepThread(-1)}>previous thread</button>
       <button onClick={() => onViewChange('tasks')}>show tasks</button>
+      <button onClick={() => onFilterChange({ ...filter, includeResolved: !filter.includeResolved })}>switch resolved</button>
+      <button onClick={() => onFilterChange({ ...filter, show: 'suggestions' })}>only suggestions</button>
       <button onClick={() => onNavigateToItem({ id: 't2', documentId: 'doc-1', fileNodeId: 'f1' })}>
         navigate to local item
       </button>
@@ -142,7 +157,7 @@ jest.mock('@/components/editor/comments-panel-view', () => ({
       <button onClick={() => onReattach('t1')}>reattach t1</button>
       <button onClick={onPendingResolved}>resolve pending</button>
     </div>
-  ),
+  ); },
 }));
 jest.mock('@/components/editor/writing-panel-view', () => ({
   WritingPanelView: () => <div data-testid="writing-panel-view" />,
@@ -174,6 +189,7 @@ jest.mock('@/hooks/use-file-tree-events', () => ({ useFileTreeEvents: () => {} }
 
 // Collaboration: a bound document by default, so the comments panel is available.
 type ManagedCollab = {
+  editorPending?: boolean;
   editorCollab: { documentId: string; doc: unknown; awareness: unknown; role: string } | null;
 };
 let mockManaged: ManagedCollab = { editorCollab: null };
@@ -185,7 +201,7 @@ jest.mock('@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab', () => 
     editorCanEdit: true,
     editorContentOverride: undefined,
     editorConnectionState: 'synced',
-    editorPending: false,
+    editorPending: mockManaged.editorPending ?? false,
   }),
 }));
 
@@ -194,7 +210,7 @@ let mockThreads: { root: { id: string; resolvedAt: string | null; suggestion?: S
 let mockRanges: { id: string; from?: number; to?: number }[] = [];
 let mockAnchorStates = new Map<string, string>();
 jest.mock('@/hooks/use-review-items', () => ({
-  useReviewItems: () => ({
+  useReviewItems: ({ documentId }: { documentId: string }) => ({
     threads: mockThreads,
     ranges: mockRanges,
     anchorStates: mockAnchorStates,
@@ -202,8 +218,7 @@ jest.mock('@/hooks/use-review-items', () => ({
     loading: false,
     error: null,
     refetch: mockRefetchReview,
-    includeResolved: true,
-    setIncludeResolved: jest.fn(),
+    status: documentId === '' ? 'loading' : 'ready',
   }),
 }));
 const mockAgentChanges = jest.fn();
@@ -211,6 +226,10 @@ jest.mock('@/hooks/use-agent-changes', () => ({ useAgentChanges: (...asked: unkn
 // Document order is asserted through the layout's stepping, not through the sorter itself.
 jest.mock('@/lib/review/order', () => ({
   sortThreadsByDocumentOrder: (threads: { root: { id: string } }[]) => threads,
+}));
+const mockNextFile = jest.fn<Promise<FileToReview | null>, []>();
+jest.mock('@/lib/review/files-with-review-items', () => ({
+  nextFileToReview: () => mockNextFile(),
 }));
 const mockReanchor = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/lib/api/review', () => ({
@@ -241,11 +260,12 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
 }));
 
 let mockSelectedFile: { nodeId: string; nodeName: string; path: string; nodeType: 'file' } | null = null;
+const mockSelectFile = jest.fn();
 jest.mock('@/hooks/use-file-selection', () => ({
   useFileSelection: () => ({
     selectedFile: mockSelectedFile,
     contentState: { content: '= Doc', isLoading: false, error: null, isBinary: false, notFound: false },
-    selectFile: jest.fn(),
+    selectFile: mockSelectFile,
     clearSelection: jest.fn(),
   }),
 }));
@@ -301,11 +321,13 @@ beforeEach(() => {
   mockManaged = { editorCollab: { documentId: 'doc-1', doc: {}, awareness: {}, role: 'editor' } };
   mockThreads = [thread('t1'), thread('t2'), thread('t3', '2026-01-01T00:00:00.000Z')];
   mockRanges = [{ id: 't1' }, { id: 't2' }];
-  mockAnchorStates = new Map<string, string>();
+  mockAnchorStates = new Map([['t3', 'detached']]);
   mockMembersResponse = Promise.resolve({ data: { members: [] } });
   mockAgentChanges.mockReset().mockReturnValue([]);
   mockRefetchReview.mockClear();
+  mockNextFile.mockReset().mockResolvedValue(null);
   mockReanchor.mockClear();
+  mockSelectFile.mockClear();
   sessionStorage.clear();
 });
 
@@ -350,6 +372,16 @@ describe('ProjectEditorLayout — editor to rail linkage', () => {
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-view', 'threads');
   });
 
+  test('pressing in the passage that is already selected leaves the editor where it is', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    const editor = screen.getByTestId('asciidoc-editor');
+    fireEvent.click(screen.getByText('click marker'));
+    expect(editor).toHaveAttribute('data-scroll-review', 't2');
+    fireEvent.click(screen.getByText('click marker'));
+    expect(editor).toHaveAttribute('data-scroll-review', '');
+    expect(editor).toHaveAttribute('data-active-review', 't2');
+  });
+
   test('hovering a marker emphasises it and clearing the hover falls back to the focused thread', () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /click marker/i }));
@@ -390,37 +422,196 @@ describe('ProjectEditorLayout — editor to rail linkage', () => {
   });
 });
 
+describe('ProjectEditorLayout — the toolbar’s review tools', () => {
+  test.each([
+    ['toolbar next', 't1'],
+    ['click marker', 't2'],
+    ['comment on selection', ''],
+    ['suggest for selection', ''],
+  ])('"%s" shows this document’s comments even while the panel is on Writing', (action, active) => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('publish grammar state'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Writing' }));
+    expect(screen.getByRole('tab', { name: 'Writing' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByText(action));
+    expect(screen.getByRole('tab', { name: 'Comments' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-view', 'threads');
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', active);
+  });
+
+  test('keeps the steps in the panel only for files without a toolbar', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-can-step', 'false');
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'theme.yml', path: '/theme.yml', nodeType: 'file' };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-can-step', 'true');
+  });
+
+  test('asks before every suggestion of the project is rejected', () => {
+    globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('toolbar reject project'));
+    expect(screen.getByRole('dialog', { name: 'Reject all suggestions in the whole project?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectEditorLayout — a passage while the last one is still being written about', () => {
+  afterEach(() => document.querySelector('[data-passage-form]')?.remove());
+
+  test('keeps the open form and says why, until it is dismissed', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    document.body.insertAdjacentHTML('beforeend', '<div data-passage-form><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'suggest for selection' }));
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument();
+  });
+});
+
+const panel = () => screen.getByTestId('comments-panel-view');
+
+describe('ProjectEditorLayout — a comment stored after another file was opened', () => {
+  test('takes neither the selection nor the open form of that file', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    const sentFromFirst = mockSent;
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'suggest for selection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'next thread' }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+    act(() => sentFromFirst('t2'));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+    expect(panel()).toHaveAttribute('data-pending-anchor', 'set');
+    act(() => mockSent('t2'));
+    expect(panel()).toHaveAttribute('data-active-thread', 't2');
+    expect(panel()).toHaveAttribute('data-pending-anchor', 'none');
+  });
+});
+
+describe('ProjectEditorLayout — choosing what to go through', () => {
+  afterEach(() => document.querySelector('[data-thread]')?.remove());
+
+  test('the steps pass over resolved ones until they are asked for', () => {
+    mockThreads = [thread('t1', '2026-12-20T12:00:00.000Z'), thread('t2')];
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    fireEvent.click(screen.getByRole('button', { name: /next thread/i }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't2');
+    fireEvent.click(screen.getByRole('button', { name: 'switch resolved' }));
+    fireEvent.click(screen.getByRole('button', { name: /previous thread/i }));
+    expect(panel()).toHaveAttribute('data-active-thread', 't1');
+  });
+
+  test('a card under which a reply is being written is not taken away', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    document.body.insertAdjacentHTML('beforeend', '<div data-thread="t1"><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'only suggestions' }));
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    expect(panel().dataset.filter).toContain('everything');
+    // This one leaves the card where it is.
+    fireEvent.click(screen.getByRole('button', { name: 'switch resolved' }));
+    expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument();
+    expect(panel().dataset.filter).toContain('true');
+  });
+
+  test('the reason it gives goes once the reply is sent or cancelled', async () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    document.body.insertAdjacentHTML('beforeend', '<div data-thread="t1"><form data-unsent></form></div>');
+    fireEvent.click(screen.getByRole('button', { name: 'only suggestions' }));
+    document.querySelector('[data-thread]')?.append('still writing');
+    await act(async () => {});
+    expect(screen.getByText('Send or cancel what you are writing first.')).toBeInTheDocument();
+    document.querySelector('[data-thread] form')?.removeAttribute('data-unsent');
+    await waitFor(() => expect(screen.queryByText('Send or cancel what you are writing first.')).not.toBeInTheDocument());
+  });
+});
+
 describe('ProjectEditorLayout — stepping through threads', () => {
-  test('the first step forwards lands on the first thread and the first step back on the last', () => {
+  test('the first step forwards lands on the first open thread and the first step back on the last', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     fireEvent.click(screen.getByRole('button', { name: /next thread/i }));
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't1');
 
     fireEvent.click(screen.getByRole('button', { name: /previous thread/i }));
+    await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't2'));
+  });
+
+  test('takes a decided suggestion out of the panel’s selection, and goes on from its place', () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    const next = screen.getByRole('button', { name: /next thread/i });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    mockThreads = [thread('t1'), thread('t3')];
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', '');
+    fireEvent.click(next);
     expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3');
   });
 
-  test('stepping wraps around both ends of the document order', () => {
+  test('starts again after the last open thread when no other file has any', async () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     openCommentsPanel();
     const next = screen.getByRole('button', { name: /next thread/i });
     fireEvent.click(next);
     fireEvent.click(next);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't2');
     fireEvent.click(next);
-    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't3');
-    fireEvent.click(next);
-    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't1');
+    await waitFor(() => expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 't1'));
   });
 
-  test('stepping is inert while the document has no threads', () => {
+  test('goes on into the next file, waiting until its threads are placed', async () => {
+    mockThreads = [thread('t1')];
+    mockNextFile.mockResolvedValue({ id: 'f2', name: 'other.adoc', path: '/other.adoc' });
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    openCommentsPanel();
+    fireEvent.click(screen.getByText('toolbar next'));
+    fireEvent.click(screen.getByText('toolbar next'));
+    await waitFor(() => expect(mockSelectFile).toHaveBeenCalledWith('f2', 'other.adoc', '/other.adoc', 'file'));
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
+    mockManaged = { editorCollab: { documentId: 'doc-2', doc: {}, awareness: {}, role: 'editor' } };
+    mockThreads = [thread('x1'), thread('x2')];
+    mockRanges = [{ id: 'x1' }];
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', '');
+    mockThreads = [...mockThreads];
+    mockAnchorStates = new Map([['x2', 'detached']]);
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', 'x1');
+  });
+
+  test('says so when the next file opens without its shared document', async () => {
     mockThreads = [];
     mockRanges = [];
+    mockNextFile.mockResolvedValue({ id: 'f2', name: 'other.adoc', path: '/other.adoc' });
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByText('toolbar next'));
+    await waitFor(() => expect(mockSelectFile).toHaveBeenCalled());
+    mockSelectedFile = { nodeId: 'f2', nodeName: 'other.adoc', path: '/other.adoc', nodeType: 'file' };
+    mockManaged = { editorCollab: null, editorPending: true };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.queryByText(/Could not load the comments/)).not.toBeInTheDocument();
+    mockManaged = { editorCollab: null, editorPending: false };
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByText(/Could not load the comments/)).toBeInTheDocument();
+  });
+
+  test('says when the other files could not be read, until it is dismissed', async () => {
+    mockThreads = [];
+    mockRanges = [];
+    mockNextFile.mockRejectedValue(new Error('offline'));
     render(<ProjectEditorLayout {...defaultProps} />);
-    openCommentsPanel();
-    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-can-step', 'false');
-    fireEvent.click(screen.getByRole('button', { name: /next thread/i }));
-    expect(screen.getByTestId('comments-panel-view')).toHaveAttribute('data-active-thread', '');
+    fireEvent.click(screen.getByText('toolbar next'));
+    expect(await screen.findByText(/Could not load the comments/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/Could not load the comments/)).not.toBeInTheDocument();
   });
 });
 

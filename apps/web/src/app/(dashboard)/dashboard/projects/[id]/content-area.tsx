@@ -110,8 +110,8 @@ interface ContentAreaProperties {
   reviewRanges?: ReviewAnchorRange[];
   /** The emphasised review item id (hover ∪ selection); its highlight is strengthened, no scroll. */
   activeReviewId?: string | null;
-  /** The review item just navigated to; scrolls it into view and flashes it once. */
-  scrollToReviewId?: string | null;
+  /** The review item just navigated to; each new object scrolls it into view and flashes it once. */
+  scrollToReview?: { readonly id: string } | null;
   /**
    * Called when a review highlight/gutter marker is clicked (feature 038).
    *
@@ -128,6 +128,8 @@ interface ContentAreaProperties {
   onCreateCommentFromSelection?: EditorReviewProperties['onCreateCommentFromSelection'];
   /** The document's suggested changes, shown in the text. */
   suggestions?: EditorReviewProperties['suggestions'];
+  /** The toolbar's steps through the comments and decisions on all suggestions. */
+  reviewTools?: EditorReviewProperties['reviewTools'];
   /** Called when a suggestion shown in the text is accepted or rejected there. */
   onDecideSuggestion?: EditorReviewProperties['onDecideSuggestion'];
   /** The text agents changed directly, marked with who changed it. */
@@ -180,11 +182,12 @@ export function ContentArea({
   onRefactor,
   reviewRanges,
   activeReviewId,
-  scrollToReviewId,
+  scrollToReview,
   onReviewMarkerClick,
   onReviewMarkerHover,
   onCreateCommentFromSelection,
   suggestions,
+  reviewTools,
   agentChanges,
   agentFileNotice,
   onDismissAgentFileNotice,
@@ -287,10 +290,11 @@ export function ContentArea({
       reviewRanges={reviewRanges}
       activeReviewId={activeReviewId}
       onReviewMarkerHover={onReviewMarkerHover}
-      scrollToReviewId={scrollToReviewId}
+      scrollToReview={scrollToReview}
       onReviewMarkerClick={onReviewMarkerClick}
       onCreateCommentFromSelection={onCreateCommentFromSelection}
       suggestions={suggestions}
+      reviewTools={reviewTools}
       agentChanges={agentChanges}
       agentFileNotice={agentFileNotice}
       onDismissAgentFileNotice={onDismissAgentFileNotice}

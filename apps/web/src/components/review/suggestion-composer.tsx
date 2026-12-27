@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { CreateSuggestionInput } from '@asciidocollab/shared';
 import { Button } from '@/components/ui/button';
 import { suggestionsApi } from '@/lib/api/suggestions';
@@ -25,15 +25,19 @@ export interface SuggestionComposerProperties {
   projectId: string;
   /** The selected passage. */
   target: SuggestionTarget;
-  /** Called once the suggestion is stored. */
-  onSubmitted: () => void;
+  /**
+   * Called once the suggestion is stored.
+   *
+   * @param id - Its id.
+   */
+  onSubmitted: (id: string) => void;
   /** Called when the person gives up. */
   onCancel: () => void;
 }
 
 /**
  * Writes a suggestion for a selected passage: the passage, ready to be changed, and an optional reason.
- * An empty text suggests deleting the passage.
+ * An empty text suggests deleting the passage; on a blank line there is none, so the form asks for text to add.
  *
  * @param props - The passage and what follows.
  * @returns The form.
@@ -45,6 +49,11 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unchanged = text === anchor.quote.exact;
+  const adding = anchor.quote.exact === '';
+
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Asking for the same passage again leads back to the open form.
+  useEffect(() => field.current?.focus(), [target]);
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
@@ -53,8 +62,8 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
     setError(null);
     try {
       const why = rationale.trim();
-      await suggestionsApi.create(projectId, { fileId, anchor, text, ...(why === '' ? {} : { rationale: why }) });
-      onSubmitted();
+      const { id } = await suggestionsApi.create(projectId, { fileId, anchor, text, ...(why === '' ? {} : { rationale: why }) });
+      onSubmitted(id);
     } catch (error_) {
       setError(error_ instanceof Error && error_.message !== '' ? error_.message : 'Could not send the suggestion.');
       setSending(false);
@@ -67,8 +76,16 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
   };
 
   return (
-    <form className="flex flex-col gap-1.5" data-testid="suggestion-composer" onSubmit={(event) => void submit(event)} onKeyDown={handleKey}>
-      <textarea aria-label="Suggested text" autoFocus rows={4} value={text} onChange={(event) => setText(event.target.value)} className={`${FIELD} font-mono`} />
+    <form className="flex flex-col gap-1.5" data-testid="suggestion-composer" data-unsent={text !== anchor.quote.exact || rationale !== '' || undefined} onSubmit={(event) => void submit(event)} onKeyDown={handleKey}>
+      <textarea
+        aria-label="Suggested text"
+        placeholder={adding ? 'Text to add on this blank line' : undefined}
+        ref={field}
+        rows={4}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        className={`${FIELD} font-mono`}
+      />
       <textarea
         aria-label="Reason (optional)"
         placeholder="Why? (optional)"
@@ -87,8 +104,8 @@ export function SuggestionComposer({ projectId, target, onSubmitted, onCancel }:
         <Button size="compact" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="compact" type="submit" busy={sending} disabledReason={unchanged && 'Change the text first'} data-testid="suggestion-composer-submit">
-          {text === '' ? 'Suggest deleting it' : 'Suggest change'}
+        <Button size="compact" type="submit" busy={sending} disabledReason={unchanged && (adding ? 'Write the text first' : 'Change the text first')} data-testid="suggestion-composer-submit">
+          {text === '' && !adding ? 'Suggest deleting it' : 'Suggest change'}
         </Button>
       </div>
     </form>

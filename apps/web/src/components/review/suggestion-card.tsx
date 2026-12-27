@@ -10,6 +10,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { formatRelativeTime } from '@/lib/format-relative-time';
 import { changeOf } from '@/lib/review/suggestion-diff';
 import { cn } from '@/lib/utilities';
+import { onControl } from './card-clicks';
 import { AskedBy } from './asked-by';
 import { DecisionButtons } from './decision-buttons';
 import { focusNeighbour } from './focus-neighbour';
@@ -36,6 +37,8 @@ export interface SuggestionCardProperties {
   replies?: readonly ReviewItemDto[];
   /** Names the file and line, on a list that spans files. */
   showFile?: boolean;
+  /** Whether it offers Accept and Reject; false on a list that is decided as a whole. */
+  withDecisions?: boolean;
   /** Whether it is the item pointed at, here or in the editor. */
   hovered?: boolean;
   /** Whether it is the selected item. */
@@ -148,7 +151,7 @@ function FileChange({ suggestion, projectId, change }: { suggestion: SuggestionD
  * @param props - The suggestion and what is known about its place.
  * @returns The change with its author, reason and place, and the decisions its reader may take.
  */
-export function SuggestionCard({ suggestion, currentText: textInDocument, answers, replies = [], showFile = false, hovered = false, active = false, onHover, onSelect }: SuggestionCardProperties) {
+export function SuggestionCard({ suggestion, currentText: textInDocument, answers, replies = [], showFile = false, withDecisions = true, hovered = false, active = false, onHover, onSelect }: SuggestionCardProperties) {
   const { projectId, canDecide, busy, accept, reject, currentTexts } = useSuggestionDecisions();
   const { id, proposal, rationale, outcome, filePath, line, author } = suggestion;
   const change = useMemo(() => changeOf(suggestion), [suggestion]);
@@ -175,8 +178,8 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
   };
 
   // A list across files is wide enough for the buttons beside the author; the narrow rail keeps them last.
-  const decisions = canDecide && (
-    <div className={cn('flex items-center gap-1', showFile && 'ml-auto')} onClick={(event) => event.stopPropagation()}>
+  const decisions = canDecide && withDecisions && (
+    <div className={cn('flex flex-wrap items-center gap-1', showFile && 'ml-auto')} onClick={(event) => event.stopPropagation()}>
       <DecisionButtons
         accept={canAccept || accepting ? { label: 'Accept suggestion', testId: 'suggestion-accept', onClick: () => decide(() => accept([suggestion])) } : null}
         reject={{ label: 'Reject suggestion', testId: 'suggestion-reject', onClick: () => decide(() => reject([suggestion])) }}
@@ -209,7 +212,9 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
       data-active={active || undefined}
       onMouseEnter={() => onHover?.(id)}
       onMouseLeave={() => onHover?.(null)}
-      onClick={() => onSelect?.(id)}
+      onClick={(event) => {
+        if (!active || !onControl(event)) onSelect?.(id);
+      }}
       className={cn(
         'flex flex-col gap-1.5 rounded-lg border bg-card p-2.5 text-card-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         hovered && 'border-primary bg-primary/5',
@@ -267,6 +272,7 @@ export function SuggestionCard({ suggestion, currentText: textInDocument, answer
       {reason !== null && (
         <form
           className="flex w-full items-center gap-1"
+          data-unsent={reason !== '' || undefined}
           onClick={(event) => event.stopPropagation()}
           onSubmit={(event) => {
             event.preventDefault();

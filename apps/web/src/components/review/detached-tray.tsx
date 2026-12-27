@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { SelectedThread } from './view-state';
 import { CheckCircle2, ChevronDown, ChevronRight, Link2, Unlink } from 'lucide-react';
 import type { AnchorState, ReviewItemDto } from '@asciidocollab/shared';
 import { resolveReviewItem } from '@/lib/api/review';
@@ -26,6 +27,8 @@ export interface DetachedTrayProperties {
   projectId: string;
   /** The detached/section entries for the current document. */
   entries: DetachedTrayEntry[];
+  /** The selected thread: the tray unfolds for it and brings it into view, as the text has no place to show. */
+  selectedThread?: SelectedThread | null;
   /** When true, hides Reattach/Resolve (viewer/observer mode, T043). */
   readOnly?: boolean;
   /**
@@ -49,12 +52,14 @@ function previewOf(body: string): string {
 function TrayRow({
   projectId,
   entry,
+  active,
   readOnly,
   onReattach,
   onChanged,
 }: {
   projectId: string;
   entry: DetachedTrayEntry;
+  active: boolean;
   readOnly: boolean;
   onReattach?: (itemId: string) => void;
   onChanged?: () => void;
@@ -74,7 +79,11 @@ function TrayRow({
   };
 
   return (
-    <li className="flex flex-col gap-1.5 rounded-md border bg-card p-2 text-card-foreground" data-item-id={item.id}>
+    <li
+      className={cn('flex flex-col gap-1.5 rounded-md border bg-card p-2 text-card-foreground', active && 'border-primary ring-1 ring-primary/40')}
+      data-item-id={item.id}
+      data-active={active || undefined}
+    >
       <div className="flex items-center gap-2">
         <ReviewAvatar user={item.author} />
         <span
@@ -134,11 +143,22 @@ function TrayRow({
 export function DetachedTray({
   projectId,
   entries,
+  selectedThread = null,
   readOnly = false,
   onReattach,
   onChanged,
 }: DetachedTrayProperties) {
   const [open, setOpen] = useState(true);
+  const list = useRef<HTMLUListElement>(null);
+  const target = entries.some(({ item }) => item.id === selectedThread?.id) ? selectedThread : null;
+  const selected = target?.id ?? null;
+
+  useEffect(() => {
+    if (target !== null) setOpen(true);
+  }, [target]);
+  useEffect(() => {
+    if (target !== null && open) list.current?.querySelector('[data-active]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [target, open]);
 
   if (entries.length === 0) return null;
 
@@ -165,17 +185,18 @@ export function DetachedTray({
         </span>
       </Pressable>
       {open && (
-        <ul className="flex flex-col gap-1.5 p-2 pt-0">
+        <ul ref={list} className="flex flex-col gap-1.5 p-2 pt-0">
           {entries.map((entry) => entry.item.suggestion ? (
-            <li key={entry.item.id}>
+            <li key={entry.item.id} data-thread={entry.item.id}>
               {/* A change has no other place to go to: it is rejected here, or replaced by its agent. */}
-              <SuggestionCard suggestion={entry.item.suggestion} currentText={null} replies={entry.replies} />
+              <SuggestionCard suggestion={entry.item.suggestion} currentText={null} replies={entry.replies} active={entry.item.id === selected} />
             </li>
           ) : (
             <TrayRow
               key={entry.item.id}
               projectId={projectId}
               entry={entry}
+              active={entry.item.id === selected}
               readOnly={readOnly}
               onReattach={onReattach}
               onChanged={onChanged}

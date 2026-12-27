@@ -134,7 +134,7 @@ async function confirmSwitch(page: Page, branchName: string): Promise<void> {
 /** Switches to `branchName` through the toolbar's branch menu. */
 async function switchBranch(page: Page, branchName: string): Promise<void> {
   await page.getByRole('button', { name: 'Switch branch' }).click({ timeout: 15_000 });
-  await page.getByRole('menuitem', { name: branchName, exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('menuitemradio', { name: branchName, exact: true }).click({ timeout: 15_000 });
   await confirmSwitch(page, branchName);
 }
 

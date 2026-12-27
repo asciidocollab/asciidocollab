@@ -1,8 +1,9 @@
 'use client';
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import type { EditorView } from '@codemirror/view';
 import {
-  ALargeSmall, ListTree, Map as MapIcon, Palette, PenLine, Replace, Settings, SquarePlus, Table as TableIcon, UserRoundSearch, WrapText,
+  ALargeSmall, CheckCheck, ChevronDown, ChevronUp, ListTree, ListX, Map as MapIcon, MessageSquareDiff, MessageSquarePlus, MessagesSquare,
+  Palette, PenLine, Replace, Settings, SquarePlus, Table as TableIcon, UserRoundSearch, WrapText,
 } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/button';
 import {
@@ -11,14 +12,19 @@ import {
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Toolbar } from '@/components/ui/toolbar';
+import { INCLUDE_RESOLVED, IncludeResolvedButton, ReviewFilterSelect } from '@/components/review/review-filter-controls';
 import { FontSizeStepper, THEME_OPTIONS, fontSizeSteps } from '@/components/editor/editor-settings-panel';
 import { useWidthOf } from '@/hooks/use-element-width';
 import { useKeyBindings } from '@/hooks/use-key-bindings';
 import { useRibbonEditorState } from '@/hooks/use-ribbon-editor-state';
 import type { EditorThemeValue } from '@/hooks/use-editor-preferences';
 import type { ToolbarRowsValue } from '@asciidocollab/primitives';
+import { NO_WORDS } from '@/components/review/composer';
+import { commentTargetRange } from '@/lib/codemirror/review-interaction';
+import { nothingToReview, REVIEW_CHOICES, type ReviewFilter } from '@/lib/review/review-filter';
 import { symbolAtCursor, type CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
-import { fitRibbon, lineCut, type FitItem, type FitState } from './fit-ribbon';
+import { useRibbonChoice } from './ribbon-choice';
+import { fitRibbon, groupCut, type FitItem, type FitState } from './fit-ribbon';
 import { RibbonMoreMenu, type MoreEntry } from './ribbon-more-menu';
 import {
   shortcutLabel, toolGroups, tooltipText, type RibbonCommandTool, type RibbonMenuTool, type RibbonTab, type RibbonTool,
@@ -77,12 +83,68 @@ export interface RibbonSettingsProperties {
   setToolbarRows?: (rows: ToolbarRowsValue) => void;
 }
 
+/** Accept and reject for every suggestion in the open document, or in the whole project. */
+export interface RibbonSuggestionDecisions {
+  /** How many in the open document can be accepted now; null while that is not known. */
+  acceptable: number | null;
+  /** How many in the open document can be rejected now, outdated ones included; null while that is not known. */
+  rejectable: number | null;
+  /** Whether a decision is on its way; another one waits for it. */
+  busy: boolean;
+  /** Shows those of the open document and asks whether to accept them. */
+  onAcceptFile: () => void;
+  /** Shows those of the open document and asks whether to reject them. */
+  onRejectFile: () => void;
+  /** Shows those of the whole project and asks whether to accept them. */
+  onAcceptProject: () => void;
+  /** Shows those of the whole project and asks whether to reject them. */
+  onRejectProject: () => void;
+}
+
+/** What the ribbon offers for reviewing the open document. */
+export interface RibbonReview {
+  /**
+   * Starts a comment on a passage.
+   *
+   * @param from - Offset where the passage starts.
+   * @param to - Offset just past it.
+   */
+  onComment: (from: number, to: number) => void;
+  /**
+   * Starts a suggested change to a passage.
+   *
+   * @param from - Offset where the passage starts.
+   * @param to - Offset just past it.
+   */
+  onSuggest: (from: number, to: number) => void;
+  /** What the person goes through: the steps stop at it and the comments panel lists it. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
+  /** Whether the project may have any of it. */
+  canStep: boolean;
+  /**
+   * Goes to another comment or suggestion, in document order and then into the next file.
+   *
+   * @param delta - 1 for the next one, -1 for the previous one.
+   */
+  onStep: (delta: number) => void;
+  /** Decides on all suggestions at once; omitted hides both menus. */
+  decisions?: RibbonSuggestionDecisions;
+}
+
 /** Settings of the editor ribbon. */
 export interface EditorRibbonProperties extends RibbonSettingsProperties {
   /** The live editor, or `null` while it loads (tools then say so). */
   view: EditorView | null;
   /** Whether the user may edit the file; without it only Go to Symbol, Refactor and the settings show. */
   canEdit: boolean;
+  /** Comments and suggested changes; omitted where the document cannot have any, which hides the Review tab. */
+  review?: RibbonReview;
   /** Opens the Go to Symbol palette; omitted hides the button. */
   onGoToSymbol?: () => void;
   /**
@@ -98,6 +160,8 @@ interface RowItem {
   id: string;
   nameRank?: number;
   keepRank?: number;
+  /** Whether the group's second line starts after it. */
+  endsLine?: boolean;
   render: (named: boolean) => ReactNode;
   more: readonly MoreEntry[];
 }
@@ -109,10 +173,10 @@ const MORE_WIDTH = 32;
 // The row's horizontal padding, and a margin for sub-pixel rounding between the measured pieces and the real row.
 const ROW_PADDING = 16 + 4;
 
-const TAB_NAMES: Readonly<Record<RibbonTab, string>> = { write: 'Write', insert: 'Insert', table: 'Table', settings: 'Settings' };
+const TAB_NAMES: Readonly<Record<RibbonTab, string>> = { write: 'Write', insert: 'Insert', review: 'Review', table: 'Table', settings: 'Settings' };
 /** Which tab names drop first when the tab row is short of room: lowest first. */
-const TAB_NAME_RANKS: Readonly<Record<RibbonTab, number>> = { settings: 1, table: 2, write: 3, insert: 3 };
-const TAB_ICONS = { write: PenLine, insert: SquarePlus, table: TableIcon, settings: Settings } as const;
+const TAB_NAME_RANKS: Readonly<Record<RibbonTab, number>> = { settings: 1, table: 2, write: 3, insert: 3, review: 3 };
+const TAB_ICONS = { write: PenLine, insert: SquarePlus, review: MessagesSquare, table: TableIcon, settings: Settings } as const;
 
 /** Draws a tab's icon. */
 function TabIcon({ tab }: { tab: RibbonTab }) {
@@ -136,6 +200,12 @@ function SymbolActions({ onGoToSymbol, onRefactor }: { onGoToSymbol?: () => void
     </>
   );
 }
+
+/** The two steps through the project's comments and suggestions. */
+const REVIEW_STEPS = [
+  { id: 'previous-review', name: 'Previous', tooltip: 'Previous comment, task or suggestion', delta: -1, Icon: ChevronUp },
+  { id: 'next-review', name: 'Next', tooltip: 'Next comment, task or suggestion', delta: 1, Icon: ChevronDown },
+] as const;
 
 const ROW_OPTIONS: ReadonlyArray<SegmentedOption<'1' | '2'>> = [
   { value: '1', label: '1 row' },
@@ -232,6 +302,12 @@ function ToolMenu({
   ) : (
     <IconButton size="toolbar" label={tool.name} opens="menu" icon={<Icon />} aria-expanded={open} disabledReason={view === null && LOADING} />
   );
+  const nameOf = ({ icon: EntryIcon, name }: RibbonMenuTool['entries'][number]) => (
+    <>
+      <EntryIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+      {name}
+    </>
+  );
   const isHeading = tool.entries.some((entry) => entry.headingLevel !== undefined);
   const select = (action: (view: EditorView) => void) => {
     ran.current = true;
@@ -252,17 +328,88 @@ function ToolMenu({
           <DropdownMenuRadioGroup value={String(headingLevel)}>
             {tool.entries.map((entry) => (
               <DropdownMenuRadioItem key={entry.id} value={String(entry.headingLevel)} hint={entry.markup} onSelect={() => select(entry.run)}>
-                {entry.name}
+                {nameOf(entry)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
         ) : (
           tool.entries.map((entry) => (
             <DropdownMenuItem key={entry.id} hint={entry.markup} onSelect={() => select(entry.run)}>
-              {entry.name}
+              {nameOf(entry)}
             </DropdownMenuItem>
           ))
         )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const NOTHING_TO_DECIDE = 'No suggestions here';
+const IN_PROJECT = 'In the whole project';
+
+function inThisFile(count: number | null): string {
+  return count === null || count === 0 ? 'In this file' : `In this file (${count})`;
+}
+
+/** One reach of Accept all or Reject all. */
+interface DecideAllEntry {
+  key: 'file' | 'project';
+  name: string;
+  /** Why it cannot be chosen now, or null. */
+  reason: string | null;
+  act: () => void;
+}
+
+/**
+ * Accept all or Reject all: a menu of what "all" reaches. Each entry opens a dialog, once the menu has closed, so the
+ * dialog hands the focus back to this button.
+ */
+function DecideAllMenu({ name, icon, named, reason, entries, closeSignal }: {
+  name: string;
+  icon: ReactNode;
+  named: boolean;
+  reason: string | false;
+  entries: readonly DecideAllEntry[];
+  closeSignal: unknown;
+}) {
+  const [open, setOpen] = useState(false);
+  const chosen = useRef<DecideAllEntry | null>(null);
+  useEffect(() => setOpen(false), [closeSignal]);
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        {named ? (
+          <Button size="toolbar" variant="ghost" opens="menu" icon={<>{icon}</>} aria-expanded={open} tooltip={`${name} suggestions`} disabledReason={reason}>
+            {name}
+          </Button>
+        ) : (
+          <IconButton size="toolbar" label={name} opens="menu" icon={<>{icon}</>} aria-expanded={open} tooltip={`${name} suggestions`} disabledReason={reason} />
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        onCloseAutoFocus={() => {
+          const entry = chosen.current;
+          chosen.current = null;
+          entry?.act();
+        }}
+      >
+        {entries.map((entry) => (
+          <DropdownMenuItem
+            key={entry.key}
+            opens="dialog"
+            aria-disabled={entry.reason !== null || undefined}
+            hint={entry.reason ?? undefined}
+            onSelect={(event) => {
+              if (entry.reason !== null) {
+                event.preventDefault();
+                return;
+              }
+              chosen.current = entry;
+            }}
+          >
+            {entry.name}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -278,6 +425,9 @@ function SettingToggle({ name, icon, on, named, onChange }: { name: string; icon
     <IconButton size="toolbar" label={name} icon={<>{icon}</>} pressed={on} onClick={() => onChange(!on)} />
   );
 }
+
+/** Where the row keeps the More tools button among its tools' ids. */
+const MORE_TOOLS = 'more-tools';
 
 /**
  * Lays out a fitted row: groups between separators, each in one line or split into two lines, then More tools when
@@ -300,14 +450,33 @@ function FittedRow({
     .filter((entries) => entries.length > 0);
   const lines = (group: readonly RowItem[]): RowItem[][] => {
     if (rows === 1 || group.length < 2) return [[...group]];
-    const cut = lineCut(group.map((item) => {
+    const cut = groupCut(group, group.map((item) => {
       const width = widths.get(item.id);
       return (states.get(item.id) === 'named' ? width?.named : width?.bare) ?? 0;
     }), GAP);
     return [group.slice(0, cut), group.slice(cut)];
   };
+  // A tool drawn anew, with or without its name or in the other line, would leave the keyboard nowhere. React tells of
+  // no blur for an element it takes away, so the tool is still the focused one then.
+  const focused = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (focused.current === null || document.activeElement !== document.body) return;
+    const again = box.current?.querySelector<HTMLElement>(`[data-item="${focused.current}"] button`);
+    (again ?? box.current?.querySelector<HTMLElement>(`[data-item="${MORE_TOOLS}"] button`))?.focus();
+  });
+  const holds = (id: string) => ({
+    'data-item': id,
+    className: 'contents',
+    onFocus: (event: FocusEvent) => {
+      if (event.currentTarget.contains(event.target)) focused.current = id;
+    },
+    onBlur: () => {
+      focused.current = null;
+    },
+  });
   return (
-    <Toolbar label={label} className="h-full min-w-0 gap-0 overflow-hidden">
+    <Toolbar ref={box} label={label} className="h-full min-w-0 gap-0 overflow-hidden">
       {shown.map((group, index) => (
         <Fragment key={group[0]?.id}>
           {index > 0 && <div aria-hidden="true" className="mx-1 w-px self-stretch bg-border" />}
@@ -315,7 +484,7 @@ function FittedRow({
             {lines(group).map((line) => (
               <div key={line[0]?.id} className="flex items-center gap-0.5">
                 {line.map((item) => (
-                  <Fragment key={item.id}>{item.render(states.get(item.id) === 'named')}</Fragment>
+                  <div key={item.id} {...holds(item.id)}>{item.render(states.get(item.id) === 'named')}</div>
                 ))}
               </div>
             ))}
@@ -325,7 +494,7 @@ function FittedRow({
       {moved.length > 0 && (
         <>
           <div aria-hidden="true" className="mx-1 w-px self-stretch bg-border" />
-          <RibbonMoreMenu groups={moved} closeSignal={closeSignal} onRan={onRan} />
+          <div {...holds(MORE_TOOLS)}><RibbonMoreMenu groups={moved} closeSignal={closeSignal} onRan={onRan} /></div>
         </>
       )}
     </Toolbar>
@@ -336,7 +505,7 @@ function FittedRow({
 function fit(groups: readonly (readonly RowItem[])[], widths: Widths, available: number | null, rows: ToolbarRowsValue) {
   const fitGroups: FitItem[][] = groups.map((group) =>
     group.map((item) => ({
-      id: item.id, nameRank: item.nameRank, keepRank: item.keepRank,
+      id: item.id, nameRank: item.nameRank, keepRank: item.keepRank, endsLine: item.endsLine,
       named: widths.get(item.id)?.named ?? 0, bare: widths.get(item.id)?.bare ?? 0,
     })),
   );
@@ -347,23 +516,22 @@ function fit(groups: readonly (readonly RowItem[])[], widths: Widths, available:
 }
 
 /**
- * The AsciiDoc editor's toolbar: a tab row (Write, Insert, Settings, then Table while in a table, with Go to Symbol and
+ * The AsciiDoc editor's toolbar: a tab row (Write, Insert, Review, Settings, then Table while in a table, with Go to Symbol and
  * Refactor always there) over a tools row of fixed height that fits any width by dropping names, then moving tools into
- * More tools. Read-only users get Go to Symbol, Refactor and an Editor settings gear.
+ * More tools. Read-only users get Go to Symbol, Refactor, the steps through the comments and an
+ * Editor settings gear.
  *
  * Memoised: the layout around it renders on every keystroke, and its callbacks keep their identity.
  */
 export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonProperties) {
   const {
-    view, canEdit, onGoToSymbol, onRefactor, fontSize, theme, softWrap, minimapEnabled, blameEnabled = false,
+    view, canEdit, review, onGoToSymbol, onRefactor, fontSize, theme, softWrap, minimapEnabled, blameEnabled = false,
     toolbarRows = 2, setFontSize, setTheme, setSoftWrap, setMinimapEnabled, setBlameEnabled, setToolbarRows,
   } = properties;
   const baseId = useId();
   const bindings = useKeyBindings('editor');
   const editorState = useRibbonEditorState(view);
-  const [tab, setTab] = useState<RibbonTab>('write');
-  const [previousTab, setPreviousTab] = useState<RibbonTab>('write');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [{ tab, beforeTable, settingsOpen }, setChoice] = useRibbonChoice();
   // Elements, not ref objects: the tools row moves between the tab panel and a viewer's settings region, and a
   // viewer's exists only while open, so the width has to follow whichever element is there.
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null);
@@ -375,13 +543,14 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
 
   const tableShown = canEdit && view !== null && editorState.tableContext !== null;
   useEffect(() => {
-    if (!tableShown && tab === 'table') setTab(previousTab);
-  }, [tableShown, tab, previousTab]);
-  const shownTab: RibbonTab = !tableShown && tab === 'table' ? previousTab : tab;
+    if (!tableShown && tab === 'table') setChoice((choice) => ({ ...choice, tab: choice.beforeTable }));
+  }, [tableShown, tab, setChoice]);
+  const chosenTab: RibbonTab = !tableShown && tab === 'table' ? beforeTable : tab;
+  // A file without a shared document has no Review tab; the choice is kept for the next one that has.
+  const shownTab: RibbonTab = chosenTab === 'review' && review === undefined ? 'write' : chosenTab;
 
   const chooseTab = (next: RibbonTab) => {
-    if (next !== 'table') setPreviousTab(next);
-    setTab(next);
+    setChoice((choice) => ({ ...choice, tab: next, beforeTable: next === 'table' ? choice.beforeTable : next }));
   };
 
   const run = useCallback((action: (view: EditorView) => void) => {
@@ -425,6 +594,82 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
   });
 
   const toolItem = (tool: RibbonTool): RowItem => (tool.kind === 'menu' ? menuItem(tool) : commandItem(tool));
+
+  const reviewGroups = (): RowItem[][] => {
+    if (review === undefined) return [];
+    const reviewItem = (
+      { id, name, icon, tooltip, reason, nameRank, keepRank, act, delta }:
+      { id: string; name: string; icon: ReactNode; tooltip: string; reason: string | false; nameRank: number; keepRank: number; act: () => void; delta?: number },
+    ): RowItem => ({
+      id, nameRank, keepRank,
+      render: (named) => (named ? (
+        <Button size="toolbar" variant="ghost" icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} data-review-step={delta} onClick={act}>
+          {name}
+        </Button>
+      ) : (
+        <IconButton size="toolbar" label={name} icon={<>{icon}</>} tooltip={tooltip} disabledReason={reason} data-review-step={delta} onClick={act} />
+      )),
+      more: [{ kind: 'action', id, name, reason: reason || null, leavesEditor: true, onSelect: act }],
+    });
+    const loading = view === null && LOADING;
+    // The form that opens takes the focus, so the editor does not get it back as it does after the other tools.
+    const onPassage = (start: (from: number, to: number) => void) => () => {
+      if (view === null) return;
+      const { from, to } = commentTargetRange(view.state);
+      start(from, to);
+    };
+    const { decisions } = review;
+    const wait = decisions?.busy === true && 'Another decision is on its way';
+    const passage = [
+      reviewItem({
+        id: 'comment', name: 'Comment', icon: <MessageSquarePlus />, nameRank: 4, keepRank: 99, reason: loading || (editorState.blankPassage && NO_WORDS), act: onPassage(review.onComment),
+        tooltip: tooltipText('Comment on the selection or line', shortcutLabel('editor:review-comment', bindings)),
+      }),
+      reviewItem({
+        id: 'suggest-change', name: 'Suggest a change', icon: <MessageSquareDiff />, nameRank: 4, keepRank: 100, reason: loading, act: onPassage(review.onSuggest),
+        tooltip: tooltipText('Suggest a change to the selection or line', shortcutLabel('editor:suggest-change', bindings)),
+      }),
+    ];
+    const { filter, onFilterChange } = review;
+    const filterItems: RowItem[] = [
+      {
+        id: 'review-filter', keepRank: 97, endsLine: true,
+        render: () => <ReviewFilterSelect filter={filter} onFilterChange={onFilterChange} size="toolbar" />,
+        more: [{ kind: 'choice', id: 'review-filter', name: 'Show', value: filter.show, options: REVIEW_CHOICES, onValueChange: (value) => {
+          const chosen = REVIEW_CHOICES.find((choice) => choice.value === value);
+          if (chosen !== undefined) onFilterChange({ ...filter, show: chosen.value });
+        } }],
+      },
+      {
+        id: 'include-resolved', nameRank: 1, keepRank: 94,
+        render: (named) => <IncludeResolvedButton filter={filter} onFilterChange={onFilterChange} size="toolbar" named={named} />,
+        more: [{ kind: 'toggle', id: 'include-resolved', name: INCLUDE_RESOLVED, checked: filter.includeResolved, onCheckedChange: (includeResolved) => onFilterChange({ ...filter, includeResolved }) }],
+      },
+    ];
+    const steps = REVIEW_STEPS.map(({ id, name, tooltip, delta, Icon }) =>
+      reviewItem({ id, name, icon: <Icon />, tooltip, nameRank: 2, keepRank: 98, delta, reason: !review.canStep && nothingToReview(filter, 'project'), act: () => review.onStep(delta) }));
+    const bulkItem = (id: string, name: string, icon: ReactNode, keepRank: number, entries: readonly DecideAllEntry[]): RowItem => ({
+      id, nameRank: 3, keepRank,
+      render: (named) => <DecideAllMenu name={name} icon={icon} named={named} reason={wait} entries={entries} closeSignal={available} />,
+      more: [
+        // Named in full: a heading above them would not tell a screen reader which of the two each belongs to.
+        ...entries.map(({ key, name: entryName, reason, act }): MoreEntry => ({
+          kind: 'action', id: `${id}-${key}`, name: `${name} ${entryName.charAt(0).toLowerCase()}${entryName.slice(1)}`, reason: wait || reason, opens: 'dialog', leavesEditor: true, onSelect: act,
+        })),
+      ],
+    });
+    const bulk = decisions === undefined ? [] : [
+      bulkItem('accept-all', 'Accept all', <CheckCheck />, 96, [
+        { key: 'file', name: inThisFile(decisions.acceptable), reason: decisions.acceptable === 0 ? NOTHING_TO_DECIDE : null, act: decisions.onAcceptFile },
+        { key: 'project', name: IN_PROJECT, reason: null, act: decisions.onAcceptProject },
+      ]),
+      bulkItem('reject-all', 'Reject all', <ListX />, 95, [
+        { key: 'file', name: inThisFile(decisions.rejectable), reason: decisions.rejectable === 0 ? NOTHING_TO_DECIDE : null, act: decisions.onRejectFile },
+        { key: 'project', name: IN_PROJECT, reason: null, act: decisions.onRejectProject },
+      ]),
+    ];
+    return [passage, [...filterItems, ...steps], bulk].filter((group) => group.length > 0);
+  };
 
   const tableGroups = (): RowItem[][] => {
     const { tableContext: context, tableText } = editorState;
@@ -506,6 +751,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
   const groupsOf: Record<RibbonTab, () => RowItem[][]> = {
     write: () => toolGroups('write').map((group) => group.map(toolItem)),
     insert: () => toolGroups('insert').map((group) => group.map(toolItem)),
+    review: reviewGroups,
     table: tableGroups,
     settings: settingsGroups,
   };
@@ -519,7 +765,7 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
 
   // One group of tabs, Table last so the others stay put when it comes and goes. The tab row fits by the same rule
   // as the tools: Settings loses its name first, then Table, then Write and Insert.
-  const tabIds: RibbonTab[] = canEdit ? ['write', 'insert', 'settings', ...(tableShown ? ['table' as const] : [])] : [];
+  const tabIds: RibbonTab[] = canEdit ? ['write', 'insert', ...(review === undefined ? [] : ['review' as const]), 'settings', ...(tableShown ? ['table' as const] : [])] : [];
   const tabItem = (id: RibbonTab, nameRank: number): RowItem => ({
     id: `tab-${id}`, nameRank,
     render: (named) => (
@@ -564,12 +810,15 @@ export const EditorRibbon = memo(function EditorRibbon(properties: EditorRibbonP
             )}
             <span className="flex-1" />
             <SymbolActions onGoToSymbol={onGoToSymbol} onRefactor={onRefactor && refactorAtCursor} />
+            {!canEdit && review !== undefined && REVIEW_STEPS.map(({ id, tooltip, delta, Icon }) => (
+              <IconButton key={id} size="toolbar" label={tooltip} icon={<Icon />} disabledReason={!review.canStep && nothingToReview(review.filter, 'project')} data-review-step={delta} onClick={() => review.onStep(delta)} />
+            ))}
             {!canEdit && (
               <IconButton
                 size="toolbar" label="Editor settings" icon={<Settings />} aria-expanded={settingsOpen}
                 // Points only at a region that exists: the settings row is mounted while it is open.
                 aria-controls={settingsOpen ? regionId : undefined}
-                onClick={() => setSettingsOpen((open) => !open)}
+                onClick={() => setChoice((choice) => ({ ...choice, settingsOpen: !choice.settingsOpen }))}
               />
             )}
           </Toolbar>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ReviewItemDto, ThreadDto } from '@asciidocollab/shared';
@@ -11,8 +12,8 @@ jest.mock('@/components/avatar', () => ({
 jest.mock('@/lib/api/review', () => ({
   reactToItem: jest.fn(),
   resolveReviewItem: jest.fn().mockResolvedValue({}),
-  createReviewItem: jest.fn(),
-  replyToThread: jest.fn(),
+  createReviewItem: jest.fn().mockResolvedValue({ id: 'new' }),
+  replyToThread: jest.fn().mockResolvedValue({ id: 'new' }),
   editReviewItem: jest.fn().mockResolvedValue({}),
 }));
 
@@ -101,6 +102,26 @@ describe('ReviewThreadCard', () => {
     expect(setHovered).toHaveBeenCalledWith(null);
     fireEvent.click(card);
     expect(setActive).toHaveBeenCalledWith('r1');
+  });
+
+  test('working in the card selects it once, while clicking the card selects it each time', () => {
+    const setActive = jest.fn();
+    const card = (activeThreadId: string | null) => (
+      <ReviewThreadCard projectId="p1" thread={thread()} activeThreadId={activeThreadId} setActiveThreadId={setActive} taskControls={createPortal(<span>In a menu</span>, document.body)} />
+    );
+    const { rerender } = render(card(null));
+    fireEvent.click(screen.getByText('In a menu'));
+    expect(setActive).toHaveBeenCalledTimes(1);
+
+    rerender(card('r1'));
+    fireEvent.click(screen.getByText('In a menu'));
+    fireEvent.click(screen.getByRole('button', { name: /add reaction/i }));
+    fireEvent.click(screen.getByRole('button', { name: /reply/i }));
+    fireEvent.focus(screen.getByPlaceholderText('Write a reply…'));
+    expect(setActive).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Hello world'));
+    expect(setActive).toHaveBeenCalledTimes(2);
   });
 
   test('shows an Edit control for the signed-in user\'s own comment', () => {

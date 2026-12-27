@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { AgentRequestLine } from './agent-request-line';
+import { onControl } from './card-clicks';
 import { CommentComposer } from './composer';
 import { ReactionBar } from './reaction-bar';
 
@@ -227,6 +228,11 @@ export function ReviewThreadCard({
     ) : null;
 
   const isActive = activeThreadId === root.id;
+  // Working in the card selects it, but only once: selecting it again would take the editor back to its passage while
+  // the person reads on elsewhere.
+  const selectOnce = () => {
+    if (!isActive) setActiveThreadId?.(root.id);
+  };
   const isHovered = hoveredItemId === root.id;
 
   // When this card becomes the hovered one — including hover originating in the editor passage — pull
@@ -264,7 +270,7 @@ export function ReviewThreadCard({
       data-hovered={isHovered || undefined}
       onMouseEnter={() => setHoveredItemId?.(root.id)}
       onMouseLeave={() => setHoveredItemId?.(null)}
-      onClick={() => setActiveThreadId?.(root.id)}
+      onClick={(event) => (onControl(event) ? selectOnce() : setActiveThreadId?.(root.id))}
       className={cn(
         'rounded-lg border bg-card text-card-foreground shadow-sm transition-colors',
         isHovered && 'border-primary bg-primary/5',
@@ -411,7 +417,7 @@ export function ReviewThreadCard({
               rootId={root.id}
               autoFocus
               placeholder="Write a reply…"
-              setActiveThreadId={setActiveThreadId}
+              setActiveThreadId={selectOnce}
               onSubmitted={() => {
                 setReplying(false);
                 onChanged?.();

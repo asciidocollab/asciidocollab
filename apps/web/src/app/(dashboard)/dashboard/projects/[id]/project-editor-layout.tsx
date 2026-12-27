@@ -30,11 +30,17 @@ import { OutlineView } from '@/components/editor/outline-view';
 import { CommentsPanelView, type CommentsSubView } from '@/components/editor/comments-panel-view';
 import { WritingPanelView, type WritingSubView } from '@/components/editor/writing-panel-view';
 import { SearchView } from '@/components/editor/search-view';
+import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { NonLiveIndicator } from '@/components/editor/non-live-indicator';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
-import { ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
-import type { PassageAnswer, SuggestionTarget, TaskMember } from '@/components/review';
+import { DecideAllDialog, ReviewViewStateProvider, SuggestionDecisionsProvider } from '@/components/review';
+import type { PassageAnswer, SelectedThread, SuggestionTarget, TaskMember } from '@/components/review';
 import { useReviewItems } from '@/hooks/use-review-items';
+import { FIRST_REVIEW_FILTER, matchesReviewFilter, type ReviewFilter } from '@/lib/review/review-filter';
+import { hasUnsentText, PASSAGE_FORM, threadsWithUnsentText, watchUnsentText } from '@/lib/review/unsent-text';
+import type { FileToReview } from '@/lib/review/files-with-review-items';
+import { useReviewTools } from '@/hooks/use-review-tools';
+import { useReviewWalk, type ReviewWalkProblem } from '@/hooks/use-review-walk';
 import { useSuggestionAccept } from '@/hooks/use-suggestion-accept';
 import { useAgentFileNotice } from '@/hooks/use-agent-file-notice';
 import { useAgentChanges } from '@/hooks/use-agent-changes';
@@ -99,6 +105,12 @@ function exportUnavailable(openPath: string | null, configurationReady: boolean)
 
 /** How much of the width beside the file tree the Comments and Writing panel starts with, in percent. */
 const RIGHT_PANEL_SIZE = 30;
+
+/** What the person is told when Previous or Next in the Review tab went nowhere. */
+const REVIEW_WALK_PROBLEMS: Readonly<Record<ReviewWalkProblem, string>> = {
+  unreadable: 'Could not load the comments. Try again in a moment.',
+  unsent: 'The next one is in another file. Send or cancel what you are writing first.',
+};
 
 /** Three-panel editor layout: collapsible file tree, CM6 editor, AsciiDoc preview. */
 export function ProjectEditorLayout({
@@ -240,10 +252,6 @@ export function ProjectEditorLayout({
     documentId: editorCollab?.documentId ?? '',
     ydoc: editorCollab?.doc ?? null,
     enabled: commentsAvailable,
-    // Include resolved items so the editor has anchor ranges for them: the rail can navigate to a
-    // resolved thread (via its "All"/"Tasks" filter or the Reopen affordance), and the scroll effect
-    // needs a range to reveal. Open-count/prev-next re-filter resolved out separately.
-    includeResolved: true,
   });
 
   // One set of accept, reject and undo for the editor, the rail and the project's review list.
@@ -254,12 +262,19 @@ export function ProjectEditorLayout({
 
   // Two-way editor↔rail linkage state, owned here so both the rail (explicit props) and the editor
   // decorations (activeReviewId prop) read the same active/hovered ids.
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [selectedThread, setSelectedThread] = useState<SelectedThread | null>(null);
+  const activeThreadId = selectedThread?.id ?? null;
+  const setActiveThreadId = useCallback((id: string | null) => setSelectedThread(id === null ? null : { id }), []);
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   // A captured selection anchor pinned as the rail's new-comment composer.
   const [pendingAnchor, setPendingAnchor] = useState<CreateAnchorInput | null>(null);
   // The same passage as a change to it can be suggested, and which of the two the author started.
   const [pendingSuggestion, setPendingSuggestion] = useState<{ target: SuggestionTarget; answer: PassageAnswer } | null>(null);
+  // What the person goes through, for the toolbar's steps and the panel alike; it stays while files are opened.
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(FIRST_REVIEW_FILTER);
+  // Whether something was refused because it would take a form with unsent text away.
+  const [writingKept, setWritingKept] = useState(false);
+  useEffect(() => (writingKept ? watchUnsentText(() => setWritingKept(false)) : undefined), [writingKept]);
   // While set, the next captured selection reattaches this detached item instead of creating one.
   const [reattachItemId, setReattachItemId] = useState<string | null>(null);
   // A cross-document jump requested from the project-wide list: the target file + thread to focus once
@@ -292,45 +307,71 @@ export function ProjectEditorLayout({
     return () => { cancelled = true; };
   }, [projectId, userId]);
 
-  // Every root in document order — the sequence the prev/next arrows walk. Resolved threads are
-  // included: the arrows step through ALL comments, so a resolved one is never skipped over.
-  // It shares the rail's ordering rule so the arrows visit the cards in exactly the order they appear
-  // in the rail (including where a detached thread lands).
-  const threadIdsInOrder = useMemo(
-    () =>
-      sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
+  // Every root in document order. It shares the rail's ordering rule so the arrows visit the cards in exactly the
+  // order they appear in the rail (including where a detached thread lands).
+  const allThreadIds = useMemo(
+    () => sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
     [reviewItems.threads, reviewItems.ranges],
   );
+  // Those of them Previous and Next stop at.
+  const threadIdsInOrder = useMemo(() => {
+    const counted = new Set(reviewItems.threads.filter(({ root }) => matchesReviewFilter(root, reviewFilter, userId)).map(({ root }) => root.id));
+    return allThreadIds.filter((id) => counted.has(id));
+  }, [allThreadIds, reviewItems.threads, reviewFilter, userId]);
+  // The filter takes cards out of the panel, and a half-written reply would go with its card.
+  const changeReviewFilter = useCallback((next: ReviewFilter) => {
+    const writing = new Set(threadsWithUnsentText());
+    const hides = reviewItems.threads.some(({ root }) => writing.has(root.id) && !matchesReviewFilter(root, next, userId));
+    setWritingKept(hides);
+    if (!hides) setReviewFilter(next);
+  }, [reviewItems.threads, userId]);
   // The badge counts only what still needs attention, so it stays a count of OPEN comments.
   const openCount = useMemo(
     () => reviewItems.threads.filter((thread) => !thread.root.resolvedAt).length,
     [reviewItems.threads],
   );
 
-  // Step the focused thread through every comment in document order, wrapping at both ends.
-  const stepActiveThread = useCallback((delta: number) => {
-    if (threadIdsInOrder.length === 0) return;
-    const current = activeThreadId ? threadIdsInOrder.indexOf(activeThreadId) : -1;
-    const nextIndex = current === -1
-      ? (delta > 0 ? 0 : threadIdsInOrder.length - 1)
-      : (current + delta + threadIdsInOrder.length) % threadIdsInOrder.length;
-    setActiveThreadId(threadIdsInOrder[nextIndex]);
-  }, [threadIdsInOrder, activeThreadId]);
+  // The right panel may be closed, on its Writing view, or on the project's list: whatever starts or points at a
+  // comment of this file has to show the file's list, or the form it opens stays out of sight.
+  const showThreads = useCallback(() => {
+    setCommentsPanelOpen(true);
+    setRightPanelTab('comments');
+    setCommentsView('threads');
+  }, [setCommentsPanelOpen, setRightPanelTab]);
 
   // A review marker was clicked in the editor: open the panel, switch to the per-file threads view
   // (the marker belongs to this file), and focus that thread.
   const handleReviewMarkerClick = useCallback((id: string) => {
-    setCommentsPanelOpen(true);
-    setCommentsView('threads');
-    setActiveThreadId(id);
-  }, [setCommentsPanelOpen]);
+    showThreads();
+    // Pressing in the passage that is already selected places the cursor or starts a drag, which scrolling would spoil.
+    setSelectedThread((previous) => ({ id, inView: previous?.id === id }));
+  }, [showThreads]);
+
+  // What a form of the panel does once its text is stored, which may be after another file was opened: the comment is
+  // then none of that file's, and a form open there is not the one that was sent.
+  const openFileId = selectedFile?.nodeId;
+  const openFile = useRef(openFileId);
+  useLayoutEffect(() => {
+    openFile.current = openFileId;
+  }, [openFileId]);
+  const selectInFile = useCallback((id: string | null) => {
+    if (openFile.current === openFileId) setActiveThreadId(id);
+  }, [openFileId, setActiveThreadId]);
+  const endPassage = useCallback(() => {
+    if (openFile.current === openFileId) setPendingAnchor(null);
+  }, [openFileId]);
 
   // A selection was turned into a comment (or a reattach target when one is pending).
-  const openFileId = selectedFile?.nodeId;
   const handleCreateCommentFromSelection = useCallback((anchor: CreateAnchorInput, changed: CreateSuggestionInput['anchor'], answer: PassageAnswer) => {
     if (reattachItemId && answer === 'comment') {
       void reanchorReviewItem(projectId, reattachItemId, { anchor }).then(() => reviewItems.refetch());
       setReattachItemId(null);
+      return;
+    }
+    // The form for this passage would replace the open one, with whatever is written in it.
+    if (hasUnsentText(PASSAGE_FORM)) {
+      showThreads();
+      setWritingKept(true);
       return;
     }
     // Choosing Comment is what reattaches; suggesting a change instead ends the wait, so a comment made later
@@ -338,11 +379,10 @@ export function ProjectEditorLayout({
     setReattachItemId(null);
     // The new-comment composer lives in the per-file rail, so surface it even if the cross-file
     // list was showing.
-    setCommentsPanelOpen(true);
-    setCommentsView('threads');
+    showThreads();
     setPendingAnchor(anchor);
     setPendingSuggestion(canEdit && openFileId ? { target: { fileId: openFileId, anchor: changed }, answer } : null);
-  }, [reattachItemId, projectId, reviewItems, setCommentsPanelOpen, canEdit, openFileId]);
+  }, [reattachItemId, projectId, reviewItems, showThreads, canEdit, openFileId]);
 
   // File + cross-reference navigation, the go-to-symbol palette, and the refactor dialog.
   const {
@@ -355,10 +395,64 @@ export function ProjectEditorLayout({
   // Stable, like `openRefactor`: the memoized editor toolbar takes both.
   const openGoToSymbol = useCallback(() => setGoToSymbolOpen(true), [setGoToSymbolOpen]);
 
+  // Previous and Next go through the comments of the whole project. They also work with the panel closed, so they open
+  // it on the comment they reach.
+  const focusThread = useCallback((id: string) => {
+    showThreads();
+    setActiveThreadId(id);
+  }, [showThreads]);
+  const threadsSettled = useMemo(() => {
+    const placed = new Set(reviewItems.ranges.map(({ id }) => id));
+    return allThreadIds.every((id) => placed.has(id) || reviewItems.anchorStates.get(id) === 'detached');
+  }, [allThreadIds, reviewItems.ranges, reviewItems.anchorStates]);
+
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
   const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
     userId, projectId, selectedFile, contentState, selectFile, clearSelection, pendingXrefLine,
+  });
+
+  // The file opened without a shared document, so its comments will not come.
+  const withoutSession = selectedFile !== null && editorCollab === null && !editorPending && !contentState.isLoading;
+  const settledStatus = reviewItems.status === 'ready' && !threadsSettled ? 'loading' : reviewItems.status;
+  // Opened by its id: the file tree on the page may not know a file yet that was just added or renamed.
+  const openFileToReview = useCallback(
+    ({ id, name, path }: FileToReview) => handleSelectFile(id, name, path, 'file'),
+    [handleSelectFile],
+  );
+  const reviewWalk = useReviewWalk({
+    projectId,
+    fileId: selectedFile?.nodeId ?? null,
+    documentId: editorCollab?.documentId ?? null,
+    filter: reviewFilter,
+    userId,
+    allThreadIds,
+    threadIds: threadIdsInOrder,
+    status: withoutSession ? 'failed' : settledStatus,
+    selected: selectedThread,
+    passage: pendingAnchor,
+    activePlaced: reviewItems.ranges.some(({ id }) => id === activeThreadId),
+    onFocus: focusThread,
+    onReload: reviewItems.refetch,
+    onOpenFile: openFileToReview,
+  });
+
+  const walkProblem = reviewWalk.problem === null ? null : REVIEW_WALK_PROBLEMS[reviewWalk.problem];
+  const reviewProblem = writingKept ? 'Send or cancel what you are writing first.' : walkProblem;
+  const dismissReviewProblem = () => {
+    setWritingKept(false);
+    reviewWalk.dismissProblem();
+  };
+
+  const { tools: reviewTools, question: decideAllQuestion, closeQuestion } = useReviewTools({
+    fileId: selectedFile?.nodeId ?? null,
+    threads: reviewItems.status === 'ready' ? reviewItems.threads : null,
+    busy: suggestionDecisions.busy,
+    canDecide: canEdit,
+    filter: reviewFilter,
+    onFilterChange: changeReviewFilter,
+    canStep: reviewWalk.canStep,
+    onStep: reviewWalk.step,
   });
 
   // Make file selection a real browser navigation: each opened file becomes a history entry, so the
@@ -384,9 +478,9 @@ export function ProjectEditorLayout({
   }, [editorCollab, projectIndex, handleNavigateToFile, setCommentsPanelOpen]);
 
   // Apply a deferred cross-document jump once the target document is bound AND its anchor has resolved
-  // — not merely once the thread list loaded. Focusing on thread-load alone sets scrollToReviewId
+  // — not merely once the thread list loaded. Focusing on thread-load alone sets scrollToReview
   // before the freshly-bound doc has produced anchor ranges, so the editor's scroll effect (which keys
-  // only on scrollToReviewId) finds no range and never scrolls. Wait for a resolved range (located or
+  // only on scrollToReview) finds no range and never scrolls. Wait for a resolved range (located or
   // section); a detached item has no passage to scroll to, so focus it as soon as it is known detached.
   useEffect(() => {
     if (!pendingReviewFocus || !editorCollab || editorCollab.documentId !== pendingReviewFocus.documentId) return;
@@ -579,6 +673,15 @@ export function ProjectEditorLayout({
         </div>
       )}
 
+      {reviewProblem !== null && (
+        <div className="flex items-center gap-3 border-b bg-destructive/10 px-3 py-1.5 text-xs text-foreground shrink-0" role="alert">
+          <span>{reviewProblem}</span>
+          <Button size="toolbar" variant="outline" layout="end" onClick={dismissReviewProblem}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
       <EditorStatusBanners git={git} pipeline={pipeline} />
 
       {/* Body: sidebar + content + preview */}
@@ -652,6 +755,7 @@ export function ProjectEditorLayout({
             className="overflow-hidden flex flex-col"
             data-testid="content-panel"
           >
+            <RibbonChoiceProvider>
             <ContentArea
               selectedFile={selectedFile}
               contentState={contentState}
@@ -712,16 +816,18 @@ export function ProjectEditorLayout({
               // the emphasis when nothing is hovered. Emphasis never scrolls.
               activeReviewId={commentsAvailable ? (hoveredItemId ?? activeThreadId) : null}
               // Only an explicit navigation (click / prev-next / marker) scrolls to + flashes the passage.
-              scrollToReviewId={commentsAvailable ? activeThreadId : null}
+              scrollToReview={commentsAvailable && selectedThread?.inView !== true ? selectedThread : null}
               onReviewMarkerClick={commentsAvailable ? handleReviewMarkerClick : undefined}
               onReviewMarkerHover={commentsAvailable ? setHoveredItemId : undefined}
               onCreateCommentFromSelection={commentsAvailable ? handleCreateCommentFromSelection : undefined}
               suggestions={commentsAvailable ? suggestions : undefined}
+              reviewTools={commentsAvailable ? reviewTools : undefined}
               agentChanges={agentChanges}
               agentFileNotice={agentFileNotice.notice}
               onDismissAgentFileNotice={agentFileNotice.dismiss}
               onDecideSuggestion={decideSuggestion}
             />
+            </RibbonChoiceProvider>
           </Panel>
           {previewShown && (
             <>
@@ -861,8 +967,11 @@ export function ProjectEditorLayout({
                     <CommentsPanelView
                       view={commentsView}
                       onViewChange={setCommentsView}
-                      canStepThreads={threadIdsInOrder.length > 0}
-                      onStepThread={stepActiveThread}
+                      hasToolbar={selectedFile !== null && isAsciiDocFile(selectedFile.nodeName)}
+                      canStepThreads={reviewWalk.canStep}
+                      onStepThread={reviewWalk.step}
+                      filter={reviewFilter}
+                      onFilterChange={changeReviewFilter}
                       projectId={projectId}
                       documentId={editorCollab.documentId}
                       ydoc={editorCollab.doc}
@@ -873,11 +982,12 @@ export function ProjectEditorLayout({
                       members={members}
                       pendingAnchor={pendingAnchor}
                       pendingSuggestion={pendingSuggestion}
-                      onPendingResolved={() => setPendingAnchor(null)}
+                      onPendingResolved={endPassage}
                       hoveredItemId={hoveredItemId}
                       setHoveredItemId={setHoveredItemId}
-                      activeThreadId={activeThreadId}
-                      setActiveThreadId={setActiveThreadId}
+                      // A decided suggestion stays selected for the next step, but the list no longer has it.
+                      selectedThread={selectedThread !== null && allThreadIds.includes(selectedThread.id) ? selectedThread : null}
+                      setActiveThreadId={selectInFile}
                       onReattach={(itemId) => { setCommentsPanelOpen(true); setReattachItemId(itemId); }}
                       onMutated={reviewItems.refetch}
                       onNavigateToItem={handleNavigateToReviewItem}
@@ -905,6 +1015,7 @@ export function ProjectEditorLayout({
           />
         )}
       </div>
+      {decideAllQuestion !== null && <DecideAllDialog question={decideAllQuestion} onClose={closeQuestion} />}
       <EditorGoToSymbol
         open={goToSymbolOpen}
         symbols={projectIndex?.symbols ?? []}

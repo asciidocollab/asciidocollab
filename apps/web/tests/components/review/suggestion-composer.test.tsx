@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SuggestionComposer } from '@/components/review/suggestion-composer';
 
 const TARGET = { fileId: 'f1', anchor: { relPos: 'AAEC', quote: { prefix: '', exact: 'old', suffix: '' }, lineHint: 3 } };
@@ -54,6 +54,24 @@ describe('SuggestionComposer', () => {
     expect(screen.getByRole('textbox', { name: 'Suggested text' })).toHaveValue('new');
     expect(screen.getByTestId('suggestion-composer-submit')).toBeEnabled();
     expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
+  it('asks for text to add on a blank line, where there is nothing to start from or to delete', () => {
+    cleanup();
+    const blank = { ...TARGET, anchor: { ...TARGET.anchor, quote: { prefix: '', exact: '', suffix: '' } } };
+    render(<SuggestionComposer projectId="p1" target={blank} onSubmitted={onSubmitted} onCancel={onCancel} />);
+    expect(screen.getByPlaceholderText('Text to add on this blank line')).toHaveValue('');
+    expect(screen.getByTestId('suggestion-composer-submit')).toHaveTextContent('Suggest change');
+    expect(screen.getByTestId('suggestion-composer-submit')).toHaveAttribute('aria-disabled', 'true');
+    write(/Suggested text/, 'New words.');
+    expect(screen.getByTestId('suggestion-composer-submit')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each([[/Suggested text/, 'new'], [/Reason/, 'Clearer.']])('tells the page once %s holds something that is not sent', (name, value) => {
+    const composer = screen.getByTestId('suggestion-composer');
+    expect(composer).not.toHaveAttribute('data-unsent');
+    write(name, value);
+    expect(composer).toHaveAttribute('data-unsent');
   });
 
   it('closes with Escape', () => {

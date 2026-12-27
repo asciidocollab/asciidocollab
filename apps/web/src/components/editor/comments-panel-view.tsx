@@ -2,8 +2,9 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type * as Y from 'yjs';
 import type { CollabAuthRole, CreateAnchorInput, ReviewItemDto } from '@asciidocollab/shared';
+import type { ReviewFilter } from '@/lib/review/review-filter';
 import { IconButton } from '@/components/ui/button';
-import { CommentRail, TaskPanel, type PassageAnswer, type SuggestionTarget, type TaskMember } from '@/components/review';
+import { CommentRail, TaskPanel, type PassageAnswer, type SelectedThread, type SuggestionTarget, type TaskMember } from '@/components/review';
 import { ReviewQueueCount } from '@/components/agents/review-queue-count';
 import { PanelViewHeader } from './panel-view-header';
 import { PanelViewTabs, type PanelViewTab } from './panel-view-tabs';
@@ -25,7 +26,9 @@ interface CommentsPanelViewProperties {
    * @param view - The newly selected sub-view.
    */
   onViewChange: (view: CommentsSubView) => void;
-  /** Whether there is anything for the prev/next walk to step through. */
+  /** Whether the file's editor has a toolbar with the review tools, which the panel then does not repeat. */
+  hasToolbar: boolean;
+  /** Whether there is something to step through. */
   canStepThreads: boolean;
   /**
    * Step the active thread forwards or backwards through the document's threads.
@@ -33,6 +36,14 @@ interface CommentsPanelViewProperties {
    * @param delta - +1 for the next thread, -1 for the previous one.
    */
   onStepThread: (delta: number) => void;
+  /** What the person goes through, which this file's list shows. */
+  filter: ReviewFilter;
+  /**
+   * Changes that.
+   *
+   * @param filter - What the person goes through from now on.
+   */
+  onFilterChange: (filter: ReviewFilter) => void;
   /** The owning project id. */
   projectId: string;
   /** The open document's id. */
@@ -63,10 +74,10 @@ interface CommentsPanelViewProperties {
    * @param id - The item id to mark hovered, or null to clear it.
    */
   setHoveredItemId: (id: string | null) => void;
-  /** The active thread id, shared with the editor's highlights. */
-  activeThreadId: string | null;
+  /** The selected thread, shared with the editor's highlights. */
+  selectedThread: SelectedThread | null;
   /**
-   * Setter paired with {@link CommentsPanelViewProperties.activeThreadId}.
+   * Setter paired with {@link CommentsPanelViewProperties.selectedThread}.
    *
    * @param id - The thread root id to activate, or null to clear it.
    */
@@ -88,8 +99,8 @@ interface CommentsPanelViewProperties {
 }
 
 /**
- * The right panel's Comments view: a "Comments" section header with the prev/next thread walk as its
- * header actions, a This file / All comments & tasks control row beneath it, and the selected list
+ * The right panel's Comments view: a "Comments" section header with the project's review count, and with the
+ * prev/next thread walk where the editor has no toolbar to hold it, a This file / All comments & tasks control row beneath it, and the selected list
  * filling the rest of the panel.
  *
  * It is the structural mirror of a left-panel view (Files, Outline, Search): the view owns its own
@@ -102,8 +113,11 @@ interface CommentsPanelViewProperties {
 export function CommentsPanelView({
   view,
   onViewChange,
+  hasToolbar,
   canStepThreads,
   onStepThread,
+  filter,
+  onFilterChange,
   projectId,
   documentId,
   ydoc,
@@ -117,7 +131,7 @@ export function CommentsPanelView({
   onPendingResolved,
   hoveredItemId,
   setHoveredItemId,
-  activeThreadId,
+  selectedThread,
   setActiveThreadId,
   onReattach,
   onMutated,
@@ -126,10 +140,10 @@ export function CommentsPanelView({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <PanelViewHeader title="Comments">
-        {canStepThreads && (
+        {canStepThreads && !hasToolbar && (
           <>
-            <IconButton size="compact" label="Previous comment" icon={<ChevronUp />} onClick={() => onStepThread(-1)} />
-            <IconButton size="compact" label="Next comment" icon={<ChevronDown />} onClick={() => onStepThread(1)} />
+            <IconButton size="compact" label="Previous comment, task or suggestion" icon={<ChevronUp />} data-review-step={-1} onClick={() => onStepThread(-1)} />
+            <IconButton size="compact" label="Next comment, task or suggestion" icon={<ChevronDown />} data-review-step={1} onClick={() => onStepThread(1)} />
           </>
         )}
         <ReviewQueueCount projectId={projectId} size="compact" />
@@ -140,6 +154,9 @@ export function CommentsPanelView({
       <div className="min-h-0 flex-1 overflow-hidden">
         {view === 'threads' ? (
           <CommentRail
+            filter={filter}
+            onFilterChange={onFilterChange}
+            hasToolbar={hasToolbar}
             projectId={projectId}
             documentId={documentId}
             ydoc={ydoc}
@@ -153,7 +170,7 @@ export function CommentsPanelView({
             onPendingResolved={onPendingResolved}
             hoveredItemId={hoveredItemId}
             setHoveredItemId={setHoveredItemId}
-            activeThreadId={activeThreadId}
+            selectedThread={selectedThread}
             setActiveThreadId={setActiveThreadId}
             onReattach={onReattach}
             onMutated={onMutated}

@@ -8,6 +8,7 @@ import {
   reviewIdFromEventTarget,
   reviewCommentKeymap,
   commentTargetRange,
+  isCommentTargetBlank,
   reviewCommentCommand,
   REVIEW_COMMENT_KEY,
 } from '@/lib/codemirror/review-interaction';
@@ -195,6 +196,18 @@ describe('commentTargetRange', () => {
   test('falls back to the whole line when the selection is collapsed', () => {
     const state = EditorState.create({ doc: COMMENT_DOC, selection: { anchor: 15, head: 15 } }); // caret on line 2
     expect(commentTargetRange(state)).toEqual({ from: 12, to: 20 });
+  });
+});
+
+describe('isCommentTargetBlank', () => {
+  test.each([
+    ['an empty line', 'one\n\ntwo', 4, 4, true],
+    ['a line of spaces', 'one\n \t\ntwo', 5, 5, true],
+    ['a selection of line ends', 'one\n\n\ntwo', 3, 6, true],
+    ['a line with words', 'one\n\ntwo', 6, 6, false],
+    ['a selection that reaches a word', 'one\n\ntwo', 3, 6, false],
+  ])('%s', (_what, text, anchor, head, blank) => {
+    expect(isCommentTargetBlank(EditorState.create({ doc: text, selection: { anchor, head } }))).toBe(blank);
   });
 });
 

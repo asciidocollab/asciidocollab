@@ -27,6 +27,12 @@ jest.mock('@/components/ui/dropdown-menu', () => ({
       {children}
     </button>
   ),
+  DropdownMenuRadioGroup: ({ children, value }: { children: React.ReactNode; value: string }) => <div data-testid="choice" data-value={value}>{children}</div>,
+  DropdownMenuRadioItem: ({ children, onSelect, value }: { children: React.ReactNode; onSelect: () => void; value: string }) => (
+    <button type="button" data-value={value} onClick={() => onSelect()}>
+      {children}
+    </button>
+  ),
 }));
 
 const mockSetStatus = setTaskStatus as jest.MockedFunction<typeof setTaskStatus>;
@@ -67,6 +73,7 @@ describe('ReviewTaskControls', () => {
         members={[{ id: 'u2', displayName: 'Bob' }]}
       />,
     );
+    expect(screen.getByRole('button', { name: 'Bob' }).parentElement).toHaveAttribute('data-value', 'nobody');
     fireEvent.click(screen.getByRole('button', { name: 'Bob' }));
     await waitFor(() =>
       expect(mockAssign).toHaveBeenCalledWith('p1', 't1', { assigneeId: 'u2', dueDate: null }),

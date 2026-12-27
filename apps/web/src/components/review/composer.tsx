@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SmilePlus } from 'lucide-react';
 import {
   REACTION_EMOJI_ALLOWLIST,
@@ -19,10 +19,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+/** Why nothing can be commented on where there is only white space: a comment is found again by its words. */
+export const NO_WORDS = 'There are no words here to comment on';
+
 /** Fields shared by both composer modes. */
 interface CommonComposerProperties {
-  /** Called after a successful create/reply so the owner can refetch. */
-  onSubmitted?: () => void;
+  /**
+   * Called once the text is stored, so the owner can refetch.
+   *
+   * @param id - The id of the new item, or of the edited one.
+   */
+  onSubmitted?: (id: string) => void;
   /** Called when the user dismisses the composer (Cancel). */
   onCancel?: () => void;
   /** Focuses the textarea on mount (used for the inline reply composer). */
@@ -109,8 +116,15 @@ export function CommentComposer(props: CommentComposerProperties) {
     onText: (next) => setBody(next.slice(0, REVIEW_BODY_MAX_LEN)),
   });
 
+  // The form stays for the next passage, and whoever asked for it then writes here too.
+  const anchor = props.mode === 'new' ? props.anchor : null;
+  useEffect(() => {
+    if (autoFocus && anchor !== null) textareaReference.current?.focus();
+  }, [autoFocus, anchor]);
+
   const trimmed = body.trim();
-  const canSubmit = trimmed.length > 0 && trimmed.length <= REVIEW_BODY_MAX_LEN && !submitting;
+  const nothingThere = anchor !== null && anchor.quote.exact.trim() === '';
+  const canSubmit = !nothingThere && trimmed.length > 0 && trimmed.length <= REVIEW_BODY_MAX_LEN && !submitting;
 
   const insertEmoji = (emoji: string) => {
     const element = textareaReference.current;
@@ -137,24 +151,25 @@ export function CommentComposer(props: CommentComposerProperties) {
     const named = mentions.named();
     const addressed = named.length > 0 ? { mentions: named } : {};
     try {
+      let saved: { id: string };
       if (props.mode === 'new') {
-        await createReviewItem(props.projectId, props.documentId, {
+        saved = await createReviewItem(props.projectId, props.documentId, {
           kind: props.kind ?? 'comment',
           body: trimmed,
           anchor: props.anchor,
           ...addressed,
         });
       } else if (props.mode === 'reply') {
-        await replyToThread(props.projectId, props.rootId, { body: trimmed, ...addressed });
+        saved = await replyToThread(props.projectId, props.rootId, { body: trimmed, ...addressed });
       } else {
-        await editReviewItem(props.projectId, props.itemId, { body: trimmed });
+        saved = await editReviewItem(props.projectId, props.itemId, { body: trimmed });
       }
       // Keep the edited text in place; other modes clear for the next entry.
       if (props.mode !== 'edit') {
         setBody('');
         mentions.reset();
       }
-      onSubmitted?.();
+      onSubmitted?.(saved.id);
     } catch (error_) {
       setError(error_ instanceof Error ? error_.message : 'Failed to submit');
     } finally {
@@ -170,7 +185,7 @@ export function CommentComposer(props: CommentComposerProperties) {
   const submitLabel = { new: 'Comment', reply: 'Reply', edit: 'Save' }[props.mode];
 
   return (
-    <div className="flex flex-col gap-1.5" data-testid="comment-composer">
+    <div className="flex flex-col gap-1.5" data-testid="comment-composer" data-unsent={trimmed !== (props.mode === 'edit' ? props.initialBody.trim() : '') || undefined}>
       <textarea
         ref={textareaReference}
         value={body}
@@ -200,6 +215,7 @@ export function CommentComposer(props: CommentComposerProperties) {
       />
 
       {mentions.popup}
+      {nothingThere && <p className="text-xs text-muted-foreground">{NO_WORDS}.</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       <div className="flex items-center gap-1">
@@ -243,7 +259,7 @@ export function CommentComposer(props: CommentComposerProperties) {
         )}
         <Button
           size="compact"
-          disabledReason={!canSubmit && 'Write something first'}
+          disabledReason={nothingThere ? NO_WORDS : !canSubmit && 'Write something first'}
           data-testid="review-composer-submit"
           onClick={() => void submit()}
         >

@@ -84,7 +84,7 @@ test('review', async ({ browser }) => {
     await wendy.focusOn(await commentsArea(wendy.page), async () => {
     await wendy.click(card.getByTestId('task-controls-convert'));
     await wendy.click(card.getByTestId('task-controls-assignee'));
-    await wendy.click(wendy.page.getByRole('menuitem', { name: 'Peter' }));
+    await wendy.click(wendy.page.getByRole('menuitemradio', { name: 'Peter' }));
     await wendy.page.waitForTimeout(200);
     const due = card.getByTestId('task-controls-due-date');
     await wendy.moveTo(due);

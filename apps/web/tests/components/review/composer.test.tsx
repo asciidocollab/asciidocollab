@@ -3,8 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CommentComposer } from '@/components/review/composer';
 
 jest.mock('@/lib/api/review', () => ({
-  createReviewItem: jest.fn().mockResolvedValue({}),
-  replyToThread: jest.fn().mockResolvedValue({}),
+  createReviewItem: jest.fn().mockResolvedValue({ id: 'new' }),
+  replyToThread: jest.fn().mockResolvedValue({ id: 'new' }),
   editReviewItem: jest.fn().mockResolvedValue({}),
 }));
 
@@ -20,9 +20,9 @@ const api = jest.requireMock('@/lib/api/review');
 const anchor = { quote: { prefix: '', exact: 'x', suffix: '' }, lineHint: 1 };
 
 beforeEach(() => {
-  api.createReviewItem.mockClear().mockResolvedValue({});
-  api.replyToThread.mockClear().mockResolvedValue({});
-  api.editReviewItem.mockClear().mockResolvedValue({});
+  api.createReviewItem.mockClear().mockResolvedValue({ id: 'saved' });
+  api.replyToThread.mockClear().mockResolvedValue({ id: 'saved' });
+  api.editReviewItem.mockClear().mockResolvedValue({ id: 'saved' });
 });
 
 describe('CommentComposer', () => {
@@ -42,6 +42,16 @@ describe('CommentComposer', () => {
     );
     await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
     expect(textarea).toHaveValue('');
+  });
+
+  test('says that a passage without words cannot be commented on, however it is sent', () => {
+    render(<CommentComposer mode="new" projectId="p1" documentId="d1" anchor={{ ...anchor, quote: { ...anchor.quote, exact: ' ' } }} />);
+    const textarea = screen.getByTestId('comment-composer').querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: 'about nothing' } });
+    expect(screen.getByText('There are no words here to comment on.')).toBeInTheDocument();
+    expect(screen.getByTestId('review-composer-submit')).toBeDisabled();
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(api.createReviewItem).not.toHaveBeenCalled();
   });
 
   test('new mode honours an explicit kind (task)', async () => {
@@ -135,6 +145,14 @@ describe('CommentComposer', () => {
     // Let the queued rAF (focus + caret restore) run.
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     expect(textarea).toHaveFocus();
+  });
+
+  test('tells the page while it holds text that is not sent', () => {
+    render(<CommentComposer mode="edit" projectId="p1" itemId="i1" initialBody="Before" />);
+    const composer = screen.getByTestId('comment-composer');
+    expect(composer).not.toHaveAttribute('data-unsent');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'After' } });
+    expect(composer).toHaveAttribute('data-unsent');
   });
 
   test('Cancel and Escape invoke onCancel', () => {

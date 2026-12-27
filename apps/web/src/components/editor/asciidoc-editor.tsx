@@ -46,6 +46,7 @@ import { EditorStatusBar } from './editor-status-bar';
 import { computeMetrics } from '@/lib/codemirror/asciidoc-metrics';
 import { isProseFile } from '@/lib/editor/prose-file';
 import { EditorChrome } from './editor-chrome';
+import type { RibbonReview } from './ribbon/editor-ribbon';
 
 /**
  * The whole-commit view a blame entry opens. Loaded on first use: it brings the merge view and the
@@ -286,9 +287,10 @@ interface AsciiDocEditorProperties {
   activeReviewId?: string | null;
   /**
    * The review item the user just navigated to (clicking a card, prev/next, a marker). Unlike
-   * {@link activeReviewId}, this scrolls the passage into view and flashes it once.
+   * {@link activeReviewId}, this scrolls the passage into view and flashes it once. A new object scrolls again, also
+   * to the same item.
    */
-  scrollToReviewId?: string | null;
+  scrollToReview?: { readonly id: string } | null;
   /**
    * Called when a review highlight/gutter marker is clicked (feature 038, FR-005).
    *
@@ -315,6 +317,8 @@ interface AsciiDocEditorProperties {
   suggestions?: SuggestionsInView;
   /** Called when a suggestion shown in the text is accepted or rejected there. */
   onDecideSuggestion?: SuggestionDecider;
+  /** The steps through the document's comments and the decisions on all its suggestions, for the toolbar. */
+  reviewTools?: Omit<RibbonReview, 'onComment' | 'onSuggest'>;
   /** The text agents changed directly, marked with who changed it. */
   agentChanges?: readonly PlacedAgentChange[];
   /** That an agent deleted or moved this file without approval, or null. */
@@ -384,11 +388,12 @@ export function AsciiDocEditor({
   onRefactor,
   reviewRanges,
   activeReviewId,
-  scrollToReviewId,
+  scrollToReview,
   onReviewMarkerClick,
   onReviewMarkerHover,
   onCreateCommentFromSelection,
   suggestions,
+  reviewTools,
   agentChanges,
   agentFileNotice,
   onDismissAgentFileNotice,
@@ -638,6 +643,14 @@ export function AsciiDocEditor({
     };
   }, [collab, onCreateCommentFromSelection, viewReference]);
 
+  // One object that changes only with what it offers: the toolbar renders again when it does.
+  const canReview = onCreateCommentFromSelection !== undefined;
+  const ribbonReview = useMemo<RibbonReview | undefined>(() => (!canReview || reviewTools === undefined ? undefined : {
+    ...reviewTools,
+    onComment: (from, to) => commentFromSelectionReference.current(from, to, 'comment'),
+    onSuggest: (from, to) => commentFromSelectionReference.current(from, to, 'suggestion'),
+  }), [canReview, reviewTools]);
+
   // Push the resolved review ranges into the editor's decoration layer whenever they change
   // (feature 038). The ranges arrive out-of-band (SSE + Yjs re-resolution), so a dedicated effect
   // dispatches the replace-all effect rather than relying on a document edit.
@@ -681,7 +694,7 @@ export function AsciiDocEditor({
   useEffect(() => {
     const view = viewReference.current;
     if (!view) return;
-    const target = scrollToReviewId ?? null;
+    const target = scrollToReview?.id ?? null;
     if (target === null) return; // Any timer armed by a prior navigation still fires and clears the flash.
     const range = (reviewRangesReference.current ?? []).find((entry) => entry.id === target);
     if (!range) return;
@@ -695,7 +708,7 @@ export function AsciiDocEditor({
       viewReference.current?.dispatch({ effects: flashReviewEffect.of(null) });
       flashTimerReference.current = null;
     }, 700);
-  }, [scrollToReviewId, viewReference]);
+  }, [scrollToReview, viewReference]);
 
   // Clear any pending flash timer when the editor unmounts (document switch, unmount).
   useEffect(
@@ -896,6 +909,7 @@ export function AsciiDocEditor({
         setToolbarRows={setToolbarRows}
         awareness={collab?.awareness}
         yjsStateId={collab?.yjsStateId}
+        review={ribbonReview}
         onGoToSymbol={onGoToSymbol}
         onRefactor={onRefactor}
       />

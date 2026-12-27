@@ -94,6 +94,19 @@ export function commentTargetRange(state: EditorState): { from: number; to: numb
 }
 
 /**
+ * Whether {@link commentTargetRange} holds nothing but white space, as on an empty line: a comment is kept with the
+ * words it is about, so there it has nothing to be kept with. Reads no further than the first word.
+ *
+ * @param state - The current editor state.
+ * @returns True when there are no words to comment on.
+ */
+export function isCommentTargetBlank(state: EditorState): boolean {
+  const { from, to } = commentTargetRange(state);
+  for (const text of state.doc.iterRange(from, to)) if (/\S/.test(text)) return false;
+  return true;
+}
+
+/**
  * The editor command run by {@link REVIEW_COMMENT_KEY}: hands the {@link commentTargetRange} to the
  * live comment handler. Falls through (returns false) when no handler is available, so the key isn't
  * swallowed on documents where commenting is off.

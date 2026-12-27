@@ -26,6 +26,13 @@ export interface MoreAction {
   reason?: string | null;
   /** For a style or a heading level: whether it applies at the cursor, so the entry shows and announces it as checked. */
   checked?: boolean;
+  /**
+   * Set for an entry that does not go back to the editor, such as one that opens a form or a dialog: it runs once the
+   * menu has closed and its button has the focus, because an open menu keeps the focus to itself.
+   */
+  leavesEditor?: boolean;
+  /** Says that the entry opens a dialog. */
+  opens?: 'dialog';
   /** Runs the entry. */
   onSelect: () => void;
 }
@@ -103,26 +110,30 @@ const LABEL_CLASS = 'px-2 pb-0.5 pt-1.5 text-xs font-medium text-muted-foregroun
 export function RibbonMoreMenu({ groups, closeSignal, onRan }: RibbonMoreMenuProperties) {
   const [open, setOpen] = useState(false);
   // A ref, not state: the menu closes and calls `onCloseAutoFocus` in the same render the entry ran in.
-  const ran = useRef(false);
+  const afterClose = useRef<{ run: () => void; leavesEditor: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [closeSignal]);
 
-  const runAndClose = (action: () => void) => {
-    ran.current = true;
-    action();
+  const runAndClose = ({ onSelect, leavesEditor = false }: MoreAction) => {
+    afterClose.current = { run: leavesEditor ? onSelect : onRan, leavesEditor };
+    if (!leavesEditor) onSelect();
   };
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild ref={button}>
         <IconButton size="toolbar" label="More tools" opens="menu" aria-expanded={open} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         onCloseAutoFocus={(event) => {
-          if (!ran.current) return;
+          const next = afterClose.current;
+          if (next === null) return;
           event.preventDefault();
-          ran.current = false;
-          onRan();
+          afterClose.current = null;
+          // Before the action, which may open something that takes the focus, or give it back here later.
+          if (next.leavesEditor) button.current?.focus();
+          next.run();
         }}
       >
         {groups.map((entries, index) => (
@@ -170,11 +181,11 @@ export function RibbonMoreMenu({ groups, closeSignal, onRan }: RibbonMoreMenuPro
                         event.preventDefault();
                         return;
                       }
-                      runAndClose(entry.onSelect);
+                      runAndClose(entry);
                     },
                   };
                   return entry.checked === undefined ? (
-                    <DropdownMenuItem key={entry.id} {...shared}>
+                    <DropdownMenuItem key={entry.id} opens={entry.opens} {...shared}>
                       {entry.name}
                     </DropdownMenuItem>
                   ) : (

@@ -331,7 +331,7 @@ jest.mock('@/hooks/use-review-items', () => ({
   useReviewItems: () => ({
     threads: [], ranges: [], anchorStates: new Map(),
     loading: false, error: null, refetch: jest.fn(),
-    includeResolved: false, setIncludeResolved: jest.fn(),
+
   }),
 }));
 jest.mock('@/lib/api/members', () => ({

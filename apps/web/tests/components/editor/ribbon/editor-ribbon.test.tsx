@@ -1,11 +1,14 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { ensureSyntaxTree } from '@codemirror/language';
-import { EditorRibbon, type EditorRibbonProperties } from '@/components/editor/ribbon/editor-ribbon';
+import { EditorRibbon, type EditorRibbonProperties, type RibbonReview, type RibbonSuggestionDecisions } from '@/components/editor/ribbon/editor-ribbon';
+import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { asciidocTestLanguage } from '../../../lib/codemirror/helpers/asciidoc-test-language';
 import { tooltipOf } from '../../../helpers/tooltip';
+import { chosenOption, pickOption } from '../../../helpers/select';
 
 const mockKeyBindingReads = jest.fn();
 jest.mock('@/hooks/use-key-bindings', () => ({
@@ -491,5 +494,248 @@ describe('EditorRibbon in a narrow editor', () => {
     const oneLine = shown(1);
     expect(oneLine).toContain('More tools');
     expect(shown(2)).toEqual(oneLine);
+  });
+});
+
+function decisions(changes: Partial<RibbonSuggestionDecisions> = {}): RibbonSuggestionDecisions {
+  return {
+    acceptable: 2, rejectable: 3, busy: false,
+    onAcceptFile: jest.fn(), onRejectFile: jest.fn(), onAcceptProject: jest.fn(), onRejectProject: jest.fn(), ...changes,
+  };
+}
+
+function review(changes: Partial<RibbonReview> = {}): RibbonReview {
+  return { onComment: jest.fn(), onSuggest: jest.fn(), filter: FIRST_REVIEW_FILTER, onFilterChange: jest.fn(), canStep: true, onStep: jest.fn(), decisions: decisions(), ...changes };
+}
+
+describe('EditorRibbon: reviewing', () => {
+  function showReview(offered: RibbonReview, changes: Partial<EditorRibbonProperties> = {}) {
+    const rendered = render(<EditorRibbon {...settings({ view: editor('One ‸line'), review: offered, ...changes })} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
+    return rendered;
+  }
+
+  test('starts a comment or a suggested change on the line of the cursor or on the selection', () => {
+    const offered = review();
+    const view = editor('One ‸line');
+    showReview(offered, { view });
+    fireEvent.click(tool('Comment'));
+    expect(offered.onComment).toHaveBeenCalledWith(0, 8);
+    act(() => view.dispatch({ selection: EditorSelection.range(4, 8) }));
+    fireEvent.click(tool('Suggest a change'));
+    expect(offered.onSuggest).toHaveBeenCalledWith(4, 8);
+  });
+
+  test('says that the editor is loading instead of starting anything', () => {
+    const offered = review();
+    showReview(offered, { view: null });
+    fireEvent.click(tool('Suggest a change'));
+    expect(offered.onSuggest).not.toHaveBeenCalled();
+    expect(tool('Suggest a change')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('goes to the previous and the next comment, where there is one', () => {
+    const offered = review();
+    const { rerender } = showReview(offered);
+    fireEvent.click(tool('Next'));
+    fireEvent.click(tool('Previous'));
+    expect(offered.onStep).toHaveBeenNthCalledWith(1, 1);
+    expect(offered.onStep).toHaveBeenNthCalledWith(2, -1);
+    rerender(<EditorRibbon {...settings({ review: review({ canStep: false }) })} />);
+    expect(tool('Next')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('chooses what the steps stop at', () => {
+    const offered = review({ filter: { show: 'mine', includeResolved: false } });
+    showReview(offered);
+    const show = screen.getByRole('combobox', { name: 'Show' });
+    expect(chosenOption(show)).toBe('My tasks');
+    pickOption(show, 'Suggestions');
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'suggestions', includeResolved: false });
+    fireEvent.click(tool('Include resolved'));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'mine', includeResolved: true });
+  });
+
+  test.each([
+    ['Accept all', 'In this file (2)', 'onAcceptFile'],
+    ['Accept all', 'In the whole project', 'onAcceptProject'],
+    ['Reject all', 'In this file (3)', 'onRejectFile'],
+    ['Reject all', 'In the whole project', 'onRejectProject'],
+  ] as const)('%s offers "%s"', async (menu, entry, action) => {
+    const offered = decisions();
+    showReview(review({ decisions: offered }));
+    openMenu(menu);
+    fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await waitFor(() => expect(offered[action]).toHaveBeenCalledTimes(1));
+    for (const name of ['onAcceptFile', 'onAcceptProject', 'onRejectFile', 'onRejectProject'] as const) {
+      expect(offered[name]).toHaveBeenCalledTimes(name === action ? 1 : 0);
+    }
+  });
+
+  test('gives the focus back to its button when the menu closes, for a dialog to return it there', async () => {
+    showReview(review());
+    openMenu('Accept all');
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(tool('Accept all')).toHaveFocus());
+    openMenu('Accept all');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'In this file (2)' }));
+    await waitFor(() => expect(tool('Accept all')).toHaveFocus());
+  });
+
+  test('keeps the project choice when this file has no suggestions', () => {
+    const offered = decisions({ acceptable: 0, rejectable: 0 });
+    showReview(review({ decisions: offered }));
+    for (const menu of ['Accept all', 'Reject all']) {
+      openMenu(menu);
+      const entry = screen.getByRole('menuitem', { name: /^In this file/ });
+      expect(entry).toHaveAttribute('aria-disabled', 'true');
+      expect(entry).toHaveTextContent('No suggestions here');
+      fireEvent.click(entry);
+      expect(screen.getByRole('menuitem', { name: 'In the whole project' })).not.toHaveAttribute('aria-disabled');
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    }
+    expect(offered.onAcceptFile).not.toHaveBeenCalled();
+    expect(offered.onRejectFile).not.toHaveBeenCalled();
+  });
+
+  test('leaves this file to choose while its suggestions are not known yet', () => {
+    showReview(review({ decisions: decisions({ acceptable: null, rejectable: null }) }));
+    openMenu('Reject all');
+    expect(screen.getByRole('menuitem', { name: 'In this file' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  test('waits while another decision is on its way', () => {
+    showReview(review({ decisions: decisions({ busy: true }) }));
+    expect(tool('Accept all')).toHaveAttribute('aria-disabled', 'true');
+    expect(tool('Reject all')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('has no Accept all without decisions, and no Review tab without review', () => {
+    const { rerender } = showReview(review({ decisions: undefined }));
+    expect(within(tools()).queryByRole('button', { name: 'Accept all' })).toBeNull();
+    rerender(<EditorRibbon {...settings()} />);
+    expect(screen.queryByRole('tab', { name: 'Review' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Write' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('gives a reader the steps beside the settings', () => {
+    const offered = review({ decisions: undefined });
+    render(<EditorRibbon {...settings({ canEdit: false, review: offered })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next comment, task or suggestion' }));
+    expect(offered.onStep).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  test('offers no comment on a line without words, but a change to it', () => {
+    const offered = review();
+    showReview(offered, { view: editor('One\n‸  \ntwo') });
+    expect(tool('Comment')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(tool('Comment'));
+    expect(offered.onComment).not.toHaveBeenCalled();
+    fireEvent.click(tool('Suggest a change'));
+    expect(offered.onSuggest).toHaveBeenCalledWith(4, 6);
+  });
+
+  test('runs an entry of More tools that opens something once the menu has closed', async () => {
+    mockWidth.value = 40;
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
+      const width = this.dataset.mode === 'named' ? 120 : 32;
+      return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
+    });
+    let menuOpen: boolean | null = null;
+    let focused: Element | null = null;
+    const offered = review({ decisions: decisions({ onRejectProject: jest.fn(() => {
+      menuOpen = screen.queryByRole('menu') !== null;
+      focused = document.activeElement;
+    }) }) });
+    showReview(offered);
+    fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reject all in the whole project' }));
+    await waitFor(() => expect(offered.decisions?.onRejectProject).toHaveBeenCalledTimes(1));
+    expect(menuOpen).toBe(false);
+    // What it opens gives the focus back to where it was.
+    expect(focused).toBe(tool('More tools'));
+    jest.restoreAllMocks();
+  });
+
+  test('keeps the focus on a tool that loses its name or moves to More tools', () => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
+      const width = this.dataset.mode === 'named' ? 120 : 32;
+      return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
+    });
+    mockWidth.value = 2000;
+    const offered = review();
+    const view = editor('One ‸line');
+    const at = (width: number) => {
+      mockWidth.value = width;
+      return <EditorRibbon {...settings({ view, review: offered })} key="ribbon" fontSize={12 + (width % 7)} />;
+    };
+    const { rerender } = render(at(2000));
+    fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(tool('Next')).toHaveTextContent('Next');
+    act(() => tool('Next').focus());
+    rerender(at(420));
+    expect(tool('Next')).not.toHaveTextContent('Next');
+    expect(tool('Next')).toHaveFocus();
+    rerender(at(40));
+    expect(tool('More tools')).toHaveFocus();
+    // Someone who has gone elsewhere is not called back.
+    act(() => tool('More tools').blur());
+    rerender(at(2000));
+    expect(document.body).toHaveFocus();
+    jest.restoreAllMocks();
+  });
+
+  test('offers what to step through and Include resolved in More tools when they do not fit', () => {
+    mockWidth.value = 40;
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measured(this: HTMLElement) {
+      const width = this.dataset.mode === 'named' ? 120 : 32;
+      return { width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON: () => ({}) };
+    });
+    const offered = review({ filter: { show: 'mine', includeResolved: false } });
+    showReview(offered);
+    fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
+    expect(screen.getByRole('menuitemradio', { name: 'My tasks' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Suggestions' }));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'suggestions', includeResolved: false });
+    if (screen.queryByRole('menu') === null) fireEvent.keyDown(tool('More tools'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Include resolved' }));
+    expect(offered.onFilterChange).toHaveBeenLastCalledWith({ show: 'mine', includeResolved: true });
+    jest.restoreAllMocks();
+  });
+});
+
+describe('EditorRibbon: opening another file', () => {
+  const TABLE = '|===\n|a‸ |b\n|===';
+
+  function file(name: string, source: string, changes: Partial<EditorRibbonProperties> = {}) {
+    return (
+      <RibbonChoiceProvider>
+        <EditorRibbon key={name} {...settings({ view: editor(source), ...changes })} />
+      </RibbonChoiceProvider>
+    );
+  }
+
+  test('keeps the chosen tab', () => {
+    const { rerender } = render(file('first', '‸'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    rerender(file('second', '‸'));
+    expect(screen.getByRole('tab', { name: 'Insert' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('goes back from Table to the tab before it when the cursor of the next file is in no table', () => {
+    const { rerender } = render(file('first', TABLE));
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Table' }));
+    rerender(file('second', '‸'));
+    expect(screen.getByRole('tab', { name: 'Insert' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('keeps a reader’s settings open', () => {
+    const { rerender } = render(file('first', '‸', { canEdit: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editor settings' }));
+    rerender(file('second', '‸', { canEdit: false }));
+    expect(screen.getByRole('region', { name: 'Editor settings' })).toBeInTheDocument();
   });
 });

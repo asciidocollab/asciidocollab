@@ -88,7 +88,27 @@ describe('useReviewItems', () => {
 
   test('fetches with the default (unresolved) filter on mount', async () => {
     renderHook(() => useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null }));
-    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: false }));
+    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: true }));
+  });
+
+  test('says whether the threads are those of this document yet', async () => {
+    mockList.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([thread('r1')]);
+    const { result, rerender } = renderHook(({ documentId }) => useReviewItems({ projectId: 'p1', documentId, ydoc: null }), { initialProps: { documentId: 'd1' } });
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+
+    act(() => result.current.refetch());
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    mockList.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => result.current.refetch());
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.status).toBe('ready'); // The threads it had are still shown.
+
+    rerender({ documentId: 'd2' });
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(result.current.status).toBe('ready'));
   });
 
   test('re-resolves ranges as the document changes', async () => {
@@ -110,11 +130,18 @@ describe('useReviewItems', () => {
     await waitFor(() => expect(result.current.error?.message).toBe('offline'));
   });
 
-  test('honours an explicit includeResolved seed', async () => {
-    renderHook(() =>
-      useReviewItems({ projectId: 'p1', documentId: 'd1', ydoc: null, includeResolved: true }),
+  test('a refresh asked for after another document was opened reads that one', async () => {
+    mockList.mockImplementation(async (_project, documentId) => [thread(`of-${documentId}`)]);
+    const { result, rerender } = renderHook(
+      ({ documentId }: { documentId: string }) => useReviewItems({ projectId: 'p1', documentId, ydoc: null }), { initialProps: { documentId: 'd1' } },
     );
-    await waitFor(() => expect(mockList).toHaveBeenCalledWith('p1', 'd1', { includeResolved: true }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const refetchOfFirst = result.current.refetch;
+    rerender({ documentId: 'd2' });
+    act(() => refetchOfFirst());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.threads.map(({ root }) => root.id)).toEqual(['of-d2']);
+    expect(mockList).toHaveBeenCalledTimes(3);
   });
 
   test('exposes a refetch control that re-runs the fetch', async () => {
