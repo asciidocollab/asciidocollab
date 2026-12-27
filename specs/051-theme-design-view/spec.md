@@ -29,7 +29,7 @@ What the editor knows about those settings is not good enough to build controls 
 - Q: How should the Design view treat defined values that equal the inherited ones? → A: The member decides. A theme can extend another theme, so what is inherited changes whenever that theme changes; an equal value may be deliberate.
 - Owner's addition: the Design view shows the settings the theme defines, and all the others when the member wants them.
 - Owner's decisions on the approved mockup: the origin of a value is an icon with a tooltip, not text; heading levels and similar parts have a switch that is the same in both lists; one press in the YAML view reaches the colour area; help opens from the setting's name; "Always use A4 in this theme" and "Reset to default (A4)" replace "Keep fixed" and "Reset".
-- Q: Can members work with roles in the Design view? → A: Yes, edit and add them there.
+- Q: Can members work with roles in the Design view? → A: Yes, edit and add them there, and rename them. A role name never appears twice, and the list stays usable with many roles.
 - Owner's addition: the same setting can be written in more than one place, and the editor must recognise that.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -134,7 +134,9 @@ A member wants to change something uncommon, such as the dots in the table of co
 3. **Given** a search without matches, **When** the results are shown, **Then** the view says so and offers to clear the search.
 4. **Given** the settings of headings, **When** the member chooses level 2, **Then** they see every setting of that level, the common ones first, and the same choice of level in the list of defined settings.
 5. **Given** any setting, **When** the member rests on its name or presses it, **Then** they see what it does, what it accepts, its default and a link to its documentation.
-6. **Given** a theme with a role `warning`, **When** the member opens Roles, **Then** they can change its colour, add another role by name, see how to use it in a document, and remove it again.
+6. **Given** a theme with a role `warning`, **When** the member opens Roles, **Then** they can change its colour, add another role by name, see how to use it in a document, rename it, and remove it again.
+7. **Given** a theme with 30 roles, **When** the member types part of a name in the role list, **Then** only the matching roles are listed, each once.
+8. **Given** a theme with a role `warning`, **When** the member adds or renames another role to `warning` or `Warning`, **Then** it is refused with the reason and the file does not change.
 7. **Given** a project with converter extensions that add theme settings, **When** the member opens the Design view, **Then** those settings appear, marked with the extension they belong to.
 
 ---
@@ -212,7 +214,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-007a**: The Design view MUST open showing the settings the file defines, and MUST let the member switch to all settings and back. When the file defines none, it MUST say so and show the common ones.
 - **FR-007b**: Settings that repeat for several parts, such as heading levels, table rows, and the header and footer of right-hand and left-hand pages, MUST be shown one part at a time, in the same way in the list of defined settings and in all settings, with the parts the theme changes marked. Members MUST be able to compare one setting across the parts that share it.
 - **FR-008**: Every setting the YAML view offers for the project, including those from enabled extensions, MUST be reachable in the Design view.
-- **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add and remove such names in the Design view. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.
+- **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add, rename and remove such names in the Design view. Any number of names MUST stay easy to search, and each MUST be listed once. A name that already exists in the theme or its parents, also when only capitals differ, MUST be refused. Renaming MUST be one undo step, MUST keep the values, and MUST tell the member that documents using the old name are not changed. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
 - **FR-011**: The font control MUST offer the fonts the theme can use and, separately, the font families found among the project's files. It MUST show a font named in the file that is not available as unavailable.

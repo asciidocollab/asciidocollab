@@ -138,3 +138,11 @@ If the theme already has a catalogue without `merge` that declares the fonts it 
 **Decision**: Two comment lines and `extends: default`. The parity suite proves that it renders the sample like no theme at all. Existing files are not touched.
 
 **Alternatives considered**: Keeping the copy: rejected by the owner during clarification.
+
+## R14. Role names
+
+**Decision**: A role name has only letters, digits and hyphens, and starts with a letter. It is unique in the theme and its parents, ignoring capitals.
+
+**Rationale** (**M**, theme loaded and read back by the gem's own classes): the renderer cuts `role_<name>_<property>` at the first underscore after the prefix, so inline text ignores a role called `my_role`; `my-role` works. `Warn` and `warn` are two different roles, which is easy to confuse and never needed. When a role block is repeated in one file, the YAML reader keeps only the last one.
+
+**Alternatives considered**: Changing underscores to hyphens for the member was rejected, because authors must know the exact name. Updating the documents on a rename was rejected for this delivery, because a theme can serve documents its editor may not change; the member is told instead.

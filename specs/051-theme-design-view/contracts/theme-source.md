@@ -17,7 +17,7 @@ previewParentChange(source, chain, edit): ChangedValue[]     // what would look 
 3. Setting a value that is already there returns no edits.
 4. A setting is changed where it already is, in the spelling already used.
 5. A reset refuses, naming the lines, when other definitions in the file are calculated from the value and would lose it.
-6. A new value is written as one YAML scalar, or a list of them. No input can add a line, a key or a comment. A name that becomes a key, such as a font family or a role, is encoded the same way and refused when it is empty, longer than 64 characters or has control characters. Names are held in maps, never as properties of plain objects.
+6. A new value is written as one YAML scalar, or a list of them. No input can add a line, a key or a comment. A name that becomes a key, such as a font family or a role, is encoded the same way and refused when it is empty, longer than 64 characters or has control characters. A role name is also limited to letters, digits and hyphens, starting with a letter, and is unique as contracts/ui.md says. Names are held in maps, never as properties of plain objects.
 7. Edits do not depend on the time, locale or order of calls.
 
 **Applying** (`applyThemeEdit(view, edit)`) is the only way a control changes the file. It refuses without write access or a live document, plans against the view's current text, applies all edits in one transaction and makes it one undo step.

@@ -29,5 +29,5 @@ Then the pre-merge gate and e2e, as the `quality-gate` skill describes.
 10. **Project font.** Upload a font family without an italic file and pick it as the body font. The member is told what replaces italic, and the export succeeds.
 11. **Two people.** One in Design and one in YAML change different settings at the same moment. Both changes stay, and each person's undo takes back only their own.
 12. **Heading levels.** Under Headings choose level 2 and give it a colour. In both lists the switch marks level 2, and "Compare levels" shows all six colours. Rest on a name: the help card explains the setting and links to its documentation.
-13. **Role.** Under Roles add `warning` and give it a red text colour. The file gets only that role. Write `[.warning]#Careful#` in a document: the export shows it in red. Remove the role, and undo.
+13. **Role.** Under Roles add `warning` and give it a red text colour. The file gets only that role. Write `[.warning]#Careful#` in a document: the export shows it in red. Try to add `Warning`: it is refused. Rename the role to `danger`: the values stay, and one undo brings `warning` back. Remove the role, and undo.
 14. **Reader.** As a viewer, both views show values, and no control changes anything.
