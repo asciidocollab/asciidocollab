@@ -80,14 +80,15 @@ export interface ParsedTheme {
   /** The families the document's `font.catalog` declares. */
   readonly fontFamilies: readonly ThemeFontFamily[];
   /**
-   * The families the document's `font.fallbacks` names, in order.
+   * The families the document's `font.fallbacks` names, in order, or undefined when it has none. An empty
+   * list is not the same: it takes away what the theme would inherit.
    *
    * Kept apart from the settings for the same reason the catalogue is: `font.fallbacks` is a list of
    * author-chosen names, not a setting. It is read at all because it is the one other place a theme
    * names a face — the renderer loads every family in it (`theme_loader.rb:157`) — so a catalogue
    * entry that exists only to be a fallback is a face the page uses.
    */
-  readonly fontFallbacks: readonly string[];
+  readonly fontFallbacks: readonly string[] | undefined;
   /**
    * Whether the catalogue adds to the one it inherits or replaces it. The renderer replaces unless
    * the catalogue carries a truthy `merge`, so a theme that declares one family of its own and
@@ -3075,7 +3076,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
         entries: [],
         extendsTargets: [],
         fontFamilies: [],
-        fontFallbacks: [],
+        fontFallbacks: undefined,
         fontCatalogueMerges: false,
         fontCatalogueEntryIndex: 0,
         mappingKeys: new Set(),
@@ -3138,7 +3139,7 @@ function readThemeDocument(source: string, nodes: DocumentNodes, allowance: Them
       entries,
       extendsTargets: readExtends(document),
       fontFamilies,
-      fontFallbacks: notes.fontFallbacks ?? [],
+      fontFallbacks: notes.fontFallbacks,
       fontCatalogueMerges: notes.fontCatalogueMerges ?? false,
       fontCatalogueEntryIndex: notes.at ?? entries.length,
       mappingKeys,

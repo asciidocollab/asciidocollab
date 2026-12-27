@@ -17,6 +17,8 @@ export interface ProjectFontChoices {
   readonly fonts: readonly ProjectFont[];
   /** The font files that the PDF cannot use. */
   readonly unusable: readonly string[];
+  /** The font files that could not be loaded. The next call of {@link load} tries them again. */
+  readonly unread: readonly string[];
   /** The project paths of all font files, or undefined while they are not known. */
   readonly files: ReadonlySet<string> | undefined;
   /** Look into the files. They can be large, so this waits until somebody wants to choose. */
@@ -31,14 +33,16 @@ interface Found {
   readonly files: ReadonlySet<string>;
   readonly families: ReturnType<typeof groupProjectFonts>['families'];
   readonly unusable: readonly string[];
+  readonly unread: readonly string[];
 }
 
-/** Look into every file that is not known yet. The files themselves are not kept. */
+/** Look into every file that is not known yet. The files themselves are not kept, nor is a failure to load one. */
 async function identifyAll(projectId: string, paths: Iterable<string>, known: Map<string, FaceIdentity | undefined>): Promise<void> {
   const waiting = [...paths].filter((path) => !known.has(path));
   const next = async (): Promise<void> => {
     for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
-      known.set(path, identifyFont(path, await fetchProjectAsset(projectId, path)));
+      const bytes = await fetchProjectAsset(projectId, path);
+      if (bytes !== null) known.set(path, identifyFont(path, bytes));
     }
   };
   await Promise.all(Array.from({ length: PARALLEL_FETCHES }, next));
@@ -54,7 +58,9 @@ async function identifyAll(projectId: string, paths: Iterable<string>, known: Ma
 export function useProjectFonts(projectId: string | undefined, themePath: string): ProjectFontChoices {
   const [files, setFiles] = useState<ReadonlySet<string>>();
   const [found, setFound] = useState<Found>();
-  const [isWanted, setIsWanted] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  /** Whether another look would find more than the last one. */
+  const isWorthwhile = useRef(true);
   const [revision, setRevision] = useState(0);
   // Another map after every change, so that a file fetched before it cannot answer for the one after it.
   const known = useRef(new Map<string, FaceIdentity | undefined>());
@@ -88,28 +94,36 @@ export function useProjectFonts(projectId: string | undefined, themePath: string
   }, [projectId, revision]);
 
   useEffect(() => {
-    if (projectId === undefined || files === undefined || !isWanted) return;
+    if (projectId === undefined || files === undefined || attempt === 0) return;
     let isCurrent = true;
     const identities = known.current;
     const look = async (): Promise<void> => {
       await identifyAll(projectId, files, identities);
-      if (isCurrent) setFound({ files, ...groupProjectFonts([...files].map((path) => ({ path, identity: identities.get(path) }))) });
+      if (!isCurrent) return;
+      const [read, unread] = [true, false].map((isRead) => [...files].filter((path) => identities.has(path) === isRead));
+      isWorthwhile.current = unread.length > 0;
+      setFound({ files, unread, ...groupProjectFonts(read.map((path) => ({ path, identity: identities.get(path) }))) });
     };
     void look();
     return () => {
       isCurrent = false;
     };
-  }, [projectId, files, isWanted]);
+  }, [projectId, files, attempt]);
 
-  const load = useCallback(() => setIsWanted(true), []);
+  const load = useCallback(() => {
+    if (!isWorthwhile.current) return;
+    isWorthwhile.current = false;
+    setAttempt((current) => current + 1);
+  }, []);
   return useMemo(
     () => ({
-      isLoading: isWanted && files !== undefined && found?.files !== files,
+      isLoading: attempt > 0 && files !== undefined && found?.files !== files,
       fonts: (found?.families ?? []).flatMap((family) => declareFont(family, themePath) ?? []),
       unusable: found?.unusable ?? [],
+      unread: found?.unread ?? [],
       files,
       load,
     }),
-    [isWanted, files, found, themePath, load],
+    [attempt, files, found, themePath, load],
   );
 }

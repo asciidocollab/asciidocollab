@@ -143,15 +143,21 @@ export class ThemeText {
    * @param heading - Where it goes, or `undefined` for a place of its own at the end.
    * @param names - The names still needed, from the outermost one inwards.
    * @param written - The value as text.
+   * @param before - What it must be above, where the heading allows it.
    * @returns The change.
    */
-  add(heading: Place | undefined, names: readonly string[], written: string): TextEdit {
+  add(heading: Place | undefined, names: readonly string[], written: string, before?: ThemeDefinition): TextEdit {
     if (heading !== undefined && isBlock(heading) && heading.flow) return this.addBetweenBraces(heading, names, written);
     const root = this.lastRootPlace();
     const column = heading === undefined ? (root === undefined ? 0 : this.columnOf(root.keyFrom)) : this.columnInside(heading);
     const lines = names.map((name, index) => `${' '.repeat(column + index * this.step())}${name}:${index === names.length - 1 ? ` ${written}` : ''}`);
     const after = heading ?? root;
     if (after === undefined) return this.addAtEnd(lines.join(this.eol));
+    const below = before === undefined ? undefined : this.placeAround(before, heading);
+    if (below !== undefined) {
+      const from = this.startWithComments(below);
+      return { from, to: from, insert: lines.map((line) => `${line}${this.eol}`).join('') };
+    }
     const end = this.lineEnd(this.endOf(after));
     return { from: end, to: end, insert: lines.map((line) => `${this.eol}${line}`).join('') };
   }
@@ -258,6 +264,24 @@ export class ThemeText {
 
   private isBetweenBraces(place: Place): boolean {
     return this.source.blocks.some(({ flow, keyTo, to }) => flow && place.keyFrom > keyTo && place.keyFrom < to);
+  }
+
+  /** The place directly under a heading, or under none, that a setting is in. */
+  private placeAround({ keyFrom }: ThemeDefinition, heading: Place | undefined): Place | undefined {
+    const [depth, start, end] = heading === undefined ? [1, 0, this.text.length] : [heading.path.length + 1, heading.keyTo, this.endOf(heading)];
+    if (keyFrom < start || keyFrom >= end) return undefined;
+    return this.places.filter((place) => place.path.length === depth && place.keyFrom <= keyFrom).toSorted((a, b) => a.keyFrom - b.keyFrom).at(-1);
+  }
+
+  /** Where the line of a name begins, or the first of the comments right above it. */
+  private startWithComments({ keyFrom }: Place): number {
+    let start = this.lineStart(keyFrom);
+    while (start > 0) {
+      const above = this.lineStart(start - 1);
+      if (!this.text.slice(above, start).trimStart().startsWith('#')) break;
+      start = above;
+    }
+    return start;
   }
 
   /** The last name that is in no other one. */

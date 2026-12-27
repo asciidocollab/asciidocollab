@@ -66,13 +66,36 @@ describe('the fonts of a project', () => {
     await waitFor(() => expect(asset).toHaveBeenCalledTimes(3));
   });
 
-  it('says which files are of no use, also when one cannot be fetched', async () => {
-    projectHas('a.ttf', 'gone.ttf');
-    asset.mockImplementation(async (_project, name) => (name === 'gone.ttf' ? null : FONT));
+  it('says which files are of no use', async () => {
+    projectHas('a.ttf', 'cut.ttf');
+    asset.mockImplementation(async (_project, name) => (name === 'cut.ttf' ? FONT.slice(0, 40) : FONT));
     const { result } = start();
     act(() => result.current.load());
-    await waitFor(() => expect(result.current.unusable).toEqual(['gone.ttf']));
+    await waitFor(() => expect(result.current.unusable).toEqual(['cut.ttf']));
+    expect(result.current).toMatchObject({ unread: [], fonts: [{ name: 'Liberation Mono' }] });
+    act(() => result.current.load());
+    await act(async () => {});
+    expect(asset).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for a file that could not be loaded, and does not call it useless', async () => {
+    projectHas('a.ttf', 'slow.ttf');
+    asset.mockImplementation(async (_project, name) => (name === 'slow.ttf' ? null : FONT));
+    const { result } = start();
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.unread).toEqual(['slow.ttf']));
+    expect(result.current.unusable).toEqual([]);
     expect(result.current.fonts).toHaveLength(1);
+
+    asset.mockClear();
+    asset.mockResolvedValue(BOLD);
+    act(() => {
+      result.current.load();
+      result.current.load();
+    });
+    await waitFor(() => expect(result.current.fonts[0].paths.bold).toBe('slow.ttf'));
+    expect(result.current.unread).toEqual([]);
+    expect(asset.mock.calls).toEqual([['p', 'slow.ttf']]);
   });
 
   it('shows nothing of an earlier project, whose answers come late', async () => {

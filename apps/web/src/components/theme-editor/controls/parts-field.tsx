@@ -160,8 +160,8 @@ export function NamedPartsField({ settingKey, names, forms, shown, onList, ...ba
               form={forms[index]}
               shown={draft === undefined ? shown[index] : { text: textOf(draft), value: draft, calculated: false }}
               onValue={(value, adjustment) => {
-                const values = names.map((_, at) => (at === index ? value : (drafts.get(at) ?? typedValue([forms[at]], shown[at].text))));
-                const complete = values.flatMap((part) => (part === undefined || part === '' ? [] : [part]));
+                const values = names.map((_, at) => (at === index ? value : (drafts.get(at) ?? shown[at].written)));
+                const complete = values.flatMap((part) => (part === undefined || part === null || part === '' ? [] : [part]));
                 if (complete.length < names.length) {
                   setDrafts(new Map(drafts).set(index, value));
                   return;

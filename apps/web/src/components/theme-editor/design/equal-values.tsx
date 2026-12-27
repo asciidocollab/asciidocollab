@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Equal } from 'lucide-react';
 import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { Pressable } from '@/components/ui/pressable';
-import type { ChangedValue, ThemeChangePreview } from '@/lib/theme-editing/parent-change';
+import type { ThemeChangePreview } from '@/lib/theme-editing/parent-change';
 import type { ThemeEdit, ThemeEditRefusal } from '@/lib/theme-editing/plan-theme-edit';
 import type { NamedSetting } from '@/lib/theme-editing/setting-lists';
 import { valueLabel } from '@/lib/theme-editing/setting-origin';
@@ -53,11 +53,17 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
   const id = useId();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<string>();
-  const [asked, setAsked] = useState<{ readonly keys: readonly string[]; readonly changes: readonly ChangedValue[] }>();
+  const [asked, setAsked] = useState<readonly string[]>();
   if (entries.length === 0) return null;
 
   // A colleague may have changed one of them since.
-  const keys = entries.map(({ key }) => key).filter((key) => picked.has(key));
+  const stillEqual = (chosen: ReadonlySet<string>) => entries.map(({ key }) => key).filter((key) => chosen.has(key));
+  const keys = stillEqual(picked);
+  // Worked out anew for each state of the file, so that what is agreed to is what is done.
+  const askedKeys = stillEqual(new Set(asked));
+  const preview = askedKeys.length === 0 ? undefined : onPreview(follow(askedKeys));
+  const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
+  const changes = preview === undefined || 'refused' in preview ? [] : preview.changes;
   const Mark = isFolded ? ChevronRight : ChevronDown;
   const { disabledReason } = design;
   const letFollow = (chosen: readonly string[]) => {
@@ -72,9 +78,9 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
     design.announce(`${countText(chosen.length)} now ${chosen.length === 1 ? 'follows' : 'follow'} ${parents}.`);
   };
   const ask = () => {
-    const preview = onPreview(follow(keys));
-    if ('refused' in preview) setRefusal(refusalText(preview.refused));
-    else if (preview.changes.length > 0) setAsked({ keys, changes: preview.changes });
+    const first = onPreview(follow(keys));
+    if ('refused' in first) setRefusal(refusalText(first.refused));
+    else if (first.changes.length > 0) setAsked(keys);
     else letFollow(keys);
   };
   return (
@@ -118,25 +124,33 @@ export function EqualValues({ entries, design, parents, isFolded, onFold, onPrev
           )}
         </div>
       )}
-      {asked !== undefined && (
+      {preview !== undefined && (
         <AppDialog
           open
           onOpenChange={(open) => !open && setAsked(undefined)}
           icon={Equal}
           size="md"
           dismissal="escape"
-          title={`Let ${countText(asked.keys.length)} follow?`}
-          description={`${changeCountText(asked.changes.length)} Others in this theme are calculated from them.`}
+          title={`Let ${countText(askedKeys.length)} follow?`}
+          description={refused === undefined ? `${changeCountText(changes.length)} Others in this theme are calculated from them.` : 'They stay as they are for now.'}
           footer={
             <>
               <Button variant="outline" onClick={() => setAsked(undefined)}>
                 Cancel
               </Button>
-              <Button onClick={() => letFollow(asked.keys)}>Let them follow</Button>
+              <Button disabledReason={disabledReason ?? refused} onClick={() => letFollow(askedKeys)}>
+                Let them follow
+              </Button>
             </>
           }
         >
-          <ChangedValues changes={asked.changes} />
+          {refused === undefined ? (
+            <ChangedValues changes={changes} />
+          ) : (
+            <Note tone="warning" role="alert">
+              {refused}
+            </Note>
+          )}
         </AppDialog>
       )}
     </section>

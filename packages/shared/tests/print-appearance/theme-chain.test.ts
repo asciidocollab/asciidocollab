@@ -37,6 +37,18 @@ describe('the order in which themes are read', () => {
     expect(chain.broken).toBe(false);
   });
 
+  it('says which theme names another one', () => {
+    const { entries } = chainOf({ [MY]: 'extends: [default-for-print, ./a.yml]', 'themes/a.yml': 'extends: [./b.yml, ./my-theme.yml]', 'themes/b.yml': '' });
+    expect(entries.map(({ name, extendedBy }) => [name, extendedBy])).toEqual([
+      ['default', 'default-for-print'],
+      ['default-for-print', MY],
+      ['./b.yml', 'themes/a.yml'],
+      ['./my-theme.yml', 'themes/a.yml'],
+      ['./a.yml', MY],
+      [MY, undefined],
+    ]);
+  });
+
   it('gives what each theme says', () => {
     const [parent, selected] = chainOf({ [MY]: 'extends: ./a.yml\nbase: {font-size: 9}', 'themes/a.yml': 'base: {font-size: 8}' }).entries;
     expect(parent).toMatchObject({ kind: 'project', path: 'themes/a.yml', theme: { entries: [{ key: 'base_font_size', value: 8 }] } });

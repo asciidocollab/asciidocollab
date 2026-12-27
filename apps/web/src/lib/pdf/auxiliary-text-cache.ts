@@ -61,9 +61,9 @@ export interface AuxiliaryTextCache {
    *
    * @param path - The theme's project path.
    * @param text - Its text at present.
-   * @returns Whether the held contents changed.
+   * @returns Whether the held contents changed, and the files of the project that could not be read.
    */
-  loadParents: (path: string, text: string) => Promise<boolean>;
+  loadParents: (path: string, text: string) => Promise<{ readonly changed: boolean; readonly unread: readonly string[] }>;
   /**
    * Forget a file's cached content so the next {@link sync} refetches it. Called for every
    * `content-changed` frame — including files this cache does not hold, which is why it reports
@@ -246,9 +246,9 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
       return changed || followed.changed;
     },
 
-    async loadParents(path: string, text: string): Promise<boolean> {
-      const { changed } = await followParents(() => [[path, text]], new Set());
-      return changed;
+    async loadParents(path: string, text: string) {
+      const { changed, unread } = await followParents(() => [[path, text]], new Set());
+      return { changed, unread: unread.filter((parent) => entryByPath.has(parent)) };
     },
 
     invalidate,

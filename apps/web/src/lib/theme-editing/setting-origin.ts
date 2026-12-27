@@ -2,7 +2,7 @@
  * @file Where the value of a setting comes from, and what else has a say in it, in words for members.
  */
 import type { EffectiveSetting, SettingOrigin, SettingValue, ThemeValueOrigin } from '@asciidocollab/shared/theme';
-import { chosenOption, inputShape, textOf } from './setting-input';
+import { chosenOption, inputShape, usedText } from './setting-input';
 import { settingTitle } from './setting-text';
 
 /** The settings of a theme by dotted name. */
@@ -97,7 +97,7 @@ export function originText(setting: EffectiveSetting, settings: Settings): Origi
  * @returns Such as "Centre", "None" or "12 pt".
  */
 export function valueLabel(key: string, { fact }: EffectiveSetting, value: SettingValue['value']): string {
-  const text = textOf(value);
+  const text = usedText(value);
   if (text === '') return 'Not set';
   if (text === 'transparent') return 'None';
   const { options, field } = inputShape(key, fact.forms);
@@ -126,8 +126,10 @@ const flat = (key: string): string => key.replaceAll(/[.-]/g, '_');
  * @returns One sentence or more for each, none when the setting decides everything.
  */
 export function limitTexts(setting: EffectiveSetting, settings: Settings): readonly string[] {
-  const { overriddenBy, calculatedByParents, usedBy, fact } = setting;
+  const { overriddenBy, calculatedByParents, usedBy, definition, fact } = setting;
   const follows = new Set(usedBy.map(({ key }) => key));
+  // The renderer calculates from the top down, with the value there is at that point.
+  const above = new Set(usedBy.flatMap(({ key, keyFrom }) => (definition !== undefined && keyFrom < definition.keyFrom ? [key] : [])));
   const always = new Set<string>();
   const forPress = new Set<string>();
   const texts: string[] = [];
@@ -147,8 +149,9 @@ export function limitTexts(setting: EffectiveSetting, settings: Settings): reado
     const near = [...keys].filter((key) => (setting.state === 'defined' ? isNear(key) || isHere(key) : isNear(key) && isHere(key)));
     return (near.length > 0 || setting.state !== 'defined' ? near : [...keys]).map((key) => settingBeside(key, setting, settings));
   };
-  const [own, press] = [named(always), named(forPress)];
+  const [own, press, early] = [named(always), named(forPress), named(new Set([...settings.keys()].filter((key) => above.has(flat(key)))))];
   if (own.length > 0) texts.push(`${namesText(own)} ${own.length === 1 ? 'has its own value' : 'have their own values'} and will not change.`);
+  if (early.length > 0) texts.push(`${namesText(early)} ${early.length === 1 ? 'is' : 'are'} calculated further up in the file and will not change.`);
   if (press.length > 0) texts.push(`${namesText(press)} ${press.length === 1 ? 'is' : 'are'} used instead in a PDF for a printing press.`);
   return texts;
 }

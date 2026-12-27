@@ -1,5 +1,5 @@
 import { findSetting, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
-import { amountOf, chosenOption, inputProblem, inputShape, steppedText, textOf, typedValue } from '@/lib/theme-editing/setting-input';
+import { amountOf, chosenOption, inputProblem, inputShape, steppedText, textOf, typedValue, usedText } from '@/lib/theme-editing/setting-input';
 
 function setting(key: string): SettingFact {
   const found = findSetting(key);
@@ -36,14 +36,15 @@ describe('what is meant by what is typed', () => {
 
 describe('the text of a value', () => {
   it.each([
-    [undefined, ''],
-    [null, ''],
-    [48.238_999, '48.24'],
-    [['1in', 2.005, null], '[1in, 2.01, ]'],
-    [true, 'true'],
-    [{ a: 1 }, ''],
-  ])('%j', (value, text) => {
-    expect(textOf(value)).toBe(text);
+    [undefined, '', ''],
+    [null, '', ''],
+    [48.238_999, '48.238999', '48.24'],
+    [['1in', 2.005, null], '[1in, 2.005, ]', '[1in, 2.01, ]'],
+    [true, 'true', 'true'],
+    [{ a: 1 }, '', ''],
+  ])('%j has every digit where it is written, and is rounded where it is only used', (value, written, used) => {
+    expect(textOf(value)).toBe(written);
+    expect(usedText(value)).toBe(used);
   });
 });
 
@@ -80,6 +81,9 @@ describe('a step', () => {
     ['-3', -1, length, '-3.5'],
     ['1.15', 1, { kind: 'number' }, '1.2'],
     ['2', 1, { kind: 'number', whole: true }, '3'],
+    ['0.125in', 1, length, '0.225in'],
+    ['0.125in', -1, length, '0.025in'],
+    ['12.0625', 1, length, '12.5625'],
     ['bananas', 1, length, undefined],
     ['$base-font-size', 1, length, undefined],
   ] as const)('from %j by %d', (text, by, form, next) => {

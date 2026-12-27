@@ -35,7 +35,7 @@ jest.mock('@/components/html-export-button', () => ({
 // The theme is not reachable by include, so it comes from its own cache rather than the symbol index.
 let mockAuxiliaryFiles: Record<string, string> = {};
 let mockThemesLoading: Promise<void> = Promise.resolve();
-const mockLoadThemeParents = jest.fn(async (_path: string, _text: string): Promise<void> => {});
+const mockLoadThemeParents = jest.fn(async (_path: string, _text: string): Promise<readonly string[]> => []);
 jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
   useProjectAuxiliaryTextCache: () => ({
     getAuxiliaryFiles: () => mockAuxiliaryFiles,
@@ -315,6 +315,7 @@ beforeEach(() => {
   mockAuxiliaryFiles = {};
   mockThemesLoading = Promise.resolve();
   mockLoadThemeParents.mockReset();
+  mockLoadThemeParents.mockResolvedValue([]);
   mockSourceMap = undefined;
   mockRenderedSnapshot = undefined;
   capturedSnapshotCapture = null;
@@ -608,6 +609,7 @@ describe('ProjectEditorLayout — exports', () => {
     mockThemesLoading = promise;
     mockLoadThemeParents.mockImplementation(async () => {
       mockAuxiliaryFiles = { ...mockAuxiliaryFiles, 'fonts.yml': 'font:\n  catalog:\n    House: House.ttf\n' };
+      return [];
     });
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
@@ -622,6 +624,15 @@ describe('ProjectEditorLayout — exports', () => {
     expect(snapshot.themePath).toBe('house-theme.yml');
     expect(Object.keys(snapshot.files)).toContain('fonts.yml');
     expect(snapshot.fontPaths).toEqual(['House.ttf']);
+  });
+
+  test('exports nothing when a theme that its theme extends could not be loaded, which would drop the whole theme', async () => {
+    mockAuxiliaryFiles = { 'house-theme.yml': 'extends: ./fonts.yml\n' };
+    mockLoadThemeParents.mockResolvedValue(['fonts.yml']);
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export to PDF failed: fonts.yml could not be loaded, and the export would have been without its theme. Nothing was exported; try again.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
   });
 
   test('exports nothing and names the included files it could not load', async () => {

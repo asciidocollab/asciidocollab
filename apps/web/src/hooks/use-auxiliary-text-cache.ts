@@ -28,8 +28,10 @@ export interface ProjectAuxiliaryTextCache {
    *
    * @param path - The theme's project path.
    * @param text - Its text at present.
+   * @returns The project paths of those that are there and could not be read. The renderer drops the
+   *   whole theme without them.
    */
-  loadThemeParents: (path: string, text: string) => Promise<void>;
+  loadThemeParents: (path: string, text: string) => Promise<readonly string[]>;
 }
 
 /**
@@ -112,7 +114,9 @@ export function useProjectAuxiliaryTextCache(
 
   const loadThemeParents = useCallback(async (path: string, text: string) => {
     const target = cache.current;
-    if ((await target.loadParents(path, text)) && cache.current === target) setAuxiliaryVersion((version) => version + 1);
+    const { changed, unread } = await target.loadParents(path, text);
+    if (changed && cache.current === target) setAuxiliaryVersion((version) => version + 1);
+    return unread;
   }, []);
 
   return { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadThemeParents };

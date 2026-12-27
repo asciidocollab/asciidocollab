@@ -26,6 +26,8 @@ export interface ThemeChainEntry {
   readonly kind: 'bundled' | 'project';
   /** The project path, when it has one. One that is `missing` keeps it, so that it can be fetched. */
   readonly path?: string;
+  /** The theme that names it: its path, or its name when it comes with the renderer. None for the selected theme. */
+  readonly extendedBy?: string;
   /** What became of it. */
   readonly state: ThemeChainState;
   /** What it says, when it is `loaded`. */
@@ -101,6 +103,7 @@ interface Found {
   readonly name: string;
   readonly kind: ThemeChainEntry['kind'];
   readonly path?: string;
+  readonly extendedBy?: string;
   /** The file whose folder the names in it are relative to, unless they begin with `./`. */
   readonly folderOf: string;
   readonly result: ParseThemeResult;
@@ -131,32 +134,32 @@ class ChainReader {
       this.entries.push({ ...entry, state: 'unreadable', problem: result.failure });
       return;
     }
-    for (const target of result.theme.extendsTargets) this.follow(target, entry.path ?? folderOf, folderOf);
+    for (const target of result.theme.extendsTargets) this.follow(target, { extendedBy: entry.path ?? entry.name, from: entry.path ?? folderOf, folderOf });
     this.entries.push({ ...entry, state: 'loaded', theme: result.theme });
   }
 
-  private follow(target: string, from: string, folderOf: string): void {
+  private follow(target: string, { extendedBy, from, folderOf }: { extendedBy: string; from: string; folderOf: string }): void {
     const force = target.endsWith(IMPORTANT);
     const name = force ? target.slice(0, -IMPORTANT.length) : target;
     const bundled = BUNDLED_THEMES.get(name);
     if (bundled !== undefined) {
-      const entry = { name, kind: 'bundled' } as const;
+      const entry = { name, kind: 'bundled', extendedBy } as const;
       // A project path never has a colon in front.
       if (this.mayLoad(`:${name}`, entry, force)) this.load({ ...entry, folderOf, result: bundledTheme(name, bundled) });
       return;
     }
     if (name.endsWith('.yaml')) {
-      this.report({ name, kind: 'project', state: 'unsupported-name' });
+      this.report({ name, kind: 'project', extendedBy, state: 'unsupported-name' });
       return;
     }
     const base = name.startsWith('./') ? from : folderOf;
     // Without its ending, a name is joined to the folder whatever it begins with.
     const path = this.input.resolvePath(base, name.endsWith(YML) ? name : `${name.replace(/^\/+/, '')}-theme${YML}`);
     if (path === undefined) {
-      this.report({ name, kind: 'project', state: 'outside-project' });
+      this.report({ name, kind: 'project', extendedBy, state: 'outside-project' });
       return;
     }
-    const entry = { name, kind: 'project', path } as const;
+    const entry = { name, kind: 'project', path, extendedBy } as const;
     if (!this.mayLoad(path, entry, force)) return;
     const text = this.input.readTheme(path);
     if (text === undefined) this.report({ ...entry, state: 'missing' });

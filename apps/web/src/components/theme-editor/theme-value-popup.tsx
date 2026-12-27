@@ -7,7 +7,7 @@ import type { SettingFact } from '@asciidocollab/shared/theme';
 import { AnchoredPanel, type PanelAnchor } from '@/components/ui/anchored-panel';
 import { Button, IconButton } from '@/components/ui/button';
 import { themeValueAnchor } from '@/lib/codemirror/theme/theme-value-widgets';
-import { textOf } from '@/lib/theme-editing/setting-input';
+import { usedText } from '@/lib/theme-editing/setting-input';
 import { limitTexts } from '@/lib/theme-editing/setting-origin';
 import { refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
 import { DocumentationLink } from './documentation-link';
@@ -67,7 +67,7 @@ export function ThemeValuePopup({ view, settingKey, effective, facts, onEdit, ca
   if (setting === undefined || !isThere) return null;
 
   const { fact, inherited } = setting;
-  const standard = textOf(inherited?.value);
+  const standard = usedText(inherited?.value);
   const unreadable = effective.problem === undefined ? null : refusalText({ reason: 'unreadable' });
   const disabledReason = canEdit ? unreadable : refusalText({ reason: 'read-only' });
   const title = settingTitle(setting);

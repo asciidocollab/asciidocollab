@@ -56,7 +56,7 @@ function named(bytes: Uint8Array, records: readonly NameRecord[]): Uint8Array {
 
 interface TestFile {
   readonly path: string;
-  readonly bytes: Uint8Array | null;
+  readonly bytes: Uint8Array;
 }
 
 const group = (files: readonly TestFile[]): ProjectFonts => groupProjectFonts(files.map(({ path: name, bytes }) => ({ path: name, identity: identifyFont(name, bytes) })));
@@ -136,7 +136,6 @@ describe('the fonts of a project', () => {
       { path: 'cut.ttf', bytes: cut },
       { path: 'text.ttf', bytes: new TextEncoder().encode('This is no font at all.') },
       { path: 'empty.otf', bytes: new Uint8Array() },
-      { path: 'not-loaded.ttf', bytes: null },
       { path: 'older-web-font.woff', bytes: REGULAR },
       { path: 'cut.woff2', bytes: webFont('times-roman').slice(0, 900) },
       { path: 'no-outlines.ttf', bytes: without(REGULAR, 'glyf') },
@@ -144,7 +143,7 @@ describe('the fonts of a project', () => {
     ]);
 
     expect(families).toEqual([]);
-    expect(unusable).toEqual(['cut.ttf', 'cut.woff2', 'empty.otf', 'no-letters.ttf', 'no-outlines.ttf', 'not-loaded.ttf', 'older-web-font.woff', 'text.ttf']);
+    expect(unusable).toEqual(['cut.ttf', 'cut.woff2', 'empty.otf', 'no-letters.ttf', 'no-outlines.ttf', 'older-web-font.woff', 'text.ttf']);
   });
 
   it.each([

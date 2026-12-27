@@ -180,10 +180,19 @@ describe('the files a theme extends', () => {
   it('are fetched for a text that is only being typed', async () => {
     const cache = createAuxiliaryTextCache(fetcherFor({ ...contents, house: 'page: {}\n' }));
     await cache.sync(tree);
-    expect(await cache.loadParents(houseEntry.path, contents.house)).toBe(true);
+    expect(await cache.loadParents(houseEntry.path, contents.house)).toEqual({ changed: true, unread: [] });
     expect(cache.getFiles()['common.yml']).toBe('page: {}\n');
-    expect(await cache.loadParents(houseEntry.path, contents.house)).toBe(false);
-    expect(await cache.loadParents(houseEntry.path, 'extends: ./absent.yml\n')).toBe(false);
+    expect(await cache.loadParents(houseEntry.path, contents.house)).toEqual({ changed: false, unread: [] });
+    expect(await cache.loadParents(houseEntry.path, 'extends: ./absent.yml\n')).toEqual({ changed: false, unread: [] });
+  });
+
+  it('names those that are in the project and could not be read, and asks for them again', async () => {
+    const fetchContent = jest.fn().mockResolvedValueOnce('extends: ../common.yml\n').mockResolvedValue(null);
+    const cache = createAuxiliaryTextCache(fetchContent);
+    await cache.sync([houseEntry, commonEntry]);
+    expect(await cache.loadParents(houseEntry.path, 'extends: [../common.yml, ./absent.yml]\n')).toEqual({ changed: false, unread: ['common.yml'] });
+    fetchContent.mockResolvedValue('page: {}\n');
+    expect(await cache.loadParents(houseEntry.path, 'extends: ../common.yml\n')).toEqual({ changed: true, unread: [] });
   });
 });
 

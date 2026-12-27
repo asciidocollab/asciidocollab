@@ -99,6 +99,15 @@ describe('what a change does not reach', () => {
     expect(limits(settings, 'heading.font-color').join(' ')).not.toContain('evel 2');
   });
 
+  it('names what is calculated from it further up, which has the value of before', () => {
+    const settings = settingsOf('heading:\n  h1-font-size: $base_font_size * 2\n  h2-font-size: $base_font_size\nbase:\n  font-size: 14\ncode:\n  font-size: $base_font_size\n');
+    expect(limits(settings, 'base.font-size')).toContain('Headings › Level 1 › Size and Headings › Level 2 › Size are calculated further up in the file and will not change.');
+    expect(limits(settings, 'base.font-size').join(' ')).not.toMatch(/code/i);
+    const one = settingsOf('code:\n  font-size: $base_font_size\nbase:\n  font-size: 14\n');
+    expect(limits(one, 'base.font-size')).toContain('Code › Size is calculated further up in the file and will not change.');
+    expect(limits(settingsOf('base:\n  font-size: 14\ncode:\n  font-size: $base_font_size\n'), 'base.font-size').join(' ')).not.toContain('calculated');
+  });
+
   it('counts what is too much to name, also what a parent has calculated already', () => {
     const settings = settingsOf('extends: default\nbase:\n  font-size: 14\n');
     const [text] = limits(settings, 'base.font-size');

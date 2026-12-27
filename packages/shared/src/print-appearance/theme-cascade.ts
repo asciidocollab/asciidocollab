@@ -250,7 +250,7 @@ export function applyTheme(theme: ParsedTheme, onto: ThemeState, budget: Expansi
   // path being reported after a refusal in a setting the loader never reached, and spent the shared
   // allowance in an order the export does not.
   const catalogue = expandCataloguePaths(theme.fontFamilies, beforeCatalogue.values, budget);
-  const fallbacks = expandFallbackNames(theme.fontFallbacks, beforeCatalogue.values, budget);
+  const fallbacks = expandFallbackNames(theme.fontFallbacks ?? [], beforeCatalogue.values, budget);
   // The flat spellings of the same two keys, expanded for their refusal and nothing else. See
   // {@link ParsedTheme.expandedOnlyStrings}: the module does not read the faces they declare, and a
   // path it does not read is still a path the export throws the document away over.
@@ -273,7 +273,7 @@ export function applyTheme(theme: ParsedTheme, onto: ThemeState, budget: Expansi
     ...(refusal === undefined ? {} : { refusal }),
     values: afterCatalogue.values,
     fontFamilies: effectiveFontFamilies(onto.fontFamilies, families, theme.fontCatalogueMerges),
-    fontFallbacks: fallbacks === NEGATION_REFUSED || fallbacks.length === 0 ? onto.fontFallbacks : fallbacks,
+    fontFallbacks: fallbacks === NEGATION_REFUSED || theme.fontFallbacks === undefined ? onto.fontFallbacks : fallbacks,
     unresolved: [...beforeCatalogue.unresolved, ...afterCatalogue.unresolved],
     oversized: [...beforeCatalogue.oversized, ...afterCatalogue.oversized],
   };
@@ -313,7 +313,7 @@ export interface ResolvedChain {
 /** The font keys, which are no settings of the cascade, by the part of a theme that declares them. */
 const FONT_KEYS = [
   ['font_catalog', ({ fontFamilies }: ParsedTheme) => fontFamilies.length > 0],
-  ['font_fallbacks', ({ fontFallbacks }: ParsedTheme) => fontFallbacks.length > 0],
+  ['font_fallbacks', ({ fontFallbacks }: ParsedTheme) => fontFallbacks !== undefined],
 ] as const;
 
 /** The one value there is before the first theme is read (`theme_loader.rb:80`). */

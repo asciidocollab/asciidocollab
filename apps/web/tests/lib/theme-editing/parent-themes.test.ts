@@ -71,6 +71,19 @@ describe('what is wrong with a parent', () => {
     expect(circularParent(chainOf('extends: ./b.yml\n', files))).toBe('b.yml');
   });
 
+  it.each([
+    ['the last of several is', 'extends: [./a.yml, ./b.yml]', { 'themes/a.yml': 'base:\n  font-size: 9', 'themes/b.yml': 'extends: [./mine.yml, ./c.yml]', 'themes/c.yml': '' }, 'b.yml'],
+    ['a parent of a parent is', 'extends: ./a.yml', { 'themes/a.yml': 'extends: [./b.yml, ./c.yml]', 'themes/b.yml': '', 'themes/c.yml': 'extends: ./mine.yml' }, 'c.yml'],
+    ['the open one names itself as well', 'extends: [./mine.yml, ./b.yml]', { 'themes/b.yml': 'extends: ./mine.yml' }, 'b.yml'],
+    ['only the open one names itself', 'extends: [./mine.yml, ./b.yml]', { 'themes/b.yml': '' }, undefined],
+  ])('names the right one when %s', (_name, text, files, expected) => {
+    expect(circularParent(chainOf(text, files))).toBe(expected);
+  });
+
+  it('knows a theme that ends in .yaml under the name the PDF gives it', () => {
+    expect(circularParent(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./mine.yml' }, 'themes/mine.yaml'))).toBe('b.yml');
+  });
+
   it('says when there are too many', () => {
     const files = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`themes/t${index}.yml`, `extends: ./t${index + 1}.yml`]));
     expect(chainProblem(chainOf('extends: ./t0.yml', files))).toMatch(/more themes than can be read/);

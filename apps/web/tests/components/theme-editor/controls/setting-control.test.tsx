@@ -344,6 +344,24 @@ describe('a setting with several sides', () => {
   });
 });
 
+describe('a list whose numbers have many digits', () => {
+  it('shows each side as it is written, and does not take different ones for equal', () => {
+    open('page.margin', 'page:\n  margin: [10.121, 10.122, 10.121, 10.122]\n');
+    expect(amount(/top$/)).toHaveValue('10.121');
+    expect(amount(/right$/)).toHaveValue('10.122');
+    fireEvent.click(screen.getByRole('button', { name: /^More: .*top$/ }));
+    expect(file()).toMatch(/margin: \[10\.\d+, 10\.122, 10\.121, 10\.122\]/);
+  });
+
+  it('leaves the width as it is written when the height changes', () => {
+    open('page.size', "page:\n  size: [595.276, '841.89']\n");
+    type(amount('Page, size, height'), '800');
+    expect(file()).toBe('page:\n  size: [595.276, 800]\n');
+    type(amount('Page, size, width'), '500.125');
+    expect(file()).toBe('page:\n  size: [500.125, 800]\n');
+  });
+});
+
 describe('a setting with words and other values', () => {
   it('sets own values together when none is missing', () => {
     open('page.size', '', { inline: true });

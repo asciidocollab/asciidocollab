@@ -406,14 +406,18 @@ export function useEditorRenderPipeline({
     return false;
   }, [loadDocument]);
 
-  // The theme and every file it extends. The renderer drops the whole theme when one of them is not there.
-  const loadWholeTheme = useCallback(async (): Promise<void> => {
+  // The theme and every file it extends. The renderer drops the whole theme when one of them is not there,
+  // so a file that could not be loaded stops the export. One that the project does not have is the theme's own mistake.
+  const loadWholeTheme = useCallback(async (): Promise<boolean> => {
     await whenAuxiliaryFilesLoaded();
     const { themePath, themeText } = resolveProjectTheme({
       files: getRenderFiles(),
       declaredThemePath: stripSoftDefault(exportAttributes.get('pdf-theme') ?? ''),
     });
-    if (themePath !== undefined && themeText !== undefined) await loadThemeParents(themePath, themeText);
+    const unread = themePath === undefined || themeText === undefined ? [] : await loadThemeParents(themePath, themeText);
+    if (unread.length === 0) return true;
+    setDocumentLoadFailure({ format: 'PDF', message: `${unread.join(', ')} could not be loaded, and the export would have been without its theme. Nothing was exported; try again.` });
+    return false;
   }, [whenAuxiliaryFilesLoaded, getRenderFiles, exportAttributes, loadThemeParents]);
 
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
@@ -421,7 +425,7 @@ export function useEditorRenderPipeline({
   const handleExportPdf = useCallback(async () => {
     if (exportOpenPath === null) return;
     if (!(await loadWholeDocument('PDF'))) return;
-    await loadWholeTheme();
+    if (!(await loadWholeTheme())) return;
 
     const assetPaths = collectReferencedAssetPaths({ files: getRenderFiles(), attributes: exportAttributes, ...imageScopes });
     const binaryFiles = await loadAssets(assetPaths);

@@ -152,6 +152,31 @@ describe('equal values from which others are calculated', () => {
     expect(file()).toBe(NEARLY);
   });
 
+  it('leave out one that a colleague changes while the member reads what would change', () => {
+    const both = `${NEARLY}link:\n  font-color: 0B7285\n`;
+    open(both);
+    press('2 values equal to house-theme.yml');
+    press('Select all');
+    press('Let 2 follow');
+    typeAsColleague(both.replace('0B7285', 'FF0000').replace('10000', '20000'));
+    expect(screen.getByRole('dialog', { name: 'Let 1 value follow?' })).toBeInTheDocument();
+    expect(dialog().getByRole('row', { name: /Level 1 › Size 280000\.8 pt 280000 pt/ })).toBeInTheDocument();
+    press('Let them follow');
+    expect(file()).not.toContain('14.00004');
+    expect(file()).toContain('font-color: FF0000');
+  });
+
+  it('are asked about no more when a colleague changed them all', () => {
+    const both = `${NEARLY}link:\n  font-color: 0B7285\n`;
+    open(both);
+    press('2 values equal to house-theme.yml');
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Text › Size/ }));
+    press('Let 1 follow');
+    typeAsColleague(both.replace('14.00004', '15'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(file()).toContain('font-size: 15');
+  });
+
   it('stay when a colleague has shared one of them meanwhile', () => {
     open(NEARLY);
     letOneFollow();
@@ -231,6 +256,12 @@ describe('values equal to those of the parent', () => {
     press('Let 1 follow');
     expect(file()).toContain('font-size: 15');
     expect(file()).not.toContain('0B7285');
+  });
+
+  it('are those the PDF has by itself in a theme based on none', () => {
+    open('base:\n  text-align: left\n');
+    press('1 value equal to the built-in values');
+    expect(screen.getByText(/stay as they are, even when the built-in values change\./)).toBeInTheDocument();
   });
 
   it('are not counted when the parent cannot be used', () => {

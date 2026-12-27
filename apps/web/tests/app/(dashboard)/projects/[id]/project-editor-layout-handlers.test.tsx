@@ -31,7 +31,7 @@ jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
     getAuxiliaryFiles: () => mockAuxiliaryFiles,
     auxiliaryVersion: 1,
     whenAuxiliaryFilesLoaded: async () => {},
-    loadThemeParents: async () => {},
+    loadThemeParents: async () => [],
   }),
 }));
 const mockFetchAsset = jest.fn(async (_projectId: string, _path: string): Promise<Uint8Array | null> => new Uint8Array([1]));

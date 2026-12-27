@@ -530,7 +530,7 @@ describe('parseThemeDocument', () => {
         entries: [],
         extendsTargets: [],
         fontFamilies: [],
-        fontFallbacks: [],
+        fontFallbacks: undefined,
         fontCatalogueMerges: false,
         fontCatalogueEntryIndex: 0,
         mappingKeys: new Set(),

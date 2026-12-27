@@ -160,6 +160,25 @@ describe('values calculated from other values', () => {
   });
 });
 
+describe('the fonts for missing characters', () => {
+  const PARENT = { 'house.yml': 'extends: default-with-font-fallbacks\n' };
+
+  it.each([
+    ['are none for an empty list', 'font:\n  fallbacks: []\n'],
+    ['are none for the flat name with an empty list', 'font-fallbacks: []\n'],
+    ['are none for a value that is no list', 'font:\n  fallbacks: Brand\n'],
+  ])('%s, whatever the parent has', (_name, own) => {
+    const setting = settingsOf(`extends: ./house.yml\n${own}`, PARENT).get('font.fallbacks');
+    expect(setting).toMatchObject({ value: [], origin: { theme: { path: MY } }, equalsInherited: false });
+  });
+
+  it('are those of the parent when this theme does not name any', () => {
+    const setting = settingsOf('extends: ./house.yml\nfont:\n  catalog:\n    merge: true\n', PARENT).get('font.fallbacks');
+    expect(setting).toMatchObject({ state: 'inherited', origin: { theme: { name: 'default-with-font-fallbacks' } } });
+    expect(setting?.value).not.toEqual([]);
+  });
+});
+
 describe('roles, admonitions and fonts', () => {
   it('gives each setting of a role that any theme has', () => {
     const settings = settingsOf('extends: ./a.yml\nrole:\n  My-role:\n    font-color: 112233\n', { 'a.yml': 'role:\n  other: {font-size: 9}\n' });

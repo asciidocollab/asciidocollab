@@ -261,7 +261,17 @@ class Planner {
     const names = complete(this.namesOf(dotted, from, family));
     const written = valueText(value);
     if (names === undefined || written === undefined) return NO_SUCH_VALUE;
-    return this.changed(flat, [this.file.add(heading, names, written)], value);
+    return this.changed(flat, [this.file.add(heading, names, written, this.firstUserOf(flat, value))], value);
+  }
+
+  /** The first setting that is calculated from one that is still to be added. The renderer calculates from the top down. */
+  private firstUserOf(flat: string, value: ThemeValue): ThemeDefinition | undefined {
+    // A calculation has to stay below what it is calculated from.
+    if (themeReferences(value).length > 0) return undefined;
+    return this.source.definitions
+      .filter((definition) => !definition.indirect && isInEffect(definition) && themeReferences(definition.value).includes(flat))
+      .toSorted((a, b) => a.keyFrom - b.keyFrom)
+      .at(0);
   }
 
   /** The names of a setting from a place in its dotted name on, with their words joined as in this file. */

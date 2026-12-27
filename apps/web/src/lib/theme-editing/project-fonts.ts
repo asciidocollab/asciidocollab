@@ -117,12 +117,12 @@ function isWholeWebFont(bytes: Uint8Array): boolean {
  * Find out which font a file holds.
  *
  * @param path - Its path in the project.
- * @param bytes - What is in it, or null when it could not be loaded.
+ * @param bytes - What is in it.
  * @returns The family and the style, or undefined for a file that would stop the PDF: one that is damaged
  *   or of a kind that the renderer does not know.
  */
-export function identifyFont(path: string, bytes: Uint8Array | null): FaceIdentity | undefined {
-  if (bytes === null || !USABLE_EXTENSIONS.includes(extensionOf(path))) return undefined;
+export function identifyFont(path: string, bytes: Uint8Array): FaceIdentity | undefined {
+  if (!USABLE_EXTENSIONS.includes(extensionOf(path))) return undefined;
   const fromPath = identityOfPath(path);
   const inside = readFaceIdentity(bytes);
   if (inside !== undefined) return { ...fromPath, ...inside, ...(inside.family === undefined ? { style: fromPath.style } : {}) };

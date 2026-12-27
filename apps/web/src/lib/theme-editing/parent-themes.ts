@@ -133,8 +133,8 @@ export function chainProblem({ entries }: ThemeChain): string | undefined {
  */
 export function circularParent({ entries }: ThemeChain): string | undefined {
   const selected = entries.at(-1)?.path;
-  const again = entries.findIndex(({ path, state }) => state === 'repeated' && path !== undefined && path === selected);
-  // What names a theme comes after it.
-  const parent = again === -1 ? undefined : entries.slice(again + 1).find(({ state }) => state === 'loaded');
-  return parent?.path === undefined || parent.path === selected ? undefined : fileName(parent.path);
+  // The PDF is given a `.yaml` theme under the name that other themes can extend.
+  const named = selected?.replace(/\.yaml$/i, '.yml');
+  const again = entries.find(({ path, state, extendedBy }) => state === 'repeated' && path === named && extendedBy !== selected);
+  return again?.extendedBy === undefined ? undefined : fileName(again.extendedBy);
 }

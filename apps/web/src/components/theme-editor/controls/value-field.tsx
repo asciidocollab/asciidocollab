@@ -11,7 +11,7 @@ import { isHexColour, printColour } from '@/lib/colour/hsv';
 import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
 import { hasFiles, missingFiles, replacedStyles, type ProjectFont } from '@/lib/theme-editing/project-fonts';
 import { fontFilesText, replacedStylesText } from '@/lib/theme-editing/setting-text';
-import { amountOf, steppedText, textOf, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
+import { amountOf, steppedText, usedText, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
 import { cn } from '@/lib/utilities';
 
 /** What controls know about the theme they change. */
@@ -129,7 +129,7 @@ function AmountValue({ form, shown, onText, label, disabledReason, invalid, desc
 
 /** Text, and everything that has no control of its own. */
 function TextValue({ form, shown, onText, label, disabledReason, invalid, describedBy }: ValueFieldProperties) {
-  const result = shown.calculated ? textOf(shown.value) : '';
+  const result = shown.calculated ? usedText(shown.value) : '';
   return (
     <span className="flex min-w-0 items-center gap-2">
       <DraftInput
@@ -200,6 +200,7 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
   return [
     ...found.map((font) => ({ value: PROJECT + font.name, label: font.name, group: PROJECT_GROUP, ...(font.replaced.length === 0 ? {} : { description: replacedStylesText(font.replaced) }) })),
     ...projectFonts.unusable.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'cannot be used in a PDF' })),
+    ...projectFonts.unread.map((path) => ({ value: `${UNUSABLE}${path}`, label: path, group: PROJECT_GROUP, unavailable: 'could not be loaded' })),
   ];
 }
 

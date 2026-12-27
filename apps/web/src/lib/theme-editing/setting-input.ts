@@ -61,20 +61,32 @@ export function chosenOption(forms: readonly ValueForm[], options: readonly Valu
   return options.find(({ value }) => spelling(value) === spelling(text) && free.exactly?.includes(value) !== true)?.value;
 }
 
-/** Shown digits after the point: a length in inches rarely comes to a round number of points. */
-const PRECISION = 100;
+/** Digits after the point that are enough to show: a length in inches rarely comes to a round number of points. */
+const SHOWN_DIGITS = 2;
+
+const rounded = (value: number, digits = SHOWN_DIGITS): number => Math.round(value * 10 ** digits) / 10 ** digits;
 
 /**
- * Say a value as a member would write it.
+ * Say a value as a member would write it, with every digit it has.
  *
- * @param value - A value from the file, or one the renderer uses.
+ * @param value - A value from the file or from a control.
  * @returns The text, empty for no value.
  */
 export function textOf(value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'number') return String(Math.round(value * PRECISION) / PRECISION);
   if (Array.isArray(value)) return `[${value.map((part) => textOf(part)).join(', ')}]`;
   return typeof value === 'object' ? '' : String(value);
+}
+
+/**
+ * Say a value that nobody wrote like this, such as an inherited or a calculated one. Its numbers are rounded.
+ *
+ * @param value - One the renderer uses.
+ * @returns The text, empty for no value.
+ */
+export function usedText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((part) => usedText(part)).join(', ')}]`;
+  return textOf(typeof value === 'number' ? rounded(value) : value);
 }
 
 /** Text without the meaning that a file would give to some of its characters. */
@@ -88,11 +100,13 @@ export interface ShownValue {
   readonly value: unknown;
   /** Whether the text is a calculation. */
   readonly calculated: boolean;
+  /** For one part of several, what stands there in the file, or what is used when the file has none. */
+  readonly written?: ThemeValue;
 }
 
 /** The text of the file for a value, without the quotes of a single one. */
 function writtenText({ definition, value }: EffectiveSetting): string {
-  return definition === undefined ? textOf(value) : definitionText(definition);
+  return definition === undefined ? usedText(value) : definitionText(definition);
 }
 
 /**
@@ -145,7 +159,8 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
   if (of === undefined && written.length !== names.length) return names.map(() => ({ text: '', value: undefined, calculated: false }));
   const texts = expanded(written, names.length);
   const values = expanded(used, names.length);
-  return names.map((_, index) => ({ text: textOf(texts[index]), value: values[index], calculated }));
+  const say = setting.definition === undefined ? usedText : textOf;
+  return names.map((_, index) => ({ text: say(texts[index]), value: values[index], calculated, written: texts[index] }));
 }
 
 const COLOUR = /^#?([\da-f]{6}|[\da-f]{3})$/i;
@@ -196,6 +211,8 @@ export function inputProblem(fact: SettingFact, value: ThemeValue, context: Judg
 const AMOUNT = /^(-?(?:\d+(?:\.\d+)?|\.\d+))\s*([a-z%]*)$/i;
 /** How far one step goes, by unit. What is not named here goes by 1. */
 const STEPS: ReadonlyMap<string, number> = new Map([['', 0.5], ['pt', 0.5], ['in', 0.1], ['cm', 0.1], ['em', 0.1], ['rem', 0.1], ['pc', 0.1]]);
+/** More digits than these are an error of calculation. */
+const MOST_DIGITS = 10;
 /** A step of a plain number, such as a line height. */
 const NUMBER_STEP = 0.05;
 
@@ -232,6 +249,8 @@ export function steppedText(text: string, by: number, form: ValueForm): string |
   const amount = amountOf(text);
   if (amount === undefined) return undefined;
   const size = form.kind === 'number' ? (form.whole ? 1 : NUMBER_STEP) : (STEPS.get(amount.unit.toLowerCase()) ?? 1);
-  const next = Math.round((amount.number + by * size) * PRECISION) / PRECISION;
+  // A value written more precisely, such as 0.125in, stays as precise.
+  const digits = Math.min(/\.(\d+)/.exec(text)?.[1].length ?? 0, MOST_DIGITS);
+  const next = rounded(amount.number + by * size, Math.max(SHOWN_DIGITS, digits));
   return `${amount.number >= 0 ? Math.max(0, next) : next}${amount.unit}`;
 }
