@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { memo, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { EffectiveSetting, ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
@@ -54,7 +54,7 @@ const OTHER_LABELS: Readonly<Partial<Record<FieldForm['kind'], string>>> = {
  * @param props - The setting and what changes the file.
  * @returns The control, and under it what is wrong with the value or with what was typed.
  */
-export function SettingControl({ settingKey, setting, theme, onEdit, disabledReason, inline = false }: SettingControlProperties): React.JSX.Element {
+export const SettingControl = memo(function SettingControl({ settingKey, setting, theme, onEdit, disabledReason, inline = false }: SettingControlProperties): React.JSX.Element {
   const { fact, judgement } = setting;
   const messageId = useId();
   const shown = shownValue(setting);
@@ -159,7 +159,7 @@ export function SettingControl({ settingKey, setting, theme, onEdit, disabledRea
       {question !== undefined && <Overtaken by={valueNow} change={question} onKeep={() => setOvertaken(undefined)} onUse={() => apply({ ...question, seen: undefined })} />}
     </div>
   );
-}
+});
 
 /** The fonts of a theme. One gets into the list by being chosen, so there is nothing to type here. */
 function FontNames({ names }: { names: readonly string[] }) {

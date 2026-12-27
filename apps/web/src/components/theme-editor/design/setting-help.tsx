@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
 import type { EffectiveSetting } from '@asciidocollab/shared/theme';
 import { AnchoredPanel } from '@/components/ui/anchored-panel';
@@ -19,8 +19,8 @@ interface SettingHelpProperties {
   /** The dotted name, with the name of its role or admonition in it. */
   settingKey: string;
   setting: EffectiveSetting;
-  /** All settings, for the names of those that this one follows. */
-  settings: Settings;
+  /** Gives all settings, for the names of those that this one follows. */
+  currentSettings: () => Settings;
   /** The name as the row shows it. */
   label: React.ReactNode;
 }
@@ -41,7 +41,7 @@ function standardText(settingKey: string, setting: EffectiveSetting, settings: S
  * @param props - The setting and its name.
  * @returns The name with its question mark, and the card while it is open.
  */
-export function SettingHelp({ settingKey, setting, settings, label }: SettingHelpProperties): React.JSX.Element {
+export const SettingHelp = memo(function SettingHelp({ settingKey, setting, currentSettings, label }: SettingHelpProperties): React.JSX.Element {
   const { fact } = setting;
   const anchor = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -98,7 +98,7 @@ export function SettingHelp({ settingKey, setting, settings, label }: SettingHel
                 </>
               )}
               <dt className="text-muted-foreground">If not set</dt>
-              <dd>{standardText(settingKey, setting, settings)}</dd>
+              <dd>{standardText(settingKey, setting, currentSettings())}</dd>
               <dt className="text-muted-foreground">In the file</dt>
               <dd>
                 <code>{settingKey}</code>
@@ -110,4 +110,4 @@ export function SettingHelp({ settingKey, setting, settings, label }: SettingHel
       )}
     </>
   );
-}
+});

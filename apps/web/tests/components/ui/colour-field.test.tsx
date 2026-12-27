@@ -28,7 +28,7 @@ function pointer(element: HTMLElement, type: string, x = 0, y = 0, button = 0) {
   });
 }
 
-function Area({ start, onEnd = () => {}, swatches }: { start?: string; onEnd?: () => void; swatches?: string[] }) {
+function Area({ start, onEnd = () => {}, swatches }: { start?: string; onEnd?: () => void; swatches?: () => string[] }) {
   const [colour, setColour] = useState(start);
   return (
     <>
@@ -106,7 +106,7 @@ describe('ColourArea', () => {
 
   it('takes a colour of the theme with one press', () => {
     const onEnd = jest.fn();
-    render(<Area swatches={['1A4E8A']} onEnd={onEnd} />);
+    render(<Area swatches={() => ['1A4E8A']} onEnd={onEnd} />);
     fireEvent.click(screen.getByRole('button', { name: 'Use 1A4E8A' }));
     expect(colourNow()).toBe('1A4E8A');
     expect(onEnd).toHaveBeenCalledTimes(1);

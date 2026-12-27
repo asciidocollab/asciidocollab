@@ -11,7 +11,7 @@ export interface ColourAreaProperties {
   // Six hexadecimal digits, or undefined when there is no colour yet.
   value: string | undefined;
   // Colours to pick with one press, such as those already in use. Six hexadecimal digits each.
-  swatches?: readonly string[];
+  swatches?: () => readonly string[];
   /**
    * Called for every colour of a movement.
    *
@@ -67,7 +67,8 @@ function dragHandlers(move: (place: { x: number; y: number }) => void, end: () =
  * @param props - The colour, the swatches and what to call.
  * @returns The two parts with the swatches below them.
  */
-export function ColourArea({ label, value, swatches = [], onChange, onChangeEnd }: ColourAreaProperties) {
+export function ColourArea({ label, value, swatches, onChange, onChangeEnd }: ColourAreaProperties) {
+  const offered = swatches?.() ?? [];
   const [picked, setPicked] = React.useState(() => hexToHsv(value ?? START));
   const shown = React.useRef(value);
   if (value !== undefined && value.toUpperCase() !== hsvToHex(picked) && value !== shown.current) {
@@ -136,9 +137,9 @@ export function ColourArea({ label, value, swatches = [], onChange, onChangeEnd 
       >
         <span className={`${HANDLE} top-1/2`} style={{ left: percent(hue / LAST_HUE), background: `hsl(${hue} 100% 50%)` }} />
       </div>
-      {swatches.length > 0 && (
+      {offered.length > 0 && (
         <div role="group" aria-label="Colours in this theme" className="flex flex-wrap gap-1.5">
-          {swatches.map((colour) => (
+          {offered.map((colour) => (
             <Pressable
               key={colour}
               tooltip={colour}

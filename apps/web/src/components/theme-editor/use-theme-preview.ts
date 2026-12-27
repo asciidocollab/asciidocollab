@@ -17,7 +17,7 @@
  * that is semantically unchanged: the snapshot is memoised on the last theme text that parsed, which
  * means a burst of keystrokes ending where it started schedules no render at all (Principle XIII).
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import type {
   PdfExtensionBundle,
   ProjectSnapshot,
@@ -293,7 +293,7 @@ export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] 
 /**
  * Render the built-in sample document under the theme currently being edited.
  *
- * @param themeText - The live theme document text from the editor.
+ * @param currentText - The live theme document text from the editor.
  * @param isEnabled - False while the preview pane is closed; cancels pending renders.
  * @param enabledExtensions - Converter extensions to load, already with any held-out one removed by
  *   the comparison control. Defaults to none, which is what a theme opened outside a project gets.
@@ -309,7 +309,7 @@ export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] 
  * @returns The preview state, including the last good render when the current text does not parse.
  */
 export function useThemePreview(
-  themeText: string,
+  currentText: string,
   isEnabled: boolean,
   enabledExtensions: readonly string[] = NO_EXTENSIONS,
   extensions?: PdfExtensionBundle,
@@ -321,6 +321,8 @@ export function useThemePreview(
   // The file tree roots its paths at the project (`/themes/house.yml`). A render snapshot names files
   // without that slash, and the engine silently uses its own theme when it cannot find the named one.
   const themePath = themePathInTree.replace(/^\/+/, '');
+  // The control that made the change is drawn first. All of the below is of the same text, one moment later.
+  const themeText = useDeferredValue(currentText);
   const problem = useMemo(() => themeParseProblem(themeText), [themeText]);
 
   // The last text that parsed. A ref rather than state: updating it must not itself cause a render,

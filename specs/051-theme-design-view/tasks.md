@@ -178,8 +178,8 @@ a deliverable into separate "write test" and "write implementation" tasks — on
 
 ## Phase 9: Polish & Cross-Cutting Concerns
 
-- [ ] T062 Check keyboard, spoken names, announcements and contrast of both views in light and dark, at 240 px and full width, in `apps/web/e2e/` (FR-026).
-- [ ] T063 Measure in a browser that a control answers within 100 ms while the sample renders, and fix what does not; the check stands alone and runs in the timing group of `apps/web/playwright.config.ts` (SC-006).
+- [X] T062 Check keyboard, spoken names, announcements and contrast of both views in light and dark, at 240 px and full width, in `apps/web/e2e/` (FR-026).
+- [X] T063 Measure in a browser that a control answers within 100 ms while the sample renders, and fix what does not; the check stands alone and runs in the timing group of `apps/web/playwright.config.ts` (SC-006).
 - [ ] T064 [P] Update `apps/web/AGENTS.md` with the rules later work must know: one way to change a theme file, one judge of values and names, one reader of theme files, facts are generated and come from `@asciidocollab/shared/theme`.
 - [ ] T065 [P] Update the theme text on the project website in `site/www/`, the demo project's chapter `apps/api/data/demo-project/chapters/05-exporting-and-themes.adoc` where it describes the editor, and the theme clip in `apps/web/e2e/demo/site/themes.video.ts` for the Design view; run the `no-ai-slop` skill on the text.
 - [ ] T066 Walk through `specs/051-theme-design-view/quickstart.md` by hand, including two people and a real export, and ask the owner to have someone new to themes try the three changes of SC-001.

@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { EffectiveSetting } from '@asciidocollab/shared/theme';
 import { IconButton } from '@/components/ui/button';
@@ -63,8 +64,8 @@ interface SettingMenuProperties {
   /** The dotted name, with the name of its role or admonition in it. */
   settingKey: string;
   setting: EffectiveSetting;
-  /** All settings, for the names of those that this one follows. */
-  settings: Settings;
+  /** Gives all settings, for the names of those that this one follows. */
+  currentSettings: () => Settings;
   /** Whether the file can be changed. */
   canChange: boolean;
   /**
@@ -88,8 +89,8 @@ interface SettingMenuProperties {
  * @param props - The setting and what to call.
  * @returns The menu, disabled with the reason when it would be empty.
  */
-export function SettingMenu({ settingKey, setting, settings, canChange, onChoose, onShowInYaml }: SettingMenuProperties): React.JSX.Element {
-  const choice = canChange ? originChoice(settingKey, setting, settings) : undefined;
+export const SettingMenu = memo(function SettingMenu({ settingKey, setting, currentSettings, canChange, onChoose, onShowInYaml }: SettingMenuProperties): React.JSX.Element {
+  const choice = canChange ? originChoice(settingKey, setting, currentSettings()) : undefined;
   const line = (setting.definition ?? setting.ineffective.at(0))?.line;
   const nothing = canChange ? 'This setting has no value yet' : 'This theme does not set it';
   return (
@@ -117,4 +118,4 @@ export function SettingMenu({ settingKey, setting, settings, canChange, onChoose
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

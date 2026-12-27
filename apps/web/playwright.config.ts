@@ -114,6 +114,7 @@ const PREVIEW_TIMING_SPECS = [
   '**/preview-adaptive-delay.spec.ts',
   '**/preview-refresh-guarantee.spec.ts',
   '**/preview-file-switch.spec.ts',
+  '**/theme-control-speed.spec.ts',
 ];
 
 export default defineConfig({

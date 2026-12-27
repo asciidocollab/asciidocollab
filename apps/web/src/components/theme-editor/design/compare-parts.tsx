@@ -34,7 +34,7 @@ export function LevelsSideBySide({ entries, design }: PartsProperties): React.JS
         {entries.map(({ key, setting }) => (
           <div key={key} data-setting={key} className="min-w-0 space-y-1">
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <OriginIcon origin={originText(setting, design.settings)} />
+              <OriginIcon {...originText(setting, design.settings)} />
               {setting.fact.part}
             </span>
             <div data-control>

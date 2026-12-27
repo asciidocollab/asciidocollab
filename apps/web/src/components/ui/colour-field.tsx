@@ -49,7 +49,7 @@ export interface ColourFieldProperties {
   // Given where a colour can be left out.
   onNone?: () => void;
   // Colours to pick with one press.
-  swatches?: readonly string[];
+  swatches?: () => readonly string[];
   // Shows the colour area at once, for a field that is in a popup already.
   open?: boolean;
   // Why it cannot be changed.

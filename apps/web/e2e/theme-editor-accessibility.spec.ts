@@ -12,9 +12,8 @@ const THEME = 'extends: default\nbase:\n  font-color: 114477\n  font-size: 11\nr
 const focusedName = (page: Page): Promise<{ readonly name: string; readonly isInPanel: boolean; readonly isVisible: boolean }> =>
   page.evaluate(() => {
     const element = document.activeElement;
-    const text = (id: string) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? '';
     const labels = element instanceof HTMLInputElement ? [...(element.labels ?? [])].map((label) => label.textContent ?? '') : [];
-    const name = element?.getAttribute('aria-label') ?? (element?.getAttribute('aria-labelledby')?.split(' ').map((id) => text(id)).join(' ') || labels.join(' ') || (element?.textContent ?? ''));
+    const name = element?.getAttribute('aria-label') ?? (element?.getAttribute('aria-labelledby')?.split(' ').map((id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? '').join(' ') || labels.join(' ') || (element?.textContent ?? ''));
     const box = element?.getBoundingClientRect();
     const panel = document.querySelector('#theme-design-panel');
     const top = box === undefined ? null : document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -26,18 +25,15 @@ const faintTexts = (page: Page, selector: string): Promise<string[]> =>
   page.locator(selector).evaluate((part) => {
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     if (context === null) throw new Error('This browser draws nothing.');
-    /** What is seen when the colours are laid over each other, the last one on top. */
-    const seen = (colours: readonly string[]): number[] => {
+    /** How light it is where the colours are laid over each other, the last one on top. */
+    const lightness = (colours: readonly string[]): number => {
       context.fillStyle = '#fff';
       context.fillRect(0, 0, 1, 1);
       for (const colour of colours) {
         context.fillStyle = colour;
         context.fillRect(0, 0, 1, 1);
       }
-      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
-    };
-    const luminance = (colour: readonly number[]): number => {
-      const [red, green, blue] = colour.map((channel) => (channel / 255 <= 0.040_45 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4));
+      const [red, green, blue] = [...context.getImageData(0, 0, 1, 1).data].map((channel) => (channel / 255 <= 0.040_45 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4));
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     };
     const faint: string[] = [];
@@ -46,7 +42,7 @@ const faintTexts = (page: Page, selector: string): Promise<string[]> =>
       if (text === '' || element.closest('[aria-hidden="true"], :disabled, [aria-disabled="true"], .sr-only') !== null || !element.checkVisibility()) continue;
       const behind: string[] = [];
       for (let at: Element | null = element; at !== null; at = at.parentElement) behind.unshift(getComputedStyle(at).backgroundColor);
-      const [low, high] = [luminance(seen(behind)), luminance(seen([...behind, getComputedStyle(element).color]))].toSorted((a, b) => a - b);
+      const [low, high] = [lightness(behind), lightness([...behind, getComputedStyle(element).color])].toSorted((a, b) => a - b);
       const ratio = (high + 0.05) / (low + 0.05);
       if (ratio < 4.5) faint.push(`${text}: ${ratio.toFixed(2)}`);
     }
@@ -97,7 +93,7 @@ for (const { colorScheme, width, label } of VARIANTS) {
       for (let stop = await focusedName(page); stop.isInPanel; stop = await focusedName(page)) {
         expect(stop.name, `after ${names.at(-1)}`).toMatch(/\S/);
         // The tooltip of the stop before it can lie over it while it fades.
-        await expect.poll(async () => (await focusedName(page)).isVisible, { message: `after ${names.at(-1)}` }).toBe(true);
+        await expect.poll(() => focusedName(page), { message: `after ${names.at(-1)}` }).toMatchObject({ isVisible: true });
         names.push(stop.name);
         expect(names.length).toBeLessThan(200);
         await page.keyboard.press('Tab');

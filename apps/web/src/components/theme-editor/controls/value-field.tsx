@@ -81,7 +81,7 @@ function ColourValue({ form, shown, onText, label, theme, inline, disabledReason
       aria-describedby={describedBy}
       state={colourState(shown, invalid)}
       text={shown.text === TRANSPARENT ? 'None' : shown.text}
-      swatches={theme.palette}
+      swatches={() => theme.palette}
       open={inline}
       disabledReason={disabledReason}
       onPick={onText}

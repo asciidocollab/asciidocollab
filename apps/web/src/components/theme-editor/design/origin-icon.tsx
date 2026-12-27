@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { CircleHelp, CircleOff, CornerDownRight, Equal, Link2, Minus, PenLine, type LucideIcon } from 'lucide-react';
 import { Tooltip } from '@/components/ui/tooltip';
 import type { OriginKind, OriginText } from '@/lib/theme-editing/setting-origin';
@@ -18,7 +19,7 @@ const ICONS: Readonly<Record<OriginKind, readonly [LucideIcon, string]>> = {
 };
 
 /** Where a value comes from, as an icon that says so in a tooltip and to assistive technology. */
-export function OriginIcon({ origin: { kind, text } }: { origin: OriginText }): React.JSX.Element {
+export const OriginIcon = memo(function OriginIcon({ kind, text }: OriginText): React.JSX.Element {
   const [Icon, tone] = ICONS[kind];
   return (
     <Tooltip content={text}>
@@ -29,4 +30,4 @@ export function OriginIcon({ origin: { kind, text } }: { origin: OriginText }): 
       </span>
     </Tooltip>
   );
-}
+});

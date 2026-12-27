@@ -6,6 +6,8 @@ import type { SettingControlProperties } from '../controls/setting-control';
 export interface DesignTheme {
   /** Every setting by dotted name. */
   readonly settings: Settings;
+  /** The settings of the moment, for what is worked out only when it is opened. It never changes, so a part of a row that has it is not drawn again with every change. */
+  readonly currentSettings: () => Settings;
   /** Every setting there is, with those of the enabled extensions. */
   readonly facts: readonly SettingFact[];
   /** What the file says, and where. */

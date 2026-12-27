@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { SettingFact } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import { keepUnchanged, showsTheSame } from '@/lib/theme-editing/keep-unchanged';
 import { settingGroups, settingSearch } from '@/lib/theme-editing/setting-lists';
 import { isWritten } from '@/lib/theme-editing/setting-origin';
 import { previewThemeChange } from '@/lib/theme-editing/parent-change';
@@ -59,6 +60,46 @@ export interface DesignViewProperties {
 const MARKED_MS = 1500;
 
 /**
+ * Hold on to everything that a change of the file leaves as it was, so that a press on one control draws that
+ * control again and not the hundreds of others.
+ *
+ * @param effective - The theme of the moment.
+ * @param onEdit - Changes the file of the moment.
+ * @returns What the rows are drawn from. Its functions, and what the theme only judges with, are always those of the moment.
+ */
+function useShownTheme({ settings, theme }: EffectiveTheme, onEdit: DesignViewProperties['onEdit']) {
+  const latest = useRef({ settings, theme, onEdit });
+  const shown = useRef(settings);
+  const shownFamilies = useRef(theme.families);
+  latest.current = { settings, theme, onEdit };
+  const kept = useMemo(() => (shown.current = keepUnchanged(shown.current, settings)), [settings]);
+  if (!showsTheSame(shownFamilies.current, theme.families)) shownFamilies.current = theme.families;
+  const families = shownFamilies.current;
+
+  const { path, projectFonts } = theme;
+  const shownTheme = useMemo<EffectiveTheme['theme']>(
+    () => ({
+      families,
+      path,
+      projectFonts,
+      get fonts() {
+        return latest.current.theme.fonts;
+      },
+      get values() {
+        return latest.current.theme.values;
+      },
+      get palette() {
+        return latest.current.theme.palette;
+      },
+    }),
+    [families, path, projectFonts],
+  );
+  const currentSettings = useCallback(() => latest.current.settings, []);
+  const edit = useCallback<DesignViewProperties['onEdit']>((change, adjustment) => latest.current.onEdit(change, adjustment), []);
+  return { settings: kept, currentSettings, shownTheme, edit };
+}
+
+/**
  * A theme as controls, in the groups of the document they change. The file stays the one record: every
  * control shows what it says and changes only its own value in it.
  *
@@ -66,12 +107,13 @@ const MARKED_MS = 1500;
  * @returns The list of the theme's own settings or of all, with a search over both.
  */
 export function DesignView({ effective, facts, state, onEdit, disabledReason, onShowInYaml, onProposeParent, isEqualFolded, onFoldEqual }: DesignViewProperties): React.JSX.Element {
-  const { text, files, settings, theme, source, problem } = effective;
+  const { text, files, theme, source, problem } = effective;
+  const { settings, currentSettings, shownTheme, edit } = useShownTheme(effective, onEdit);
   const isUnreadable = problem !== undefined;
   const [message, setMessage] = useState('');
   // The same words twice in a row are said twice only if the text differs.
   const announce = useCallback((text: string) => setMessage((before) => (before === text ? `${text}\u00A0` : text)), []);
-  const design = useMemo<DesignTheme>(() => ({ settings, facts, source, theme, onEdit, disabledReason: isUnreadable ? refusalText({ reason: 'unreadable' }) : disabledReason, onShowInYaml, announce }), [isUnreadable, settings, facts, source, theme, onEdit, disabledReason, onShowInYaml, announce]);
+  const design = useMemo<DesignTheme>(() => ({ settings, currentSettings, facts, source, theme: shownTheme, onEdit: edit, disabledReason: isUnreadable ? refusalText({ reason: 'unreadable' }) : disabledReason, onShowInYaml, announce }), [isUnreadable, settings, currentSettings, facts, source, shownTheme, edit, disabledReason, onShowInYaml, announce]);
   const groups = useMemo(() => settingGroups(settings), [settings]);
   const count = useMemo(() => groups.flatMap(({ entries }) => entries).filter(({ setting }) => isWritten(setting)).length, [groups]);
 
@@ -180,7 +222,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
               parents={parentsText(source)}
               isFolded={isEqualFolded}
               onFold={onFoldEqual}
-              onPreview={(edit) => previewThemeChange({ text, path: theme.path, files, facts, settings, families: theme.families }, edit)}
+              onPreview={(edit) => previewThemeChange({ text, path: theme.path, files, facts, settings: effective.settings, families: theme.families }, edit)}
               onBaseOnDefault={source.parents.length === 0 ? () => onProposeParent(DEFAULT_PARENT) : undefined}
             />
           )}
