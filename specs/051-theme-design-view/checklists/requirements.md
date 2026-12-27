@@ -32,4 +32,3 @@
 ## Notes
 
 - "YAML" is named because it is the format members see in the file and in the existing editor, not an implementation choice.
-- One default awaits the owner's confirmation; it is listed first under Assumptions and is being settled in `/speckit-clarify`.
