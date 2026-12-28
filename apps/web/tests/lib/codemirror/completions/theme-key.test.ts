@@ -60,7 +60,7 @@ describe('theme key completion — keys', () => {
   it('describes a setting and states its default', () => {
     const result = complete('page:\n  lay');
     const layout = result?.options.find((option) => option.label === 'layout');
-    expect(layout?.detail).toBe('default: portrait');
+    expect(layout?.detail).toBe('default theme: portrait');
     expect(layout?.info).toMatch(/upright|sideways|portrait/i);
   });
 
@@ -144,19 +144,27 @@ describe('theme key completion — names the author chooses', () => {
 });
 
 /** Complete against a catalogue widened by an enabled extension. */
-function completeWith(
+function optionsWith(
   settings: readonly SettingFact[],
   text: string,
-): string[] {
+): CompletionResult['options'] {
   const widened = createThemeKeyCompletionSource(() => settings);
   const state = EditorState.create({ doc: text, selection: { anchor: text.length } });
   const context = { state, pos: text.length, explicit: false } as unknown as CompletionContext;
   const result = widened(context) as CompletionResult | null;
-  return result?.options.map((option) => option.label) ?? [];
+  return result?.options ?? [];
 }
+
+/** The labels of those completions. */
+const completeWith = (settings: readonly SettingFact[], text: string): string[] => optionsWith(settings, text).map(({ label }) => label);
 
 describe('theme key completion — extension-contributed settings', () => {
   const CONTRIBUTED = contributedSetting('paragraph-numbering.font-color', 'colour', 'Colour of the generated paragraph number.');
+
+  it('shows the default of an extension as such, not as one of the default theme', () => {
+    const [option] = optionsWith([{ ...CONTRIBUTED, defaultValue: '112233' }], 'paragraph-numbering:\n  font-');
+    expect(option?.detail).toBe('default: 112233');
+  });
 
   it('does not offer an extension’s settings while it is disabled', () => {
     // Completing a key nothing will read is worse than not offering it: the author gets no feedback

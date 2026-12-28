@@ -10,7 +10,7 @@
  * a value that is not accepted gets a plain button, since a wrong colour is worse than none.
  */
 import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, closeHoverTooltips, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { judgeKey, judgeValue, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { settingName } from '@/lib/theme-editing/setting-text';
 import { screenColour } from '@/lib/theme-editing/theme-palette';
@@ -106,7 +106,7 @@ class ValueButton extends WidgetType {
     return place.settingKey === this.place.settingKey && place.colour === this.place.colour && place.name === this.place.name;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const { settingKey, name, colour } = this.place;
     const button = document.createElement('button');
     button.type = 'button';
@@ -125,7 +125,11 @@ class ValueButton extends WidgetType {
     }
     // The cursor stays where it is, for the member to come back to.
     button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('click', () => this.open(settingKey));
+    button.addEventListener('click', () => {
+      // The explanation of the value would lie beside its control, or under it.
+      view.dispatch({ effects: closeHoverTooltips });
+      this.open(settingKey);
+    });
     return button;
   }
 

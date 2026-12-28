@@ -17,9 +17,10 @@ import { themeCursorContext } from '@/lib/codemirror/theme/theme-yaml';
 /** Supplies the settings currently valid, which widens when a project enables an extension. */
 export type ThemeSettingsGetter = () => readonly SettingFact[];
 
-/** The `detail` line shown beside a completion: its default, so the author sees what they are changing. */
+/** The `detail` line shown beside a completion: its value in the default theme, or an extension's default. */
 function detailOf(descriptor: SettingFact): string | undefined {
-  return descriptor.defaultValue === undefined ? undefined : `default: ${descriptor.defaultValue}`;
+  if (descriptor.defaultValue === undefined) return undefined;
+  return `${descriptor.contributedBy === undefined ? 'default theme' : 'default'}: ${descriptor.defaultValue}`;
 }
 
 /** The admonitions every document can use. Custom ones exist too, but only their author knows them. */

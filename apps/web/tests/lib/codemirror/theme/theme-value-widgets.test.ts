@@ -1,7 +1,8 @@
 /* @jest-environment jsdom */
 import { EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, activateHover, hasHoverTooltips } from '@codemirror/view';
 import { extensionThemeSettings } from '@asciidocollab/shared/theme';
+import { createThemeKeyHover } from '@/lib/codemirror/theme/theme-key-hover';
 import { themeSourceField } from '@/lib/codemirror/theme/theme-source-field';
 import {
   createThemeValueWidgets,
@@ -207,6 +208,17 @@ describe('createThemeValueWidgets', () => {
     const view = mount(undefined, 0, `base:\n  font-family: "${name}"\n`);
     expect(view.contentDOM.querySelector('[style*="font-family"], [style*="position"], .cm-theme-font')).toBeNull();
     expect(button(view, 'Change Text, font')).toBeDefined();
+  });
+
+  it('closes the explanation of the value when its control opens', () => {
+    const text = 'heading:\n  font-color: 191970\n';
+    const extensions = [createThemeKeyHover(() => []), createThemeValueWidgets(() => [], jest.fn())];
+    const view = new EditorView({ state: EditorState.create({ doc: text, extensions }), parent: document.body });
+    activateHover(view, text.indexOf('font-color'), 1);
+    expect(hasHoverTooltips(view.state)).toBe(true);
+    view.contentDOM.querySelector<HTMLButtonElement>('button')?.click();
+    expect(hasHoverTooltips(view.state)).toBe(false);
+    view.destroy();
   });
 
   it('opens the control of the value that is pressed, and leaves the cursor where it is', () => {

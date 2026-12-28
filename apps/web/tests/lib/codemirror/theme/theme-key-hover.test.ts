@@ -143,7 +143,7 @@ describe('themeHoverLines', () => {
       'page_layout',
       'Whether pages are upright or on their side.',
       'Accepts one of portrait or landscape.',
-      'Default: portrait',
+      'In the default theme: portrait',
     ]);
   });
 
@@ -151,6 +151,12 @@ describe('themeHoverLines', () => {
     const text = 'demo:\n  mode: wide\n';
     const hover = themeHoverAt(text, offsetOf(text, 'mode'), [contributedSetting('demo.mode', 'keyword', 'How it is drawn.')]);
     expect(themeHoverLines(hover!)).toEqual(['demo.mode', 'How it is drawn.', 'Contributed by the demo-extension extension.']);
+  });
+
+  it('calls the value of an extension its default, as the default theme does not have it', () => {
+    const text = 'demo:\n  mode: wide\n';
+    const setting = { ...contributedSetting('demo.mode', 'keyword', 'How it is drawn.'), defaultValue: 'narrow' };
+    expect(themeHoverLines(themeHoverAt(text, offsetOf(text, 'mode'), [setting])!)).toContain('Default: narrow');
   });
 
   it('never yields an empty line for any key in the catalogue', () => {
@@ -170,7 +176,7 @@ describe('themeHoverLines', () => {
   it('shows the renderer default, so the author sees what they are changing from', () => {
     const withDefault = themeSettingFacts().find((setting) => setting.defaultValue !== undefined);
     expect(themeHoverLines(hoverFor(withDefault!.key)!)).toContainEqual(
-      `Default: ${withDefault!.defaultValue}`,
+      `In the default theme: ${withDefault!.defaultValue}`,
     );
   });
 });

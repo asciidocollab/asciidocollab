@@ -90,7 +90,8 @@ export function themeHoverLines(hover: ThemeHover): string[] {
   const accepted = acceptedText(fact);
   const lines = [key, fact.description];
   if (accepted !== undefined) lines.push(`Accepts ${accepted}.`);
-  if (fact.defaultValue !== undefined) lines.push(`Default: ${fact.defaultValue}`);
+  // Not simply “default”: that is what the theme this one is based on has, which can be something else.
+  if (fact.defaultValue !== undefined) lines.push(`${fact.contributedBy === undefined ? 'In the default theme' : 'Default'}: ${fact.defaultValue}`);
   if (fact.contributedBy !== undefined) lines.push(`Contributed by the ${fact.contributedBy} extension.`);
   return lines;
 }
