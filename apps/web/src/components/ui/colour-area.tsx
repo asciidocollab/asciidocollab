@@ -77,10 +77,17 @@ export function ColourArea({ label, value, swatches, onChange, onChangeEnd }: Co
     setPicked(next.strength === 0 ? { ...next, hue: picked.hue } : next);
   }
   shown.current = value;
+  // The colour as it is after the last movement, which can come before the area is drawn with it.
+  const latest = React.useRef(value);
+  latest.current = value;
 
   const pick = (next: Hsv) => {
     setPicked(next);
-    onChange(hsvToHex(next));
+    const colour = hsvToHex(next);
+    // At the end of a part, or along the hues of a grey, the colour stays and is no choice.
+    if (colour === latest.current?.toUpperCase()) return;
+    latest.current = colour;
+    onChange(colour);
   };
   const { hue, strength, brightness } = picked;
   const isKeyDown = React.useRef(false);
@@ -90,10 +97,7 @@ export function ColourArea({ label, value, swatches, onChange, onChangeEnd }: Co
       if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(next, event.key)) return;
       event.preventDefault();
       isKeyDown.current = true;
-      const moved = next[event.key];
-      // At the end of a part, or along the hues of a grey, the colour stays and is no choice.
-      if (hsvToHex(moved) === value?.toUpperCase()) setPicked(moved);
-      else pick(moved);
+      pick(next[event.key]);
     },
     onKeyUp: (event: React.KeyboardEvent) => {
       if (!event.key.startsWith("Arrow")) return;

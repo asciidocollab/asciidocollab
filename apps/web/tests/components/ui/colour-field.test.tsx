@@ -118,6 +118,29 @@ describe('ColourArea', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['333333', HUE, 50, 0],
+    ['ff0000', AREA, 100, 0],
+    ['000000', AREA, 50, 100],
+  ])('picks nothing when a drag leaves %s as it is', (value, name, x, y) => {
+    const onChange = jest.fn();
+    render(<ColourArea label="Text colour" value={value} onChange={onChange} onChangeEnd={jest.fn()} />);
+    pointer(asDraggable(name), 'pointerdown', x, y);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('slider', { name: HUE })).toHaveAttribute('aria-valuenow', name === HUE ? '180' : '0');
+  });
+
+  it('picks the first colour again when a drag comes back to it before the page is drawn', () => {
+    const onChange = jest.fn();
+    render(<ColourArea label="Text colour" value="FF0000" onChange={onChange} onChangeEnd={jest.fn()} />);
+    const area = asDraggable(AREA);
+    act(() => {
+      pointer(area, 'pointerdown', 50, 0);
+      pointer(area, 'pointermove', 100, 0);
+    });
+    expect(onChange.mock.calls).toEqual([['FF8080'], ['FF0000']]);
+  });
+
   it('follows a colour that changes elsewhere, and keeps the hue when that is a grey', () => {
     render(<Area start="0000FF" />);
     fireEvent.change(screen.getByLabelText('From outside'), { target: { value: '00FF00' } });
