@@ -35,7 +35,10 @@ export interface SettingControlProperties {
 }
 
 /** An edit that sets a value, and is not made over a newer one. */
-type ValueEdit = Extract<ThemeEdit, { value: ThemeValue }>;
+type ValueEdit = Extract<ThemeEdit, { seen?: unknown }>;
+
+/** What an edit sets, in the words of the file. */
+const enteredIn = (change: ValueEdit): string => textOf(change.kind === 'use-project-font' ? change.font.name : change.value);
 
 /** Stands in a list of words for what is typed instead. No word of the renderer has a space in front. */
 const OTHER = ' other';
@@ -71,7 +74,7 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
   const [overtaken, setOvertaken] = useState<ValueEdit>();
   const valueNow = seenText(setting, overtaken?.kind === 'set-part' ? overtaken.part : undefined);
   // It stays while the newer value changes further, as when a colleague types it, and is answered when both are the same.
-  const question = overtaken !== undefined && textOf(overtaken.value) !== valueNow ? overtaken : undefined;
+  const question = overtaken !== undefined && enteredIn(overtaken) !== valueNow ? overtaken : undefined;
 
   const say = (text: string | undefined) => setProblem(text === undefined ? undefined : { text, at: latest.current.text });
   const moved = useRef<{ readonly by: symbol | undefined; readonly text: string }>(undefined);
@@ -80,8 +83,8 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
     // A movement that goes on after a pause can be ahead of what is shown. It may replace what it wrote itself.
     const isOwn = 'refused' in result && result.refused.reason === 'changed' && adjustment !== undefined && moved.current?.by === adjustment && result.refused.text === moved.current.text;
     if (isOwn && 'seen' in change) result = latest.current.onEdit({ ...change, seen: undefined }, adjustment);
-    if (!('refused' in result) && 'value' in change) moved.current = { by: adjustment, text: textOf(change.value) };
-    const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'value' in change;
+    if (!('refused' in result) && 'seen' in change) moved.current = { by: adjustment, text: enteredIn(change) };
+    const isOvertaken = 'refused' in result && result.refused.reason === 'changed' && 'seen' in change;
     setOvertaken(isOvertaken ? change : undefined);
     say(isOvertaken ? undefined : ('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined));
   };
@@ -137,7 +140,7 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
           if (value !== undefined) setValue(value, adjustment);
         }}
         onFont={setValue}
-        onProjectFont={(font) => apply({ kind: 'use-project-font', key: settingKey, font })}
+        onProjectFont={(font) => apply({ kind: 'use-project-font', key: settingKey, font, seen: { text: seenText(setting) } })}
       />
     );
   };
@@ -197,7 +200,7 @@ interface OvertakenProperties {
 
 /** Asks which value counts, when one came into the file while the member entered another. */
 function Overtaken({ by, change, onKeep, onUse }: OvertakenProperties) {
-  const entered = textOf(change.value);
+  const entered = enteredIn(change);
   return (
     <div role="alert" className="space-y-1 text-xs text-[hsl(var(--warning))]">
       <p className="break-words">{`This ${by === undefined ? 'was reset' : `changed to ${by}`} while you entered ${entered}.`}</p>

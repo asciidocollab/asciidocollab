@@ -60,7 +60,7 @@ export type ThemeEdit =
   /** Base the theme on other themes, given as the renderer expects their names. */
   | { readonly kind: 'set-parents'; readonly parents: readonly string[] }
   /** Set a font that the theme may not have yet, and declare it if so. */
-  | { readonly kind: 'use-project-font'; readonly key: string; readonly font: DeclaredFont };
+  | { readonly kind: 'use-project-font'; readonly key: string; readonly font: DeclaredFont; readonly seen?: SeenValue };
 
 /** Why a change is not made. */
 export type ThemeEditRefusal =
@@ -217,9 +217,14 @@ class Planner {
     if (target.flat === FONTS_KEY) return NO_SUCH_VALUE;
     const definition = this.definitionOf(target.flat);
     if (edit.kind !== 'set-value') return definition?.indirect ? { refused: { reason: 'shared', line: definition.line } } : this.setPart(target, definition, edit);
+    return this.refusedNewer(target, edit.value, edit.seen) ?? this.write(target, edit.value);
+  }
+
+  /** The reason against a value, when the file has another one by now than the member saw. */
+  refusedNewer(target: Target, value: ThemeValue, seen: SeenValue | undefined): Refusal | undefined {
+    const definition = this.definitionOf(target.flat);
     const now = definition === undefined ? undefined : definitionText(definition);
-    if (isNewer(edit.seen, now) && !sameValue(definition?.value, edit.value)) return { refused: { reason: 'changed', text: now } };
-    return this.write(target, edit.value);
+    return isNewer(seen, now) && !sameValue(definition?.value, value) ? { refused: { reason: 'changed', text: now } } : undefined;
   }
 
   /** Make a value another one, and leave alone the parts of it that stay. */
@@ -585,13 +590,16 @@ function inOrder(text: string, steps: ReadonlyArray<(now: string) => ThemeEditPl
 }
 
 /** Plan a setting together with the font it names. */
-function planFont(text: string, source: ThemeSource, { key, font }: Extract<ThemeEdit, { font: DeclaredFont }>, context: Required<ThemeEditContext>): Planned {
+function planFont(text: string, source: ThemeSource, { key, font, seen }: Extract<ThemeEdit, { font: DeclaredFont }>, context: Required<ThemeEditContext>): Planned {
   const { facts, settings, families } = context;
   const setting = targetOf(key, facts);
   if (setting === undefined) return { refused: { reason: 'unknown-setting' } };
   const available = [...source.families, ...families];
   const same = available.find((family) => hasFiles(family, font));
-  if (same !== undefined) return new Planner(text, source, facts, settings).write(setting, same.name);
+  const planner = new Planner(text, source, facts, settings);
+  const refusal = planner.refusedNewer(setting, same?.name ?? font.name, seen);
+  if (refusal !== undefined) return refusal;
+  if (same !== undefined) return planner.write(setting, same.name);
 
   // One of its fonts could have the same name.
   if (lacksParents(settings)) return PARENT_UNKNOWN;

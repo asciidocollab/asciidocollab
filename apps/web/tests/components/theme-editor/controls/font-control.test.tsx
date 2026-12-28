@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
 import type { ProjectFont } from '@/lib/theme-editing/project-fonts';
+import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import { EditableTheme } from '../../../helpers/editable-theme';
 import { openOptions, pickOption } from '../../../helpers/select';
 
@@ -51,6 +52,21 @@ describe('choosing a font', () => {
     // It is one of the theme now, and is not offered a second time.
     expect(screen.getAllByRole('option', { name: 'Brand' })).toHaveLength(1);
     expect(screen.queryByRole('group', { name: 'Fonts in this project' })).toBeNull();
+  });
+
+  it('asks before a font of the project replaces one that a colleague chose at the same moment', () => {
+    const start = 'extends: default\nbase:\n  font-family: Noto Serif\n';
+    const onEdit = jest.fn((): ThemeChangeResult => ({ done: true }));
+    onEdit.mockReturnValueOnce({ refused: { reason: 'changed', text: 'Courier' } });
+    render(<EditableTheme settingKey="base.font-family" start={start} projectFonts={choices()} onEdit={onEdit} />);
+    pickOption(box(), 'Brand');
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'use-project-font', seen: { text: 'Noto Serif' } }), undefined);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Somebody else' }), { target: { value: start.replace('Noto Serif', 'Courier') } });
+    expect(screen.getByRole('alert')).toHaveTextContent('This changed to Courier while you entered Brand.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use Brand' }));
+    expect(onEdit).toHaveBeenLastCalledWith({ kind: 'use-project-font', key: 'base.font-family', font: BRAND, seen: undefined }, undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says nothing of styles for a font that has them all, nor of a project it does not know', () => {

@@ -13,10 +13,12 @@ interface EditableThemeProperties extends Pick<SettingControlProperties, 'settin
   projectFonts?: ProjectFontChoices;
   /** The themes in other folders that are based on it. */
   basedOnThis?: readonly string[];
+  /** Takes the changes instead of the file. */
+  onEdit?: SettingControlProperties['onEdit'];
 }
 
 /** The control of one setting over a theme file in memory, whose text is shown beside it. */
-export function EditableTheme({ start, projectFonts, basedOnThis = [], ...control }: EditableThemeProperties) {
+export function EditableTheme({ start, projectFonts, basedOnThis = [], onEdit, ...control }: EditableThemeProperties) {
   const [text, setText] = useState(start);
   const chain = projectThemeChain('my-theme.yml', text, {});
   const settings = effectiveSettings({ source: readThemeSource(text), chain });
@@ -29,7 +31,8 @@ export function EditableTheme({ start, projectFonts, basedOnThis = [], ...contro
         {...control}
         setting={setting}
         theme={{ families: fontFamilies, path: 'my-theme.yml', projectFonts, basedOnThis, fonts: new Set(fontFamilies.map(({ name }) => name)), values, palette: ['1A4E8A'] }}
-        onEdit={(edit) => {
+        onEdit={(edit, adjustment) => {
+          if (onEdit !== undefined) return onEdit(edit, adjustment);
           const plan = planThemeEdit(text, edit, { facts: themeSettingFacts(), settings, families: fontFamilies });
           if ('refused' in plan) return plan;
           setText(applyTextEdits(text, plan.edits));

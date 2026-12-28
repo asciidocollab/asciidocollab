@@ -1,5 +1,5 @@
 import { effectiveSettings, loadThemeChain, readThemeSource, resolveThemeChain } from '@asciidocollab/shared/theme';
-import { planThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { planThemeEdit, type SeenValue } from '@/lib/theme-editing/plan-theme-edit';
 import type { DeclaredFont } from '@/lib/theme-editing/project-fonts';
 import { applyTextEdits } from '@/lib/theme-editing/theme-text';
 
@@ -11,9 +11,9 @@ function chainOf(text: string, files: Readonly<Record<string, string>>) {
 }
 
 /** The file with the font for a setting, or the reason against it. */
-function use(text: string, { font = BRAND, key = 'base.font-family', files = {} }: { font?: DeclaredFont; key?: string; files?: Readonly<Record<string, string>> } = {}) {
+function use(text: string, { font = BRAND, key = 'base.font-family', files = {}, seen }: { font?: DeclaredFont; key?: string; files?: Readonly<Record<string, string>>; seen?: SeenValue } = {}) {
   const chain = chainOf(text, files);
-  const plan = planThemeEdit(text, { kind: 'use-project-font', key, font }, { settings: effectiveSettings({ source: readThemeSource(text), chain }), families: resolveThemeChain(chain).result.fontFamilies });
+  const plan = planThemeEdit(text, { kind: 'use-project-font', key, font, seen }, { settings: effectiveSettings({ source: readThemeSource(text), chain }), families: resolveThemeChain(chain).result.fontFamilies });
   return 'refused' in plan ? plan.refused : applyTextEdits(text, plan.edits);
 }
 
@@ -26,6 +26,18 @@ describe('using a font of the project', () => {
 
     expect(after).toBe(`extends: default\nbase:\n  font-family: Brand # body\nfont:\n  catalog:\n    merge: true\n    Brand:\n${STYLES}`);
     expect(fontsOf(after)).toEqual(expect.arrayContaining(['Noto Serif', 'M+ 1mn', 'Brand']));
+  });
+
+  it('does not replace a font that came into the file after the member saw it', () => {
+    const now = 'extends: default\nbase:\n  font-family: Courier\n';
+    expect(use(now, { seen: { text: 'Noto Serif' } })).toEqual({ reason: 'changed', text: 'Courier' });
+    expect(use(now, { seen: { text: undefined } })).toEqual({ reason: 'changed', text: 'Courier' });
+    expect(use('extends: default\n', { seen: { text: 'Courier' } })).toEqual({ reason: 'changed', text: undefined });
+    expect(use(now, { seen: { text: 'Courier' } })).toContain('font-family: Brand');
+
+    // A colleague chose the same.
+    const same = `extends: default\nfont:\n  catalog:\n    merge: true\n    Brand:\n${STYLES}base:\n  font-family: Brand\n`;
+    expect(use(same, { seen: { text: undefined } })).toBe(same);
   });
 
   it('works in a file that has nothing yet, and under a name that needs quotes', () => {
