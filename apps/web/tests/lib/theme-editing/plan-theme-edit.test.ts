@@ -123,6 +123,7 @@ describe('a text that keeps the blank lines behind it', () => {
   });
 
   it('is not needed for a text whose last line has no end', () => {
+    expect(change('x:\n  - |\n    One', set('base.font-size', 9))).toBe('x:\n  - |\n    One\nbase:\n  font-size: 9');
     expect(change('x: |\n  One', set('base.font-size', 9))).toBe('x: |\n  One\nbase:\n  font-size: 9');
     expect(change('x: |+\n  One', set('base.font-size', 9))).toBe('x: |+\n  One\nbase:\n  font-size: 9');
   });
@@ -406,6 +407,8 @@ describe('what is refused', () => {
     ['a reset of a setting that there is not', '', reset('base.font-size', 'base.bananas'), { reason: 'unknown-setting' }],
     ['a value with an anchor', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', set('base.font-size', 1), { reason: 'shared', line: 2 }],
     ['a value that stands for another one', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', set('code.font-size', 1), { reason: 'shared', line: 4 }],
+    ['one side of a margin with an anchor', 'page:\n  margin: [&a 20, 30, 40, 50]\ncode:\n  padding: *a\n', setPart('page.margin', 0, 25), { reason: 'shared', line: 2 }],
+    ['another side of it', 'page:\n  margin: [&a 20, 30, 40, 50]\ncode:\n  padding: *a\n', set('page.margin', [20, 30, 40, 5]), { reason: 'shared', line: 2 }],
     ['the reset of a value with an anchor', 'base:\n  font-size: &size 12\ncode:\n  font-size: *size\n', reset('base.font-size'), { reason: 'shared', line: 2 }],
     ['an addition to a heading with an anchor', 'base: &text\n  font-size: 12\ncode:\n  <<: *text\n', set('base.font-color', 'AA0000'), { reason: 'shared', line: 1 }],
     ['a value that a merge brings in', 'base: &text\n  font-size: 12\ncode:\n  <<: *text\n', set('code.font-size', 1), { reason: 'shared', line: 4 }],

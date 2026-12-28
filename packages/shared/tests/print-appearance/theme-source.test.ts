@@ -185,6 +185,18 @@ describe('settings written once for several places', () => {
     expect(new Map(counted(text))).toEqual(parsed(text));
   });
 
+  it.each([
+    ['a list', 'x: [&a 20, 30]\ny: *a\n'],
+    ['a list in a list', 'x: [[1, &a 20], 30]\ny: *a\n'],
+    ['a list with a line for each', 'x:\n  - 20\n  - &a 30\ny: *a\n'],
+  ])('says that %s cannot be changed by itself when another setting takes a value from it', (_name, text) => {
+    expect(one(text, 'x')).toMatchObject({ indirect: true });
+  });
+
+  it('lets a list be changed that takes a value from elsewhere', () => {
+    expect(one('y: &a 20\nx: [*a, !!int 30]\n', 'x')).toMatchObject({ indirect: false, value: [20, 30] });
+  });
+
   it('lets a value be changed that is marked as a text, and points behind the mark', () => {
     const text = "x: !!str '2024'\ny: &y !!str '2024'\n";
     expect(one(text, 'x')).toMatchObject({ indirect: false, value: '2024', text: "'2024'" });

@@ -9,7 +9,7 @@
  * file, and somebody who changes it wonders why the PDF stays the same.
  */
 
-import { isAlias, isMap, isNode, isScalar, isSeq, type Pair, type YAMLMap } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, isSeq, visit, type Pair, type YAMLMap } from 'yaml';
 import { judgeKey } from '../render-config/theme-catalogue';
 import type { SettingFact } from '../render-config/setting-fact';
 import { DEPRECATED_THEME_CATEGORIES } from './deprecated-keys.generated';
@@ -136,6 +136,19 @@ function isMarked(node: unknown): boolean {
   return isAlias(node) || (isNode(node) && (node.anchor !== undefined || (node.tag !== undefined && !(isScalar(node) && node.tag === TEXT_TAG))));
 }
 
+/** Whether another place may use a part of a value, such as one number of a list. */
+function hasSharedPart(node: unknown): boolean {
+  let found = false;
+  if (isMap(node) || isSeq(node)) {
+    visit(node, {
+      Value: (_key, { anchor }) => {
+        found ||= anchor !== undefined;
+      },
+    });
+  }
+  return found;
+}
+
 /** Where a theme says something about an icon. */
 interface IconPlace {
   readonly line: number;
@@ -243,7 +256,7 @@ class PlaceReader {
     // The value of an icon's property is one value, whatever is in it.
     if (!isMap(value) || outer.startsWith(ADMONITION_ICON_PREFIX)) {
       const name = isFontName ? key : (deprecatedLeafKey(key) ?? key);
-      const place = this.placeOf(entry.at, name, path, indirect, replacedBy);
+      const place = this.placeOf(entry.at, name, path, indirect || hasSharedPart(entry.value), replacedBy);
       const from = this.definitions.length;
       this.definitions.push({ ...place, ...this.valueOf(entry.at, value) });
       if (isSeq(value) && isIcon) this.startIcon(key, { line: place.line, from, to: from + 1 });

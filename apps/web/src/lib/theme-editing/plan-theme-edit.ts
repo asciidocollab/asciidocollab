@@ -531,15 +531,15 @@ function isHeadingOf(definition: ThemeDefinition, keys: ReadonlySet<string>): bo
   return definition.text === '' && [...keys].some((key) => key.startsWith(`${definition.key}_`));
 }
 
-/** A text with all its blank lines. Whether its last line has an end depends on whether the file goes on. */
-const wholeText = ({ value }: ThemeDefinition): string | undefined => (typeof value === 'string' ? value.replace(/\n$/, '') : undefined);
+/** What a value comes to, with all its blank lines. Whether the last line of a text has an end depends on whether the file goes on. */
+const meaningOf = ({ value }: ThemeDefinition): string => JSON.stringify(value, (_, part: unknown) => (typeof part === 'string' ? part.replace(/\n$/, '') : part));
 
 /** Everything in a file that a change must leave as it is, in the order of the file. */
 function untouched(text: string, source: ThemeSource, { keys, font, dropsFonts = false }: Expected): string {
   const definitions = source.definitions.filter((definition) => !keys.has(definition.key) && !isHeadingOf(definition, keys));
   const isExtendsChange = keys.has(PARENTS_KEY);
   return JSON.stringify([
-    definitions.map((definition) => [definition.key, definition.path, definition.text.trimEnd(), wholeText(definition), definition.replacedBy === undefined]),
+    definitions.map((definition) => [definition.key, definition.path, definition.text.trimEnd(), meaningOf(definition), definition.replacedBy === undefined]),
     dropsFonts ? [] : source.families.filter(({ name }) => name !== font?.name),
     font === undefined && !dropsFonts && [source.declaresFamilies, source.mergesFamilies],
     isExtendsChange ? [] : source.parents,
