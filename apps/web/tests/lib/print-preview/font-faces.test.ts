@@ -17,6 +17,7 @@ import {
   type PlannedFace,
 } from '@/lib/print-preview/font-faces';
 import { resolveFaceMetrics } from '@/lib/print-preview/font-metrics';
+import { NOTO_SANS } from '@/lib/theme-editing/project-fonts';
 
 /** A family declared the way the gem's own default theme declares one. */
 function catalogueRequirement(family: string): FontRequirement {
@@ -90,6 +91,22 @@ describe('where each face comes from', () => {
       expect(face.url).toMatch(/^\/vendor\/catalogue-fonts\/[\w.-]+\.woff2$/);
       expect(face.url?.startsWith(CATALOGUE_FONT_BASE)).toBe(true);
     }
+  });
+
+  test('the built-in font that the theme editor offers is one the preview has, under any name', () => {
+    for (const family of [NOTO_SANS.name, 'Noto Sans 2']) {
+      const plan = planFontFaces([{ family, declaredByTheme: true, declaredFaces: NOTO_SANS.paths }]);
+      expect(plan.diagnostics).toEqual([]);
+      expect(plan.faces.map(({ source, url }) => [source, url])).toEqual(
+        ['normal', 'bold', 'italic', 'bold-italic'].map((style) => ['catalogue', `${CATALOGUE_FONT_BASE}noto-sans-${style}.woff2`]),
+      );
+      expect(resolveFaceMetrics(plan, () => undefined).boxOf(family, 'bold')?.lineHeight).toBeGreaterThan(1);
+    }
+  });
+
+  test('a file of the renderer is what is drawn, also under the name of another of its families', () => {
+    const plan = planFontFaces([{ family: 'Noto Serif', declaredByTheme: true, declaredFaces: { normal: NOTO_SANS.paths.bold } }]);
+    expect(plan.faces.find(({ style }) => style === 'normal')?.url).toBe(`${CATALOGUE_FONT_BASE}noto-sans-bold.woff2`);
   });
 
   test('a path is never invented: only what the theme wrote is asked for', () => {

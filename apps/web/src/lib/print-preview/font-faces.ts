@@ -215,7 +215,12 @@ const CATALOGUE: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(
   ]),
 );
 
-/** Every family the gem's default theme declares, for the assertion that none of them falls back. */
+/** A file of the renderer → the one the preview has of the same face. A theme can declare it under any name. */
+const CATALOGUE_FILES: ReadonlyMap<string, string> = new Map(
+  manifest.families.flatMap((entry) => Object.values(entry.faces).map(({ source, file }) => [GEM_FONTS_DIR + source, file])),
+);
+
+/** The families for text of the gem's themes, for the assertion that none of them falls back. */
 export const CATALOGUE_FAMILIES: readonly string[] = manifest.families.map((entry) => entry.family);
 
 /** Built-in font name → the file the committed stand-in for it is published as. */
@@ -416,7 +421,8 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
         continue;
       }
 
-      const file = catalogue?.get(MANIFEST_STYLE[style]);
+      const declared = requirement.declaredFaces[style] ?? '';
+      const file = CATALOGUE_FILES.get(declared) ?? catalogue?.get(MANIFEST_STYLE[style]);
       if (file !== undefined) {
         familyFaces.push({
           family: requirement.family,

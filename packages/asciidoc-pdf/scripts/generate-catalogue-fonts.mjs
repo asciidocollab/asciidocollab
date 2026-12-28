@@ -24,7 +24,8 @@
  * `data/themes/default-theme.yml` here, which is the same document `packages/shared` commits a
  * verbatim copy of as `bundled-themes.generated.ts`. Reading the gem's copy rather than that one
  * keeps this package pointing only at its own contents; they cannot disagree, because one is a copy
- * of the other.
+ * of the other. The sans theme adds the third family for text, which the theme editor offers. The
+ * fallback families of the other themes are not converted: the preview has no use for them.
  *
  * A family is never scoped by "which family a fixture happened to exercise": the anchor set is small
  * by design, so a fixture missing a family is not evidence the default theme cannot reach it, and an
@@ -87,6 +88,9 @@ const PACKAGE_ROOT = join(HERE, '..');
 const GEM_ROOT = join(PACKAGE_ROOT, 'ruby/.wasm-build/vendor/bundle/ruby/3.3.0/gems');
 const OUTPUT_DIR = join(PACKAGE_ROOT, 'assets/fonts');
 
+/** The gem's themes whose families are converted. */
+const THEMES = ['default-theme.yml', 'default-sans-theme.yml'];
+
 /** The catalogue's style keys, in the order a manifest entry lists them. */
 const STYLES = ['normal', 'bold', 'italic', 'bold_italic'];
 
@@ -135,13 +139,13 @@ function locateGem() {
 }
 
 /**
- * The font catalogue the gem's default theme declares.
+ * The font catalogue that one of the gem's themes declares.
  *
  * Parsed by scanning the `font: catalog:` block rather than by loading a YAML parser: the block is a
  * fixed two-level mapping of family name to style-keyed file paths, and the alternative is a
  * dependency in a package whose whole point is having very few.
  *
- * @param themeText - The default theme document.
+ * @param themeText - The theme document.
  * @returns Family name → style → the file name the catalogue gives it.
  */
 function parseFontCatalogue(themeText) {
@@ -179,7 +183,7 @@ function parseFontCatalogue(themeText) {
   }
 
   if (catalogue.size === 0) {
-    throw new Error("The default theme's font catalogue could not be read — has the gem's format changed?");
+    throw new Error("A theme's font catalogue could not be read — has the gem's format changed?");
   }
   return catalogue;
 }
@@ -256,8 +260,7 @@ async function main() {
   const check = process.argv.includes('--check');
   const gem = locateGem();
   const fontsDirectory = join(gem.directory, 'data/fonts');
-  const themeText = readFileSync(join(gem.directory, 'data/themes/default-theme.yml'), 'utf8');
-  const catalogue = parseFontCatalogue(themeText);
+  const catalogue = new Map(THEMES.flatMap((theme) => [...parseFontCatalogue(readFileSync(join(gem.directory, 'data/themes', theme), 'utf8'))]));
 
   await woff2.init(readFileSync(locateWoff2Wasm()).buffer);
 
@@ -277,7 +280,7 @@ async function main() {
     // families are written in has to be a property of their names and of nothing else; `localeCompare`
     // consults the runtime's collation and its default locale, both of which are the environment's to
     // change. Two runners could then disagree about the order of two families whose names differ only
-    // in case or in an accent, and the check would report a drift no one introduced. Today's two
+    // in case or in an accent, and the check would report a drift no one introduced. Today's three
     // families cannot flip either way — this is the sort being made incapable of it rather than a
     // change to what is emitted.
     for (const family of [...catalogue.keys()].toSorted()) {
@@ -304,7 +307,7 @@ async function main() {
         };
       }
       if (Object.keys(converted).length === 0) {
-        throw new Error(`The default theme's catalogue declares ${family} with no usable face.`);
+        throw new Error(`A theme's catalogue declares ${family} with no usable face.`);
       }
       families.push({ family, faces: converted });
     }

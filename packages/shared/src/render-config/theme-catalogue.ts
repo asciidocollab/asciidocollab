@@ -152,7 +152,8 @@ export function findSetting(key: string, facts: readonly SettingFact[] = RENDERE
   );
   if (member) return { fact: member.fact, family: current.slice(member.before.length, -member.after.length) };
 
-  const catalogue = /^font[._-]catalog\.([^.]+)/i.exec(current);
+  // The name of a font can have dots in it.
+  const catalogue = /^font[._-]catalog\.(.+?)(?:\.(?:normal|bold|italic|bold[_-]italic))?$/i.exec(current);
   const fonts = indexOf(RENDERER_FACTS).get('font_catalog');
   return catalogue && fonts ? { fact: fonts, ...(catalogue[1] === 'merge' ? {} : { family: catalogue[1] }) } : undefined;
 }

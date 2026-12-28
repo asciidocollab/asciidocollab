@@ -132,6 +132,9 @@ describe('judging a name in a theme', () => {
   it('accepts a name with capitals that its author chose', () => {
     expect(judgeKey('role.Warn.font-color')).toMatchObject({ state: 'known', family: 'Warn' });
     expect(judgeKey('font.catalog.Noto Serif.bold')).toMatchObject({ state: 'known', family: 'Noto Serif' });
+    expect(judgeKey('font.catalog.Fira.Code.bold_italic')).toMatchObject({ state: 'known', family: 'Fira.Code' });
+    expect(judgeKey('font.catalog.Fira.Code')).toMatchObject({ state: 'known', family: 'Fira.Code' });
+    expect(judgeKey('font.catalog.Fira.Code.Normal')).toEqual({ state: 'other-name', use: 'font.catalog.Fira.Code.normal' });
   });
 
   it.each([

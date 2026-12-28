@@ -60,7 +60,7 @@ import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // manifest carries the evidence the conversion is auditable by, and none of it is read here.
 import base14Manifest from '@asciidocollab/asciidoc-pdf/assets/base14-fonts/browser.json';
 import type { AppearanceDiagnostic } from '@asciidocollab/shared/theme';
-import { FACE_STYLES } from './font-faces';
+import { CATALOGUE_FONT_BASE, FACE_STYLES } from './font-faces';
 import type { FaceMetricOverrides, FaceRegistration, FaceStyle, FontPlan } from './font-faces';
 
 /** The metrics one face carries, in the font's own design units. */
@@ -680,19 +680,9 @@ const MANIFEST_STYLE: Readonly<Record<FaceStyle, string>> = {
   boldItalic: 'bold_italic',
 };
 
-/** Family → face style → the metrics the gem's own file carries, out of the committed manifest. */
-const CATALOGUE_METRICS: ReadonlyMap<string, ReadonlyMap<FaceStyle, FaceMetrics>> = new Map(
-  manifest.families.map((entry) => {
-    const byStyle = new Map<FaceStyle, FaceMetrics>();
-    for (const style of FACE_STYLES) {
-      const face: { metrics?: FaceMetrics } | undefined = Reflect.get(
-        entry.faces,
-        MANIFEST_STYLE[style],
-      );
-      if (face?.metrics !== undefined) byStyle.set(style, face.metrics);
-    }
-    return [entry.family, byStyle];
-  }),
+/** The preview's file of a face → the metrics the gem's own file carries, out of the committed manifest. */
+const CATALOGUE_METRICS: ReadonlyMap<string, FaceMetrics> = new Map(
+  manifest.families.flatMap((entry) => Object.values(entry.faces).map(({ file, metrics }) => [`${CATALOGUE_FONT_BASE}${file}`, metrics])),
 );
 
 /**
@@ -854,7 +844,7 @@ export function resolveFaceMetrics(
       // the file is a stand-in and its own vertical metrics are its designer's, not the renderer's.
       metrics = SUBSTITUTE_METRICS.get(face.family)?.get(face.style);
     } else {
-      metrics = CATALOGUE_METRICS.get(face.family)?.get(face.style);
+      metrics = CATALOGUE_METRICS.get(face.url ?? '');
     }
     const box = metrics === undefined ? undefined : faceBox(metrics);
     // Both registrations or neither. They are two readings of one set of numbers behind one guard, so
