@@ -100,6 +100,41 @@ describe('the two views of a theme', () => {
     expect(file().slice(from, to)).toBe('  h2-font-color: FF0000');
   });
 
+  it.each([
+    ['a setting', 'heading:\n  h2-font-color: FF0000\n'],
+    ['a wrong value', 'heading:\n  h2-font-color: bananas\n'],
+  ])('shows no explanation of %s over its control, also when the member presses the button at once', (_which, own) => {
+    jest.useFakeTimers();
+    try {
+      open({ content: `extends: default\n${own}` });
+      show('YAML');
+      act(() => jest.advanceTimersByTime(2000));
+      const explanation = () => document.querySelector('.cm-tooltip-hover');
+      const pointAt = (name: string) => {
+        fireEvent.mouseMove(button(name));
+        return button(name);
+      };
+
+      pointAt('Change Headings, Level 2, colour');
+      act(() => jest.advanceTimersByTime(1000));
+      expect(explanation()).toBeVisible();
+      fireEvent.click(button('Change Headings, Level 2, colour'));
+      expect(explanation()).not.toBeInTheDocument();
+      fireEvent.click(button('Change Headings, Level 2, colour'));
+
+      fireEvent.click(pointAt('Change Headings, Level 2, colour'));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(screen.getByTestId('theme-value-popup')).toBeInTheDocument();
+      expect(explanation()).not.toBeVisible();
+
+      fireEvent.click(button('Change Headings, Level 2, colour'));
+      expect(screen.queryByTestId('theme-value-popup')).not.toBeInTheDocument();
+      expect(explanation()).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('goes from a value in the YAML to its place in Design', () => {
     Element.prototype.scrollIntoView = jest.fn();
     open();

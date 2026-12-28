@@ -32,6 +32,7 @@ import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
 import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
 import { ThemeValuePopup } from '@/components/theme-editor/theme-value-popup';
 import { openThemeSource } from '@/lib/codemirror/theme/theme-source-field';
+import { setThemeControlOpen } from '@/lib/codemirror/theme/theme-value-widgets';
 import { useEffectiveTheme } from '@/components/theme-editor/use-effective-theme';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 import { ExtensionComparisonToggle } from '@/components/theme-editor/extension-comparison-toggle';
@@ -175,6 +176,10 @@ export function ThemeEditor({
     },
   });
   const { canUndo, canRedo, undo, redo } = useEditorUndo(view, text);
+  const isControlOpen = openValue !== undefined || parentChange !== undefined;
+  useEffect(() => {
+    if (view !== null) setThemeControlOpen(view, isControlOpen);
+  }, [view, isControlOpen]);
 
   // Which extension is held OUT of the preview, for comparison. Preview-only: nothing here writes to
   // the project's selection, so what the project renders is unaffected (FR-031b1).

@@ -112,6 +112,28 @@ test.describe('the controls in the YAML of a theme', () => {
     await expect.poll(() => getEditorText(page)).toMatch(/font-color: [\dA-F]{6} # our blue/);
   });
 
+  test('stay alone on the screen, without the explanation that hovering brings', async ({ page }) => {
+    await openThemeToChange(page);
+    const explanation = page.locator('.cm-tooltip-hover');
+    for (const name of ['Text, colour', 'Page, size']) {
+      await change(page, name).hover();
+      await expect(explanation).toBeVisible();
+      await change(page, name).click();
+      await expect(popup(page)).toBeVisible();
+      await expect(explanation).toBeHidden();
+      await page.keyboard.press('Escape');
+      await page.mouse.move(0, 0);
+
+      // A press before the explanation has come. It must not come afterwards either.
+      await change(page, name).click();
+      await expect(popup(page)).toBeVisible();
+      await page.waitForTimeout(1000);
+      await expect(explanation).toBeHidden();
+      await page.keyboard.press('Escape');
+      await page.mouse.move(0, 0);
+    }
+  });
+
   test('leave a wrong value alone until the member chooses', async ({ page }) => {
     await openThemeToChange(page);
     await change(page, 'Page, size').click();

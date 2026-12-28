@@ -9,7 +9,7 @@
  * A colour is shown only for a value this module can actually resolve to one. A `$variable` reference or
  * a value that is not accepted gets a plain button, since a wrong colour is worse than none.
  */
-import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
+import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, closeHoverTooltips, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { judgeKey, judgeValue, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { storedName } from '@/lib/theme-editing/setting-names';
@@ -93,6 +93,8 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
 export type OpenThemeValue = (settingKey: string) => void;
 
 const BUTTON_CLASS = 'cm-theme-value-button';
+/** On the editor while the control of a value is open. */
+const CONTROL_OPEN_CLASS = 'cm-theme-control-open';
 
 /** The button behind a value. */
 class ValueButton extends WidgetType {
@@ -192,7 +194,30 @@ const themeValueStyles = EditorView.baseTheme({
     border: '1px solid rgba(128, 128, 128, 0.5)',
   },
   '.cm-theme-font': { fontSize: '1.05em' },
+  [`&.${CONTROL_OPEN_CLASS} .cm-tooltip-hover`]: { display: 'none' },
 });
+
+const controlOpened = StateEffect.define<boolean>();
+
+/**
+ * Whether the control of a value is open. What hovering explains would lie over it, and comes a moment after
+ * the pointer has stopped, so also after a press on the button. That is why it is hidden and not only closed.
+ */
+const controlOpenField = StateField.define<boolean>({
+  create: () => false,
+  update: (isOpen, { effects }) => effects.find((effect) => effect.is(controlOpened))?.value ?? isOpen,
+  provide: (field) => EditorView.editorAttributes.from(field, (isOpen): Record<string, string> => (isOpen ? { class: CONTROL_OPEN_CLASS } : {})),
+});
+
+/**
+ * Tell an editor that the control of a value has been opened or closed, which keeps explanations away from it.
+ *
+ * @param view - The editor that the value is in.
+ * @param isOpen - Whether a control is open now.
+ */
+export function setThemeControlOpen(view: EditorView, isOpen: boolean): void {
+  view.dispatch({ effects: [controlOpened.of(isOpen), closeHoverTooltips] });
+}
 
 /** Tells the buttons that there are other settings now, as when those of an extension have been loaded. */
 export const themeSettingsChanged = StateEffect.define();
@@ -242,6 +267,7 @@ export function themeValueAnchor(view: EditorView, settingKey: string, contribut
 export function createThemeValueWidgets(getSettings: () => readonly SettingFact[], open: OpenThemeValue): Extension {
   return [
     themeSourceField,
+    controlOpenField,
     ViewPlugin.fromClass(
       class {
         decorations: DecorationSet;
