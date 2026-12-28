@@ -103,6 +103,31 @@ describe('setting a value that the file does not have', () => {
   });
 });
 
+describe('a text that keeps the blank lines behind it', () => {
+  const text = 'footer:\n  recto-right-content: |+\n    One\n\n\n';
+
+  it.each<Case>([
+    ['has them when a setting comes behind it at the end of the file', text, set('footer.font-size', 9), `${text}  font-size: 9\n`],
+    ['has them when a heading comes behind it', text, set('base.font-size', 9), `${text}base:\n  font-size: 9\n`],
+    ['has them when a setting comes between it and another', `${text}base:\n  font-size: 9\n`, set('footer.font-size', 9), `${text}  font-size: 9\nbase:\n  font-size: 9\n`],
+    ['has them in a file with other line ends', text.replaceAll('\n', '\r\n'), set('footer.font-size', 9), `${text}  font-size: 9\n`.replaceAll('\n', '\r\n')],
+    ['has them when it is folded and says how far it is moved in', 'x: >2+\n  One\n\n', set('base.font-size', 9), 'x: >2+\n  One\n\nbase:\n  font-size: 9\n'],
+    ['gets no more of them when what follows is taken out', `${text}base:\n  font-size: 9\n\n\nlink:\n  font-size: 8\n`, reset('base.font-size'), `${text}link:\n  font-size: 8\n`],
+    ['gets no more of them when several that follow are taken out', `${text}base:\n  font-size: 9\n\nlink:\n  font-size: 8\n\ncode:\n  font-size: 7\n`, reset('base.font-size', 'link.font-size'), `${text}code:\n  font-size: 7\n`],
+    ['leaves the blank lines behind a setting that has another one above it', `${text}base:\n  font-size: 9\nlink:\n  font-size: 8\n\ncode:\n  font-size: 7\n`, reset('link.font-size'), `${text}base:\n  font-size: 9\n\ncode:\n  font-size: 7\n`],
+    ['leaves the blank lines behind a comment that stays', `${text}base:\n  # big\n  font-size: 9\n\nlink:\n  font-size: 8\n`, reset('base.font-size'), `${text}  # big\n\nlink:\n  font-size: 8\n`],
+  ])('%s', (_, before, edit, after) => {
+    expect(change(before, edit)).toBe(after);
+    const texts = [before, after].map((file) => readThemeSource(file).definitions[0].value);
+    expect(texts[1]).toBe(texts[0]);
+  });
+
+  it('is not needed for a text whose last line has no end', () => {
+    expect(change('x: |\n  One', set('base.font-size', 9))).toBe('x: |\n  One\nbase:\n  font-size: 9');
+    expect(change('x: |+\n  One', set('base.font-size', 9))).toBe('x: |+\n  One\nbase:\n  font-size: 9');
+  });
+});
+
 describe('a calculation, which only knows what is above it', () => {
   it.each<Case>([
     ['gets a line of its own when its heading ends before what it refers to', 'table:\n  border-width: 1\nbrand_color: 1A4E8A\n', set('table.border-color', '$brand_color'), 'table:\n  border-width: 1\nbrand_color: 1A4E8A\ntable-border-color: $brand_color\n'],

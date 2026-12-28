@@ -158,7 +158,10 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
     return known === undefined ? [] : itemsOf(known, parts);
   };
   const used = itemsIn(setting.value);
-  const written = setting.definition === undefined ? used : itemsIn(setting.definition.value);
+  const inFile = setting.definition === undefined ? used : itemsIn(setting.definition.value);
+  const isFilledUp = setting.fact.forms.some(({ kind }) => kind === 'list') && Array.isArray(setting.definition?.value);
+  // A quotation mark that the list leaves out is the one that the PDF has there.
+  const written = isFilledUp ? names.map((_, index) => inFile[index] ?? used[index]) : inFile;
   // Only the values of a border or a margin are repeated for the parts that a list leaves out.
   if (of === undefined && written.length !== names.length) return names.map(() => ({ text: '', value: undefined, calculated: false }));
   const texts = expanded(written, names.length);

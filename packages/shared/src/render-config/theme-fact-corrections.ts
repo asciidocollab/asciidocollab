@@ -345,9 +345,40 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     onInvalid: { outcome: 'ignored' },
   },
   {
-    settings: ['title-page.authors.content-*', 'title-page.*.delimiter', 'kbd.separator', 'conum.glyphs'],
+    settings: ['title-page.authors.content-name-only'],
     reason: 'Text that looks like a number stops the export unless it is in quotes.',
     forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'an author without an address on the title page' },
+  },
+  {
+    settings: ['title-page.authors.content-with-email'],
+    reason: 'Text that looks like a number stops the export unless it is in quotes.',
+    forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'an author with an email address on the title page' },
+  },
+  {
+    settings: ['title-page.authors.content-with-url'],
+    reason: 'Text that looks like a number stops the export unless it is in quotes.',
+    forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'an author with a web address on the title page' },
+  },
+  {
+    settings: ['title-page.authors.delimiter'],
+    reason: 'Text that looks like a number stops the export unless it is in quotes.',
+    forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'authors on the title page' },
+  },
+  {
+    settings: ['title-page.revision.delimiter'],
+    reason: 'Text that looks like a number stops the export unless it is in quotes.',
+    forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'a version or a date on the title page' },
+  },
+  {
+    settings: ['kbd.separator'],
+    reason: 'Text that looks like a number stops the export unless it is in quotes.',
+    forms: [{ kind: 'text', quoted: true }],
+    onInvalid: { outcome: 'fails', onlyWith: 'a combination of keys' },
   },
   {
     settings: ['conum.glyphs'],
@@ -356,6 +387,12 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
       { kind: 'choice', words: ['circled', 'filled'] },
       { kind: 'text', syntax: 'glyphs', quoted: true },
     ],
+    onInvalid: { outcome: 'fails' },
+  },
+  {
+    settings: ['quotes'],
+    reason: 'The converter fills in the marks that a list leaves out, and takes its own when there is no list.',
+    onInvalid: { outcome: 'ignored' },
   },
 
   // Where the documentation names another replacement than the one used.

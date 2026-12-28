@@ -99,7 +99,7 @@ function isText(value: unknown, form: Extract<ValueForm, { kind: 'text' }>): boo
   return typeof value === 'string' || typeof value === 'boolean' || numberValue(value) !== undefined;
 }
 
-/** Whether a list has as many values as the form asks for, each of them accepted. */
+/** Whether a list has values that the form asks for, each of them accepted. */
 function isListOf(value: readonly unknown[], form: ValueForm, context: JudgementContext): boolean {
   switch (form.kind) {
     case 'sides': {
@@ -110,7 +110,8 @@ function isListOf(value: readonly unknown[], form: ValueForm, context: Judgement
       return value.length === 2 && value.every((part, index) => fits(part, form.of[index], context));
     }
     case 'list': {
-      return (form.names === undefined || value.length === form.names.length) && value.every((part) => fits(part, form.of, context));
+      if (form.names === undefined) return value.every((part) => fits(part, form.of, context));
+      return value.length <= form.names.length && value.every((part) => part === null || fits(part, form.of, context));
     }
     default: {
       return false;
@@ -163,6 +164,13 @@ function drawsColours(value: unknown, forms: readonly ValueForm[]): boolean {
   return value.every((part) => part === null || isColour(part, true) || HEX_DIGITS.test(rubySpelling(part) ?? String(part)));
 }
 
+/** What the renderer does with something else where it needs a text, which stops it only when it is a number or `true`. */
+function outcomeWithoutText(value: unknown, { key, forms }: SettingFact): InvalidOutcome | undefined {
+  if (!forms.some((form) => form.kind === 'text' && form.quoted)) return undefined;
+  if (value === false) return { outcome: 'ignored' };
+  return Array.isArray(value) && key.includes('.content-') ? { outcome: 'misrendered' } : undefined;
+}
+
 /** The key under which a single value is loaded. Its ending decides how the loader reads it. */
 function loadingKey(fact: SettingFact): string {
   return fact.key.endsWith('color') ? 'x_color' : (fact.key.endsWith('content') ? 'x_content' : 'x_value');
@@ -208,7 +216,7 @@ export function judgeValue(fact: SettingFact, value: unknown, context: Judgement
   }
   if (drawsColours(result, fact.forms)) return { state: 'not-accepted', outcome: 'misrendered' };
   const plain = numberValue(result) === undefined ? undefined : fact.forms.flatMap((form) => (form.kind === 'length' ? form.plain ?? [] : [])).at(0);
-  return { state: 'not-accepted', ...(plain ?? fact.onInvalid) };
+  return { state: 'not-accepted', ...(plain ?? outcomeWithoutText(result, fact) ?? fact.onInvalid) };
 }
 
 /** Whether a number was worked out from more than one length, such as `0.5in`. */

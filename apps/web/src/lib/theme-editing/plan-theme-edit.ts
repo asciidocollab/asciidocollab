@@ -516,7 +516,7 @@ function linesRenamed(definitions: readonly ThemeDefinition[], renaming: Renamin
 }
 
 function linesOf(definitions: readonly ThemeDefinition[]): string {
-  return JSON.stringify(definitions.map(({ key, text, replacedBy }) => [key, text.trimEnd(), replacedBy === undefined]));
+  return JSON.stringify(definitions.map(({ key, text, replacedBy }) => [key, text, replacedBy === undefined]));
 }
 
 /** Whether a file says the same as before with one name changed. */
@@ -531,12 +531,15 @@ function isHeadingOf(definition: ThemeDefinition, keys: ReadonlySet<string>): bo
   return definition.text === '' && [...keys].some((key) => key.startsWith(`${definition.key}_`));
 }
 
+/** A text with all its blank lines. Whether its last line has an end depends on whether the file goes on. */
+const wholeText = ({ value }: ThemeDefinition): string | undefined => (typeof value === 'string' ? value.replace(/\n$/, '') : undefined);
+
 /** Everything in a file that a change must leave as it is, in the order of the file. */
 function untouched(text: string, source: ThemeSource, { keys, font, dropsFonts = false }: Expected): string {
   const definitions = source.definitions.filter((definition) => !keys.has(definition.key) && !isHeadingOf(definition, keys));
   const isExtendsChange = keys.has(PARENTS_KEY);
   return JSON.stringify([
-    definitions.map(({ key, path, text: value, replacedBy }) => [key, path, value.trimEnd(), replacedBy === undefined]),
+    definitions.map((definition) => [definition.key, definition.path, definition.text.trimEnd(), wholeText(definition), definition.replacedBy === undefined]),
     dropsFonts ? [] : source.families.filter(({ name }) => name !== font?.name),
     font === undefined && !dropsFonts && [source.declaresFamilies, source.mergesFamilies],
     isExtendsChange ? [] : source.parents,

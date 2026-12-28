@@ -114,6 +114,22 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ['tables.adoc', 'base.font-size', '~', false],
   ['text.adoc', 'base.font-color', '~', true],
   ['text.adoc', 'codespan.font-size', '~', true],
+  ...['title-page.authors.content-name-only', 'title-page.authors.content-with-email', 'title-page.authors.content-with-url', 'title-page.authors.delimiter', 'title-page.revision.delimiter'].flatMap(
+    (key) => [['title-page.adoc', key, '5', false], ['title-page.adoc', key, 'true', false], ['title-page.adoc', key, 'false', true], ['title-page.adoc', key, "'5'", true]] as const,
+  ),
+  ['title-page.adoc', 'title-page.authors.content-name-only', '[a, b]', true],
+  ['title-page.adoc', 'title-page.authors.delimiter', '[a, b]', false],
+  ['text.adoc', 'kbd.separator', '5', false],
+  ['text.adoc', 'kbd.separator', 'false', true],
+  ['text.adoc', 'kbd.separator', "'5'", true],
+  ['code.adoc', 'conum.glyphs', '5', false],
+  ['text.adoc', 'conum.glyphs', '5', false],
+  ['code.adoc', 'conum.glyphs', 'false', true],
+  ['code.adoc', 'conum.glyphs', "'5'", true],
+  ['text.adoc', 'quotes', '["«"]', true],
+  ['text.adoc', 'quotes', '["«", ~, ""]', true],
+  ['text.adoc', 'quotes', '[a, b, c, d, e]', true],
+  ['text.adoc', 'quotes', 'a', true],
 ];
 
 /** A theme that is based on none, so that no other one sets the roles for large and small text. */

@@ -151,7 +151,7 @@ interface NamedPartsFieldProperties extends FieldBasics {
  * Values that only mean something together, such as a width and a height.
  *
  * @param props - The parts and what to call.
- * @returns One field for each. The file changes when none is empty.
+ * @returns One field for each. The file changes when all have a value, which for a text can be an empty one.
  */
 export function NamedPartsField({ settingKey, names, forms, shown, wrong, current, onList, ...basics }: NamedPartsFieldProperties) {
   const [{ drafts, of }, setEntered] = useState<{ readonly drafts: ReadonlyMap<number, ThemeValue>; readonly of: string }>({ drafts: new Map(), of: current });
@@ -172,7 +172,7 @@ export function NamedPartsField({ settingKey, names, forms, shown, wrong, curren
               shown={draft === undefined ? shown[index] : { text: textOf(draft), value: draft, calculated: false }}
               onValue={(value, adjustment) => {
                 const values = names.map((_, at) => (at === index ? value : (drafts.get(at) ?? shown[at].written)));
-                const complete = values.flatMap((part) => (part === undefined || part === null || part === '' ? [] : [part]));
+                const complete = values.flatMap((part) => (part === undefined || part === null ? [] : [part]));
                 // They stay until the file has them, as they can be refused.
                 setEntered({ drafts: new Map(drafts).set(index, value), of: current });
                 if (complete.length === names.length) onList(complete, adjustment);

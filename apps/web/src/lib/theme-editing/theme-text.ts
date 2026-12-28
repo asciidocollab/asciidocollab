@@ -32,6 +32,9 @@ const USUAL_STEP = 2;
 const VALUE_MARK = '\u001F';
 const LEXER_MARKS: ReadonlySet<string> = new Set(['\u0002', '\u0018', VALUE_MARK]);
 
+/** The mark in front of a text of several lines that keeps the blank lines behind it as well. */
+const KEEPS_BLANK_LINES = /^[|>]\d?\+/;
+
 const isBlock = (place: Place): place is ThemeBlock => 'flow' in place;
 
 /**
@@ -189,7 +192,7 @@ export class ThemeText {
       const from = this.startWithComments(next);
       return { from, to: from, insert: lines.map((line) => `${line}${this.eol}`).join('') };
     }
-    const end = this.lineEnd(this.endOf(after));
+    const end = this.lastLineEnd(after);
     return { from: end, to: end, insert: lines.map((line) => `${this.eol}${line}`).join('') };
   }
 
@@ -221,7 +224,20 @@ export class ThemeText {
     }
     const outermost = [...removed].filter((place) => ![...removed].some((other) => isBlock(other) && place.keyFrom > other.keyTo && place.keyFrom < other.to));
     const [between, onLines] = [true, false].map((flow) => outermost.filter((place) => this.isBetweenBraces(place) === flow));
-    return [...onLines.map((place) => this.removeLines(place)), ...this.removeBetweenBraces(between)];
+    const texts = this.source.definitions.filter((definition) => this.keepsBlankLines(definition) && !removed.has(definition));
+    return [...this.withoutLinesFor(texts, onLines.map((place) => this.removeLines(place))), ...this.removeBetweenBraces(between)];
+  }
+
+  /** Take the blank lines behind removed ones out too where a text above would get them. */
+  private withoutLinesFor(texts: readonly ThemeDefinition[], edits: readonly TextEdit[]): readonly TextEdit[] {
+    const ends = new Set(texts.map((definition) => this.endOf(definition)));
+    let reached = -1;
+    return edits.toSorted((a, b) => a.from - b.from).map((edit) => {
+      const isBehindText = edit.from === reached || ends.has(this.text.slice(0, edit.from).trimEnd().length);
+      if (!isBehindText || edit.insert !== '') return edit;
+      reached = edit.to + (/^(?:[ \t]*\r?\n)*/.exec(this.text.slice(edit.to))?.[0].length ?? 0);
+      return { ...edit, to: reached };
+    });
   }
 
   /**
@@ -335,6 +351,18 @@ export class ThemeText {
   /** Where the last thing that belongs to a name ends. */
   private endOf(place: Place): number {
     return this.text.slice(0, isBlock(place) ? place.to : place.valueTo).trimEnd().length;
+  }
+
+  private keepsBlankLines({ text }: ThemeDefinition): boolean {
+    return KEEPS_BLANK_LINES.test(text);
+  }
+
+  /** Where the last line of a name ends, with the blank ones that belong to a text in it. */
+  private lastLineEnd(place: Place): number {
+    const end = this.endOf(place);
+    const line = this.lineEnd(end);
+    if (!this.source.definitions.some((definition) => this.keepsBlankLines(definition) && this.endOf(definition) === end)) return line;
+    return line + (/^(?:\r?\n[ \t]*)*(?=\r?\n)/.exec(this.text.slice(line))?.[0].length ?? 0);
   }
 
   private step(): number {

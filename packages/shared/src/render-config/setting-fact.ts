@@ -59,7 +59,7 @@ export type ValueForm =
     }
   /** Exactly two values. */
   | { readonly kind: 'pair'; readonly names: readonly [string, string]; readonly of: readonly [ValueForm, ValueForm] }
-  /** A list; with names, exactly one value for each. */
+  /** A list; with names, one value for each, where the renderer fills in those that are left out. */
   | { readonly kind: 'list'; readonly of: ValueForm; readonly names?: readonly string[] }
   | {
       readonly kind: 'text';

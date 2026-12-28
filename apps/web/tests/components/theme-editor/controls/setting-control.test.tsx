@@ -589,6 +589,24 @@ describe('a setting with words and other values', () => {
     type(field(/double open$/), '„');
     expect(file()).toBe('quotes: ["„", "»", "‹", "›"]\n');
   });
+
+  it('shows the marks that the PDF fills in where a list leaves them out', () => {
+    open('quotes', 'quotes: ["«", "»", ~]\n');
+    expect([/double open$/, /double close$/, /single open$/, /single close$/].map((name) => field(name))).toEqual(
+      ['«', '»', '‘', '’'].map((mark) => expect.objectContaining({ value: mark })),
+    );
+    expect(screen.queryByText(/PDF/)).toBeNull();
+    type(field(/single open$/), '‹');
+    expect(file()).toBe(`quotes: ["«", "»", '‹', '’']\n`);
+  });
+
+  it('takes a quotation mark away, and changes the others beside one that is empty', () => {
+    open('quotes', 'quotes: ["«", "»", "‹", "›"]\n');
+    type(field(/single open$/), '');
+    expect(file()).toBe('quotes: ["«", "»", "", "›"]\n');
+    type(field(/single close$/), '!');
+    expect(file()).toBe('quotes: ["«", "»", "", "!"]\n');
+  });
 });
 
 describe('every setting of the renderer', () => {
