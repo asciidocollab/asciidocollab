@@ -555,7 +555,7 @@ jobs:
   pdf-parity:
     name: PDF reference parity
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [quality, pdf-wasm]
     if: ${{ !cancelled() && needs.quality.result == 'success' }}
 

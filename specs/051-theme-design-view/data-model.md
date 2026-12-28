@@ -24,6 +24,7 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 | `effect` | Set when the renderer never reads the setting itself: only calculations use it, or nothing does |
 | `overrides` | More general settings this one wins over, and when (always, or only for prepress) |
 | `onInvalid` | `ignored`, `misrendered` or `fails`, with what is used instead |
+| `stopsAt` | Values that stop the export although a wrong word may not: a number, `true`, `false`, a list, a list of one value, an empty list |
 | `source` | `documentation`, `renderer` or `correction` |
 | `contributedBy` | The extension it belongs to, if any |
 

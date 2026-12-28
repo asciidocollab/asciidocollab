@@ -11,7 +11,7 @@
 import { parseThemeDocument } from '../print-appearance/parse-theme';
 import { createExpansionBudget, referencedValues, resolveThemeValues } from '../print-appearance/resolve-values';
 import { colourRefusedAtLoad, numberValue, rubySpelling } from '../print-appearance/units';
-import type { InvalidOutcome, LengthUnit, SettingFact, SettingFamily, ValueForm } from './setting-fact';
+import type { InvalidOutcome, LengthUnit, SettingFact, SettingFamily, ValueForm, WrongShape } from './setting-fact';
 
 /** What the renderer makes of a value. */
 export type Judgement =
@@ -164,11 +164,32 @@ function drawsColours(value: unknown, forms: readonly ValueForm[]): boolean {
   return value.every((part) => part === null || isColour(part, true) || HEX_DIGITS.test(rubySpelling(part) ?? String(part)));
 }
 
-/** What the renderer does with something else where it needs a text, which stops it only when it is a number or `true`. */
-function outcomeWithoutText(value: unknown, { key, forms }: SettingFact): InvalidOutcome | undefined {
-  if (!forms.some((form) => form.kind === 'text' && form.quoted)) return undefined;
-  if (value === false) return { outcome: 'ignored' };
-  return Array.isArray(value) && key.includes('.content-') ? { outcome: 'misrendered' } : undefined;
+/** In which way a value is wrong that is no text. */
+function shapeOf(value: unknown): WrongShape | undefined {
+  if (Array.isArray(value)) return (['empty-list', 'list-of-one'] as const)[value.length] ?? 'list';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  return numberValue(value) === undefined ? undefined : 'number';
+}
+
+const takesColours = (form: ValueForm): boolean => form.kind === 'colour' || (form.kind === 'sides' && takesColours(form.of));
+
+/** Whether a wrong value stops the export by what it is, whatever a wrong word does. */
+function isStoppedAt(value: unknown, { stopsAt = [], forms }: SettingFact): boolean {
+  const shape = shapeOf(value);
+  // Of two values that belong together, the first one decides, and it can be a wrong word too.
+  if (shape === undefined || (Array.isArray(value) && typeof value[0] === 'string' && forms.some(({ kind }) => kind === 'pair'))) return false;
+  return stopsAt.includes(shape) || (shape === 'list-of-one' && stopsAt.includes('list'));
+}
+
+/** What the renderer does with a wrong value that does not stop it by what it is. */
+function outcomeOf(value: unknown, fact: SettingFact): InvalidOutcome {
+  const isUnset = value === false && fact.contributedBy === undefined && !fact.forms.some((form) => takesColours(form));
+  if (isUnset && fact.onInvalid.outcome !== 'ignored') return { outcome: 'ignored' };
+  if (!Array.isArray(value) || value.length === 0) return fact.onInvalid;
+  // Texts in a list are put together there.
+  if (fact.key.includes('.content-') && value.every((part) => typeof part === 'string')) return { outcome: 'misrendered' };
+  // A page gets a size from any list of numbers.
+  return fact.key === 'page.size' && value.every((part) => numberValue(part) !== undefined) ? { outcome: 'misrendered' } : fact.onInvalid;
 }
 
 /** The key under which a single value is loaded. Its ending decides how the loader reads it. */
@@ -210,13 +231,14 @@ export function judgeValue(fact: SettingFact, value: unknown, context: Judgement
   if (!known) return { state: 'calculated' };
   if (result === null && empty !== ACCEPTED) return empty;
   if (result === null || result === undefined || fact.forms.some((form) => fits(result, form, context))) return calculated ? { state: 'calculated', result } : ACCEPTED;
+  if (isStoppedAt(result, fact)) return { state: 'not-accepted', outcome: 'fails' };
   const text = rubySpelling(result) ?? result;
-  if (fact.forms.some(({ kind }) => kind === 'colour') && typeof text === 'string' && HEX_DIGITS.test(text)) {
+  if (fact.forms.some((form) => takesColours(form)) && typeof text === 'string' && HEX_DIGITS.test(text)) {
     return { state: 'not-accepted', outcome: 'misrendered', uses: text.slice(0, 6).padStart(6, '0').toUpperCase() };
   }
   if (drawsColours(result, fact.forms)) return { state: 'not-accepted', outcome: 'misrendered' };
   const plain = numberValue(result) === undefined ? undefined : fact.forms.flatMap((form) => (form.kind === 'length' ? form.plain ?? [] : [])).at(0);
-  return { state: 'not-accepted', ...(plain ?? outcomeWithoutText(result, fact) ?? fact.onInvalid) };
+  return { state: 'not-accepted', ...(plain ?? outcomeOf(result, fact)) };
 }
 
 /** Whether a number was worked out from more than one length, such as `0.5in`. */

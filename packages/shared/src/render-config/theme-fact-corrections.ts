@@ -395,6 +395,110 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     onInvalid: { outcome: 'ignored' },
   },
 
+  // Wrong values that are no words. Where a word is skipped or read as 0, these can still stop the export.
+  {
+    settings: [
+      'page.initial-zoom',
+      'abstract.first-line.font-style',
+      ...['thematic-break', 'code', 'quote', 'verse', 'admonition', 'sidebar', 'example', 'header', 'footer'].map((block) => `${block}.border-style`),
+      'heading.h*-border-style',
+      '*.column-rule-style',
+      '*.caption.end',
+      'admonition.label.vertical-align',
+      'table.align',
+      'block.anchor-top',
+      'header.height',
+      'footer.height',
+    ],
+    reason: 'The converter works with the value as a word or a length without a check, even with `false`.',
+    stopsAt: ['number', 'true', 'false', 'list', 'empty-list'],
+  },
+  {
+    settings: ['page.layout', 'header.vertical-align', 'footer.vertical-align'],
+    reason: 'The converter works with the value as a word without a check, but skips an empty list.',
+    stopsAt: ['number', 'true', 'false', 'list'],
+  },
+  {
+    settings: [
+      'heading.font-style',
+      'list.text-align',
+      'admonition.label.text-align',
+      'table.head.border-bottom-style',
+      'image.align',
+      'image.caption.max-width',
+      'toc.font-style',
+      'toc.dot-leader.font-style',
+      'base.font-size',
+    ],
+    reason: 'For most settings `false` is the same as no value, but here it stops the export.',
+    stopsAt: ['false'],
+  },
+  {
+    settings: ['*.image', '*.background-image', 'page.background-image.*', 'page.foreground-image'],
+    reason: 'The converter looks for a macro in it, which only a text can have.',
+    stopsAt: ['number', 'true', 'list', 'empty-list'],
+  },
+  {
+    settings: ['admonition.icon.<name>.image'],
+    reason: 'Anything but a text is skipped.',
+    stopsAt: [],
+  },
+  {
+    settings: ['*font-size', 'table.caption.max-width', 'title-page.logo.top', 'title-page.title.top', 'header.sectlevels', 'footer.sectlevels'],
+    reason: 'Only a text is read as the number it starts with.',
+    stopsAt: ['true', 'list', 'empty-list'],
+  },
+  {
+    settings: ['base.font-size'],
+    reason: 'Here `false` stops the export too.',
+    stopsAt: ['true', 'false', 'list', 'empty-list'],
+  },
+  {
+    settings: ['page.margin', 'page.margin-rotated'],
+    reason: 'Only in a list is every value read as a number.',
+    stopsAt: ['true', 'false'],
+  },
+  {
+    settings: ['heading.font-size'],
+    reason: 'Every level has a size of its own, so the converter never works with this one.',
+    stopsAt: [],
+  },
+  {
+    settings: ['section.indent'],
+    reason: 'The converter needs two values of a list.',
+    stopsAt: ['true', 'list-of-one', 'empty-list'],
+  },
+  {
+    settings: ['table.border-color'],
+    reason: 'An empty list is taken for a colour.',
+    stopsAt: ['empty-list'],
+  },
+  {
+    settings: [...['header*', 'footer*', 'header', 'footer'].flatMap((area) => [`${area}.margin`, `${area}.content-margin`])],
+    reason: 'Anything but a text and a list with values stops the export.',
+    stopsAt: ['true', 'empty-list'],
+  },
+  {
+    settings: ['code', 'admonition', 'sidebar', 'example'].map((block) => `${block}.border-width`),
+    reason: 'Only a single text is read as a number.',
+    stopsAt: ['true', 'list'],
+  },
+  {
+    settings: ['quote.border-width', 'verse.border-width', 'heading.h*-border-width'],
+    reason: 'Only a single text is read as a number, and `true` is skipped.',
+    stopsAt: ['list'],
+  },
+  {
+    settings: ['admonition.icon.<name>.name'],
+    reason: 'The converter looks for an icon of this name, and stops without one.',
+    onInvalid: { outcome: 'fails' },
+  },
+  {
+    settings: ['font.fallbacks'],
+    reason: 'A font that the catalogue lacks is skipped, and so is anything that is no list.',
+    onInvalid: { outcome: 'ignored' },
+  },
+
   // Where the documentation names another replacement than the one used.
   {
     settings: ['heading.font-style', 'toc.font-style', 'olist.marker.font-style', 'ulist.marker.font-style', 'toc.dot-leader.font-style', 'code.linenum-font-color', 'table.head.text-transform'],

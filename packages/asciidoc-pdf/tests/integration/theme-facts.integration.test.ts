@@ -111,6 +111,10 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ['tables.adoc', 'table.grid-color', '[255, 0, 0]', true],
   ['tables.adoc', 'table.border-color', '[0, 50, 100, 0]', true],
   ['tables.adoc', 'table.border-color', '[red, red]', false],
+  ['tables.adoc', 'table.border-color', '[[0, 50, 100, 0], FF0000, FF0000, FF0000]', true],
+  ['tables.adoc', 'table.border-color', '[[255, 0, 0], FF0000, FF0000, FF0000]', true],
+  ['book.adoc', 'page.margin', '[[1, 2], 50, 50, 50]', true],
+  ['code.adoc', 'code.padding', '[[1, 2], 50, 50, 50]', false],
   ['tables.adoc', 'base.font-size', '~', false],
   ['text.adoc', 'base.font-color', '~', true],
   ['text.adoc', 'codespan.font-size', '~', true],
@@ -119,6 +123,7 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ),
   ['title-page.adoc', 'title-page.authors.content-name-only', '[a, b]', true],
   ['title-page.adoc', 'title-page.authors.delimiter', '[a, b]', false],
+  ['title-page.adoc', 'title-page.authors.content-name-only', '[5]', false],
   ['text.adoc', 'kbd.separator', '5', false],
   ['text.adoc', 'kbd.separator', 'false', true],
   ['text.adoc', 'kbd.separator', "'5'", true],
@@ -131,6 +136,24 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ['text.adoc', 'quotes', '[a, b, c, d, e]', true],
   ['text.adoc', 'quotes', 'a', true],
 ];
+
+/** Values that are wrong by what they are, not by their words. */
+const SHAPES = ['5', 'true', 'false', '[big, 50]', '[500]', '[200, 200, 200]', '[]'];
+const ofWrongShape = SHAPES.flatMap((value) =>
+  facts.flatMap((fact) => {
+    const judgement = judgeWrittenValue(fact, value);
+    return judgement.state === 'not-accepted' && judgement.onlyWith === undefined ? [{ fact, value, fails: judgement.outcome === 'fails' }] : [];
+  }),
+);
+/** Only the ones that a wrong word does not say anything about. */
+const stopped = ofWrongShape.filter(({ fact, value, fails }) => fails && fact.stopsAt !== undefined && (value !== 'false' || fact.stopsAt.includes('false')));
+const groupOf = ({ forms, stopsAt }: SettingFact): string => JSON.stringify([forms, stopsAt]);
+const firstOfGroup = new Set(new Map(stopped.toReversed().map(({ fact }) => [groupOf(fact), fact])).values());
+/** Every value for one setting of each kind, and for each of the others one of them in turn. */
+const stoppedByShape = [...Map.groupBy(stopped, ({ fact }) => fact)].flatMap(([fact, entries], index) =>
+  firstOfGroup.has(fact) ? entries : entries.slice(index % entries.length, (index % entries.length) + 1),
+);
+const survivingShapes = SHAPES.map((value) => together(ofWrongShape.filter((entry) => entry.value === value && !entry.fails)));
 
 /** A theme that is based on none, so that no other one sets the roles for large and small text. */
 const FROM_NOTHING: Settings = { extends: '[]', 'base.font-size': '12' };
@@ -163,7 +186,8 @@ describe('what the theme editor says about the settings', () => {
       }
     }
     for (const [document, key, value] of PARTICULAR) renders.add(document, { [key]: value });
-    for (const themes of [wrongTogether, replacedTogether, replacements]) {
+    for (const { fact, value } of stoppedByShape) renders.add(documentOf(fact.key), withValue(fact.key, value));
+    for (const themes of [wrongTogether, replacedTogether, replacements, ...survivingShapes]) {
       for (const [document, settings] of themes) renders.add(document, settings);
     }
     renders.run();
@@ -218,6 +242,24 @@ describe('what the theme editor says about the settings', () => {
 
   it('says that a wrong value still leaves a PDF where it does', () => {
     const problems = [...wrongTogether].flatMap(([document, settings]) => {
+      const { error } = renders.get(document, settings);
+      return error === undefined ? [] : [`${document}: ${error}`];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it('says that there is no PDF for a number, a flag or a list where a word may leave one', () => {
+    expect(stoppedByShape.length).toBeGreaterThan(150);
+    const problems = stoppedByShape.flatMap(({ fact, value }) =>
+      renders.get(documentOf(fact.key), withValue(fact.key, value)).error === undefined ? [`${fact.key}: ${value}`] : [],
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it.each(SHAPES)('says that %s still leaves a PDF where it does', (value) => {
+    const themes = survivingShapes[SHAPES.indexOf(value)] ?? new Map<string, Settings>();
+    expect(themes.size).toBeGreaterThan(5);
+    const problems = [...themes].flatMap(([document, settings]) => {
       const { error } = renders.get(document, settings);
       return error === undefined ? [] : [`${document}: ${error}`];
     });

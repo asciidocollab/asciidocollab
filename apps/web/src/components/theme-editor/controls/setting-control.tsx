@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { EffectiveSetting, ValueForm } from '@asciidocollab/shared/theme';
 import type { ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
-import { chosenOption, inputProblem, inputShape, seenText, shownParts, shownValue, textOf, typedValue, wrongParts, type FieldForm } from '@/lib/theme-editing/setting-input';
+import { chosenOption, factOfPart, inputProblem, inputShape, seenText, shownParts, shownValue, textOf, typedValue, wrongParts, type FieldForm } from '@/lib/theme-editing/setting-input';
 import { notAcceptedText, refusalText, settingName } from '@/lib/theme-editing/setting-text';
 import type { ThemeValue } from '@/lib/theme-editing/theme-value-text';
 import { cn } from '@/lib/utilities';
@@ -85,8 +85,8 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
     setOvertaken(isOvertaken ? change : undefined);
     say(isOvertaken ? undefined : ('refused' in result ? refusalText(result.refused, settingKey.startsWith('admonition') ? 'admonition' : 'role') : undefined));
   };
-  const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol) => {
-    const wrongInput = inputProblem(fact, value, theme);
+  const edit = (change: ThemeEdit, value: ThemeValue, adjustment?: symbol, judgedAs = fact) => {
+    const wrongInput = inputProblem(judgedAs, value, theme);
     if (wrongInput === undefined) apply(change, adjustment);
     else say(wrongInput);
   };
@@ -116,7 +116,7 @@ export const SettingControl = memo(function SettingControl({ settingKey, setting
           shown={sides}
           wrong={wrong === undefined ? [] : wrongParts(fact, sides.map(() => form.of), sides)}
           onAll={setValue}
-          onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value, seen: { text: seenText(setting, part) } }, value, adjustment)}
+          onSide={(part, value, adjustment) => edit({ kind: 'set-part', key: settingKey, part, value, seen: { text: seenText(setting, part) } }, value, adjustment, factOfPart(fact, form.of))}
         />
       );
     }

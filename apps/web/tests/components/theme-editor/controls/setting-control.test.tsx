@@ -439,6 +439,31 @@ describe('a setting with several sides', () => {
     expect(file()).toBe('page:\n  margin: [5, 0, 0, 0]\n');
   });
 
+  it('takes for one side what one side can be, and not a list of sides', () => {
+    open('page.margin', 'page:\n  margin: [1in, 2in, 3in, 4in]\n');
+    type(amount(/top$/), '[1, 2]');
+    expect(file()).toBe('page:\n  margin: [1in, 2in, 3in, 4in]\n');
+    expect(screen.getByRole('alert')).toHaveTextContent(/\[1, 2\]/);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/list/);
+  });
+
+  it('says that a wrong width of one side stops the PDF, although one for all sides does not', () => {
+    open('code.border-width', 'code:\n  border-width: 1\n');
+    type(amount(/Code/), 'big');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/cannot be made/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Each side' }));
+    type(amount(/top$/), 'big');
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be made/);
+    expect(file()).toBe('code:\n  border-width: 1\n');
+  });
+
+  it('takes the four shares of a print colour for one side', () => {
+    open('table.border-color', 'table:\n  border-color: [FF0000, 00FF00, FF0000, FF0000]\n');
+    type(field(/top, code$/), '[10, 20, 30, 40]');
+    expect(file()).toBe('table:\n  border-color: [[10, 20, 30, 40], 00FF00, FF0000, FF0000]\n');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows each side however the file writes them', () => {
     open('page.margin', 'page:\n  margin: [1in, 2in]\n');
     expect(['top', 'right', 'bottom', 'left'].map((side) => amount(`Page, margins, ${side}`))).toEqual([

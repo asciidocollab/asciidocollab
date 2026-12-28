@@ -11,7 +11,7 @@ import path from 'node:path';
 const HARNESS = path.join(__dirname, 'render-themes.mjs');
 const FIXTURES = path.join(__dirname, 'fixtures', 'theme-facts');
 /** How long one set of renders may take, on a slow machine too. */
-export const TIMEOUT = 10 * 60 * 1000;
+export const TIMEOUT = 25 * 60 * 1000;
 
 /** What came out of one render. */
 export interface Render {

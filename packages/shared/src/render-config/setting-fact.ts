@@ -84,6 +84,9 @@ export interface InvalidOutcome {
   readonly onlyWith?: string;
 }
 
+/** Ways for a value to be wrong other than by its words. `false` mostly counts as no value, and `list` is one of any length but 0. */
+export type WrongShape = 'number' | 'true' | 'false' | 'list' | 'list-of-one' | 'empty-list';
+
 /** A more general setting that another one wins over without being its fallback. */
 export interface SettingOverride {
   /** Dotted name of the setting that loses. */
@@ -123,6 +126,8 @@ export interface GeneratedSettingFact {
   readonly overrides?: readonly SettingOverride[];
   /** What a wrong value does, where that differs from other settings of the same form. */
   readonly onInvalid?: InvalidOutcome;
+  /** Wrong values that stop the export although a wrong word may not. */
+  readonly stopsAt?: readonly WrongShape[];
   /**
    * Set when the renderer never reads the setting itself: it is used only by other settings that
    * calculate with it, or by nothing, although it is documented.

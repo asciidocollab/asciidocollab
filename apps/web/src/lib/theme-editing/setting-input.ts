@@ -171,6 +171,17 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
 }
 
 /**
+ * What is known about one part of a setting, to judge its value by itself.
+ *
+ * @param fact - The setting.
+ * @param form - How the part is written.
+ * @returns The facts, with what a wrong value does in a list.
+ */
+export function factOfPart(fact: SettingFact, form: ValueForm): SettingFact {
+  return { ...fact, forms: [form], ...(fact.stopsAt?.includes('list') ? { onInvalid: { outcome: 'fails' } } : {}) };
+}
+
+/**
  * Find out which parts are to blame when a value with several parts is not accepted.
  *
  * @param fact - The setting.
@@ -180,7 +191,7 @@ export function shownParts(setting: EffectiveSetting): readonly ShownValue[] {
  */
 export function wrongParts(fact: SettingFact, forms: readonly ValueForm[], shown: readonly ShownValue[]): readonly boolean[] {
   const wrong = shown.map(({ written, value }, index) => {
-    const partFact = { ...fact, forms: [forms[index]] };
+    const partFact = factOfPart(fact, forms[index]);
     // Read from the file a colour can still have digits missing, and only the value in use is worked out.
     return [written, value].some((part) => judgeValue(partFact, part).state === 'not-accepted');
   });

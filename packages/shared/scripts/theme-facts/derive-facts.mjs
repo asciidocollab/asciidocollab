@@ -365,7 +365,7 @@ export function deriveFacts({ documentation, converter, themeValues, themeKeys, 
     for (const fact of settings.flatMap(matching)) {
       Object.assign(fact, changes);
       // What a wrong value does is not in the documentation, so stating it corrects nothing.
-      if (Object.keys(changes).some((name) => name !== 'onInvalid')) fact.source = 'correction';
+      if (Object.keys(changes).some((name) => name !== 'onInvalid' && name !== 'stopsAt')) fact.source = 'correction';
     }
   }
   for (const fact of facts.values()) {
