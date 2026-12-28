@@ -223,6 +223,79 @@ describe('while a colleague works in the same theme', () => {
   });
 });
 
+/** Press a button that has the focus, as a keyboard user does. */
+function pressFocused(name: string | RegExp) {
+  const button = screen.getByRole('button', { name });
+  act(() => button.focus());
+  fireEvent.click(button);
+}
+
+describe('the focus when what had it goes away', () => {
+  it('goes from the menu of a setting that is reset to the setting before', async () => {
+    open('base:\n  font-size: 12\n  font-color: 123456\n');
+    const [first, second] = rows();
+    act(() => row(second ?? '').getByRole('button', { name: /^More for/ }).focus());
+    fireEvent.click(openMenu(second ?? '').getByRole('menuitem', { name: /^Reset to default/ }));
+    expect(rows()).toEqual([first]);
+    // The menu gives the focus back a moment later, to a button that is not there any more.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(row(first ?? '').getByRole('button', { name: /^More for/ })).toHaveFocus();
+  });
+
+  it('goes to the search field when there was nothing to find', () => {
+    open();
+    search('zzz');
+    const [, below] = screen.getAllByRole('button', { name: 'Clear search' });
+    act(() => below?.focus());
+    fireEvent.click(below ?? document.body);
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+
+  it('stays before the settings that a search shows in addition', () => {
+    open();
+    search('colour');
+    const before = rows().length;
+    const more = screen.getAllByRole('button', { name: /more found$/ })[0];
+    const last = [...(more?.closest('section')?.querySelectorAll<HTMLElement>('[data-setting]') ?? [])].at(-1);
+    act(() => more?.focus());
+    fireEvent.click(more ?? document.body);
+    expect(rows().length).toBeGreaterThan(before);
+    expect(last?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('stays at the top when only the settings of the theme are left', () => {
+    open();
+    typeInto(row('base.font-size').getByRole('spinbutton'), '13');
+    pressFocused('Show only what this theme sets');
+    expect(screen.getByRole('combobox', { name: 'Based on' })).toHaveFocus();
+  });
+
+  it('stays at the parts of a group when all its settings are shown', () => {
+    open('heading:\n  h2-font-size: 20\n');
+    press('5', headingParts());
+    pressFocused('Show all settings');
+    expect(screen.getByRole('group', { name: 'Headings: which part' }).contains(document.activeElement)).toBe(true);
+  });
+
+  it('goes to what is before the equal values when all of them follow', () => {
+    open('base:\n  font-size: 10.5\nlink:\n  font-color: 0B7285\n');
+    press(/equal to/);
+    fireEvent.click(screen.getByRole('checkbox'));
+    pressFocused('Let 1 follow');
+    expect(file()).toBe('link:\n  font-color: 0B7285\n');
+    expect(row('link.font-color').getByRole('button', { name: /^More for/ })).toHaveFocus();
+  });
+
+  it('is left alone when the member has gone elsewhere before', () => {
+    open('base:\n  font-size: 12\n  font-color: 123456\n');
+    const more = row('base.font-color').getByRole('button', { name: /^More for/ });
+    act(() => more.focus());
+    act(() => more.blur());
+    fireEvent.change(screen.getByLabelText('Somebody else'), { target: { value: `${BASED}base:\n  font-size: 12\n` } });
+    expect(document.body).toHaveFocus();
+  });
+});
+
 describe('all settings', () => {
   it('has the common ones first and the rest under small headings', () => {
     open();

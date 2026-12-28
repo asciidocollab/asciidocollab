@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingFact } from '@asciidocollab/shared/theme';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -21,6 +21,7 @@ import { FoundGroup, SettingGroup } from './setting-group';
 import { SettingSearch } from './setting-search';
 import { UnrecognisedSettings } from './unrecognised-settings';
 import { heldRows, type DesignState } from './use-design-state';
+import { useFocusPlace } from './use-focus-place';
 
 /** What the Design view needs. */
 export interface DesignViewProperties {
@@ -131,18 +132,13 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
 
   const equal = useMemo(() => groups.flatMap(({ entries }) => entries.filter(({ setting }) => isWritten(setting) && setting.equalsInherited)), [groups]);
   const { list, suggests, query, choose, marked } = state;
-  const root = useRef<HTMLDivElement>(null);
-  const focused = useRef<HTMLElement>(null);
-  const hold = ({ target }: React.FocusEvent<HTMLElement>) => {
+  // A colleague's half-typed word takes the focus away, too.
+  const { root, enter, leave } = useFocusPlace(isUnreadable);
+  const hold = (event: React.FocusEvent<HTMLElement>) => {
+    const target = enter(event.target);
     // The list of a drop-down and the colour area are elsewhere in the page, and belong to the control still.
-    if (root.current?.contains(target) !== true) return;
-    focused.current = target;
-    choose({ held: heldRows(target) });
+    if (target !== undefined) choose({ held: heldRows(target) });
   };
-  useLayoutEffect(() => {
-    // A colleague's half-typed word took the focus away, unless the member has moved on since.
-    if (!isUnreadable && document.activeElement === document.body) focused.current?.focus({ preventScroll: true });
-  }, [isUnreadable]);
   useEffect(() => {
     if (marked === undefined) return;
     // Once it has shown itself, or it would do so again whenever its group is opened.
@@ -185,7 +181,7 @@ export function DesignView({ effective, facts, state, onEdit, disabledReason, on
         hidden={isUnreadable && changesNothing}
         onFocus={hold}
         onBlur={() => {
-          if (!isUnreadable) focused.current = null;
+          if (!isUnreadable) leave();
         }}
       >
       <div className="sticky top-0 z-10 space-y-2 border-b bg-background px-3 py-2">

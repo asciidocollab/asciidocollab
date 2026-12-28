@@ -58,10 +58,19 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     effect: 'none',
   },
   {
-    settings: ['base.border-width', 'base.border-radius', 'base.font-size-large', 'base.font-size-small', 'base.line-height-length', 'horizontal-rhythm', 'vertical-rhythm'],
+    settings: ['base.border-width', 'base.border-radius', 'base.line-height-length', 'horizontal-rhythm', 'vertical-rhythm'],
     reason: 'Only the calculations of other settings use it; the converter never reads it.',
     effect: 'calculations',
   },
+  ...['large', 'small'].map((size): ThemeFactCorrection => {
+    const role = size === 'large' ? 'big' : 'small';
+    return {
+      settings: [`base.font-size-${size}`],
+      reason: `Not documented. In a theme without the role \`${role}\`, the converter divides it by the size of the text to get the size of that role, and stops at anything but a number.`,
+      forms: [LENGTH],
+      onInvalid: { outcome: 'fails', onlyWith: `a theme without the role “${role}”` },
+    };
+  }),
   {
     settings: ['heading.font-size'],
     reason: 'Not documented. It counts for each level without a size, as in a theme that is based on no other.',

@@ -134,7 +134,8 @@ function themeOf(settings: Settings): string {
   const role: string[] = [];
   const icon: string[] = [];
   for (const [key, value] of Object.entries(settings)) {
-    if (key.startsWith('role.')) role.push(`    ${key.replace('role.<name>.', '')}: ${value}`);
+    if (key === 'extends') lines[0] = `extends: ${value}`;
+    else if (key.startsWith('role.')) role.push(`    ${key.replace('role.<name>.', '')}: ${value}`);
     else if (key.startsWith('admonition.icon.')) icon.push(`      ${key.replace('admonition.icon.<name>.', '')}: ${value}`);
     else lines.push(`${key.replace('<name>', 'tip').replaceAll(/[.-]/g, '_')}: ${value}`);
   }
@@ -206,7 +207,8 @@ const withWrongValue = facts.flatMap((fact) => {
   const judgement = value === undefined ? undefined : judgeWrittenValue(fact, value);
   return value !== undefined && judgement?.state === 'not-accepted' ? [{ fact, value, judgement }] : [];
 });
-const failing = withWrongValue.filter(({ judgement }) => judgement.outcome === 'fails');
+/** Without those that need a certain theme or document to fail. */
+const failing = withWrongValue.filter(({ judgement }) => judgement.outcome === 'fails' && judgement.onlyWith === undefined);
 const surviving = withWrongValue.filter(({ judgement }) => judgement.outcome !== 'fails');
 
 /** The settings that change one document, in one theme. */
@@ -235,6 +237,10 @@ const PARTICULAR: readonly (readonly [document: string, key: string, value: stri
   ['text.adoc', 'codespan.font-size', '~', true],
 ];
 
+/** A theme that is based on none, so that no other one sets the roles for large and small text. */
+const FROM_NOTHING: Settings = { extends: '[]', 'base.font-size': '12' };
+const SIZES_OF_ROLES = ['base.font-size-large', 'base.font-size-small'];
+
 /** A role that takes the colour away which its text has as code. */
 const ROLE_WITHOUT_COLOUR: Settings = { 'role.<name>.font-color': '~' };
 
@@ -256,6 +262,11 @@ describe('what the theme editor says about the settings', () => {
     for (const word of pageSize ? wordsOf(pageSize) : []) renders.add('page.adoc', withValue('page.size', word));
     for (const { fact, value } of failing) renders.add(documentOf(fact.key), withValue(fact.key, value));
     for (const settings of [{}, ROLE_WITHOUT_COLOUR]) renders.add('role-on-code.adoc', settings);
+    for (const key of SIZES_OF_ROLES) {
+      for (const theme of [FROM_NOTHING, {}]) {
+        for (const settings of [theme, { ...theme, [key]: '20' }, { ...theme, [key]: '1.2em' }]) renders.add('text.adoc', settings);
+      }
+    }
     for (const [document, key, value] of PARTICULAR) renders.add(document, { [key]: value });
     for (const themes of [wrongTogether, replacedTogether, replacements]) {
       for (const [document, settings] of themes) renders.add(document, settings);
@@ -322,6 +333,19 @@ describe('what the theme editor says about the settings', () => {
     expect(renders.get(document, { [key]: value }).error === undefined).toBe(isMade);
     const judgement = facts.filter((fact) => fact.key === key).map((fact) => judgeWrittenValue(fact, value));
     expect(judgement.map((found) => found.state !== 'not-accepted' || found.outcome !== 'fails')).toEqual([isMade]);
+  });
+
+  it.each(SIZES_OF_ROLES)('knows that %s counts only where no theme sets the role that has it', (key) => {
+    const [silent, larger, relative] = [{}, { [key]: '20' }, { [key]: '1.2em' }].map((settings) => renders.get('text.adoc', { ...FROM_NOTHING, ...settings }));
+    expect(silent?.digest).toBeDefined();
+    expect(larger?.digest).toBeDefined();
+    expect(larger?.digest).not.toBe(silent?.digest);
+    expect(relative?.error).toBeDefined();
+    const [usual, ...others] = [{}, { [key]: '20' }, { [key]: '1.2em' }].map((settings) => renders.get('text.adoc', settings).digest);
+    expect(usual).toBeDefined();
+    expect(others).toEqual([usual, usual]);
+    const judgements = facts.filter((fact) => fact.key === key).map((fact) => ['20', '1.2em'].map((value) => judgeWrittenValue(fact, value)));
+    expect(judgements).toEqual([[{ state: 'accepted' }, expect.objectContaining({ outcome: 'fails', onlyWith: expect.any(String) })]]);
   });
 
   it('knows that a role without a colour is not the same as a role that says nothing', () => {
