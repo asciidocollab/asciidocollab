@@ -126,8 +126,14 @@ describe('theme key completion — values', () => {
 });
 
 describe('theme key completion — names the author chooses', () => {
-  it('offers the settings of a role once it has its name, and no placeholder before', () => {
-    expect(labels('role:\n  ', true)).toEqual([]);
+  it('offers the block that roles are in', () => {
+    expect(labels('ro')).toEqual(['role']);
+    expect(labels('', true)).toEqual(expect.arrayContaining(['admonition', 'heading', 'role']));
+  });
+
+  it('offers the roles of the default theme, and the settings of any role once it has its name', () => {
+    expect(labels('role:\n  ', true)).toEqual(['big', 'lead', 'line-through', 'small', 'subtitle', 'underline']);
+    expect(labels('role:\n  l')).toEqual(['lead', 'line-through']);
     expect(labels('role:\n  warning:\n    font-')).toEqual(['font-color', 'font-family', 'font-size', 'font-style']);
     expect(labels('role:\n  my-role:\n    text-dec')).toContain('text-decoration-width');
   });

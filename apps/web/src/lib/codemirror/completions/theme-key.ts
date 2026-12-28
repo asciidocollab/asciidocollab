@@ -11,8 +11,9 @@
  * `heading.heading.font-color` once the indentation is accounted for.
  */
 import type { CompletionSource, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { ADMONITION_TYPES, canonicalThemeKey, findSetting, wordLabel, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
+import { ADMONITION_TYPES, canonicalThemeKey, DEFAULT_THEME_YAML, findSetting, readThemeSource, wordLabel, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
 import { themeCursorContext } from '@/lib/codemirror/theme/theme-yaml';
+import { nameIn } from '@/lib/theme-editing/setting-names';
 
 /** Supplies the settings currently valid, which widens when a project enables an extension. */
 export type ThemeSettingsGetter = () => readonly SettingFact[];
@@ -27,18 +28,26 @@ function detailOf(descriptor: SettingFact): string | undefined {
 const ADMONITIONS: readonly string[] = ADMONITION_TYPES.toSorted();
 const NAME = '<name>';
 
+let defaultRoles: readonly string[] | undefined;
+
+/** The roles of the default theme, which every document can use as well. It is read once, when first needed. */
+function rolesOfDefaultTheme(): readonly string[] {
+  defaultRoles ??= [...new Set(readThemeSource(DEFAULT_THEME_YAML).definitions.flatMap((definition) => nameIn(definition, 'role')?.name ?? []))];
+  return defaultRoles;
+}
+
 /**
  * The names a setting can be written with under `parentPath`.
  *
- * One with a name its author chooses, such as `role.<name>.font-color`, is offered once the name is
- * there: only the author knows it. The names of the usual admonitions are offered themselves.
+ * One with a name its author chooses, such as `role.<name>.font-color`, is offered with the names that every
+ * document can use until there is another: only the author knows that one.
  */
 function writableKeys(key: string, parentPath: string): readonly string[] {
   const at = key.indexOf(NAME);
   if (at === -1) return [key];
   const chosen = canonicalThemeKey(parentPath).startsWith(canonicalThemeKey(key.slice(0, at))) ? parentPath.slice(at).split('.')[0] : '';
-  const names = chosen === '' ? (key.startsWith('admonition.') ? ADMONITIONS : []) : [chosen];
-  return names.map((name) => key.replace(NAME, name));
+  if (chosen !== '') return [key.replace(NAME, chosen)];
+  return (key.startsWith('role.') ? rolesOfDefaultTheme() : ADMONITIONS).map((name) => key.replace(NAME, name));
 }
 
 /** One entry of the completion list. */
