@@ -163,9 +163,9 @@
         },
         {
           "id": "s3",
-          "onScreen": "On an empty line, open the list of settings, read a description and pick one",
-          "narration": "Not sure what a setting is called? The editor lists them, and says what each one does.",
-          "caption": "Pick a setting from the list"
+          "onScreen": "Search the settings, read a description and choose another alignment",
+          "narration": "Not sure what a setting is called? Search for a word, and each one says what it does.",
+          "caption": "Find a setting by a word"
         },
         {
           "id": "s4",

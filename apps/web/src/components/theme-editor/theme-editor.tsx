@@ -18,47 +18,38 @@
  *
  * Both are inherited rather than implemented; the tests assert the inheritance holds.
  */
-import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EditorView } from '@codemirror/view';
-import type * as Y from 'yjs';
-import type { Awareness } from 'y-protocols/awareness';
-import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Code, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { THEME_SETTINGS, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { themeSettingFacts, type EffectiveSetting, type SettingFact } from '@asciidocollab/shared/theme';
+import { Button, IconButton } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { DesignView } from '@/components/theme-editor/design/design-view';
+import { ParentThemeDialog } from '@/components/theme-editor/design/parent-theme';
+import { useDesignState } from '@/components/theme-editor/design/use-design-state';
 import { PdfPreviewPanel } from '@/components/pdf-preview-panel';
-import { buildThemeEditorExtensions } from '@/lib/codemirror/theme/theme-editor-extensions';
-import { minimapExtension } from '@/lib/codemirror/editor-extensions';
+import { useThemeDocument, type ThemeEditorCollab } from '@/components/theme-editor/use-theme-document';
+import { ThemeValuePopup } from '@/components/theme-editor/theme-value-popup';
+import { openThemeSource } from '@/lib/codemirror/theme/theme-source-field';
+import { setThemeControlOpen } from '@/lib/codemirror/theme/theme-value-widgets';
+import { useEffectiveTheme } from '@/components/theme-editor/use-effective-theme';
 import { useThemePreview } from '@/components/theme-editor/use-theme-preview';
 import { ExtensionComparisonToggle } from '@/components/theme-editor/extension-comparison-toggle';
 import type { EnabledExtension } from '@/hooks/use-theme-settings';
 import { usePdfExtensionBundle } from '@/hooks/use-pdf-extension-bundle';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
+import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import { EditorChrome } from '@/components/editor/editor-chrome';
 import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { EditorStatusBar } from '@/components/editor/editor-status-bar';
 import type { ConnectionState } from '@/hooks/use-collab-document';
-import { useEditorPreferences } from '@/hooks/use-editor-preferences';
-
-/**
- * Live collaboration binding for the theme file, when it has one.
- *
- * The raw Y.Doc and awareness are taken rather than a prebuilt extension: building the extension at
- * the CALL SITE produces a new identity on every parent render, which the mount effect below reads
- * as a new binding and responds to by destroying and recreating the view. Memoising it here, on the
- * doc/awareness identity, is what makes the mount stable — the same arrangement `AsciiDocEditor`
- * uses.
- */
-export interface ThemeEditorCollab {
-  /** The shared Yjs document backing this file. */
-  readonly doc: Y.Doc;
-  /** The awareness channel carrying presence and remote cursors. */
-  readonly awareness: Awareness;
-  /** The document's id, by which agents name the places they work at. */
-  readonly yjsStateId: string;
-}
+import { useEditorPreferences, type ThemeEditorView } from '@/hooks/use-editor-preferences';
+import { useEditorUndo } from '@/hooks/use-editor-undo';
+import { applyThemeEdit, type ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
+import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
+import { notAcceptedText, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
+import { cn } from '@/lib/utilities';
 
 interface ThemeEditorProperties {
   /** The project the theme belongs to; its converter extensions are read by it. */
@@ -86,7 +77,7 @@ interface ThemeEditorProperties {
    * The theme settings completion offers, widened by the project's enabled extensions. Defaults to
    * the renderer's built-ins.
    */
-  themeSettings?: readonly ThemeSettingDescriptor[];
+  themeSettings?: readonly SettingFact[];
   /**
    * The converter extensions in force for this project, which the preview loads and the comparison
    * control lets the author hold one out of. Empty means the comparison control is absent.
@@ -98,6 +89,10 @@ interface ThemeEditorProperties {
    * Omitted for a theme opened outside a project, where the preview uses built-in faces.
    */
   readonly assetCache?: ProjectAssetCache;
+  /** The project's theme files, so that the sample is drawn with every theme this one extends. */
+  readonly themeFiles?: ProjectAuxiliaryTextCache;
+  /** The attributes that the project's options give every document, to say which settings they replace. */
+  readonly projectOptions?: Readonly<Record<string, string>>;
   /**
    * Reports the live theme text up, for what else shows or reads it.
    *
@@ -122,6 +117,11 @@ function editorShellStyle(fontSize: number): EditorShellStyle {
   return { '--editor-font-size': `${fontSize}px` };
 }
 
+/** Why no PDF can be made with a value. */
+function stopText({ fact, definition, judgement }: EffectiveSetting): string {
+  return judgement?.state === 'not-accepted' ? notAcceptedText(fact, definition?.text.trim() ?? '', judgement) : '';
+}
+
 /** A YAML theme editor beside a live preview of the built-in sample document. */
 export function ThemeEditor({
   content,
@@ -132,20 +132,13 @@ export function ThemeEditor({
   connectionState,
   refusalNotice,
   collabUnavailable = false,
-  themeSettings = THEME_SETTINGS,
+  themeSettings = themeSettingFacts(),
   enabledExtensions = NO_EXTENSIONS,
   assetCache,
+  themeFiles,
+  projectOptions,
   onChange,
 }: ThemeEditorProperties): React.JSX.Element {
-  // The collab path is broader than "a binding is present right now". A document that is
-  // reconnecting has no binding for that moment, and treating it as non-collaborative would seed the
-  // REST copy over content Yjs owns. This mirrors `AsciiDocEditor`'s `onCollabPath` exactly; when the
-  // two disagreed, a reconnect wiped the editor.
-  const onCollabPath = collab != null || connectionState != null;
-  // No session to edit in: `content` is then the saved text, shown read-only. There is no binding for
-  // it to be merged into, so it cannot end up in the document twice.
-  const showsSavedText = collab == null && (connectionState === 'offline' || connectionState === 'refused');
-
   // The SAME account-synced preferences the AsciiDoc editor reads. A theme is edited in the same
   // sitting as the documents it styles, so an author who set their font size once should not find it
   // reset — and should not have to discover a second, parallel set of editor settings.
@@ -158,16 +151,35 @@ export function ThemeEditor({
     setTheme,
     setSoftWrap,
     setMinimapEnabled,
+    themeEditorView: shownView,
+    setThemeEditorView,
+    themeEqualValuesFolded,
+    setThemeEqualValuesFolded,
   } = useEditorPreferences();
 
-  const container = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  // Re-render once the view exists, so the chrome's toolbars receive a live view rather than null.
-  const [mountedView, setMountedView] = useState<EditorView | null>(null);
-  const [cursor, setCursor] = useState({ line: 1, col: 1, totalLines: 1 });
-  // The live text drives the preview. Held in state (not a ref) because the preview must re-derive
-  // when it changes — including when the change arrived from a collaborator rather than this keyboard.
-  const [themeText, setThemeText] = useState(content);
+  const [openValue, setOpenValue] = useState<string>();
+  // Another parent changes much more than one value, so its button opens a dialog.
+  const [parentChange, setParentChange] = useState<{ readonly proposed?: string }>();
+  const { container, view, text, cursor, isLive } = useThemeDocument({
+    content,
+    canEdit,
+    collab,
+    connectionState,
+    themeSettings,
+    softWrap: preferredSoftWrap,
+    minimapEnabled: preferredMinimap,
+    onChange,
+    // A second press on the same button closes it.
+    onOpenValue: (settingKey) => {
+      if (settingKey === 'extends') setParentChange({});
+      setOpenValue((open) => (settingKey === 'extends' || open === settingKey ? undefined : settingKey));
+    },
+  });
+  const { canUndo, canRedo, undo, redo } = useEditorUndo(view, text);
+  const isControlOpen = openValue !== undefined || parentChange !== undefined;
+  useEffect(() => {
+    if (view !== null) setThemeControlOpen(view, isControlOpen);
+  }, [view, isControlOpen]);
 
   // Which extension is held OUT of the preview, for comparison. Preview-only: nothing here writes to
   // the project's selection, so what the project renders is unaffected (FR-031b1).
@@ -189,128 +201,54 @@ export function ThemeEditor({
   // without them corrects itself. Only a one-shot export has to wait (see the export button).
   const { bundle: extensionBundle } = usePdfExtensionBundle(projectId ?? '', previewExtensionIds);
 
-  const preview = useThemePreview(themeText, true, previewExtensionIds, extensionBundle, path, assetCache);
+  const design = useDesignState();
+  const preview = useThemePreview(text, true, previewExtensionIds, extensionBundle, path, assetCache, themeFiles, design.names.role);
 
-  // Read lazily by the completion source, so enabling an extension widens completion without a
-  // remount. The ref is what keeps the extension array stable across a settings change.
-  const settingsReference = useRef(themeSettings);
-  settingsReference.current = themeSettings;
+  const isDesign = shownView === 'design';
+  const effective = useEffectiveTheme({ text, getReadable: () => (view === null ? undefined : openThemeSource(view.state).readable), path, projectId, themeFiles, facts: themeSettings, projectOptions, isNeeded: isDesign || openValue !== undefined || parentChange !== undefined || preview.error !== undefined });
 
-  const compartments = useMemo(
-    () => ({ readOnly: new Compartment(), lineWrap: new Compartment(), minimap: new Compartment() }),
-    [],
+  const showView = useCallback(
+    (next: ThemeEditorView) => {
+      setOpenValue(undefined);
+      setThemeEditorView(next);
+    },
+    [setThemeEditorView],
   );
-
-  // Memoised on the doc/awareness identity so a parent re-render does not remount the view.
-  const collabExtension = useMemo(
-    () => (collab ? collabExtensions(collab.doc, collab.awareness, collab.yjsStateId) : undefined),
-    [collab?.doc, collab?.awareness, collab?.yjsStateId],
+  // A line to go to once the text is on the page, as nothing can be scrolled to in a hidden one.
+  const [target, setTarget] = useState<{ readonly line: number }>();
+  const showInYaml = useCallback(
+    (line: number) => {
+      setTarget({ line });
+      showView('yaml');
+    },
+    [showView],
   );
-
-  // Mount ONCE per Y.Doc, not per binding object.
-  //
-  // A reconnect hands down a new binding for the same document. Treating that as a new mount
-  // destroys the view and recreates it with an empty doc (Yjs owns the text), so until the new
-  // binding finishes syncing the author is looking at a blank editor — and if they type into it,
-  // they are typing into a document that is about to be replaced. Keying on the Y.Doc means a
-  // reconnect reuses the existing view and the text never leaves the screen.
   useEffect(() => {
-    if (container.current === null) return;
+    if (view === null || isDesign) return;
+    // It measured nothing while it was hidden.
+    view.requestMeasure();
+    if (target === undefined) return;
+    const { from, to } = view.state.doc.line(Math.min(target.line, view.state.doc.lines));
+    view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    view.focus();
+    setTarget(undefined);
+  }, [view, isDesign, target]);
 
-    const reportChanges = EditorView.updateListener.of((update) => {
-      if (update.docChanged || update.selectionSet) {
-        const head = update.state.selection.main.head;
-        const line = update.state.doc.lineAt(head);
-        setCursor({
-          line: line.number,
-          col: head - line.from + 1,
-          totalLines: update.state.doc.lines,
-        });
-      }
-      if (!update.docChanged) return;
-      const next = update.state.doc.toString();
-      setThemeText(next);
-      onChange?.(next);
-    });
+  const showInDesign = (key: string, setting: EffectiveSetting) => {
+    design.reveal(key, setting);
+    showView('design');
+  };
 
-    const instance = new EditorView({
-      state: EditorState.create({
-        // Seed from the LIVE Y.Text when a binding exists, matching `use-editor-mount`. Seeding the
-        // REST copy would append it to whatever Yjs delivers (a file containing two of itself), but
-        // seeding the shared type cannot duplicate anything — it IS what Yjs holds. That matters
-        // because this effect keys on `collab?.doc`, so the offline→synced round trip (the binding
-        // drops on a sync timeout and returns on recovery) recreates the view against an
-        // already-populated room: with a hardcoded '' the view stays blank forever, since ySync only
-        // applies incremental deltas, and the author's first keystroke then splices into the middle of
-        // the real text. Still '' with no binding, so the parent's `collabPending` skeleton is unaffected.
-        doc: collab ? collab.doc.getText(COLLAB_YTEXT_KEY).toString() : (onCollabPath && !showsSavedText ? '' : content),
-        extensions: buildThemeEditorExtensions({
-          compartments,
-          canEdit,
-          softWrap: preferredSoftWrap,
-          minimapEnabled: preferredMinimap,
-          getThemeSettings: () => settingsReference.current,
-          collabActive: collab != null,
-          collabExtension,
-          hookExtensions: [reportChanges],
-        }),
-      }),
-      parent: container.current,
-    });
-    view.current = instance;
-    setMountedView(instance);
-    setThemeText(instance.state.doc.toString());
-    setCursor({ line: 1, col: 1, totalLines: instance.state.doc.lines });
-
-    return () => {
-      instance.destroy();
-      view.current = null;
-      setMountedView(null);
-    };
-    // `content` and the callbacks are intentionally absent: `content` seeds the initial document
-    // only (later changes arrive through the editor or Yjs), so depending on it would remount the
-    // view — and drop the cursor — on every keystroke.
-  }, [collab?.doc, compartments]);
-
-  // Pull external content changes into the view — a revert, a history restore, an offline
-  // reconciliation. Skipped anywhere on the collab path, where Yjs is the only writer.
-  useEffect(() => {
-    const instance = view.current;
-    if (instance === null || (onCollabPath && !showsSavedText)) return;
-    const current = instance.state.doc.toString();
-    if (current === content) return;
-    // Never replace real content with nothing. `content` is `contentState.content ?? ''`, so it goes
-    // momentarily empty whenever the parent is between loads — and applying that emptied the editor
-    // under the author. A genuine "clear the file" arrives as a save, not as a transient prop.
-    if (content === '' && current !== '') return;
-    instance.dispatch({ changes: { from: 0, to: current.length, insert: content } });
-    setThemeText(content);
-  }, [content, onCollabPath, showsSavedText]);
-
-  // Preference changes reconfigure the live view rather than remounting it, so toggling soft wrap or
-  // the minimap keeps the cursor, the scroll position and — on the collab path — the binding.
-  useEffect(() => {
-    view.current?.dispatch({
-      effects: compartments.lineWrap.reconfigure(softWrapExtensions(preferredSoftWrap)),
-    });
-  }, [preferredSoftWrap, compartments]);
-
-  useEffect(() => {
-    view.current?.dispatch({
-      effects: compartments.minimap.reconfigure(preferredMinimap ? minimapExtension() : []),
-    });
-  }, [preferredMinimap, compartments]);
-
-  // Write access can change without a remount (a role change, an archive) — reconfigure in place so
-  // the cursor and any pending collaborative state survive it.
-  useEffect(() => {
-    view.current?.dispatch({
-      effects: compartments.readOnly.reconfigure([
-        EditorState.readOnly.of(!canEdit),
-        EditorView.editable.of(canEdit),
-      ]),
-    });
-  }, [canEdit, compartments]);
+  const changeTheme = useCallback(
+    (edit: ThemeEdit, adjustment?: symbol): ThemeChangeResult =>
+      view === null ? { refused: { reason: 'not-connected' } } : applyThemeEdit(view, edit, { isLive, adjustment, facts: themeSettings, settings: effective?.settings, families: effective?.theme.families }),
+    [view, isLive, themeSettings, effective],
+  );
+  const openSetting = openValue === undefined ? undefined : effective?.settings.get(openValue);
+  const readOnlyReason = canEdit ? null : refusalText({ reason: 'read-only' });
+  const disabledReason = readOnlyReason ?? (isLive ? null : refusalText({ reason: 'not-connected' }));
+  // Of what the file sets, the first value with which no PDF can be made.
+  const culprit = preview.error === undefined ? undefined : [...(effective?.settings ?? [])].find(([, { judgement }]) => judgement?.state === 'not-accepted' && judgement.outcome === 'fails' && judgement.onlyWith === undefined);
 
   return (
     // The same shell the AsciiDoc editor uses: the font-size CSS variable and the `data-theme`
@@ -343,7 +281,7 @@ export function ThemeEditor({
               editor theme, soft wrap, minimap) are in the same place here as everywhere else.
             */}
             <EditorChrome
-              view={mountedView}
+              view={view}
               isAsciiDoc={false}
               canEdit={canEdit}
               fontSize={fontSize}
@@ -360,13 +298,29 @@ export function ThemeEditor({
                 // of its own, which is one fewer line of chrome in a panel that exists to show the
                 // rendered sample. The path yields space first (`truncate`, `min-w-0`): it is
                 // reference information and carries a `title`, while the control has to stay usable.
-                <span className="flex min-w-0 flex-1 items-center justify-end gap-3">
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                  <SegmentedControl
+                    label="View"
+                    kind="tabs"
+                    value={shownView}
+                    onChange={showView}
+                    options={[
+                      { value: 'design', label: 'Design', icon: <SlidersHorizontal />, id: 'theme-design-tab', controls: 'theme-design-panel' },
+                      { value: 'yaml', label: 'YAML', icon: <Code />, id: 'theme-yaml-tab', controls: 'theme-yaml-panel' },
+                    ]}
+                  />
+                  {canEdit && (
+                    <span className="flex">
+                      <IconButton size="compact" variant="ghost" label="Undo" icon={<Undo2 />} disabledReason={!canUndo && 'Nothing to undo'} onClick={undo} />
+                      <IconButton size="compact" variant="ghost" label="Redo" icon={<Redo2 />} disabledReason={!canRedo && 'Nothing to redo'} onClick={redo} />
+                    </span>
+                  )}
                   <ExtensionComparisonToggle
                     extensions={enabledExtensions}
                     withheldId={withheldExtensionId}
                     onWithhold={setWithheldExtensionId}
                   />
-                  <span className="min-w-0 truncate text-xs text-muted-foreground" title={path}>
+                  <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground" title={path}>
                     <code>{path}</code>
                     {!canEdit && <span className="ml-2">Read-only</span>}
                   </span>
@@ -382,7 +336,20 @@ export function ThemeEditor({
 
             {preview.error !== undefined && (
               <div role="alert" className="border-b px-3 py-2 text-sm text-destructive bg-destructive/10">
-                The sample could not be rendered with this theme: {preview.error.message}
+                {culprit === undefined ? (
+                  <>The sample could not be rendered with this theme: {preview.error.message}</>
+                ) : (
+                  <>
+                    {`${settingTitle(culprit[1])}: ${stopText(culprit[1])} ${preview.pdf === undefined ? '' : 'This is the last sample that worked. '}`}
+                    <Button
+                      size="compact"
+                      variant="outline"
+                      onClick={() => showInDesign(...culprit)}
+                    >
+                      Go to this setting
+                    </Button>
+                  </>
+                )}
               </div>
             )}
 
@@ -394,18 +361,55 @@ export function ThemeEditor({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                   The preview below is the last version that could be read.{' '}
-                  {preview.parseProblem.line === undefined
-                    ? preview.parseProblem.message
-                    : `Line ${preview.parseProblem.line}: ${preview.parseProblem.message}`}
+                  {/* The Design view says itself what is wrong, in the place of its controls. */}
+                  {!isDesign && (preview.parseProblem.line === undefined ? preview.parseProblem.message : `Line ${preview.parseProblem.line}: ${preview.parseProblem.message}`)}
                 </span>
               </div>
             )}
 
+            {isDesign && effective !== undefined && (
+              <div id="theme-design-panel" role="tabpanel" aria-labelledby="theme-design-tab" className="min-h-0 flex-1 overflow-y-auto">
+                <DesignView effective={effective} facts={themeSettings} state={design} onEdit={changeTheme} disabledReason={disabledReason} onShowInYaml={showInYaml} onProposeParent={(proposed) => setParentChange({ proposed })} isEqualFolded={themeEqualValuesFolded} onFoldEqual={setThemeEqualValuesFolded} />
+              </div>
+            )}
+            {/* The text stays where it is while it is not shown: every change of a control goes through it. */}
             <div
               ref={container}
+              id="theme-yaml-panel"
+              role="tabpanel"
+              aria-labelledby="theme-yaml-tab"
               data-testid="theme-editor-source"
-              className="min-h-0 flex-1 overflow-auto"
+              className={cn('min-h-0 flex-1 overflow-auto', isDesign && 'hidden')}
             />
+            {view !== null && !isDesign && openValue !== undefined && effective !== undefined && (
+              <ThemeValuePopup
+                key={openValue}
+                view={view}
+                settingKey={openValue}
+                effective={effective}
+                facts={themeSettings}
+                disabledReason={disabledReason}
+                onEdit={changeTheme}
+                onShowInDesign={openSetting === undefined ? undefined : () => showInDesign(openValue, openSetting)}
+                onClose={() => setOpenValue(undefined)}
+              />
+            )}
+
+            {parentChange !== undefined && effective !== undefined && (
+              <ParentThemeDialog
+                proposed={parentChange.proposed}
+                effective={effective}
+                facts={themeSettings}
+                disabledReason={effective.problem === undefined ? disabledReason : refusalText({ reason: 'unreadable' })}
+                onEdit={changeTheme}
+                onClose={() => setParentChange(undefined)}
+                onCloseAutoFocus={(event) => {
+                  if (isDesign) return;
+                  event.preventDefault();
+                  view?.focus();
+                }}
+              />
+            )}
 
             {/*
               The same status bar the document editor carries. Save state is the part that matters
@@ -437,6 +441,7 @@ export function ThemeEditor({
             pdf={preview.pdf ?? null}
             isRendering={preview.isRendering}
             diagnostics={preview.diagnostics}
+            diagnosticsIntro="The theme could not be applied exactly, for these reasons."
             // The panel defaults to a rounded, bordered card for standalone use. Inside a resize
             // split that border doubles up with the drag handle's own edge and the rounding leaves a
             // gap at the corners — so the document editor cancels both, and this must match it or

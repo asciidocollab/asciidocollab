@@ -4,6 +4,7 @@ import * as React from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utilities";
 import { IconButton } from "./button";
+import { DraftInput } from "./draft-input";
 
 /** One end of a stepper: the step down or the step up. */
 export interface StepperStep {
@@ -13,6 +14,8 @@ export interface StepperStep {
   // Defaults to a minus for the step down and a plus for the step up.
   icon?: React.ReactElement;
   onStep: () => void;
+  // Given when holding the button keeps stepping. Called when it is let go, and after a single press.
+  onStepEnd?: () => void;
   // Why it cannot step now, such as being at the end of the range. It stays focusable and says so.
   disabledReason?: string | null | false;
   "data-testid"?: string;
@@ -22,10 +25,101 @@ export interface StepperStep {
 export interface StepperProperties {
   decrease: StepperStep;
   increase: StepperStep;
-  // The value between the steps: a `StepperValue`, or a `Select` with `frame="joined"` when the values have names.
+  // The value between the steps: a `StepperValue`, a `StepperInput` for a value that is typed as well, or a `Select` with `frame="joined"` when the values have names.
   children: React.ReactNode;
   // The same heights as buttons, so a stepper lines up with the controls beside it.
   size?: "form" | "toolbar" | "compact";
+}
+
+/** How long a button is held before it keeps stepping, and the time between the steps, in ms. */
+const HOLD_DELAY_MS = 400;
+const HOLD_STEP_MS = 80;
+
+/** What presses of a step's button do: one step for a press, and more while it is held by mouse, finger or key. */
+function useHeldStep({ onStep, onStepEnd, disabledReason }: StepperStep) {
+  const latest = React.useRef({ onStep, onStepEnd, disabledReason });
+  latest.current = { onStep, onStepEnd, disabledReason };
+  const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Whether the pointer has been down long enough to step by itself, and whether a key is down.
+  const held = React.useRef(false);
+  const isDown = React.useRef(false);
+  const keyDown = React.useRef(false);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
+  if (onStepEnd === undefined) return { onClick: onStep };
+
+  const repeat = () => {
+    if (latest.current.disabledReason) return;
+    held.current = true;
+    latest.current.onStep();
+    timer.current = setTimeout(repeat, HOLD_STEP_MS);
+  };
+  const release = () => {
+    if (!isDown.current) return;
+    isDown.current = false;
+    clearTimeout(timer.current);
+    if (held.current) onStepEnd();
+  };
+  // Without the click that follows a release on the button. A finger that was lifted leaves it too, before that click.
+  const leave = () => {
+    if (!isDown.current) return;
+    release();
+    held.current = false;
+  };
+  return {
+    onPointerDown: (event: React.PointerEvent) => {
+      // A second finger on the button begins anew, or the steps of the first would go on for ever.
+      release();
+      held.current = false;
+      // The key that led here can have come up elsewhere.
+      keyDown.current = false;
+      isDown.current = event.button === 0;
+      if (isDown.current) timer.current = setTimeout(repeat, HOLD_DELAY_MS);
+    },
+    onPointerUp: release,
+    onPointerLeave: leave,
+    onPointerCancel: leave,
+    onKeyDown: () => {
+      held.current = false;
+      keyDown.current = true;
+    },
+    onKeyUp: () => {
+      keyDown.current = false;
+      onStepEnd();
+    },
+    // The key comes up elsewhere then.
+    onBlur: () => {
+      if (!keyDown.current) return;
+      keyDown.current = false;
+      onStepEnd();
+    },
+    onClick: () => {
+      // The click that ends the holding is not one step more.
+      if (held.current) {
+        held.current = false;
+        return;
+      }
+      onStep();
+      // Enter gives one click after another while it is down, and they are over when it comes up.
+      if (!keyDown.current) onStepEnd();
+    },
+  };
+}
+
+/** One of a stepper's two buttons. */
+function StepButton({ step, icon, size }: { step: StepperStep; icon: React.ReactElement; size: "form" | "toolbar" | "compact" }) {
+  const presses = useHeldStep(step);
+  return (
+    <IconButton
+      size={size}
+      variant="segment"
+      label={step.label}
+      tooltip={step.tooltip}
+      icon={step.icon ?? icon}
+      disabledReason={step.disabledReason}
+      data-testid={step["data-testid"]}
+      {...presses}
+    />
+  );
 }
 
 /** The frame's height, which the steps and the value fill. */
@@ -42,18 +136,6 @@ const HEIGHTS = { form: "h-9", toolbar: "h-8", compact: "h-6" } as const;
  * @returns The framed control.
  */
 export function Stepper({ decrease, increase, children, size = "compact" }: StepperProperties) {
-  const step = (part: StepperStep, fallback: React.ReactElement) => (
-    <IconButton
-      size={size}
-      variant="segment"
-      label={part.label}
-      tooltip={part.tooltip}
-      icon={part.icon ?? fallback}
-      onClick={part.onStep}
-      disabledReason={part.disabledReason}
-      data-testid={part["data-testid"]}
-    />
-  );
   return (
     <div
       className={cn(
@@ -63,9 +145,9 @@ export function Stepper({ decrease, increase, children, size = "compact" }: Step
         HEIGHTS[size]
       )}
     >
-      {step(decrease, <Minus />)}
+      <StepButton step={decrease} icon={<Minus />} size={size} />
       {children}
-      {step(increase, <Plus />)}
+      <StepButton step={increase} icon={<Plus />} size={size} />
     </div>
   );
 }
@@ -140,5 +222,75 @@ export function StepperValue({ label, value, min, max, text, largeStep, onChange
     >
       {text}
     </span>
+  );
+}
+
+/** Settings of a typed value between a stepper's two steps. */
+export interface StepperInputProperties {
+  // The accessible name, such as "Headings, Level 2, size".
+  label: string;
+  // The value as text, with its unit, such as "0.5in".
+  value: string;
+  // The number in it, for assistive tech. Undefined when there is none.
+  number?: number;
+  /**
+   * Steps from a value.
+   *
+   * @param by - 1 or -1, or ten times as much with Page Up, Page Down or Shift.
+   * @param from - The text in the field, which may not have been set yet.
+   * @returns Whether there was a number to step from. If not, what was typed stays.
+   */
+  onStep: (by: number, from: string) => boolean;
+  // Called when a key that steps comes up, and on leaving the field.
+  onStepEnd: () => void;
+  /**
+   * Sets what was typed.
+   *
+   * @param value - The text.
+   */
+  onCommit: (value: string) => void;
+  placeholder?: string;
+  // Marks a value that is not accepted. What is wrong is in the element `aria-describedby` names.
+  invalid?: boolean;
+  // Why it cannot be changed.
+  disabledReason?: string | false | null;
+  size?: "form" | "toolbar" | "compact";
+  "aria-describedby"?: string;
+  "data-testid"?: string;
+}
+
+const INPUT_SIZES = { form: "h-9 w-24 text-sm", toolbar: "h-8 w-20 text-sm", compact: "h-6 w-16 text-xs" } as const;
+const LARGE_STEP = 10;
+const STEP_KEYS: Readonly<Record<string, number>> = { ArrowUp: 1, ArrowDown: -1, PageUp: LARGE_STEP, PageDown: -LARGE_STEP };
+
+/**
+ * A value that is typed as well as stepped, such as a size with its unit. The arrow keys step it, and Enter or leaving
+ * the field sets what was typed. It is no control for a toolbar, whose arrow keys have to leave it: use `StepperValue`.
+ *
+ * @param props - The value and what to call.
+ * @returns The field.
+ */
+export function StepperInput({ value, number, onStep, onStepEnd, onCommit, label, size = "compact", ...properties }: StepperInputProperties) {
+  return (
+    <DraftInput
+      {...properties}
+      role="spinbutton"
+      aria-label={label}
+      aria-valuenow={number}
+      aria-valuetext={value === "" ? undefined : value}
+      value={value}
+      onCommit={onCommit}
+      onKeyDown={(event) => {
+        if (properties.disabledReason || event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(STEP_KEYS, event.key)) return;
+        const isLarge = event.shiftKey && Math.abs(STEP_KEYS[event.key]) === 1;
+        if (onStep(STEP_KEYS[event.key] * (isLarge ? LARGE_STEP : 1), event.currentTarget.value)) event.preventDefault();
+      }}
+      onKeyUp={(event) => {
+        if (Object.hasOwn(STEP_KEYS, event.key)) onStepEnd();
+      }}
+      // A key that is still down comes up elsewhere.
+      onBlur={onStepEnd}
+      className={cn("rounded-none border-y-0 bg-transparent text-center tabular-nums focus-visible:ring-inset", INPUT_SIZES[size])}
+    />
   );
 }

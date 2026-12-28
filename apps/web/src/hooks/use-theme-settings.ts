@@ -7,7 +7,7 @@
  * Both facts come from the same two fetches — the catalogue and the project's render config — so they
  * are derived together rather than by two hooks that would each fetch both.
  *
- * The settings gating is the point (FR-031b, invariant D5). An extension's theme keys are read by
+ * The settings gating is the point. An extension's theme keys are read by
  * that extension's Ruby, so a key belonging to a disabled extension is read by nothing. Offering it
  * would complete an author into writing a line that silently does nothing, and — worse — the theme
  * validator would then have to either accept every such key (making the check useless) or warn on it
@@ -18,10 +18,9 @@
 import { useMemo } from 'react';
 import {
   extensionThemeSettings,
-  themeSettingsFor,
-  THEME_SETTINGS,
-  type ThemeSettingDescriptor,
-} from '@asciidocollab/shared';
+  themeSettingFacts,
+  type SettingFact,
+} from '@asciidocollab/shared/theme';
 import { usePdfExtensions } from '@/hooks/use-pdf-extensions';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 
@@ -36,7 +35,7 @@ export interface EnabledExtension {
 /** What the theme editor needs about a project's extensions. */
 export interface ThemeEditorExtensions {
   /** Built-in theme settings merged with those the enabled extensions contribute. */
-  readonly settings: readonly ThemeSettingDescriptor[];
+  readonly settings: readonly SettingFact[];
   /**
    * The extensions actually in force, in catalogue order.
    *
@@ -65,7 +64,7 @@ export function useThemeSettings(projectId?: string): ThemeEditorExtensions {
 
   return useMemo(() => {
     if (projectId === undefined || entries === undefined || enabled === undefined) {
-      return { settings: THEME_SETTINGS, enabledExtensions: NONE };
+      return { settings: themeSettingFacts(), enabledExtensions: NONE };
     }
     const contributed = extensionThemeSettings(entries, enabled);
     const selected = new Set(enabled);
@@ -73,9 +72,9 @@ export function useThemeSettings(projectId?: string): ThemeEditorExtensions {
       .filter((entry) => entry.available && selected.has(entry.manifest.id))
       .map((entry) => ({ id: entry.manifest.id, displayName: entry.manifest.displayName }));
     return {
-      // `themeSettingsFor` returns the built-in list unchanged when nothing is contributed, so a
+      // `themeSettingFacts` returns the built-in list unchanged when nothing is contributed, so a
       // project with no extensions enabled pays no allocation and gets a stable reference.
-      settings: themeSettingsFor(contributed),
+      settings: themeSettingFacts(contributed),
       enabledExtensions: enabledExtensions.length === 0 ? NONE : enabledExtensions,
     };
   }, [projectId, entries, enabled]);

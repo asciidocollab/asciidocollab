@@ -11,15 +11,51 @@
  * `heading.heading.font-color` once the indentation is accounted for.
  */
 import type { CompletionSource, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import { canonicalThemeKey, themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { ADMONITION_TYPES, canonicalThemeKey, DEFAULT_THEME_YAML, findSetting, readThemeSource, wordLabel, type SettingFact, type ValueForm } from '@asciidocollab/shared/theme';
 import { themeCursorContext } from '@/lib/codemirror/theme/theme-yaml';
+import { nameIn } from '@/lib/theme-editing/setting-names';
 
 /** Supplies the settings currently valid, which widens when a project enables an extension. */
-export type ThemeSettingsGetter = () => readonly ThemeSettingDescriptor[];
+export type ThemeSettingsGetter = () => readonly SettingFact[];
 
-/** The `detail` line shown beside a completion: its default, so the author sees what they are changing. */
-function detailOf(descriptor: ThemeSettingDescriptor): string | undefined {
-  return descriptor.defaultValue === undefined ? undefined : `default: ${descriptor.defaultValue}`;
+/** The `detail` line shown beside a completion: its value in the default theme, or an extension's default. */
+function detailOf(descriptor: SettingFact): string | undefined {
+  if (descriptor.defaultValue === undefined) return undefined;
+  return `${descriptor.contributedBy === undefined ? 'default theme' : 'default'}: ${descriptor.defaultValue}`;
+}
+
+/** The admonitions every document can use. Custom ones exist too, but only their author knows them. */
+const ADMONITIONS: readonly string[] = ADMONITION_TYPES.toSorted();
+const NAME = '<name>';
+
+let defaultRoles: readonly string[] | undefined;
+
+/** The roles of the default theme, which every document can use as well. It is read once, when first needed. */
+function rolesOfDefaultTheme(): readonly string[] {
+  defaultRoles ??= [...new Set(readThemeSource(DEFAULT_THEME_YAML).definitions.flatMap((definition) => nameIn(definition, 'role')?.name ?? []))];
+  return defaultRoles;
+}
+
+/**
+ * The names a setting can be written with under `parentPath`.
+ *
+ * One with a name its author chooses, such as `role.<name>.font-color`, is offered with the names that every
+ * document can use until there is another: only the author knows that one.
+ */
+function writableKeys(key: string, parentPath: string): readonly string[] {
+  const at = key.indexOf(NAME);
+  if (at === -1) return [key];
+  const chosen = canonicalThemeKey(parentPath).startsWith(canonicalThemeKey(key.slice(0, at))) ? parentPath.slice(at).split('.')[0] : '';
+  if (chosen !== '') return [key.replace(NAME, chosen)];
+  return (key.startsWith('role.') ? rolesOfDefaultTheme() : ADMONITIONS).map((name) => key.replace(NAME, name));
+}
+
+/** One entry of the completion list. */
+interface Offer {
+  readonly label: string;
+  readonly type: string;
+  readonly detail?: string;
+  readonly info?: string;
 }
 
 /**
@@ -29,31 +65,26 @@ function detailOf(descriptor: ThemeSettingDescriptor): string | undefined {
  * an author inside `heading:` is offered `h2` as well as `font-color` and can nest as the default
  * theme does.
  */
-function keyCompletions(
-  settings: readonly ThemeSettingDescriptor[],
-  parentPath: string,
-): { label: string; type: string; detail?: string; info?: string }[] {
+function keyCompletions(settings: readonly SettingFact[], parentPath: string): readonly Offer[] {
   const prefix = parentPath === '' ? '' : `${canonicalThemeKey(parentPath)}_`;
   const containers = new Map<string, number>();
-  const leaves: { label: string; type: string; detail?: string; info?: string }[] = [];
+  const leaves: Offer[] = [];
 
-  for (const descriptor of settings) {
-    const canonical = canonicalThemeKey(descriptor.key);
-    if (!canonical.startsWith(prefix)) continue;
-    // Slice the REMAINDER off the descriptor's own spelling, so the offered text keeps the hyphens
-    // the canonical form flattened away.
-    const remainder = descriptor.key.slice(parentPath === '' ? 0 : parentPath.length + 1);
-    const dot = remainder.indexOf('.');
-    if (dot === -1) {
-      leaves.push({
-        label: remainder,
-        type: 'property',
-        detail: detailOf(descriptor),
-        info: descriptor.description === '' ? undefined : descriptor.description,
-      });
-    } else {
-      const container = remainder.slice(0, dot);
-      containers.set(container, (containers.get(container) ?? 0) + 1);
+  for (const fact of settings) {
+    // Offering a setting that does nothing would send the author the wrong way.
+    if (fact.effect === 'none') continue;
+    for (const key of writableKeys(fact.key, parentPath)) {
+      if (!canonicalThemeKey(key).startsWith(prefix)) continue;
+      // Slice the REMAINDER off the setting's own spelling, so the offered text keeps the hyphens
+      // the canonical form flattened away.
+      const remainder = key.slice(prefix.length);
+      const dot = remainder.indexOf('.');
+      if (dot === -1) {
+        leaves.push({ label: remainder, type: 'property', detail: detailOf(fact), info: fact.description });
+      } else {
+        const container = remainder.slice(0, dot);
+        containers.set(container, (containers.get(container) ?? 0) + 1);
+      }
     }
   }
 
@@ -65,6 +96,15 @@ function keyCompletions(
       detail: `${count} setting${count === 1 ? '' : 's'}`,
     })),
   ];
+}
+
+/** The words a value can be, for the settings that take words. */
+function wordsOf(forms: readonly ValueForm[]): readonly string[] {
+  return forms.flatMap((form) => {
+    if (form.kind === 'choice') return form.words;
+    if (form.kind === 'flag') return ['true', 'false'];
+    return form.kind === 'sides' ? wordsOf([form.of]) : [];
+  });
 }
 
 /**
@@ -80,24 +120,22 @@ export function createThemeKeyCompletionSource(getSettings: ThemeSettingsGetter)
     if (cursor === null) return null;
 
     if (cursor.inValue) {
-      // Only a keyword setting has a closed set of legal values worth offering; a colour or a length
+      // Only a setting that takes words has a closed set of values worth offering; a colour or a length
       // has no list, and inventing one would be a guess presented as authority.
-      //
-      // Resolved against the OFFERABLE settings rather than the built-in catalogue, so a keyword key
-      // an enabled extension contributes offers its permitted values too. Looking it up globally
-      // would complete the key and then go silent on its values.
-      const descriptor = themeSetting(cursor.key, getSettings());
-      const permitted = descriptor?.permittedValues;
-      if (permitted === undefined || permitted.length === 0) return null;
-      if (!context.explicit && cursor.typed === '') return null;
+      const fact = findSetting(cursor.key, getSettings())?.fact;
+      if (fact === undefined || (!context.explicit && cursor.typed === '')) return null;
+      // Enter takes the first word, so there may be none that is something else than what was typed, such as a length.
+      const typed = cursor.typed.toLowerCase();
+      const words = wordsOf(fact.forms).filter((word) => word.toLowerCase().startsWith(typed));
+      if (words.length === 0) return null;
       return {
         from: cursor.from,
-        options: permitted.map((label) => ({ label, type: 'enum' })),
+        options: words.map((label) => ({ label, type: 'enum', detail: wordLabel(fact.key, label) })),
         filter: false,
       };
     }
 
-    // Without an explicit request, wait for a character: offering all 181 keys on every newline
+    // Without an explicit request, wait for a character: offering all 900 keys on every newline
     // makes the editor feel like it is fighting the author.
     if (!context.explicit && cursor.typed === '') return null;
 

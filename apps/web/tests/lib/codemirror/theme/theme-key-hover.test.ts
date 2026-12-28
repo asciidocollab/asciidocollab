@@ -6,10 +6,15 @@ import {
   themeHoverLines,
   createThemeKeyHover,
 } from '@/lib/codemirror/theme/theme-key-hover';
-import { THEME_SETTINGS, canonicalThemeKey, themeSetting } from '@asciidocollab/shared';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import { canonicalThemeKey, extensionThemeSettings, themeSettingFacts, type SettingFact } from '@asciidocollab/shared/theme';
 
 // jsdom environment — the tooltip half of the module builds DOM nodes inside a mounted editor.
+
+/** One setting as an enabled extension contributes it. */
+function contributedSetting(key: string, valueKind: 'colour' | 'measurement' | 'keyword', description: string): SettingFact {
+  const manifest = { id: 'demo', displayName: 'demo-extension', description: '', targeting: '', themeKeys: [{ key, valueKind, description }], sampleContent: '' };
+  return extensionThemeSettings([{ manifest, origin: 'shipped', available: true }], ['demo'])[0];
+}
 
 /** A nested theme, so a hover has to resolve a leaf against the container path above it. */
 const THEME = ['heading:', '  font-color: 191970', '  font-style: bold', ''].join('\n');
@@ -55,7 +60,7 @@ describe('themeHoverAt', () => {
     const hover = themeHoverAt(THEME, offsetOf(THEME, 'bold'), []);
     expect(hover?.key).toBe('heading.font-style');
     expect(hover?.overKey).toBe(false);
-    expect(themeHoverLines(hover!)).toContainEqual(expect.stringContaining('One of:'));
+    expect(themeHoverLines(hover!)).toContainEqual(expect.stringContaining('Accepts one of'));
   });
 
   it('resolves a leaf nested two containers deep', () => {
@@ -93,21 +98,36 @@ describe('themeHoverAt', () => {
     // `heading_h2_font_size` and the nested `heading:` / `h2-font-size:` form are the SAME setting to
     // the renderer, so a hover that only understood one spelling would go silent on valid themes.
     const flat = 'heading_h2_font_size: 22\n';
-    expect(themeHoverAt(flat, 0, [])?.descriptor.key).toBe('heading.h2-font-size');
+    expect(themeHoverAt(flat, 0, [])?.fact.key).toBe('heading.h2-font-size');
   });
 
   it('describes a setting an enabled extension contributes', () => {
-    const contributed: ThemeSettingDescriptor = {
-      key: 'extension.demo.width',
-      category: 'extension',
-      valueKind: 'measurement',
-      description: 'A setting only an extension reads.',
-      contributedBy: 'demo-extension',
-    };
+    const contributed = contributedSetting('extension.demo.width', 'measurement', 'A setting only an extension reads.');
     const text = 'extension:\n  demo:\n    width: 20\n';
     const hover = themeHoverAt(text, offsetOf(text, 'width'), [contributed]);
-    expect(hover?.descriptor.description).toBe('A setting only an extension reads.');
+    expect(hover?.fact.description).toBe('A setting only an extension reads.');
     expect(themeHoverLines(hover!)).toContainEqual('Contributed by the demo-extension extension.');
+  });
+});
+
+describe('themeHoverAt, however the theme is written', () => {
+  it('reads names in quotes and settings between braces', () => {
+    const text = 'heading: { "font-color": 191970, font-style: bold }';
+    expect(themeHoverAt(text, offsetOf(text, 'font-color'), [])?.key).toBe('heading.font-color');
+    expect(themeHoverAt(text, offsetOf(text, 'bold'), [])?.key).toBe('heading.font-style');
+  });
+
+  it('says nothing over a block that is used again, which is many settings', () => {
+    const text = 'example: &frame\n  border-width: 1\n  border-color: 191970\nsidebar: *frame\n';
+    expect(themeHoverAt(text, offsetOf(text, 'sidebar'), [])).toBeNull();
+    expect(themeHoverAt(text, offsetOf(text, 'border-color'), [])?.key).toBe('example.border-color');
+  });
+
+  it('goes on in the rest of a file that has a mistake', () => {
+    const text = 'page:\n  layout: portrait\n  margin: [1in\nheading:\n  font-color: 191970\n';
+    expect(themeHoverAt(text, offsetOf(text, 'layout'), [])?.key).toBe('page.layout');
+    const hover = themeHoverAt(text, offsetOf(text, '191970'), []);
+    expect(text.slice(hover?.from, hover?.to)).toBe('191970');
   });
 });
 
@@ -118,54 +138,45 @@ describe('themeHoverLines', () => {
     expect(themeHoverLines(hover!)[0]).toBe('abstract.title.font-style');
   });
 
-  it('shows the description when one has been written', () => {
-    const described = THEME_SETTINGS.find((setting) => setting.description !== '');
-    expect(described).toBeDefined();
-    expect(themeHoverLines(hoverFor(described!.key)!)[1]).toBe(described!.description);
+  it('says what the setting does and what it accepts', () => {
+    expect(themeHoverLines(hoverFor('page.layout')!)).toEqual([
+      'page_layout',
+      'Whether pages are upright or on their side.',
+      'Accepts one of portrait or landscape.',
+      'In the default theme: portrait',
+    ]);
   });
 
-  it('falls back to the value kind rather than rendering an empty tooltip', () => {
-    // A hover that silently does nothing reads as a broken feature rather than as a missing string.
-    //
-    // The descriptor is CONSTRUCTED rather than found in the catalogue, which currently describes
-    // every key it carries. Searching for an undescribed one would make this test silently vacuous
-    // exactly while coverage is complete — and stop guarding the branch that the next gem bump, which
-    // may add keys before anyone writes prose for them, is precisely what would reach.
-    const undescribed: ThemeSettingDescriptor = {
-      key: 'newly.added.setting',
-      category: 'newly',
-      valueKind: 'measurement',
-      description: '',
-    };
-    const text = 'newly:\n  added:\n    setting: 4\n';
-    const hover = themeHoverAt(text, offsetOf(text, 'setting'), [undescribed]);
-    const lines = themeHoverLines(hover!);
-    expect(lines[0]).toBe('newly.added.setting');
-    expect(lines[1]).toEqual(expect.stringMatching(/\w/));
+  it('says nothing about what is accepted where that is not known', () => {
+    const text = 'demo:\n  mode: wide\n';
+    const hover = themeHoverAt(text, offsetOf(text, 'mode'), [contributedSetting('demo.mode', 'keyword', 'How it is drawn.')]);
+    expect(themeHoverLines(hover!)).toEqual(['demo.mode', 'How it is drawn.', 'Contributed by the demo-extension extension.']);
+  });
+
+  it('calls the value of an extension its default, as the default theme does not have it', () => {
+    const text = 'demo:\n  mode: wide\n';
+    const setting = { ...contributedSetting('demo.mode', 'keyword', 'How it is drawn.'), defaultValue: 'narrow' };
+    expect(themeHoverLines(themeHoverAt(text, offsetOf(text, 'mode'), [setting])!)).toContain('Default: narrow');
   });
 
   it('never yields an empty line for any key in the catalogue', () => {
     // Swept across the whole catalogue rather than sampled, because the fallback's whole job is to
     // hold for the keys nobody thought about.
-    for (const setting of THEME_SETTINGS) {
-      const hover = hoverFor(setting.key);
+    for (const setting of themeSettingFacts()) {
+      const key = setting.key.replace('<name>', 'demo');
+      // The renderer reads the settings of an icon only under its name.
+      const icon = /^(admonition)\.(icon)\.(demo)\.(.+)$/.exec(key);
+      const text = icon === null ? '' : `${icon[1]}: { ${icon[2]}: { ${icon[3]}: { ${icon[4]}: x } } }`;
+      const hover = icon === null ? hoverFor(key) : themeHoverAt(text, text.indexOf(`${icon[4]}:`), []);
       expect(hover).not.toBeNull();
       for (const text of themeHoverLines(hover!)) expect(text.trim()).not.toBe('');
     }
   });
 
   it('shows the renderer default, so the author sees what they are changing from', () => {
-    const withDefault = THEME_SETTINGS.find((setting) => setting.defaultValue !== undefined);
+    const withDefault = themeSettingFacts().find((setting) => setting.defaultValue !== undefined);
     expect(themeHoverLines(hoverFor(withDefault!.key)!)).toContainEqual(
-      `Default: ${withDefault!.defaultValue}`,
-    );
-  });
-
-  it('lists the permitted words for a keyword setting', () => {
-    const keyword = themeSetting('heading.font-style');
-    expect(keyword?.permittedValues).toBeDefined();
-    expect(themeHoverLines(hoverFor('heading.font-style')!)).toContainEqual(
-      `One of: ${keyword!.permittedValues!.join(', ')}`,
+      `In the default theme: ${withDefault!.defaultValue}`,
     );
   });
 });
@@ -177,7 +188,7 @@ describe('themeHoverLines', () => {
 function hoverLineElements(
   text: string,
   needle: string,
-  settings: readonly ThemeSettingDescriptor[] = [],
+  settings: readonly SettingFact[] = [],
 ): HTMLElement[] {
   const view = new EditorView({
     state: EditorState.create({ doc: text, extensions: [createThemeKeyHover(() => settings)] }),
@@ -221,15 +232,9 @@ describe('createThemeKeyHover', () => {
   });
 
   it('reads the offerable settings at hover time, so an enabled extension is documented too', () => {
-    const contributed: ThemeSettingDescriptor = {
-      key: 'page.colour-scheme',
-      category: 'page',
-      valueKind: 'keyword',
-      description: 'Chooses the page colour scheme.',
-      contributedBy: 'colour-schemes',
-    };
+    const contributed = contributedSetting('page.colour-scheme', 'keyword', 'Chooses the page colour scheme.');
     const lines = hoverLineElements('page:\n  colour-scheme: dark\n', 'colour-scheme', [contributed]);
     expect(lines[0].textContent).toBe('page.colour-scheme');
-    expect(lines.at(-1)?.textContent).toBe('Contributed by the colour-schemes extension.');
+    expect(lines.at(-1)?.textContent).toBe('Contributed by the demo-extension extension.');
   });
 });

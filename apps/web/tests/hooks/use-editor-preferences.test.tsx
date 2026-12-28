@@ -1556,3 +1556,54 @@ test('the account is authoritative again once it has answered for the change it 
   const next = renderHook(() => useEditorPreferences());
   await waitFor(() => expect(next.result.current.fontSize).toBe(17));
 });
+
+// ── The theme editor's view and its folded list: kept in this browser only ──
+
+test('a theme opens in Design with the equal values folded, until the member chooses otherwise', () => {
+  const { result } = renderHook(() => useEditorPreferences());
+  expect(result.current.themeEditorView).toBe('design');
+  expect(result.current.themeEqualValuesFolded).toBe(true);
+});
+
+test('the chosen theme view and folding are kept in the browser and never sent to the account', async () => {
+  const { result } = renderHook(() => useEditorPreferences());
+  await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+  mockFetch.mockClear();
+  mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
+  await act(async () => {
+    result.current.setThemeEditorView('yaml');
+    result.current.setThemeEqualValuesFolded(false);
+    jest.advanceTimersByTime(600);
+    await Promise.resolve();
+  });
+  expect(mockFetch).not.toHaveBeenCalled();
+  expect(result.current.themeEditorView).toBe('yaml');
+  expect(result.current.themeEqualValuesFolded).toBe(false);
+  expect(JSON.parse(mockLocalStorage.store[LS_KEY] ?? '{}')).toMatchObject({ themeEditorView: 'yaml', themeEqualValuesFolded: false });
+
+  await act(async () => {
+    result.current.setFontSize(18);
+    jest.advanceTimersByTime(600);
+    await Promise.resolve();
+  });
+  const bodies = mockFetch.mock.calls.map((call: unknown[]) => JSON.stringify(call[1]));
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).not.toContain('themeE');
+});
+
+test('the stored theme view and folding come back, whatever the account says', async () => {
+  mockLocalStorage.store[LS_KEY] = JSON.stringify({ themeEditorView: 'yaml', themeEqualValuesFolded: false });
+  mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ fontSize: 14, theme: 'default', themeEditorView: 'design', themeEqualValuesFolded: true }) });
+  const { result } = renderHook(() => useEditorPreferences());
+  await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(result.current.themeEditorView).toBe('yaml');
+  expect(result.current.themeEqualValuesFolded).toBe(false);
+});
+
+test('a stored theme view that does not exist opens Design', () => {
+  mockLocalStorage.store[LS_KEY] = JSON.stringify({ themeEditorView: 'banana', themeEqualValuesFolded: 'no' });
+  const { result } = renderHook(() => useEditorPreferences());
+  expect(result.current.themeEditorView).toBe('design');
+  expect(result.current.themeEqualValuesFolded).toBe(true);
+});

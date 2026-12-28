@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared/theme';
 import { FontLoadFailure, loadFontFaces, planFontFaces } from '@/lib/print-preview/font-faces';
 import { NO_FACE_METRICS, resolveFaceMetrics } from '@/lib/print-preview/font-metrics';
 import type { FaceBoxLookup } from '@/lib/print-preview/font-metrics';

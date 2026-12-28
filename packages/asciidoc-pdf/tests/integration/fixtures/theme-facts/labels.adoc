@@ -1,0 +1,9 @@
+= Title
+:reproducible:
+:noheader:
+:nofooter:
+:tip-caption: AVA To
+
+TIP: Text.
+
+Text.

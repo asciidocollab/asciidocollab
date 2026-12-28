@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared';
-import type { FontRequirement } from '@asciidocollab/shared';
+import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared/theme';
+import type { FontRequirement } from '@asciidocollab/shared/theme';
 import { usePrintFonts } from '@/hooks/use-print-fonts';
 
 // jsdom implements neither the font set nor `FontFace`. Both are stubbed with the smallest thing the

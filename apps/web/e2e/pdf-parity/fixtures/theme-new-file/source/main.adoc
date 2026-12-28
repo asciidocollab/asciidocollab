@@ -1,0 +1,47 @@
+= A Short Guide
+Ada Lovelace
+:doctype: book
+:toc:
+:icons: font
+
+[.lead]
+A new theme file sets nothing, so this document looks as it does without a theme.
+
+== Text
+
+Body text with *bold*, _italic_ and `monospaced` runs, a https://asciidoctor.org[link] and a
+footnote.footnote:[Set in the small size.]
+
+=== A list
+
+* First item
+** A nested item
+. An ordered item
+
+== Blocks
+
+NOTE: An admonition with its icon.
+
+[source,ruby]
+----
+puts 'Hello' # <1>
+----
+<1> A callout.
+
+.A sidebar
+****
+Supporting text.
+****
+
+.Totals
+[cols="2,1", options="header,footer"]
+|===
+| Region | Units
+| Northern | 12
+| Total | 12
+|===
+
+[quote, Ada Lovelace]
+____
+A quotation.
+____

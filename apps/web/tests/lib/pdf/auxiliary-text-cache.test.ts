@@ -128,6 +128,74 @@ describe('createAuxiliaryTextCache', () => {
   });
 });
 
+describe('the files a theme extends', () => {
+  const houseEntry = { path: 'branding/house-theme.yml', fileNodeId: 'house' };
+  const colorsEntry = { path: 'branding/colors.yml', fileNodeId: 'colors' };
+  const commonEntry = { path: 'common.yml', fileNodeId: 'common' };
+  const settingsEntry = { path: 'settings.yml', fileNodeId: 'settings' };
+  const tree = [houseEntry, colorsEntry, commonEntry, settingsEntry];
+  const contents = {
+    house: 'extends: ./colors.yml\n',
+    colors: 'extends: ../common.yml\n',
+    common: 'page: {}\n',
+    settings: 'a: 1\n',
+  };
+
+  it('are fetched whatever their name, with their own parents, and no other .yml file is', async () => {
+    const cache = createAuxiliaryTextCache(fetcherFor(contents));
+    expect(await cache.sync(tree)).toBe(true);
+    expect(Object.keys(cache.getFiles()).toSorted()).toEqual(['branding/colors.yml', 'branding/house-theme.yml', 'common.yml']);
+  });
+
+  it('are read again after they change, and forgotten when they leave the tree', async () => {
+    const stored = { ...contents };
+    const cache = createAuxiliaryTextCache(fetcherFor(stored));
+    await cache.sync(tree);
+    stored.common = 'page:\n  size: A5\n';
+    cache.invalidate('common');
+    expect(await cache.sync(tree)).toBe(true);
+    expect(cache.getFiles()['common.yml']).toBe('page:\n  size: A5\n');
+
+    expect(await cache.sync([houseEntry, colorsEntry])).toBe(true);
+    expect(Object.keys(cache.getFiles())).not.toContain('common.yml');
+  });
+
+  it('are fetched when they are added after the theme that names them', async () => {
+    const cache = createAuxiliaryTextCache(fetcherFor(contents));
+    await cache.sync([houseEntry]);
+    expect(await cache.sync([houseEntry, settingsEntry])).toBe(false);
+    expect(await cache.sync(tree)).toBe(true);
+    expect(cache.getFiles()['common.yml']).toBe('page: {}\n');
+  });
+
+  it('are asked for once in each read when they cannot be fetched', async () => {
+    const fetchContent = fetcherFor({ house: contents.house });
+    const cache = createAuxiliaryTextCache(fetchContent);
+    await cache.sync(tree);
+    expect(fetchContent.mock.calls).toEqual([['house'], ['colors']]);
+    await cache.sync(tree);
+    expect(fetchContent.mock.calls).toEqual([['house'], ['colors'], ['colors']]);
+  });
+
+  it('are fetched for a text that is only being typed', async () => {
+    const cache = createAuxiliaryTextCache(fetcherFor({ ...contents, house: 'page: {}\n' }));
+    await cache.sync(tree);
+    expect(await cache.loadParents(houseEntry.path, contents.house)).toEqual({ changed: true, unread: [] });
+    expect(cache.getFiles()['common.yml']).toBe('page: {}\n');
+    expect(await cache.loadParents(houseEntry.path, contents.house)).toEqual({ changed: false, unread: [] });
+    expect(await cache.loadParents(houseEntry.path, 'extends: ./absent.yml\n')).toEqual({ changed: false, unread: [] });
+  });
+
+  it('names those that are in the project and could not be read, and asks for them again', async () => {
+    const fetchContent = jest.fn().mockResolvedValueOnce('extends: ../common.yml\n').mockResolvedValue(null);
+    const cache = createAuxiliaryTextCache(fetchContent);
+    await cache.sync([houseEntry, commonEntry]);
+    expect(await cache.loadParents(houseEntry.path, 'extends: [../common.yml, ./absent.yml]\n')).toEqual({ changed: false, unread: ['common.yml'] });
+    fetchContent.mockResolvedValue('page: {}\n');
+    expect(await cache.loadParents(houseEntry.path, 'extends: ../common.yml\n')).toEqual({ changed: true, unread: [] });
+  });
+});
+
 /** Stands in until the promise executor hands over the real resolver. */
 function unresolved(): void {
   // Never called: the executor below runs synchronously and replaces this immediately.
@@ -228,5 +296,21 @@ describe('invalidation keeps the document styled while the replacement is fetche
       'corporate-theme.yml': 'base:\n  font-size: 12\n',
       'refs.bib': '@book{b}',
     });
+  });
+});
+
+describe('one file that is asked for', () => {
+  it('is there after another try, and stays when its name is not that of a theme', async () => {
+    const entry = { path: 'brand.yml', fileNodeId: 'node-brand' };
+    const cache = createAuxiliaryTextCache(fetcherFor({ 'node-brand': 'base:\n' }));
+    expect(cache.getProjectPaths()).toBeUndefined();
+    expect(await cache.loadFile('brand.yml')).toBe(false);
+
+    await cache.sync([entry]);
+    expect(cache.getProjectPaths()).toEqual(['brand.yml']);
+    expect(await cache.loadFile('gone.yml')).toBe(false);
+    expect(await cache.loadFile('brand.yml')).toBe(true);
+    await cache.sync([entry]);
+    expect(cache.getFiles()).toEqual({ 'brand.yml': 'base:\n' });
   });
 });

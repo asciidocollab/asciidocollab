@@ -1,0 +1,19 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Image caption AVA To
+image::logo.svg[]
+
+image::logo.svg[float=right,width=60]
+
+Text beside the floating image that is long enough to be wrapped several times around the image at the right of the page, or so one hopes, since the gap has to be visible somewhere on this page.
+
+
+image::missing.png[Alt text AVA To]

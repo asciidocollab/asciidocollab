@@ -183,17 +183,15 @@ function populatedProjectRoot(port: VfsWritePort): string | null {
  * The project files a render REWRITES IN PLACE, which a delta must therefore restore whether or not
  * the author changed them.
  *
- * Every one of these is a file the pipeline overwrites inside `/project` while rendering: the root
- * document (the assembled include tree, then the citation and diagram rewrites of it) and the theme
- * (its font catalogue repointed from `.woff2` to the `.ttf` actually embedded). Left as the previous
- * render made them, the next render would assemble an already-assembled document and repoint an
- * already-repointed catalogue.
+ * That is the root document alone, which the pipeline overwrites inside `/project` while rendering (the
+ * assembled include tree, then the citation and diagram rewrites of it). Left as the previous render made
+ * it, the next render would assemble an already-assembled document.
  *
  * @param snapshot - The snapshot being populated.
  * @returns The project-relative keys to rewrite unconditionally.
  */
 function pathsRewrittenByRender(snapshot: ProjectSnapshot): string[] {
-  return snapshot.themePath === undefined ? [snapshot.rootPath] : [snapshot.rootPath, snapshot.themePath];
+  return [snapshot.rootPath];
 }
 
 /**

@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { parseThemeDocument } from '../../src/print-appearance/parse-theme';
 import { CLAIMED_THEME_KEYS } from '../../src/print-appearance/resolve-appearance';
 import type { ResolvableEntry } from '../../src/print-appearance/resolve-values';

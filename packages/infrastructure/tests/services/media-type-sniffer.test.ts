@@ -55,6 +55,29 @@ describe('MagicByteMediaTypeSniffer', () => {
     expect(sniffer.matches('application/octet-stream', fixture('html-named.png'))).toBe(true);
   });
 
+  const TRUETYPE = '\u0000\u0001\u0000\u0000';
+  it.each([
+    ['font/ttf', TRUETYPE],
+    ['font/ttf', 'true'],
+    ['font/otf', 'OTTO'],
+    ['font/otf', TRUETYPE],
+    ['font/ttf', 'OTTO'],
+    ['font/woff', 'wOFF'],
+    ['font/woff2', 'wOF2'],
+  ])('accepts %s for a font that starts with %j', (mediaType, start) => {
+    expect(sniffer.matches(mediaType, Buffer.from(`${start}rest`, 'latin1'))).toBe(true);
+  });
+
+  it.each([
+    ['font/ttf', 'wOF2'],
+    ['font/woff', 'wOF2'],
+    ['font/woff2', 'wOFF'],
+    ['font/otf', '<html>'],
+    ['font/ttf', 'tru'],
+  ])('refuses %s for a file that starts with %j', (mediaType, start) => {
+    expect(sniffer.matches(mediaType, Buffer.from(start, 'latin1'))).toBe(false);
+  });
+
   it('refuses a type it has no rule for', () => {
     expect(sniffer.matches('text/html', fixture('html-named.png'))).toBe(false);
     expect(sniffer.matches('application/zip', Buffer.from('PK\u0003\u0004'))).toBe(false);

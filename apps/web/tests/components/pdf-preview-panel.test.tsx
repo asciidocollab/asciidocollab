@@ -1446,6 +1446,13 @@ describe('PdfPreviewPanel', () => {
       screen.getByText(/remote image was skipped/i)
     ).toBeInTheDocument();
   });
+  test('says above the diagnostics what the caller has to say, instead of that the PDF was produced', () => {
+    const diagnostic: RenderDiagnostic = { severity: 'warning', code: 'font-unavailable', resource: 'brand.ttf', message: 'Not there.' };
+    render(<PdfPreviewPanel pdf={null} isRendering={false} diagnostics={[diagnostic]} diagnosticsIntro="For these reasons." />);
+    expect(screen.getByText('For these reasons.')).toBeInTheDocument();
+    expect(screen.queryByText(/The PDF was produced/)).not.toBeInTheDocument();
+  });
+
   test('shows what the last render cost, stage by stage', () => {
     render(
       <PdfPreviewPanel

@@ -54,6 +54,14 @@ function isOutlineScope(value: unknown): value is OutlineScope {
   return value === 'full' || value === 'current';
 }
 
+/** How the theme editor shows a theme: by controls, or as the text of its file. */
+export type ThemeEditorView = 'design' | 'yaml';
+
+/** Returns true when `value` is one of the theme editor's two views. */
+function isThemeEditorView(value: unknown): value is ThemeEditorView {
+  return value === 'design' || value === 'yaml';
+}
+
 const LS_KEY = 'asciidocollab:editor-preferences';
 const DEBOUNCE_MS = 500;
 
@@ -88,9 +96,11 @@ interface EditorPrefs {
    * never PUT to the account. Open by default, so a first visit shows the rendered document.
    */
   previewPanelOpen: boolean;
+  themeEditorView: ThemeEditorView;
+  themeEqualValuesFolded: boolean;
 }
 
-const DEFAULT_PREFS: EditorPrefs = { fontSize: 14, theme: 'default', scrollSyncEnabled: false, softWrap: true, previewStyle: 'print', spellIgnore: [], spellcheckEnabled: true, minimapEnabled: false, toolbarRows: 2, privateCommitEmail: false, leftPanelTab: 'files', rightPanelTab: 'comments', showIncludedFiles: false, outlineScope: 'full', commentsPanelOpen: false, previewPanelOpen: true };
+const DEFAULT_PREFS: EditorPrefs = { fontSize: 14, theme: 'default', scrollSyncEnabled: false, softWrap: true, previewStyle: 'print', spellIgnore: [], spellcheckEnabled: true, minimapEnabled: false, toolbarRows: 2, privateCommitEmail: false, leftPanelTab: 'files', rightPanelTab: 'comments', showIncludedFiles: false, outlineScope: 'full', commentsPanelOpen: false, previewPanelOpen: true, themeEditorView: 'design', themeEqualValuesFolded: true };
 
 // Preference keys kept on THIS device only — never sent to (or read back from) the account API. The
 // PUT-payload strip in schedulePut() is driven by this list, so a new client-only preference can never
@@ -115,7 +125,7 @@ const DEFAULT_PREFS: EditorPrefs = { fontSize: 14, theme: 'default', scrollSyncE
 // Nothing is lost by not sending it. The dictionary's only store on either side of the wire is this
 // browser's localStorage, and the defect the flush exists to prevent — the next load's account fetch
 // overwriting a local value with a stale server one — cannot touch a field the account never returns.
-const CLIENT_ONLY_KEYS = ['leftPanelTab', 'rightPanelTab', 'showIncludedFiles', 'outlineScope', 'commentsPanelOpen', 'previewPanelOpen', 'spellIgnore'] as const satisfies readonly (keyof EditorPrefs)[];
+const CLIENT_ONLY_KEYS = ['leftPanelTab', 'rightPanelTab', 'showIncludedFiles', 'outlineScope', 'commentsPanelOpen', 'previewPanelOpen', 'spellIgnore', 'themeEditorView', 'themeEqualValuesFolded'] as const satisfies readonly (keyof EditorPrefs)[];
 
 /** The same list as a set, for the membership test below. */
 const CLIENT_ONLY: ReadonlySet<string> = new Set<string>(CLIENT_ONLY_KEYS);
@@ -139,7 +149,7 @@ function isSyncedKey(key: string): key is keyof EditorPrefs {
  */
 const SYNCED_KEYS: readonly (keyof EditorPrefs)[] = Object.keys(DEFAULT_PREFS).filter(isSyncedKey);
 
-function isStoredPrefs(value: unknown): value is { fontSize?: number; theme?: string; scrollSyncEnabled?: boolean; softWrap?: boolean; previewStyle?: string; spellIgnore?: unknown; spellcheckEnabled?: boolean; minimapEnabled?: boolean; toolbarRows?: unknown; privateCommitEmail?: boolean; leftPanelTab?: unknown; rightPanelTab?: unknown; showIncludedFiles?: unknown; outlineScope?: unknown; commentsPanelOpen?: unknown; previewPanelOpen?: unknown } {
+function isStoredPrefs(value: unknown): value is { fontSize?: number; theme?: string; scrollSyncEnabled?: boolean; softWrap?: boolean; previewStyle?: string; spellIgnore?: unknown; spellcheckEnabled?: boolean; minimapEnabled?: boolean; toolbarRows?: unknown; privateCommitEmail?: boolean; leftPanelTab?: unknown; rightPanelTab?: unknown; showIncludedFiles?: unknown; outlineScope?: unknown; commentsPanelOpen?: unknown; previewPanelOpen?: unknown; themeEditorView?: unknown; themeEqualValuesFolded?: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -172,6 +182,8 @@ function loadFromStorage(): EditorPrefs {
           outlineScope: isOutlineScope(parsed.outlineScope) ? parsed.outlineScope : DEFAULT_PREFS.outlineScope,
           commentsPanelOpen: typeof parsed.commentsPanelOpen === 'boolean' ? parsed.commentsPanelOpen : DEFAULT_PREFS.commentsPanelOpen,
           previewPanelOpen: typeof parsed.previewPanelOpen === 'boolean' ? parsed.previewPanelOpen : DEFAULT_PREFS.previewPanelOpen,
+          themeEditorView: isThemeEditorView(parsed.themeEditorView) ? parsed.themeEditorView : DEFAULT_PREFS.themeEditorView,
+          themeEqualValuesFolded: typeof parsed.themeEqualValuesFolded === 'boolean' ? parsed.themeEqualValuesFolded : DEFAULT_PREFS.themeEqualValuesFolded,
         };
       }
     }
@@ -569,6 +581,8 @@ interface UseEditorPreferencesResult {
   outlineScope: OutlineScope;
   commentsPanelOpen: boolean;
   previewPanelOpen: boolean;
+  themeEditorView: ThemeEditorView;
+  themeEqualValuesFolded: boolean;
   setFontSize: (size: number) => void;
   setTheme: (theme: EditorThemeValue) => void;
   setScrollSyncEnabled: (enabled: boolean) => void;
@@ -585,6 +599,8 @@ interface UseEditorPreferencesResult {
   setOutlineScope: (scope: OutlineScope) => void;
   setCommentsPanelOpen: (value: boolean) => void;
   setPreviewPanelOpen: (value: boolean) => void;
+  setThemeEditorView: (view: ThemeEditorView) => void;
+  setThemeEqualValuesFolded: (value: boolean) => void;
 }
 
 /** Manages editor font size, theme, and scroll sync preference, persisting to localStorage and API. */
@@ -675,6 +691,8 @@ export function useEditorPreferences(): UseEditorPreferencesResult {
             outlineScope: previous.outlineScope,
             commentsPanelOpen: previous.commentsPanelOpen,
             previewPanelOpen: previous.previewPanelOpen,
+            themeEditorView: previous.themeEditorView,
+            themeEqualValuesFolded: previous.themeEqualValuesFolded,
           };
         });
         // Anything this device holds that the account contradicts, with no save left on its way to tell
@@ -813,5 +831,13 @@ export function useEditorPreferences(): UseEditorPreferencesResult {
     applyChange((previous) => ({ ...previous, previewPanelOpen }), { sync: false });
   }, []);
 
-  return { fontSize: prefs.fontSize, theme: prefs.theme, scrollSyncEnabled: prefs.scrollSyncEnabled, softWrap: prefs.softWrap, previewStyle: prefs.previewStyle, spellIgnore: prefs.spellIgnore, spellcheckEnabled: prefs.spellcheckEnabled, minimapEnabled: prefs.minimapEnabled, toolbarRows: prefs.toolbarRows, privateCommitEmail: prefs.privateCommitEmail, leftPanelTab: prefs.leftPanelTab, rightPanelTab: prefs.rightPanelTab, showIncludedFiles: prefs.showIncludedFiles, outlineScope: prefs.outlineScope, commentsPanelOpen: prefs.commentsPanelOpen, previewPanelOpen: prefs.previewPanelOpen, setFontSize, setTheme, setScrollSyncEnabled, setSoftWrap, setPreviewStyle, addSpellIgnore, setSpellcheckEnabled, setMinimapEnabled, setToolbarRows, setPrivateCommitEmail, setLeftPanelTab, setRightPanelTab, setShowIncludedFiles, setOutlineScope, setCommentsPanelOpen, setPreviewPanelOpen };
+  // Client-only setters: how somebody looks at a theme is a matter of the screen in front of them.
+  const setThemeEditorView = useCallback((themeEditorView: ThemeEditorView) => {
+    applyChange((previous) => ({ ...previous, themeEditorView }), { sync: false });
+  }, []);
+  const setThemeEqualValuesFolded = useCallback((themeEqualValuesFolded: boolean) => {
+    applyChange((previous) => ({ ...previous, themeEqualValuesFolded }), { sync: false });
+  }, []);
+
+  return { fontSize: prefs.fontSize, theme: prefs.theme, scrollSyncEnabled: prefs.scrollSyncEnabled, softWrap: prefs.softWrap, previewStyle: prefs.previewStyle, spellIgnore: prefs.spellIgnore, spellcheckEnabled: prefs.spellcheckEnabled, minimapEnabled: prefs.minimapEnabled, toolbarRows: prefs.toolbarRows, privateCommitEmail: prefs.privateCommitEmail, leftPanelTab: prefs.leftPanelTab, rightPanelTab: prefs.rightPanelTab, showIncludedFiles: prefs.showIncludedFiles, outlineScope: prefs.outlineScope, commentsPanelOpen: prefs.commentsPanelOpen, previewPanelOpen: prefs.previewPanelOpen, themeEditorView: prefs.themeEditorView, themeEqualValuesFolded: prefs.themeEqualValuesFolded, setFontSize, setTheme, setScrollSyncEnabled, setSoftWrap, setPreviewStyle, addSpellIgnore, setSpellcheckEnabled, setMinimapEnabled, setToolbarRows, setPrivateCommitEmail, setLeftPanelTab, setRightPanelTab, setShowIncludedFiles, setOutlineScope, setCommentsPanelOpen, setPreviewPanelOpen, setThemeEditorView, setThemeEqualValuesFolded };
 }

@@ -624,7 +624,7 @@ describe('useProjectSymbolIndex — loading the whole document for an export', (
     await waitFor(() => expect(mockGetContent.mock.calls.map((call) => call[1])).toContain('a'));
 
     let settled = false;
-    let loading: Promise<DocumentLoad> = Promise.resolve({ unreadable: [], fileListRead: true });
+    let loading: Promise<DocumentLoad> = Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() });
     act(() => {
       loading = result.current.loadDocument().then((load) => {
         settled = true;
@@ -636,7 +636,8 @@ describe('useProjectSymbolIndex — loading the whole document for an export', (
 
     slowA.resolve(CONTENT.a);
     const load = await act(() => loading);
-    expect(load).toEqual({ unreadable: [], fileListRead: true });
+    expect(load).toMatchObject({ unreadable: [], fileListRead: true });
+    expect([...load.filePaths.values()].toSorted()).toEqual(['a.adoc', 'b.adoc', 'c.adoc', 'main.adoc']);
     expect(Object.keys(result.current.getFiles()).toSorted()).toEqual(['a.adoc', 'b.adoc', 'main.adoc']);
   });
 

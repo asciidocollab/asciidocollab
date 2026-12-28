@@ -6,6 +6,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utilities";
 import { OVERLAY_ENTER_MOTION } from "./motion";
 import { SCROLL_AREA_CLASS } from "./scroll-area";
+import { OptionGroups } from "./option-groups";
 import { Tooltip } from "./tooltip";
 
 /** One choice of a select. */
@@ -17,8 +18,13 @@ export interface SelectOption<Value extends string = string> {
   icon?: React.ReactElement;
   // Says what the choice means, on lines of its own under the label in the list.
   description?: string;
+  // A heading for this option and those after it with the same one, in the open list.
+  group?: string;
   // Why the option cannot be picked. It stays in the list, disabled, with this reason after its label.
   unavailable?: string | null;
+  // Set when the choice does more than set the value. A key that passes options while the list is closed
+  // picks each of them, so at this one it opens the list instead.
+  onlyFromList?: boolean;
 }
 
 /** Settings of a drop-down choice. Name it: an `id` that a `Label` points at, or an `aria-label`. */
@@ -93,7 +99,7 @@ function typedOption<Option extends SelectOption>(typed: string, options: readon
  * change the value in place, and typing finds an option. On macOS an arrow opens the list natively, so
  * there the arrows are left to Radix. Enter, Space and Alt with an arrow open the list everywhere.
  */
-function useClosedKeys<Option extends SelectOption>(options: readonly Option[], value: string, pick: (option: Option) => void) {
+function useClosedKeys<Option extends SelectOption>(options: readonly Option[], value: string, pick: (option: Option) => void, openList: () => void) {
   const typed = React.useRef({ text: "", at: 0 });
   return (event: React.KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -112,7 +118,9 @@ function useClosedKeys<Option extends SelectOption>(options: readonly Option[], 
     }
     // Also keeps Radix from acting on the same key.
     event.preventDefault();
-    if (target !== undefined && target.value !== value) pick(target);
+    if (target === undefined || target.value === value) return;
+    if (target.onlyFromList) openList();
+    else pick(target);
   };
 }
 
@@ -138,9 +146,17 @@ export function Select<Value extends string>({
   "data-testid": testId,
 }: SelectProperties<Value>) {
   const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLSpanElement>(null);
+  // Inside a panel in the top layer, the list has to be in it too: it would be drawn under the panel
+  // otherwise, and the panel would close as the focus leaves it.
+  const [panel, setPanel] = React.useState<HTMLElement | null>(null);
   const chosen = options.find((option) => option.value === value);
   const reason = disabledReason || null;
-  const closedKeys = useClosedKeys(options, value, (option) => onChange(option.value));
+  const changeOpen = (next: boolean) => {
+    setPanel(box.current?.closest<HTMLElement>("[popover]") ?? null);
+    setOpen(next);
+  };
+  const closedKeys = useClosedKeys(options, value, (option) => onChange(option.value), () => changeOpen(true));
   const swallow = (event: React.SyntheticEvent) => event.preventDefault();
   // A browser still sends this event to a button that a disabled fieldset turned off, and Radix opens on it.
   const swallowWhenDisabled = (event: React.PointerEvent) => {
@@ -159,12 +175,12 @@ export function Select<Value extends string>({
   return (
     // The box to position the hidden native select in that Radix adds inside a form. Without it that
     // element sits at the end of the page and makes the page longer.
-    <span className={cn("relative", layout === "fill" ? "block w-full min-w-0" : "inline-block max-w-full shrink-0")}>
+    <span ref={box} className={cn("relative", layout === "fill" ? "block w-full min-w-0" : "inline-block max-w-full shrink-0")}>
       <SelectPrimitive.Root
         value={toKey(value)}
         disabled={disabled}
         open={open && !disabled && reason === null}
-        onOpenChange={setOpen}
+        onOpenChange={changeOpen}
         onValueChange={(next) => {
           const picked = options.find((option) => toKey(option.value) === next);
           if (picked !== undefined) onChange(picked.value);
@@ -206,7 +222,7 @@ export function Select<Value extends string>({
             </SelectPrimitive.Icon>
           </SelectPrimitive.Trigger>
         </Tooltip>
-        <SelectPrimitive.Portal>
+        <SelectPrimitive.Portal container={panel}>
           <SelectPrimitive.Content
             position="popper"
             sideOffset={4}
@@ -219,7 +235,7 @@ export function Select<Value extends string>({
           >
             <SelectPrimitive.Viewport className={cn("p-1", SCROLL_AREA_CLASS)}>
               {/* Only while open: Radix would otherwise keep every option of every select mounted. */}
-              {open && options.map((option) => <Item key={option.value} option={option} />)}
+              {open && <OptionGroups options={options} Group={SelectPrimitive.Group} Label={SelectPrimitive.Label} render={(option) => <Item key={option.value} option={option} />} />}
             </SelectPrimitive.Viewport>
           </SelectPrimitive.Content>
         </SelectPrimitive.Portal>

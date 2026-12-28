@@ -1,0 +1,45 @@
+= Main Title AVA To: The Subtitle AVA To
+Ann AVA To <ann@example.org>; Bob Two; Cid Three <https://example.org>
+v1.2, 2026-01-02: Remark
+:doctype: book
+:toc:
+:toclevels: 5
+:sectnums:
+:sectnumlevels: 1
+:partnums:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:footnotes-title: Notes title AVA To
+:reproducible:
+:nofooter!:
+
+[preface]
+== Preface
+
+Text.
+
+= Part AVA To
+
+== Chapter One AVA To
+
+A first paragraph that is long enough to be wrapped onto a second line of the page, with `mono code`, *bold*, a xref:missing[] and ((one)) ((two)) ((three)) ((four)) ((five)) ((six)) ((seven)) ((eight)) ((nine)) words in it.footnote:[A footnote text AVA To.]
+
+A second paragraph.
+
+=== Level two AVA To
+
+==== Level three AVA To
+
+===== Level four AVA To
+
+====== Level five AVA To
+
+Text.
+
+== Chapter Two
+
+Text.
+
+[index]
+== Index

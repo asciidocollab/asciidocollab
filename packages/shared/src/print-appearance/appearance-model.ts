@@ -514,6 +514,8 @@ export interface FontRequirement {
   readonly declaredFaces: FontFacePaths;
   /** True when the theme's own catalogue declares this family rather than only referencing it. */
   readonly declaredByTheme: boolean;
+  /** True when no text is set in it: it only has characters that other fonts lack. */
+  readonly onlyAsFallback?: true;
 }
 
 /** Everything the Print preview presents, resolved from a theme document. */

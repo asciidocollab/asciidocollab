@@ -3,9 +3,9 @@
  *
  * prawn's named page-size table (`PDF::Core::PageGeometry::SIZES`) from pdf-core 0.9.0, as
  * vendored beneath asciidoctor-pdf, emitted by
- * `packages/shared/scripts/generate-theme-descriptors.mjs`. Regenerate after a gem bump:
+ * `packages/shared/scripts/generate-theme-facts.mjs`. Regenerate after a gem bump:
  *
- *     `pnpm --filter @asciidocollab/shared generate:theme-descriptors`
+ *     `pnpm --filter @asciidocollab/shared generate:theme-facts`
  *
  * A theme writes `page.size: A4`, which is a name; the converter looks it up here and falls back to
  * A4 when the name is not one of these. Every dimension is in PDF points (1/72 inch).

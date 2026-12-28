@@ -2,7 +2,7 @@ import { Alias, YAMLMap, YAMLSeq } from 'yaml';
 import { resolveAppearance } from '../../src/print-appearance';
 import { flatThemeKey, parseThemeDocument } from '../../src/print-appearance/parse-theme';
 import { RubyNumber } from '../../src/print-appearance/units';
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { expectWithinBudget } from './perf-budget';
 
 /**
@@ -468,6 +468,22 @@ describe('parseThemeDocument', () => {
     expect(result.theme.entries.map((entry) => entry.key)).toEqual(['base_font_size']);
     // Written above the only setting, so this is where the catalogue sits in document order.
     expect(result.theme.fontCatalogueEntryIndex).toBe(0);
+    // Its fonts are declared all the same.
+    expect(result.theme.fontFamilies.map(({ name }) => name)).toEqual(['Brand']);
+    expect(result.theme.fontFallbacks).toEqual(['Brand']);
+  });
+
+  it.each([
+    ['the later one', 'font_catalog:\n  A: a.ttf\nfont:\n  catalog:\n    B: b.ttf\n', ['B'], false],
+    ['both when the later one merges', 'font_catalog:\n  A: a.ttf\n  B: x.ttf\nfont:\n  catalog:\n    merge: true\n    B: b.ttf\n', ['A', 'B'], false],
+    ['what it inherits as well when both merge', 'font_catalog:\n  merge: true\n  A: a.ttf\nfont:\n  catalog:\n    merge: 1\n    B: b.ttf\n', ['A', 'B'], true],
+  ])('takes %s of two catalogues in different spellings', (_what, text, names, merges) => {
+    const result = parseThemeDocument(text);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.theme.fontFamilies.map(({ name }) => name)).toEqual(names);
+    expect(result.theme.fontFamilies.at(-1)?.styles).toMatchObject({ normal: 'b.ttf' });
+    expect(result.theme.fontCatalogueMerges).toBe(merges);
   });
 
   it('still finds the catalogue’s position when a dropped subkey is written beside it', () => {
@@ -514,8 +530,9 @@ describe('parseThemeDocument', () => {
         entries: [],
         extendsTargets: [],
         fontFamilies: [],
-        fontFallbacks: [],
+        fontFallbacks: undefined,
         fontCatalogueMerges: false,
+        declaresFontCatalogue: false,
         fontCatalogueEntryIndex: 0,
         mappingKeys: new Set(),
         expandedOnlyStrings: [],
@@ -672,8 +689,14 @@ describe('parseThemeDocument', () => {
   });
 
   it('reports a document that is not a mapping of settings', () => {
-    const result = parseThemeDocument('- just\n- a\n- list\n');
-    expect(result.ok).toBe(false);
+    expect(parseThemeDocument('- just\n- a\n- list\n')).toEqual({
+      ok: false,
+      failure: { message: 'A theme must be a set of settings, not a list.' },
+    });
+    expect(parseThemeDocument('just a string')).toEqual({
+      ok: false,
+      failure: { message: 'A theme must be a set of settings, not a single value.' },
+    });
   });
 
   /**

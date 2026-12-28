@@ -176,7 +176,8 @@ class FakeVm implements RubyPdfVm {
     if (path === SOURCEMAP_PATH) {
       return this.config.sourceMapFile !== undefined && this.config.sourceMapFile !== null;
     }
-    return true;
+    // A project file is there only when the fixture says what is in it.
+    return path.startsWith('/project/') ? this.config.projectFileBytes !== undefined : true;
   }
 
   dispose(): void {}
@@ -275,6 +276,18 @@ describe('buildConvertAttributes', () => {
 
     const fontsDirectory = attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR];
     expect(fontsDirectory).toBe(`/project/fonts;/project/assets/fonts;/project/branding;${BAKED_FONTS_DIR}`);
+  });
+
+  it('looks for a font from the folder of the theme first, where the theme names it from', () => {
+    const attributes = buildConvertAttributes(snapshot({ themePath: 'house/brand-theme.yml', fontPaths: ['house/fonts/Brand.ttf'] }));
+
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBe(`/project/house;/project/house/fonts;${BAKED_FONTS_DIR}`);
+  });
+
+  it('escapes the signs at which the renderer splits the list, and the sign of an escape', () => {
+    const attributes = buildConvertAttributes(snapshot({ themePath: undefined, fontPaths: ['Brand, 2025; 5%2C/Brand.ttf'] }));
+
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBe(`/project/Brand%2C 2025%3B 5%252C;${BAKED_FONTS_DIR}`);
   });
 
   it('sets pdf-fontsdir from extra dirs even when the project ships no font files', () => {
@@ -420,6 +433,8 @@ describe('invokeConvert — invocation shape', () => {
     // source map can be built as the PDF is laid out.
     expect(code).toContain('sourcemap: true');
     expect(code).toContain('::Asciidoctor::PDF::Converter.prepend(::AsciidocollabSourceMap)');
+    // The renderer finds the decoded file of a WOFF2 font by the ending it has now.
+    expect(code).toContain(String.raw`path.sub(/\.woff2\z/i, '.ttf')`);
     expect(code).toContain("File.write('/out/sourcemap.json'");
   });
 
@@ -1006,6 +1021,21 @@ describe('invokeConvert — theme alias mounting', () => {
     expect(vm.writes).toHaveLength(1);
     expect(vm.writes[0].path).toBe('/project/branding/house.yml');
     expect(new TextDecoder().decode(vm.writes[0].bytes)).toBe('base:\n  font: X');
+  });
+
+  it('copies a .yaml theme as the earlier stages left it, with its decoded fonts', async () => {
+    const vm = new FakeVm({ projectFileBytes: encodeText('font: brand.ttf') });
+    await invokeConvert({
+      vm,
+      request: request({
+        snapshot: snapshot({
+          themePath: 'house.yaml',
+          files: { 'book.adoc': '= Title', 'house.yaml': 'font: brand.woff2' },
+        }),
+      }),
+    });
+
+    expect(vm.writes.map(({ bytes }) => new TextDecoder().decode(bytes))).toEqual(['font: brand.ttf']);
   });
 
   it('writes no alias for a theme already named .yml', async () => {

@@ -34,8 +34,25 @@ jest.mock('@/components/html-export-button', () => ({
 
 // The theme is not reachable by include, so it comes from its own cache rather than the symbol index.
 let mockAuxiliaryFiles: Record<string, string> = {};
+let mockThemesLoading: Promise<void> = Promise.resolve();
+/** The files of the project beside the held ones, or undefined when they could not be listed. */
+let mockProjectPaths: readonly string[] | undefined = [];
+const mockKnownFiles = jest.fn();
+const mockLoadAuxiliaryFile = jest.fn(async (_path: string): Promise<boolean> => false);
+const mockLoadThemeParents = jest.fn(async (_path: string, _text: string): Promise<readonly string[]> => []);
 jest.mock('@/hooks/use-auxiliary-text-cache', () => ({
-  useProjectAuxiliaryTextCache: () => ({ getAuxiliaryFiles: () => mockAuxiliaryFiles, auxiliaryVersion: 1 }),
+  useProjectAuxiliaryTextCache: () => ({
+    getAuxiliaryFiles: () => mockAuxiliaryFiles,
+    auxiliaryVersion: 1,
+    projectPaths: [],
+    whenAuxiliaryFilesLoaded: async (known?: ReadonlyMap<string, string>) => {
+      mockKnownFiles(known);
+      await mockThemesLoading;
+      return mockProjectPaths === undefined ? undefined : [...mockProjectPaths, ...Object.keys(mockAuxiliaryFiles)];
+    },
+    loadAuxiliaryFile: mockLoadAuxiliaryFile,
+    loadThemeParents: mockLoadThemeParents,
+  }),
 }));
 const mockFetchAsset = jest.fn(async (_projectId: string, _path: string): Promise<Uint8Array | null> => new Uint8Array([1]));
 jest.mock('@/lib/pdf/fetch-project-asset', () => ({
@@ -306,6 +323,11 @@ beforeEach(() => {
   mockOutlineScope = 'document';
   mockRenderConfig = {};
   mockAuxiliaryFiles = {};
+  mockProjectPaths = [];
+  mockLoadAuxiliaryFile.mockReset().mockResolvedValue(false);
+  mockThemesLoading = Promise.resolve();
+  mockLoadThemeParents.mockReset();
+  mockLoadThemeParents.mockResolvedValue([]);
   mockSourceMap = undefined;
   mockRenderedSnapshot = undefined;
   capturedSnapshotCapture = null;
@@ -313,7 +335,7 @@ beforeEach(() => {
   mockExportHtml.mockClear();
   mockRefreshIndex.mockClear();
   mockLoadDocument.mockReset();
-  mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: true });
+  mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: true, filePaths: new Map() });
   mockGetFiles.mockClear();
 });
 
@@ -566,7 +588,7 @@ describe('ProjectEditorLayout — exports', () => {
     mockLoadDocument.mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       mockFiles = { 'main.adoc': MAIN, 'other.adoc': OTHER };
-      return { unreadable: [], fileListRead: true };
+      return { unreadable: [], fileListRead: true, filePaths: new Map() };
     });
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
@@ -582,7 +604,7 @@ describe('ProjectEditorLayout — exports', () => {
     mockLoadDocument.mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       mockFiles = { 'main.adoc': MAIN, 'other.adoc': OTHER };
-      return { unreadable: [], fileListRead: true };
+      return { unreadable: [], fileListRead: true, filePaths: new Map() };
     });
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
@@ -594,10 +616,79 @@ describe('ProjectEditorLayout — exports', () => {
     expect(mockExportHtml.mock.calls[0][0].files['other.adoc']).toBe(OTHER);
   });
 
+  test('waits for the theme and the themes it extends, and exports them with their fonts', async () => {
+    const { promise, resolve: themeArrives } = Promise.withResolvers<void>();
+    mockThemesLoading = promise;
+    mockLoadThemeParents.mockImplementation(async () => {
+      mockAuxiliaryFiles = { ...mockAuxiliaryFiles, 'fonts.yml': 'font:\n  catalog:\n    House: House.ttf\n' };
+      return [];
+    });
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    await act(async () => {});
+    expect(mockExportPdf).not.toHaveBeenCalled();
+
+    mockAuxiliaryFiles = { 'house-theme.yml': 'extends: ./fonts.yml\n' };
+    themeArrives();
+    await waitFor(() => expect(mockExportPdf).toHaveBeenCalled());
+    expect(mockLoadThemeParents).toHaveBeenCalledWith('house-theme.yml', 'extends: ./fonts.yml\n');
+    const [snapshot] = mockExportPdf.mock.calls[0];
+    expect(snapshot.themePath).toBe('house-theme.yml');
+    expect(Object.keys(snapshot.files)).toContain('fonts.yml');
+    expect(snapshot.fontPaths).toEqual(['House.ttf']);
+  });
+
+  test('exports nothing when a theme that its theme extends could not be loaded, which would drop the whole theme', async () => {
+    mockAuxiliaryFiles = { 'house-theme.yml': 'extends: ./fonts.yml\n' };
+    mockLoadThemeParents.mockResolvedValue(['fonts.yml']);
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export to PDF failed: fonts.yml could not be loaded, and the export would have been without its theme. Nothing was exported; try again.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
+  test('exports nothing when the theme itself could not be loaded, also with another theme there', async () => {
+    mockProjectPaths = ['a-theme.yml'];
+    mockAuxiliaryFiles = { 'b-theme.yml': 'extends: default\n' };
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('a-theme.yml could not be loaded, and the export would have been without its theme.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
+  test('exports with a theme that arrives when it is asked for again', async () => {
+    mockProjectPaths = ['a-theme.yml'];
+    mockLoadAuxiliaryFile.mockImplementation(async (path) => {
+      mockAuxiliaryFiles = { [path]: 'extends: default\n' };
+      return true;
+    });
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    await waitFor(() => expect(mockExportPdf).toHaveBeenCalled());
+    expect(mockExportPdf.mock.calls[0][0].themePath).toBe('a-theme.yml');
+  });
+
+  test('looks for the theme among the files that the document was found in', async () => {
+    const filePaths = new Map([['main', 'main.adoc']]);
+    mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: true, filePaths });
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    await waitFor(() => expect(mockExportPdf).toHaveBeenCalled());
+    expect(mockKnownFiles).toHaveBeenLastCalledWith(filePaths);
+  });
+
+  test('exports nothing when it cannot be known whether the project has a theme', async () => {
+    mockProjectPaths = undefined;
+    render(<ProjectEditorLayout {...defaultProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/file list could not be loaded, so its theme cannot be found/);
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
   test('exports nothing and names the included files it could not load', async () => {
     mockFiles = { 'main.adoc': MAIN };
     mockGetFiles.mockImplementation(() => mockFiles);
-    mockLoadDocument.mockResolvedValue({ unreadable: ['other.adoc'], fileListRead: true });
+    mockLoadDocument.mockResolvedValue({ unreadable: ['other.adoc'], fileListRead: true, filePaths: new Map() });
     render(<ProjectEditorLayout {...defaultProps} />);
 
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
@@ -613,7 +704,7 @@ describe('ProjectEditorLayout — exports', () => {
   });
 
   test('exports nothing and says so when the project file list could not be read', async () => {
-    mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: false });
+    mockLoadDocument.mockResolvedValue({ unreadable: [], fileListRead: false, filePaths: new Map() });
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/file list/i);
@@ -621,7 +712,7 @@ describe('ProjectEditorLayout — exports', () => {
   });
 
   test('clears the notice once a later export finds the whole document', async () => {
-    mockLoadDocument.mockResolvedValueOnce({ unreadable: ['other.adoc'], fileListRead: true });
+    mockLoadDocument.mockResolvedValueOnce({ unreadable: ['other.adoc'], fileListRead: true, filePaths: new Map() });
     render(<ProjectEditorLayout {...defaultProps} />);
     fireEvent.click(screen.getByRole('button', { name: /export pdf/i }));
     await screen.findByRole('alert');

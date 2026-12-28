@@ -1,0 +1,27 @@
+{
+  "name": "theme-parents",
+  "description": "A theme based on two others of the project, in another folder. One declares a font of the project and is based on the default theme; the other wins over it where both set a colour. Tolerance absorbs antialiasing at glyph edges only.",
+  "mainFile": "main.adoc",
+  "scale": 2,
+  "tolerance": {
+    "pixelThreshold": 0.1,
+    "maxMismatchRatio": 0.01
+  },
+  "referencePdf": "reference.pdf",
+  "render": {
+    "themePath": "themes/house-theme.yml",
+    "fontPaths": [
+      "fonts/mplus1mn-regular-subset.ttf",
+      "fonts/mplus1mn-bold-subset.ttf",
+      "fonts/mplus1mn-italic-subset.ttf",
+      "fonts/mplus1mn-bold_italic-subset.ttf"
+    ],
+    "attributes": {}
+  },
+  "projectConfig": {
+    "mainFile": "main.adoc",
+    "attributes": {
+      "pdf-theme": "themes/house-theme.yml"
+    }
+  }
+}

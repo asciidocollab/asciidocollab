@@ -98,6 +98,9 @@ export const BAKED_FONTS_DIR = '/bundle/gems/asciidoctor-pdf-2.3.24/data/fonts';
  */
 const FONTS_DIR_SEPARATOR = ';';
 
+/** The signs at which the renderer splits that list, and the one that marks an escape, by how they are written in it. */
+const ESCAPED_IN_FONTS_DIR: Readonly<Record<string, string>> = { '%': '%25', ',': '%2C', ';': '%3B' };
+
 /** Attribute keys the theme/font/imagesdir/highlighter wiring sets. */
 export const CONVERT_ATTRIBUTE_KEYS = {
   SOURCE_HIGHLIGHTER: 'source-highlighter',
@@ -266,7 +269,7 @@ export function buildConvertAttributes(snapshot: ProjectSnapshot): ConvertAttrib
 
   // Wiring layer (overridable by the project's own attributes).
 
-  const fontsDirectory = buildFontsDirectory(snapshot.fontPaths, snapshot.extraFontDirs ?? []);
+  const fontsDirectory = buildFontsDirectory(snapshot);
   if (fontsDirectory !== null) {
     attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR] = fontsDirectory;
   }
@@ -323,18 +326,23 @@ function mountThemeAlias(vm: RubyPdfVm, snapshot: ProjectSnapshot): void {
   // A theme whose content is absent is already broken in a way the render will surface; inventing an
   // empty alias here would replace that with a silent unthemed document.
   if (content === undefined) return;
-  vm.writeFile(join(PROJECT_MOUNT, enginePath), new TextEncoder().encode(content));
+  // The mounted copy, where there is one: an earlier stage may have changed the font names in it.
+  const mounted = join(PROJECT_MOUNT, themePath);
+  vm.writeFile(join(PROJECT_MOUNT, enginePath), vm.exists(mounted) ? vm.readFile(mounted) : new TextEncoder().encode(content));
 }
 
-/** Build the `pdf-fontsdir` (custom project font dirs + the baked default), or `null` if none. */
-function buildFontsDirectory(
-  fontPaths: readonly string[],
-  extraFontDirectories: readonly string[],
-): string | null {
+/**
+ * Build the `pdf-fontsdir` (the theme's folder + custom project font dirs + the baked default), or
+ * `null` if none. The engine looks for a font under the path the theme names it by in each of them, and
+ * a theme names a font from its own folder (`fonts/Brand.ttf`), so that folder comes first. A name can have
+ * the signs in it at which the engine splits the list. What is written for them is read by {@link FONT_PATH_SHIM}.
+ */
+function buildFontsDirectory({ fontPaths, extraFontDirs: extraFontDirectories = [], themePath }: ProjectSnapshot): string | null {
   if (fontPaths.length === 0 && extraFontDirectories.length === 0) {
     return null;
   }
   const directories = new Set<string>();
+  if (themePath !== undefined) directories.add(mountedDirectory(themePath));
   // Each font file contributes its own mounted directory...
   for (const path of fontPaths) {
     directories.add(mountedDirectory(path));
@@ -344,7 +352,7 @@ function buildFontsDirectory(
   for (const directory of extraFontDirectories) {
     directories.add(join(PROJECT_MOUNT, directory));
   }
-  return [...directories, BAKED_FONTS_DIR].join(FONTS_DIR_SEPARATOR);
+  return [...directories, BAKED_FONTS_DIR].map((directory) => directory.replaceAll(/[%,;]/g, (sign) => ESCAPED_IN_FONTS_DIR[sign])).join(FONTS_DIR_SEPARATOR);
 }
 
 // ---------------------------------------------------------------------------
@@ -643,6 +651,26 @@ const READABLE_SHIM = [
   '    def readable?(path); __vfs_orig_readable?(path) || file?(path); end',
   '    def __vfs_readable_patched; true; end',
   '  end',
+  'end',
+].join('\n');
+
+/**
+ * Ruby prelude that finds a font where the project has it. A folder is read as {@link buildFontsDirectory}
+ * writes it. The asset stage puts a `.ttf` in the place of a `.woff2`, and the theme keeps the name it has.
+ * A `.woff2` that is still there was not decoded.
+ */
+const FONT_PATH_SHIM = [
+  'module ::AsciidocollabFontPaths',
+  '  def font_path(font_file, fonts_dir)',
+  `    path = super(font_file, fonts_dir.gsub(/%(?:25|2C|3B)/, { ${Object.entries(ESCAPED_IN_FONTS_DIR)
+    .map(([sign, escape]) => `'${escape}' => '${sign}'`)
+    .join(', ')} }))`,
+  String.raw`    decoded = path.sub(/\.woff2\z/i, '.ttf')`,
+  '    decoded != path && !::File.file?(path) && ::File.file?(decoded) ? decoded : path',
+  '  end',
+  'end',
+  'unless ::Asciidoctor::PDF::Converter.ancestors.include?(::AsciidocollabFontPaths)',
+  '  ::Asciidoctor::PDF::Converter.prepend(::AsciidocollabFontPaths)',
   'end',
 ].join('\n');
 
@@ -1149,6 +1177,7 @@ function buildConvertCode(
     "require 'asciidoctor'",
     "require 'asciidoctor-pdf'",
     READABLE_SHIM,
+    FONT_PATH_SHIM,
     SOURCEMAP_SHIM,
     TIMING_SHIM,
     // Extensions load AFTER the shims and BEFORE convert_file: they customise the converter, so the

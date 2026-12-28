@@ -1,6 +1,6 @@
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { THEME_SETTINGS } from '@asciidocollab/shared';
+import { themeSettingFacts } from '@asciidocollab/shared/theme';
 import {
   buildThemeEditorExtensions,
   type BuildThemeEditorExtensionsOptions,
@@ -25,7 +25,8 @@ function build(overrides: Partial<BuildThemeEditorExtensionsOptions> = {}) {
     canEdit: overrides.canEdit ?? true,
     softWrap: overrides.softWrap ?? false,
     minimapEnabled: overrides.minimapEnabled ?? false,
-    getThemeSettings: overrides.getThemeSettings ?? (() => THEME_SETTINGS),
+    getThemeSettings: overrides.getThemeSettings ?? (() => themeSettingFacts()),
+    openThemeValue: overrides.openThemeValue ?? jest.fn(),
     collabActive: overrides.collabActive ?? false,
     collabExtension: overrides.collabExtension,
     hookExtensions: overrides.hookExtensions,
@@ -105,13 +106,13 @@ describe('buildThemeEditorExtensions', () => {
     // Completion can only describe a key while it is being TYPED, so every setting already in the
     // file — the ones seeded from the default theme, or written by a colleague — had no explanation
     // anywhere in the editor. Hover is where those get one.
-    const getThemeSettings = jest.fn(() => THEME_SETTINGS);
+    const getThemeSettings = jest.fn(() => themeSettingFacts());
     build({ getThemeSettings });
     expect(createThemeKeyHover).toHaveBeenCalledWith(getThemeSettings);
   });
 
   it('reads the settings catalogue lazily', () => {
-    const getThemeSettings = jest.fn(() => THEME_SETTINGS);
+    const getThemeSettings = jest.fn(() => themeSettingFacts());
     build({ getThemeSettings });
     // Building must not consume the catalogue — it is read per completion, so enabling an extension
     // widens completion without a remount.

@@ -1,4 +1,4 @@
-import type { AppearanceDiagnostic } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic } from '@asciidocollab/shared/theme';
 import {
   toDiagnosticProperties,
   toDiagnosticPropertiesList,

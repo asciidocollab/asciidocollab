@@ -1,0 +1,22 @@
+{
+  "name": "theme-new-file",
+  "description": "The theme file that the app creates, with a document of the elements a theme styles. It sets nothing, so the export looks as without a theme. Tolerance absorbs antialiasing at glyph edges only.",
+  "mainFile": "main.adoc",
+  "scale": 2,
+  "tolerance": {
+    "pixelThreshold": 0.1,
+    "maxMismatchRatio": 0.01
+  },
+  "referencePdf": "reference.pdf",
+  "render": {
+    "themePath": "new-theme.yml",
+    "fontPaths": [],
+    "attributes": {}
+  },
+  "projectConfig": {
+    "mainFile": "main.adoc",
+    "attributes": {
+      "pdf-theme": "new-theme.yml"
+    }
+  }
+}

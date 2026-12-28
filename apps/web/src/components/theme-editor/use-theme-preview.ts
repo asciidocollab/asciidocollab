@@ -17,25 +17,29 @@
  * that is semantically unchanged: the snapshot is memoised on the last theme text that parsed, which
  * means a burst of keystrokes ending where it started schedules no render at all (Principle XIII).
  */
-import { useMemo, useRef } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import type {
   PdfExtensionBundle,
   ProjectSnapshot,
   RenderDiagnostic,
   RenderError,
 } from '@asciidocollab/asciidoc-pdf';
-import { parse as parseYaml } from 'yaml';
+import { judgeName, readThemeSource, resolveThemeChain, type ThemeChain } from '@asciidocollab/shared/theme';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
 import { useReferencedAssets } from '@/hooks/use-referenced-assets';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
+import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { collectReferencedAssetPaths, isFontPath } from '@/lib/pdf/collect-referenced-assets';
+import { missingFiles } from '@/lib/theme-editing/project-fonts';
+import { missingThemePaths, parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
 import {
   THEME_PREVIEW_FIGURE,
   THEME_PREVIEW_FIGURE_PATH,
-  THEME_PREVIEW_SAMPLE,
   THEME_PREVIEW_SAMPLE_PATH,
+  themePreviewSample,
 } from '@/lib/pdf/theme-preview-sample';
 
 /** The path the edited theme is mounted at for the preview render. */
@@ -49,6 +53,15 @@ export const THEME_PREVIEW_THEME_PATH = 'preview-theme.yml';
  * which it is not.
  */
 const THEME_CONUM_RESOURCE = 'callout numbers';
+
+/** No project files, for a theme opened outside a project. */
+const NO_FILES: Readonly<Record<string, string>> = {};
+
+/** No paths, to ask for every file that the renderer does not have itself. */
+const NO_PATHS: ReadonlySet<string> = new Set();
+
+/** No role chosen. */
+const NO_ROLES: readonly string[] = [];
 
 /** No converter extensions. A shared constant so the default keeps a stable snapshot identity. */
 const NO_EXTENSIONS: readonly string[] = [];
@@ -89,31 +102,6 @@ export interface UseThemePreviewResult {
   parseProblem?: ThemeParseProblem;
 }
 
-/** A YAML parse error carrying the position the parser located, when it managed to locate one. */
-interface LocatedYamlError extends Error {
-  readonly linePos?: readonly { readonly line: number }[];
-}
-
-/** Whether a caught value is a parse error the `yaml` package located a line for. */
-function isLocatedYamlError(error: unknown): error is LocatedYamlError {
-  return error instanceof Error && Array.isArray(Reflect.get(error, 'linePos'));
-}
-
-/**
- * Extract a readable message, and a line where one is available, from whatever the parser threw.
- *
- * @param error - The value caught while parsing.
- * @returns The problem as it will be shown to the author.
- */
-function describeParseFailure(error: unknown): ThemeParseProblem {
-  if (isLocatedYamlError(error)) {
-    const line = error.linePos?.[0]?.line;
-    return { message: error.message, ...(line === undefined ? {} : { line }) };
-  }
-  if (error instanceof Error) return { message: error.message };
-  return { message: 'The theme could not be parsed.' };
-}
-
 /**
  * Build the snapshot that renders the sample document under a theme.
  *
@@ -131,12 +119,17 @@ function describeParseFailure(error: unknown): ThemeParseProblem {
  * `branding/house.yml` naming `fonts/brand.ttf` means `branding/fonts/brand.ttf`. Mounting the theme
  * at a synthetic root path would resolve that to `fonts/brand.ttf` — a different file, or no file —
  * and the preview would silently fall back to a built-in face while the export used the real one.
+ *
+ * The files it extends are mounted beside it for the same reason: without one of them the renderer
+ * drops the whole theme.
  */
 function buildThemeSnapshot(
   themeText: string,
   themePath: string,
+  parents: Readonly<Record<string, string>>,
   enabledExtensions: readonly string[],
   fontAssets: readonly SnapshotFile[],
+  role: string | undefined,
 ): ProjectSnapshot {
   const binaryAssets: Record<string, Uint8Array> = {};
   const fontPaths: string[] = [];
@@ -150,7 +143,8 @@ function buildThemeSnapshot(
 
   return {
     files: {
-      [THEME_PREVIEW_SAMPLE_PATH]: THEME_PREVIEW_SAMPLE,
+      ...parents,
+      [THEME_PREVIEW_SAMPLE_PATH]: themePreviewSample(role),
       [THEME_PREVIEW_FIGURE_PATH]: THEME_PREVIEW_FIGURE,
       [themePath]: themeText,
     },
@@ -171,6 +165,13 @@ function buildThemeSnapshot(
   };
 }
 
+/** The first of some roles that the finished theme has and a document can use. Any other would change nothing in the sample. */
+function usableRole(roles: readonly string[], chain: ThemeChain): string | undefined {
+  if (roles.length === 0) return undefined;
+  const { values } = resolveThemeChain(chain).result;
+  return roles.find((name) => judgeName('role', name) === undefined && [...values.keys()].some((key) => key.startsWith(`role_${name}_`)));
+}
+
 /**
  * Whether a theme document is well-formed enough to hand to the renderer.
  *
@@ -182,19 +183,7 @@ function buildThemeSnapshot(
  * @returns Null when it parses, or the problem when it does not.
  */
 export function themeParseProblem(themeText: string): ThemeParseProblem | null {
-  try {
-    const parsed: unknown = parseYaml(themeText);
-    // A theme must be a mapping. A bare scalar parses but would silently render as no theme at all.
-    if (parsed !== null && parsed !== undefined && typeof parsed !== 'object') {
-      return { message: 'A theme must be a set of settings, not a single value.' };
-    }
-    if (Array.isArray(parsed)) {
-      return { message: 'A theme must be a set of settings, not a list.' };
-    }
-    return null;
-  } catch (error) {
-    return describeParseFailure(error);
-  }
+  return readThemeSource(themeText).problem ?? null;
 }
 
 /**
@@ -210,71 +199,98 @@ export function themeParseProblem(themeText: string): ThemeParseProblem | null {
  *
  * @param themeText - The theme document as currently written.
  * @param themePath - The theme's project-relative path.
+ * @param parents - The project files it extends, whose fonts and pictures it uses as well.
  * @returns The referenced paths, sorted.
  */
-export function themeResourcePaths(themeText: string, themePath: string): string[] {
+export function themeResourcePaths(
+  themeText: string,
+  themePath: string,
+  parents: Readonly<Record<string, string>> = NO_FILES,
+): string[] {
   return collectReferencedAssetPaths({
-    files: { [themePath]: themeText },
+    files: { ...parents, [themePath]: themeText },
     attributes: new Map([['pdf-theme', themePath]]),
   });
 }
 
-/**
- * Non-fatal warnings for resources the theme names that could not be fetched from the project.
- *
- * The preview DOES load the project's fonts, so this now reports a genuine gap — a theme naming a
- * file the project does not have, or one that has not arrived yet — rather than a standing
- * limitation. That distinction matters: the old blanket message said the preview never loads project
- * files, which trained an author to ignore it, and would now be simply untrue.
- *
- * @param referenced - Every resource path the theme names.
- * @param availablePaths - The paths actually mounted into the preview snapshot.
- * @returns One warning per resource still missing, in path order.
- */
-export function unresolvedThemeResources(
-  referenced: readonly string[],
-  availablePaths: ReadonlySet<string>,
-): RenderDiagnostic[] {
-  return referenced
-    .filter((resource) => !availablePaths.has(resource))
-    .map((resource): RenderDiagnostic =>
-      isFontPath(resource)
-        ? {
-            severity: 'warning',
-            code: 'font-unavailable',
-            resource,
-            message:
-              `${resource} is named by this theme but is not in the project, so the sample is rendered ` +
-              'with a built-in font. Add the file to the project to see it applied.',
-          }
-        : {
-            severity: 'warning',
-            code: 'unsupported-image',
-            resource,
-            message:
-              `${resource} is named by this theme but is not in the project, so the sample is rendered ` +
-              'without it. Add the file to the project to see it applied.',
-          },
-    );
+/** The font files that a theme needs. */
+interface NeededFonts {
+  /** Their project paths. */
+  readonly paths: readonly string[];
+  /** Whether the PDF is known to stop without them. */
+  readonly stopsPdf: boolean;
 }
 
 /**
- * Whether `extends` names the `base` theme, in any of the forms it may be written.
+ * Find the font files without which the PDF of a theme cannot be made. It loads every font that is declared in the
+ * end, used or not, and none that another one replaced or that only a comment names.
  *
- * `extends` accepts a scalar or a list, and a name may carry a `!`/`-` prefix (which controls
- * whether the extension is applied relative to the current theme, not WHICH theme is named), so the
- * marker is stripped before comparing.
+ * @param referenced - Every resource path the theme and its parents name.
+ * @param themePath - The project path of the open theme.
+ * @param chain - The theme with those it extends.
+ * @returns The project paths and whether the PDF stops without them, which is unknown when a parent cannot be read.
  */
-/** One key's value from a parsed-YAML mapping, without asserting a shape onto `unknown`. */
-function entryOf(source: object, key: string): unknown {
-  return Object.entries(source).find(([name]) => name === key)?.[1];
+function neededFonts(referenced: readonly string[], themePath: string, chain: ThemeChain): NeededFonts {
+  const { result, broken, refusal } = resolveThemeChain(chain);
+  if (broken || refusal !== undefined) return { paths: referenced.filter((path) => isFontPath(path)), stopsPdf: false };
+  const written = new Set(result.fontFamilies.flatMap((family) => missingFiles(family, themePath, NO_PATHS)));
+  return { paths: [...written].filter((path) => isFontPath(path)).map((path) => projectPathOf(path, themePath)), stopsPdf: true };
 }
 
-function extendsBase(value: unknown): boolean {
-  const names = Array.isArray(value) ? value : [value];
-  return names.some(
-    (name) => typeof name === 'string' && name.trim().replace(/^[!-]/, '') === 'base',
-  );
+/** The project path of a file that a theme names, or the name itself when it leads out of the project. */
+function projectPathOf(written: string, themePath: string): string {
+  return pathNamedInTheme(themePath, written) ?? written;
+}
+
+/** Why a file that is beside a theme this one is based on may not be found. */
+const FOLDER_OF_FILES = 'Files are looked for from the folder of the open theme, also those of a theme it is based on.';
+
+/** What is known of the files that a theme names. */
+interface ThemeResources {
+  /** Every resource path the theme and its parents name. */
+  readonly referenced: readonly string[];
+  /** The paths that are in the sample. */
+  readonly available: ReadonlySet<string>;
+  /**
+   * Whether a file has been asked for and answered.
+   *
+   * @param path - Its project path.
+   */
+  readonly isAnswered: (path: string) => boolean;
+  /** The files of the project, or `undefined` while they are not known. */
+  readonly projectPaths: ReadonlySet<string> | undefined;
+}
+
+/**
+ * Warn about files the theme needs that are not in the sample, once it is known that they do not come.
+ *
+ * A file on its way is not mentioned: telling a member to take out a font that is there would harm the theme.
+ *
+ * @param resources - The files, and what is known of them.
+ * @param fonts - The fonts among them that the PDF needs.
+ * @returns One warning per missing file, in path order.
+ */
+function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, fonts: NeededFonts): RenderDiagnostic[] {
+  // Only what is referenced is ever asked for: a path that leads out of the project gets no answer.
+  const asked = new Set(referenced);
+  const needed = new Set([...referenced.filter((path) => !isFontPath(path)), ...fonts.paths]);
+  return [...needed]
+    .filter((path) => !available.has(path) && (!asked.has(path) || isAnswered(path)))
+    .toSorted()
+    .map((resource): RenderDiagnostic => {
+      const isFont = isFontPath(resource);
+      // Without the list of files, a failed download does not tell that there is no such file.
+      const isAbsent = projectPaths !== undefined && !projectPaths.has(resource);
+      const problem = isAbsent ? 'is named by this theme but is not in the project at that path' : 'could not be loaded from the project';
+      const effect = isFont && fonts.stopsPdf ? 'The PDF cannot be made without it.' : 'The sample is made without it.';
+      const remedy = isFont && fonts.stopsPdf ? 'Add the file there, or take the font out of the theme.' : 'Add the file there to see it applied.';
+      return {
+        severity: 'warning',
+        code: isFont ? 'font-unavailable' : 'unsupported-image',
+        resource,
+        message: `${resource} ${problem}. ${effect} ${isAbsent ? `${remedy} ${FOLDER_OF_FILES}` : 'Reload the page to try again.'}`,
+      };
+    });
 }
 
 /**
@@ -291,7 +307,7 @@ function extendsBase(value: unknown): boolean {
  * cosmetic: `<1>` and `<2>` become indistinguishable, so the list below the block can no longer be
  * matched to the lines it annotates.
  *
- * Deliberately silent when the theme declares its own `font_catalog`: it may well name a font that
+ * Deliberately silent when the theme ends up with a `font_catalog`: it may well name a font that
  * has the glyphs, and this cannot know without reading the font file. Under-warning is the correct
  * failure here — see `theme-diagnostics.ts`, which is built around not crying wolf.
  *
@@ -299,30 +315,13 @@ function extendsBase(value: unknown): boolean {
  * which reads as the obvious fix and is wrong: on a base-extending theme there is no catalogue to
  * name a font from, so it fails the whole render with `Prawn::Errors::UnknownFont`.
  *
- * @param themeText - The theme document actually being previewed.
+ * @param chain - The theme being previewed, with every theme it extends.
  * @returns A single warning, or nothing when the theme inherits a real font catalogue.
  */
-export function unavailableCalloutGlyphs(themeText: string): RenderDiagnostic[] {
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(themeText);
-  } catch {
-    // Unparseable text is the parse problem's story to tell, and the preview is showing the last
-    // good version anyway.
-    return [];
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-
-  // A catalogue of its own may carry the glyphs; only an inherited-nothing theme is a certainty.
-  // Both spellings count — the renderer flattens `font: {catalog: …}` and `font_catalog:` to one key.
-  const font = entryOf(parsed, 'font');
-  const declaresCatalogue =
-    entryOf(parsed, 'font_catalog') !== undefined ||
-    (typeof font === 'object' && font !== null && entryOf(font, 'catalog') !== undefined);
-  if (declaresCatalogue) return [];
-
-  const inherited = entryOf(parsed, 'extends');
-  if (inherited !== undefined && !extendsBase(inherited)) return [];
+export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] {
+  // The renderer drops a theme it cannot read completely, and its own default theme has the glyphs.
+  if (chain.broken) return [];
+  if (resolveThemeChain(chain).result.fontFamilies.length > 0) return [];
 
   return [
     {
@@ -337,10 +336,14 @@ export function unavailableCalloutGlyphs(themeText: string): RenderDiagnostic[] 
   ];
 }
 
+/** How long to wait before a theme that did not arrive is asked for again. It doubles each time, up to the longest. */
+const FIRST_RETRY_MS = 2000;
+const LONGEST_RETRY_MS = 60_000;
+
 /**
  * Render the built-in sample document under the theme currently being edited.
  *
- * @param themeText - The live theme document text from the editor.
+ * @param currentText - The live theme document text from the editor.
  * @param isEnabled - False while the preview pane is closed; cancels pending renders.
  * @param enabledExtensions - Converter extensions to load, already with any held-out one removed by
  *   the comparison control. Defaults to none, which is what a theme opened outside a project gets.
@@ -349,20 +352,28 @@ export function unavailableCalloutGlyphs(themeText: string): RenderDiagnostic[] 
  *   file tree gives it. Its font references resolve against it. Defaults to a root-mounted stand-in for a theme opened outside a project.
  * @param assets - The project's asset cache, so fonts the theme names are fetched and embedded.
  *   Omitted outside a project, where the preview falls back to built-in faces.
+ * @param themeFiles - The project's theme files, so that the sample is drawn with every theme this one
+ *   extends and follows their changes. Omitted outside a project.
+ * @param roles - The role to show in a line of its own, and what it was called before. The first that the
+ *   theme has is shown.
  * @returns The preview state, including the last good render when the current text does not parse.
  */
 export function useThemePreview(
-  themeText: string,
+  currentText: string,
   isEnabled: boolean,
   enabledExtensions: readonly string[] = NO_EXTENSIONS,
   extensions?: PdfExtensionBundle,
   themePathInTree: string = THEME_PREVIEW_THEME_PATH,
   assets?: ProjectAssetCache,
+  themeFiles?: ProjectAuxiliaryTextCache,
+  roles: readonly string[] = NO_ROLES,
 ): UseThemePreviewResult {
   // The file tree roots its paths at the project (`/themes/house.yml`). A render snapshot names files
   // without that slash, and the engine silently uses its own theme when it cannot find the named one.
   const themePath = themePathInTree.replace(/^\/+/, '');
-  const problem = themeParseProblem(themeText);
+  // The control that made the change is drawn first. All of the below is of the same text, one moment later.
+  const themeText = useDeferredValue(currentText);
+  const problem = useMemo(() => themeParseProblem(themeText), [themeText]);
 
   // The last text that parsed. A ref rather than state: updating it must not itself cause a render,
   // and it is only ever read while computing the snapshot below.
@@ -374,30 +385,72 @@ export function useThemePreview(
   // (filtering the held-out one out), so a fresh array with the same ids must not schedule a render.
   const extensionKey = enabledExtensions.join(EXTENSION_KEY_SEPARATOR);
 
+  // The files are held behind a stable function, so the version is what says that one has changed.
+  const getThemeFiles = themeFiles?.getAuxiliaryFiles;
+  const themeFilesVersion = themeFiles?.auxiliaryVersion;
+  const loadThemeParents = themeFiles?.loadThemeParents;
+  const { chain, held } = useMemo(() => {
+    const files = getThemeFiles?.() ?? NO_FILES;
+    return { chain: projectThemeChain(themePath, renderedText, files), held: files };
+  }, [renderedText, themePath, getThemeFiles, themeFilesVersion]);
+
+  // A theme that is being typed can name a file that no stored theme names.
+  const missingKey = missingThemePaths(chain).join('\n');
+  const projectPaths = themeFiles?.projectPaths;
+  const whenListed = themeFiles?.whenAuxiliaryFilesLoaded;
+  useEffect(() => {
+    if (!isEnabled || missingKey === '' || loadThemeParents === undefined || whenListed === undefined) return;
+    let isOver = false;
+    let wait = FIRST_RETRY_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (): Promise<void> => {
+      const unread = await loadThemeParents(themePath, renderedText);
+      const isListed = (await whenListed()) !== undefined;
+      if (isOver || (isListed && unread.length === 0)) return;
+      timer = setTimeout(() => void ask(), wait);
+      wait = Math.min(wait * 2, LONGEST_RETRY_MS);
+    };
+    void ask();
+    return () => {
+      isOver = true;
+      clearTimeout(timer);
+    };
+    // `renderedText` is left out: another text matters only when it extends something else.
+  }, [isEnabled, missingKey, themePath, loadThemeParents, whenListed, projectPaths, themeFilesVersion]);
+
+  // Kept while the contents stay the same, since every change to any file of the project gives new ones.
+  const currentParents = parentThemeFiles(chain, held);
+  const parentsKey = JSON.stringify(currentParents);
+  const parents = useMemo(() => currentParents, [parentsKey]);
+
   // Memoised on the text that will actually be rendered, so keystrokes that leave the theme
   // unparseable — or that undo each other — hand `usePdfPreview` the SAME object and schedule nothing.
   // The fonts this theme names, fetched from the project through the SAME cache the document preview
   // and the export use — so a font already fetched for one is not fetched again for the other.
   const referenced = useMemo(
-    () => themeResourcePaths(renderedText, themePath),
-    [renderedText, themePath],
+    () => themeResourcePaths(renderedText, themePath, parents),
+    [renderedText, themePath, parents],
   );
   const fontAssets = useReferencedAssets(assets, referenced, isEnabled);
+
+  const role = useMemo(() => usableRole(roles, chain), [roles, chain]);
 
   const snapshot = useMemo(
     () =>
       buildThemeSnapshot(
         renderedText,
         themePath,
+        parents,
         extensionKey === '' ? NO_EXTENSIONS : extensionKey.split(EXTENSION_KEY_SEPARATOR),
         fontAssets,
+        role,
       ),
-    [renderedText, themePath, extensionKey, fontAssets],
+    [renderedText, themePath, parents, extensionKey, fontAssets, role],
   );
 
   // No `changedPaths`: that is the WARM re-render path, which rewrites only the named files. On the
   // first render it would leave the sample document out of the VFS entirely and the engine would
-  // report the root document as missing. The snapshot is two files, so repopulating both costs
+  // report the root document as missing. The snapshot is a few small files, so repopulating them costs
   // nothing worth risking that for.
   const preview = usePdfPreview({
     snapshot,
@@ -411,13 +464,24 @@ export function useThemePreview(
     () => new Set(fontAssets.map((asset: SnapshotFile) => asset.path)),
     [fontAssets],
   );
+  const assetsSettled = assets?.assetsSettled;
+  const assetVersion = assets?.assetVersion;
+  // Outside a project there are no files at all.
+  const listed = useMemo(() => (themeFiles !== undefined && projectPaths === undefined ? undefined : new Set(projectPaths)), [themeFiles === undefined, projectPaths]);
+  // On its own, so that the chain is not worked out again for each file that arrives.
+  const fonts = useMemo(() => neededFonts(referenced, themePath, chain), [referenced, themePath, chain]);
   const unresolved = useMemo(
-    () => unresolvedThemeResources(referenced, available),
-    [referenced, available],
+    () =>
+      unresolvedThemeResources(
+        { referenced, available, isAnswered: (path) => assetsSettled?.([path]) !== false, projectPaths: listed },
+        fonts,
+      ),
+    // The version is what says that a file was answered: the function stays the same.
+    [referenced, available, assetsSettled, assetVersion, listed, fonts],
   );
   // Same principle as the font warning above: derived from `renderedText`, the version actually on
   // screen, so it always describes the PDF the author is looking at.
-  const calloutGlyphs = useMemo(() => unavailableCalloutGlyphs(renderedText), [renderedText]);
+  const calloutGlyphs = useMemo(() => unavailableCalloutGlyphs(chain), [chain]);
   const diagnostics = useMemo(
     () => [...unresolved, ...calloutGlyphs, ...preview.diagnostics],
     [unresolved, calloutGlyphs, preview.diagnostics],

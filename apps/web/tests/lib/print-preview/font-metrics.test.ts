@@ -1066,7 +1066,7 @@ describe("the renderer's font-style keyword and the face it selects", () => {
 
 describe('resolving the metrics a whole appearance needs', () => {
   test('a catalogue family is answered from the committed manifest, with no file read', () => {
-    const plan = planFontFaces([{ family: 'Noto Serif', declaredFaces: {}, declaredByTheme: false }]);
+    const plan = planFontFaces([{ family: 'Noto Serif', declaredFaces: { normal: 'GEM_FONTS_DIR/notoserif-regular-subset.ttf' }, declaredByTheme: true }]);
     const { boxOf, overridesOf, diagnostics } = resolveFaceMetrics(plan, () => undefined);
     expect(diagnostics).toEqual([]);
     expect(boxOf('Noto Serif', undefined)?.lineHeight).toBeCloseTo(1.36, 6);

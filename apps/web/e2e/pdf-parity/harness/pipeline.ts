@@ -113,7 +113,7 @@ export async function preprocessOurs(
   };
 
   // The asset-mount stage is what makes a custom WOFF2 theme font embeddable: prawn dispatches font
-  // loading by file extension, so without the decode-and-repoint this stage performs the engine aborts
+  // loading by file extension, so without the decode this stage performs the engine aborts
   // with "…`.woff2`… is not a known font". Production runs it too — omitting it here would make a
   // WOFF2 fixture untestable, which is precisely what had happened.
   const stages: PipelineStage[] = [

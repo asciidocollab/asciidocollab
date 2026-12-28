@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import type { ThemeChain } from '@asciidocollab/shared/theme';
 import { AsciiDocPreview } from '@/components/asciidoc-preview';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 jest.mock('@/hooks/use-asciidoc-preview', () => ({ useAsciidocPreview: jest.fn() }));
 jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Promise.resolve()) }));
@@ -29,9 +31,10 @@ beforeEach(() => mockUsePreview.mockReset());
  * the CSS projection, onto the page — and every earlier link in that chain has its own test already.
  *
  * @param themeText - The theme document to apply.
+ * @param themeChain - The themes it is made of, when it extends one of the project's.
  * @returns The custom properties set on the page column.
  */
-function pageValues(themeText: string): Record<string, string> {
+function pageValues(themeText: string, themeChain?: ThemeChain): Record<string, string> {
   mockUsePreview.mockReturnValue(previewHookResult({ state: 'up-to-date', renderNonce: 1 }));
   render(
     <AsciiDocPreview
@@ -42,6 +45,7 @@ function pageValues(themeText: string): Record<string, string> {
       previewStyle="print"
       themeText={themeText}
       themePath="brand-theme.yml"
+      themeChain={themeChain}
       onPreviewStyleChange={jest.fn()}
     />,
   );
@@ -313,5 +317,17 @@ describe('the theme cannot reach past the page', () => {
     // A token class: it follows the interface's own light/dark, which is what a backdrop should do.
     expect(pane.className).toContain('bg-muted');
     expect(pane.getAttribute('style')).toBeNull();
+  });
+});
+
+describe('a theme that extends another theme of the project', () => {
+  it('dresses the page in what that theme sets', () => {
+    const theme = 'extends: ./house-theme.yml\n';
+    const parent = 'extends: default\npage:\n  background_color: FAFAFA\n';
+    const extended = pageValues(theme, projectThemeChain('brand-theme.yml', theme, { 'house-theme.yml': parent }));
+    cleanup();
+    expect(extended).toEqual(pageValues(parent));
+    cleanup();
+    expect(extended).not.toEqual(pageValues('extends: default\n'));
   });
 });

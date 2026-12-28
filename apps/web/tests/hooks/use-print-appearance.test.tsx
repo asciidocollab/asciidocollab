@@ -1,11 +1,12 @@
 import { renderHook } from '@testing-library/react';
-import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared';
+import { defaultAppearance, resolveAppearance } from '@asciidocollab/shared/theme';
 import { usePrintAppearance } from '@/hooks/use-print-appearance';
+import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
 
 // The real resolver, counted. Counting is the point of two of these tests — the hook's whole job is
 // to decide how often resolution happens — and a module namespace cannot be spied on in place.
-jest.mock('@asciidocollab/shared', () => {
-  const actual = jest.requireActual('@asciidocollab/shared');
+jest.mock('@asciidocollab/shared/theme', () => {
+  const actual = jest.requireActual('@asciidocollab/shared/theme');
   return { ...actual, resolveAppearance: jest.fn(actual.resolveAppearance) };
 });
 
@@ -53,6 +54,34 @@ describe('resolving the Print style appearance', () => {
     expect(result.current.appearance).not.toBe(defaultAppearance());
     expect(result.current.diagnostics.map((d) => d.code)).toEqual(['theme-value-rejected']);
     expect(result.current.appearance.base.fontSizePt).toBeGreaterThan(0);
+  });
+});
+
+describe('a theme that extends another theme of the project', () => {
+  const CHILD = 'extends: ./house-theme.yml\n';
+  const chainWith = (house: string) => projectThemeChain('brand-theme.yml', CHILD, { 'house-theme.yml': house });
+  const HOUSE = 'extends: default\nbase:\n  font_color: 3C763D\n';
+
+  test('shows what that theme sets, and follows a change to it', () => {
+    const { result, rerender } = renderHook(
+      ({ house }) => usePrintAppearance({ enabled: true, themeText: CHILD, themePath: 'brand-theme.yml', themeChain: house }),
+      { initialProps: { house: chainWith(HOUSE) } },
+    );
+    expect(result.current.diagnostics).toEqual([]);
+    expect(result.current.appearance.base.fontColor).toBe('3C763D');
+
+    rerender({ house: chainWith(HOUSE.replace('3C763D', '0000FF')) });
+    expect(result.current.appearance.base.fontColor).toBe('0000FF');
+  });
+
+  test('keeps the page it had while that theme cannot be read', () => {
+    const { result, rerender } = renderHook(
+      ({ house }) => usePrintAppearance({ enabled: true, themeText: CHILD, themePath: 'brand-theme.yml', themeChain: house }),
+      { initialProps: { house: chainWith(HOUSE) } },
+    );
+    rerender({ house: chainWith('base:\n  - [\n') });
+    expect(result.current.appearance.base.fontColor).toBe('3C763D');
+    expect(result.current.diagnostics).toMatchObject([{ code: 'theme-unparseable', severity: 'warning', themeKey: 'extends' }]);
   });
 });
 

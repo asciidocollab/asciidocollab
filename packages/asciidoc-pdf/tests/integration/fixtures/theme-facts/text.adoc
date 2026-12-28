@@ -1,0 +1,20 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+A first paragraph with `mono code`, *bold*, _italic_, #marked#, btn:[OK], kbd:[Ctrl+Shift+T], menu:File[Save > As], https://example.org[a link], [.warn]#role text#, [.big]#big#, [.small]#small#, [.underline]#under#, "`quoted`" and '`single`' text.footnote:[A footnote text AVA To.] ((indexed)) term (((Other,Sub))). It is long enough to be wrapped onto a second line of the page, hyphenation included: internationalization.
+
+A second paragraph, which follows directly so that indentation and inner margin show.footnote:[Another note.]
+
+[.warn]
+A block paragraph with a role.
+
+'''
+
+After the line.

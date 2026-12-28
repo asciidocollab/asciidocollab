@@ -32,6 +32,10 @@ IMPORTANT: This tour ships a custom PDF theme at `theme/showcase-theme.yml`. Whe
 you export this project, that theme — not the Asciidoctor default — styles the
 result.
 
+Open the theme to change it. The *Design* view has a control for each setting,
+beside a sample document that shows the change. The *YAML* view shows the same file
+as text.
+
 *Export to HTML* makes one file with everything in it, or a zip with the images in
 their own folder. An owner chooses which in the project settings.
 

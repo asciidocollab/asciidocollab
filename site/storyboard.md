@@ -85,7 +85,7 @@ typed, lands in the middle of the preview, and one follows the other until the c
 |---|---|---|---|
 | 1 | Open the theme file; the sample document is drawn beside it | A theme sets how your PDFs look. Open it, and a sample document appears beside it. | A theme beside a sample document |
 | 2 | Change the colour of the headings; the sample redraws | Change the colour of the headings, and the sample follows. | Change a colour and see it |
-| 3 | On an empty line, open the list of settings, read a description and pick one | Not sure what a setting is called? The editor lists them, and says what each one does. | Pick a setting from the list |
+| 3 | Search the settings, read a description and choose another alignment | Not sure what a setting is called? Search for a word, and each one says what it does. | Find a setting by a word |
 | 4 | Open a chapter with the PDF preview; its pages have the new look | Every PDF from this project now has the new look. | One look for the whole project |
 
 ## 7. Git (about 60 s)

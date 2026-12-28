@@ -13,6 +13,7 @@ import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
 import type { ConnectionState } from '@/hooks/use-collab-document';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
+import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { ReviewAnchorRange } from '@/lib/codemirror/review-decorations';
 import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
 import type { CursorSymbol } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
@@ -50,6 +51,10 @@ interface ContentAreaProperties {
    * font is fetched once per project however many renders reference it.
    */
   assetCache: ProjectAssetCache;
+  /** The project's theme files, forwarded to the theme editor so that its sample follows the themes a theme extends. */
+  auxiliaryTextCache: ProjectAuxiliaryTextCache;
+  /** The attributes that the project's options give every document. */
+  projectOptions?: Readonly<Record<string, string>>;
   /** Project document language (ISO 639-1) driving the spellchecker, or null when unset. */
   projectLanguage: string | null;
   onScrollLine?: (line: number) => void;
@@ -154,6 +159,8 @@ export function ContentArea({
   openPath,
   gitConnected,
   assetCache,
+  auxiliaryTextCache,
+  projectOptions,
   projectLanguage,
   onScrollLine,
   onSelectionLine,
@@ -239,6 +246,8 @@ export function ContentArea({
         themeSettings={themeSettings}
         enabledExtensions={enabledExtensions}
         assetCache={assetCache}
+        themeFiles={auxiliaryTextCache}
+        projectOptions={projectOptions}
         content={contentOverride ?? contentState.content ?? ''}
         canEdit={canEdit}
         path={selectedFile.path}

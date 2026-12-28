@@ -29,7 +29,7 @@ import {
   YAMLMap,
   YAMLSeq,
 } from 'yaml';
-import type { Alias, Node, Pair, Scalar } from 'yaml';
+import type { Alias, Document, Node, Pair, Scalar } from 'yaml';
 import {
   DEPRECATED_THEME_CATEGORIES,
   DEPRECATED_THEME_KEYS,
@@ -54,6 +54,14 @@ export interface ThemeEntry {
    * key was SPELLED rather than on what it names.
    */
   readonly math?: boolean;
+  /**
+   * The admonition icon whose first property this is, such as `admonition_icon_tip`. One without any has
+   * an entry of its own.
+   *
+   * The loader stores an icon as one value (`theme_loader.rb:164`), so a theme that writes only its
+   * size drops the colour that the theme it extends gave it.
+   */
+  readonly startsIcon?: string;
 }
 
 /** One font family the theme's catalogue declares, with a path per style. */
@@ -73,14 +81,15 @@ export interface ParsedTheme {
   /** The families the document's `font.catalog` declares. */
   readonly fontFamilies: readonly ThemeFontFamily[];
   /**
-   * The families the document's `font.fallbacks` names, in order.
+   * The families the document's `font.fallbacks` names, in order, or undefined when it has none. An empty
+   * list is not the same: it takes away what the theme would inherit.
    *
    * Kept apart from the settings for the same reason the catalogue is: `font.fallbacks` is a list of
    * author-chosen names, not a setting. It is read at all because it is the one other place a theme
    * names a face — the renderer loads every family in it (`theme_loader.rb:157`) — so a catalogue
    * entry that exists only to be a fallback is a face the page uses.
    */
-  readonly fontFallbacks: readonly string[];
+  readonly fontFallbacks: readonly string[] | undefined;
   /**
    * Whether the catalogue adds to the one it inherits or replaces it. The renderer replaces unless
    * the catalogue carries a truthy `merge`, so a theme that declares one family of its own and
@@ -88,6 +97,11 @@ export interface ParsedTheme {
    * detail.
    */
   readonly fontCatalogueMerges: boolean;
+  /**
+   * Whether the document has a catalogue at all. One that names no family, or that is no mapping, still
+   * takes the place of the one it inherits (`theme_loader.rb:137`).
+   */
+  readonly declaresFontCatalogue: boolean;
   /**
    * How many entries precede the document's font declarations in document order.
    *
@@ -120,16 +134,12 @@ export interface ParsedTheme {
   /**
    * Strings the loader runs `expand_vars` over that nothing else in this module reads.
    *
-   * The FLAT spellings of the font catalogue and the fallback list. `font_catalog:` and
-   * `font_fallbacks:` written at the top level reach the same two branches of `process_entry` their
-   * nested forms do (`theme_loader.rb:137-158`), and this module deliberately does not read the
-   * families or names out of them — see the walk's `font_catalog` branch for why. What it cannot
-   * decline to read is a refusal: expansion is where a `-$reference` throws the whole document away,
-   * and a path nobody looked at is a document the preview would dress a page from and the export
-   * would not.
-   *
-   * So they are carried as text with the position they were written at, and the resolver expands them
-   * for that answer alone. Nothing else consumes them, and nothing here promotes them to a face.
+   * The paths and names of the FLAT spellings of the font catalogue and the fallback list.
+   * `font_catalog:` and `font_fallbacks:` written at the top level reach the same two branches of
+   * `process_entry` their nested forms do (`theme_loader.rb:137-158`). Expansion is where a
+   * `-$reference` throws the whole document away, and a document may write both spellings, so each
+   * path is carried with the position it was written at and the resolver expands it there for that
+   * answer alone. The families themselves are in {@link ParsedTheme.fontFamilies}.
    */
   readonly expandedOnlyStrings: readonly ExpandedOnlyString[];
 }
@@ -158,6 +168,8 @@ export interface ThemeParseFailure {
   readonly message: string;
   /** 1-based line the parser blamed, where it named one. */
   readonly line?: number;
+  /** Whether nothing is wrong with it except that it is more than this module reads. */
+  readonly tooLarge?: boolean;
 }
 
 /** The outcome of reading one theme document. */
@@ -190,7 +202,7 @@ const OPAQUE_SUBTREES = new Set(['font_catalog', 'font_fallbacks']);
  * begin with a quote, a `#`, or a hexadecimal digit, and `null` begins with none of those.
  */
 const HEX_COLOUR_ENTRY =
-  /^(?<key> *[^\s\p{C}]+): +(?<quote>["']?)(?<hash>#)?(?<hex>[\da-fA-F]{3,6})\k<quote> *(?<comment>#.*)?$/u;
+  /^(?<key> *[^\s\p{C}]+):(?<gap> +)(?<quote>["']?)(?<hash>#)?(?<hex>[\da-fA-F]{3,6})\k<quote> *(?<comment>#.*)?$/u;
 
 /** Every break YAML counts as the end of a line, which is every break the loader's read normalises. */
 const LINE_BREAK = /\r\n|[\n\r]/;
@@ -399,7 +411,7 @@ const MINTED_INDEX_KEY_LENGTH = INDEX_KEY_PREFIX.length + 1;
  * @param key - A key as it is materialised: minted, escaped, or as the document wrote it.
  * @returns The name the document wrote.
  */
-function writtenKeyName(key: string): string {
+export function writtenKeyName(key: string): string {
   if (!key.startsWith(INDEX_KEY_PREFIX)) return key;
   // The escape: a key the document wrote INTO the mint's space carries a prefix of its own, and
   // giving it back is what makes the name it is stored under the name the loader stores.
@@ -641,13 +653,13 @@ function rubyInteger(text: string): { value: number; exact: bigint } | undefined
   let exact: bigint;
   if (RUBY_BINARY_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(2), 2);
-    exact = bigIntInBase(digits.slice(2), 2);
+    exact = bigIntInBase(digits.slice(2), '0b');
   } else if (RUBY_HEX_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(2), 16);
-    exact = bigIntInBase(digits.slice(2), 16);
+    exact = bigIntInBase(digits.slice(2), '0x');
   } else if (RUBY_OCTAL_PREFIX.test(digits)) {
     magnitude = Number.parseInt(digits.slice(1), 8);
-    exact = bigIntInBase(digits.slice(1), 8);
+    exact = bigIntInBase(digits.slice(1), '0o');
   } else {
     magnitude = Number(digits);
     exact = Number.isNaN(magnitude) ? 0n : BigInt(digits);
@@ -659,19 +671,16 @@ function rubyInteger(text: string): { value: number; exact: bigint } | undefined
 /**
  * The exact integer a run of digits denotes in one of `Integer()`'s bases.
  *
- * `BigInt` reads a prefixed literal itself, but only its own prefixes and never a BARE leading zero —
- * `BigInt('010')` is ten where `Integer('010')` is eight — so the base is applied here rather than
- * spelled back into a literal for it to re-read.
+ * `BigInt` reads a prefixed literal itself, but never a BARE leading zero as octal: `BigInt('010')` is
+ * ten where `Integer('010')` is eight. So the base is spelled here with a prefix it knows. Adding the
+ * digits up one by one instead took nine seconds for a number as long as a theme may be.
  *
- * @param digits - The digits alone, with the prefix and any sign already removed.
- * @param base - The base its prefix selected.
- * @returns The integer they denote.
+ * @param digits - The digits alone, with the prefix and any sign already removed. May be empty.
+ * @param prefix - The prefix of their base.
+ * @returns The integer they denote, which is zero for none.
  */
-function bigIntInBase(digits: string, base: number): bigint {
-  const radix = BigInt(base);
-  let total = 0n;
-  for (const digit of digits) total = total * radix + BigInt(Number.parseInt(digit, base));
-  return total;
+function bigIntInBase(digits: string, prefix: '0b' | '0o' | '0x'): bigint {
+  return digits === '' ? 0n : BigInt(`${prefix}${digits}`);
 }
 
 /**
@@ -1038,7 +1047,7 @@ export function flatThemeKey(key: string): string {
  * @param underRole - Whether the enclosing key is exactly `role`, which is where hyphens survive.
  * @returns The segment the loader stores under.
  */
-function documentKeySegment(key: string, underRole = false): string {
+export function documentKeySegment(key: string, underRole = false): string {
   // The prefix {@link installOrderedKeys} put on an index-like key, taken back off. Both the object
   // walk and the node walk pass through here, so this is the one place the two have to agree.
   const written = writtenKeyName(key);
@@ -1052,7 +1061,7 @@ function documentKeySegment(key: string, underRole = false): string {
  * is the key its join sees — though the two can only ever agree here, since no deprecated category is
  * renamed to `role`.
  */
-const ROLE_KEY = 'role';
+export const ROLE_KEY = 'role';
 
 /**
  * Apply the loader's pre-parse substitution, which quotes SOME bare hexadecimal runs and unquotes
@@ -1082,19 +1091,33 @@ const ROLE_KEY = 'role';
  * keystroke of a live preview.
  */
 function quoteHexColours(text: string): string {
-  return text
-    .split(LINE_BREAK)
-    .map((line) => {
-      const match = HEX_COLOUR_ENTRY.exec(line);
-      if (match?.groups === undefined) return line;
-      const { key, hash, hex, comment } = match.groups;
-      // A trailing comment the loader simply drops, since it re-emits the key and value alone. It is
-      // kept here — with the space that keeps it a comment — because YAML discards it either way.
-      const tail = comment === undefined ? '' : ` ${comment}`;
-      const value = hash !== undefined || key.endsWith('color') ? `'${hex}'` : hex;
-      return `${key}: ${value}${tail}`;
-    })
-    .join('\n');
+  return text.split(LINE_BREAK).map((line) => quotedLine(line)?.text ?? line).join('\n');
+}
+
+/** One line after the substitution, and where its value stands before and after it. */
+interface QuotedLine {
+  readonly text: string;
+  /** Columns of the value in the line as written. */
+  readonly written: readonly [from: number, to: number];
+  /** Columns of the value in the line as read. */
+  readonly read: readonly [from: number, to: number];
+}
+
+/** Apply the substitution to one line, or answer undefined for a line that it leaves alone. */
+function quotedLine(line: string): QuotedLine | undefined {
+  const match = HEX_COLOUR_ENTRY.exec(line);
+  if (match?.groups === undefined) return undefined;
+  const { key, gap, quote, hash = '', hex, comment } = match.groups;
+  // A trailing comment the loader simply drops, since it re-emits the key and value alone. It is
+  // kept here — with the space that keeps it a comment — because YAML discards it either way.
+  const tail = comment === undefined ? '' : ` ${comment}`;
+  const value = hash !== '' || key.endsWith('color') ? `'${hex}'` : hex;
+  const from = key.length + 1 + gap.length;
+  return {
+    text: `${key}: ${value}${tail}`,
+    written: [from, from + quote.length * 2 + hash.length + hex.length],
+    read: [key.length + 2, key.length + 2 + value.length],
+  };
 }
 
 /**
@@ -1120,6 +1143,30 @@ interface FontCatalogue {
   readonly families: ThemeFontFamily[];
   /** Why the loader refuses the whole document over this catalogue, or undefined when it reads it. */
   readonly refusal?: string;
+}
+
+/**
+ * Take a catalogue the walk has met.
+ *
+ * The renderer asks `(val.delete 'merge') ? … : {}`: any truthy value merges, so only `false` and an explicit null
+ * replace what is there. Testing for `true` alone drops the built-in families for a theme that wrote
+ * `merge: 1`, which is a catalogue the export still has.
+ */
+function declareCatalogue(notes: FlattenNotes, catalogue: unknown, families: readonly ThemeFontFamily[]): void {
+  const merge = isMapping(catalogue) ? catalogue['merge'] : undefined;
+  if (merge === undefined || merge === false || merge === null) {
+    notes.fontFamilies = [...families];
+    notes.fontCatalogueMerges = false;
+    return;
+  }
+  const names = new Set(families.map(({ name }) => name));
+  notes.fontFamilies = [...(notes.fontFamilies ?? []).filter(({ name }) => !names.has(name)), ...families];
+  notes.fontCatalogueMerges ??= true;
+}
+
+/** The names in a list of fallback fonts. Anything that is not a list names none (`theme_loader.rb:157`). */
+function fallbackNames(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
 }
 
 /**
@@ -1201,8 +1248,14 @@ interface FlattenNotes {
    * a mapping's pairs in order, descending as it goes, and the walk below is the same order.
    */
   refusal?: string;
+  /** 1-based line of what is refused, where the walk knows it. */
+  refusalLine?: number;
+  /** Whether the catalogue read so far adds to the one it inherits. */
+  fontCatalogueMerges?: boolean;
+  /** The fallback names of the last list the walk met. */
+  fontFallbacks?: readonly string[];
   /**
-   * The families `font.catalog` declares, read where the walk meets it.
+   * The families the font catalogue declares, in either spelling, read where the walk meets it.
    *
    * Read HERE rather than afterwards because the same read answers whether the loader refuses the
    * document over the catalogue, and a refusal has to be found in the walk's own order to be reported
@@ -1242,7 +1295,14 @@ interface FlattenNotes {
  * - `admonition_icon_tip:\n  stroke-color:\n    a: FF0000` reaches `to_color` on the Hash and stores
  *   the string `{"A"=>`, which prawn then paints with.
  */
-const ADMONITION_ICON_PREFIX = 'admonition_icon_';
+export const ADMONITION_ICON_PREFIX = 'admonition_icon_';
+
+/** Keep the first refusal of a walk, with its line. */
+function refuse(notes: FlattenNotes, refusal: string | undefined, line: number | undefined): void {
+  if (notes.refusal !== undefined || refusal === undefined) return;
+  notes.refusal = refusal;
+  notes.refusalLine = line;
+}
 
 /**
  * The current spelling of a leaf setting the loader renames, or undefined when it renames none.
@@ -1255,7 +1315,7 @@ const ADMONITION_ICON_PREFIX = 'admonition_icon_';
  * @param key - The flat key as the document spelled it.
  * @returns The key the loader would store it under, or undefined when the spelling is current.
  */
-function deprecatedLeafKey(key: string): string | undefined {
+export function deprecatedLeafKey(key: string): string | undefined {
   const renamed = Object.hasOwn(DEPRECATED_THEME_KEYS, key) ? DEPRECATED_THEME_KEYS[key] : undefined;
   if (renamed !== undefined) return renamed;
   // Role names are the author's own, so this half of the rename is a rule rather than a table. The
@@ -1306,7 +1366,7 @@ function flatten(
     // and this walk no longer goes there: {@link readAdmonitionIcon} stops one level down, exactly
     // where the loader's own reading stops.
     if (targetPrefix !== ROLE_KEY && isNonStringKey(rawKey)) {
-      notes.refusal ??= NON_STRING_KEY_FAILURE;
+      refuse(notes, NON_STRING_KEY_FAILURE, lines.get(sourceKey));
     }
     if (OPAQUE_SUBTREES.has(key)) {
       if (key === 'font_catalog') {
@@ -1317,19 +1377,15 @@ function flatten(
         // spelling does. `font-catalog` arrives here too, its hyphen already folded by
         // {@link documentKeySegment}.
         //
-        // Only the REFUSAL is taken from it. The families a flat catalogue declares have never been
-        // read, and reading them now would be a second change with its own semantics to settle —
-        // which of the two spellings wins, and where the flat one sits in the catalogue's document
-        // order. That is a divergence in its own right and is left as one, deliberately: it makes the
-        // preview under-read a theme, where this makes it over-read one the export discards.
+        // Its families are read as the nested ones are. A document that writes both spellings gets the
+        // later one, or both when the later one says `merge`: see {@link declareCatalogue}.
         const flat = readFontCatalogue(value);
-        notes.refusal ??= flat.refusal;
-        // …but a refusal the PATHS carry is still a refusal, and not reading the families is no
-        // reason to miss it. `expand_vars` runs over every path a flat catalogue declares exactly as
+        refuse(notes, flat.refusal, lines.get(sourceKey));
+        declareCatalogue(notes, value, flat.families);
+        // `expand_vars` runs over every path a flat catalogue declares exactly as
         // it does over a nested one, so `font_catalog:\n  Brand:\n    normal: -$v` above a list-valued
         // `v` throws the document away — measured, and it was the one negation the cascade fix alone
-        // still applied. Kept as bare strings because the refusal is all that is wanted from them:
-        // promoting the families is the separate change above.
+        // still applied. Kept as bare strings because the refusal is all that is wanted from them.
         for (const family of flat.families) {
           for (const path of Object.values(family.styles)) {
             (notes.expandedOnly ??= []).push({ text: path, index: out.length });
@@ -1337,9 +1393,9 @@ function flatten(
         }
       }
       // `data[key] = ::Array === val ? val.map {|name| expand_vars name.to_s, data } : []`
-      // (`theme_loader.rb:157`). The flat spelling of the fallback list is not read for its names
-      // either — {@link ParsedTheme.fontFallbacks} takes only `font.fallbacks` — and it goes through
-      // the same expansion, so the same value refuses the same document from here.
+      // (`theme_loader.rb:157`). The flat spelling of the fallback list goes through the same
+      // expansion, so the same value refuses the same document from here.
+      if (key === 'font_fallbacks') notes.fontFallbacks = fallbackNames(value);
       if (key === 'font_fallbacks' && Array.isArray(value)) {
         if (notes.at === undefined) notes.at = out.length;
         for (const name of value) {
@@ -1376,16 +1432,21 @@ function flatten(
         }
         if (Object.hasOwn(value, 'catalog')) {
           const catalogue = readFontCatalogue(value['catalog']);
-          notes.fontFamilies ??= catalogue.families;
-          notes.refusal ??= catalogue.refusal;
+          declareCatalogue(notes, value['catalog'], catalogue.families);
+          refuse(notes, catalogue.refusal, lines.get(`${sourceKey}_catalog`));
         }
+        if (Object.hasOwn(value, 'fallbacks')) notes.fontFallbacks = fallbackNames(value['fallbacks']);
       }
       continue;
     }
     // Before the mapping branch, which is the order `process_entry` tests the two in — so an icon
     // written as a mapping is read as an icon and never descended into as a category.
     if (key.startsWith(ADMONITION_ICON_PREFIX)) {
+      const first = out.length;
       readAdmonitionIcon(key, sourceKey, value, out, lines, notes, mappings);
+      // An icon with nothing in it still takes the place of the one before, unlike one that is null.
+      if (out.length === first && typeof value === 'object' && value !== null) out.push({ key, value: {} });
+      if (out.length > first) out[first] = { ...out[first], startsIcon: key };
       continue;
     }
     if (isMapping(value)) {
@@ -1532,7 +1593,7 @@ function readAdmonitionIcon(
     for (const [rawSub, sub] of Object.entries(value)) {
       // The one key under an icon the loader DOES inspect: `key2.include? '-'`, on the immediate
       // subkey and on nothing below it.
-      if (isNonStringKey(rawSub)) notes.refusal ??= NON_STRING_KEY_FAILURE;
+      if (isNonStringKey(rawSub)) refuse(notes, NON_STRING_KEY_FAILURE, lines.get(sourceKey));
       pushIconProperty(key, sourceKey, documentKeySegment(rawSub), sub, out, lines);
     }
     return;
@@ -1545,8 +1606,7 @@ function readAdmonitionIcon(
       if (typeof name !== 'string') {
         // An element is a VALUE the loader turns into a name, so which sentence it earns is decided
         // by what it is rather than by how a key node was tagged — there is no key node here at all.
-        notes.refusal ??=
-          typeof name === 'object' && name !== null ? COLLECTION_KEY_FAILURE : NON_STRING_KEY_FAILURE;
+        refuse(notes, typeof name === 'object' && name !== null ? COLLECTION_KEY_FAILURE : NON_STRING_KEY_FAILURE, lines.get(sourceKey));
         continue;
       }
       // `key2.tr '-', '_'` directly rather than through {@link documentKeySegment}, which also undoes
@@ -1556,11 +1616,11 @@ function readAdmonitionIcon(
     }
     return;
   }
-  notes.refusal ??= ADMONITION_ICON_VALUE_FAILURE;
+  refuse(notes, ADMONITION_ICON_VALUE_FAILURE, lines.get(sourceKey));
 }
 
 /** Byte offsets at which each line of a document starts, for turning a node range into a line. */
-function lineStartsOf(text: string): number[] {
+export function lineStartsOf(text: string): number[] {
   const starts = [0];
   let found = text.indexOf('\n');
   while (found !== -1) {
@@ -1571,7 +1631,7 @@ function lineStartsOf(text: string): number[] {
 }
 
 /** The 1-based line an offset falls on. */
-function lineAt(offset: number, starts: readonly number[]): number {
+export function lineAt(offset: number, starts: readonly number[]): number {
   let low = 0;
   let high = starts.length - 1;
   while (low < high) {
@@ -1621,7 +1681,7 @@ function collectLines(node: unknown, prefix: string, starts: readonly number[], 
  * @param key - A pair's key node.
  * @returns Whether it merges its value's entries into the mapping.
  */
-function isMergeKey(key: unknown): boolean {
+export function isMergeKey(key: unknown): boolean {
   if (!isScalar(key) || key.tag === STRING_TAG) return false;
   const { value } = key;
   if (typeof value === 'symbol') return value.description === MERGE_KEY;
@@ -2406,7 +2466,8 @@ interface ExpansionCost {
   /** How many nodes materialising the subtree produces. */
   readonly nodes: number;
   /**
-   * How many characters of flat key {@link flatten} would build for it, relative to this node.
+   * How many characters of flat key {@link flatten} would build for it, relative to this node, and of
+   * text in its values. A long text that thousands of settings name is read again for each of them.
    *
    * Relative, so it is a property of the subtree rather than of where the subtree sits — which is
    * what lets it be memoised across the many places an anchored subtree is named. The path ABOVE a
@@ -2424,6 +2485,11 @@ interface ExpansionCost {
 
 /** A leaf: one node, and no key of its own — the key naming it belongs to the mapping that holds it. */
 const ONE_LEAF: ExpansionCost = { nodes: 1, keyChars: 0, stringifiedKeys: 0 };
+
+/** What a value costs that holds no others. */
+function leafCost(node: unknown): ExpansionCost {
+  return isScalar(node) && typeof node.value === 'string' ? { ...ONE_LEAF, keyChars: node.value.length } : ONE_LEAF;
+}
 
 /**
  * How many characters a mapping key adds to the flat key of everything beneath it.
@@ -2705,11 +2771,33 @@ function expansionCost(
     onPath.delete(node);
     cost = { nodes, keyChars, stringifiedKeys };
   } else {
-    cost = ONE_LEAF;
+    cost = leafCost(node);
   }
 
   memo.set(node, cost);
   return cost;
+}
+
+/** What the documents of one theme may still hold and denote together. Reading one charges it. */
+export interface ThemeAllowance {
+  /** Characters of text. */
+  characters: number;
+  /** Nodes after every alias and merge has been followed. */
+  nodes: number;
+  /** Characters of flat key and of the texts in values, after every alias and merge has been followed. */
+  keyChars: number;
+}
+
+/**
+ * A full allowance, which is what a theme of one document has.
+ *
+ * A theme that extends others passes the same one to the reading of each of them, so that a chain of
+ * files cannot cost more than one file.
+ *
+ * @returns An allowance to pass to {@link parseThemeDocument}.
+ */
+export function createThemeAllowance(): ThemeAllowance {
+  return { characters: MAX_THEME_BYTES, nodes: MAX_EXPANDED_NODES, keyChars: MAX_EXPANDED_KEY_CHARS };
 }
 
 /**
@@ -2718,17 +2806,19 @@ function expansionCost(
  * @param contents - The document's root node.
  * @param bytes - The length of the text it was composed from.
  * @param anchors - What each alias names and how many anchors there are. See {@link aliasTargets}.
- * @returns The sentence explaining what it is over, or undefined when it is within every bound.
+ * @param allowance - What is left for this document, which is charged for what it denotes.
+ * @returns What it is over, or undefined when it is within every bound.
  */
 function expansionBudgetFailure(
   contents: unknown,
   bytes: number,
   anchors: DocumentAnchors,
-): string | undefined {
+  allowance: ThemeAllowance,
+): ThemeParseFailure | undefined {
   if (!isMap(contents) && !isSeq(contents)) return undefined;
   const budget: ExpansionCost = {
-    nodes: Math.min(MAX_EXPANDED_NODES, MAX_EXPANSION_NODES_PER_BYTE * bytes),
-    keyChars: Math.min(MAX_EXPANDED_KEY_CHARS, MAX_EXPANSION_KEY_CHARS_PER_BYTE * bytes),
+    nodes: Math.min(allowance.nodes, MAX_EXPANSION_NODES_PER_BYTE * bytes),
+    keyChars: Math.min(allowance.keyChars, MAX_EXPANSION_KEY_CHARS_PER_BYTE * bytes),
     // The allowance is a product, so the count a document may write is what is left of it once the
     // anchor list each one is re-serialised against has been divided out. A document that sets no
     // anchors re-serialises against nothing, and the node bound is what limits it.
@@ -2737,8 +2827,12 @@ function expansionBudgetFailure(
   const cost = expansionCost(contents, anchors.targets, new Map(), new Map(), budget);
   // Ordered, and the order is load-bearing: a CYCLE is reported as over every bound at once, and what
   // is true of it is that it denotes infinitely many nodes rather than anything about its keys.
-  if (cost.nodes > budget.nodes || cost.keyChars > budget.keyChars) return EXPANSION_BUDGET_FAILURE;
-  if (cost.stringifiedKeys > budget.stringifiedKeys) return STRINGIFIED_KEY_FAILURE;
+  if (cost.nodes > budget.nodes || cost.keyChars > budget.keyChars) {
+    return { message: EXPANSION_BUDGET_FAILURE, ...(cost.stringifiedKeys > budget.stringifiedKeys ? {} : { tooLarge: true }) };
+  }
+  if (cost.stringifiedKeys > budget.stringifiedKeys) return { message: STRINGIFIED_KEY_FAILURE, tooLarge: true };
+  allowance.nodes -= cost.nodes;
+  allowance.keyChars -= cost.keyChars;
   return undefined;
 }
 
@@ -2864,6 +2958,19 @@ function holdsCollectionKey(
   return false;
 }
 
+/** Why a document could not be read, with the line where one is known. */
+function failureOf(message: string, line: number | undefined): ThemeParseFailure {
+  return line === undefined ? { message } : { message, line };
+}
+
+/** What the reading found besides the settings, for a caller that asks where they are written. */
+interface DocumentNodes {
+  /** The document as the parser composed it, its scalars typed as the renderer types them. */
+  document?: Document;
+  /** What each alias stands for. */
+  targets?: ReadonlyMap<Alias, Node>;
+}
+
 /**
  * Read one theme document into flat entries, throwing whatever the parser or the walks throw.
  *
@@ -2874,9 +2981,11 @@ function holdsCollectionKey(
  * twelve-byte theme threw `RangeError` out of a render-phase `useMemo` the first time.
  *
  * @param source - The document's text, after any hexadecimal-colour quoting.
+ * @param nodes - Filled with the document's nodes when it could be read.
+ * @param allowance - What the document may denote, charged for what it does.
  * @returns The flattened theme, or the reason it could not be read.
  */
-function readThemeDocument(source: string): ParseThemeResult {
+function readThemeDocument(source: string, nodes: DocumentNodes, allowance: ThemeAllowance): ParseThemeResult {
   // `uniqueKeys: false` turns OFF the parser's own duplicate-key check, for two separate reasons.
   //
   // It is WRONG. `revive_hash` writes `hash[key] = val` for every pair in turn
@@ -2902,14 +3011,17 @@ function readThemeDocument(source: string): ParseThemeResult {
   // carry the document's TEXT: a collection used as a mapping key raises "Keys with collection values
   // will be stringified…" through `process.emitWarning`, quoting the key. Everything this module has
   // to say about a document it says in a diagnostic, and a diagnostic never repeats the document.
-  const parsed = parseDocument(source, { merge: true, uniqueKeys: false, logLevel: 'error' });
+  //
+  // `prettyErrors: false`, because the parser otherwise copies the whole line of each mistake into its
+  // message, which nobody reads here: a line of 256 KB with a mistake in every word took 12 seconds.
+  const parsed = parseDocument(source, { merge: true, uniqueKeys: false, logLevel: 'error', prettyErrors: false });
   if (parsed.errors.length > 0) {
     const [first] = parsed.errors;
     return {
       ok: false,
       failure: {
         message: PARSE_FAILURE_REASONS[first.code] ?? GENERIC_PARSE_FAILURE,
-        ...(first.linePos === undefined ? {} : { line: first.linePos[0].line }),
+        line: lineAt(first.pos[0], lineStartsOf(source)),
       },
     };
   }
@@ -2954,9 +3066,9 @@ function readThemeDocument(source: string): ParseThemeResult {
   const refusedValue = installPsychScalars(anchors.plainValues);
   const refusedKey = installPsychKeys(anchors.keys);
   const refused = firstRefusal(refusedKey, refusedValue);
-  if (refused !== undefined) return { ok: false, failure: { message: refused.message } };
-  const overBudget = expansionBudgetFailure(parsed.contents, source.length, anchors);
-  if (overBudget !== undefined) return { ok: false, failure: { message: overBudget } };
+  if (refused !== undefined) return { ok: false, failure: failureOf(refused.message, lineAt(refused.at, lineStartsOf(source))) };
+  const overBudget = expansionBudgetFailure(parsed.contents, source.length, anchors, allowance);
+  if (overBudget !== undefined) return { ok: false, failure: overBudget };
   installAliasResolution(anchors.targets);
   // Before the merge semantics and before the materialisation, because both read the key nodes this
   // renames — which is what makes one rename enough for every road into the object.
@@ -2982,8 +3094,9 @@ function readThemeDocument(source: string): ParseThemeResult {
         entries: [],
         extendsTargets: [],
         fontFamilies: [],
-        fontFallbacks: [],
+        fontFallbacks: undefined,
         fontCatalogueMerges: false,
+        declaresFontCatalogue: false,
         fontCatalogueEntryIndex: 0,
         mappingKeys: new Set(),
         expandedOnlyStrings: [],
@@ -2991,7 +3104,8 @@ function readThemeDocument(source: string): ParseThemeResult {
     };
   }
   if (!isMapping(document)) {
-    return { ok: false, failure: { message: 'The theme document is not a mapping of settings.' } };
+    const found = Array.isArray(document) ? 'a list' : 'a single value';
+    return { ok: false, failure: { message: `A theme must be a set of settings, not ${found}.` } };
   }
 
   const lines = new Map<string, number>();
@@ -3004,10 +3118,7 @@ function readThemeDocument(source: string): ParseThemeResult {
   if (badExtends !== undefined) {
     return {
       ok: false,
-      failure: {
-        message: badExtends,
-        ...(lines.has('extends') ? { line: lines.get('extends') } : {}),
-      },
+      failure: failureOf(badExtends, lines.get('extends')),
     };
   }
 
@@ -3033,23 +3144,13 @@ function readThemeDocument(source: string): ParseThemeResult {
   // The loader reaches a key it cannot name a setting with only once `safe_load` has built the whole
   // Hash, so this is refused after the walk rather than during the parse — and it refuses the whole
   // document, because the export's rescue throws away every other setting with it.
-  if (notes.refusal !== undefined) return { ok: false, failure: { message: notes.refusal } };
-  const fontNode = settings['font'];
-  const catalogue = isMapping(fontNode) ? fontNode['catalog'] : undefined;
+  if (notes.refusal !== undefined) return { ok: false, failure: failureOf(notes.refusal, notes.refusalLine) };
+  nodes.document = parsed;
+  nodes.targets = anchors.targets;
   // Read during the walk, where the same read decides whether the document is refused at all — so a
   // catalogue that got this far is one every style of which names a String. See
   // {@link readFontCatalogue}.
   const fontFamilies = notes.fontFamilies ?? [];
-  // `(val.delete 'merge') ? … : {}` — any truthy value merges, so only `false` and an explicit null
-  // replace the inherited catalogue. Testing for `true` alone drops the built-in families for a theme
-  // that wrote `merge: 1`, which is a catalogue the export still has.
-  const merge = isMapping(catalogue) ? catalogue['merge'] : undefined;
-  const fontCatalogueMerges = merge !== undefined && merge !== false && merge !== null;
-  // `::Array === val ? val.map … : []` — anything that is not a list names no fallback at all.
-  const declaredFallbacks = isMapping(fontNode) ? fontNode['fallbacks'] : undefined;
-  const fontFallbacks = Array.isArray(declaredFallbacks)
-    ? declaredFallbacks.filter((name): name is string => typeof name === 'string')
-    : [];
 
   return {
     ok: true,
@@ -3057,13 +3158,25 @@ function readThemeDocument(source: string): ParseThemeResult {
       entries,
       extendsTargets: readExtends(document),
       fontFamilies,
-      fontFallbacks,
-      fontCatalogueMerges,
+      fontFallbacks: notes.fontFallbacks,
+      fontCatalogueMerges: notes.fontCatalogueMerges ?? false,
+      declaresFontCatalogue: notes.fontFamilies !== undefined,
       fontCatalogueEntryIndex: notes.at ?? entries.length,
       mappingKeys,
       expandedOnlyStrings: notes.expandedOnly ?? [],
     },
   };
+}
+
+/** How to read a theme document. */
+export interface ParseThemeOptions {
+  /**
+   * Whether it is one of the renderer's own themes, which it reads verbatim without the
+   * bare-hexadecimal quoting it applies to project documents.
+   */
+  readonly bundled?: boolean;
+  /** What is left for it, when it is one of several documents that share an allowance. */
+  readonly allowance?: ThemeAllowance;
 }
 
 /**
@@ -3074,27 +3187,94 @@ function readThemeDocument(source: string): ParseThemeResult {
  * exceptional one.
  *
  * @param text - The theme document's text, exactly as stored.
- * @param options - Set `bundled` for the renderer's own vendored theme, which it reads verbatim
- *   without the bare-hexadecimal quoting it applies to project documents.
+ * @param options - Whose document it is, and what is left for it.
  * @returns The flattened theme, or the reason it could not be read.
  */
-export function parseThemeDocument(
-  text: string,
-  options: { readonly bundled?: boolean } = {},
-): ParseThemeResult {
-  if (text.length > MAX_THEME_BYTES) {
+export function parseThemeDocument(text: string, options: ParseThemeOptions = {}): ParseThemeResult {
+  return parseThemeText(text, options, {});
+}
+
+/** The reading behind both entry points. Nothing it does throws. */
+function parseThemeText(text: string, options: ParseThemeOptions, nodes: DocumentNodes): ParseThemeResult {
+  const { bundled = false, allowance = createThemeAllowance() } = options;
+  if (text.length > allowance.characters) {
     return {
       ok: false,
-      failure: { message: `Theme document is larger than ${MAX_THEME_BYTES / 1024} KB and was not read.` },
+      failure: { message: `Theme document is larger than ${MAX_THEME_BYTES / 1024} KB and was not read.`, tooLarge: true },
     };
   }
+  allowance.characters -= text.length;
 
   try {
-    return readThemeDocument(options.bundled === true ? text : quoteHexColours(text));
+    return readThemeDocument(bundled ? text : quoteHexColours(text), nodes, allowance);
   } catch (error) {
     // Only ever a sentence of this module's own: the parser's own text for the named case
     // interpolates the anchor the document wrote, and a diagnostic never carries the document's text.
     const message = error instanceof ReferenceError ? UNRESOLVED_ALIAS_FAILURE : UNREADABLE_FAILURE;
     return { ok: false, failure: { message } };
   }
+}
+
+/** A theme document with its nodes, for a caller that asks where something is written. */
+export interface ThemeNodes {
+  /** The document as the parser composed it. */
+  readonly document: Document;
+  /** What each alias stands for. */
+  readonly targets: ReadonlyMap<Alias, Node>;
+  /**
+   * Where an offset of a node is in the text as written. The two differ because colours are put in
+   * quotes before the document is parsed.
+   *
+   * @param offset - The offset the node gives.
+   */
+  readonly offsetInText: (offset: number) => number;
+}
+
+/** What {@link parseThemeNodes} answers. */
+export interface ThemeNodesResult {
+  /** The same answer as that of {@link parseThemeDocument}. */
+  readonly result: ParseThemeResult;
+  /** The nodes. Absent when the document could not be read or is empty. */
+  readonly nodes?: ThemeNodes;
+}
+
+/** Build the way back from offsets in the text the parser read to the text as written. */
+function offsetsInText(text: string): (offset: number) => number {
+  const starts = [0];
+  const lines = text.split(LINE_BREAK);
+  const writtenStarts = [0];
+  let written = 0;
+  let read = 0;
+  // Once for each line and not for each place, or a long line with many settings takes minutes.
+  const quotedLines = lines.map((line) => quotedLine(line));
+  for (const [index, line] of lines.entries()) {
+    written += line.length;
+    written += text.startsWith('\r\n', written) ? 2 : 1;
+    read += (quotedLines[index]?.text ?? line).length + 1;
+    writtenStarts.push(written);
+    starts.push(read);
+  }
+  const back = (offset: number): number => {
+    const index = Math.min(lineAt(offset, starts), lines.length) - 1;
+    const column = offset - starts[index];
+    const quoted = quotedLines[index];
+    const start = writtenStarts[index];
+    if (quoted === undefined || column <= quoted.read[0] - 2) return start + Math.min(column, lines[index].length);
+    return start + (column >= quoted.read[1] ? quoted.written[1] : quoted.written[0]);
+  };
+  return back;
+}
+
+/**
+ * Read one theme document, and hand over its nodes beside its entries.
+ *
+ * @param text - The theme document's text, exactly as stored.
+ * @returns The entries or the reason there are none, and the nodes they were read from.
+ */
+export function parseThemeNodes(text: string): ThemeNodesResult {
+  const found: DocumentNodes = {};
+  const result = parseThemeText(text, {}, found);
+  const { document, targets } = found;
+  if (!result.ok || document === undefined || targets === undefined) return { result };
+  return { result, nodes: { document, targets, offsetInText: offsetsInText(text) } };
 }

@@ -26,7 +26,7 @@
  * built from {@link CATALOGUE_FONT_BASE} and a file name out of the committed manifest.
  */
 
-import type { AppearanceDiagnostic, FontRequirement, FontSourceKind } from '@asciidocollab/shared';
+import type { AppearanceDiagnostic, FontRequirement, FontSourceKind } from '@asciidocollab/shared/theme';
 import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // The stand-ins' `browser.json` and not their `manifest.json`: the manifest is an audit record as
 // much as a lookup table — a content hash, a source hash, a byte count and the two dozen divergent
@@ -36,7 +36,8 @@ import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // and its `--check` compares both; `tests/fonts/base14-fonts.test.ts` holds this one to being the
 // manifest projected.
 import base14Manifest from '@asciidocollab/asciidoc-pdf/assets/base14-fonts/browser.json';
-import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { isRendererFont } from '@/lib/pdf/renderer-fonts';
+import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 
 /** Where the catalogue faces are served from. Kept in step with `scripts/build-catalogue-fonts.mjs`. */
 export const CATALOGUE_FONT_BASE = '/vendor/catalogue-fonts/';
@@ -215,7 +216,12 @@ const CATALOGUE: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(
   ]),
 );
 
-/** Every family the gem's default theme declares, for the assertion that none of them falls back. */
+/** A file of the renderer → the one the preview has of the same face. A theme can declare it under any name. */
+const CATALOGUE_FILES: ReadonlyMap<string, string> = new Map(
+  manifest.families.flatMap((entry) => Object.values(entry.faces).map(({ source, file }) => [GEM_FONTS_DIR + source, file])),
+);
+
+/** The families for text of the gem's themes, for the assertion that none of them falls back. */
 export const CATALOGUE_FAMILIES: readonly string[] = manifest.families.map((entry) => entry.family);
 
 /** Built-in font name → the file the committed stand-in for it is published as. */
@@ -298,8 +304,7 @@ function declaredPath(
   if (path === undefined || path.trim() === '') return undefined;
   // The renderer resolves its own bundled faces out of its own directory; the project has no such file.
   if (path.startsWith(GEM_FONTS_DIR)) return undefined;
-  const resolved = resolveSandboxedPath(themePath, path);
-  return resolved.ok ? resolved.path : undefined;
+  return pathNamedInTheme(themePath, path);
 }
 
 /**
@@ -390,7 +395,8 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
   const diagnostics: AppearanceDiagnostic[] = [];
 
   for (const requirement of fonts) {
-    const catalogue = CATALOGUE.get(requirement.family);
+    // A theme has only the fonts it declares or inherits. The export stops at the bare name of another one.
+    const catalogue = requirement.declaredByTheme ? CATALOGUE.get(requirement.family) : undefined;
     // Consulted only where the catalogue has nothing, which is a distinction without a difference
     // today — the gem's catalogue families and prawn's fourteen built-in names do not overlap — and is
     // written down anyway so that a gem which one day shipped its own `Helvetica` would win. A file
@@ -417,7 +423,8 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
         continue;
       }
 
-      const file = catalogue?.get(MANIFEST_STYLE[style]);
+      const declared = requirement.declaredFaces[style] ?? '';
+      const file = CATALOGUE_FILES.get(declared) ?? catalogue?.get(MANIFEST_STYLE[style]);
       if (file !== undefined) {
         familyFaces.push({
           family: requirement.family,
@@ -444,6 +451,10 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
     }
 
     if (familyFaces.length === 0) {
+      // The renderer's own fonts for characters that others lack are not shipped here, and the browser draws those
+      // characters with a font of its own. No setting of the theme can change that, so there is nothing to report.
+      const files = Object.values(requirement.declaredFaces);
+      if (requirement.onlyAsFallback && files.length > 0 && files.every((file) => isRendererFont(file))) continue;
       diagnostics.push(unavailable(requirement.family, 'unsupported'));
       continue;
     }

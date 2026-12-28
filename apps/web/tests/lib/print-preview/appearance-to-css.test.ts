@@ -5,8 +5,8 @@ import {
   MAX_FONT_FAMILY_LENGTH,
   defaultAppearance,
   resolveAppearance,
-} from '@asciidocollab/shared';
-import type { AppearanceModel } from '@asciidocollab/shared';
+} from '@asciidocollab/shared/theme';
+import type { AppearanceModel } from '@asciidocollab/shared/theme';
 import {
   PRINT_CSS_PROPERTIES,
   appearanceToCssProperties,
@@ -46,7 +46,7 @@ function appearanceFrom(themeText: string): AppearanceModel {
  * by the resolver — `...(Object.keys(quoteCite).length === 0 ? {} : { cite: quoteCite })` and its
  * neighbours — so a model that carries none of them is a shape the producer already emits. It does not
  * arrive from the vendored default theme today only because that theme happens to set one key of each,
- * which is a fact about `default-theme.generated.ts` and changes with the gem it is generated from.
+ * which is a fact about `bundled-themes.generated.ts` and changes with the gem it is generated from.
  *
  * @param group - The group to copy.
  * @param key - The field to leave out.

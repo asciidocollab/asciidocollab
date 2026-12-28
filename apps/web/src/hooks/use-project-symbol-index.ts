@@ -31,6 +31,8 @@ export interface DocumentLoad {
   readonly unreadable: readonly string[];
   /** False when the project's file list could not be read, so no include could be followed at all. */
   readonly fileListRead: boolean;
+  /** The path of every file of the project by its id, as far as the list could be read. */
+  readonly filePaths: ReadonlyMap<string, string>;
   /** Set when newer builds overtook every attempt, so what is loaded may be older than what was asked for. */
   readonly overtaken?: true;
 }
@@ -389,12 +391,12 @@ export function useProjectSymbolIndex({
     for (let attempt = 0; attempt < DOCUMENT_LOAD_ATTEMPTS && !complete; attempt += 1) {
       complete = await build(true);
     }
-    if (!complete) return { unreadable: [], fileListRead: treeLoaded.current, overtaken: true };
+    if (!complete) return { unreadable: [], fileListRead: treeLoaded.current, filePaths: pathById.current, overtaken: true };
     const nodes = indexReference.current?.tree.nodes ?? [];
     const unreadable = nodes
       .filter((id) => readContent(id) === null)
       .map((id) => pathById.current.get(id) ?? id);
-    return { unreadable, fileListRead: treeLoaded.current };
+    return { unreadable, fileListRead: treeLoaded.current, filePaths: pathById.current };
   }, [build, readContent]);
 
   const getIndex = useCallback(() => indexReference.current, []);

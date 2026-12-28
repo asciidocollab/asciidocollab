@@ -49,6 +49,14 @@ describe('useFileTreeEvents', () => {
     });
   });
 
+  it('listens to nothing without a project, and starts when there is one', () => {
+    const start: { id?: string } = {};
+    const { rerender } = renderHook(({ id }) => useFileTreeEvents(id, handlers), { initialProps: start });
+    expect(mockPort.postMessage).not.toHaveBeenCalled();
+    rerender({ id: projectId });
+    expect(mockPort.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'subscribe', projectId }));
+  });
+
   it('routes a file-tree event to onFileTreeEvent', () => {
     renderHook(() => useFileTreeEvents(projectId, handlers));
     const event: FileTreeEventDto = {

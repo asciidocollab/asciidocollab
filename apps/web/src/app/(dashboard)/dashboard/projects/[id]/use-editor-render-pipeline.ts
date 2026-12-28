@@ -1,7 +1,8 @@
 'use client';
 import { useState, useCallback, useMemo, useRef, type RefObject } from 'react';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import { resolveProjectTheme, type ProjectTheme } from '@/lib/print-preview/resolve-project-theme';
+import { usePrintTheme } from '@/hooks/use-print-theme';
+import { resolveProjectTheme } from '@/lib/print-preview/resolve-project-theme';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { assembleOutline, mapOutlinePresence } from '@/lib/outline';
 import {
@@ -41,6 +42,7 @@ import {
   DEFAULT_HTML_EXPORT_PACKAGING,
   DEFAULT_HTML_EXPORT_THEME,
   htmlExportStyleFor,
+  resolveThemePath,
 } from '@asciidocollab/shared';
 import type { ProjectSnapshot, RenderDiagnostic } from '@asciidocollab/asciidoc-pdf';
 
@@ -313,11 +315,8 @@ export function useEditorRenderPipeline({
   // The theme and `.bib` contents, which the include-graph cache above can never reach. Without this
   // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
   // paths — cannot even see the theme's path, so the export renders unthemed.
-  const { getAuxiliaryFiles, auxiliaryVersion } = useProjectAuxiliaryTextCache(
-    projectId,
-    renameRefreshNonce,
-    changedFileNodeId,
-  );
+  const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
+  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
 
   // The theme document the Print preview dresses its page in: the export's own choice, resolved by
   // the export's own function from the same merged file snapshot the export builds from. Computed
@@ -328,27 +327,14 @@ export function useEditorRenderPipeline({
   // collaborator's theme edit (auxiliaryVersion, driven by the UNFILTERED content-changed stream — a
   // theme is never include-reachable) and the author's own edit to an open theme (liveOverlayContent)
   // each have to be named here or the page would keep the theme it first saw.
-  const printTheme = useMemo<ProjectTheme>(
-    () =>
-      previewStyle === 'print'
-        ? resolveProjectTheme({
-            files: { ...getAuxiliaryFiles(), ...getProjectFiles() },
-            // Stripped of its soft-default marker, exactly as the export's snapshot builder strips
-            // it: every project attribute carries `@` so a document header can override it, and the
-            // marker is not part of the path.
-            declaredThemePath: stripSoftDefault(projectRenderAttributes.attributes['pdf-theme'] ?? ''),
-          })
-        : {},
-    [
-      previewStyle,
-      getAuxiliaryFiles,
-      getProjectFiles,
-      auxiliaryVersion,
-      reachableDocVersion,
-      liveOverlayContent,
-      projectRenderAttributes,
-    ],
+  const printFiles = useMemo(
+    () => (previewStyle === 'print' ? { ...getAuxiliaryFiles(), ...getProjectFiles() } : null),
+    [previewStyle, getAuxiliaryFiles, getProjectFiles, auxiliaryVersion, reachableDocVersion, liveOverlayContent],
   );
+  // Stripped of its soft-default marker, exactly as the export's snapshot builder strips it: every
+  // project attribute carries `@` so a document header can override it, and the marker is not part of
+  // the path.
+  const printTheme = usePrintTheme(printFiles, stripSoftDefault(projectRenderAttributes.attributes['pdf-theme'] ?? ''));
 
   // Every text file a page-formatted render reads: the document's own files, plus the theme and `.bib`
   // no include reaches. Auxiliary files first so a path the editor is also holding live (an open theme)
@@ -411,21 +397,45 @@ export function useEditorRenderPipeline({
    * with a notice that names it rather than downloading a document with a hole in it.
    *
    * @param format - The export asked for, named in the notice.
-   * @returns Whether the whole document is loaded and the export may go ahead.
+   * @returns What was loaded, or null when the export may not go ahead.
    */
-  const loadWholeDocument = useCallback(async (format: DocumentLoadFailure['format']): Promise<boolean> => {
+  const loadWholeDocument = useCallback(async (format: DocumentLoadFailure['format']): Promise<DocumentLoad | null> => {
     setDocumentLoadFailure(null);
-    const message = documentLoadMessage(await loadDocument());
-    if (message === null) return true;
+    const load = await loadDocument();
+    const message = documentLoadMessage(load);
+    if (message === null) return load;
     setDocumentLoadFailure({ format, message });
-    return false;
+    return null;
   }, [loadDocument]);
+
+  // The theme and every file it extends. The renderer drops the whole theme when one of them is not there,
+  // so a file that could not be loaded stops the export. One that the project does not have is the theme's own mistake.
+  const loadWholeTheme = useCallback(async ({ filePaths }: DocumentLoad): Promise<boolean> => {
+    const stop = (message: string): false => {
+      setDocumentLoadFailure({ format: 'PDF', message: `${message} Nothing was exported; try again.` });
+      return false;
+    };
+    const stopWithout = (paths: readonly string[]): false => stop(`${paths.join(', ')} could not be loaded, and the export would have been without its theme.`);
+
+    const projectPaths = await whenAuxiliaryFilesLoaded(filePaths);
+    if (projectPaths === undefined) return stop("The project's file list could not be loaded, so its theme cannot be found.");
+    const declaredThemePath = stripSoftDefault(exportAttributes.get('pdf-theme') ?? '');
+    // Among all files, not only those held: otherwise another theme takes the place of one that did not arrive.
+    const held = getRenderFiles();
+    const selected = resolveThemePath(declaredThemePath, [...projectPaths, ...Object.keys(held)]);
+    if (selected !== undefined && !Object.hasOwn(held, selected) && projectPaths.includes(selected) && !(await loadAuxiliaryFile(selected))) return stopWithout([selected]);
+
+    const { themePath, themeText } = resolveProjectTheme({ files: getRenderFiles(), declaredThemePath });
+    const unread = themePath === undefined || themeText === undefined ? [] : await loadThemeParents(themePath, themeText);
+    return unread.length === 0 || stopWithout(unread);
+  }, [whenAuxiliaryFilesLoaded, loadAuxiliaryFile, getRenderFiles, exportAttributes, loadThemeParents]);
 
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
   // placeholder in the downloaded file), then build the snapshot with them and render.
   const handleExportPdf = useCallback(async () => {
     if (exportOpenPath === null) return;
-    if (!(await loadWholeDocument('PDF'))) return;
+    const load = await loadWholeDocument('PDF');
+    if (load === null || !(await loadWholeTheme(load))) return;
 
     const assetPaths = collectReferencedAssetPaths({ files: getRenderFiles(), attributes: exportAttributes, ...imageScopes });
     const binaryFiles = await loadAssets(assetPaths);
@@ -434,7 +444,7 @@ export function useEditorRenderPipeline({
     const snapshot = buildSnapshot(binaryFiles, exportMainPath, exportAttributes);
     if (snapshot === null) return;
     exportPdf(snapshot);
-  }, [exportOpenPath, getRenderFiles, exportAttributes, imageScopes, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument]);
+  }, [exportOpenPath, getRenderFiles, exportAttributes, imageScopes, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme]);
 
   // ── Export to HTML ──────────────────────────────────────────────────────────────────────────
   // The same whole-document scope as the PDF export, rendered by the engine that already draws the
@@ -451,7 +461,7 @@ export function useEditorRenderPipeline({
 
   const handleExportHtml = useCallback(async () => {
     if (exportOpenPath === null) return;
-    if (!(await loadWholeDocument('HTML'))) return;
+    if ((await loadWholeDocument('HTML')) === null) return;
     const htmlExport = renderConfig.htmlExport;
     exportHtml({
       // The export always renders the configured main document — never the preview's per-open-file
@@ -794,6 +804,7 @@ export function useEditorRenderPipeline({
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
+    auxiliaryTextCache,
     ensureAssets,
     getAssetBytes,
     assetsSettled,

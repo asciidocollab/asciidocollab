@@ -24,7 +24,7 @@ import {
   readFixture,
   resolvedFontOf,
 } from './harness';
-import { resolveAppearance } from '@asciidocollab/shared';
+import { resolveAppearance } from '@asciidocollab/shared/theme';
 import { CATALOGUE_FAMILIES, planFontFaces } from '@/lib/print-preview/font-faces';
 import type { Page } from '@playwright/test';
 

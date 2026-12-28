@@ -6,36 +6,21 @@
  * typed, so the settings an author most needs explained — the ones already in the file, seeded from
  * the default theme or inherited from a colleague — are precisely the ones it can never describe.
  *
- * Resolved through {@link themeAssignments}, NOT `themeCursorContext`. The cursor reader answers
+ * Resolved through the settings read from the file, NOT `themeCursorContext`. The cursor reader answers
  * "what is being typed here", returning an empty key unless the caret is past the colon; hover needs
- * "what does this line assign", which is a different question with a different answer on every key a
+ * "what is set here", which is a different question with a different answer on every key a
  * hover would actually land on.
- *
- * The tooltip never renders empty. A description is hand-written prose and not every catalogue key
- * has one yet, but every descriptor carries its value kind and most carry the renderer's default —
- * facts worth showing on their own. A hover that silently does nothing reads as a broken feature
- * rather than a missing string, so an undescribed key still gets its kind, its default and its
- * permitted values.
  *
  * Split into a pure resolver and a DOM builder so both are testable without mounting a view: the
  * question "which key is under this offset, and what do we know about it" is the part that can be
  * wrong, and driving a real CodeMirror hover to ask it would test the framework instead.
  */
+import { Text } from '@codemirror/state';
 import { hoverTooltip, type Tooltip } from '@codemirror/view';
-import { themeSetting, type ThemeSettingDescriptor } from '@asciidocollab/shared';
-import { themeAssignments } from '@/lib/codemirror/theme/theme-yaml';
+import { findSetting, type SettingFact } from '@asciidocollab/shared/theme';
+import { openThemeSource, readOpenTheme, settingsWithPlace, type OpenThemeSource } from '@/lib/codemirror/theme/theme-source-field';
+import { acceptedText } from '@/lib/theme-editing/setting-text';
 import type { ThemeSettingsGetter } from '@/lib/codemirror/completions/theme-key';
-
-/** How each value kind reads in prose, for the line shown when no description has been written. */
-const KIND_LABELS: Readonly<Record<ThemeSettingDescriptor['valueKind'], string>> = {
-  colour: 'A colour, written as `RRGGBB`, `#RGB`, or a CMYK array.',
-  font: 'A font family name, which must be registered in the font catalogue.',
-  measurement: 'A length, in points unless another unit is given.',
-  keyword: 'One of a fixed set of words.',
-  number: 'A number.',
-  boolean: 'Either true or false.',
-  string: 'A text value.',
-};
 
 /** What a hover found: the range to anchor to, and the setting to describe. */
 export interface ThemeHover {
@@ -46,7 +31,7 @@ export interface ThemeHover {
   /** The full dotted key, which the line under the pointer carries only the last segment of. */
   readonly key: string;
   /** Everything known about the setting. */
-  readonly descriptor: ThemeSettingDescriptor;
+  readonly fact: SettingFact;
   /** True when the pointer was over the key, false when over its value. */
   readonly overKey: boolean;
 }
@@ -57,33 +42,35 @@ export interface ThemeHover {
  * @param text - The whole theme document.
  * @param position - The document offset the pointer is over.
  * @param settings - The settings currently offerable, including any an enabled extension contributes.
+ * @param opened - The settings of the document, when they have been read already.
  * @returns What to show, or null when the offset is not over a recognised setting.
  */
 export function themeHoverAt(
   text: string,
   position: number,
-  settings: readonly ThemeSettingDescriptor[],
+  settings: readonly SettingFact[],
+  opened: OpenThemeSource = readOpenTheme(text),
 ): ThemeHover | null {
   // The VALUE side counts too: `font-style: italic` is where an author most wants to know which
   // other words are legal, and that is the one moment completion has already closed.
-  const hit = themeAssignments(text).find(
-    (assignment) =>
-      (position >= assignment.keyFrom && position <= assignment.keyTo) ||
-      (position >= assignment.valueFrom && position <= assignment.valueTo),
+  const hit = settingsWithPlace(opened, Text.of(text.split('\n'))).find(
+    ({ keyFrom, keyTo, valueFrom, text: written }) =>
+      (position >= keyFrom && position <= keyTo) || (position >= valueFrom && position <= valueFrom + written.trimEnd().length),
   );
   if (hit === undefined) return null;
 
-  const descriptor = themeSetting(hit.key, settings);
+  const key = hit.path.join('.');
+  const found = findSetting(key, settings);
   // An unrecognised key gets nothing. The linter already underlines it with a message saying so, and
   // a tooltip repeating "unknown" would be a second voice saying less.
-  if (descriptor === undefined) return null;
+  if (found === undefined) return null;
 
   const overKey = position >= hit.keyFrom && position <= hit.keyTo;
   return {
     from: overKey ? hit.keyFrom : hit.valueFrom,
-    to: overKey ? hit.keyTo : hit.valueTo,
-    key: hit.key,
-    descriptor,
+    to: overKey ? hit.keyTo : hit.valueFrom + hit.text.trimEnd().length,
+    key,
+    fact: found.fact,
     overKey,
   };
 }
@@ -99,21 +86,13 @@ export function themeHoverAt(
  * @returns The text of each line, which {@link renderThemeHover} styles by position.
  */
 export function themeHoverLines(hover: ThemeHover): string[] {
-  const { key, descriptor } = hover;
-  const lines = [
-    key,
-    // Falls back to the kind rather than rendering nothing — see the file header.
-    descriptor.description === '' ? KIND_LABELS[descriptor.valueKind] : descriptor.description,
-  ];
-  if (descriptor.permittedValues !== undefined && descriptor.permittedValues.length > 0) {
-    lines.push(`One of: ${descriptor.permittedValues.join(', ')}`);
-  }
-  if (descriptor.defaultValue !== undefined) {
-    lines.push(`Default: ${descriptor.defaultValue}`);
-  }
-  if (descriptor.contributedBy !== undefined) {
-    lines.push(`Contributed by the ${descriptor.contributedBy} extension.`);
-  }
+  const { key, fact } = hover;
+  const accepted = acceptedText(fact);
+  const lines = [key, fact.description];
+  if (accepted !== undefined) lines.push(`Accepts ${accepted}.`);
+  // Not simply “default”: that is what the theme this one is based on has, which can be something else.
+  if (fact.defaultValue !== undefined) lines.push(`${fact.contributedBy === undefined ? 'In the default theme' : 'Default'}: ${fact.defaultValue}`);
+  if (fact.contributedBy !== undefined) lines.push(`Contributed by the ${fact.contributedBy} extension.`);
   return lines;
 }
 
@@ -153,7 +132,7 @@ export function createThemeKeyHover(
   getSettings: ThemeSettingsGetter,
 ): ReturnType<typeof hoverTooltip> {
   return hoverTooltip((view, position): Tooltip | null => {
-    const hover = themeHoverAt(view.state.doc.toString(), position, getSettings());
+    const hover = themeHoverAt(view.state.doc.toString(), position, getSettings(), openThemeSource(view.state));
     if (hover === null) return null;
     return {
       pos: hover.from,

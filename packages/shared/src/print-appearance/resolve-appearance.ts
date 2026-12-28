@@ -11,7 +11,7 @@
  * from emptying a page.
  */
 
-import { GENERATED_THEME_DESCRIPTORS } from '../render-config/theme-descriptors.generated';
+import { GENERATED_SETTING_FACTS } from '../render-config/theme-facts.generated';
 import type { AppearanceDiagnostic, AppearanceDiagnosticCode } from './appearance-diagnostic';
 import type {
   AdmonitionAppearance,
@@ -63,14 +63,18 @@ import {
   readsColoursPerElement,
 } from './units';
 
-/** Each key's permitted keywords, in the flat key space, from the generated descriptor catalogue. */
+/** Words of the renderer that no stylesheet has a like for, so that the preview says so. */
+const NOT_SHOWN: ReadonlySet<string> = new Set(['smallcaps']);
+
+/** Each setting's words, in the flat key space, for the settings that take one of a fixed set. */
 const PERMITTED_KEYWORDS: ReadonlyMap<string, readonly string[]> = new Map(
-  GENERATED_THEME_DESCRIPTORS.filter((descriptor) => descriptor.permittedValues !== undefined).map(
-    (descriptor) => [flatThemeKey(descriptor.key), descriptor.permittedValues ?? []],
-  ),
+  GENERATED_SETTING_FACTS.flatMap(({ key, forms }): [string, readonly string[]][] => {
+    const words = forms.flatMap((form) => (form.kind === 'choice' ? form.words.filter((word) => !NOT_SHOWN.has(word)) : []));
+    return words.length > 0 ? [[flatThemeKey(key), words]] : [];
+  }),
 );
 
-/** Font-style keywords, used for the handful of keys the descriptor catalogue does not enumerate. */
+/** Font-style keywords, used for the handful of keys the setting facts do not enumerate. */
 const FONT_STYLES: readonly string[] = ['normal', 'bold', 'italic', 'bold_italic', 'normal_italic'];
 
 /** Text alignments. */
@@ -367,8 +371,17 @@ class AppearanceReader {
       const name = parseFontFamily(value);
       if (name !== undefined) names.push(name);
     }
-    // `font.fallbacks` names families for glyphs the primary face lacks. The renderer loads them, and
-    // they are named nowhere else, so a catalogue entry that exists only to be a fallback is used.
+    return names;
+  }
+
+  /**
+   * The families for characters that the other fonts lack. The renderer loads them, and they are named
+   * nowhere else, so a catalogue entry that exists only to be a fallback is used.
+   *
+   * @returns The family names, parsed the same way a `font-family` setting is.
+   */
+  fallbackFamilies(): string[] {
+    const names: string[] = [];
     for (const fallback of this.input.fontFallbacks ?? []) {
       const name = parseFontFamily(fallback);
       if (name !== undefined) names.push(name);
@@ -435,6 +448,11 @@ function readAlignedTypography(
     ...readTypography(reader, prefix, size),
     textAlign: reader.keyword(`${prefix}_text_align`, TEXT_ALIGNS),
   });
+}
+
+/** A caption's alignment, unless it is the word that leaves it to the setting behind it (`converter.rb:3161-3170`). */
+function ownAlign(word: string | undefined): string | undefined {
+  return word === 'inherit' ? undefined : word;
 }
 
 /** Read the shared inline-box keys under one prefix. */
@@ -753,8 +771,9 @@ function readFonts(reader: AppearanceReader, referenced: readonly (string | unde
   // Then the families the theme names through settings the model does not read — a role's own
   // `font-family`, a fallback list. A catalogue entry that NOTHING names is deliberately not here:
   // the export never inks text in it either, so requesting the file would be work no page needs.
+  const inText = new Set([...modelled, ...reader.namedFamilies()]);
   const alsoNamed = new Set<string>();
-  for (const family of reader.namedFamilies()) {
+  for (const family of [...inText, ...reader.fallbackFamilies()]) {
     if (!modelled.has(family)) alsoNamed.add(family);
   }
   const wanted = [...[...modelled].toSorted(), ...[...alsoNamed].toSorted()];
@@ -788,7 +807,7 @@ function readFonts(reader: AppearanceReader, referenced: readonly (string | unde
       italic: facePath(entry?.styles['italic']),
       boldItalic: facePath(entry?.styles['bold_italic']),
     });
-    return { family, declaredFaces: faces, declaredByTheme: entry !== undefined };
+    return { family, declaredFaces: faces, declaredByTheme: entry !== undefined, ...(inText.has(family) ? {} : { onlyAsFallback: true }) };
   });
 }
 
@@ -1090,7 +1109,9 @@ export function buildAppearance(input: AppearanceReaderInput): {
   const caption: CaptionAppearance = compact({
     ...readAlignedTypography(reader, 'caption', atBodySize),
     textAlign:
-      reader.keyword('caption_text_align', TEXT_ALIGNS) ?? reader.keyword('caption_align', TEXT_ALIGNS),
+      ownAlign(reader.keyword('caption_text_align', TEXT_ALIGNS)) ??
+      ownAlign(reader.keyword('caption_align', TEXT_ALIGNS)) ??
+      base.textAlign,
     marginInsidePt: reader.measurement('caption_margin_inside', LENGTH),
     marginOutsidePt: reader.measurement('caption_margin_outside', LENGTH),
   });
@@ -1529,7 +1550,7 @@ export const UNREAD_TEXT_ALIGN_KEYS: readonly string[] = [
  * when the model claims it and falls back to the location otherwise.
  */
 export const UNMODELLED_NAMED_THEME_KEYS: readonly string[] = [
-  // Reported when the document extends something other than the renderer's default theme.
+  // Reported when a theme the document extends cannot be used.
   'extends',
   ...PAGE_IMAGE_KEYS,
 ];

@@ -111,7 +111,7 @@ export function EditorSettingsControl({
   return (
     <>
       <div className="flex min-w-0 items-center justify-between gap-2 border-b px-2 py-1">
-        <span className="min-w-0 truncate">{leading}</span>
+        <div className="min-w-0 flex-1">{leading}</div>
         <EditorSettingsButton open={open} onToggle={() => setOpen((previous) => !previous)} />
       </div>
       {open && <EditorSettingsSurface {...properties} />}

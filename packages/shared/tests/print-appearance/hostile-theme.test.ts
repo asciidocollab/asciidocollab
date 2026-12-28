@@ -1,6 +1,11 @@
-import { DEFAULT_THEME_YAML } from '../../src/render-config/default-theme.generated';
+import { DEFAULT_THEME_YAML } from '../../src/render-config/bundled-themes.generated';
 import { NAMED_THEME_KEYS, resolveAppearance } from '../../src/print-appearance';
 import type { AppearanceDiagnostic } from '../../src/print-appearance';
+import { judgeValue } from '../../src/render-config/judge-theme-value';
+import { findSetting } from '../../src/render-config/theme-catalogue';
+import { effectiveSettings } from '../../src/print-appearance/effective-settings';
+import { loadThemeChain } from '../../src/print-appearance/theme-chain';
+import { readThemeSource } from '../../src/print-appearance/theme-source';
 import { expectWithinBudget } from './perf-budget';
 
 /**
@@ -674,9 +679,10 @@ describe('a diagnostic never carries the theme document’s own text', () => {
     for (let seed = 1; seed <= 400; seed++) {
       const documents = [
         generate(randomOf(seed)),
-        // The shapes the generator does not write, added by hand: the two that report a key with
-        // no value to reject, and one that reports the document as a whole.
-        `extends: not-the-default-theme.yml\npage:\n  background_image: seed-${seed}.png\n`,
+        // The shapes the generator does not write, added by hand: one that reports the document as a
+        // whole, and the two that report a key with no value to reject.
+        `extends: seed-${seed}-theme.yml\n`,
+        `extends: default\npage:\n  background_image: seed-${seed}.png\n`,
         `base:\n  font_size:\n    seed${seed}: 24\n`,
       ];
       for (const themeText of documents) {
@@ -695,4 +701,71 @@ describe('a diagnostic never carries the theme document’s own text', () => {
     // to reject, a key the model does not read, and the document as a whole.
     expect([...seen].toSorted()).toEqual(['base_font_size', 'extends', 'page_background_image']);
   });
+});
+
+it('judges a long value made to slow it down in the time of a glance', () => {
+  const found = findSetting('image.caption.max-width');
+  if (found === undefined) throw new Error('no such setting');
+  const started = performance.now();
+  for (const value of [`${'1'.repeat(50_000)}x`, `fit-content(${'9'.repeat(50_000)}`, `${' '.repeat(50_000)}em`]) judgeValue(found.fact, value);
+  expectWithinBudget(performance.now() - started, 500);
+});
+
+/** Settings that all take the value marked `c`. */
+function uses(count: number): string {
+  return Array.from({ length: count }, (_, index) => `role_r${index}_font-color: *c\n`).join('');
+}
+
+it('does not read a theme that names one long text thousands of times', () => {
+  const long = `c: &c "${'1'.repeat(250_000)}x"\n`;
+  expect(readThemeSource(long + uses(8000)).problem).toMatchObject({ tooLarge: true });
+  expect(readThemeSource(long + uses(3)).problem).toBeUndefined();
+  expect(readThemeSource(`c: &c 1A4E8A\n${uses(8000)}`).problem).toBeUndefined();
+});
+
+it('finds the places of a theme of the largest size that is all on one line', () => {
+  const pairs = Array.from({ length: 45_000 }, (_, index) => `"a${index.toString(36)}":1`);
+  const text = `{${pairs.join(',')}}`;
+  const started = performance.now();
+  const { definitions, problem } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(problem).toBeUndefined();
+  expect(definitions).toHaveLength(pairs.length);
+  expect(text.slice(definitions[44_999].valueFrom - 7, definitions[44_999].valueTo)).toBe('"aypz":1');
+  expectWithinBudget(elapsed, 5000);
+});
+
+it.each([
+  ['octal', '0', '7'],
+  ['hexadecimal', '0x', 'f'],
+  ['binary', '0b', '1'],
+  ['decimal', '', '9'],
+])('reads the longest %s number there can be in the time of a glance', (_base, prefix, digit) => {
+  const text = `c: ${prefix}${digit.repeat(500_000)}\n`;
+  const started = performance.now();
+  const { definitions } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(definitions).toHaveLength(1);
+  expectWithinBudget(elapsed, 2000);
+});
+
+it.each(['!a ', '&a '])('finds thousands of mistakes %j on one line in the time of a glance, and says which line', (mistake) => {
+  const text = `base:\n  a: ${mistake.repeat(80_000)}\n`;
+  const started = performance.now();
+  const { problem } = readThemeSource(text);
+  const elapsed = performance.now() - started;
+  expect(problem?.line).toBe(2);
+  expectWithinBudget(elapsed, 3000);
+});
+
+it('works out thousands of settings that use one long text further down', () => {
+  const uses = Array.from({ length: 6000 }, (_, index) => `role_r${index}_font-size: $z\n`).join('');
+  const text = `${uses}z: ${'x'.repeat(30_000)}\n`;
+  const chain = loadThemeChain({ path: 'a.yml', text, resolvePath: () => undefined, readTheme: () => undefined });
+  const source = readThemeSource(text);
+  const started = performance.now();
+  const settings = effectiveSettings({ source, chain });
+  const elapsed = performance.now() - started;
+  expect(settings.get('role.r0.font-size')?.judgement).toMatchObject({ state: 'not-accepted', setLater: 'z' });
+  expectWithinBudget(elapsed, 3000);
 });

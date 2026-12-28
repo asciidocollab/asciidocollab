@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Browser, Locator, Page } from '@playwright/test';
+import { showThemeYaml } from '../../helpers/editor';
 import { clickGitAction, openConflictPanel } from '../../helpers/git';
 import { commentOnPassage, ensureCommentsPanelOpen } from '../../helpers/review';
 import { pushChangesTo } from '../teammate';
@@ -286,18 +287,27 @@ test('themes', async ({ browser }) => {
   const page = await windowOf(browser, CAST.anaRita);
   await page.goto(url);
   await page.getByTestId('tree-node-guide-theme.yml').click();
-  await expect(lineWith(page, 'PDF theme for')).toBeVisible();
+  await expect(page.locator('#theme-design-panel [data-setting="heading.font-color"]')).toBeVisible();
   await expect(page.getByRole('region', { name: 'PDF preview' }).locator('canvas').first()).toBeVisible({ timeout: 90_000 });
   await page.waitForTimeout(4000);
-  await caretAtEnd(page, 'font-family: IBM Plex Sans', 200);
+  // Below the switch and the search, which stay at the top.
+  await page.locator('#theme-design-panel section').filter({ has: page.locator('[data-setting="heading.font-color"]') }).evaluate((part) => {
+    part.style.scrollMarginTop = '48px';
+    part.scrollIntoView({ block: 'start' });
+  });
   await page.getByTestId('pdf-page-jump').fill('4');
   await page.getByTestId('pdf-page-jump').press('Enter');
   await page.getByTestId('pdf-page-jump').blur();
   await page.waitForTimeout(2500);
   await shot(page, 'themes-editor');
 
+  await showThemeYaml(page);
+  await expect(lineWith(page, 'PDF theme for')).toBeVisible();
   // Asked for on a line of its own: a half-typed setting is not a theme that can be read.
-  await caretAtEnd(page, 'border-radius: 3', 200);
+  // By key, as the button of the value is where the line ends.
+  await bring(page, 'border-radius: 3', 200);
+  await lineWith(page, 'border-radius: 3').click({ position: { x: 60, y: 8 } });
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   // Off the text, where a resting pointer opens a description of its own.
   await page.mouse.move(5, 5);

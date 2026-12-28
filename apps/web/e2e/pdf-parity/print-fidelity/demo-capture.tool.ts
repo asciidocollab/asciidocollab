@@ -18,7 +18,7 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from '@playwright/test';
-import { resolveAppearance } from '@asciidocollab/shared';
+import { resolveAppearance } from '@asciidocollab/shared/theme';
 import { appearanceToCssProperties } from '@/lib/print-preview/appearance-to-css';
 import { faceMetricDeclarations, metricFamilyOf, planFontFaces } from '@/lib/print-preview/font-faces';
 import { resolveFaceMetrics } from '@/lib/print-preview/font-metrics';

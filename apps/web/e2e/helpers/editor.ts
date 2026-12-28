@@ -76,10 +76,16 @@ export async function openFile(
   expectText?: string | RegExp,
 ): Promise<void> {
   await page.getByTestId(`tree-node-${fileName}`).click();
+  if (fileName.endsWith('-theme.yml')) await showThemeYaml(page);
   await expect(editorContent(page)).toBeVisible({ timeout: 15_000 }); // cold editor mount under gate load
   if (expectText !== undefined) {
     await expect(editorContent(page)).toContainText(expectText, { timeout: 15_000 });
   }
+}
+
+/** Show the text of the open theme, which opens with its controls until the member chooses otherwise. */
+export async function showThemeYaml(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'YAML' }).click({ timeout: 15_000 });
 }
 
 /** Locator for the CodeMirror editable content. */

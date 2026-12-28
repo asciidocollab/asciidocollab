@@ -1,0 +1,20 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Tip caption AVA To
+TIP: Tip text AVA To.
+
+[IMPORTANT]
+====
+Important text.
+
+More.
+====
+

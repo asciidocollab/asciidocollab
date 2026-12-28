@@ -24,6 +24,7 @@ import { PreviewModeToggle, type PreviewMode } from '@/components/preview-mode-t
 import { PreviewZoomControl, usePreviewZoom } from '@/components/preview-zoom-control';
 import { usePrintAppearance } from '@/hooks/use-print-appearance';
 import { usePrintFonts } from '@/hooks/use-print-fonts';
+import type { ThemeChain } from '@asciidocollab/shared/theme';
 import { appearanceToCssProperties, pointsToPixels } from '@/lib/print-preview/appearance-to-css';
 import { toDiagnosticPropertiesList } from '@/lib/print-preview/to-diagnostic-properties';
 import { ShowIncludesControl } from '@/components/show-includes-control';
@@ -193,6 +194,8 @@ interface AsciiDocPreviewProperties {
   themeText?: string;
   /** That theme document's project-relative path, used to attribute a diagnostic to a file. */
   themePath?: string;
+  /** The themes that theme is made of, with those it extends. */
+  themeChain?: ThemeChain;
   /**
    * Schedule background fetches for the project asset paths the Print style's fonts need. The
    * application's existing asset mechanism, passed in rather than rebuilt here.
@@ -281,6 +284,7 @@ export function AsciiDocPreview({
   onPreviewStyleChange,
   themeText,
   themePath,
+  themeChain,
   ensureAssets,
   getAssetBytes,
   assetVersion,
@@ -345,6 +349,7 @@ export function AsciiDocPreview({
     projectId,
     ...(themeText === undefined ? {} : { themeText }),
     ...(themePath === undefined ? {} : { themePath }),
+    ...(themeChain === undefined ? {} : { themeChain }),
   });
   const printFonts = usePrintFonts({
     enabled: isPrintStyle,

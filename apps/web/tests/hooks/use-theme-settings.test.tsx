@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
-import { THEME_SETTINGS, type PdfExtensionCatalogueEntry, type RenderConfig } from '@asciidocollab/shared';
+import { type PdfExtensionCatalogueEntry, type RenderConfig } from '@asciidocollab/shared';
+import { themeSettingFacts } from '@asciidocollab/shared/theme';
 import { useThemeSettings } from '@/hooks/use-theme-settings';
 
 const mockUsePdfExtensions = jest.fn();
@@ -62,7 +63,7 @@ beforeEach(() => {
 describe('useThemeSettings', () => {
   test('offers only the built-in settings when no project is in scope', () => {
     const { result } = renderHook(() => useThemeSettings());
-    expect(result.current.settings).toBe(THEME_SETTINGS);
+    expect(result.current.settings).toBe(themeSettingFacts());
     expect(result.current.enabledExtensions).toEqual([]);
     // Both sources are queried with an empty id so neither fetches for a project that is not there.
     expect(mockUsePdfExtensions).toHaveBeenCalledWith('');
@@ -72,7 +73,7 @@ describe('useThemeSettings', () => {
   test('offers only the built-in settings while the catalogue is still loading', () => {
     setCatalogue(undefined);
     const { result } = renderHook(() => useThemeSettings('p1'));
-    expect(result.current.settings).toBe(THEME_SETTINGS);
+    expect(result.current.settings).toBe(themeSettingFacts());
     expect(result.current.enabledExtensions).toEqual([]);
   });
 
@@ -80,7 +81,7 @@ describe('useThemeSettings', () => {
     setCatalogue([entry('narrow-contents', true, ['narrow-contents.left'])]);
     setEnabled(undefined);
     const { result } = renderHook(() => useThemeSettings('p1'));
-    expect(result.current.settings).toBe(THEME_SETTINGS);
+    expect(result.current.settings).toBe(themeSettingFacts());
     expect(result.current.enabledExtensions).toEqual([]);
   });
 
@@ -89,7 +90,7 @@ describe('useThemeSettings', () => {
     setEnabled([]);
     const { result } = renderHook(() => useThemeSettings('p1'));
     expect(result.current.enabledExtensions).toEqual([]);
-    expect(result.current.settings).toBe(THEME_SETTINGS);
+    expect(result.current.settings).toBe(themeSettingFacts());
   });
 
   test('adds the settings contributed by an enabled extension', () => {
@@ -100,7 +101,7 @@ describe('useThemeSettings', () => {
       { id: 'narrow-contents', displayName: 'narrow-contents extension' },
     ]);
     expect(result.current.settings.some((setting) => setting.key === 'narrow-contents.left')).toBe(true);
-    expect(result.current.settings.length).toBeGreaterThan(THEME_SETTINGS.length);
+    expect(result.current.settings.length).toBeGreaterThan(themeSettingFacts().length);
   });
 
   test('leaves out an extension the project names that nothing offers any more', () => {

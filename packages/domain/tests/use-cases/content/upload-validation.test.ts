@@ -23,6 +23,10 @@ describe('UploadValidation', () => {
     expect(await validation.check('image/png', Buffer.alloc(100), null)).toEqual({ success: true, value: undefined });
   });
 
+  it.each(['font/ttf', 'font/otf', 'font/woff', 'font/woff2'])('accepts %s, as which a browser sends a font', async (mediaType) => {
+    expect(await validation.check(mediaType, Buffer.alloc(100), 'fonts/brand')).toEqual({ success: true, value: undefined });
+  });
+
   it('refuses a file over the limit before looking at its content', async () => {
     const result = await validation.check('image/png', Buffer.alloc(101), null);
     expect(result).toEqual({ success: false, error: new UploadTooLargeError(100) });

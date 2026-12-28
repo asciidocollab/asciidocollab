@@ -60,6 +60,63 @@
       }
     },
     {
+      "family": "Noto Sans",
+      "faces": {
+        "normal": {
+          "file": "noto-sans-normal.woff2",
+          "source": "notosans-regular-subset.ttf",
+          "bytes": 47744,
+          "hash": "sha256-e37f7fc67c3608111460aa32f9c3be18b568744455ef0fcedf753227574e7abf",
+          "metrics": {
+            "unitsPerEm": 2048,
+            "ascender": 2189,
+            "descender": -600,
+            "lineGap": 0,
+            "xAdvance": 1083
+          }
+        },
+        "bold": {
+          "file": "noto-sans-bold.woff2",
+          "source": "notosans-bold-subset.ttf",
+          "bytes": 46372,
+          "hash": "sha256-dc83b37807dcf430c3547ac39e9332fa7832b1edcfd68650826498ac087815cb",
+          "metrics": {
+            "unitsPerEm": 2048,
+            "ascender": 2189,
+            "descender": -600,
+            "lineGap": 0,
+            "xAdvance": 1184
+          }
+        },
+        "italic": {
+          "file": "noto-sans-italic.woff2",
+          "source": "notosans-italic-subset.ttf",
+          "bytes": 47040,
+          "hash": "sha256-11d771410ca728a22bc8e8692a54d4df67efe27c89b294cb4083a8ed36357f86",
+          "metrics": {
+            "unitsPerEm": 2048,
+            "ascender": 2189,
+            "descender": -600,
+            "lineGap": 0,
+            "xAdvance": 989
+          }
+        },
+        "bold_italic": {
+          "file": "noto-sans-bold-italic.woff2",
+          "source": "notosans-bold_italic-subset.ttf",
+          "bytes": 48436,
+          "hash": "sha256-6438ed38afa6eccf92fd0bb68866924bceeebc792bdf0d7f4f4d1b4e7434fd8e",
+          "metrics": {
+            "unitsPerEm": 2048,
+            "ascender": 2189,
+            "descender": -600,
+            "lineGap": 0,
+            "xAdvance": 1087
+          }
+        }
+      }
+    },
+    {
       "family": "Noto Serif",
       "faces": {
         "normal": {

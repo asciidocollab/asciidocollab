@@ -163,6 +163,8 @@ export function ProjectEditorLayout({
     [projectRenderConfig],
   );
 
+  const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
+
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
   // file changes and overlays the open file's live content.
@@ -558,6 +560,7 @@ export function ProjectEditorLayout({
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
+    auxiliaryTextCache,
     ensureAssets,
     getAssetBytes,
     assetsSettled,
@@ -757,6 +760,7 @@ export function ProjectEditorLayout({
           >
             <RibbonChoiceProvider>
             <ContentArea
+              projectOptions={projectOptions}
               selectedFile={selectedFile}
               contentState={contentState}
               canEdit={editorCanEdit}
@@ -771,6 +775,7 @@ export function ProjectEditorLayout({
               gitConnected={git.gitConnected}
               onGrammarStateChange={setGrammarState}
               assetCache={assetCache}
+              auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
               onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
@@ -866,6 +871,7 @@ export function ProjectEditorLayout({
                     onPreviewStyleChange={setPreviewStyle}
                     themeText={printTheme.themeText}
                     themePath={printTheme.themePath}
+                    themeChain={printTheme.themeChain}
                     // The Print style's fonts come from the project through the SAME asset mechanism
                     // every image and theme font already travels — passed in, never rebuilt.
                     ensureAssets={ensureAssets}

@@ -8,6 +8,7 @@ import {
   resolveAppearance,
 } from '../../src/print-appearance';
 import type { AppearanceModel } from '../../src/print-appearance';
+import { loadThemeChain } from '../../src/print-appearance/theme-chain';
 
 const REPO_ROOT = path.join(__dirname, '..', '..', '..', '..');
 
@@ -642,6 +643,19 @@ describe('resolveAppearance when one value cannot be read', () => {
     expect(partial.diagnostics[0].message).not.toContain('not-a-colour');
   });
 
+  it('reports small capitals, which the preview has nothing for', () => {
+    const result = resolveAppearance({ themeText: 'extends: default\nadmonition:\n  label:\n    text-transform: smallcaps\n', themePath: 'theme/my-theme.yml' });
+    expect(result.diagnostics).toMatchObject([{ code: 'theme-value-rejected', themeKey: 'admonition_label_text_transform' }]);
+  });
+
+  it('says so when a theme and those it extends are too large together', () => {
+    const large = `# ${'x'.repeat(300 * 1024)}\n`;
+    const themePath = 'my-theme.yml';
+    const themeText = `extends: ./a.yml\n${large}`;
+    const chain = loadThemeChain({ path: themePath, text: themeText, resolvePath: () => 'a.yml', readTheme: () => large });
+    expect(resolveAppearance({ themeText, themePath, chain }).diagnostics[0].message).toContain('it is more than this preview reads');
+  });
+
   it('reports a dangling variable reference once, naming what it could not find', () => {
     const result = resolveAppearance({
       themeText: 'extends: default\nbase:\n  font_size: $no_such_setting\n',
@@ -1126,6 +1140,18 @@ describe('a quotation or a verse that asks for both a left rule and a frame', ()
   });
 });
 
+/** Resolve a theme of a project that holds these other files. */
+function resolveInProject(themeText: string, files: Readonly<Record<string, string | undefined>>) {
+  const themePath = 'theme/x-theme.yml';
+  const chain = loadThemeChain({
+    path: themePath,
+    text: themeText,
+    resolvePath: (_from, target) => (target.startsWith('../../') ? undefined : `theme/${target.replace('./', '')}`),
+    readTheme: (file) => files[file],
+  });
+  return resolveAppearance({ themeText, themePath, chain });
+}
+
 describe('resolveAppearance and what a theme extends', () => {
   it('says nothing about a theme extending the default, which is the cascade it is given', () => {
     expect(resolveAppearance({ themeText: 'extends: default\nbase:\n  font_size: 11\n' }).diagnostics).toEqual(
@@ -1133,39 +1159,105 @@ describe('resolveAppearance and what a theme extends', () => {
     );
   });
 
-  it.each([
-    ['the gem’s structural base theme', 'extends: base\n'],
-    ['another bundled theme', 'extends: default-sans\n'],
-    ['a file of the project’s own', 'extends: ./house-theme.yml\n'],
-    ['a list where one target is unlayered', 'extends: [default, base]\n'],
-  ])('reports that it does not layer %s', (_label, text) => {
+  it('shows the page of the base theme for a theme that extends it', () => {
     // `base-theme.yml` is not a smaller `default-theme.yml`: Helvetica against Noto Serif, 12 pt
-    // against 10.5, `text_align: left` against `justify`. Showing the default theme's page for a
-    // document that extends any of these is a different page, and it was silent about it.
-    const result = resolveAppearance({ themeText: text, themePath: 'theme/x-theme.yml' });
-    const extendsDiagnostics = result.diagnostics.filter(
-      (diagnostic) => diagnostic.themeKey === 'extends',
-    );
-    expect(extendsDiagnostics).toHaveLength(1);
-    expect(extendsDiagnostics[0]).toMatchObject({
-      severity: 'warning',
-      resource: 'theme/x-theme.yml',
-      location: { path: 'theme/x-theme.yml' },
+    // against 10.5, left against justified.
+    const { appearance, diagnostics } = resolveAppearance({ themeText: 'extends: base\n' });
+    expect(diagnostics).toEqual([]);
+    expect(appearance.base).toMatchObject({ fontFamily: 'Helvetica', fontSizePt: 12, textAlign: 'left' });
+  });
+
+  it('shows the other themes that come with the renderer', () => {
+    const { appearance, diagnostics } = resolveAppearance({ themeText: 'extends: default-sans\n' });
+    expect(diagnostics).toEqual([]);
+    expect(appearance.base.fontFamily).toBe('Noto Sans');
+    expect(appearance.base.fontSizePt).toBe(defaultAppearance().base.fontSizePt);
+  });
+
+  it('lays the themes of a list over each other in their order', () => {
+    const { appearance } = resolveAppearance({ themeText: 'extends: [default, base]\n' });
+    expect(appearance.base).toMatchObject({ fontFamily: 'Helvetica', fontSizePt: 12 });
+    const { appearance: other } = resolveAppearance({ themeText: 'extends: [base, default]\n' });
+    expect(other.base).toMatchObject({ fontFamily: 'Noto Serif', fontSizePt: 10.5 });
+  });
+
+  it('lays a theme over the project’s own theme that it extends', () => {
+    const { appearance, diagnostics } = resolveInProject('extends: ./house-theme.yml\nbase:\n  font_color: 112233\n', {
+      'theme/house-theme.yml': 'extends: base\nbase:\n  font_size: 14\n  font_color: 445566\n',
     });
+    expect(diagnostics).toEqual([]);
+    expect(appearance.base).toMatchObject({ fontFamily: 'Helvetica', fontSizePt: 14, fontColor: '112233' });
+  });
+
+  it('lays a theme whose parents extend nothing over the default theme', () => {
+    const { appearance, diagnostics } = resolveInProject('extends: ./house-theme.yml\n', { 'theme/house-theme.yml': 'base:\n  font_size: 14\n' });
+    expect(appearance.base).toMatchObject({ fontFamily: 'Noto Serif', fontSizePt: 14 });
+    // The renderer has nothing there, so the member is told.
+    expect(diagnostics).toMatchObject([{ severity: 'warning', themeKey: 'extends', message: expect.stringContaining('may differ'), location: { path: 'theme/x-theme.yml' } }]);
+  });
+
+  it.each([
+    ['is not in the project', 'extends: ./house-theme.yml\n', {}, 'not in this project'],
+    ['cannot be read', 'extends: ./house-theme.yml\n', { 'theme/house-theme.yml': 'base:\n  - [\n' }, 'cannot be read'],
+    ['is outside the project', 'extends: ../../house-theme.yml\n', {}, 'outside this project'],
+    ['ends in .yaml', 'extends: ./house-theme.yaml\n', { 'theme/house-theme.yaml': '' }, 'ends in .yaml'],
+    [
+      'makes the list too long',
+      `extends: [${Array.from({ length: 40 }, () => 'default !important').join(', ')}]\n`,
+      {},
+      'more theme files than this preview reads',
+    ],
+    [
+      'stops the renderer',
+      'extends: ./house-theme.yml\n',
+      { 'theme/house-theme.yml': 'extends: default\nbase:\n  font_color: [a, 0, 0]\n' },
+      'A theme it extends stops the renderer',
+    ],
+  ])('shows the default page when a theme it extends %s, as the renderer prints it', (_label, text, files, reason) => {
+    const result = resolveInProject(text, files);
+    expect(result.themeApplied).toBe(false);
+    expect(result.appearance).toBe(defaultAppearance());
+    expect(result.diagnostics).toEqual([
+      {
+        severity: 'error',
+        code: 'theme-unparseable',
+        themeKey: 'extends',
+        message: expect.stringContaining(reason),
+        detail: expect.stringContaining(reason),
+        resource: 'theme/x-theme.yml',
+        location: { path: 'theme/x-theme.yml' },
+      },
+    ]);
+  });
+
+  it('shows no theme of the project when it is given none of the project’s files', () => {
+    const result = resolveAppearance({ themeText: 'extends: ./house-theme.yml\n' });
+    expect(result.appearance).toBe(defaultAppearance());
+    expect(result.diagnostics).toMatchObject([{ code: 'theme-unparseable', themeKey: 'extends', resource: 'theme' }]);
   });
 
   it('names no target, because the target is the document’s own text', () => {
     const result = resolveAppearance({ themeText: 'extends: "</style><script>alert(1)</script>"\n' });
-    for (const diagnostic of result.diagnostics) {
-      expect(diagnostic.message).not.toContain('</style>');
-      expect(diagnostic.message).not.toContain('<script');
-    }
     expect(result.diagnostics.some((diagnostic) => diagnostic.themeKey === 'extends')).toBe(true);
+    expect(JSON.stringify(result.diagnostics)).not.toMatch(/style>|script/);
   });
 
   it('accepts the renderer’s `!important` suffix on a target it does layer', () => {
     const result = resolveAppearance({ themeText: 'extends: default !important\n' });
     expect(result.diagnostics).toEqual([]);
+  });
+});
+
+describe('resolveAppearance and the alignment of a caption', () => {
+  it.each([
+    ['its own text alignment', '  align: center\n  text_align: right\n', 'right'],
+    ['its alignment when the text has none', '  align: center\n  text_align: ~\n', 'center'],
+    ['its alignment when the text inherits', '  align: center\n  text_align: inherit\n', 'center'],
+    ['the alignment of the body text when both inherit', '  align: inherit\n  text_align: inherit\n', 'justify'],
+  ])('takes %s', (_label, caption, expected) => {
+    const { appearance, diagnostics } = resolveAppearance({ themeText: `extends: default\ncaption:\n${caption}` });
+    expect(diagnostics).toEqual([]);
+    expect(appearance.caption.textAlign).toBe(expected);
   });
 });
 

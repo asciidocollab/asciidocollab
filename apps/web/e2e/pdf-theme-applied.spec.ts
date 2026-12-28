@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFolder } from './helpers/test-project';
 import { createAdocFile, openProject, setMainFile } from './helpers/editor';
-import { requirePrerequisite } from './helpers/prerequisites';
+import { pixelsNear, requirePdfTools } from './helpers/pdf-file';
 
 // End-to-end proof that a project's PDF theme is actually APPLIED to the exported document — the whole
 // chain, from the selection stored in project options through snapshot construction and attribute
@@ -25,10 +25,6 @@ import { requirePrerequisite } from './helpers/prerequisites';
 // STYLED with catches it, so this test keys on the theme's colours rather than on its words.
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
-const ENGINE_WASM_PATH = path.join(process.cwd(), 'public', 'vendor', 'asciidoctor-pdf', 'asciidoctor-pdf.wasm');
-const enginePresent = existsSync(ENGINE_WASM_PATH);
-const ENGINE_MISSING =
-  'Asciidoctor-PDF wasm engine is not vendored; build it (pnpm --filter @asciidocollab/asciidoc-pdf build:wasm) to run the theme-application checks.';
 
 /**
  * The theme lives in a SUBFOLDER on purpose. A theme at the project root resolves correctly even when
@@ -44,8 +40,6 @@ const THEME_FILE = 'corporate-theme.yml';
  * of it on page one, and rendering it without the theme puts exactly zero.
  */
 const HEADING_RGB: readonly [number, number, number] = [176, 58, 46];
-/** Per-channel tolerance, absorbing the antialiasing around glyph edges. */
-const COLOUR_TOLERANCE = 24;
 /** How many matching pixels count as "the heading is drawn in this colour" rather than noise. */
 const MIN_MATCHING_PIXELS = 200;
 
@@ -61,83 +55,6 @@ const THEME = [
 
 const DOC = ['= Themed Document', '', '== A heading the theme colours', '', 'Body text.', ''].join('\n');
 
-/**
- * Count the pixels on a rasterised page within `tolerance` of `target`.
- *
- * Parses the binary PPM `pdftoppm` emits — a tiny header followed by raw RGB triples — so the check
- * needs no image library and no canvas backend, only the poppler tools the parity suite already
- * depends on. Rasterising rather than reading the content stream is deliberate: it measures what the
- * page LOOKS like, which is the thing a theme is responsible for.
- *
- * @param ppmPath - The rasterised page.
- * @param target - The RGB colour to look for.
- * @param tolerance - Per-channel tolerance, absorbing glyph antialiasing.
- * @returns How many pixels matched.
- */
-/** True for the whitespace bytes a PPM header separates its fields with. */
-function isPpmSpace(byte: number): boolean {
-  return byte === 32 || byte === 10 || byte === 13 || byte === 9;
-}
-
-function countPixelsNear(
-  ppmPath: string,
-  target: readonly [number, number, number],
-  tolerance: number,
-): number {
-  const bytes = readFileSync(ppmPath);
-  // Header: magic, width, height, maxval — whitespace-separated, with `#` comment lines allowed.
-  let cursor = 0;
-  const fields: string[] = [];
-  while (fields.length < 4) {
-    while (isPpmSpace(bytes[cursor])) cursor += 1;
-    if (bytes[cursor] === 35) {
-      while (bytes[cursor] !== 10) cursor += 1;
-      continue;
-    }
-    const start = cursor;
-    while (!isPpmSpace(bytes[cursor])) cursor += 1;
-    fields.push(bytes.toString('latin1', start, cursor));
-  }
-  cursor += 1; // the single whitespace byte after the header
-
-  let matched = 0;
-  for (let offset = cursor; offset + 2 < bytes.length; offset += 3) {
-    if (
-      Math.abs(bytes[offset] - target[0]) <= tolerance &&
-      Math.abs(bytes[offset + 1] - target[1]) <= tolerance &&
-      Math.abs(bytes[offset + 2] - target[2]) <= tolerance
-    ) {
-      matched += 1;
-    }
-  }
-  return matched;
-}
-
-/**
- * Rasterise page one of `pdfPath` and count pixels matching the theme's heading colour.
- *
- * @param pdfPath - The exported PDF.
- * @param directory - A scratch directory to rasterise into.
- * @returns The matching pixel count.
- */
-function headingColourPixels(pdfPath: string, directory: string): number {
-  const prefix = path.join(directory, 'page');
-  execFileSync('pdftoppm', ['-r', '60', '-f', '1', '-l', '1', pdfPath, prefix]);
-  const page = readdirSync(directory).find((name) => name.startsWith('page') && name.endsWith('.ppm'));
-  if (page === undefined) throw new Error('pdftoppm produced no page raster');
-  return countPixelsNear(path.join(directory, page), HEADING_RGB, COLOUR_TOLERANCE);
-}
-
-/** True when the poppler tools this spec reads PDFs with are installed. */
-function popplerAvailable(): boolean {
-  try {
-    execFileSync('pdftoppm', ['-v'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 test.describe('PDF theme application', () => {
   test.describe.configure({ timeout: 180_000 });
   test.beforeAll(async () => {
@@ -145,8 +62,7 @@ test.describe('PDF theme application', () => {
   });
 
   test('applies a theme selected in project options to the exported PDF', async ({ page }) => {
-    requirePrerequisite(enginePresent, ENGINE_MISSING);
-    requirePrerequisite(popplerAvailable(), 'poppler-utils is not installed; pdftoppm is needed to rasterise the PDF.');
+    requirePdfTools();
 
     await signIn(page);
     const projectId = await createProject(page, `Theme Applied ${Date.now()}`);
@@ -184,7 +100,7 @@ test.describe('PDF theme application', () => {
       // the theme produces zero matching pixels, so this is the signal — and the only signal — that
       // separates "themed" from "silently fell back to the built-in theme".
       expect(
-        headingColourPixels(pdfPath, scratch),
+        pixelsNear(pdfPath, HEADING_RGB),
         'the exported PDF is drawn with the project theme’s heading colour',
       ).toBeGreaterThan(MIN_MATCHING_PIXELS);
     } finally {

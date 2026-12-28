@@ -1,0 +1,47 @@
+# Gives every block and every text of book.adoc something to show, so that each setting has something to change.
+extends: default
+page: {background-color: 'FEFEFE'}
+base: {border-width: 0.5}
+title-page:
+  authors: {margin-top: 5}
+  background-color: 'F0F0FF'
+  logo: {image: 'image:logo.svg[]'}
+role:
+  warn: {font-color: 'AA0000', background-color: 'FFEEEE', border-color: '00AA00', border-width: 1, border-radius: 2, border-offset: 1, text-decoration: underline, text-decoration-color: '0000AA', text-decoration-width: 1}
+admonition: {background-color: 'FFFFEE', border-width: 1, border-color: '555555', column-rule-width: 1, column-rule-color: '777777', caption: {}}
+abstract: {text-decoration: underline, title: {text-decoration: underline}}
+button: {background-color: 'DDDDDD', border-width: 1, border-color: '333333', border-radius: 2, border-offset: 2}
+codespan: {background-color: 'EEEEEE', border-width: 1, border-color: '333333', border-radius: 2, border-offset: 2}
+kbd: {background-color: 'EEEEEE', border-width: 1, border-color: '333333', border-radius: 2, border-offset: 2}
+link: {background-color: 'EEFFEE', border-offset: 2, text-decoration: underline}
+mark: {background-color: 'FFFF88', border-offset: 2}
+caption: {background-color: 'EEEEFF', text-decoration: underline}
+code: {highlight-background-color: 'FFFF00', border-width: 1}
+example: {background-color: 'FFFFF0', border-width: 1, border-color: '999999'}
+image: {border-width: 1, border-color: '222222'}
+quote: {background-color: 'F8F8F8', border-width: 1}
+verse: {background-color: 'F8F8F8', border-width: 1}
+sidebar: {border-width: 1, border-color: '444444'}
+heading:
+  text-decoration: underline
+  text-decoration-color: '0000FF'
+  h1: {border-width: 1, border-color: '111111', padding: 2}
+  h2: {border-width: 1, border-color: '111111', padding: 2}
+  h3: {border-width: 1, border-color: '111111', padding: 2}
+  h4: {border-width: 1, border-color: '111111', padding: 2}
+  h5: {border-width: 1, border-color: '111111', padding: 2}
+  h6: {border-width: 1, border-color: '111111', padding: 2}
+table: {background-color: 'FDFDFD', head: {background-color: 'EEEEEE'}, foot: {background-color: 'DDDDDD'}}
+toc: {text-decoration: underline, hanging-indent: 10}
+header: &p
+  height: 40
+  background-color: 'FAFAFA'
+  border-width: 1
+  border-color: '101010'
+  column-rule-width: 1
+  column-rule-color: '202020'
+  column-rule-spacing: 4
+  columns: '30% 40% 30%'
+  recto: {left: {content: "L AVA To {chapter-title}"}, center: {content: "AVA To center Text"}, right: {content: "R AVA To {page-number}\nline"}}
+  verso: {left: {content: "vl AVA To {section-title}"}, center: {content: "vc AVA To *b*"}, right: {content: "vr AVA To {page-number}"}}
+footer: *p

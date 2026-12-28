@@ -1,0 +1,21 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Quote caption AVA To
+[quote,AVA To Someone,Some Book]
+A quote AVA To.
+
+.Verse caption AVA To
+[verse,AVA To Poet,Poem]
+____
+AVA To roses are
+red
+____
+

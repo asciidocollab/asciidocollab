@@ -8,7 +8,7 @@
 #   packages/asciidoc-pdf/assets/admonitions/   check:admonition-icons  prawn-icon's admonition glyphs
 #   packages/asciidoc-pdf/assets/base14/        check:base14-fonts      prawn's base-14 stand-ins + AFM metrics
 #   packages/asciidoc-pdf/assets/rouge/         check:rouge-palette     rouge's taxonomy, lexers and theme styles
-#   packages/shared/src/render-config/*.ts      check:theme-descriptors theme keys, seed theme, page sizes
+#   packages/shared/src/render-config/*.ts      check:theme-facts       theme settings, seed theme, page sizes
 #   packages/asciidoc-pdf/assets/engine-notices/ check:engine-notices   the licenses of what the engine contains
 #
 # WHY THIS SCRIPT EXISTS. The first five ran ONLY as `run:` lines inside the `pdf-wasm` job in
@@ -42,7 +42,7 @@
 # COLLATION. Every check is run TWICE: once under the caller's environment and once under a
 # deliberately collation-hostile locale. The artifacts are compared as bytes, so the order anything is
 # emitted in has to be a property of the data and of nothing else — and this was not hypothetical.
-# `generate-theme-descriptors.mjs` sorted its keys with `localeCompare`, and under `LC_ALL=cs_CZ.UTF-8`
+# `generate-theme-facts.mjs` once sorted its keys with `localeCompare`, and under `LC_ALL=cs_CZ.UTF-8`
 # (Czech collates `ch` as a single element sorting after `h`) `--check` exited 1 on an unmodified
 # checkout: a drift report about the runner's language. Node ships full ICU, so the hostile locale
 # takes effect without the OS having that locale generated — this works on a bare CI runner.
@@ -181,13 +181,13 @@ else
   NOT_RUN+=("check:rouge-palette (no host Ruby)")
 fi
 
-# The theme-key catalogue, the seed theme, prawn's page-size table and the loader's deprecated
+# The facts about theme settings, the seed theme, prawn's page-size table and the loader's deprecated
 # spellings — four generated modules read out of the SAME vendored gems. Their generator is wired as a
 # `prebuild … --if-available` hook, and the gem tree is gitignored, so in every context without a wasm
 # build it finds nothing and no-ops: a `Gemfile.lock` bump that added theme keys would leave the editor
 # underlining valid keys as unrecognised, the preview resolving a page size the renderer no longer has,
 # and nothing anywhere saying so. `--check` is deliberately not `--if-available`-shaped.
-run_check "Theme descriptors vs the gems" @asciidocollab/shared check:theme-descriptors
+run_check "Theme facts vs the documentation and the gems" @asciidocollab/shared check:theme-facts
 
 # The same catalogue, checked independently of its generator: no invented key, and at least 90% of what
 # the gem's default theme sets. Its one workspace dependency has to be built first.

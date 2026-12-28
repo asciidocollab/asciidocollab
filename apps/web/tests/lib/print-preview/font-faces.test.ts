@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { defaultAppearance, MAX_FONT_FAMILY_LENGTH, resolveAppearance } from '@asciidocollab/shared';
-import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared';
+import { defaultAppearance, MAX_FONT_FAMILY_LENGTH, resolveAppearance } from '@asciidocollab/shared/theme';
+import { BUILT_IN_FONTS, type AppearanceDiagnostic, type FontRequirement } from '@asciidocollab/shared/theme';
 import {
   CATALOGUE_FAMILIES,
   CATALOGUE_FONT_BASE,
@@ -17,6 +17,7 @@ import {
   type PlannedFace,
 } from '@/lib/print-preview/font-faces';
 import { resolveFaceMetrics } from '@/lib/print-preview/font-metrics';
+import { NOTO_SANS } from '@/lib/theme-editing/project-fonts';
 
 /** A family declared the way the gem's own default theme declares one. */
 function catalogueRequirement(family: string): FontRequirement {
@@ -71,6 +72,25 @@ describe('where each face comes from', () => {
     expect(plan.assetPaths).toEqual(['fonts/ours-regular.woff2']);
   });
 
+  test('the fonts of every PDF reader that a theme may name are those with a stand-in', () => {
+    expect([...BUILT_IN_FONTS].toSorted()).toEqual([...SUBSTITUTE_FAMILIES].toSorted());
+  });
+
+  test("says nothing about the renderer's own fonts for characters that others lack, until text is set in one", () => {
+    const { fonts } = resolveAppearance({ themeText: 'extends: default-with-font-fallbacks\n', themePath: 'house-theme.yml' }).appearance;
+    expect(fonts.filter(({ onlyAsFallback }) => onlyAsFallback).map(({ family }) => family)).toEqual(['M+ 1p Fallback', 'Noto Emoji']);
+    expect(planFontFaces(fonts).diagnostics).toEqual([]);
+    const used = resolveAppearance({ themeText: 'extends: default-with-font-fallbacks\nrole:\n  icon:\n    font-family: Noto Emoji\n', themePath: 'house-theme.yml' }).appearance;
+    expect(planFontFaces(used.fonts).diagnostics.map(({ resource }) => resource)).toEqual(['Noto Emoji']);
+  });
+
+  test.each([
+    ['is declared nowhere', { declaredByTheme: false, declaredFaces: {} }],
+    ['has a file that the renderer does not have', { declaredByTheme: true, declaredFaces: { normal: 'GEM_FONTS_DIR/gone.ttf' } }],
+  ])('a font for characters that others lack is reported when it %s', (_name, declared) => {
+    expect(planFontFaces([{ family: 'Signs', onlyAsFallback: true, ...declared }]).diagnostics).toHaveLength(1);
+  });
+
   test('a family the theme only names, with no file anywhere, falls back and says so', () => {
     const plan = planFontFaces([
       { family: 'Nonesuch Display', declaredByTheme: false, declaredFaces: {} },
@@ -90,6 +110,28 @@ describe('where each face comes from', () => {
       expect(face.url).toMatch(/^\/vendor\/catalogue-fonts\/[\w.-]+\.woff2$/);
       expect(face.url?.startsWith(CATALOGUE_FONT_BASE)).toBe(true);
     }
+  });
+
+  test('the built-in font that the theme editor offers is one the preview has, under any name', () => {
+    for (const family of [NOTO_SANS.name, 'Noto Sans 2']) {
+      const plan = planFontFaces([{ family, declaredByTheme: true, declaredFaces: NOTO_SANS.paths }]);
+      expect(plan.diagnostics).toEqual([]);
+      expect(plan.faces.map(({ source, url }) => [source, url])).toEqual(
+        ['normal', 'bold', 'italic', 'bold-italic'].map((style) => ['catalogue', `${CATALOGUE_FONT_BASE}noto-sans-${style}.woff2`]),
+      );
+      expect(resolveFaceMetrics(plan, () => undefined).boxOf(family, 'bold')?.lineHeight).toBeGreaterThan(1);
+    }
+  });
+
+  test('a built-in font that the theme names without having it is reported, as the export stops there', () => {
+    const plan = planFontFaces([{ family: NOTO_SANS.name, declaredByTheme: false, declaredFaces: {} }]);
+    expect(plan.faces).toEqual([]);
+    expect(plan.diagnostics.map(({ resource }) => resource)).toEqual([NOTO_SANS.name]);
+  });
+
+  test('a file of the renderer is what is drawn, also under the name of another of its families', () => {
+    const plan = planFontFaces([{ family: 'Noto Serif', declaredByTheme: true, declaredFaces: { normal: NOTO_SANS.paths.bold } }]);
+    expect(plan.faces.find(({ style }) => style === 'normal')?.url).toBe(`${CATALOGUE_FONT_BASE}noto-sans-bold.woff2`);
   });
 
   test('a path is never invented: only what the theme wrote is asked for', () => {

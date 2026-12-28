@@ -1,0 +1,51 @@
+import { renderHook } from '@testing-library/react';
+import { usePrintTheme } from '@/hooks/use-print-theme';
+
+const FILES = {
+  'main.adoc': '= Document\n',
+  'theme/brand-theme.yml': 'extends: ./house.yml\n',
+  'theme/house.yml': 'extends: default\nbase:\n  font_size: 12\n',
+};
+
+interface PrintThemeProperties {
+  readonly files: Readonly<Record<string, string>> | null;
+}
+
+function renderPrintTheme(files: PrintThemeProperties['files'], declared = 'theme/brand-theme.yml') {
+  return renderHook((props: PrintThemeProperties) => usePrintTheme(props.files, declared), { initialProps: { files } });
+}
+
+describe('the theme of the Print preview', () => {
+  test('comes with every theme it extends', () => {
+    const { result } = renderPrintTheme(FILES);
+    expect(result.current).toMatchObject({ themePath: 'theme/brand-theme.yml', themeText: FILES['theme/brand-theme.yml'] });
+    expect(result.current.themeChain?.entries.map(({ name, state }) => [name, state])).toEqual([
+      ['default', 'loaded'],
+      ['./house.yml', 'loaded'],
+      ['theme/brand-theme.yml', 'loaded'],
+    ]);
+  });
+
+  test('is nothing while the Print style is not shown', () => {
+    expect(renderPrintTheme(null).result.current).toEqual({});
+  });
+
+  test('is nothing when the project has no theme', () => {
+    expect(renderPrintTheme({ 'main.adoc': '' }, '').result.current).toEqual({});
+  });
+
+  test('stays the same object while only the document is typed', () => {
+    const { result, rerender } = renderPrintTheme(FILES);
+    const first = result.current;
+    rerender({ files: { ...FILES, 'main.adoc': '= Document\n\nMore.\n' } });
+    expect(result.current).toBe(first);
+  });
+
+  test('follows a change to a theme it extends', () => {
+    const { result, rerender } = renderPrintTheme(FILES);
+    const first = result.current.themeChain;
+    rerender({ files: { ...FILES, 'theme/house.yml': 'extends: base\n' } });
+    expect(result.current.themeChain).not.toBe(first);
+    expect(result.current.themeChain?.entries[0].name).toBe('base');
+  });
+});

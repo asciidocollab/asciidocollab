@@ -22,7 +22,7 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { linter, lintGutter } from '@codemirror/lint';
 import { syntaxHighlighting, indentUnit } from '@codemirror/language';
 import { yaml } from '@codemirror/lang-yaml';
-import type { ThemeSettingDescriptor } from '@asciidocollab/shared';
+import type { SettingFact } from '@asciidocollab/shared/theme';
 import { lineNumbersWithFold } from '@/lib/codemirror/line-fold-gutter';
 import { asciidocTheme } from '@/lib/codemirror/asciidoc-theme';
 import { searchPanelTheme } from '@/lib/codemirror/search-panel-theme';
@@ -30,7 +30,7 @@ import { minimapExtension } from '@/lib/codemirror/editor-extensions';
 import { createThemeKeyCompletionSource } from '@/lib/codemirror/completions/theme-key';
 import { createThemeDiagnosticsSource } from '@/lib/codemirror/theme/theme-diagnostics';
 import { createThemeKeyHover } from '@/lib/codemirror/theme/theme-key-hover';
-import { createThemeValueWidgets } from '@/lib/codemirror/theme/theme-value-widgets';
+import { createThemeValueWidgets, type OpenThemeValue } from '@/lib/codemirror/theme/theme-value-widgets';
 import { themeYamlHighlightStyle } from '@/lib/codemirror/theme/theme-yaml-highlight';
 
 /**
@@ -64,7 +64,9 @@ export interface BuildThemeEditorExtensionsOptions {
    * The theme settings completion may offer, widened by whatever extensions the project has enabled.
    * Read lazily so enabling one widens completion without a remount (invariant D5).
    */
-  getThemeSettings: () => readonly ThemeSettingDescriptor[];
+  getThemeSettings: () => readonly SettingFact[];
+  /** Opens the control of a value, for a press on its button or `Alt-Enter` on its line. */
+  openThemeValue: OpenThemeValue;
   /** True on the collab path: native history is omitted, as the Yjs UndoManager owns undo. */
   collabActive: boolean;
   /** The collaboration binding extension, when present. */
@@ -88,6 +90,7 @@ export function buildThemeEditorExtensions(
     softWrap,
     minimapEnabled,
     getThemeSettings,
+    openThemeValue,
     collabActive,
     collabExtension,
     hookExtensions = [],
@@ -120,9 +123,9 @@ export function buildThemeEditorExtensions(
     // The lint source reads the SAME getter completion does, so a key an enabled extension
     // contributes is offered and accepted by one decision rather than two that can disagree.
     linter(createThemeDiagnosticsSource(getThemeSettings)),
-    // Inline colour swatches and font samples, revealed as raw text wherever the cursor sits. Same
-    // getter again, so an extension's contributed colour key gets a swatch like any built-in one.
-    createThemeValueWidgets(getThemeSettings),
+    // A button behind each value, with the colour on it when it is one. Same getter again, so an
+    // extension's contributed colour key gets a swatch like any built-in one.
+    createThemeValueWidgets(getThemeSettings, openThemeValue),
     compartments.minimap.of(minimapEnabled ? minimapExtension() : []),
     autocompletion({ override: [createThemeKeyCompletionSource(getThemeSettings)] }),
     // The same getter again, so a key an enabled extension contributes is offered, accepted AND

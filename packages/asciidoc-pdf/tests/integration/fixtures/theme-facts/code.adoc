@@ -1,0 +1,28 @@
+= Title
+:reproducible:
+:experimental:
+:icons: font
+:source-highlighter: rouge
+:noheader:
+:nofooter:
+
+Text.
+
+.Listing caption AVA To
+[source,ruby,linenums,highlight=2]
+----
+puts "one" # <1>
+puts "two" # <2>
+----
+<1> First callout AVA To
+<2> Second callout
+
+.Literal caption AVA To
+....
+literal text
+....
+
+[%linenums,ruby]
+----
+puts 1
+----

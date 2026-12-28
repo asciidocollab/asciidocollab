@@ -25,6 +25,8 @@ export interface TooltipProperties {
   // The one element the tooltip belongs to. It must accept a ref and pointer/focus handlers.
   children: React.ReactElement;
   side?: "top" | "right" | "bottom" | "left";
+  // For a child that can have the focus while the content comes or goes: it stays the same element and keeps the focus.
+  comesAndGoes?: boolean;
 }
 
 /** Keys that move the focus from control to control. */
@@ -45,12 +47,23 @@ if (typeof document !== "undefined") {
  * The app's one tooltip. Replaces the native `title` on controls, which keyboard and touch users never
  * see. Works without a surrounding provider too, so a component can be rendered on its own.
  */
-export function Tooltip({ content, children, side = "bottom" }: TooltipProperties) {
+export function Tooltip({ content, children, side = "bottom", comesAndGoes = false }: TooltipProperties) {
   const provided = React.useContext(HasProvider);
-  if (!content) return children;
+  const [open, setOpen] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = React.useState<HTMLElement | null>(null);
+  // Nobody says that it closes when its text goes. It must not come back by itself with the next text.
+  if (open && !content) setOpen(false);
+  if (!content && !comesAndGoes) return children;
+  const changeOpen = (next: boolean) => {
+    // The browser draws a panel in its top layer above everything else, so the tooltip has to be in the panel.
+    if (next) setPanel(trigger.current?.closest<HTMLElement>("[popover]") ?? null);
+    setOpen(next);
+  };
   const tooltip = (
-    <TooltipPrimitive.Root>
+    <TooltipPrimitive.Root open={open && Boolean(content)} onOpenChange={changeOpen}>
       <TooltipPrimitive.Trigger
+        ref={trigger}
         asChild
         onFocus={(event) => {
           if (!movingFocus) event.preventDefault();
@@ -58,7 +71,7 @@ export function Tooltip({ content, children, side = "bottom" }: TooltipPropertie
       >
         {children}
       </TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Portal container={panel}>
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}

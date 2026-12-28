@@ -605,15 +605,28 @@ function substituteReferences(
  * @returns The key holding its value, or undefined when nothing does.
  */
 function resolvedVariableKey(name: string, values: ReadonlyMap<string, unknown>): string | undefined {
-  if (values.has(name)) return name;
-  for (const [deprecated, current] of Object.entries(DEPRECATED_THEME_CATEGORIES)) {
-    if (name.startsWith(`${deprecated}_`)) {
-      const replaced = current + name.slice(deprecated.length);
-      if (values.has(replaced)) return replaced;
-    }
-  }
-  const renamed = Object.hasOwn(DEPRECATED_THEME_KEYS, name) ? DEPRECATED_THEME_KEYS[name] : undefined;
-  return renamed !== undefined && values.has(renamed) ? renamed : undefined;
+  return lookedUpNames(name).find((candidate) => values.has(candidate));
+}
+
+/** The names the loader looks a reference up by, in its order: as written, then with an older name replaced. */
+function lookedUpNames(name: string): readonly string[] {
+  const renamed = Object.entries(DEPRECATED_THEME_CATEGORIES).flatMap(([deprecated, current]) => (name.startsWith(`${deprecated}_`) ? [current + name.slice(deprecated.length)] : []));
+  return [name, ...renamed, ...(Object.hasOwn(DEPRECATED_THEME_KEYS, name) ? [DEPRECATED_THEME_KEYS[name]] : [])];
+}
+
+/**
+ * The values that a value is calculated from, for working it out by itself.
+ *
+ * A theme can have tens of thousands of values. Passing all of them for every one that is worked out
+ * would take the square of that time.
+ *
+ * @param value - A value as the document wrote it.
+ * @param values - All values of the theme, by flat key.
+ * @returns Only those it refers to, under the names they have there.
+ */
+export function referencedValues(value: unknown, values: ReadonlyMap<string, unknown>): ReadonlyMap<string, unknown> {
+  const keys = themeReferences(value).flatMap((name) => resolvedVariableKey(name, values) ?? []);
+  return new Map(keys.map((key) => [key, values.get(key)]));
 }
 
 /** Expand every `$reference` in one string against the values resolved so far. */
@@ -869,6 +882,8 @@ export interface ResolvableEntry {
    * reached FIRST and does not call it — see {@link colourLoadedByTheLoader}.
    */
   readonly math?: boolean;
+  /** The admonition icon whose first property this is. Its other properties are dropped. */
+  readonly startsIcon?: string;
   /** The line the document wrote this setting on, for attributing a failure to it. */
   readonly line?: number;
 }
@@ -1031,6 +1046,21 @@ function colourRaisesAtLoad(entry: ResolvableEntry, value: unknown): boolean {
   return colourRefusedAtLoad(value);
 }
 
+/** What the renderer reads of an admonition icon, which it holds as one value. */
+const ADMONITION_ICON_PROPERTIES = ['image', 'name', 'stroke_color', 'size'];
+
+/**
+ * The names of the values that a value is calculated from. One written with an older name of a setting
+ * is there with the present name as well, since the loader finds that setting by either.
+ *
+ * @param value - A value as the document wrote it.
+ * @returns The flat keys, as the loader looks them up.
+ */
+export function themeReferences(value: unknown): readonly string[] {
+  if (Array.isArray(value)) return value.flatMap((part) => themeReferences(part));
+  return typeof value === 'string' ? [...value.matchAll(VARIABLE)].flatMap(([, name]) => lookedUpNames(name.replaceAll('-', '_'))) : [];
+}
+
 /**
  * Resolve a list of theme entries over an existing set of values.
  *
@@ -1066,6 +1096,9 @@ export function resolveThemeValues(
 
   for (const entry of entries) {
     budget.perEntry = MAX_EXPANDED_VALUE_LENGTH;
+    if (entry.startsIcon !== undefined) {
+      for (const property of ADMONITION_ICON_PROPERTIES) values.delete(`${entry.startsIcon}_${property}`);
+    }
     // Colours and content strings are expanded but never evaluated: `+`/`-` inside them are text,
     // and running arithmetic over a colour is how `000000` would become the number zero.
     const math = entry.math ?? (!entry.key.endsWith('_color') && !entry.key.endsWith('_content'));
@@ -1197,7 +1230,7 @@ export function resolveThemeValues(
  * @param value - A resolved setting, or undefined where the cascade holds none.
  * @returns Whether `||=` would leave it as it is.
  */
-function setInRuby(value: unknown): boolean {
+export function setInRuby(value: unknown): boolean {
   return value !== undefined && value !== null && value !== false;
 }
 

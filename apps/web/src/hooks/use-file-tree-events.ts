@@ -80,14 +80,15 @@ export interface ProjectEventHandlers {
  * Subscribes to the project's SSE event stream via a SharedWorker (one SSE connection shared across
  * all tabs) and dispatches each {@link ProjectEventDto} to the matching handler by its `type`.
  *
- * @param projectId - The project whose event stream to subscribe to.
+ * @param projectId - The project whose event stream to subscribe to, or undefined for none.
  * @param handlers - Per-type callbacks; only the provided ones fire.
  */
-export function useFileTreeEvents(projectId: string, handlers: ProjectEventHandlers): void {
+export function useFileTreeEvents(projectId: string | undefined, handlers: ProjectEventHandlers): void {
   const handlersReference = useRef(handlers);
   handlersReference.current = handlers;
 
   useEffect(() => {
+    if (projectId === undefined) return;
     const handleMessage = (message: MessageEvent) => {
       const data = message.data;
       // One port carries every project this page listens to. A worker still running from before an
