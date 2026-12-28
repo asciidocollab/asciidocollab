@@ -51,8 +51,8 @@ export default defineConfig({
   // and reports which assertion failed. A ceiling that truncates a real failure is worse than none.
   //
   // The job budget it sits under is .github/workflows/ci.yml's `pdf-parity` job (`timeout-minutes:
-  // 20`), which also has to cover checkout, install, the workspace build and the engine restore —
-  // none of which this limit sees. The ~10-minute gap between the two is what keeps the diagnostic.
+  // 35`), which also has to cover checkout, install, the workspace build, the engine restore and the
+  // engine's own tests, none of which this limit sees. The gap between the two keeps the diagnostic.
   globalTimeout: 10 * 60 * 1000,
   // On CI the `line` reporter's output exists only in the job log, and the job log is exactly what a
   // triager does not have once the run has scrolled past — so the workflow's "Upload Playwright

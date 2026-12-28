@@ -236,6 +236,15 @@ describe('themeDiagnostics — names that do nothing', () => {
     ]);
     expect(themeDiagnostics('role:\n  my-role:\n    font-color: FF0000')).toEqual([]);
   });
+
+  it('reports a role whose hyphen the PDF changes, because its name is in one word with the setting', () => {
+    expect(messages('role_big-red_font-color: FF0000\nrole_big-red_font-size: 12')).toEqual([
+      'The PDF reads this as the role “big_red” and ignores it. Write “big-red” on a line of its own under “role”.',
+    ]);
+    expect(messages('role_line-through_text-decoration: none')).toHaveLength(1);
+    expect(messages('role:\n  big-red_font-color: FF0000')).toEqual([]);
+    expect(messages('role_red_font-color: FF0000')).toEqual([]);
+  });
 });
 
 describe('themeDiagnostics — values it deliberately does not judge', () => {

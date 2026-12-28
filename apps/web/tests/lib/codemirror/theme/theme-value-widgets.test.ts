@@ -42,6 +42,13 @@ describe('themeValuePlaces', () => {
     ]);
   });
 
+  it('names a role whose name is in one word with its setting as the PDF stores it', () => {
+    expect(places('role_big-red_font-color: FF0000\nrole:\n  big-red_font-color: 00FF00\n').map(({ settingKey, name }) => [settingKey, name])).toEqual([
+      ['role.big_red.font-color', expect.stringContaining('big_red')],
+      ['role.big-red.font-color', expect.stringContaining('big-red')],
+    ]);
+  });
+
   it('puts a button behind every value that has a control, in the order of the file', () => {
     const text = 'page:\n  layout: portrait\nbase:\n  font-family: Noto Serif\n  font-color: 333333\nlink:\n  font-color: 428BCA';
     expect(marked(text)).toBe('page:\n  layout: portrait|\nbase:\n  font-family: Noto Serif|\n  font-color: 333333|\nlink:\n  font-color: 428BCA|');

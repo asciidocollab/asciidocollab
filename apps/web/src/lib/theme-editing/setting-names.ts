@@ -1,7 +1,7 @@
 /**
  * @file The names that members give to roles and to kinds of admonitions.
  */
-import { ADMONITION_TYPES, findSetting, SETTING_FAMILIES, type EffectiveSetting, type SettingFact, type SettingGroupId, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
+import { ADMONITION_TYPES, findSetting, SETTING_FAMILIES, type EffectiveSetting, type FoundSetting, type SettingFact, type SettingGroupId, type ThemeDefinition, type ThemeSource } from '@asciidocollab/shared/theme';
 
 /** What a chosen name can be for. */
 export type NameFamily = 'role' | 'admonition';
@@ -62,6 +62,22 @@ export function nameIn({ key, path, text }: Pick<ThemeDefinition, 'key' | 'path'
     from += segment.length + 1;
   }
   return undefined;
+}
+
+/**
+ * Tell how the renderer stores the name in a setting that is known.
+ *
+ * It keeps the hyphens of a role only when the role has a line of its own under `role`. In a name that is one
+ * word from `role` on, and in every kind of admonition, it makes them underscores.
+ *
+ * @param definition - The line.
+ * @param found - The setting that the line sets.
+ * @returns The name, or `undefined` for a setting without one.
+ */
+export function storedName({ key }: Pick<ThemeDefinition, 'key'>, { fact, family }: FoundSetting): string | undefined {
+  if (family === undefined) return undefined;
+  const from = fact.key.indexOf('<name>');
+  return key.slice(from, from + family.length);
 }
 
 /** The names of a family that can be chosen, each once and by name. */

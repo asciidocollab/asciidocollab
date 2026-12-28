@@ -26,23 +26,24 @@ env:
 # hangs — a Playwright run that never returns, a container that never becomes ready — otherwise sits
 # there burning a runner and holding the queue for the rest of the day, and is killed at the end with
 # no report to show for it. The budgets are sized off observed green runs (quality ~4m, unit ~4m,
-# integration ~2m, pdf-parity ~3m, render-equivalence ~5m, docker ~4m, e2e ~10m) with room for the
+# integration ~2m, pdf-parity ~12m, render-equivalence ~5m, docker ~4m, e2e ~10m) with room for the
 # slower paths that failures
 # legitimately take, so a timeout means "this is not coming back" rather than "this was busy".
 #
 # The pdf-parity figure is the one that has been re-measured since: the suite is now 201 tests in 16
 # files (26 reference-parity renders plus 166 print-fidelity assertions), and the Playwright phase
-# alone runs in 67 s of wall clock on a warm engine with one worker. The ~3m above is the whole job —
-# install, workspace build and engine restore included — and the 20-minute budget is unchanged, but
-# the run is no longer bounded ONLY by that budget: apps/web/playwright.pdf-parity.config.ts now
-# carries a 10-minute `globalTimeout` sized from that measurement.
+# alone runs in 67 s of wall clock on a warm engine with one worker. The rest of the job is install,
+# workspace build, engine restore and the engine's own tests, which render each setting of a theme
+# with right and wrong values and take most of the time. The Playwright phase has a limit of its own:
+# apps/web/playwright.pdf-parity.config.ts carries a 10-minute `globalTimeout` sized from that
+# measurement.
 #
 # A timeout here is the OUTER bound and a blunt one: the runner kills the job, so nothing after the
 # failing step runs and no artifact is uploaded. Where a tool can bound itself and still report — the
 # Playwright `globalTimeout` in each of the three configs — that limit is set lower on purpose, so the
 # self-imposed stop wins and leaves an HTML report behind to explain what was still running. All three
 # stack-free/stack-backed configs now carry one; the two standalone ones did not, which meant a
-# 20-minute (pdf-parity) or 25-minute (render-equivalence) runner kill was their only ceiling.
+# 35-minute (pdf-parity) or 25-minute (render-equivalence) runner kill was their only ceiling.
 jobs:
   # ── Provenance: every commit in a pull request is signed ──────────────────
   # Asks GitHub, which knows every contributor's signing keys, rather than the runner's git, which

@@ -15,6 +15,7 @@ import type { Diagnostic } from '@codemirror/lint';
 import type { EditorView } from '@codemirror/view';
 import { canonicalThemeKey, findSetting, judgeKey, judgeName, judgeValue, SETTING_FAMILIES, type FoundSetting, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
 import { openThemeSource, readOpenTheme, settingsWithPlace, type OpenThemeSource } from '@/lib/codemirror/theme/theme-source-field';
+import { storedName } from '@/lib/theme-editing/setting-names';
 import { nameProblemText, notAcceptedText } from '@/lib/theme-editing/setting-text';
 
 /** A tab in the indentation, which YAML forbids outright and which silently breaks nesting. */
@@ -68,9 +69,15 @@ function checkSyntax({ problem }: OpenThemeSource, file: Text): Diagnostic[] {
 }
 
 /** What is wrong with the name of a role or an admonition, or nothing. */
-function checkName({ keyFrom, keyTo }: ThemeDefinition, { fact, family }: FoundSetting): Diagnostic | null {
+function checkName(definition: ThemeDefinition, found: FoundSetting): Diagnostic | null {
+  const { keyFrom, keyTo } = definition;
+  const { fact, family } = found;
   const kind = SETTING_FAMILIES.find(({ prefixes }) => prefixes.some((prefix) => fact.key.startsWith(prefix)))?.id;
   if (family === undefined || kind === undefined) return null;
+  const stored = storedName(definition, found);
+  if (kind === 'role' && stored !== undefined && stored !== family) {
+    return at(keyFrom, keyTo, 'warning', `The PDF reads this as the role “${stored}” and ignores it. Write “${family}” on a line of its own under “role”.`);
+  }
   const problem = judgeName(kind, family);
   if (problem !== 'underscore' && problem !== 'hyphen') return null;
   return at(keyFrom, keyTo, 'warning', `The PDF ignores the ${kind} “${family}”. ${nameProblemText(kind, problem)}`);

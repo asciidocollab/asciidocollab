@@ -12,6 +12,7 @@
 import { RangeSetBuilder, StateEffect, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, closeHoverTooltips, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { judgeKey, judgeValue, type SettingFact, type ThemeDefinition } from '@asciidocollab/shared/theme';
+import { storedName } from '@/lib/theme-editing/setting-names';
 import { settingName } from '@/lib/theme-editing/setting-text';
 import { screenColour } from '@/lib/theme-editing/theme-palette';
 import { openThemeSource, settingsWithPlace, themeSourceField } from './theme-source-field';
@@ -64,7 +65,8 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     if (definition.replacedBy !== undefined) continue;
     const found = judgeKey(definition.path.join('.'), contributed);
     if (found.state !== 'known') continue;
-    const { fact, family } = found;
+    const { fact } = found;
+    const family = storedName(definition, found);
     const [{ kind }] = fact.forms;
     if (kind === 'map' || kind === 'unknown') continue;
     const written = definition.text.trim();
@@ -73,9 +75,8 @@ export function themeValuePlaces(state: EditorState, contributed: readonly Setti
     const colour = kind === 'colour' && isKnown ? colourOf(fact, definition.value) : undefined;
     const fontName = kind === 'font' && typeof definition.value === 'string' && !definition.value.startsWith('$') ? definition.value : '';
     places.push({
-      // The renderer stores the name of an admonition with underscores, and that of a role as it is.
-      settingKey: family === undefined ? fact.key : fact.key.replace('<name>', fact.key.startsWith('role.') ? family : family.replaceAll('-', '_')),
-      name: settingName(found),
+      settingKey: family === undefined ? fact.key : fact.key.replace('<name>', family),
+      name: settingName({ fact, family }),
       at: behindValue(definition, state.doc),
       ...(colour === undefined ? {} : { colour }),
       ...(fontName === '' || written === '' ? {} : { font: { from: definition.valueFrom, to: definition.valueFrom + definition.text.trimEnd().length, family: fontName } }),
