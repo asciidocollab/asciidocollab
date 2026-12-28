@@ -40,6 +40,8 @@ const CASES = [
   { id: 'with an escape for a space', themePath: 'house-theme.yml', theme: themeWith('my%20fonts/Brand%20Sans.ttf') },
   { id: 'below a theme in a folder with a comma, a semicolon and a percent sign', themePath: `${ODD_FOLDER}/house-theme.yml`, theme: themeWith('fonts/Brand.ttf') },
   { id: 'in such a folder, by its name alone', themePath: `${ODD_FOLDER}/house-theme.yml`, theme: themeWith('Only here.ttf') },
+  { id: 'that comes with the renderer', themePath: 'house-theme.yml', theme: themeWith('GEM_FONTS_DIR/notosans-regular-subset.ttf') },
+  { id: 'that every PDF reader has', themePath: 'house-theme.yml', theme: 'extends: default\nbase:\n  font-family: Times-Roman\n' },
   { id: 'by its name alone', themePath: 'house-theme.yml', theme: themeWith('Brand.ttf') },
 ];
 

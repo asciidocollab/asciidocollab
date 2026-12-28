@@ -20,6 +20,7 @@ function open(start: string, projectFonts?: ProjectFontChoices, inline = false) 
 }
 
 const box = () => screen.getByRole('combobox', { name: 'Text, font' });
+const builtIn = () => within(screen.getByRole('group', { name: 'Built-in fonts' })).getAllByRole('option').map((option) => option.textContent?.replace(/For Western.*/, ''));
 const file = () => screen.getByTestId('file').textContent;
 
 beforeEach(() => load.mockClear());
@@ -49,7 +50,7 @@ describe('choosing a font', () => {
     openOptions(box());
     // It is one of the theme now, and is not offered a second time.
     expect(screen.getAllByRole('option', { name: 'Brand' })).toHaveLength(1);
-    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Fonts in this project' })).toBeNull();
   });
 
   it('says nothing of styles for a font that has them all, nor of a project it does not know', () => {
@@ -60,7 +61,49 @@ describe('choosing a font', () => {
     unmount();
     open('extends: default\n');
     openOptions(box());
-    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Fonts in this project' })).toBeNull();
+  });
+
+  it('offers the built-in fonts for text, and says which letters the standard ones have', () => {
+    open('extends: default\n', choices());
+    openOptions(box());
+    expect(builtIn()).toEqual(['Noto Sans', 'Helvetica', 'Times-Roman', 'Courier']);
+    expect(screen.getByRole('option', { name: 'Helvetica' })).toHaveAccessibleDescription('For Western European text. The PDF shows other letters as “¬”.');
+  });
+
+  it('declares Noto Sans as it is picked, and keeps the fonts there are', () => {
+    open('extends: default\n');
+    pickOption(box(), 'Noto Sans');
+    expect(file()).toBe(
+      'extends: default\nfont:\n  catalog:\n    merge: true\n    Noto Sans:\n      normal: GEM_FONTS_DIR/notosans-regular-subset.ttf\n      bold: GEM_FONTS_DIR/notosans-bold-subset.ttf\n      italic: GEM_FONTS_DIR/notosans-italic-subset.ttf\n      bold_italic: GEM_FONTS_DIR/notosans-bold_italic-subset.ttf\nbase:\n  font-family: Noto Sans\n',
+    );
+    expect(box()).toHaveTextContent(/^Noto Sans$/);
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'Noto Serif' })).toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: 'Noto Sans' })).toHaveLength(1);
+    expect(builtIn()).toEqual(['Helvetica', 'Times-Roman', 'Courier']);
+  });
+
+  it('has Noto Sans among the fonts of a theme whose parent declares it', () => {
+    open('extends: default-sans\n');
+    openOptions(box());
+    expect(within(screen.getByRole('group', { name: 'Fonts of this theme' })).getByRole('option', { name: 'Noto Sans' })).toBeInTheDocument();
+    expect(builtIn()).not.toContain('Noto Sans');
+  });
+
+  it('only names a standard font, and shows it as chosen', () => {
+    open('extends: default\n', choices());
+    pickOption(box(), 'Times-Roman');
+    expect(file()).toBe('extends: default\nbase:\n  font-family: Times-Roman\n');
+    openOptions(box());
+    expect(screen.getByRole('option', { name: 'Times-Roman' })).toHaveAttribute('data-state', 'checked');
+  });
+
+  it('lists a font once that a theme declares under the name of a standard one', () => {
+    open("extends: default\nfont:\n  catalog:\n    merge: true\n    Courier: fonts/n.ttf\n", choices());
+    openOptions(box());
+    expect(screen.getAllByRole('option', { name: 'Courier' })).toHaveLength(1);
+    expect(builtIn()).not.toContain('Courier');
   });
 
   it('says which copy of a font each one is', () => {

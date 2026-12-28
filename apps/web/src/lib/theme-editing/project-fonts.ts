@@ -72,6 +72,20 @@ const RENDERER_FILES: ReadonlySet<string> = new Set(
   [...BUNDLED_THEMES.values()].flatMap((theme) => [...theme.matchAll(/GEM_FONTS_DIR\/([\w.-]+)/g)].map(([, file]) => file)),
 );
 
+/** The font for text among those files that the default theme does not declare. */
+export const NOTO_SANS: DeclaredFont = {
+  name: 'Noto Sans',
+  paths: {
+    normal: `${RENDERER_FONTS}/notosans-regular-subset.ttf`,
+    bold: `${RENDERER_FONTS}/notosans-bold-subset.ttf`,
+    italic: `${RENDERER_FONTS}/notosans-italic-subset.ttf`,
+    boldItalic: `${RENDERER_FONTS}/notosans-bold_italic-subset.ttf`,
+  },
+};
+
+/** The fonts for text that every PDF reader has, so that a theme only names them. The other two hold signs. */
+export const STANDARD_TEXT_FONTS: readonly string[] = ['Helvetica', 'Times-Roman', 'Courier'];
+
 /** The files the renderer can embed, the best kind first. It stops at any other. */
 const USABLE_EXTENSIONS: readonly string[] = ['.ttf', '.otf', '.woff2'];
 

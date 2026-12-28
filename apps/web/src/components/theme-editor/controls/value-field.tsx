@@ -9,7 +9,7 @@ import { Stepper, StepperInput } from '@/components/ui/stepper';
 import { useAdjustment } from '@/hooks/use-adjustment';
 import { isHexColour, printColour } from '@/lib/colour/hsv';
 import type { ProjectFontChoices } from '@/hooks/use-project-fonts';
-import { hasFiles, missingFiles, replacedStyles, type ProjectFont } from '@/lib/theme-editing/project-fonts';
+import { hasFiles, missingFiles, NOTO_SANS, replacedStyles, STANDARD_TEXT_FONTS, type DeclaredFont, type ProjectFont } from '@/lib/theme-editing/project-fonts';
 import { fontFilesText, fontOutOfReachText, replacedStylesText } from '@/lib/theme-editing/setting-text';
 import { amountOf, steppedText, usedText, type FieldForm, type ShownValue } from '@/lib/theme-editing/setting-input';
 import { cn } from '@/lib/utilities';
@@ -61,11 +61,11 @@ interface ValueFieldProperties extends FieldBasics {
    */
   onFont: (name: string) => void;
   /**
-   * Called with a font of the project that the theme may not have yet.
+   * Called with a font that the theme may not have yet: one of the project, or one that comes with the renderer.
    *
    * @param font - The font to declare and use.
    */
-  onProjectFont?: (font: ProjectFont) => void;
+  onProjectFont?: (font: DeclaredFont) => void;
 }
 
 const TRANSPARENT = 'transparent';
@@ -210,7 +210,11 @@ export function OptionsField({ options, chosen, text, onChoose, label, inline, d
 const PROJECT = 'project/';
 const LOOKING = 'project/ looking';
 const UNUSABLE = 'project/ unusable/';
+/** Tells a font of the renderer that the theme has to declare from one it has. */
+const UNDECLARED = 'renderer/';
 const THEME_GROUP = 'Fonts of this theme';
+const BUILT_IN_GROUP = 'Built-in fonts';
+const STANDARD_FONT_NOTE = 'For Western European text. The PDF shows other letters as “¬”.';
 const PROJECT_GROUP = 'Fonts in this project';
 
 /** What is said below a font of the project: which copy it is, and the styles it lacks. */
@@ -231,12 +235,19 @@ function projectOptions({ families, projectFonts }: ControlTheme): SelectOption[
   ];
 }
 
+/** The fonts for text that need no file of the project, without those the theme has. */
+function builtInOptions(families: readonly ThemeFontFamily[], canDeclare: boolean): SelectOption[] {
+  return [
+    ...(canDeclare && !families.some((family) => hasFiles(family, NOTO_SANS)) ? [{ value: UNDECLARED + NOTO_SANS.name, label: NOTO_SANS.name, group: BUILT_IN_GROUP, onlyFromList: true }] : []),
+    ...STANDARD_TEXT_FONTS.filter((name) => !families.some((family) => family.name === name)).map((name) => ({ value: name, label: name, group: BUILT_IN_GROUP, description: STANDARD_FONT_NOTE })),
+  ];
+}
+
 function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: ValueFieldProperties) {
   const { families, path, projectFonts, basedOnThis } = basics.theme;
   const files = projectFonts?.files;
   const missing = (family: ThemeFontFamily) => (files === undefined ? [] : missingFiles(family, path, files));
-  const own = onProjectFont === undefined ? [] : projectOptions(basics.theme);
-  const group = own.length === 0 ? {} : { group: THEME_GROUP };
+  const others = [...builtInOptions(families, onProjectFont !== undefined), ...(onProjectFont === undefined ? [] : projectOptions(basics.theme))];
   const current = families.find(({ name }) => name === shown.text);
   const lacking = current === undefined ? [] : missing(current);
   const isKnown = current !== undefined && lacking.length === 0;
@@ -246,11 +257,11 @@ function FontValue({ shown, onFont, onProjectFont, form: _form, ...basics }: Val
     <div className="min-w-0 space-y-2" onFocus={projectFonts?.load} onPointerEnter={projectFonts?.load}>
       <OptionsField
         {...basics}
-        options={[...families.map((family) => ({ value: family.name, label: family.name, ...group, ...(missing(family).length > 0 ? { unavailable: 'file missing' } : {}) })), ...own]}
-        chosen={isKnown ? shown.text : undefined}
+        options={[...families.map((family) => ({ value: family.name, label: family.name, group: THEME_GROUP, ...(missing(family).length > 0 ? { unavailable: 'file missing' } : {}) })), ...others]}
+        chosen={isKnown || (current === undefined && STANDARD_TEXT_FONTS.includes(shown.text)) ? shown.text : undefined}
         text={isKnown || BUILT_IN_FONTS.has(shown.text) || shown.text === '' ? shown.text : `${shown.text} (not available)`}
         onChoose={(value) => {
-          const font = projectFonts?.fonts.find(({ name }) => value === PROJECT + name);
+          const font = value === UNDECLARED + NOTO_SANS.name ? NOTO_SANS : projectFonts?.fonts.find(({ name }) => value === PROJECT + name);
           if (font === undefined) onFont(value);
           else onProjectFont?.(font);
         }}

@@ -217,7 +217,7 @@ A member creates a theme file. It contains only a line saying that it builds on 
 - **FR-008a**: Members MUST be able to change the settings of names an author invents, such as roles and custom admonitions, and to add, rename and remove such names in the Design view. Any number of names MUST stay easy to search, and each MUST be listed once. A name that already exists in the theme or its parents, also when only capitals differ, MUST be refused. Which characters a name may have MUST follow the renderer, which differs between roles and admonitions. Renaming MUST be one undo step, MUST keep the values, and MUST tell the member that documents using the old name are not changed. Adding a name MUST NOT change the file before a first value is set. A name the renderer could not use MUST be refused with the reason.
 - **FR-009**: Members MUST be able to search settings by plain name, description and theme setting name.
 - **FR-010**: Input the renderer would not accept MUST be refused with a reason, without changing the file.
-- **FR-011**: The font control MUST offer the fonts the theme can use and, separately, the font families found among the project's files. It MUST show a font named in the file that is not available as unavailable.
+- **FR-011**: The font control MUST offer, in separate groups, the fonts of the theme, the built-in fonts for text (Noto Sans, Helvetica, Times-Roman and Courier) and the font families found among the project's files. Picking Noto Sans MUST declare it as FR-011a says for a project font. Helvetica, Times-Roman and Courier MUST say that they only have Western European letters. It MUST show a font named in the file that is not available as unavailable.
 
 **Editing the file**
 

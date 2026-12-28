@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { declareFont, distinctName, groupProjectFonts, hasFiles, identifyFont, missingFiles, pathFromTheme, replacedStyles, type ProjectFontFamily, type ProjectFonts } from '@/lib/theme-editing/project-fonts';
+import { BUILT_IN_FONTS, BUNDLED_THEMES, readThemeSource } from '@asciidocollab/shared/theme';
+import { declareFont, distinctName, groupProjectFonts, hasFiles, identifyFont, missingFiles, NOTO_SANS, pathFromTheme, replacedStyles, STANDARD_TEXT_FONTS, type ProjectFontFamily, type ProjectFonts } from '@/lib/theme-editing/project-fonts';
 
 const FIXTURES = path.join(__dirname, '../../../e2e/pdf-parity/print-fidelity/fixtures/project-font/source');
 const WEB_FONTS = path.join(__dirname, '../../../../../packages/asciidoc-pdf/assets/base14-fonts');
@@ -277,5 +278,16 @@ describe('the fonts of a theme', () => {
     const font = { name: 'Other', paths: { normal: '../fonts/n.ttf', bold: 'b.ttf', italic: '../fonts/n.ttf', boldItalic: 'b.ttf' } };
     expect(hasFiles(FILE_FOR_ALL, font)).toBe(true);
     expect(hasFiles({ name: 'Brand', styles: { normal: '../fonts/n.ttf' } }, font)).toBe(false);
+  });
+});
+
+describe('the built-in fonts', () => {
+  it('names Noto Sans as the theme that comes with it does', () => {
+    const { families } = readThemeSource(BUNDLED_THEMES.get('default-sans') ?? '');
+    expect(families.some((family) => family.name === NOTO_SANS.name && hasFiles(family, NOTO_SANS))).toBe(true);
+  });
+
+  it('has only standard fonts that the renderer knows', () => {
+    expect(STANDARD_TEXT_FONTS.every((name) => BUILT_IN_FONTS.has(name))).toBe(true);
   });
 });
