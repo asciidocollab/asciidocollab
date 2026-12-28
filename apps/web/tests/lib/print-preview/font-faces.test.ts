@@ -104,6 +104,12 @@ describe('where each face comes from', () => {
     }
   });
 
+  test('a built-in font that the theme names without having it is reported, as the export stops there', () => {
+    const plan = planFontFaces([{ family: NOTO_SANS.name, declaredByTheme: false, declaredFaces: {} }]);
+    expect(plan.faces).toEqual([]);
+    expect(plan.diagnostics.map(({ resource }) => resource)).toEqual([NOTO_SANS.name]);
+  });
+
   test('a file of the renderer is what is drawn, also under the name of another of its families', () => {
     const plan = planFontFaces([{ family: 'Noto Serif', declaredByTheme: true, declaredFaces: { normal: NOTO_SANS.paths.bold } }]);
     expect(plan.faces.find(({ style }) => style === 'normal')?.url).toBe(`${CATALOGUE_FONT_BASE}noto-sans-bold.woff2`);

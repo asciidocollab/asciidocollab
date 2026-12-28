@@ -172,7 +172,9 @@ export type KeyJudgement =
 const SIDE = /_(?:top|right|bottom|left)(?=$|_width$|_color$|_style$)/;
 
 /** A key as the renderer reads it: capitals count, except in the name the author chose. */
-function inSmallLetters(key: string, { fact, family }: FoundSetting): string {
+function asRead(key: string, { fact, family }: FoundSetting): string {
+  // An extension reads the name as its manifest has it, which can have capitals.
+  if (fact.contributedBy !== undefined) return key.replaceAll(/[.-]/g, '_') === fact.key.replaceAll(/[.-]/g, '_') ? key : fact.key;
   if (family === undefined) return key.toLowerCase();
   // The words before the name can have the same letters in them. The list of fonts has no place for a name in its key.
   const at = key.indexOf(family, fact.key.includes('<name>') ? fact.key.indexOf('<name>') : fact.key.length + 1);
@@ -203,7 +205,7 @@ function sidesOf(canonical: string): SettingFact | undefined {
 export function judgeKey(key: string, facts?: readonly SettingFact[]): KeyJudgement {
   const found = findSetting(key, facts);
   if (found) {
-    const current = inSmallLetters(key, found);
+    const current = asRead(key, found);
     return current === key ? { state: 'known', ...found } : { state: 'other-name', use: current };
   }
   const canonical = canonicalThemeKey(key);

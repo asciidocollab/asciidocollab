@@ -90,7 +90,10 @@ export function ColourArea({ label, value, swatches, onChange, onChangeEnd }: Co
       if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(next, event.key)) return;
       event.preventDefault();
       isKeyDown.current = true;
-      pick(next[event.key]);
+      const moved = next[event.key];
+      // At the end of a part, or along the hues of a grey, the colour stays and is no choice.
+      if (hsvToHex(moved) === value?.toUpperCase()) setPicked(moved);
+      else pick(moved);
     },
     onKeyUp: (event: React.KeyboardEvent) => {
       if (!event.key.startsWith("Arrow")) return;

@@ -107,6 +107,17 @@ describe('ColourArea', () => {
     expect(hue).toHaveAttribute('aria-valuetext', '10 degrees');
   });
 
+  it.each([
+    ['333333', HUE, 'ArrowRight'],
+    ['ff0000', AREA, 'ArrowRight'],
+    ['000000', AREA, 'ArrowDown'],
+  ])('picks nothing when a key leaves %s as it is', (value, name, key) => {
+    const onChange = jest.fn();
+    render(<ColourArea label="Text colour" value={value} onChange={onChange} onChangeEnd={jest.fn()} />);
+    fireEvent.keyDown(screen.getByRole('slider', { name }), { key });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('follows a colour that changes elsewhere, and keeps the hue when that is a grey', () => {
     render(<Area start="0000FF" />);
     fireEvent.change(screen.getByLabelText('From outside'), { target: { value: '00FF00' } });

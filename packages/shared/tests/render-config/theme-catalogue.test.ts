@@ -191,6 +191,13 @@ describe('the settings of extensions', () => {
     expect(judgeKey('narrow-contents.gutter').state).toBe('unknown');
   });
 
+  it('are read with the capitals that the extension gives them', () => {
+    const facts = themeSettingFacts(extensionThemeSettings([extension('licence', [{ key: 'licensePage.font-color', valueKind: 'colour', description: 'Its colour.' }])], ['licence']));
+    expect(judgeKey('licensePage.font-color', facts).state).toBe('known');
+    expect(judgeKey('licensePage_font_color', facts).state).toBe('known');
+    expect(judgeKey('licensepage.font-color', facts)).toEqual({ state: 'other-name', use: 'licensePage.font-color' });
+  });
+
   it('replace a setting of the renderer they explain anew', () => {
     const [layout] = extensionThemeSettings([extension('spread', [{ key: 'page.layout', valueKind: 'string', description: 'Also takes `spread`.' }])], ['spread']);
     const facts = themeSettingFacts([layout]);

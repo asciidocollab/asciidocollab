@@ -248,6 +248,14 @@ describe('the control of a setting', () => {
     expect(file()).toBe('base:\n  font-size: 14\n');
   });
 
+  it('writes no colour when a key along the hues leaves an inherited grey as it is', () => {
+    open('base.font-color', '', { inline: true });
+    const hue = screen.getByRole('slider', { name: /: hue$/ });
+    fireEvent.keyDown(hue, { key: 'ArrowRight' });
+    fireEvent.keyUp(hue, { key: 'ArrowRight' });
+    expect(file()).toBe('');
+  });
+
   it('offers no colour where the setting accepts that, and shows it as None', () => {
     open('table.background-color', 'table:\n  background-color: FFEE00\n');
     fireEvent.click(screen.getByRole('button', { name: 'None' }));

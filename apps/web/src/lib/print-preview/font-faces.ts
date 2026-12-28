@@ -394,7 +394,8 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
   const diagnostics: AppearanceDiagnostic[] = [];
 
   for (const requirement of fonts) {
-    const catalogue = CATALOGUE.get(requirement.family);
+    // A theme has only the fonts it declares or inherits. The export stops at the bare name of another one.
+    const catalogue = requirement.declaredByTheme ? CATALOGUE.get(requirement.family) : undefined;
     // Consulted only where the catalogue has nothing, which is a distinction without a difference
     // today — the gem's catalogue families and prawn's fourteen built-in names do not overlap — and is
     // written down anyway so that a gem which one day shipped its own `Helvetica` would win. A file
