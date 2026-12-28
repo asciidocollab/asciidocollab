@@ -12,7 +12,7 @@ import { themeReferences } from './resolve-values';
 import { finishThemeValues, resolveThemeChain, type ResolvedChain, type ResolvedChainPart, type ThemeValueOrigin } from './theme-cascade';
 import type { ThemeChain } from './theme-chain';
 import type { ThemeDefinition, ThemeSource } from './theme-source';
-import { isSideColourList, loadedColour, numberValue } from './units';
+import { isSideColourList, loadedColour, loadedColourList, numberValue } from './units';
 
 /**
  * Where a value comes from: a theme, the more general setting it follows, or the renderer itself, which
@@ -84,14 +84,6 @@ const OPTION_SETTINGS: ReadonlyMap<string, string> = new Map([
   ['base.hyphens', 'hyphens'],
 ]);
 
-/** The settings that the renderer fills in from another one, and not from the one it falls back to. */
-const FILLED_FROM: ReadonlyMap<string, string> = new Map([
-  ['code_font_family', 'codespan.font-family'],
-  ['conum_font_family', 'codespan.font-family'],
-  ['abstract_title_font_family', 'heading.font-family'],
-  ['sidebar_title_font_family', 'heading.font-family'],
-]);
-
 /** The settings the renderer fills in, so that each has a value although no theme sets it. */
 const FILLED: ReadonlySet<string> = new Set(finishThemeValues(new Map([['heading_font_family', 'Courier']])).keys());
 
@@ -119,7 +111,8 @@ function familySubject(flat: string, facts: readonly SettingFact[]): Subject | u
 
 /** A value as the renderer holds it: a colour is six digits however it was written, a number is one. */
 function asLoaded({ forms }: SettingFact, value: unknown): unknown {
-  if (forms.some(({ kind }) => kind === 'colour') && !isSideColourList(value)) return value === undefined ? undefined : loadedColour(value);
+  if (isSideColourList(value)) return value;
+  if (forms.some(({ kind }) => kind === 'colour')) return value === undefined ? undefined : loadedColour(value);
   return Array.isArray(value) ? value.map((part: unknown) => numberValue(part) ?? part) : (numberValue(value) ?? value);
 }
 
@@ -222,12 +215,13 @@ class EffectiveSettingsReader {
   }
 
   /** The value of a setting that no theme sets: what the renderer filled in, or that of a more general one. */
-  private valueWithoutThemes({ flat, key, fact, family }: Subject, filled: unknown, asked: ReadonlySet<string> = new Set()): SettingValue {
+  private valueWithoutThemes({ key, fact, family }: Subject, filled: unknown, asked: ReadonlySet<string> = new Set()): SettingValue {
     const more = new Set([...asked, key]);
-    for (const name of [FILLED_FROM.get(flat) ?? [], fact.fallsBackTo ?? []].flat()) {
-      const general = this.subjects.get(family === undefined ? name : name.replace(NAME, family));
-      if (general === undefined || more.has(general.key)) continue;
-      const { value } = this.valueOf(general, more);
+    const followed = (fact.fallsBackTo ?? []).flatMap((name) => this.subjects.get(family === undefined ? name : name.replace(NAME, family)) ?? []);
+    for (const [index, general] of followed.entries()) {
+      if (more.has(general.key)) continue;
+      const found = index < followed.length - 1 ? setIn(this.resolved.result, general) : this.valueOf(general, more);
+      const value = partTaken(found?.value, general.fact, fact);
       // The renderer may have filled in something else than the more general setting has.
       if (value !== undefined && (filled === undefined || filled === value)) return { value, origin: { follows: general.key } };
     }
@@ -277,6 +271,23 @@ function setIn(part: ResolvedChainPart, { flat, fact }: Subject): SettingValue |
   if (value === null && fact.key.startsWith('role.')) return { value, origin };
   const isSet = value !== undefined && value !== null && (value !== false || judgeValue(fact, false).state === 'accepted');
   return isSet ? { value, origin } : undefined;
+}
+
+/** Whether a value of this setting may be a list with one value for each side or direction. */
+const takesList = ({ forms }: SettingFact): boolean => forms.some(({ kind }) => kind === 'sides' || kind === 'pair' || kind === 'list');
+
+/**
+ * What a setting takes from the value of a more general one. The lines inside a table are like its top
+ * and left border, and the line below its head is like those between its rows.
+ */
+function partTaken(value: unknown, general: SettingFact, fact: SettingFact): unknown {
+  const isColour = general.key.endsWith('-color');
+  if (!Array.isArray(value) || (isColour && !isSideColourList(value))) return value;
+  const sides: readonly unknown[] = value;
+  if (!takesList(fact)) return sides[0] ?? undefined;
+  if (!fact.key.startsWith('table.grid-') || sides.length < 3) return value;
+  const topAndLeft = [sides[0], sides[3] ?? sides[1]];
+  return isColour ? loadedColourList(topAndLeft) : topAndLeft;
 }
 
 /** The declared fonts, which the cascade keeps apart from the other values. */

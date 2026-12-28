@@ -1,0 +1,17 @@
+= Title
+:reproducible:
+:noheader:
+:nofooter:
+
+Text.
+
+.Table caption AVA To
+[%header%footer,cols="1,1",width=70%]
+|===
+|H1 AVA To |H2
+
+|a AVA To |b AVA To
+|c |d
+
+|f1 AVA To |f2
+|===

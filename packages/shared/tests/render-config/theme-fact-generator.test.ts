@@ -285,6 +285,16 @@ describe('deriving the facts', () => {
     expect(facts['image.caption.background-color'].fallsBackTo).toEqual(['caption.background-color']);
   });
 
+  it('puts what the converter reads before what the documentation names', () => {
+    const align = { accepts: [{ kind: 'color' }], page: 'x.adoc' };
+    const { facts } = derive({
+      documented: [color('svg.a-color'), color('svg.b-color'), color('svg.c-color', { default: '$svg-b-color' }), { key: 'base.text-align', ...align }, { key: 'toc.text-align', ...align }],
+      converter: 'x = @theme.svg_c_color || @theme.svg_a_color || @theme.svg_b_color; y = (@theme.toc_text_align || @base_text_align).to_sym',
+    });
+    expect(facts['svg.c-color'].fallsBackTo).toEqual(['svg.a-color', 'svg.b-color']);
+    expect(facts['toc.text-align'].fallsBackTo).toEqual(['base.text-align']);
+  });
+
   it('does not call a setting that nothing reads a replacement', () => {
     const { facts } = derive({
       documented: [color('base.line-color'), color('table.rule-color', { default: '$base-line-color' })],

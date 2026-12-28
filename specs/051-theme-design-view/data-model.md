@@ -18,7 +18,7 @@ What is known about one setting. It replaces `ThemeSettingDescriptor`.
 | `common` | Whether it is among a group's common settings |
 | `forms` | One or more accepted `ValueForm`s |
 | `defaultValue` | As written in the default theme, when it sets one |
-| `fallsBackTo` | Settings the converter uses, in order, when this one is not set |
+| `fallsBackTo` | Settings the converter uses when this one is not set: the first that is set, or else what the last one comes to |
 | `sameAs` | Other names of the same setting (older names) |
 | `followsText` | Set when the surrounding text decides while the setting has no value |
 | `effect` | Set when the renderer never reads the setting itself: only calculations use it, or nothing does |

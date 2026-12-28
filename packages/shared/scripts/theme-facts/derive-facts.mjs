@@ -258,11 +258,19 @@ function fallbacksOf(key, documentedDefault, converter, find) {
     const found = target && find(target);
     if (found && found !== key && !targets.includes(found)) targets.push(found);
   };
+  // The converter decides. The documentation often names only the last of several.
+  const literal = new RegExp(String.raw`theme\.${flatten(key)}(?:&\.to_sym)?((?: \|\| \(?@?theme\.[a-z\d_]+)*)(?: \|\| @(base_text_align)\b)?`);
+  const [, general = '', last] = literal.exec(converter) ?? [];
+  for (const [, reference] of general.matchAll(/theme\.([a-z\d_]+)/g)) add(reference);
+  if (targets.length === 0) add(last);
+  const blockCaption = /^([a-z-]+)\.caption\.text-align$/.exec(key);
+  if (blockCaption) {
+    add('caption.text-align');
+    add(`${blockCaption[1]}.caption.align`);
+  }
   for (const [, reference] of (documentedDefault ?? '').matchAll(/\$([a-z\d<>-]+)/g)) {
     add(reference.replace('<category>', key.split('.')[0]));
   }
-  const literal = new RegExp(String.raw`theme\.${flatten(key)}(?:&\.to_sym)?((?: \|\| \(?@?theme\.[a-z\d_]+)+)`);
-  for (const [, reference] of (literal.exec(converter)?.[1] ?? '').matchAll(/theme\.([a-z\d_]+)/g)) add(reference);
 
   const level = /^(heading|toc)\.h\d-(.+)$/.exec(key);
   if (level) add(`${level[1]}.${level[2]}`);

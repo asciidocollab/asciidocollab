@@ -46,6 +46,9 @@ describe('a role without a value, which takes away the one that its text would h
   });
 });
 
+/** How the text of an image's caption is aligned. */
+const alignOf = (yaml: string) => settingsOf(yaml).get('image.caption.text-align');
+
 describe('where the value of a setting comes from', () => {
   it('names the theme and the line that sets an inherited one', () => {
     const setting = settingsOf('extends: ./house.yml', { 'house.yml': 'extends: default\nbase:\n  font-size: 11\n' }).get('base.font-size');
@@ -84,6 +87,47 @@ describe('where the value of a setting comes from', () => {
   it('follows it past a setting that a theme empties', () => {
     const setting = settingsOf('extends: ./a.yml\nheading:\n  font-color: ~\n', { 'a.yml': 'base:\n  font-color: 112233\nheading:\n  font-color: 445566\n' }).get('heading.font-color');
     expect(setting).toMatchObject({ state: 'defined', value: '112233', origin: { follows: 'base.font-color' }, inherited: { value: '445566' } });
+  });
+
+  it('takes the first of several that is set, and what the last one comes to when none is', () => {
+    const own = 'image:\n  caption:\n    align: right\n';
+    expect(alignOf(`caption:\n  align: left\n  text-align: center\n${own}`)).toMatchObject({ value: 'center', origin: { follows: 'caption.text-align' } });
+    expect(alignOf(`caption:\n  align: left\n${own}`)).toMatchObject({ value: 'right', origin: { follows: 'image.caption.align' } });
+    expect(alignOf('caption:\n  align: center\n')).toMatchObject({ value: 'center', origin: { follows: 'image.caption.align' } });
+    expect(alignOf('base:\n  text-align: justify\n')).toMatchObject({ value: 'justify' });
+  });
+
+  it('gives a number in code no colour of its own when no theme does', () => {
+    const settings = settingsOf('base:\n  font-color: 112233\n');
+    expect(settings.get('conum.font-color')).not.toHaveProperty('value');
+    expect(settings.get('callout-list.marker-font-color')).not.toHaveProperty('value');
+  });
+
+  it.each([
+    ['112233', '112233', '112233'],
+    ["['112233', '445566']", ['112233', '445566'], '112233'],
+    ["['112233', '445566', '778899']", ['112233', '445566'], '112233'],
+    ["['112233', '445566', '778899', 'AABBCC']", ['112233', 'AABBCC'], '112233'],
+  ])('takes the lines in a table from its top and left border, and the one below the head from those: %s', (border, grid, head) => {
+    const settings = settingsOf(`table:\n  border-color: ${border}\n`);
+    expect(settings.get('table.grid-color')).toMatchObject({ value: grid, origin: { follows: 'table.border-color' } });
+    expect(settings.get('table.head.border-bottom-color')).toMatchObject({ value: head, origin: { follows: 'table.grid-color' } });
+  });
+
+  it('takes the lines in a table from the top and left border for its style and width as well', () => {
+    const settings = settingsOf('table:\n  border-style: [solid, dashed, solid, dotted]\n  border-width: [1, 2, 3, 4]\n');
+    expect(settings.get('table.grid-width')).toMatchObject({ value: [1, 4] });
+    expect(settings.get('table.grid-style')).toMatchObject({ value: ['solid', 'dotted'] });
+    expect(settings.get('table.head.border-bottom-style')).toMatchObject({ value: 'solid', origin: { follows: 'table.grid-style' } });
+  });
+
+  it('has no value to show for the line below the head when the lines between the rows have none', () => {
+    expect(settingsOf("table:\n  grid-color: [~, '445566']\n").get('table.head.border-bottom-color')).not.toHaveProperty('value');
+  });
+
+  it('takes one colour in four numbers as it is', () => {
+    const settings = settingsOf('table:\n  grid-color: [0, 50, 100, 0]\n');
+    expect(settings.get('table.head.border-bottom-color')).toMatchObject({ value: settings.get('table.grid-color')?.value });
   });
 
   it('knows what the renderer fills in after it has read the themes', () => {

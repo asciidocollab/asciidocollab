@@ -110,7 +110,10 @@ export interface GeneratedSettingFact {
   readonly defaultValue?: string;
   /** Its place in the official documentation, for a documented setting. */
   readonly documentation?: SettingDocumentation;
-  /** The settings used, in this order, when this one is not set. */
+  /**
+   * The settings used when this one is not set: the first of them that is set, or else what the last
+   * one comes to.
+   */
   readonly fallsBackTo?: readonly string[];
   /** Set when the text around it decides while this one is not set, as for a link in a heading. */
   readonly followsText?: boolean;

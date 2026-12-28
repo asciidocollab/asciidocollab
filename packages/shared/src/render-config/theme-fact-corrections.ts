@@ -369,6 +369,62 @@ export const THEME_FACT_CORRECTIONS: readonly ThemeFactCorrection[] = [
     reason: 'Documented as the line height of headings, but the converter takes that of the title page.',
     fallsBackTo: ['title-page.line-height'],
   },
+  {
+    settings: ['abstract.first-line.font-color'],
+    reason: 'The first line looks like the rest of the abstract, not like the text of the document.',
+    fallsBackTo: ['abstract.font-color'],
+  },
+  {
+    settings: ['abstract.first-line.font-style'],
+    reason: 'The first line looks like the rest of the abstract, not like the text of the document.',
+    fallsBackTo: ['abstract.font-style'],
+  },
+  {
+    settings: ['code.font-family', 'conum.font-family'],
+    reason: 'The theme loader fills them in from the font of inline code, and with Courier when that has none.',
+    fallsBackTo: ['codespan.font-family'],
+  },
+  {
+    settings: ['abstract.title.font-family', 'sidebar.title.font-family'],
+    reason: 'The theme loader fills them in from the font of headings.',
+    fallsBackTo: ['heading.font-family'],
+  },
+  {
+    settings: ['conum.font-color'],
+    reason: 'A number has the colour of the code it stands in, and in the list below that of the list.',
+    fallsBackTo: [],
+    followsText: true,
+  },
+  ...(['font-size', 'font-style', 'font-kerning', 'line-height'] as const).map((property) => ({
+    settings: [`conum.${property}`],
+    reason: 'Read only in the list below the code, whose text is around the number.',
+    fallsBackTo: [`callout-list.${property}`],
+  })),
+  {
+    settings: ['caption.align'],
+    reason: 'Without one, a caption is placed as text is aligned.',
+    fallsBackTo: ['base.text-align'],
+  },
+  {
+    settings: ['table.cell.line-height'],
+    reason: 'The cells are inside the text of the table.',
+    fallsBackTo: ['table.line-height'],
+  },
+  {
+    settings: ['table.header-cell.line-height'],
+    reason: 'A header cell in a column does not take the line height of the other cells, as the row of the head does.',
+    fallsBackTo: ['table.head.line-height', 'table.line-height'],
+  },
+  {
+    settings: ['table.head.border-bottom-color'],
+    reason: 'Documented as the colour of the border, but the converter takes that of the lines between rows.',
+    fallsBackTo: ['table.grid-color'],
+  },
+  {
+    settings: ['table.head.border-bottom-style'],
+    reason: 'Not documented: the converter takes the style of the lines between rows.',
+    fallsBackTo: ['table.grid-style'],
+  },
 
   // Settings that win over a more general one without being its replacement.
   {
