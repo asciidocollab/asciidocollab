@@ -143,6 +143,32 @@ describe('the theme that this one is based on', () => {
     expect(dialog().getByRole('button', { name: 'Base it on this' })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  describe('that is only too large to be shown here', () => {
+    const LARGE = `extends: default\n# ${'x'.repeat(300 * 1024)}\n`;
+    const TOO_LARGE = 'This theme and those it is based on are too large together to be shown here. The PDF can still use them.';
+
+    it('can be chosen, and nothing is claimed about what changes', () => {
+      open(LARGE, { files: { 'house-theme.yml': LARGE } });
+      choose('house-theme.yml');
+      expect(dialog().getByText(`${TOO_LARGE} What changes is not known here. What this theme sets itself stays as it is.`)).toBeInTheDocument();
+      expect(dialog().queryByRole('alert')).not.toBeInTheDocument();
+      expect(dialog().queryByRole('row')).not.toBeInTheDocument();
+      press('Base it on this');
+      expect(file()).toContain("extends: './house-theme.yml'\n");
+    });
+
+    it('is not called a mistake while this theme is based on it, and can be left', () => {
+      open(LARGE.replace('default', './house-theme.yml'), { files: { 'house-theme.yml': LARGE } });
+      expect(screen.getByText(TOO_LARGE)).toBeInTheDocument();
+      expect(screen.queryByText(/the PDF uses the default theme/)).not.toBeInTheDocument();
+      choose('Default theme');
+      expect(dialog().getByText(/^Not every theme that this one is based on at present can be shown here/)).toBeInTheDocument();
+      expect(dialog().queryByText(/At present the PDF uses the default theme/)).not.toBeInTheDocument();
+      press('Base it on this');
+      expect(file()).toContain('extends: default\n');
+    });
+  });
+
   it('says that one theme replaces several', () => {
     open('extends: [default, ./house-theme.yml]\n');
     expect(basedOn()).toHaveTextContent('Default theme, then house-theme.yml');

@@ -256,7 +256,7 @@ describe('the fonts of a theme', () => {
   it('says which files the project does not have', () => {
     expect(missingFiles(FILE_FOR_ALL, 'themes/house.yml', new Set(['fonts/n.ttf', 'themes/b.ttf']))).toEqual([]);
     expect(missingFiles(FILE_FOR_ALL, 'themes/house.yml', new Set(['fonts/n.ttf', 'b.ttf']))).toEqual(['b.ttf']);
-    expect(missingFiles({ name: 'Own', styles: { normal: 'GEM_FONTS_DIR/a.ttf', bold: '/etc/b.ttf' } }, 'house.yml', new Set())).toEqual(['/etc/b.ttf']);
+    expect(missingFiles({ name: 'Own', styles: { normal: 'GEM_FONTS_DIR/notosans-regular-subset.ttf', bold: '/etc/b.ttf', italic: 'GEM_FONTS_DIR/notosans-regular.ttf' } }, 'house.yml', new Set())).toEqual(['/etc/b.ttf', 'GEM_FONTS_DIR/notosans-regular.ttf']);
   });
 
   it('misses a file that is named with an escape, since the renderer reads the name as it is written', () => {

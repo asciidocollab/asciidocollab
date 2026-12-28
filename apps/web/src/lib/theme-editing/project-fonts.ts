@@ -6,7 +6,8 @@
  */
 
 import { groupBy } from '@asciidocollab/shared';
-import { BUNDLED_THEMES, judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
+import { judgeName, type ThemeFontFamily } from '@asciidocollab/shared/theme';
+import { RENDERER_FONTS, isRendererFont } from '@/lib/pdf/renderer-fonts';
 import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { FACE_STYLES, type FaceStyle } from '@/lib/print-preview/font-faces';
 import { readFaceIdentity, type FaceIdentity } from '@/lib/print-preview/font-metrics';
@@ -64,15 +65,7 @@ export interface ProjectFont extends DeclaredFont {
 /** The styles of a font as a theme names them. */
 export const STYLE_KEYS: Readonly<Record<FaceStyle, string>> = { normal: 'normal', bold: 'bold', italic: 'italic', boldItalic: 'bold_italic' };
 
-/** What the path of a font starts with that comes with the renderer. */
-const RENDERER_FONTS = 'GEM_FONTS_DIR';
-
-/** The files that come with the renderer. It looks among them last, also for one that is named without the folder. */
-const RENDERER_FILES: ReadonlySet<string> = new Set(
-  [...BUNDLED_THEMES.values()].flatMap((theme) => [...theme.matchAll(/GEM_FONTS_DIR\/([\w.-]+)/g)].map(([, file]) => file)),
-);
-
-/** The font for text among those files that the default theme does not declare. */
+/** The font for text among the renderer's own files that the default theme does not declare. */
 export const NOTO_SANS: DeclaredFont = {
   name: 'Noto Sans',
   paths: {
@@ -336,7 +329,7 @@ export function hasFiles({ styles }: ThemeFontFamily, { paths }: DeclaredFont): 
  */
 export function missingFiles(family: ThemeFontFamily, themePath: string, files: ReadonlySet<string>): readonly string[] {
   return [...new Set(Object.values(family.styles))].filter((written) => {
-    if (written.startsWith(RENDERER_FONTS) || RENDERER_FILES.has(written)) return false;
+    if (isRendererFont(written)) return false;
     const path = pathNamedInTheme(themePath, written);
     return path === undefined || !files.has(path);
   });

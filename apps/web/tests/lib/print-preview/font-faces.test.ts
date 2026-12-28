@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { defaultAppearance, MAX_FONT_FAMILY_LENGTH, resolveAppearance } from '@asciidocollab/shared/theme';
-import type { AppearanceDiagnostic, FontRequirement } from '@asciidocollab/shared/theme';
+import { BUILT_IN_FONTS, type AppearanceDiagnostic, type FontRequirement } from '@asciidocollab/shared/theme';
 import {
   CATALOGUE_FAMILIES,
   CATALOGUE_FONT_BASE,
@@ -70,6 +70,25 @@ describe('where each face comes from', () => {
     expect(normal?.source).toBe('project');
     expect(normal?.assetPath).toBe('fonts/ours-regular.woff2');
     expect(plan.assetPaths).toEqual(['fonts/ours-regular.woff2']);
+  });
+
+  test('the fonts of every PDF reader that a theme may name are those with a stand-in', () => {
+    expect([...BUILT_IN_FONTS].toSorted()).toEqual([...SUBSTITUTE_FAMILIES].toSorted());
+  });
+
+  test("says nothing about the renderer's own fonts for characters that others lack, until text is set in one", () => {
+    const { fonts } = resolveAppearance({ themeText: 'extends: default-with-font-fallbacks\n', themePath: 'house-theme.yml' }).appearance;
+    expect(fonts.filter(({ onlyAsFallback }) => onlyAsFallback).map(({ family }) => family)).toEqual(['M+ 1p Fallback', 'Noto Emoji']);
+    expect(planFontFaces(fonts).diagnostics).toEqual([]);
+    const used = resolveAppearance({ themeText: 'extends: default-with-font-fallbacks\nrole:\n  icon:\n    font-family: Noto Emoji\n', themePath: 'house-theme.yml' }).appearance;
+    expect(planFontFaces(used.fonts).diagnostics.map(({ resource }) => resource)).toEqual(['Noto Emoji']);
+  });
+
+  test.each([
+    ['is declared nowhere', { declaredByTheme: false, declaredFaces: {} }],
+    ['has a file that the renderer does not have', { declaredByTheme: true, declaredFaces: { normal: 'GEM_FONTS_DIR/gone.ttf' } }],
+  ])('a font for characters that others lack is reported when it %s', (_name, declared) => {
+    expect(planFontFaces([{ family: 'Signs', onlyAsFallback: true, ...declared }]).diagnostics).toHaveLength(1);
   });
 
   test('a family the theme only names, with no file anywhere, falls back and says so', () => {

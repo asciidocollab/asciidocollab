@@ -1,6 +1,6 @@
 import { readThemeSource } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { chainProblem, circularParent, parentLabel, parentOptions, parentsText, themesBasedOn, unloadedParent } from '@/lib/theme-editing/parent-themes';
+import { chainProblem, circularParent, isDropped, parentLabel, parentOptions, parentsText, themesBasedOn, unloadedParent } from '@/lib/theme-editing/parent-themes';
 
 const chainOf = (text: string, files: Record<string, string> = {}, path = 'themes/mine.yml') => projectThemeChain(path, text, files);
 const textOf = (text: string) => parentsText(readThemeSource(text));
@@ -82,26 +82,36 @@ describe('what is wrong with a parent', () => {
     ['extends: ./house%20style.yml', { 'themes/house%20style.yml': '' }, './house%20style.yml cannot be used, because its name has %20 in it. Give the file another name.'],
     ['extends: ./b.yaml', { 'themes/b.yaml': 'extends: default' }, /ends in \.yaml/],
   ])('%s', (text, files, words) => {
-    expect(chainProblem(chainOf(text, files))).toEqual(typeof words === 'string' ? words : expect.stringMatching(words));
+    expect(chainProblem(chainOf(text, files))).toEqual({ text: typeof words === 'string' ? words : expect.stringMatching(words), stopsPdf: true });
+    expect(isDropped(chainOf(text, files))).toBe(true);
   });
 
   it('knows a parent whose text can be read and at which the PDF stops all the same', () => {
-    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nz: -$v\n' }))).toBe('b.yml has a value at which the PDF stops, in line 2.');
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nz: -$v\n' }))).toEqual({ text: 'b.yml has a value at which the PDF stops, in line 2.', stopsPdf: true });
     expect(chainProblem(chainOf('extends: default\nv: true\nz: -$v\n'))).toBeUndefined();
   });
 
   it('gives no line when none is to blame', () => {
-    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nfont:\n  fallbacks: [-$v]\n' }))).toBe('b.yml has a value at which the PDF stops.');
-    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': '- a\n' }))).toMatch(/^b\.yml cannot be read because of a mistake/);
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'v: true\nfont:\n  fallbacks: [-$v]\n' }))).toEqual({ text: 'b.yml has a value at which the PDF stops.', stopsPdf: true });
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': '- a\n' }))?.text).toMatch(/^b\.yml cannot be read because of a mistake/);
   });
 
   it('does not call it a mistake that themes are large together', () => {
     const large = `# ${'x'.repeat(300 * 1024)}\n`;
-    expect(chainProblem(chainOf(`extends: ./b.yml\n${large}`, { 'themes/b.yml': large }))).toBe('This theme and those it is based on are too large together to be shown here. The PDF can still use them.');
+    const chain = chainOf(`extends: ./b.yml\n${large}`, { 'themes/b.yml': large });
+    expect(chainProblem(chain)).toEqual({ text: 'This theme and those it is based on are too large together to be shown here. The PDF can still use them.', stopsPdf: false });
+    expect(isDropped(chain)).toBe(false);
+  });
+
+  it('names what stops the PDF rather than what is only too large to be shown', () => {
+    const large = `# ${'x'.repeat(300 * 1024)}\n`;
+    const text = `extends: [./b.yml, ./gone.yml]\n${large}`;
+    expect(chainProblem(chainOf(text, { 'themes/b.yml': large }))).toEqual({ text: 'gone.yml is not in this project.', stopsPdf: true });
+    expect(isDropped(chainOf(text, { 'themes/b.yml': large }))).toBe(true);
   });
 
   it('finds the mistake in the parent of a parent', () => {
-    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toBe('gone.yml is not in this project.');
+    expect(chainProblem(chainOf('extends: ./b.yml', { 'themes/b.yml': 'extends: ./gone.yml' }))).toEqual({ text: 'gone.yml is not in this project.', stopsPdf: true });
   });
 
   it('has nothing to say when all of them can be used', () => {
@@ -129,7 +139,17 @@ describe('what is wrong with a parent', () => {
 
   it('says when there are too many', () => {
     const files = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`themes/t${index}.yml`, `extends: ./t${index + 1}.yml`]));
-    expect(chainProblem(chainOf('extends: ./t0.yml', files))).toMatch(/more themes than can be read/);
+    expect(chainProblem(chainOf('extends: ./t0.yml', files))).toEqual({ text: 'This theme is made of more themes than can be shown here. The PDF can still use them.', stopsPdf: false });
+    expect(isDropped(chainOf('extends: ./t0.yml', files))).toBe(false);
+  });
+
+  it.each([
+    ['names itself', 'extends: ./mine.yml !important', {}],
+    ['is named by its parent', 'extends: ./a.yml !important', { 'themes/a.yml': 'extends: ./mine.yml !important' }],
+    ['has two parents that name each other', 'extends: ./a.yml', { 'themes/a.yml': 'extends: ./b.yml !important', 'themes/b.yml': 'extends: ./a.yml !important' }],
+  ])('knows that a circle without an end stops the PDF, when a theme %s', (_name, text, files) => {
+    expect(chainProblem(chainOf(text, files))).toEqual({ text: 'This theme is made of more themes than can be read.', stopsPdf: true });
+    expect(isDropped(chainOf(text, files))).toBe(true);
   });
 });
 

@@ -78,7 +78,7 @@ export function originText(setting: EffectiveSetting, settings: Settings): Origi
   const { state, inherited, equalsInherited, origin } = setting;
   // Without a theme it extends, the renderer uses nothing of this one.
   if (isWritten(setting) && (state !== 'defined' || inherited === undefined)) return { kind: 'unused', text: 'Set in this theme, but not used' };
-  if (state === 'unknown') return { kind: 'unknown', text: 'Unknown, because a theme this one is based on cannot be used' };
+  if (state === 'unknown') return { kind: 'unknown', text: 'Unknown, because a theme this one is based on cannot be used here' };
   if (state === 'defined') {
     const source = equalsInherited === true ? sourceText(setting, inherited?.origin, settings) : undefined;
     return source === undefined ? { kind: 'own', text: 'Set in this theme' } : { kind: 'equal', text: `Set in this theme, to the same value as ${source}` };

@@ -371,8 +371,17 @@ class AppearanceReader {
       const name = parseFontFamily(value);
       if (name !== undefined) names.push(name);
     }
-    // `font.fallbacks` names families for glyphs the primary face lacks. The renderer loads them, and
-    // they are named nowhere else, so a catalogue entry that exists only to be a fallback is used.
+    return names;
+  }
+
+  /**
+   * The families for characters that the other fonts lack. The renderer loads them, and they are named
+   * nowhere else, so a catalogue entry that exists only to be a fallback is used.
+   *
+   * @returns The family names, parsed the same way a `font-family` setting is.
+   */
+  fallbackFamilies(): string[] {
+    const names: string[] = [];
     for (const fallback of this.input.fontFallbacks ?? []) {
       const name = parseFontFamily(fallback);
       if (name !== undefined) names.push(name);
@@ -762,8 +771,9 @@ function readFonts(reader: AppearanceReader, referenced: readonly (string | unde
   // Then the families the theme names through settings the model does not read — a role's own
   // `font-family`, a fallback list. A catalogue entry that NOTHING names is deliberately not here:
   // the export never inks text in it either, so requesting the file would be work no page needs.
+  const inText = new Set([...modelled, ...reader.namedFamilies()]);
   const alsoNamed = new Set<string>();
-  for (const family of reader.namedFamilies()) {
+  for (const family of [...inText, ...reader.fallbackFamilies()]) {
     if (!modelled.has(family)) alsoNamed.add(family);
   }
   const wanted = [...[...modelled].toSorted(), ...[...alsoNamed].toSorted()];
@@ -797,7 +807,7 @@ function readFonts(reader: AppearanceReader, referenced: readonly (string | unde
       italic: facePath(entry?.styles['italic']),
       boldItalic: facePath(entry?.styles['bold_italic']),
     });
-    return { family, declaredFaces: faces, declaredByTheme: entry !== undefined };
+    return { family, declaredFaces: faces, declaredByTheme: entry !== undefined, ...(inText.has(family) ? {} : { onlyAsFallback: true }) };
   });
 }
 

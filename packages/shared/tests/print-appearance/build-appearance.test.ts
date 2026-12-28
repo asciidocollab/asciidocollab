@@ -203,6 +203,7 @@ describe('buildAppearance font requirements', () => {
       family: 'Unused Face',
       declaredFaces: { normal: 'fonts/u.woff2' },
       declaredByTheme: true,
+      onlyAsFallback: true,
     });
   });
 

@@ -36,6 +36,7 @@ import manifest from '@asciidocollab/asciidoc-pdf/assets/fonts/manifest.json';
 // and its `--check` compares both; `tests/fonts/base14-fonts.test.ts` holds this one to being the
 // manifest projected.
 import base14Manifest from '@asciidocollab/asciidoc-pdf/assets/base14-fonts/browser.json';
+import { isRendererFont } from '@/lib/pdf/renderer-fonts';
 import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 
 /** Where the catalogue faces are served from. Kept in step with `scripts/build-catalogue-fonts.mjs`. */
@@ -450,6 +451,10 @@ export function planFontFaces(fonts: readonly FontRequirement[], themePath = '')
     }
 
     if (familyFaces.length === 0) {
+      // The renderer's own fonts for characters that others lack are not shipped here, and the browser draws those
+      // characters with a font of its own. No setting of the theme can change that, so there is nothing to report.
+      const files = Object.values(requirement.declaredFaces);
+      if (requirement.onlyAsFallback && files.length > 0 && files.every((file) => isRendererFont(file))) continue;
       diagnostics.push(unavailable(requirement.family, 'unsupported'));
       continue;
     }

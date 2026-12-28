@@ -74,8 +74,9 @@ export function BasedOn({ effective, disabledReason, changesNothing, onPropose }
       </div>
       {unloaded !== undefined && <Note>{`${unloaded} has not been loaded yet, so the values that come from it are not shown here. It is tried again by itself.`}</Note>}
       {problem !== undefined && (
-        <Note tone="warning">
-          {problem} Until that is corrected, the PDF uses the default theme and nothing from this one. You can also choose another theme here.
+        <Note tone={problem.stopsPdf ? 'warning' : undefined}>
+          {problem.text}
+          {problem.stopsPdf && ' Until that is corrected, the PDF uses the default theme and nothing from this one. You can also choose another theme here.'}
         </Note>
       )}
       {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF reads each theme once, so it uses ${circular} without this one, and then this one.`}</Note>}
@@ -176,14 +177,19 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
   );
   const result = preview === undefined || 'refused' in preview ? undefined : preview;
   const refused = preview !== undefined && 'refused' in preview ? refusalText(preview.refused) : undefined;
+  const wrong = useMemo(() => (result === undefined ? undefined : chainProblem(result.chain)), [result]);
   const problem = useMemo(() => {
-    if (result === undefined) return undefined;
-    const unloaded = unloadedParent(result.chain, projectPaths);
+    const unloaded = result === undefined ? undefined : unloadedParent(result.chain, projectPaths);
     if (unloaded !== undefined) return `${unloaded} has not been loaded yet. It is tried again by itself.`;
-    const wrong = chainProblem(result.chain);
-    return wrong === undefined ? undefined : `${wrong} With it, the PDF would use the default theme and nothing from this one.`;
-  }, [result, projectPaths]);
-  const unloadedNow = unloadedParent(chain, projectPaths);
+    return wrong?.stopsPdf ? `${wrong.text} With it, the PDF would use the default theme and nothing from this one.` : undefined;
+  }, [result, wrong, projectPaths]);
+  const notShown = useMemo(() => {
+    const unloadedNow = unloadedParent(chain, projectPaths);
+    if (unloadedNow !== undefined) return `${unloadedNow} has not been loaded yet, so it cannot be shown here what changes.`;
+    if (wrong !== undefined) return `${wrong.text} What changes is not known here.`;
+    const wrongNow = chainProblem(chain);
+    return wrongNow === undefined || wrongNow.stopsPdf ? undefined : 'Not every theme that this one is based on at present can be shown here, so what changes is not known here.';
+  }, [chain, projectPaths, wrong]);
   const circular = result === undefined ? undefined : circularParent(result.chain);
   const lostFonts = useMemo(
     // Without a project there are no files to look among.
@@ -225,20 +231,20 @@ export function ParentThemeDialog({ proposed, effective, facts, disabledReason, 
       <Select aria-label="Based on" value={chosen ?? ''} placeholder={parentsLabel(parents)} options={options} disabledReason={disabledReason} onChange={setChosen} />
       {result !== undefined && problem === undefined && (
         <div className="mt-3 space-y-2">
-          {unloadedNow === undefined ? (
+          {notShown === undefined ? (
             <p role="status" className="text-sm">
               {changeCountText(result)} What this theme sets itself stays as it is.
             </p>
           ) : (
-            <Note>{`${unloadedNow} has not been loaded yet, so it cannot be shown here what changes. What this theme sets itself stays as it is.`}</Note>
+            <Note>{`${notShown} What this theme sets itself stays as it is.`}</Note>
           )}
-          {unloadedNow === undefined && isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
+          {notShown === undefined && isDropped(chain) && <Note>At present the PDF uses the default theme and nothing from this one.</Note>}
           {parents.length > 1 && <Note>{`At present this theme is based on ${parents.length} others: ${parentsLabel(parents)}. This one replaces them all.`}</Note>}
           {lostFonts.elsewhere.length > 0 && <Note tone="warning">{parentFontsText(lostFonts.elsewhere)}</Note>}
           {lostFonts.nowhere.length > 0 && <Note tone="warning">{fontFilesText(lostFonts.nowhere)}</Note>}
           {lostFonts.more > 0 && <Note tone="warning">{lostFonts.more === 1 ? 'One more font file is not found.' : `${lostFonts.more} more font files are not found.`}</Note>}
           {circular !== undefined && <Note>{`${circular} is based on this theme as well. The PDF then reads each of them once.`}</Note>}
-          {unloadedNow === undefined && <ChangedValues changes={result.changes} />}
+          {notShown === undefined && <ChangedValues changes={result.changes} />}
         </div>
       )}
     </AppDialog>

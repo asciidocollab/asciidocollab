@@ -111,8 +111,24 @@ export function themesBasedOn(path: string, files: Readonly<Record<string, strin
     .toSorted((a, b) => a.localeCompare(b));
 }
 
+/** Whether a theme that is one too many is among those that lead to it, so that `!important` has no end. */
+function closesCircle({ path, extendedBy }: ThemeChainEntry, entries: readonly ThemeChainEntry[]): boolean {
+  if (path === undefined) return false;
+  const above = new Set(extendedBy === undefined ? [] : [extendedBy]);
+  // A set also gives what is added to it on the way.
+  for (const theme of above) {
+    for (const entry of entries) if (entry.path === theme && entry.state === 'loaded' && entry.extendedBy !== undefined) above.add(entry.extendedBy);
+  }
+  return above.has(path);
+}
+
+/** Whether nothing is wrong with a theme, and it is only more than this editor reads. */
+function isOnlyUnread(entry: ThemeChainEntry, entries: readonly ThemeChainEntry[]): boolean {
+  return entry.state === 'too-many' ? !closesCircle(entry, entries) : entry.state === 'unreadable' && entry.problem?.tooLarge === true;
+}
+
 /** Why one theme cannot be used, or `undefined` when it can. */
-function entryProblem({ name, path, state, problem }: ThemeChainEntry): string | undefined {
+function entryProblem({ name, path, state, problem }: ThemeChainEntry, isEndless: boolean): string | undefined {
   const file = fileName(path ?? name);
   switch (state) {
     case 'missing': {
@@ -130,7 +146,7 @@ function entryProblem({ name, path, state, problem }: ThemeChainEntry): string |
       return `${file} ends in .yaml, and the PDF can only build on a file that ends in .yml.`;
     }
     case 'too-many': {
-      return 'This theme is made of more themes than can be read.';
+      return isEndless ? 'This theme is made of more themes than can be read.' : 'This theme is made of more themes than can be shown here. The PDF can still use them.';
     }
     default: {
       return undefined;
@@ -151,21 +167,33 @@ export function unloadedParent({ entries }: ThemeChain, projectPaths: readonly s
   return entry?.path === undefined ? undefined : fileName(entry.path);
 }
 
+/** Why not everything that a theme is based on can be used. */
+export interface ChainProblem {
+  /** One sentence or more. */
+  readonly text: string;
+  /** Whether the renderer cannot use it either. It then uses nothing of the theme itself. */
+  readonly stopsPdf: boolean;
+}
+
 /**
- * Say why the renderer cannot use what a theme is based on. It then uses nothing of the theme itself either.
+ * Say why what a theme is based on cannot be used, by the renderer or only by this editor.
  *
  * @param chain - The themes it is made of.
- * @returns One sentence or more, or `undefined` when everything can be used.
+ * @returns The first reason that stops the renderer, or else the first one, or `undefined` when everything can be used.
  */
-export function chainProblem(chain: ThemeChain): string | undefined {
+export function chainProblem(chain: ThemeChain): ChainProblem | undefined {
   const { entries } = chain;
+  let unread: ChainProblem | undefined;
   for (const entry of entries.slice(0, -1)) {
-    const problem = entryProblem(entry);
-    if (problem !== undefined) return problem;
+    const stopsPdf = !isOnlyUnread(entry, entries);
+    const text = entryProblem(entry, stopsPdf);
+    if (text === undefined) continue;
+    if (stopsPdf) return { text, stopsPdf };
+    unread ??= { text, stopsPdf };
   }
   const { refusal, refusedBy } = resolveThemeChain(chain);
-  if (refusedBy === undefined || refusedBy === entries.at(-1)?.path) return undefined;
-  return `${fileName(refusedBy)} has a value at which the PDF stops${refusal?.line === undefined ? '' : `, in line ${refusal.line}`}.`;
+  if (refusedBy === undefined || refusedBy === entries.at(-1)?.path) return unread;
+  return { text: `${fileName(refusedBy)} has a value at which the PDF stops${refusal?.line === undefined ? '' : `, in line ${refusal.line}`}.`, stopsPdf: true };
 }
 
 /**
@@ -175,8 +203,9 @@ export function chainProblem(chain: ThemeChain): string | undefined {
  * @returns Whether the PDF has the default theme instead.
  */
 export function isDropped(chain: ThemeChain): boolean {
-  const { broken, refusal } = resolveThemeChain(chain);
-  return broken || refusal !== undefined;
+  const { entries } = chain;
+  if (entries.some((entry) => entry.state !== 'loaded' && entry.state !== 'repeated' && !isOnlyUnread(entry, entries))) return true;
+  return resolveThemeChain(chain).refusal !== undefined;
 }
 
 /**
