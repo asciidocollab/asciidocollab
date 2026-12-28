@@ -342,6 +342,13 @@ describe('the fonts a theme declares', () => {
     expect(change(used, reset('font.catalog', 'base.font-family', 'font.fallbacks'))).toBe('extends: default\n    # ours\n');
   });
 
+  it('stay while a setting comes to one of them by way of another name', () => {
+    const used = `brand-face: Brand\n${OWN}  fallbacks: [$brand-face]\nbase:\n  font-family: $brand-face\nheading:\n  font-family: $base-font-family\n`;
+    expect(change(used, reset('font.catalog'))).toEqual({ reason: 'font-used', lines: [10, 12] });
+    // The heading follows the text.
+    expect(change(used, reset('font.catalog', 'base.font-family', 'font.fallbacks'))).toBe('brand-face: Brand\nextends: default\n    # ours\nheading:\n  font-family: $base-font-family\n');
+  });
+
   it('are no value to be set', () => {
     expect(change('extends: default\n', set('font.catalog', ['Noto Serif']))).toEqual({ reason: 'value' });
   });

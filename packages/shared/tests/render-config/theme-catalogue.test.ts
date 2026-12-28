@@ -134,6 +134,15 @@ describe('judging a name in a theme', () => {
     expect(judgeKey('font.catalog.Noto Serif.bold')).toMatchObject({ state: 'known', family: 'Noto Serif' });
   });
 
+  it.each([
+    ['Role.R.font-color', 'role.R.font-color'],
+    ['ROLE_O_Font-Color', 'role_O_font-color'],
+    ['Admonition.icon.Tip.Size', 'admonition.icon.Tip.size'],
+    ['Font.Catalog.F.bold', 'font.catalog.F.bold'],
+  ])('keeps the name its author chose in the advice for %s', (key, use) => {
+    expect(judgeKey(key)).toEqual({ state: 'other-name', use });
+  });
+
   it.each(['brand.accent-color', 'heading.brand-size'])('leaves %s alone, which other settings may calculate with', (key) => {
     expect(judgeKey(key)).toEqual({ state: 'plausible' });
   });

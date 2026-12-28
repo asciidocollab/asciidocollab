@@ -370,11 +370,16 @@ class Planner {
     const inherited = this.settings.get('font.catalog')?.inherited?.value;
     const others: ReadonlySet<unknown> = new Set([...(Array.isArray(inherited) ? inherited : []), ...BUILT_IN_FONTS]);
     const own: ReadonlySet<unknown> = new Set(this.source.families.map(({ name }) => name).filter((name) => !others.has(name)));
-    const uses = this.source.definitions.filter((definition) => {
-      const { key, value } = definition;
-      return !except.has(key) && isInEffect(definition) && key.includes('font') && [value].flat().some((name) => own.has(name));
+    const isOwn = (value: unknown): boolean => [value].flat().some((name) => own.has(name));
+    const written = this.source.definitions.filter((definition) => isInEffect(definition) && definition.key.includes('font') && isOwn(definition.value));
+    // The font can also come from a value of another name. A setting that follows another one changes with that.
+    const using = new Set([...this.settings.values()].filter(({ flat, value }) => flat.includes('font') && isOwn(value)).map(({ flat }) => flat));
+    const calculated = this.source.definitions.filter((definition) => {
+      const names = themeReferences(definition.value);
+      return isInEffect(definition) && using.has(definition.key) && names.length > 0 && !names.some((name) => using.has(name));
     });
-    return [...new Set(uses.map(({ line }) => line))];
+    const lines = [...written, ...calculated].filter(({ key }) => !except.has(key)).map(({ line }) => line);
+    return [...new Set(lines)].toSorted((a, b) => a - b);
   }
 
   private removeName({ family, name }: Omit<Renaming, 'to'>): Planned {
