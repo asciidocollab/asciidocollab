@@ -39,8 +39,8 @@ Measured on harper.js 2.7.0 and 3.2.0 in Node 24.
 
 - **Decision**: One `POST` per ignored issue. A unique key per user, document and content makes a repeat harmless. The
   content key is a SHA-256 made in the repository adapter, because the text can be longer than a PostgreSQL index allows.
-- **Decision**: The issue is hidden at once. If saving fails it is shown again with a message in the Writing panel and
-  under the editor's banners.
+- **Decision**: The issue is hidden at once. If saving fails it is shown again with a message above the text,
+  because the Writing panel can be closed when an issue is ignored from its tooltip.
 - **Decision**: No `DELETE` yet. Nothing would call it until there is a list with undo.
 
 ## R6. Testing the real engine

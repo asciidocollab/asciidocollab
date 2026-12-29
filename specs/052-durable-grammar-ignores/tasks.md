@@ -28,7 +28,6 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 **Purpose**: the engine code runs the same in the worker and in tests.
 
 - [ ] T002 Move the engine code of `apps/web/src/workers/harper.worker.ts` into `apps/web/src/lib/codemirror/harper/local-engine.ts`, which receives the harper.js module; the worker keeps only message handling. Prove it on the real engine in `apps/web/tests/lib/codemirror/harper/local-engine.test.ts` with every behaviour in `contracts/engine.md` that exists today.
-- [ ] T003 Save as `apps/web/tests/fixtures/harper-2.7.0-issues.json` what version 2.7.0 reports for the sample passages, as records with rule, text, before and after, made by the functions of T004. Must be done before T016.
 
 ## Phase 3: User Story 1 - An ignored issue stays ignored (P1)
 
@@ -54,7 +53,7 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 
 **Independent test**: ignore a different issue in each of two tabs and reload; both are hidden.
 
-- [ ] T012 [US3] Hide an issue at once when it is ignored, and on a failed save show it again with a message, in `apps/web/src/hooks/use-ignored-issues.ts` and `apps/web/src/components/grammar/grammar-rail.tsx`.
+- [ ] T012 [US3] Hide an issue at once when it is ignored, and on a failed save show it again with a message above the text, in `apps/web/src/hooks/use-ignored-issues.ts` and `apps/web/src/components/editor/asciidoc-editor.tsx`. The message does not depend on the Writing panel, which can be closed.
 - [ ] T013 [US3] Browser test in `apps/web/e2e/grammar-ignored-issues.spec.ts`: ignore and reload; two tabs; a second member; a refused save. Follow `apps/web/e2e/AGENTS.md`.
 
 ## Phase 6: User Story 4 - The checker is current and safe to upgrade (P2)
@@ -62,6 +61,7 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 **Independent test**: the same tests pass on the new version, and fail when a rule the product names is missing.
 
 - [ ] T014 [US4] Export the rule names the product treats specially from `apps/web/src/lib/codemirror/harper/lint-to-diagnostic.ts` as one list, and check in `local-engine.test.ts` that the engine has each.
+- [ ] T003 [US4] Save as `apps/web/tests/fixtures/harper-2.7.0-issues.json` what version 2.7.0 reports for the sample passages, as records with rule, text, before and after, made by the functions of T004. Do this before T016.
 - [ ] T015 [US4] Prove with `harper-2.7.0-issues.json` that saved records hide their issues on the installed engine, in `local-engine.test.ts`.
 - [ ] T016 [US4] Upgrade `harper.js` to 3.2.0 in `apps/web/package.json` and `pnpm-lock.yaml`, regenerate `apps/web/third-party/embedded/harper-crates.txt` from the tag `v3.2.0`, and update `apps/web/scripts/build-third-party-notices.mjs`. No change to `ignored-issue.ts` or `local-engine.ts`.
 
