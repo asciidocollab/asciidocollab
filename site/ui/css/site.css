@@ -210,7 +210,7 @@ code { font-size: 0.86em; }
 
 @media (max-width: 40rem) {
   .site-header .bar { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
-  .site-nav ul { gap: 1.1rem; flex-wrap: wrap; }
+  .site-nav ul { gap: 0.2rem 1.1rem; flex-wrap: wrap; }
   .site-main { padding-top: 2.5rem; }
   .home-content { padding-top: 2.5rem; }
 }

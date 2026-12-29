@@ -8,4 +8,5 @@
 ** xref:git.adoc[Git]
 ** xref:assistants.adoc[AI assistants]
 * xref:self-host.adoc[Self-host]
+* link:architecture/index.html[Architecture]
 * xref:status.adoc[Status]
