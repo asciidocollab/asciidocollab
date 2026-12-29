@@ -126,6 +126,27 @@ describe('harperLintSource', () => {
     view.destroy();
   });
 
+  test('a superseded check gives the issues of the check that replaced it', async () => {
+    const view = makeView('The wrold turns.\n');
+    const answers: ((results: SegmentLints[] | null) => void)[] = [];
+    const client = fakeClient({
+      lint: () => new Promise<SegmentLints[] | null>((resolve) => { answers.push(resolve); }),
+    });
+    const source = harperLintSource(deps(client));
+    const first = source(view);
+    const second = source(view);
+    const third = source(view);
+    // The newest one is answered first, from what is remembered, and the older ones after it. The editor
+    // shows whichever answers last, so an empty answer would take the underlines away.
+    answers[2](await fakeClient().lint([{ id: '0', text: 'The wrold turns.' }]));
+    await expect(third).resolves.toHaveLength(1);
+    answers[1](null);
+    answers[0](null);
+    await expect(first).resolves.toEqual(await third);
+    await expect(second).resolves.toEqual(await third);
+    view.destroy();
+  });
+
   test('checks every prose segment of the open file, whatever the caret covers', async () => {
     const view = makeView('The wrold turns.\n\nThe wrold spins.\n\nThe wrold waits.\n');
     const secondWrold = view.state.doc.toString().indexOf('wrold', 20);
