@@ -551,7 +551,7 @@
         "1va9sx1"
       ],
       "outEdges": [],
-      "title": "Assistant makers' websites",
+      "title": "AI vendor websites",
       "modelRef": "assistantSites",
       "shape": "rectangle",
       "color": "gray",
@@ -560,7 +560,7 @@
         "size": "md"
       },
       "description": {
-        "txt": "Publish a page that says who a program is."
+        "txt": "Such as claude.ai. Say who an AI agent is."
       },
       "tags": [],
       "notation": "Outside this repository",

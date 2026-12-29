@@ -45,25 +45,31 @@ views {
   // outermost at the top. `shared` and `domain` are one band because neither
   // may depend on the other.
   view layers of asciidocollab {
-    title '1 Overview / 1.02 The thirteen workspaces, in layers'
+    title '1 Overview / 1.02 Apps and packages, in layers'
     description '''
-      Every workspace and every dependency between them, in layers: outermost at
-      the top, the innermost ring at the bottom. A line points at the workspace
-      that is depended on, down or sideways and never up.
+      What the code is split into: five apps, which run, and eight packages, which
+      they are built from. An arrow means "depends on". Layers run from the
+      outermost at the top to the innermost at the bottom, and a dependency goes to
+      a lower layer or stays in its own, never to a higher one.
 
       **Line style** says what kind of dependency it is:
 
-      - solid: the workspace uses it (twenty-nine)
+      - solid: a normal dependency (twenty-nine)
       - dashed: only its tests and tooling use it (six)
 
-      **Line colour** says which workspace it leaves: web blue, api orange,
+      **Line colour** says which app or package it leaves: web blue, api orange,
       collab purple, git-worker pink, mcp yellow, infrastructure green,
-      asciidoc-pdf teal, shared indigo, domain red, testing grey. This many lines cannot all avoid
-      each other, so some cross, always at a right angle and always in different
-      colours.
+      asciidoc-pdf teal, shared indigo, domain red, testing grey. This many lines
+      cannot all avoid each other, so some cross, always at a right angle and
+      always in different colours.
 
-      The guard in CI enforces the rule for eleven of the thirteen. A dashed border
-      marks the two it does not cover.
+      The solid lines from api, collab, git-worker and infrastructure to db are
+      there for the database client that db generates. None of them imports db
+      itself.
+
+      A check in CI fails the build when one of eleven of them imports what its
+      layer may not. A dashed border marks the two it does not cover, db and
+      testing.
     '''
 
     group 'Apps' {

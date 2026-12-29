@@ -37,7 +37,7 @@ In the order LikeC4 lists them, from overview to detail. The numbers are part of
 **1 Overview**
 
 - **`index`**: C4 level 1, context. Who uses AsciiDoCollab, people and AI agents, and what it touches from outside.
-- **`layers`**: the source. The thirteen workspaces in stacked bands, outermost at the top, and every dependency between them.
+- **`layers`**: the source. The five apps and eight packages in stacked bands, outermost at the top, and every dependency between them.
 - **`containers`** and **`state`**: C4 level 2. Which process calls which, then which process uses which store.
 
 **2 Apps**, C4 level 3
