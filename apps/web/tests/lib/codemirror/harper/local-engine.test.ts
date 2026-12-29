@@ -216,6 +216,16 @@ describe('the grammar engine', () => {
       }
     });
 
+    it('keeps the issue of one use after the ones over it were ignored on both', async () => {
+      const engine = makeEngine();
+      const text = 'There is alot of dogs. There is alot of cats.';
+      const ignored = ignoreAll(text, await engine.lint(text));
+      const [first, second] = await engine.lint(text, ignored);
+      expect(first.rule).toBe(second.rule);
+      const after = await engine.lint(text, [...ignored, ...ignoreAll(text, [first])]);
+      expect(after.at(-1)).toEqual(second);
+    });
+
     it('shows a use that only an ignored issue covered, although another use is ignored', async () => {
       const engine = makeEngine();
       const text = `We like the grammer of cats. ${LONG_SENTENCE.replace('that the grammer', 'about the grammer')}`;

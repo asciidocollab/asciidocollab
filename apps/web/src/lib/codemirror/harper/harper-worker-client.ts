@@ -176,6 +176,9 @@ export interface HarperWorkerClient {
 /** Upper bound on cached per-segment lint results, so a long document does not grow the cache without limit. */
 const SEGMENT_CACHE_MAX = 1000;
 
+/** How many passages are remembered with their ignored issues, for each list, before starting over. */
+const CANDIDATES_MAX = 10_000;
+
 /**
  * How long warm-up may stay pending before it is treated as a failed init.
  *
@@ -241,6 +244,31 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       const oldest = segmentCache.keys().next().value;
       if (oldest !== undefined) segmentCache.delete(oldest);
     }
+  }
+
+  // The ignored issues that could be in each passage, for as long as the file's list is the same one. A long
+  // book has thousands of passages and may have thousands of ignored issues, too many to compare on each pass.
+  const candidates = new WeakMap<readonly IgnoredIssue[], Map<string, IgnoredIssue[]>>();
+
+  /**
+   * Finds the ignored issues that could be in a passage.
+   *
+   * @param segment - The passage, with the ignored issues of its file.
+   * @returns Those that could be in it.
+   */
+  function candidatesFor({ text, ignored }: SegmentInput): IgnoredIssue[] {
+    if (!ignored || ignored.length === 0) return [];
+    let known = candidates.get(ignored);
+    if (!known || known.size >= CANDIDATES_MAX) {
+      known = new Map();
+      candidates.set(ignored, known);
+    }
+    let found = known.get(text);
+    if (!found) {
+      found = couldMatch(text, ignored);
+      known.set(text, found);
+    }
+    return found;
   }
 
   /** Read the live status through a function so control-flow narrowing never fixes it to one variant. */
@@ -309,7 +337,7 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       if (!(await ensureReady())) return null;
       const results: SegmentLints[] = [];
       for (const segment of segments) {
-        const ignored = couldMatch(segment.text, segment.ignored ?? []);
+        const ignored = candidatesFor(segment);
         const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
         const cached = segmentCache.get(key);
         if (cached) {

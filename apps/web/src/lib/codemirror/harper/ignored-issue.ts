@@ -122,10 +122,10 @@ export function couldMatch(passage: string, ignored: readonly IgnoredIssue[]): I
   const text = normalise(passage);
   return ignored.filter(
     (record) =>
-      text.includes(record.before) &&
-      text.includes(record.after) &&
       // Shortened text holds a marker, so only its beginning occurs in the passage. It is one character
       // shorter when a character pair fell on the cut.
-      text.includes(firstCharacters(record.text, LONG_TEXT_END - 1)),
+      text.includes(firstCharacters(record.text, LONG_TEXT_END - 1)) &&
+      text.includes(record.before) &&
+      text.includes(record.after),
   );
 }

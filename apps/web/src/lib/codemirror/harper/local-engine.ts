@@ -141,12 +141,14 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
     const knownRules: ReadonlySet<string> = new Set(Object.keys(await active.getLintConfig()));
     const handled: EngineLint[] = [];
     let kept: EngineLint[] = [];
+    let justIgnored: EngineLint[] = [];
     try {
       for (;;) {
         const reported = await check(active, passage);
         const isHidden = ({ lint }: ReportedLint) => isIgnored(describeIssue(passage, lint), ignored, knownRules);
-        // What an ignored issue covered has every right to be reported, also in place of another issue.
-        const wasCovered = ({ lint }: ReportedLint) => handled.some((other) => overlap(other, lint));
+        // What the last ignored issues covered may take the place of another issue. Anything else new
+        // only shows because the engine dropped the issue that was there.
+        const wasCovered = ({ lint }: ReportedLint) => justIgnored.some((other) => overlap(other, lint));
         const takenAway = kept.filter(
           (lint) =>
             !reported.some((entry) => isSame(entry.lint, lint)) &&
@@ -162,7 +164,8 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
         if (fresh.length === 0) return kept.toSorted(byPlace);
         const longest = Math.max(...fresh.map(({ lint }) => flaggedLength(lint)));
         const next = fresh.filter(({ lint }) => flaggedLength(lint) === longest);
-        handled.push(...next.map(({ lint }) => lint));
+        justIgnored = next.map(({ lint }) => lint);
+        handled.push(...justIgnored);
         await active.ignoreLints(passage, next.map(({ raw }) => raw));
       }
     } finally {

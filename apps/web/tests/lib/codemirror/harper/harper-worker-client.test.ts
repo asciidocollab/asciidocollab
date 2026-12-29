@@ -1,3 +1,4 @@
+import * as matching from '@/lib/codemirror/harper/ignored-issue';
 import { createHarperWorkerClient, toGrammarEngineStatus } from '@/lib/codemirror/harper/harper-worker-client';
 import { WORKER_GONE_MESSAGE } from '@/lib/codemirror/harper/harper-engine-proxy';
 import {
@@ -406,6 +407,19 @@ describe('createHarperWorkerClient', () => {
 });
 
 describe('createHarperWorkerClient — cache invalidation and eviction', () => {
+  test('compares a passage with the ignored issues once, until either changes', async () => {
+    const compared = jest.spyOn(matching, 'couldMatch');
+    const client = createHarperWorkerClient(makeFakeEngine());
+    const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
+    await client.lint([{ id: '0', text: 'a bad line', ignored }]);
+    await client.lint([{ id: '0', text: 'a bad line', ignored }]);
+    expect(compared).toHaveBeenCalledTimes(1);
+    await client.lint([{ id: '0', text: 'a bad line!', ignored }]);
+    await client.lint([{ id: '0', text: 'a bad line', ignored: [...ignored] }]);
+    expect(compared).toHaveBeenCalledTimes(3);
+    compared.mockRestore();
+  });
+
   test('an ignored issue re-lints only the passages it could be in', async () => {
     const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
     const client = createHarperWorkerClient(makeFakeEngine({ lint }));
