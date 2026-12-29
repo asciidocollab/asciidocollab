@@ -72,6 +72,15 @@ export function describeIssue(passage: string, issue: ReportedIssue): IgnoredIss
   };
 }
 
+/** The rest of a word: a letter or digit, or a sign that joins the next letter to the word. */
+const WORD_GOES_ON = /^(?:['’-]?\p{L}|\p{N}|\p{M})/u;
+
+/** Whether the words after an issue are the saved ones, or the saved ones and more. */
+function continues(after: string, saved: string): boolean {
+  if (!after.startsWith(saved)) return false;
+  return saved === '' || !WORD_GOES_ON.test(after.slice(saved.length));
+}
+
 /**
  * Tells whether the reader ignored this issue.
  *
@@ -95,7 +104,7 @@ export function isIgnored(
     (record) =>
       record.text === issue.text &&
       record.before === issue.before &&
-      issue.after.startsWith(record.after) &&
+      continues(issue.after, record.after) &&
       (record.rule === issue.rule || !knownRules.has(record.rule)),
   );
 }

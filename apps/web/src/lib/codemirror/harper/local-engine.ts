@@ -31,14 +31,14 @@ interface ReportedLint {
   readonly lint: EngineLint;
 }
 
-/** Names a lint within one passage. */
-function lintKey({ rule, span }: EngineLint): string {
-  return `${rule}:${span.start}:${span.end}`;
+/** Whether two lints of one passage are the same one. */
+function isSame(a: EngineLint, b: EngineLint): boolean {
+  return a.rule === b.rule && a.span.start === b.span.start && a.span.end === b.span.end;
 }
 
-/** Whether two lints are one and the same, or share text, so Harper would report only one of them. */
-function clashes(a: EngineLint, b: EngineLint): boolean {
-  return lintKey(a) === lintKey(b) || (a.span.start < b.span.end && b.span.start < a.span.end);
+/** Whether two lints share text, so that Harper reports only one of them. */
+function overlap(a: EngineLint, b: EngineLint): boolean {
+  return a.span.start < b.span.end && b.span.start < a.span.end;
 }
 
 /** Orders lints as they come in the text. */
@@ -127,7 +127,7 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
    * until nothing ignored is reported.
    *
    * Harper tells issues apart by little more than the word before them, so ignoring one use of a word can
-   * take another use away. What was seen and is not ignored is therefore put back at the end. The longest
+   * take another use away, or leave a lesser issue in its place. Such an issue is put back. The longest
    * issues are ignored first, so that a use they cover is seen before its twin takes it away.
    *
    * The engine forgets it all afterwards: what is ignored belongs to
@@ -139,24 +139,30 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
     ignored: readonly IgnoredIssue[],
   ): Promise<EngineLint[]> {
     const knownRules: ReadonlySet<string> = new Set(Object.keys(await active.getLintConfig()));
-    const handled = new Set<string>();
-    const seen: EngineLint[] = [];
+    const handled: EngineLint[] = [];
+    let kept: EngineLint[] = [];
     try {
       for (;;) {
         const reported = await check(active, passage);
-        const hidden = reported.filter(({ lint }) => isIgnored(describeIssue(passage, lint), ignored, knownRules));
-        const fresh = hidden.filter(({ lint }) => !handled.has(lintKey(lint)));
-        const shown = reported.filter((entry) => !hidden.includes(entry)).map(({ lint }) => lint);
-        if (fresh.length === 0) {
-          for (const lint of seen.toReversed()) {
-            if (!shown.some((other) => clashes(lint, other))) shown.push(lint);
-          }
-          return shown.toSorted(byPlace);
-        }
-        seen.push(...shown);
+        const isHidden = ({ lint }: ReportedLint) => isIgnored(describeIssue(passage, lint), ignored, knownRules);
+        // What an ignored issue covered has every right to be reported, also in place of another issue.
+        const wasCovered = ({ lint }: ReportedLint) => handled.some((other) => overlap(other, lint));
+        const takenAway = kept.filter(
+          (lint) =>
+            !reported.some((entry) => isSame(entry.lint, lint)) &&
+            !reported.some((entry) => overlap(entry.lint, lint) && wasCovered(entry) && !isHidden(entry)),
+        );
+        const current = reported.filter(
+          (entry) => wasCovered(entry) || !takenAway.some((lint) => overlap(lint, entry.lint)),
+        );
+        kept = [...current.filter((entry) => !isHidden(entry)).map(({ lint }) => lint), ...takenAway];
+        const fresh = current.filter(
+          (entry) => isHidden(entry) && !handled.some((lint) => isSame(lint, entry.lint)),
+        );
+        if (fresh.length === 0) return kept.toSorted(byPlace);
         const longest = Math.max(...fresh.map(({ lint }) => flaggedLength(lint)));
         const next = fresh.filter(({ lint }) => flaggedLength(lint) === longest);
-        for (const { lint } of next) handled.add(lintKey(lint));
+        handled.push(...next.map(({ lint }) => lint));
         await active.ignoreLints(passage, next.map(({ raw }) => raw));
       }
     } finally {

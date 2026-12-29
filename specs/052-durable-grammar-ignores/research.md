@@ -18,6 +18,9 @@ Measured on harper.js 2.7.0 and 3.2.0 in Node 24.
 - **Rejected**: Only filtering the results, which would hide the covered issues for good. Turning off the engine's merging
   and doing it ourselves, which would copy a private rule of the engine.
 
+- **Decision**: What the reader did not ignore is put back when the engine drops it. The engine's own ignore compares
+  little more than the word before an issue, so it also drops other uses of the same word.
+
 ## R3. What identifies an issue
 
 - **Decision**: Rule, flagged words, and up to three words on each side in the same passage. Runs of white space count as

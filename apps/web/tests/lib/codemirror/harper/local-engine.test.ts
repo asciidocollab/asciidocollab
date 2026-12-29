@@ -166,10 +166,10 @@ describe('the grammar engine', () => {
     });
 
     it.each([
-      ['in the last word', 'We will recieve a let', 'We will recieve a letter.'],
+      ['with the end of the sentence', 'We will recieve a letter', 'We will recieve a letter.'],
       ['after the sentence', 'We will recieve a letter.', 'We will recieve a letter. It is good.'],
       ['right after the issue', 'We will recieve', 'We will recieve a letter.'],
-    ])('stays hidden when the writer types on %s', async (_where, text, longer) => {
+    ])('stays hidden when the writer goes on %s', async (_where, text, longer) => {
       const engine = makeEngine();
       const ignored = ignoreAll(text, await engine.lint(text));
       expect(ignored).toHaveLength(1);
@@ -181,6 +181,7 @@ describe('the grammar engine', () => {
       ['a word before it', 'We know that grammer is not good.'],
       ['a word after it', 'We know this grammer was not good.'],
       ['the flagged word', 'We know this grammerr is not good.'],
+      ['the end of the word after it', 'We know this grammer isn\'t good.'],
     ])('is shown again after an edit to %s', async (_what, edited) => {
       const engine = makeEngine();
       const text = 'We know this grammer is not good.';
@@ -195,6 +196,24 @@ describe('the grammar engine', () => {
       expect(lints).toHaveLength(2);
       expect(await engine.lint(text, ignoreAll(text, lints.slice(0, 1)))).toEqual([lints[1]]);
       expect(await engine.lint(text, ignoreAll(text, lints.slice(1)))).toEqual([lints[0]]);
+    });
+
+    it.each([
+      'We saw teh cat today. They saw teh dog there.',
+      'There is alot of cats. There is alot of dogs.',
+    ])('reports the other use of a word as before in: %s', async (text) => {
+      const engine = makeEngine();
+      const before = await engine.lint(text);
+      const [first, second, ...others] = before;
+      expect(others).toEqual([]);
+      const ignored = ignoreAll(text, [first]);
+      // Ignores whatever else is reported on the first use too.
+      for (;;) {
+        const lints = await engine.lint(text, ignored);
+        expect(lints.at(-1)).toEqual(second);
+        if (lints.length === 1) break;
+        ignored.push(...ignoreAll(text, lints.slice(0, -1)));
+      }
     });
 
     it('shows a use that only an ignored issue covered, although another use is ignored', async () => {
