@@ -68,8 +68,8 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 ## Phase 7: Polish
 
 - [X] T017 [P] Update the port name in `docs/architecture/packages.c4`, following the rules in `docs/architecture/README.md`, and `CHANGELOG.md`.
-- [ ] T018 Run the steps in `quickstart.md`, the suites of every package touched, and the full gate with e2e and the opt-in jobs.
-- [ ] T019 Run `/code-review` and `/security-review` until nothing relevant is left.
+- [X] T018 Run the steps in `quickstart.md`, the suites of every package touched, and the full gate with e2e and the opt-in jobs.
+- [X] T019 Run `/code-review` and `/security-review` until nothing relevant is left.
 
 ## Dependencies
 
