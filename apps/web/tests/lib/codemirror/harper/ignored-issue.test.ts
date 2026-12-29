@@ -107,6 +107,11 @@ describe('couldMatch', () => {
     expect(couldMatch(sentence, [describeWords(sentence, sentence)])).toHaveLength(1);
   });
 
+  it('accepts a shortened record with an emoji on the cut', () => {
+    const sentence = `${'a'.repeat(899)}😀${' word'.repeat(300)}`;
+    expect(couldMatch(sentence, [describeWords(sentence, sentence)])).toHaveLength(1);
+  });
+
   it.each(['text', 'before', 'after'] as const)('leaves out a record whose %s is not in the passage', (field) => {
     expect(couldMatch(passage, [{ ...describeWords(passage, 'grammer'), [field]: 'absent' }])).toEqual([]);
   });

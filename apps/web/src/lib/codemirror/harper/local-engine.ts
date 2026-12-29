@@ -36,6 +36,21 @@ function lintKey({ rule, span }: EngineLint): string {
   return `${rule}:${span.start}:${span.end}`;
 }
 
+/** Whether two lints are one and the same, or share text, so Harper would report only one of them. */
+function clashes(a: EngineLint, b: EngineLint): boolean {
+  return lintKey(a) === lintKey(b) || (a.span.start < b.span.end && b.span.start < a.span.end);
+}
+
+/** Orders lints as they come in the text. */
+function byPlace(a: EngineLint, b: EngineLint): number {
+  return a.span.start - b.span.start || a.span.end - b.span.end;
+}
+
+/** How much text a lint flags. */
+function flaggedLength({ span }: EngineLint): number {
+  return span.end - span.start;
+}
+
 /**
  * Creates an engine that loads on its first call.
  *
@@ -101,7 +116,7 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
     const groups = await active.organizedLints(passage, LINT_OPTIONS);
     return Object.entries(groups)
       .flatMap(([rule, lints]) => lints.map((raw) => ({ raw, lint: toEngineLint(raw, rule) })))
-      .toSorted((a, b) => a.lint.span.start - b.lint.span.start || a.lint.span.end - b.lint.span.end);
+      .toSorted((a, b) => byPlace(a.lint, b.lint));
   }
 
   /**
@@ -109,7 +124,13 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
    *
    * Harper reports only one of several overlapping issues, so dropping an ignored one from its answer
    * would also hide what it covered. It is ignored in the engine instead, and the passage checked again,
-   * until nothing ignored is reported. The engine forgets it all afterwards: what is ignored belongs to
+   * until nothing ignored is reported.
+   *
+   * Harper tells issues apart by little more than the word before them, so ignoring one use of a word can
+   * take another use away. What was seen and is not ignored is therefore put back at the end. The longest
+   * issues are ignored first, so that a use they cover is seen before its twin takes it away.
+   *
+   * The engine forgets it all afterwards: what is ignored belongs to
    * one file, and the engine serves every file.
    */
   async function checkWithout(
@@ -119,16 +140,24 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
   ): Promise<EngineLint[]> {
     const knownRules: ReadonlySet<string> = new Set(Object.keys(await active.getLintConfig()));
     const handled = new Set<string>();
+    const seen: EngineLint[] = [];
     try {
       for (;;) {
         const reported = await check(active, passage);
         const hidden = reported.filter(({ lint }) => isIgnored(describeIssue(passage, lint), ignored, knownRules));
         const fresh = hidden.filter(({ lint }) => !handled.has(lintKey(lint)));
+        const shown = reported.filter((entry) => !hidden.includes(entry)).map(({ lint }) => lint);
         if (fresh.length === 0) {
-          return reported.filter((entry) => !hidden.includes(entry)).map(({ lint }) => lint);
+          for (const lint of seen.toReversed()) {
+            if (!shown.some((other) => clashes(lint, other))) shown.push(lint);
+          }
+          return shown.toSorted(byPlace);
         }
-        for (const { lint } of fresh) handled.add(lintKey(lint));
-        await active.ignoreLints(passage, fresh.map(({ raw }) => raw));
+        seen.push(...shown);
+        const longest = Math.max(...fresh.map(({ lint }) => flaggedLength(lint)));
+        const next = fresh.filter(({ lint }) => flaggedLength(lint) === longest);
+        for (const { lint } of next) handled.add(lintKey(lint));
+        await active.ignoreLints(passage, next.map(({ raw }) => raw));
       }
     } finally {
       await active.clearIgnoredLints();

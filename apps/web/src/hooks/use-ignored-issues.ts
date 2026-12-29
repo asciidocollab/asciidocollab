@@ -35,23 +35,24 @@ const SAVE_PROBLEM = 'The issue could not be ignored, so it is shown again. Try 
 /**
  * Loads and adds to the user's ignored issues.
  *
- * @param projectId - The project, or null while its grammar is not checked.
+ * @param projectId - The project that is open.
  * @returns The ignored issues and the way to add one.
  */
-export function useIgnoredIssues(projectId: string | null): UseIgnoredIssues {
+export function useIgnoredIssues(projectId: string): UseIgnoredIssues {
   const [issues, setIssues] = useState<readonly IgnoredIssueDto[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     setIssues([]);
     setProblem(null);
-    if (!projectId) return;
     let active = true;
     grammarApi
       .listIgnoredIssues(projectId)
       .then((response) => {
+        // Read here, so that an answer of another shape counts as a failed load.
+        const loaded = [...response.data.issues];
         // An issue ignored while the list was loading is kept.
-        if (active) setIssues((added) => [...response.data.issues, ...added]);
+        if (active) setIssues((added) => [...loaded, ...added]);
       })
       .catch(() => {
         if (active) setProblem(LOAD_PROBLEM);

@@ -14,6 +14,7 @@ import { LogoMark } from '@/components/logo';
 import { FileTree } from '@/components/file-tree/file-tree';
 import { type EditorGrammarState } from '@/components/editor/asciidoc-editor';
 import { useProjectSymbolIndex } from '@/hooks/use-project-symbol-index';
+import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
@@ -164,6 +165,7 @@ export function ProjectEditorLayout({
   );
 
   const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
+  const ignoredIssues = useIgnoredIssues(projectId);
 
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
@@ -777,6 +779,7 @@ export function ProjectEditorLayout({
               assetCache={assetCache}
               auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
+              ignoredIssues={ignoredIssues}
               onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onLineClick={previewOpen ? handleLineClick : undefined}

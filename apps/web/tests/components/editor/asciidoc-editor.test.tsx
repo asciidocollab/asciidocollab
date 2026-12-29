@@ -308,10 +308,6 @@ jest.mock('@/hooks/use-grammar-settings', () => ({
   useGrammarSettings: jest.fn(() => ({ enabled: false, languageIsEnglish: false, dialect: 'en-GB', loaded: true })),
 }));
 
-jest.mock('@/hooks/use-ignored-issues', () => ({
-  useIgnoredIssues: jest.fn(() => ({ byFile: new Map(), problem: null, dismissProblem: jest.fn(), ignore: jest.fn() })),
-}));
-
 // Stand in for the on-device engine so the rule-config round trip can be driven and observed. Only the
 // two config methods behave; everything else the client touches is absorbed, via a Proxy, so this fake
 // does not have to be re-taught every method the engine grows. Read lazily (the factory returns a
@@ -337,9 +333,8 @@ jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => fakeE
 import { AsciiDocEditor } from '@/components/editor/asciidoc-editor';
 import { useEditorPreferences } from '@/hooks/use-editor-preferences';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
-import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
+import type { UseIgnoredIssues } from '@/hooks/use-ignored-issues';
 const mockUseGrammarSettings = useGrammarSettings as jest.Mock;
-const mockUseIgnoredIssues = useIgnoredIssues as jest.Mock;
 
 type DropHandler = { drop: (event: unknown, view: unknown) => boolean };
 function getDropHandler(): DropHandler {
@@ -579,25 +574,31 @@ describe('AsciiDocEditor', () => {
   });
 });
 
+// The message about ignored issues is only shown where grammar is checked, so it tells the gate's state.
+const ignoredIssues: UseIgnoredIssues = {
+  byFile: new Map(),
+  problem: 'The list could not be loaded.',
+  dismissProblem: jest.fn(),
+  ignore: jest.fn(),
+};
+
 describe('AsciiDocEditor grammar gating', () => {
   beforeEach(() => {
     mockUseGrammarSettings.mockClear();
-    mockUseIgnoredIssues.mockClear();
   });
 
   test('does not enable grammar until the render-config has actually loaded', () => {
     // English + config says enabled, but the config has NOT been read yet (loaded=false). Enabling
     // now would warm up (and immediately tear down) the WASM engine for a possibly-disabled project.
-    // The gate observes `grammarEnabled` via the ignored-issues hook, which is passed null when off.
     mockUseGrammarSettings.mockReturnValue({ enabled: true, languageIsEnglish: true, dialect: 'en-GB', loaded: false });
-    render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" />);
-    expect(mockUseIgnoredIssues).toHaveBeenLastCalledWith(null);
+    render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" ignoredIssues={ignoredIssues} />);
+    expect(screen.queryByTestId('ignored-issues-banner')).toBeNull();
   });
 
   test('enables grammar once the config has loaded and reports it enabled', () => {
     mockUseGrammarSettings.mockReturnValue({ enabled: true, languageIsEnglish: true, dialect: 'en-GB', loaded: true });
-    render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" />);
-    expect(mockUseIgnoredIssues).toHaveBeenLastCalledWith('p1');
+    render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" ignoredIssues={ignoredIssues} />);
+    expect(screen.getByTestId('ignored-issues-banner')).toHaveTextContent('could not be loaded');
   });
 
   test('defaults the grammar language to English when the project leaves its language unset', () => {
@@ -697,13 +698,13 @@ describe('AsciiDocEditor grammar state lifetime', () => {
   test('offers dismissal only when there is a document to store it against', () => {
     const withDocument = jest.fn();
     const { unmount } = render(
-      <AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" onGrammarStateChange={withDocument} />,
+      <AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" ignoredIssues={ignoredIssues} onGrammarStateChange={withDocument} />,
     );
     expect(withDocument.mock.calls.at(-1)![0].ignore).not.toBeNull();
     unmount();
 
     const withoutDocument = jest.fn();
-    render(<AsciiDocEditor content="x" canEdit projectId="p1" onGrammarStateChange={withoutDocument} />);
+    render(<AsciiDocEditor content="x" canEdit projectId="p1" ignoredIssues={ignoredIssues} onGrammarStateChange={withoutDocument} />);
     expect(withoutDocument.mock.calls.at(-1)![0].ignore).toBeNull();
   });
 });

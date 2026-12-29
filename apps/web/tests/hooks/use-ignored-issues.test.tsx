@@ -30,12 +30,6 @@ describe('useIgnoredIssues', () => {
     expect(result.current.problem).toBeNull();
   });
 
-  it('loads nothing while grammar is not checked', () => {
-    const { result } = renderHook(() => useIgnoredIssues(null));
-    expect(result.current.byFile.size).toBe(0);
-    expect(mockedApi.listIgnoredIssues).not.toHaveBeenCalled();
-  });
-
   it('hides an issue at once and saves only that one', async () => {
     const { result } = renderHook(() => useIgnoredIssues('p1'));
     await waitFor(() => expect(result.current.byFile.size).toBe(1));
@@ -64,6 +58,12 @@ describe('useIgnoredIssues', () => {
     expect(result.current.problem).toMatch(/could not be ignored/);
     act(() => result.current.dismissProblem());
     expect(result.current.problem).toBeNull();
+  });
+
+  it('says that the list could not be loaded when the answer holds none', async () => {
+    mockedApi.listIgnoredIssues.mockResolvedValue(JSON.parse('{"data":{}}'));
+    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
   });
 
   it('says that the list could not be loaded, and still lets the user ignore', async () => {

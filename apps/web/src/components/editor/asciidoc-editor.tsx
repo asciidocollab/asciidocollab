@@ -28,7 +28,7 @@ import { useIncludeCompletions, useImagePaths } from '@/hooks/use-include-comple
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
 import { useProjectDictionary } from '@/hooks/use-project-dictionary';
-import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
+import type { UseIgnoredIssues } from '@/hooks/use-ignored-issues';
 import type { IgnoredIssue } from '@asciidocollab/shared';
 import type { DictionaryTermDto } from '@asciidocollab/shared';
 import { GrammarStatus } from '@/components/grammar/grammar-status';
@@ -206,6 +206,11 @@ interface AsciiDocEditorProperties {
    * project-level setting; whether spellcheck runs at all stays a per-user preference.
    */
   spellcheckLanguage?: string | null;
+  /**
+   * What the user ignored in the project. The project page holds it, because this editor is made anew for
+   * every file and a save may still be under way. Without it, no issue can be ignored.
+   */
+  ignoredIssues?: UseIgnoredIssues;
   // Live accessor for the cross-file symbol index; powers cross-file diagnostics + completion.
   getProjectIndex?: () => ProjectSymbolIndex | null;
   onChange?: (value: string) => void;
@@ -365,6 +370,7 @@ export function AsciiDocEditor({
   openPath,
   gitConnected = false,
   spellcheckLanguage,
+  ignoredIssues,
   getProjectIndex,
   onChange,
   onNavigateToFile,
@@ -488,7 +494,6 @@ export function AsciiDocEditor({
   // no other writing control should not be steering the checker either.
   const canConfigureRules =
     collab?.role === 'observer' ? false : (canConfigureRulesProperty ?? canEdit);
-  const ignoredIssues = useIgnoredIssues(grammarEnabled ? (projectId ?? null) : null);
   const includePaths = useIncludeCompletions(projectId ?? '');
   const imagePaths = useImagePaths(includePaths);
 
@@ -558,14 +563,13 @@ export function AsciiDocEditor({
   // the shared Y.Text is where relative positions are pinned.
   const commentFromSelectionReference = useRef<(from: number, to: number, answer: PassageAnswer) => void>(() => {});
 
-  // Store a dismissal against the open document. Passed as `undefined` when there is no document id:
+  // Store a dismissal against the open document. It is `undefined` when there is nowhere to store one:
   // that removes the Ignore action rather than offering one that is forgotten on the next reload.
-  const { ignore: ignoreIn } = ignoredIssues;
-  const ignoreInOpenFile = useCallback(
-    (issue: IgnoredIssue) => {
-      if (fileNodeId) ignoreIn(fileNodeId, issue);
-    },
-    [ignoreIn, fileNodeId],
+  const ignoreIn = ignoredIssues?.ignore;
+  const ignoreInOpenFile = useMemo(
+    () =>
+      grammarEnabled && fileNodeId && ignoreIn ? (issue: IgnoredIssue) => ignoreIn(fileNodeId, issue) : undefined,
+    [grammarEnabled, ignoreIn, fileNodeId],
   );
 
   const { containerReference, viewReference, getHarperClient, ignoreGrammarIssue } = useEditorMount({
@@ -584,9 +588,9 @@ export function AsciiDocEditor({
     grammarLanguageIsEnglish: grammarSettings.languageIsEnglish,
     grammarDialect: grammarSettings.dialect,
     dictionaryTerms: dictionary.terms,
-    ignoredIssues: ignoredIssues.byFile,
+    ignoredIssues: ignoredIssues?.byFile,
     fileNodeId: fileNodeId ?? null,
-    onIgnoreIssue: grammarEnabled && fileNodeId ? ignoreInOpenFile : undefined,
+    onIgnoreIssue: ignoreInOpenFile,
     lintScope,
     onGrammarDiagnostics: setGrammarDiagnostics,
     onGrammarStatusChange: setGrammarStatus,
@@ -738,10 +742,10 @@ export function AsciiDocEditor({
   // Offered only when the dismissal has somewhere to live, matching the tooltip's Ignore action.
   const ignoreIssue = useMemo(
     () =>
-      grammarEnabled && fileNodeId
+      ignoreInOpenFile
         ? (entry: PositionedGrammarDiagnostic) => ignoreGrammarIssue(entry.diagnostic)
         : null,
-    [grammarEnabled, fileNodeId, ignoreGrammarIssue],
+    [ignoreInOpenFile, ignoreGrammarIssue],
   );
   // Load the engine's rule config once it is ready (data-driven — never a hardcoded rule list), along
   // with its rule descriptions, which name what each rule checks in the panel's rule chips. Both are
@@ -924,8 +928,8 @@ export function AsciiDocEditor({
         // any other text without one is stored as a file, which happens to text too large to edit.
         notCoEditableType={!isAsciiDoc}
         blameError={blameEnabled ? blameError : null}
-        ignoredIssuesProblem={ignoredIssues.problem}
-        onDismissIgnoredIssuesProblem={ignoredIssues.dismissProblem}
+        ignoredIssuesProblem={grammarEnabled ? ignoredIssues?.problem : null}
+        onDismissIgnoredIssuesProblem={ignoredIssues?.dismissProblem}
         agentFileNotice={agentFileNotice}
         onDismissAgentFileNotice={onDismissAgentFileNotice}
       />

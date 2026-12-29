@@ -98,7 +98,8 @@ a test fails and names it.
 
 - An issue at the start of its passage has no words before it; that counts as part of the context.
 - Typing on after an ignored issue at the end of a passage adds words after it. The issue stays hidden, because nothing
-  that was there has changed.
+  that was there has changed. The cost is that the same words elsewhere in the file are hidden too when the same
+  words come before them and the text goes on; the author has judged those words already.
 - Two passages with the same words and the same context are treated as one: ignoring one hides both.
 - A flagged issue may be a whole long sentence. It can still be ignored.
 - The checker shows only one of several issues that overlap. Ignoring it shows the next one, as today: a spelling mistake

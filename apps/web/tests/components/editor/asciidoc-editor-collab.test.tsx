@@ -115,10 +115,6 @@ jest.mock('@/components/editor/collab-presence-bar', () => ({
 jest.mock('@/hooks/use-grammar-settings', () => ({
   useGrammarSettings: () => ({ enabled: false, languageIsEnglish: false, dialect: 'en-GB', loaded: true }),
 }));
-jest.mock('@/hooks/use-ignored-issues', () => ({
-  useIgnoredIssues: () => ({ byFile: new Map(), problem: null, dismissProblem: jest.fn(), ignore: jest.fn() }),
-}));
-
 // The project dictionary is shared content, so its two writes are captured to prove a reader who may
 // not manage it never reaches them.
 const mockAddDictionaryTerm = jest.fn(async () => true);

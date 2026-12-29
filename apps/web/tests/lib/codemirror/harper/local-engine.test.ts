@@ -188,6 +188,26 @@ describe('the grammar engine', () => {
       expect(await engine.lint(edited, ignored)).toHaveLength(1);
     });
 
+    it('hides one of two uses of a word that follow the same word', async () => {
+      const engine = makeEngine();
+      const text = 'We like the grammer of cats. You hate the grammer of dogs.';
+      const lints = await engine.lint(text);
+      expect(lints).toHaveLength(2);
+      expect(await engine.lint(text, ignoreAll(text, lints.slice(0, 1)))).toEqual([lints[1]]);
+      expect(await engine.lint(text, ignoreAll(text, lints.slice(1)))).toEqual([lints[0]]);
+    });
+
+    it('shows a use that only an ignored issue covered, although another use is ignored', async () => {
+      const engine = makeEngine();
+      const text = `We like the grammer of cats. ${LONG_SENTENCE.replace('that the grammer', 'about the grammer')}`;
+      const lints = await engine.lint(text);
+      expect(summarise(text, lints.slice(0, 1))).toEqual(['SpellCheck: grammer']);
+      expect(lints.slice(1).map((lint) => lint.rule)).toEqual(['LongSentences']);
+      const remaining = await engine.lint(text, ignoreAll(text, lints));
+      expect(summarise(text, remaining)).toEqual(['SpellCheck: grammer']);
+      expect(remaining[0].span.start).toBeGreaterThan(lints[1].span.start);
+    });
+
     it('hides one of two uses of the same word', async () => {
       const engine = makeEngine();
       const text = 'Some grammer is good. Other grammer is bad.';
