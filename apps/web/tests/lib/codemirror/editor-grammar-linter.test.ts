@@ -14,7 +14,14 @@ import {
   grammarRefreshEffect,
 } from '@/lib/codemirror/editor-grammar-linter';
 import type { HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
-import type { HarperWorkerClient, SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
+import {
+  createHarperWorkerClient,
+  type HarperWorkerClient,
+  type SegmentInput,
+  type SegmentLints,
+} from '@/lib/codemirror/harper/harper-worker-client';
+import type { EngineLint, HarperEngine } from '@/lib/codemirror/harper/harper-engine';
+import type { IgnoredIssue } from '@/lib/codemirror/harper/ignored-issue';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
@@ -246,19 +253,25 @@ describe('readOnlyGrammarDiagnostic', () => {
   });
 });
 
-/** A view with the grammar linter over a client answered by hand, beside a source that numbers its runs. */
-function replacedCheckView() {
-  const answers: { resolve: (results: SegmentLints[] | null) => void; reject: (error: Error) => void }[] = [];
-  const stub: Partial<HarperWorkerClient> = {
-    lint: () => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }),
+/** The refresh is asked for while the engine is still busy, so its answers are given by hand. */
+function busyEngineView() {
+  const answers: ((lints: EngineLint[] | Promise<never>) => void)[] = [];
+  const engine: Partial<HarperEngine> = {
+    setup: async () => undefined,
+    lint: () => new Promise((resolve) => { answers.push(resolve); }),
   };
   let runs = 0;
+  let ignored: IgnoredIssue[] = [];
+  const client = createHarperWorkerClient(engine as HarperEngine);
   const view = new EditorView({
     state: EditorState.create({
       doc: 'The wrold turns.\n',
       extensions: [
         langExtension,
-        createGrammarLinter({ client: stub as HarperWorkerClient }),
+        createGrammarLinter({
+          client,
+          getIgnoredIssues: () => ignored,
+        }),
         linter(() => {
           runs += 1;
           return [{ from: 0, to: 3, severity: 'info', message: `run ${runs}` }];
@@ -267,48 +280,84 @@ function replacedCheckView() {
     }),
   });
   ensureSyntaxTree(view.state, view.state.doc.length, 5000);
-  forceLinting(view);
-  refreshGrammarLints(view);
-  return { view, answers };
+  return {
+    view,
+    client,
+    answers,
+    /** Changes what is ignored, which checks the passage again, and gives what the view then shows. */
+    async refresh(issues: IgnoredIssue[]): Promise<string[]> {
+      ignored = issues;
+      refreshGrammarLints(view);
+      return shown(view);
+    },
+  };
 }
 
-/** What the view shows once every answer given so far has arrived. */
+/** The messages the view shows once every answer given so far has arrived. */
 async function shown(view: EditorView): Promise<string[]> {
   const diagnostics = await lintedDiagnostics(view);
   return diagnostics.map((diagnostic) => diagnostic.message);
 }
 
-/** The answer for the test document. */
-const found = [{ id: '0', lints: [MISSPELLING] }];
+/** The misspelling as an ignored issue. */
+const IGNORED: IgnoredIssue = { rule: 'SpellCheck', text: 'wrold', before: 'The', after: 'turns.' };
 
 describe('a check that another one replaces', () => {
-  test('leaves the newest results of every source in place when it is answered last', async () => {
-    const { view, answers } = replacedCheckView();
+  test('leaves the issues of the newer one, which needed no engine, in place', async () => {
+    const { view, answers, refresh } = busyEngineView();
+    await shown(view);
+    answers[0]([MISSPELLING]);
+    expect(await shown(view)).toEqual(['run 1', MISSPELLING.message]);
+
+    // Ignored, and taken back while the engine is still at it. The newer check never waits for the engine.
+    await refresh([IGNORED]);
     expect(answers).toHaveLength(2);
-    // Remembered passages answer the newer check at once, while the older one still waits for the engine.
-    answers[1].resolve(found);
+    expect(await refresh([])).toEqual(['run 3', MISSPELLING.message]);
+    answers[1]([]);
+    expect(await shown(view)).toEqual(['run 3', MISSPELLING.message]);
+    view.destroy();
+  });
+
+  test('keeps the issues shown while the newer one waits for the engine', async () => {
+    const { view, answers, refresh } = busyEngineView();
     await shown(view);
-    answers[0].resolve(null);
+    answers[0]([MISSPELLING]);
+    await shown(view);
+    await refresh([IGNORED]);
+    expect(await refresh([{ ...IGNORED, rule: 'Another' }])).toContain(MISSPELLING.message);
+    view.destroy();
+  });
+
+  test('shows nothing before the newer one is answered when the text has changed since', async () => {
+    const { view, answers, refresh } = busyEngineView();
+    await shown(view);
+    answers[0]([MISSPELLING]);
+    await shown(view);
+    view.dispatch({ changes: { from: 0, insert: 'So ' } });
+    await refresh([]);
+    expect(await refresh([IGNORED])).not.toContain(MISSPELLING.message);
+    view.destroy();
+  });
+
+  test('keeps the issues shown while the client is busy with other files', async () => {
+    const { view, client, answers, refresh } = busyEngineView();
+    await shown(view);
+    answers[0]([MISSPELLING]);
+    await shown(view);
+    await refresh([IGNORED]);
+    void client.lint([{ id: '0', text: 'Another file.' }]);
     expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
     view.destroy();
   });
 
-  test('leaves the newest results of every source in place when it is answered first', async () => {
-    const { view, answers } = replacedCheckView();
-    answers[0].resolve(null);
+  test('shows nothing once the engine is broken', async () => {
+    const { view, answers, refresh } = busyEngineView();
     await shown(view);
-    answers[1].resolve(found);
-    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
+    answers[0]([MISSPELLING]);
+    await shown(view);
+    await refresh([IGNORED]);
+    answers[1](Promise.reject(new Error('unreachable')));
+    expect(await shown(view)).toEqual(['run 2']);
     view.destroy();
-  });
-
-  test('does not hold the newer one back when it fails', async () => {
-    const reported = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { view, answers } = replacedCheckView();
-    answers[1].resolve(found);
-    answers[0].reject(new Error('the engine broke'));
-    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
-    view.destroy();
-    reported.mockRestore();
   });
 });

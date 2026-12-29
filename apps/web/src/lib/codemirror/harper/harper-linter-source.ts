@@ -1,4 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
+import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { Diagnostic } from '@codemirror/lint';
 import { extractProseSegments, type ProseSegment } from '../prose-segments';
@@ -14,7 +15,8 @@ import type { IgnoredIssue } from './ignored-issue';
  *
  * When the engine is unavailable (WASM failed to load) or the request was superseded, it resolves to
  * an empty array rather than throwing, so the editor stays fully usable and the nspell fallback shows
- * instead (graceful degradation, Principle X). The request that replaced it always answers after it.
+ * instead (graceful degradation, Principle X). A superseded one repeats what is known of the same text,
+ * so that nothing blinks until the request that replaced it is answered.
  */
 
 /**
@@ -102,8 +104,8 @@ export function buildGrammarDiagnostics(
 export function harperLintSource(
   deps: HarperLintSourceDeps,
 ): (view: EditorView) => Promise<Diagnostic[]> {
-  /** Checks the file once. */
-  async function check(view: EditorView): Promise<Diagnostic[]> {
+  /** Checks the file once, or resolves to null when the client has no results this time. */
+  async function check(view: EditorView): Promise<Diagnostic[] | null> {
     const tree = syntaxTree(view.state);
     const text = view.state.doc.toString();
     const segments = extractProseSegments(tree, text, deps.getDefinedAttributeNames?.());
@@ -115,7 +117,7 @@ export function harperLintSource(
     const results = await deps.client.lint(
       segments.map((segment, index) => ({ id: String(index), text: segment.text, ignored })),
     );
-    if (!results) return []; // superseded or engine unavailable — show nothing, stay usable
+    if (!results) return null;
     const diagnostics = buildGrammarDiagnostics(segments, results);
     const onIgnore = deps.onIgnore;
     if (!onIgnore) return diagnostics;
@@ -133,14 +135,15 @@ export function harperLintSource(
     }));
   }
 
-  // The editor shows every answer for the text it holds, in the order they arrive, together with what its
-  // other lint sources said in the same run. A check of remembered passages can be done before the slower
-  // one it replaced, so it waits for that one: the newest answer is always the last.
-  let previous: Promise<void> = Promise.resolve();
-  return (view: EditorView): Promise<Diagnostic[]> => {
-    const run = Promise.all([check(view), previous]).then(([diagnostics]) => diagnostics);
-    // Settled without a value, so that no old issues are kept, and also when this check fails.
-    previous = Promise.allSettled([run, previous]).then(() => undefined);
-    return run;
+  let known: { doc: Text; diagnostics: Diagnostic[] } | null = null;
+  return async (view: EditorView): Promise<Diagnostic[]> => {
+    const { doc } = view.state;
+    const diagnostics = await check(view);
+    if (diagnostics) {
+      known = { doc, diagnostics };
+      return diagnostics;
+    }
+    // With the engine at work, another request took this one's place.
+    return known?.doc === doc && deps.client.isReady() ? known.diagnostics : [];
   };
 }

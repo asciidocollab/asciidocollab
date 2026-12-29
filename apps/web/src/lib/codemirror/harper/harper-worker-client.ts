@@ -15,7 +15,8 @@ import {
  *    with an observable status. An init failure is surfaced (status `failed`) but not memoized, so a
  *    later attempt re-tries a clean init (spec degradation path and worker contract).
  * 2. Staleness guard — a monotonic sequence per lint request; a result whose request has since been
- *    superseded resolves to `null` and is discarded, so fast typing never renders stale underlines.
+ *    superseded resolves to `null` at once, so fast typing never renders stale underlines and the newest
+ *    request is always answered last.
  * 3. Graceful degradation — if the engine cannot initialise, `lint()` resolves to `null` rather than
  *    throwing, so the lint source simply shows nothing and the editor stays usable (Principle X).
  *
@@ -297,6 +298,9 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     );
   }
 
+  // Ends the request that is being answered, for a newer one that takes its place.
+  let supersede: (() => void) | undefined;
+
   /** Read the live status through a function so control-flow narrowing never fixes it to one variant. */
   function readStatus(): EngineStatus {
     return status;
@@ -344,6 +348,68 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     return readStatus() === 'ready';
   }
 
+  /**
+   * Lints the segments one after the other.
+   *
+   * @param segments - The prose segments to lint.
+   * @param seq - The number of the request, which a newer one leaves behind.
+   * @returns The lints of each segment, or null when the request was superseded or the engine is unavailable.
+   */
+  async function checkSegments(segments: SegmentInput[], seq: number): Promise<SegmentLints[] | null> {
+    if (!(await ensureReady())) return null;
+    const results: SegmentLints[] = [];
+    const ignoredBySegment = ignoredIn(segments);
+    for (const [index, segment] of segments.entries()) {
+      const ignored = ignoredBySegment[index];
+      const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
+      const cached = segmentCache.get(key);
+      if (cached) {
+        results.push({ id: segment.id, lints: cached });
+        continue;
+      }
+      // A rejection here is usually the engine going away underneath the pass — the editor
+      // unmounting with this call in flight, or a worker that died — and `null` is exactly what the
+      // callers already treat as "no results this time": both of them say so where they check for
+      // it. Letting it propagate instead would surface as an unhandled rejection out of a CodeMirror
+      // lint source or an included-file pass, neither of which has anywhere to put an error.
+      //
+      // "Usually" is the whole reason this does not swallow indiscriminately. A rejection that is
+      // NOT teardown — a wasm trap, a segment the engine cannot parse — is a broken engine, and
+      // returning `null` for it reports a clean document forever: the reader sees no writing issues
+      // and no indication that nothing is being checked. That failure is put through the same
+      // `failed` status an init failure uses, which is the one channel the panel can report.
+      //
+      // And, exactly as an init failure does, it is NOT memoized. `setupPromise` has to be dropped
+      // with the status: left in place it is an already-resolved promise that `ensureReady` awaits
+      // before returning `readStatus() === 'ready'` — false, for the rest of the session. One
+      // transient trap would then stop grammar checking permanently, on an engine that is fine and
+      // that the proxy would have rebuilt on the next call, and no later pass could recover it.
+      let lints: EngineLint[];
+      const version = settingsVersion;
+      try {
+        lints = await engine.lint(segment.text, ignored);
+      } catch (error) {
+        if (!isEngineGoneError(error)) {
+          // Dropped whether or not this pass still matters: a trapped engine has to be rebuilt
+          // before anything is linted again, and that is bookkeeping rather than something the
+          // reader is shown.
+          setupPromise = null; // do not memoize the failure — allow a clean retry
+          // The STATUS is what the reader is shown, so it follows the same staleness rule as every
+          // other exit from this loop. A pass superseded while it sat in this `await` has already
+          // been replaced by one that will report its own outcome; letting its failure through as
+          // well would put "grammar checking failed" over a document the newer pass lints cleanly.
+          if (seq === lintSeq) setStatus('failed');
+        }
+        return null;
+      }
+      if (seq !== lintSeq) return null; // superseded mid-flight — discard
+      if (version === settingsVersion) cacheSegment(key, lints);
+      results.push({ id: segment.id, lints });
+    }
+    if (seq !== lintSeq) return null;
+    return results;
+  }
+
   return {
     async warmUp() {
       await ensureReady();
@@ -358,60 +424,14 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async lint(segments) {
-      const seq = ++lintSeq;
-      if (!(await ensureReady())) return null;
-      const results: SegmentLints[] = [];
-      const ignoredBySegment = ignoredIn(segments);
-      for (const [index, segment] of segments.entries()) {
-        const ignored = ignoredBySegment[index];
-        const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
-        const cached = segmentCache.get(key);
-        if (cached) {
-          results.push({ id: segment.id, lints: cached });
-          continue;
-        }
-        // A rejection here is usually the engine going away underneath the pass — the editor
-        // unmounting with this call in flight, or a worker that died — and `null` is exactly what the
-        // callers already treat as "no results this time": both of them say so where they check for
-        // it. Letting it propagate instead would surface as an unhandled rejection out of a CodeMirror
-        // lint source or an included-file pass, neither of which has anywhere to put an error.
-        //
-        // "Usually" is the whole reason this does not swallow indiscriminately. A rejection that is
-        // NOT teardown — a wasm trap, a segment the engine cannot parse — is a broken engine, and
-        // returning `null` for it reports a clean document forever: the reader sees no writing issues
-        // and no indication that nothing is being checked. That failure is put through the same
-        // `failed` status an init failure uses, which is the one channel the panel can report.
-        //
-        // And, exactly as an init failure does, it is NOT memoized. `setupPromise` has to be dropped
-        // with the status: left in place it is an already-resolved promise that `ensureReady` awaits
-        // before returning `readStatus() === 'ready'` — false, for the rest of the session. One
-        // transient trap would then stop grammar checking permanently, on an engine that is fine and
-        // that the proxy would have rebuilt on the next call, and no later pass could recover it.
-        let lints: EngineLint[];
-        const version = settingsVersion;
-        try {
-          lints = await engine.lint(segment.text, ignored);
-        } catch (error) {
-          if (!isEngineGoneError(error)) {
-            // Dropped whether or not this pass still matters: a trapped engine has to be rebuilt
-            // before anything is linted again, and that is bookkeeping rather than something the
-            // reader is shown.
-            setupPromise = null; // do not memoize the failure — allow a clean retry
-            // The STATUS is what the reader is shown, so it follows the same staleness rule as every
-            // other exit from this loop. A pass superseded while it sat in this `await` has already
-            // been replaced by one that will report its own outcome; letting its failure through as
-            // well would put "grammar checking failed" over a document the newer pass lints cleanly.
-            if (seq === lintSeq) setStatus('failed');
-          }
-          return null;
-        }
-        if (seq !== lintSeq) return null; // superseded mid-flight — discard
-        if (version === settingsVersion) cacheSegment(key, lints);
-        results.push({ id: segment.id, lints });
-      }
-      if (seq !== lintSeq) return null;
-      return results;
+    lint(segments) {
+      // The replaced request ends here and not once the engine is done with it: a request for remembered
+      // passages needs no engine, and would be answered before it.
+      supersede?.();
+      const superseded = new Promise<null>((resolve) => {
+        supersede = () => resolve(null);
+      });
+      return Promise.race([checkSegments(segments, ++lintSeq), superseded]);
     },
     organizedLints(segmentText) {
       return engine.organizedLints(segmentText);
