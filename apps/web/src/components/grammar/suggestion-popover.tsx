@@ -81,8 +81,8 @@ export function SuggestionPopover({
   // not shrink (an elided `Sentence…` is not discoverable), so in a narrow panel the row handed it a
   // third of the card and wrapped the message every few words. In the footer the message gets the full
   // measure, and the chip — trailing, right-aligned, small and muted — costs no extra height because the
-  // actions already occupy that line. The name is read off the lint the engine produced, which is the
-  // same object identity `ignore` is matched against, so the chip cannot name a rule from another issue.
+  // actions already occupy that line. The name is read off the lint itself,
+  // so the chip cannot name a rule from another issue.
   const ruleLabel = lintRuleLabel(diagnostic.grammarLint.rule);
   const hasActions = diagnostic.grammarSuggestions.length > 0 || Boolean(onAddToDictionary) || Boolean(onIgnore);
   return (

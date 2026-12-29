@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { grammarApi } from '@/lib/api/grammar';
-import type { IgnoredIssue, IgnoredIssueDto } from '@asciidocollab/shared';
+import { groupBy, type IgnoredIssue, type IgnoredIssueDto } from '@asciidocollab/shared';
 
 /** The user's ignored issues by the id of the file they are in. */
 export type IgnoredIssuesByFile = ReadonlyMap<string, readonly IgnoredIssue[]>;
@@ -61,7 +61,7 @@ export function useIgnoredIssues(projectId: string | null): UseIgnoredIssues {
     };
   }, [projectId]);
 
-  const byFile = useMemo(() => Map.groupBy(issues, (issue) => issue.documentId), [issues]);
+  const byFile = useMemo(() => groupBy(issues, (issue) => issue.documentId), [issues]);
 
   const ignore = useCallback((documentId: string, issue: IgnoredIssue) => {
     const added: IgnoredIssueDto = { documentId, ...issue };

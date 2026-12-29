@@ -96,7 +96,9 @@ a test fails and names it.
 
 ### Edge Cases
 
-- An issue at the start or end of its passage has no words on one side; the missing side counts as part of the context.
+- An issue at the start of its passage has no words before it; that counts as part of the context.
+- Typing on after an ignored issue at the end of a passage adds words after it. The issue stays hidden, because nothing
+  that was there has changed.
 - Two passages with the same words and the same context are treated as one: ignoring one hides both.
 - A flagged issue may be a whole long sentence. It can still be ignored.
 - The checker shows only one of several issues that overlap. Ignoring it shows the next one, as today: a spelling mistake
@@ -117,7 +119,8 @@ a test fails and names it.
 - **FR-003**: The system MUST hide an issue when a record of the current user in the current document has the same flagged
   words and context, and either the same rule or a rule that the current checker no longer has.
 - **FR-004**: Differences in spacing and line breaks alone MUST NOT affect whether a record matches.
-- **FR-005**: The system MUST show an issue again when its flagged words or its saved context have changed.
+- **FR-005**: The system MUST show an issue again when its flagged words or its saved context have changed. Text
+  that is only added after the saved words is not a change.
 - **FR-006**: The position of an issue in the document MUST NOT affect whether a record matches.
 - **FR-007**: Saving one ignored issue MUST NOT remove or change another, and saving the same one twice MUST have the
   effect of saving it once.

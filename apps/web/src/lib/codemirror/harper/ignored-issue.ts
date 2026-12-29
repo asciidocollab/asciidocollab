@@ -78,6 +78,9 @@ export function describeIssue(passage: string, issue: ReportedIssue): IgnoredIss
  * A record whose rule the checker no longer has matches any rule: a renamed or merged rule reports the
  * same words under another name, and the reader has already judged them.
  *
+ * The words after the issue only have to begin as they did, so typing on at the end of a passage does not
+ * bring back what was ignored there.
+ *
  * @param issue - The issue, as {@link describeIssue} wrote it.
  * @param ignored - The reader's records for the file.
  * @param knownRules - Every rule name the running checker has.
@@ -92,7 +95,7 @@ export function isIgnored(
     (record) =>
       record.text === issue.text &&
       record.before === issue.before &&
-      record.after === issue.after &&
+      issue.after.startsWith(record.after) &&
       (record.rule === issue.rule || !knownRules.has(record.rule)),
   );
 }

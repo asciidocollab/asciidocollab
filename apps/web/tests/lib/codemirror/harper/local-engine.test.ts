@@ -166,6 +166,18 @@ describe('the grammar engine', () => {
     });
 
     it.each([
+      ['in the last word', 'We will recieve a let', 'We will recieve a letter.'],
+      ['after the sentence', 'We will recieve a letter.', 'We will recieve a letter. It is good.'],
+      ['right after the issue', 'We will recieve', 'We will recieve a letter.'],
+    ])('stays hidden when the writer types on %s', async (_where, text, longer) => {
+      const engine = makeEngine();
+      const ignored = ignoreAll(text, await engine.lint(text));
+      expect(ignored).toHaveLength(1);
+      expect(await engine.lint(longer)).toHaveLength(1);
+      expect(await engine.lint(longer, ignored)).toEqual([]);
+    });
+
+    it.each([
       ['a word before it', 'We know that grammer is not good.'],
       ['a word after it', 'We know this grammer was not good.'],
       ['the flagged word', 'We know this grammerr is not good.'],

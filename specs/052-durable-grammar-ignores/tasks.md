@@ -54,7 +54,7 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 **Independent test**: ignore a different issue in each of two tabs and reload; both are hidden.
 
 - [X] T012 [US3] Hide an issue at once when it is ignored, and on a failed save show it again with a message above the text, in `apps/web/src/hooks/use-ignored-issues.ts` and `apps/web/src/components/editor/asciidoc-editor.tsx`. The message does not depend on the Writing panel, which can be closed.
-- [ ] T013 [US3] Browser test in `apps/web/e2e/grammar-ignored-issues.spec.ts`: ignore and reload; two tabs; a second member; a refused save. Follow `apps/web/e2e/AGENTS.md`.
+- [X] T013 [US3] Browser test in `apps/web/e2e/grammar-ignored-issues.spec.ts`: ignore and reload; two tabs; a second member; a refused save. Follow `apps/web/e2e/AGENTS.md`.
 
 ## Phase 6: User Story 4 - The checker is current and safe to upgrade (P2)
 
@@ -67,7 +67,7 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 
 ## Phase 7: Polish
 
-- [ ] T017 [P] Update the port name in `docs/architecture/packages.c4`, following the rules in `docs/architecture/README.md`, and `CHANGELOG.md`.
+- [X] T017 [P] Update the port name in `docs/architecture/packages.c4`, following the rules in `docs/architecture/README.md`, and `CHANGELOG.md`.
 - [ ] T018 Run the steps in `quickstart.md`, the suites of every package touched, and the full gate with e2e and the opt-in jobs.
 - [ ] T019 Run `/code-review` and `/security-review` until nothing relevant is left.
 
