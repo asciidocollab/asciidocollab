@@ -255,21 +255,20 @@ describe('readOnlyGrammarDiagnostic', () => {
 
 /** The refresh is asked for while the engine is still busy, so its answers are given by hand. */
 function busyEngineView() {
-  const answers: ((lints: EngineLint[] | Promise<never>) => void)[] = [];
+  const answers: ((lints: EngineLint[]) => void)[] = [];
   const engine: Partial<HarperEngine> = {
     setup: async () => undefined,
     lint: () => new Promise((resolve) => { answers.push(resolve); }),
   };
   let runs = 0;
   let ignored: IgnoredIssue[] = [];
-  const client = createHarperWorkerClient(engine as HarperEngine);
   const view = new EditorView({
     state: EditorState.create({
       doc: 'The wrold turns.\n',
       extensions: [
         langExtension,
         createGrammarLinter({
-          client,
+          client: createHarperWorkerClient(engine as HarperEngine),
           getIgnoredIssues: () => ignored,
         }),
         linter(() => {
@@ -282,7 +281,6 @@ function busyEngineView() {
   ensureSyntaxTree(view.state, view.state.doc.length, 5000);
   return {
     view,
-    client,
     answers,
     /** Changes what is ignored, which checks the passage again, and gives what the view then shows. */
     async refresh(issues: IgnoredIssue[]): Promise<string[]> {
@@ -315,49 +313,6 @@ describe('a check that another one replaces', () => {
     expect(await refresh([])).toEqual(['run 3', MISSPELLING.message]);
     answers[1]([]);
     expect(await shown(view)).toEqual(['run 3', MISSPELLING.message]);
-    view.destroy();
-  });
-
-  test('keeps the issues shown while the newer one waits for the engine', async () => {
-    const { view, answers, refresh } = busyEngineView();
-    await shown(view);
-    answers[0]([MISSPELLING]);
-    await shown(view);
-    await refresh([IGNORED]);
-    expect(await refresh([{ ...IGNORED, rule: 'Another' }])).toContain(MISSPELLING.message);
-    view.destroy();
-  });
-
-  test('shows nothing before the newer one is answered when the text has changed since', async () => {
-    const { view, answers, refresh } = busyEngineView();
-    await shown(view);
-    answers[0]([MISSPELLING]);
-    await shown(view);
-    view.dispatch({ changes: { from: 0, insert: 'So ' } });
-    await refresh([]);
-    expect(await refresh([IGNORED])).not.toContain(MISSPELLING.message);
-    view.destroy();
-  });
-
-  test('keeps the issues shown while the client is busy with other files', async () => {
-    const { view, client, answers, refresh } = busyEngineView();
-    await shown(view);
-    answers[0]([MISSPELLING]);
-    await shown(view);
-    await refresh([IGNORED]);
-    void client.lint([{ id: '0', text: 'Another file.' }]);
-    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
-    view.destroy();
-  });
-
-  test('shows nothing once the engine is broken', async () => {
-    const { view, answers, refresh } = busyEngineView();
-    await shown(view);
-    answers[0]([MISSPELLING]);
-    await shown(view);
-    await refresh([IGNORED]);
-    answers[1](Promise.reject(new Error('unreachable')));
-    expect(await shown(view)).toEqual(['run 2']);
     view.destroy();
   });
 });

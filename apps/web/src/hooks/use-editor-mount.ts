@@ -399,6 +399,8 @@ export function useEditorMount({
   // Checks the OTHER files of the include tree for "Whole document" scope. Held across passes so its
   // per-file parse cache survives, making a re-check of an unchanged tree nearly free.
   const includedFileLinterReference = useRef<IncludedFileLinter | null>(null);
+  // Whether a check of the other files may have taken the place of the open file's, without one since.
+  const openFileDisplacedReference = useRef(false);
   // True once the engine has loaded and the grammar lint source is live; drives disabling nspell so the
   // two never double-flag a misspelling, and reverts to nspell if the engine never loads (degradation).
   const [grammarActive, setGrammarActive] = useState(false);
@@ -1044,14 +1046,22 @@ export function useEditorMount({
   // touching a project file, the ignored issues of the other files arriving, and the attribute names the tree defines changing. Combined with the linter's per-file parse cache and the worker's
   // per-segment result cache, a repeat pass over an unchanged tree costs a few map lookups.
   useEffect(() => {
+    /** Checks the open file again if a pass over the other files was cut short after taking its place. */
+    const restoreOpenFile = (): void => {
+      const view = viewReference.current;
+      if (openFileDisplacedReference.current && view) refreshGrammarLints(view);
+      openFileDisplacedReference.current = false;
+    };
     if (!documentScopeWanted) {
       resetDocumentScope();
+      restoreOpenFile();
       return;
     }
     const client = harperClientReference.current;
     const index = projectIndexAccessor();
     if (!client || !index) {
       resetDocumentScope();
+      restoreOpenFile();
       return;
     }
 
@@ -1070,6 +1080,7 @@ export function useEditorMount({
     };
     if (!nodes.includes(openFileId)) {
       setDocumentScope({ state: 'outside-main', fileCount: 0, issues: [], reveal: null });
+      restoreOpenFile();
       return;
     }
 
@@ -1083,10 +1094,12 @@ export function useEditorMount({
     }
     if (files.length === 0) {
       setDocumentScope({ state: 'alone', fileCount: 0, issues: [], reveal: null });
+      restoreOpenFile();
       return;
     }
 
     let cancelled = false;
+    openFileDisplacedReference.current = true;
     const linter = (includedFileLinterReference.current ??= createIncludedFileLinter({
       parse: (text) => asciidocLanguage.parser.parse(text),
       getDefinedAttributeNames: () => crossDocumentNamesReference.current,
@@ -1122,8 +1135,7 @@ export function useEditorMount({
       }
       // This pass's own requests may have superseded an in-flight lint of the open file, leaving it with
       // no diagnostics. Ask for one more pass over the open file so its underlines come back.
-      const view = viewReference.current;
-      if (!cancelled && view) refreshGrammarLints(view);
+      if (!cancelled) restoreOpenFile();
     })();
 
     return () => {

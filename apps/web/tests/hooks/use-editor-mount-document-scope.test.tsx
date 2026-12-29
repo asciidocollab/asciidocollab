@@ -35,6 +35,9 @@ const noop = (): void => {};
 // commonjs runtime cannot parse. The client below is mocked anyway, so the engine is never used.
 jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => ({}) }));
 
+/** What the client was asked to check, and what holds back its answer about a clean passage of the chapter. */
+const clientCalls: { texts: string[]; chapterAnswer: Promise<void> } = { texts: [], chapterAnswer: Promise.resolve() };
+
 // A worker client that is ready immediately and flags every "wrold" — the real harper.js ESM/WASM
 // package cannot load under jest, but everything above the client seam is the production code.
 jest.mock('@/lib/codemirror/harper/harper-worker-client', () => ({
@@ -46,6 +49,9 @@ jest.mock('@/lib/codemirror/harper/harper-worker-client', () => ({
     setDialect: async () => {},
     warmUp: async () => {},
     async lint(segments: SegmentInput[]): Promise<SegmentLints[] | null> {
+      const texts = segments.map((segment) => segment.text);
+      clientCalls.texts.push(...texts);
+      if (texts.includes('All clean here.')) await clientCalls.chapterAnswer;
       return segments.map((segment) => {
         const at = segment.text.indexOf('wrold');
         return {
@@ -161,6 +167,8 @@ describe('useEditorMount check-scope wiring', () => {
     resetDocumentScope();
     openFileDiagnostics.length = 0;
     xrefNavigations.length = 0;
+    clientCalls.texts.length = 0;
+    clientCalls.chapterAnswer = Promise.resolve();
   });
 
   test('"This file" reports only the open file, and "Whole document" adds the included file', async () => {
@@ -250,6 +258,28 @@ describe('useEditorMount check-scope wiring', () => {
     await settle();
     expect(getDocumentScopeSnapshot().state).toBe('inactive');
     expect(getDocumentScopeSnapshot().issues).toEqual([]);
+
+    act(() => {
+      utilities.unmount();
+    });
+  });
+
+  test('checks the open file again when the scope is left while the other files are being checked', async () => {
+    // The check of the other files takes the place of the open file's, which then has no underlines.
+    clientCalls.chapterAnswer = new Promise(noop);
+    let utilities!: ReturnType<typeof render>;
+    act(() => {
+      utilities = render(<Harness options={grammarOptions({ lintScope: 'whole-document' })} />);
+    });
+    await settle();
+    expect(getDocumentScopeSnapshot().state).toBe('scanning');
+    clientCalls.texts.length = 0;
+
+    act(() => {
+      utilities.rerender(<Harness options={grammarOptions({ lintScope: 'this-file' })} />);
+    });
+    await settle();
+    expect(clientCalls.texts).toEqual(['The wrold turns.']);
 
     act(() => {
       utilities.unmount();
