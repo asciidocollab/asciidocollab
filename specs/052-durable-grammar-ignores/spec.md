@@ -154,7 +154,9 @@ a test fails and names it.
 - **SC-001**: Every issue in the test sample that both checker versions report under the same rule and words, and that was
   ignored with version 2.7.0, stays hidden with version 3.2.0.
 - **SC-002**: When two tabs each ignore a different issue, both stay hidden after a reload, every time.
-- **SC-003**: Adding text elsewhere in a document brings back none of its ignored issues.
+- **SC-003**: Adding text elsewhere in a document brings back none of its ignored issues. The one exception is an issue whose
+  passage has grown since it was ignored: it is shown again when the same mistake, with the same words around it, is
+  written elsewhere.
 - **SC-004**: Upgrading the checker again needs no change to saved ignored issues.
 - **SC-005**: Removing any rule that the product treats specially makes at least one automated test fail.
 

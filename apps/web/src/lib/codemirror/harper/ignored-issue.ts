@@ -174,6 +174,7 @@ export function indexIgnoredIssues(ignored: readonly IgnoredIssue[]): (passage: 
     const places = new Map<IgnoredIssue, number>();
     for (let position = 0; position < text.length; position++) {
       for (const length of lengths) {
+        if (position + length > text.length) continue;
         for (const { issue, words } of byStart.get(text.slice(position, position + length)) ?? []) {
           if (text.startsWith(words, position)) places.set(issue, (places.get(issue) ?? 0) + 1);
         }

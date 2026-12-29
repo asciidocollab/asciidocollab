@@ -116,6 +116,12 @@ describe('indexIgnoredIssues', () => {
     expect(placesIn('This is an use', short, long)).toEqual(expect.arrayContaining([['an', 1], ['is an', 1]]));
   });
 
+  it('counts a short issue at the end of a passage once, whatever else was ignored', () => {
+    const short = describeWords('A wrod', 'wrod');
+    const other = describeWords('Something importent here', 'importent');
+    expect(placesIn('Oh A wrod', short, other)).toEqual([['wrod', 1]]);
+  });
+
   it('finds long flagged text that was shortened, also with an emoji on the cut', () => {
     const words = 'word '.repeat(600).trim();
     const emoji = `${'a'.repeat(899)}😀${' word'.repeat(300)}`;
