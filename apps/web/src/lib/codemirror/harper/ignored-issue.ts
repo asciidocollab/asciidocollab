@@ -41,9 +41,7 @@ function lastCharacters(text: string, maximum: number): string {
 /** A short number that changes when the text does (FNV-1a), to notice an edit in the part not kept. */
 function checksum(text: string): string {
   let value = 0x81_1C_9D_C5;
-  for (let index = 0; index < text.length; index++) {
-    value = Math.imul(value ^ (text.codePointAt(index) ?? 0), 0x01_00_01_93);
-  }
+  for (const byte of new TextEncoder().encode(text)) value = Math.imul(value ^ byte, 0x01_00_01_93);
   return (value >>> 0).toString(16);
 }
 
@@ -75,10 +73,12 @@ export function describeIssue(passage: string, issue: ReportedIssue): IgnoredIss
 /** The rest of a word: a letter or digit, or a sign that joins the next letter to the word. */
 const WORD_GOES_ON = /^(?:['’-]?\p{L}|\p{N}|\p{M})/u;
 
-/** Whether the words after an issue are the saved ones, or the saved ones and more. */
-function continues(after: string, saved: string): boolean {
-  if (!after.startsWith(saved)) return false;
-  return saved === '' || !WORD_GOES_ON.test(after.slice(saved.length));
+/** Whether the words around an issue are the saved ones, perhaps with more after them. */
+function hasContext(issue: IgnoredIssue, record: IgnoredIssue): boolean {
+  if (issue.before !== record.before || !issue.after.startsWith(record.after)) return false;
+  // Without a word on either side, nothing would tell the issue from the same words in any other passage.
+  if (record.after === '') return record.before !== '' || issue.after === '';
+  return !WORD_GOES_ON.test(issue.after.slice(record.after.length));
 }
 
 /**
@@ -103,8 +103,7 @@ export function isIgnored(
   return ignored.some(
     (record) =>
       record.text === issue.text &&
-      record.before === issue.before &&
-      continues(issue.after, record.after) &&
+      hasContext(issue, record) &&
       (record.rule === issue.rule || !knownRules.has(record.rule)),
   );
 }
@@ -118,7 +117,6 @@ export function isIgnored(
  * @returns The records whose words all occur in the passage.
  */
 export function couldMatch(passage: string, ignored: readonly IgnoredIssue[]): IgnoredIssue[] {
-  if (ignored.length === 0) return [];
   const text = normalise(passage);
   return ignored.filter(
     (record) =>

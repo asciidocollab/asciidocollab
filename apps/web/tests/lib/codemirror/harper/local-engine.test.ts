@@ -237,6 +237,17 @@ describe('the grammar engine', () => {
       expect(remaining[0].span.start).toBeGreaterThan(lints[1].span.start);
     });
 
+    it.each([
+      ['Grammer', 'Grammer rules here are hard.'],
+      ['the the', 'the the cat sat.'],
+    ])('does not carry over from the passage "%s" to another one', async (alone, passage) => {
+      const engine = makeEngine();
+      const ignored = ignoreAll(alone, await engine.lint(alone));
+      expect(ignored).not.toEqual([]);
+      expect(await engine.lint(alone, ignored)).toEqual([]);
+      expect(await engine.lint(passage, ignored)).toEqual(await engine.lint(passage));
+    });
+
     it('hides one of two uses of the same word', async () => {
       const engine = makeEngine();
       const text = 'Some grammer is good. Other grammer is bad.';
@@ -271,6 +282,10 @@ describe('the grammar engine', () => {
       await engine.setDialect('en-US');
       await engine.dispose();
       expect(await engine.lint('The color is nice.')).toEqual([]);
+    });
+
+    it('can be disposed of before it was loaded', async () => {
+      await expect(makeEngine().dispose()).resolves.toBeUndefined();
     });
 
     it('gives up on an issue the checker keeps reporting', async () => {

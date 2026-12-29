@@ -43,7 +43,7 @@ function overlap(a: EngineLint, b: EngineLint): boolean {
 
 /** Orders lints as they come in the text. */
 function byPlace(a: EngineLint, b: EngineLint): number {
-  return a.span.start - b.span.start || a.span.end - b.span.end;
+  return a.span.start - b.span.start;
 }
 
 /** How much text a lint flags. */
