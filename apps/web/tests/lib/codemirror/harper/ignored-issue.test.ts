@@ -1,7 +1,6 @@
 import {
-  couldMatch,
   describeIssue,
-  countPlaces,
+  indexIgnoredIssues,
   isIgnored,
   type IgnoredIssue,
 } from '@/lib/codemirror/harper/ignored-issue';
@@ -96,39 +95,36 @@ describe('isIgnored', () => {
   });
 });
 
-describe('couldMatch', () => {
-  const passage = 'So  this grammer\nis bad';
+/** How often each issue's words stand in the passage. */
+function placesIn(passage: string, ...ignored: IgnoredIssue[]): [string, number][] {
+  return indexIgnoredIssues(ignored)(passage).map(({ issue, places }) => [issue.text, places]);
+}
 
-  it('accepts a record made in the passage', () => {
-    expect(couldMatch(passage, [describeWords(passage, 'grammer')])).toHaveLength(1);
-  });
-
-  it('accepts a shortened record made in the passage', () => {
-    const sentence = 'word '.repeat(600).trim();
-    expect(couldMatch(sentence, [describeWords(sentence, sentence)])).toHaveLength(1);
-  });
-
-  it('accepts a shortened record with an emoji on the cut', () => {
-    const sentence = `${'a'.repeat(899)}😀${' word'.repeat(300)}`;
-    expect(couldMatch(sentence, [describeWords(sentence, sentence)])).toHaveLength(1);
-  });
-
-  it.each(['text', 'before', 'after'] as const)('leaves out a record whose %s is not in the passage', (field) => {
-    expect(couldMatch(passage, [{ ...describeWords(passage, 'grammer'), [field]: 'absent' }])).toEqual([]);
-  });
-});
-
-describe('countPlaces', () => {
+describe('indexIgnoredIssues', () => {
   it.each([
-    ['The  grammer (here) is not bad', 1],
-    ['The grammer (here) is good. The grammer (here) is bad.', 2],
-    ['This grammer (here) is not bad', 0],
-  ])('counts the saved words in "%s"', (passage, expected) => {
-    expect(countPlaces(passage, describeWords('The grammer (here) is', 'grammer'))).toBe(expected);
+    ['The  grammer\n(here) is not bad', [['grammer', 1]]],
+    ['The grammer (here) is good. The grammer (here) is bad.', [['grammer', 2]]],
+    ['This grammer (here) is not bad', []],
+    ['The grammer (there) is not bad', []],
+  ])('finds and counts the saved words in "%s"', (passage, expected) => {
+    expect(placesIn(passage, describeWords('The grammer (here) is', 'grammer'))).toEqual(expected);
   });
 
-  it('counts nothing without any words', () => {
-    expect(countPlaces('Some text', { rule: 'Spaces', text: '', before: '', after: '' })).toBe(0);
+  it('finds several issues, also those with few characters', () => {
+    const short = describeWords('an', 'an');
+    const long = describeWords('This is an use', 'is an');
+    expect(placesIn('This is an use', short, long)).toEqual(expect.arrayContaining([['an', 1], ['is an', 1]]));
+  });
+
+  it('finds long flagged text that was shortened, also with an emoji on the cut', () => {
+    const words = 'word '.repeat(600).trim();
+    const emoji = `${'a'.repeat(899)}😀${' word'.repeat(300)}`;
+    expect(placesIn(`We saw it. ${words} Then we left.`, describeWords(`We saw it. ${words}`, words))).toHaveLength(1);
+    expect(placesIn(emoji, describeWords(emoji, emoji))).toHaveLength(1);
+  });
+
+  it('finds nothing for an issue without any words', () => {
+    expect(placesIn('Some text', { rule: 'Spaces', text: '', before: '', after: '' })).toEqual([]);
   });
 });
 

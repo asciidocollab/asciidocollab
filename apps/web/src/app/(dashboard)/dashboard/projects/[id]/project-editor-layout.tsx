@@ -14,6 +14,7 @@ import { LogoMark } from '@/components/logo';
 import { FileTree } from '@/components/file-tree/file-tree';
 import { type EditorGrammarState } from '@/components/editor/asciidoc-editor';
 import { useProjectSymbolIndex } from '@/hooks/use-project-symbol-index';
+import { IgnoredIssuesBanner } from '@/components/editor/editor-banners';
 import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
@@ -761,6 +762,8 @@ export function ProjectEditorLayout({
             data-testid="content-panel"
           >
             <RibbonChoiceProvider>
+            {/* Above every kind of file: the save may fail after another one was opened. */}
+            <IgnoredIssuesBanner problem={ignoredIssues.saveProblem} onDismiss={ignoredIssues.dismissProblem} />
             <ContentArea
               projectOptions={projectOptions}
               selectedFile={selectedFile}

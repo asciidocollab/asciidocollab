@@ -1,7 +1,12 @@
 import type { GrammarDialect } from './dialect';
 import { HarperEngineInitError, type HarperEngine, type EngineLint } from './harper-engine';
 import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
-import { couldMatch, countPlaces, type IgnoredIssue, type IgnoredIssueInFile } from './ignored-issue';
+import {
+  indexIgnoredIssues,
+  type IgnoredIssue,
+  type IgnoredIssueInFile,
+  type IgnoredIssuePlaces,
+} from './ignored-issue';
 
 /**
  * Main-thread client around a {@link HarperEngine}. It owns three concerns the raw engine does not:
@@ -176,14 +181,6 @@ export interface HarperWorkerClient {
 /** Upper bound on cached per-segment lint results, so a long document does not grow the cache without limit. */
 const SEGMENT_CACHE_MAX = 1000;
 
-/** An ignored issue that could be in a passage. */
-interface Candidate {
-  /** The ignored issue. */
-  readonly issue: IgnoredIssue;
-  /** How often its words stand in the passage. */
-  readonly places: number;
-}
-
 /** How many passages are remembered with their ignored issues, for each list, before starting over. */
 const CANDIDATES_MAX = 10_000;
 
@@ -254,9 +251,12 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     }
   }
 
-  // The ignored issues that could be in each passage, for as long as the file's list is the same one. A long
-  // book has thousands of passages and may have thousands of ignored issues, too many to compare on each pass.
-  const candidates = new WeakMap<readonly IgnoredIssue[], Map<string, Candidate[]>>();
+  // The ignored issues that could be in each passage, for as long as the file's list is the same one, so that a
+  // keystroke only looks up the passage it changed.
+  const lookups = new WeakMap<
+    readonly IgnoredIssue[],
+    { find: (passage: string) => IgnoredIssuePlaces[]; found: Map<string, IgnoredIssuePlaces[]> }
+  >();
 
   /**
    * Finds the ignored issues that could be in a passage.
@@ -264,17 +264,18 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
    * @param segment - The passage, with the ignored issues of its file.
    * @returns Those that could be in it, each with how often its words stand in it.
    */
-  function candidatesFor({ text, ignored }: SegmentInput): Candidate[] {
+  function candidatesFor({ text, ignored }: SegmentInput): IgnoredIssuePlaces[] {
     if (!ignored || ignored.length === 0) return [];
-    let known = candidates.get(ignored);
-    if (!known || known.size >= CANDIDATES_MAX) {
-      known = new Map();
-      candidates.set(ignored, known);
+    let lookup = lookups.get(ignored);
+    if (!lookup) {
+      lookup = { find: indexIgnoredIssues(ignored), found: new Map() };
+      lookups.set(ignored, lookup);
     }
-    let found = known.get(text);
+    let found = lookup.found.get(text);
     if (!found) {
-      found = couldMatch(text, ignored).map((issue) => ({ issue, places: countPlaces(text, issue) }));
-      known.set(text, found);
+      found = lookup.find(text);
+      if (lookup.found.size >= CANDIDATES_MAX) lookup.found.clear();
+      lookup.found.set(text, found);
     }
     return found;
   }

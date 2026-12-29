@@ -577,7 +577,8 @@ describe('AsciiDocEditor', () => {
 // The message about ignored issues is only shown where grammar is checked, so it tells the gate's state.
 const ignoredIssues: UseIgnoredIssues = {
   byFile: new Map(),
-  problem: 'The list could not be loaded.',
+  loadProblem: 'The list could not be loaded.',
+  saveProblem: null,
   dismissProblem: jest.fn(),
   ignore: jest.fn(),
 };

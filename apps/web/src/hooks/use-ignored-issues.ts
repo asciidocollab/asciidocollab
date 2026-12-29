@@ -16,9 +16,11 @@ export type IgnoredIssuesByFile = ReadonlyMap<string, readonly IgnoredIssue[]>;
 export interface UseIgnoredIssues {
   /** The ignored issues of each file; empty until loaded. */
   byFile: IgnoredIssuesByFile;
-  /** What went wrong last, in words for the reader, or null. */
-  problem: string | null;
-  /** Puts the last problem away. */
+  /** That the list could not be loaded, in words for the reader, or null. */
+  loadProblem: string | null;
+  /** That an issue could not be ignored, in words for the reader, or null. */
+  saveProblem: string | null;
+  /** Puts both problems away. */
   dismissProblem: () => void;
   /**
    * Hides an issue at once and saves that. If it cannot be saved, the issue is shown again.
@@ -114,5 +116,5 @@ export function useIgnoredIssues(projectId: string, openFileId: string | null): 
 
   // A list that was loaded before is still in use when loading it again fails, so there is nothing to say.
   const loadProblem = loadFailed && !loaded ? LOAD_PROBLEM : null;
-  return { byFile, problem: saveFailed ? SAVE_PROBLEM : loadProblem, dismissProblem, ignore };
+  return { byFile, loadProblem, saveProblem: saveFailed ? SAVE_PROBLEM : null, dismissProblem, ignore };
 }

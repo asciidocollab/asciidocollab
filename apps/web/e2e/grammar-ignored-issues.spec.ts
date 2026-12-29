@@ -94,8 +94,8 @@ test.describe('Ignored grammar issues', () => {
     await expect(issues(page)).toHaveText(['definately'], CHECKED);
   });
 
-  test('say that they were not saved also after another file was opened', async ({ page }) => {
-    await createAdocFile(page, projectId, 'other.adoc', '= Other\n\nAll is well.\n');
+  test('say that they were not saved also after a file of another kind was opened', async ({ page }) => {
+    await createAdocFile(page, projectId, 'other.json', '{"all": "is well"}\n');
     const answer = Promise.withResolvers<void>();
     await page.route('**/ignored-issues', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
@@ -105,7 +105,7 @@ test.describe('Ignored grammar issues', () => {
     await openAndExpect(page, projectId, ['grammer', 'recieve']);
     await ignore(page, 'grammer');
     await expect(issues(page)).toHaveText(['recieve']);
-    await openFile(page, 'other.adoc', 'All is well');
+    await openFile(page, 'other.json', 'is well');
     answer.resolve();
     await expect(page.getByTestId('ignored-issues-banner')).toContainText('could not be ignored');
   });

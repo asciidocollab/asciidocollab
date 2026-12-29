@@ -27,7 +27,7 @@ describe('useIgnoredIssues', () => {
     const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.byFile.get('doc1')).toEqual([{ documentId: 'doc1', ...GRAMMER }]));
     expect(mockedApi.listIgnoredIssues).toHaveBeenCalledWith('p1');
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
   });
 
   it('hides an issue at once and saves only that one', async () => {
@@ -55,24 +55,24 @@ describe('useIgnoredIssues', () => {
     await waitFor(() => expect(result.current.byFile.size).toBe(1));
     await act(async () => result.current.ignore('doc1', ALOT));
     expect(result.current.byFile.get('doc1')?.map((issue) => issue.text)).toEqual(['grammer']);
-    expect(result.current.problem).toMatch(/could not be ignored/);
+    expect(result.current.saveProblem).toMatch(/could not be ignored/);
     act(() => result.current.dismissProblem());
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
   });
 
   it('says that the list could not be loaded when the answer holds none', async () => {
     mockedApi.listIgnoredIssues.mockResolvedValue(JSON.parse('{"data":{}}'));
     const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
-    await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
+    await waitFor(() => expect(result.current.loadProblem).toMatch(/could not be loaded/));
   });
 
   it('says that the list could not be loaded, and still lets the user ignore', async () => {
     mockedApi.listIgnoredIssues.mockRejectedValue(new Error('offline'));
     const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
-    await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
+    await waitFor(() => expect(result.current.loadProblem).toMatch(/could not be loaded/));
     act(() => result.current.ignore('doc1', ALOT));
     expect(result.current.byFile.get('doc1')).toHaveLength(1);
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
   });
 
   it('loads the list again with each file, and keeps what was ignored meanwhile', async () => {
@@ -94,15 +94,15 @@ describe('useIgnoredIssues', () => {
   it('makes up for a failed load with the next file, and says nothing when a later one fails', async () => {
     mockedApi.listIgnoredIssues.mockRejectedValueOnce(new Error('offline'));
     const { result, rerender } = renderHook(({ file }) => useIgnoredIssues('p1', file), { initialProps: { file: 'doc1' } });
-    await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
+    await waitFor(() => expect(result.current.loadProblem).toMatch(/could not be loaded/));
     rerender({ file: 'doc2' });
     await waitFor(() => expect(result.current.byFile.size).toBe(1));
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
 
     mockedApi.listIgnoredIssues.mockRejectedValueOnce(new Error('offline'));
     rerender({ file: 'doc3' });
     await act(async () => {});
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
     expect(result.current.byFile.size).toBe(1);
   });
 
@@ -114,7 +114,7 @@ describe('useIgnoredIssues', () => {
     await act(async () => result.current.ignore('doc1', ALOT));
     rerender({ file: 'doc2' });
     await act(async () => {});
-    expect(result.current.problem).toMatch(/could not be ignored/);
+    expect(result.current.saveProblem).toMatch(/could not be ignored/);
   });
 
   it('drops the answers for a project that was left', async () => {
@@ -130,6 +130,6 @@ describe('useIgnoredIssues', () => {
       answers[1].reject();
     });
     expect(result.current.byFile.size).toBe(0);
-    expect(result.current.problem).toBeNull();
+    expect([result.current.loadProblem, result.current.saveProblem]).toEqual([null, null]);
   });
 });

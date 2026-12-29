@@ -421,17 +421,30 @@ describe('createHarperWorkerClient — cache invalidation and eviction', () => {
     expect(lint).toHaveBeenLastCalledWith('The grammer book.', exactOnly);
   });
 
-  test('compares a passage with the ignored issues once, until either changes', async () => {
-    const compared = jest.spyOn(matching, 'couldMatch');
+  test('reads the ignored issues once for as long as the list is the same', async () => {
+    const indexed = jest.spyOn(matching, 'indexIgnoredIssues');
     const client = createHarperWorkerClient(makeFakeEngine());
     const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
     await client.lint([{ id: '0', text: 'a bad line', ignored }]);
-    await client.lint([{ id: '0', text: 'a bad line', ignored }]);
-    expect(compared).toHaveBeenCalledTimes(1);
     await client.lint([{ id: '0', text: 'a bad line!', ignored }]);
+    expect(indexed).toHaveBeenCalledTimes(1);
     await client.lint([{ id: '0', text: 'a bad line', ignored: [...ignored] }]);
-    expect(compared).toHaveBeenCalledTimes(3);
-    compared.mockRestore();
+    expect(indexed).toHaveBeenCalledTimes(2);
+    indexed.mockRestore();
+  });
+
+  test('checks without ignored issues where the file has none', async () => {
+    const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
+    await createHarperWorkerClient(makeFakeEngine({ lint })).lint([{ id: '0', text: 'a bad line', ignored: [] }]);
+    expect(lint).toHaveBeenCalledWith('a bad line', []);
+  });
+
+  test('still finds the ignored issues of a file with very many passages', async () => {
+    const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
+    const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
+    const many = Array.from({ length: 10_001 }, (_, index) => ({ id: String(index), text: `Passage ${index}.`, ignored }));
+    await createHarperWorkerClient(makeFakeEngine({ lint })).lint([...many, { id: 'last', text: 'a bad line', ignored }]);
+    expect(lint).toHaveBeenLastCalledWith('a bad line', ignored);
   });
 
   test('an ignored issue re-lints only the passages it could be in', async () => {

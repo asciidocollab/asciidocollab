@@ -928,7 +928,7 @@ export function AsciiDocEditor({
         // any other text without one is stored as a file, which happens to text too large to edit.
         notCoEditableType={!isAsciiDoc}
         blameError={blameEnabled ? blameError : null}
-        ignoredIssuesProblem={grammarEnabled ? ignoredIssues?.problem : null}
+        ignoredIssuesProblem={grammarEnabled ? ignoredIssues?.loadProblem : null}
         onDismissIgnoredIssuesProblem={ignoredIssues?.dismissProblem}
         agentFileNotice={agentFileNotice}
         onDismissAgentFileNotice={onDismissAgentFileNotice}

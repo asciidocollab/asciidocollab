@@ -8,6 +8,7 @@
 import {
   IGNORED_ISSUE_CONTEXT_MAX_LEN,
   IGNORED_ISSUE_TEXT_MAX_LEN,
+  groupBy,
   type IgnoredIssue,
 } from '@asciidocollab/shared';
 import type { EngineLint } from './harper-engine';
@@ -106,19 +107,6 @@ function endsWithWords(text: string, words: string): boolean {
 }
 
 /**
- * Counts where the saved words stand in a passage.
- *
- * @param passage - A passage of the file.
- * @param record - The ignored issue.
- * @returns How often the flagged words occur between the saved ones.
- */
-export function countPlaces(passage: string, record: IgnoredIssue): number {
-  // Whether there was a space between the parts is not saved, so none are compared.
-  const saved = (record.before + record.text + record.after).replaceAll(' ', '');
-  return saved === '' ? 0 : normalise(passage).replaceAll(' ', '').split(saved).length - 1;
-}
-
-/**
  * Tells whether the reader ignored this issue.
  *
  * A record whose rule the checker no longer has matches any rule: a renamed or merged rule reports the
@@ -145,22 +133,52 @@ export function isIgnored(
   );
 }
 
+/** How many characters of its saved words an ignored issue is looked up by. */
+const LOOKUP_LENGTH = 6;
+
+/** An ignored issue that could be in a passage. */
+export interface IgnoredIssuePlaces {
+  /** The ignored issue. */
+  readonly issue: IgnoredIssue;
+  /** How often its flagged words stand between the saved ones in the passage. */
+  readonly places: number;
+}
+
+/** Writes text without white space, since whether some stood between the saved parts is not saved. */
+function compact(text: string): string {
+  return normalise(text).replaceAll(' ', '');
+}
+
+/** The saved words as they stand in a passage. Of long flagged text, only the beginning is kept as it was. */
+function savedWords({ before, text, after }: IgnoredIssue): string {
+  // One character less than is kept, because a character pair on the cut is left out.
+  return compact(text.length < LONG_TEXT_END ? before + text + after : before + firstCharacters(text, LONG_TEXT_END - 1));
+}
+
 /**
- * Narrows a file's records to those that could match an issue in one passage, so a passage is checked
- * again only when a record about it is added.
+ * Prepares a file's ignored issues for looking up. A long book has thousands of passages, and may have
+ * thousands of ignored issues, so a passage is not compared with each: every position in it is looked up.
  *
- * @param passage - The passage about to be checked.
- * @param ignored - The reader's records for the file.
- * @returns The records whose words all occur in the passage.
+ * @param ignored - The reader's ignored issues in the file.
+ * @returns A function that finds those whose saved words stand in a passage. No other could match there.
  */
-export function couldMatch(passage: string, ignored: readonly IgnoredIssue[]): IgnoredIssue[] {
-  const text = normalise(passage);
-  return ignored.filter(
-    (record) =>
-      // Shortened text holds a marker, so only its beginning occurs in the passage. It is one character
-      // shorter when a character pair fell on the cut.
-      text.includes(firstCharacters(record.text, LONG_TEXT_END - 1)) &&
-      text.includes(record.before) &&
-      text.includes(record.after),
-  );
+export function indexIgnoredIssues(ignored: readonly IgnoredIssue[]): (passage: string) => IgnoredIssuePlaces[] {
+  const saved = ignored
+    .map((issue) => ({ issue, words: savedWords(issue) }))
+    .filter(({ words }) => words !== '');
+  const byStart = groupBy(saved, ({ words }) => words.slice(0, LOOKUP_LENGTH));
+  const lengths = new Set(saved.map(({ words }) => Math.min(words.length, LOOKUP_LENGTH)));
+
+  return (passage) => {
+    const text = compact(passage);
+    const places = new Map<IgnoredIssue, number>();
+    for (let position = 0; position < text.length; position++) {
+      for (const length of lengths) {
+        for (const { issue, words } of byStart.get(text.slice(position, position + length)) ?? []) {
+          if (text.startsWith(words, position)) places.set(issue, (places.get(issue) ?? 0) + 1);
+        }
+      }
+    }
+    return [...places].map(([issue, count]) => ({ issue, places: count }));
+  };
 }

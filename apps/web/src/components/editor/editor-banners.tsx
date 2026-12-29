@@ -117,6 +117,25 @@ function AgentFileBanner({ notice, onDismiss }: { notice: AgentFileNotice; onDis
   );
 }
 
+/** What {@link IgnoredIssuesBanner} shows. */
+interface IgnoredIssuesBannerProperties {
+  /** What went wrong, in words for the reader; nothing is shown without it. */
+  problem?: string | null;
+  /** Puts the message away. */
+  onDismiss?: () => void;
+}
+
+/** Says that ignored grammar issues could not be loaded or saved, until it is dismissed. */
+export function IgnoredIssuesBanner({ problem, onDismiss }: IgnoredIssuesBannerProperties) {
+  if (!problem) return null;
+  return (
+    <div role="status" data-testid="ignored-issues-banner" className={WARNING_CLASS}>
+      <span>{problem}</span>
+      <Button size="compact" variant="outline" onClick={onDismiss}>Dismiss</Button>
+    </div>
+  );
+}
+
 /** Notification strips rendered above the editor canvas. */
 export function EditorBanners({
   connectionState,
@@ -144,12 +163,7 @@ export function EditorBanners({
           <span>{blameError}</span>
         </div>
       )}
-      {ignoredIssuesProblem && (
-        <div role="status" data-testid="ignored-issues-banner" className={WARNING_CLASS}>
-          <span>{ignoredIssuesProblem}</span>
-          <Button size="compact" variant="outline" onClick={onDismissIgnoredIssuesProblem}>Dismiss</Button>
-        </div>
-      )}
+      <IgnoredIssuesBanner problem={ignoredIssuesProblem} onDismiss={onDismissIgnoredIssuesProblem} />
       {agentFileNotice && <AgentFileBanner notice={agentFileNotice} onDismiss={onDismissAgentFileNotice} />}
     </>
   );
