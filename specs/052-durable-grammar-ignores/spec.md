@@ -97,9 +97,10 @@ a test fails and names it.
 ### Edge Cases
 
 - An issue at the start of its passage has no words before it; that counts as part of the context.
-- Typing on after an ignored issue at the end of a passage adds words after it. The issue stays hidden, because nothing
-  that was there has changed. An issue without a word on either side is the exception:
-  it is shown again, or the same word would be hidden wherever a passage begins with it.
+- Writing more after an ignored issue, or in front of it, leaves its own words as they were, so it stays hidden. This
+  only goes for a passage that changed. While the passage is in the file as it was, the same words with other words
+  around them are another issue. An issue without a word on either side does not follow its passage, or the same word
+  would be hidden wherever a passage begins with it.
 - Two passages with the same words and the same context are treated as one: ignoring one hides both.
 - A flagged issue may be a whole long sentence. It can still be ignored.
 - The checker shows only one of several issues that overlap. Ignoring it shows the next one, as today: a spelling mistake

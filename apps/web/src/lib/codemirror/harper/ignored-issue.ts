@@ -70,15 +70,62 @@ export function describeIssue(passage: string, issue: ReportedIssue): IgnoredIss
   };
 }
 
+/** An ignored issue as it is compared with the issues of one passage. */
+export interface IgnoredIssueInFile extends IgnoredIssue {
+  /** Whether the passage it was ignored in is still in the file as it was, so only the very same words count. */
+  exactOnly?: boolean;
+}
+
 /** The rest of a word: a letter or digit, or a sign that joins the next letter to the word. */
 const WORD_GOES_ON = /^(?:['’-]?\p{L}|\p{N}|\p{M})/u;
 
-/** Whether the words around an issue are the saved ones, perhaps with more after them. */
-function hasContext(issue: IgnoredIssue, record: IgnoredIssue): boolean {
-  if (issue.before !== record.before || !issue.after.startsWith(record.after)) return false;
-  // Without a word on either side, nothing would tell the issue from the same words in any other passage.
-  if (record.after === '') return record.before !== '' || issue.after === '';
-  return !WORD_GOES_ON.test(issue.after.slice(record.after.length));
+/** The beginning of a word that goes on: as {@link WORD_GOES_ON}, from the other side. */
+const WORD_BEGAN_BEFORE = /(?:\p{L}['’-]?|\p{N}|\p{M})$/u;
+
+/**
+ * Whether the words around an issue are the saved ones. When the passage has changed, there may be more in
+ * front of them and after them. A side without words can only gain some after the issue, and only when the
+ * words before it still tell it from the same words elsewhere.
+ */
+function hasContext(issue: IgnoredIssue, record: IgnoredIssueInFile): boolean {
+  if (issue.before === record.before && issue.after === record.after) return true;
+  if (record.exactOnly || record.before === '') {
+    return !record.exactOnly && issue.before === '' && record.after !== '' && startsWithWords(issue.after, record.after);
+  }
+  return endsWithWords(issue.before, record.before) && startsWithWords(issue.after, record.after);
+}
+
+/** Whether `text` begins with these whole words. */
+function startsWithWords(text: string, words: string): boolean {
+  return words === '' || (text.startsWith(words) && !WORD_GOES_ON.test(text.slice(words.length)));
+}
+
+/** Whether `text` ends with these whole words. */
+function endsWithWords(text: string, words: string): boolean {
+  return text.endsWith(words) && !WORD_BEGAN_BEFORE.test(text.slice(0, -words.length));
+}
+
+/** Whether context this short was cut off by the edge of the passage. */
+function reachesEdge(context: string): boolean {
+  return context === '' || context.split(' ').length < CONTEXT_WORDS;
+}
+
+/**
+ * Tells whether a passage is still as it was where an issue was ignored.
+ *
+ * @param passage - A passage of the file.
+ * @param record - The ignored issue.
+ * @returns True when the saved words are there, at the edges of the passage where they were.
+ */
+export function isAtHome(passage: string, record: IgnoredIssue): boolean {
+  // Whether there was a space between the parts is not saved, so none are compared.
+  const text = normalise(passage).replaceAll(' ', '');
+  const saved = (record.before + record.text + record.after).replaceAll(' ', '');
+  const atStart = reachesEdge(record.before);
+  const atEnd = reachesEdge(record.after);
+  if (atStart && atEnd) return text === saved;
+  if (atStart) return text.startsWith(saved);
+  return atEnd ? text.endsWith(saved) : text.includes(saved);
 }
 
 /**
@@ -87,8 +134,9 @@ function hasContext(issue: IgnoredIssue, record: IgnoredIssue): boolean {
  * A record whose rule the checker no longer has matches any rule: a renamed or merged rule reports the
  * same words under another name, and the reader has already judged them.
  *
- * The words after the issue only have to begin as they did, so typing on at the end of a passage does not
- * bring back what was ignored there.
+ * Writing more in front of or after the saved words does not bring back what was ignored there. That only
+ * goes for a passage that changed: while it is in the file as it was, the same words elsewhere are another
+ * issue.
  *
  * @param issue - The issue, as {@link describeIssue} wrote it.
  * @param ignored - The reader's records for the file.
@@ -97,7 +145,7 @@ function hasContext(issue: IgnoredIssue, record: IgnoredIssue): boolean {
  */
 export function isIgnored(
   issue: IgnoredIssue,
-  ignored: readonly IgnoredIssue[],
+  ignored: readonly IgnoredIssueInFile[],
   knownRules: ReadonlySet<string>,
 ): boolean {
   return ignored.some(

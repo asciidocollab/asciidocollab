@@ -1,5 +1,5 @@
 import type { GrammarDialect } from './dialect';
-import type { IgnoredIssue } from './ignored-issue';
+import type { IgnoredIssueInFile } from './ignored-issue';
 
 /**
  * The domain-typed seam between our code and the Harper WASM engine. Everything above this interface
@@ -78,7 +78,7 @@ export interface HarperEngine {
    * @returns The lints found in document order, with spans in the segment's own coordinates and each
    *   carrying the {@link EngineLint.rule} that produced it.
    */
-  lint(segmentText: string, ignored?: readonly IgnoredIssue[]): Promise<EngineLint[]>;
+  lint(segmentText: string, ignored?: readonly IgnoredIssueInFile[]): Promise<EngineLint[]>;
   /**
    * Lint a segment and group the lints by their source rule for the panel and rules views.
    *

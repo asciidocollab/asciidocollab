@@ -1,7 +1,7 @@
 import type { GrammarDialect } from './dialect';
 import { HarperEngineInitError, type HarperEngine, type EngineLint } from './harper-engine';
 import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
-import { couldMatch, type IgnoredIssue } from './ignored-issue';
+import { couldMatch, isAtHome, type IgnoredIssue, type IgnoredIssueInFile } from './ignored-issue';
 
 /**
  * Main-thread client around a {@link HarperEngine}. It owns three concerns the raw engine does not:
@@ -176,6 +176,14 @@ export interface HarperWorkerClient {
 /** Upper bound on cached per-segment lint results, so a long document does not grow the cache without limit. */
 const SEGMENT_CACHE_MAX = 1000;
 
+/** An ignored issue that could be in a passage. */
+interface Candidate {
+  /** The ignored issue. */
+  readonly issue: IgnoredIssue;
+  /** Whether the passage is still as it was where the issue was ignored. */
+  readonly atHome: boolean;
+}
+
 /** How many passages are remembered with their ignored issues, for each list, before starting over. */
 const CANDIDATES_MAX = 10_000;
 
@@ -248,15 +256,15 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
 
   // The ignored issues that could be in each passage, for as long as the file's list is the same one. A long
   // book has thousands of passages and may have thousands of ignored issues, too many to compare on each pass.
-  const candidates = new WeakMap<readonly IgnoredIssue[], Map<string, IgnoredIssue[]>>();
+  const candidates = new WeakMap<readonly IgnoredIssue[], Map<string, Candidate[]>>();
 
   /**
    * Finds the ignored issues that could be in a passage.
    *
    * @param segment - The passage, with the ignored issues of its file.
-   * @returns Those that could be in it.
+   * @returns Those that could be in it, each with whether this is the passage it was ignored in.
    */
-  function candidatesFor({ text, ignored }: SegmentInput): IgnoredIssue[] {
+  function candidatesFor({ text, ignored }: SegmentInput): Candidate[] {
     if (!ignored || ignored.length === 0) return [];
     let known = candidates.get(ignored);
     if (!known || known.size >= CANDIDATES_MAX) {
@@ -265,10 +273,24 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     }
     let found = known.get(text);
     if (!found) {
-      found = couldMatch(text, ignored);
+      found = couldMatch(text, ignored).map((issue) => ({ issue, atHome: isAtHome(text, issue) }));
       known.set(text, found);
     }
     return found;
+  }
+
+  /**
+   * Finds what to leave out of each passage of a file.
+   *
+   * @param segments - The passages of one file.
+   * @returns For each passage, the ignored issues that could be in it.
+   */
+  function ignoredIn(segments: readonly SegmentInput[]): IgnoredIssueInFile[][] {
+    const found = segments.map((segment) => candidatesFor(segment));
+    const atHome = new Set(found.flat().filter((candidate) => candidate.atHome).map(({ issue }) => issue));
+    return found.map((passage) =>
+      passage.map(({ issue }) => (atHome.has(issue) ? { ...issue, exactOnly: true } : issue)),
+    );
   }
 
   /** Read the live status through a function so control-flow narrowing never fixes it to one variant. */
@@ -336,8 +358,9 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       const seq = ++lintSeq;
       if (!(await ensureReady())) return null;
       const results: SegmentLints[] = [];
-      for (const segment of segments) {
-        const ignored = candidatesFor(segment);
+      const ignoredBySegment = ignoredIn(segments);
+      for (const [index, segment] of segments.entries()) {
+        const ignored = ignoredBySegment[index];
         const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
         const cached = segmentCache.get(key);
         if (cached) {

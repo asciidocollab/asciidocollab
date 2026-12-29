@@ -12,7 +12,7 @@ import {
   type EngineSuggestion,
   type HarperEngine,
 } from './harper-engine';
-import { describeIssue, isIgnored, type IgnoredIssue } from './ignored-issue';
+import { describeIssue, isIgnored, type IgnoredIssueInFile } from './ignored-issue';
 
 /** What this module needs from `harper.js`. */
 export type HarperModule = Pick<
@@ -136,7 +136,7 @@ export function createLocalEngine(harper: HarperModule, wasmUrl: string, dialect
   async function checkWithout(
     active: LocalLinter,
     passage: string,
-    ignored: readonly IgnoredIssue[],
+    ignored: readonly IgnoredIssueInFile[],
   ): Promise<EngineLint[]> {
     const knownRules: ReadonlySet<string> = new Set(Object.keys(await active.getLintConfig()));
     const handled: EngineLint[] = [];

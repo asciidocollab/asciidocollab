@@ -32,27 +32,54 @@ export interface UseIgnoredIssues {
 const LOAD_PROBLEM = 'The issues you ignored could not be loaded, so they are shown again. Reload the page to hide them.';
 const SAVE_PROBLEM = 'The issue could not be ignored, so it is shown again. Try once more in a moment.';
 
+/** What identifies an ignored issue in the project. */
+function keyOf({ documentId, rule, text, before, after }: IgnoredIssueDto): string {
+  return JSON.stringify([documentId, rule, text, before, after]);
+}
+
+/** Whether two lists hold the same issues, so that a list loaded again need not check anything again. */
+function sameIssues(a: readonly IgnoredIssueDto[] | null, b: readonly IgnoredIssueDto[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** What is known of one project. */
+interface ProjectIssues {
+  /** The project. */
+  readonly projectId: string;
+  /** The list as the server last gave it, or null before that. */
+  readonly loaded: readonly IgnoredIssueDto[] | null;
+  /** The issues ignored here since the page was opened. */
+  readonly added: readonly IgnoredIssueDto[];
+}
+
 /**
  * Loads and adds to the user's ignored issues.
  *
  * @param projectId - The project that is open.
+ * @param openFileId - The open file. The list is loaded again for each, which brings in what was ignored in
+ * another tab and makes up for a load that failed.
  * @returns The ignored issues and the way to add one.
  */
-export function useIgnoredIssues(projectId: string): UseIgnoredIssues {
-  const [issues, setIssues] = useState<readonly IgnoredIssueDto[]>([]);
+export function useIgnoredIssues(projectId: string, openFileId: string | null): UseIgnoredIssues {
+  const [known, setKnown] = useState<ProjectIssues>({ projectId, loaded: null, added: [] });
   const [problem, setProblem] = useState<string | null>(null);
+  const current = known.projectId === projectId ? known : null;
 
   useEffect(() => {
-    setIssues([]);
+    setKnown((previous) => (previous.projectId === projectId ? previous : { projectId, loaded: null, added: [] }));
     setProblem(null);
+  }, [projectId]);
+
+  useEffect(() => {
     let active = true;
     grammarApi
       .listIgnoredIssues(projectId)
       .then((response) => {
         // Read here, so that an answer of another shape counts as a failed load.
         const loaded = [...response.data.issues];
-        // An issue ignored while the list was loading is kept.
-        if (active) setIssues((added) => [...loaded, ...added]);
+        if (!active) return;
+        setKnown((previous) => (sameIssues(previous.loaded, loaded) ? previous : { ...previous, loaded }));
+        setProblem((previous) => (previous === LOAD_PROBLEM ? null : previous));
       })
       .catch(() => {
         if (active) setProblem(LOAD_PROBLEM);
@@ -60,21 +87,28 @@ export function useIgnoredIssues(projectId: string): UseIgnoredIssues {
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [projectId, openFileId]);
 
-  const byFile = useMemo(() => groupBy(issues, (issue) => issue.documentId), [issues]);
+  const loaded = current?.loaded;
+  const added = current?.added;
+  const byFile = useMemo(() => {
+    const issues = new Map([...(loaded ?? []), ...(added ?? [])].map((issue) => [keyOf(issue), issue]));
+    return groupBy(issues.values(), (issue) => issue.documentId);
+  }, [loaded, added]);
 
   const ignore = useCallback((documentId: string, issue: IgnoredIssue) => {
-    const added: IgnoredIssueDto = { documentId, ...issue };
-    setIssues((previous) => [...previous, added]);
+    const entry: IgnoredIssueDto = { documentId, ...issue };
+    setKnown((previous) => ({ ...previous, added: [...previous.added, entry] }));
     setProblem(null);
     grammarApi.addIgnoredIssue(documentId, issue).catch(() => {
-      setIssues((previous) => previous.filter((entry) => entry !== added));
+      setKnown((previous) => ({ ...previous, added: previous.added.filter((other) => other !== entry) }));
       setProblem(SAVE_PROBLEM);
     });
   }, []);
 
   const dismissProblem = useCallback(() => setProblem(null), []);
 
-  return { byFile, problem, dismissProblem, ignore };
+  // A list that was loaded before is still in use when loading it again fails, so there is nothing to say.
+  const shownProblem = problem === LOAD_PROBLEM && loaded ? null : problem;
+  return { byFile, problem: shownProblem, dismissProblem, ignore };
 }

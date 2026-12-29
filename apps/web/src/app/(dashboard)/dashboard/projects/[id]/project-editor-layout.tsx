@@ -165,7 +165,7 @@ export function ProjectEditorLayout({
   );
 
   const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
-  const ignoredIssues = useIgnoredIssues(projectId);
+  const ignoredIssues = useIgnoredIssues(projectId, selectedFile?.nodeId ?? null);
 
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main

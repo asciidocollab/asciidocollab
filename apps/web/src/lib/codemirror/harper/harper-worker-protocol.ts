@@ -1,6 +1,6 @@
 import type { GrammarDialect } from './dialect';
 import type { EngineLint } from './harper-engine';
-import type { IgnoredIssue } from './ignored-issue';
+import type { IgnoredIssueInFile } from './ignored-issue';
 
 /**
  * @file The `postMessage` protocol between the main thread and the Harper grammar worker.
@@ -20,7 +20,7 @@ export type HarperCall =
   /** Complete the (idempotent) engine warm-up. */
   | { readonly method: 'setup' }
   /** Lint one prose segment, in document order, without the issues the reader ignored. */
-  | { readonly method: 'lint'; readonly segmentText: string; readonly ignored: readonly IgnoredIssue[] }
+  | { readonly method: 'lint'; readonly segmentText: string; readonly ignored: readonly IgnoredIssueInFile[] }
   /** Lint one prose segment, grouped by the rule that produced each lint. */
   | { readonly method: 'organizedLints'; readonly segmentText: string }
   /** Add accepted dictionary terms. */

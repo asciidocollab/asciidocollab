@@ -407,6 +407,17 @@ describe('createHarperWorkerClient', () => {
 });
 
 describe('createHarperWorkerClient — cache invalidation and eviction', () => {
+  test('lets an ignored issue follow its passage only once that passage has changed', async () => {
+    const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
+    const client = createHarperWorkerClient(makeFakeEngine({ lint }));
+    const ignored = [{ rule: 'SpellCheck', text: 'grammer', before: 'Check the', after: '' }];
+    const other = { id: '1', text: 'Check the grammer in chapter two', ignored };
+    await client.lint([{ id: '0', text: 'Check the grammer', ignored }, other]);
+    expect(lint).toHaveBeenLastCalledWith(other.text, [{ ...ignored[0], exactOnly: true }]);
+    await client.lint([{ id: '0', text: 'Check the grammer in chapter one', ignored }, other]);
+    expect(lint).toHaveBeenLastCalledWith(other.text, ignored);
+  });
+
   test('compares a passage with the ignored issues once, until either changes', async () => {
     const compared = jest.spyOn(matching, 'couldMatch');
     const client = createHarperWorkerClient(makeFakeEngine());
@@ -428,7 +439,7 @@ describe('createHarperWorkerClient — cache invalidation and eviction', () => {
     const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
 
     await client.lint(passages.map((passage) => ({ ...passage, ignored })));
-    expect(lint.mock.calls).toEqual([['a bad line', []], ['another line', []], ['a bad line', ignored]]);
+    expect(lint.mock.calls).toEqual([['a bad line', []], ['another line', []], ['a bad line', [{ ...ignored[0], exactOnly: true }]]]);
 
     await client.lint(passages.map((passage) => ({ ...passage, ignored })));
     await client.lint(passages);

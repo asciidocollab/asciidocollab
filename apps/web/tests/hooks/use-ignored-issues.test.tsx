@@ -24,14 +24,14 @@ describe('useIgnoredIssues', () => {
   });
 
   it('loads what the user ignored in each file of the project', async () => {
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.byFile.get('doc1')).toEqual([{ documentId: 'doc1', ...GRAMMER }]));
     expect(mockedApi.listIgnoredIssues).toHaveBeenCalledWith('p1');
     expect(result.current.problem).toBeNull();
   });
 
   it('hides an issue at once and saves only that one', async () => {
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.byFile.size).toBe(1));
     act(() => result.current.ignore('doc1', ALOT));
     expect(result.current.byFile.get('doc1')).toHaveLength(2);
@@ -43,7 +43,7 @@ describe('useIgnoredIssues', () => {
   it('keeps an issue that was ignored before the list arrived', async () => {
     const list = Promise.withResolvers<{ data: IgnoredIssueListDto }>();
     mockedApi.listIgnoredIssues.mockReturnValue(list.promise);
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     act(() => result.current.ignore('doc1', ALOT));
     await act(async () => list.resolve(listOf('doc1', GRAMMER)));
     expect(result.current.byFile.get('doc1')?.map((issue) => issue.text)).toEqual(['grammer', 'alot']);
@@ -51,7 +51,7 @@ describe('useIgnoredIssues', () => {
 
   it('shows an issue again, and says so, when it could not be saved', async () => {
     mockedApi.addIgnoredIssue.mockRejectedValue(new Error('offline'));
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.byFile.size).toBe(1));
     await act(async () => result.current.ignore('doc1', ALOT));
     expect(result.current.byFile.get('doc1')?.map((issue) => issue.text)).toEqual(['grammer']);
@@ -62,17 +62,48 @@ describe('useIgnoredIssues', () => {
 
   it('says that the list could not be loaded when the answer holds none', async () => {
     mockedApi.listIgnoredIssues.mockResolvedValue(JSON.parse('{"data":{}}'));
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
   });
 
   it('says that the list could not be loaded, and still lets the user ignore', async () => {
     mockedApi.listIgnoredIssues.mockRejectedValue(new Error('offline'));
-    const { result } = renderHook(() => useIgnoredIssues('p1'));
+    const { result } = renderHook(() => useIgnoredIssues('p1', 'doc1'));
     await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
     act(() => result.current.ignore('doc1', ALOT));
     expect(result.current.byFile.get('doc1')).toHaveLength(1);
     expect(result.current.problem).toBeNull();
+  });
+
+  it('loads the list again with each file, and keeps what was ignored meanwhile', async () => {
+    const { result, rerender } = renderHook(({ file }) => useIgnoredIssues('p1', file), { initialProps: { file: 'doc1' } });
+    await waitFor(() => expect(result.current.byFile.size).toBe(1));
+    act(() => result.current.ignore('doc1', ALOT));
+    const before = result.current.byFile;
+
+    rerender({ file: 'doc2' });
+    await waitFor(() => expect(mockedApi.listIgnoredIssues).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(result.current.byFile).toBe(before); // the same list again checks nothing again
+
+    mockedApi.listIgnoredIssues.mockResolvedValue(listOf('doc1', GRAMMER, ALOT, { ...ALOT, before: 'elsewhere' }));
+    rerender({ file: 'doc3' });
+    await waitFor(() => expect(result.current.byFile.get('doc1')).toHaveLength(3));
+  });
+
+  it('makes up for a failed load with the next file, and says nothing when a later one fails', async () => {
+    mockedApi.listIgnoredIssues.mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderHook(({ file }) => useIgnoredIssues('p1', file), { initialProps: { file: 'doc1' } });
+    await waitFor(() => expect(result.current.problem).toMatch(/could not be loaded/));
+    rerender({ file: 'doc2' });
+    await waitFor(() => expect(result.current.byFile.size).toBe(1));
+    expect(result.current.problem).toBeNull();
+
+    mockedApi.listIgnoredIssues.mockRejectedValueOnce(new Error('offline'));
+    rerender({ file: 'doc3' });
+    await act(async () => {});
+    expect(result.current.problem).toBeNull();
+    expect(result.current.byFile.size).toBe(1);
   });
 
   it('drops the answers for a project that was left', async () => {
@@ -80,7 +111,7 @@ describe('useIgnoredIssues', () => {
     mockedApi.listIgnoredIssues.mockImplementation(
       () => new Promise((resolve, reject) => answers.push({ resolve, reject: () => reject(new Error('offline')) })),
     );
-    const { result, rerender } = renderHook(({ id }) => useIgnoredIssues(id), { initialProps: { id: 'p1' } });
+    const { result, rerender } = renderHook(({ id }) => useIgnoredIssues(id, null), { initialProps: { id: 'p1' } });
     rerender({ id: 'p2' });
     rerender({ id: 'p3' });
     await act(async () => {

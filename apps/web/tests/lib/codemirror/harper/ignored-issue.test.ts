@@ -1,6 +1,7 @@
 import {
   couldMatch,
   describeIssue,
+  isAtHome,
   isIgnored,
   type IgnoredIssue,
 } from '@/lib/codemirror/harper/ignored-issue';
@@ -114,5 +115,42 @@ describe('couldMatch', () => {
 
   it.each(['text', 'before', 'after'] as const)('leaves out a record whose %s is not in the passage', (field) => {
     expect(couldMatch(passage, [{ ...describeWords(passage, 'grammer'), [field]: 'absent' }])).toEqual([]);
+  });
+});
+
+describe('isAtHome', () => {
+  it.each([
+    ['a whole passage', 'Check the grammer', 'Check the grammer', true],
+    ['a whole passage that others go on from', 'Check the grammer', 'Check the grammer in chapter two', false],
+    ['the start of a passage', 'The grammer (here) is not good', 'The  grammer (here) is not bad', true],
+    ['the start of a passage', 'The grammer (here) is not good', 'So: The grammer (here) is not good', false],
+    ['the end of a passage', 'We all know this grammer.', 'We all knew this grammer.', false],
+    ['the end of a passage', 'So we all know this grammer.', 'Now we all know this grammer.', true],
+    ['the middle of a passage', 'So we all know this grammer is not good', 'Say: we all know this grammer is not good!', true],
+  ])('finds %s', (_what, ignoredIn, passage, expected) => {
+    expect(isAtHome(passage, describeWords(ignoredIn, 'grammer'))).toBe(expected);
+  });
+});
+
+describe('an ignored issue whose passage changed', () => {
+  const record = describeWords('The grammer is bad', 'grammer');
+
+  it.each([
+    ['Read this. The grammer is bad', true],
+    ['The grammer is bad. Read on.', true],
+    ['Read this. The grammer is bad. Read on.', true],
+    ['Bathe grammer is bad', false],
+    ['The grammer is badly put', false],
+    ['The grammer was bad', false],
+  ])('matches in "%s": %s', (passage, expected) => {
+    const issue = describeWords(passage, 'grammer');
+    expect(isIgnored(issue, [record], RULES)).toBe(expected);
+    expect(isIgnored(issue, [{ ...record, exactOnly: true }], RULES)).toBe(false);
+  });
+
+  it('may gain words after it when it began its passage, but not before it', () => {
+    const first = describeWords('Grammer rules', 'Grammer');
+    expect(isIgnored(describeWords('Grammer rules here', 'Grammer'), [first], RULES)).toBe(true);
+    expect(isIgnored(describeWords('Some Grammer rules', 'Grammer'), [first], RULES)).toBe(false);
   });
 });
