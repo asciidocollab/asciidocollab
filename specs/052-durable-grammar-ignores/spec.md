@@ -99,7 +99,9 @@ a test fails and names it.
 - An issue at the start or end of its passage has no words on one side; the missing side counts as part of the context.
 - Two passages with the same words and the same context are treated as one: ignoring one hides both.
 - A flagged issue may be a whole long sentence. It can still be ignored.
-- Several rules may flag the same words. Ignoring one issue does not reveal another that the checker had merged into it.
+- The checker shows only one of several issues that overlap. Ignoring it shows the next one, as today: a spelling mistake
+  inside a sentence that was ignored for its length must not stay hidden.
+- An issue ignored in one file stays hidden when that file is checked as part of a larger document that includes it.
 - Ignored issues whose text was deleted match nothing. They are limited in number, and the oldest go first.
 - When a file is deleted, or the author's account is deleted, their ignored issues for it are deleted too.
 - Cloning a project does not copy anyone's ignored issues.
@@ -121,8 +123,8 @@ a test fails and names it.
   effect of saving it once.
 - **FR-008**: Ignored issues MUST be readable and writable only by the user who made them, and only while that user is a
   member of the document's project. Any member, including a viewer, can ignore an issue.
-- **FR-009**: The system MUST limit the size of each record and the number per user and document. When the number is
-  reached, the oldest record MUST be removed. An issue of any length MUST still be ignorable.
+- **FR-009**: The system MUST limit the size of each record, and keep at most 5,000 records per user and project. Beyond
+  that, the oldest record MUST be removed. An issue of any length MUST still be ignorable.
 - **FR-010**: When saving fails, the system MUST tell the user and show the issue again.
 - **FR-011**: When loading fails, checking MUST continue and show every issue.
 - **FR-012**: Ignored issues MUST be deleted with their file or their user, and MUST NOT be copied when a project is cloned.
@@ -132,6 +134,8 @@ a test fails and names it.
   message and fixes of sample issues; applying a fix; the project dictionary; both dialects; switching rules on and off;
   and the existence of each rule that the product treats specially.
 - **FR-016**: Applying a fix, the dictionary, rule settings and dialects MUST behave as before.
+- **FR-017**: When an ignored issue covers another issue, the other one MUST be shown.
+- **FR-018**: In a whole-document check, the issues of each included file MUST be hidden by the ignored issues of that file.
 
 ### Key Entities
 
