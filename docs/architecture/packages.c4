@@ -239,7 +239,7 @@ model {
       }
       grammarRepos = port 'Grammar repositories' {
         summary 'Dictionaries and ignored suggestions.'
-        description 'ProjectDictionaryRepository, IgnoredLintRepository.'
+        description 'ProjectDictionaryRepository, IgnoredIssueRepository.'
       }
       gitRepos = port 'Git repositories' {
         summary 'Repositories and their webhooks.'

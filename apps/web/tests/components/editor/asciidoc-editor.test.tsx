@@ -308,8 +308,8 @@ jest.mock('@/hooks/use-grammar-settings', () => ({
   useGrammarSettings: jest.fn(() => ({ enabled: false, languageIsEnglish: false, dialect: 'en-GB', loaded: true })),
 }));
 
-jest.mock('@/hooks/use-ignored-lints', () => ({
-  useIgnoredLints: jest.fn(() => ({ blob: '', save: jest.fn(async () => true) })),
+jest.mock('@/hooks/use-ignored-issues', () => ({
+  useIgnoredIssues: jest.fn(() => ({ byFile: new Map(), problem: null, dismissProblem: jest.fn(), ignore: jest.fn() })),
 }));
 
 // Stand in for the on-device engine so the rule-config round trip can be driven and observed. Only the
@@ -337,9 +337,9 @@ jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => fakeE
 import { AsciiDocEditor } from '@/components/editor/asciidoc-editor';
 import { useEditorPreferences } from '@/hooks/use-editor-preferences';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
-import { useIgnoredLints } from '@/hooks/use-ignored-lints';
+import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 const mockUseGrammarSettings = useGrammarSettings as jest.Mock;
-const mockUseIgnoredLints = useIgnoredLints as jest.Mock;
+const mockUseIgnoredIssues = useIgnoredIssues as jest.Mock;
 
 type DropHandler = { drop: (event: unknown, view: unknown) => boolean };
 function getDropHandler(): DropHandler {
@@ -582,22 +582,22 @@ describe('AsciiDocEditor', () => {
 describe('AsciiDocEditor grammar gating', () => {
   beforeEach(() => {
     mockUseGrammarSettings.mockClear();
-    mockUseIgnoredLints.mockClear();
+    mockUseIgnoredIssues.mockClear();
   });
 
   test('does not enable grammar until the render-config has actually loaded', () => {
     // English + config says enabled, but the config has NOT been read yet (loaded=false). Enabling
     // now would warm up (and immediately tear down) the WASM engine for a possibly-disabled project.
-    // The gate observes `grammarEnabled` via the ignored-lints hook, which is passed null when off.
+    // The gate observes `grammarEnabled` via the ignored-issues hook, which is passed null when off.
     mockUseGrammarSettings.mockReturnValue({ enabled: true, languageIsEnglish: true, dialect: 'en-GB', loaded: false });
     render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" />);
-    expect(mockUseIgnoredLints).toHaveBeenLastCalledWith(null);
+    expect(mockUseIgnoredIssues).toHaveBeenLastCalledWith(null);
   });
 
   test('enables grammar once the config has loaded and reports it enabled', () => {
     mockUseGrammarSettings.mockReturnValue({ enabled: true, languageIsEnglish: true, dialect: 'en-GB', loaded: true });
     render(<AsciiDocEditor content="x" canEdit projectId="p1" fileNodeId="f1" />);
-    expect(mockUseIgnoredLints).toHaveBeenLastCalledWith('f1');
+    expect(mockUseIgnoredIssues).toHaveBeenLastCalledWith('p1');
   });
 
   test('defaults the grammar language to English when the project leaves its language unset', () => {

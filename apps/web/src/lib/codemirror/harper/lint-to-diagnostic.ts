@@ -24,15 +24,11 @@ export interface GrammarDiagnostic extends Diagnostic {
    * after it), so the popover and apply flow need only the diagnostic plus the chosen suggestion.
    */
   grammarSuggestions: EngineSuggestion[];
-  /**
-   * The engine's own lint object, carried by IDENTITY. Ignoring a lint is the one operation that
-   * cannot be expressed in coordinates: the engine matches the lint against the exact object it
-   * handed out, so a structurally identical copy is rejected.
-   */
+  /** The lint this diagnostic was made from. */
   grammarLint: EngineLint;
   /**
-   * The prose segment's text, which is the coordinate system the lint's own span is in. `ignore`
-   * re-lints this text to locate the lint, so it must be the segment, not the whole document.
+   * The prose segment's text, which is the coordinate system the lint's own span is in. Ignoring the
+   * issue reads the flagged words and their context from it, so it must be the segment, not the document.
    */
   grammarSegmentText: string;
 }
@@ -89,14 +85,18 @@ export function lintToDiagnostic(lint: EngineLint, segment: ProseSegment): Gramm
   };
 }
 
-/** The engine's rule that wants a dash character for hyphens. */
-const DASHES_RULE = 'Dashes';
-
-/** The engine's rule that wants the ellipsis character for three dots. */
-const ELLIPSIS_RULE = 'UseEllipsisCharacter';
-
-/** The engine's rule that wants every sentence to start with a capital letter. */
-const SENTENCE_CAPITALIZATION_RULE = 'SentenceCapitalization';
+/**
+ * The checker's rules that {@link isReportableLint} treats specially, by the names the checker gives them.
+ * A new version that renames one would quietly undo that treatment, so a test looks each up in the checker.
+ */
+export const SPECIAL_RULES = {
+  /** Wants a dash character for hyphens. */
+  dashes: 'Dashes',
+  /** Wants the ellipsis character for three dots. */
+  ellipsis: 'UseEllipsisCharacter',
+  /** Wants every sentence to start with a capital letter. */
+  sentenceCapitalization: 'SentenceCapitalization',
+} as const;
 
 /**
  * Whether a lint should be reported for the segment it was found in.
@@ -113,7 +113,7 @@ const SENTENCE_CAPITALIZATION_RULE = 'SentenceCapitalization';
  * @returns `false` for a fragment's opening-capitalisation lint and for a lint about placeholders alone.
  */
 export function isReportableLint(lint: Pick<EngineLint, 'rule' | 'span' | 'suggestions'>, segment: ProseSegment): boolean {
-  if (segment.fragment === true && lint.rule === SENTENCE_CAPITALIZATION_RULE && lint.span.start === 0) return false;
+  if (segment.fragment === true && lint.rule === SPECIAL_RULES.sentenceCapitalization && lint.span.start === 0) return false;
   if (rendersAsReplacement(lint, segment.text)) return false;
   if (!onlyPlaceholders(lint.span, segment)) return true;
   // About placeholders alone: only a fix inserting after an inline construct is still the author's to take.
@@ -139,8 +139,8 @@ function isSpaceOrEdge(char: string | undefined): boolean {
  */
 function rendersAsReplacement(lint: Pick<EngineLint, 'rule' | 'span'>, text: string): boolean {
   const marks = text.slice(lint.span.start, lint.span.end);
-  if (lint.rule === ELLIPSIS_RULE) return marks === '...';
-  if (lint.rule !== DASHES_RULE || marks !== '--') return false;
+  if (lint.rule === SPECIAL_RULES.ellipsis) return marks === '...';
+  if (lint.rule !== SPECIAL_RULES.dashes || marks !== '--') return false;
   const before = text[lint.span.start - 1];
   const after = text[lint.span.end];
   return (isSpaceOrEdge(before) && isSpaceOrEdge(after)) || (isWordChar(before) && isWordChar(after));

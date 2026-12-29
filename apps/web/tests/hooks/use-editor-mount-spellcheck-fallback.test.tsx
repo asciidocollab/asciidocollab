@@ -25,7 +25,6 @@ jest.mock('@/lib/codemirror/harper/harper-worker-client', () => ({
     warmUp: () => new Promise<void>((resolve) => { engine.finish = resolve; }),
     lint: async () => [],
     resetWords: async () => undefined,
-    importIgnoredLints: async () => undefined,
     dispose: async () => undefined,
   }),
 }));

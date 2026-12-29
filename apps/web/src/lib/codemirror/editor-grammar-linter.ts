@@ -10,7 +10,7 @@ const GRAMMAR_LINT_DELAY_MS = 400;
 
 /**
  * Marks a transaction as "the grammar inputs changed, re-run the lint source" — the scope toggle, a
- * dictionary reconcile, or an ignored-lints import. Those inputs live outside the document, so without
+ * dictionary reconcile, or a change to the ignored issues. Those inputs live outside the document, so without
  * this marker `@codemirror/lint` sees no reason to re-run (it only re-lints on a document change or a
  * lint-config change) and the stale diagnostics stay on screen until the next keystroke.
  */
@@ -81,9 +81,9 @@ function renderReadOnlyMessage(diagnostic: Diagnostic & Partial<GrammarDiagnosti
  * visible, but the one-click fixes that would edit the document are removed.
  *
  * Only the FIX actions go. Actions appended after them by the lint source are left alone, because they
- * are not writes to shared content — `Ignore` stores a privacy-hashed dismissal against the reader's
+ * are not writes to shared content — `Ignore` stores a dismissal against the reader's
  * own user id, is never shown to anyone else, and is authorized server-side for any project member
- * (see `requireDocumentMember`). Taking it away would remove a viewer's only way to quieten a false
+ * (see `requireIgnoredIssueMember`). Taking it away would remove a viewer's only way to quieten a false
  * positive in a document they are reading.
  *
  * @param diagnostic - The diagnostic as produced for an editable document.

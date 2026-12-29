@@ -1,6 +1,7 @@
 import type { GrammarDialect } from './dialect';
 import { HarperEngineInitError, type HarperEngine, type EngineLint } from './harper-engine';
 import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
+import { couldMatch, type IgnoredIssue } from './ignored-issue';
 
 /**
  * Main-thread client around a {@link HarperEngine}. It owns three concerns the raw engine does not:
@@ -48,6 +49,8 @@ export interface SegmentInput {
   id: string;
   /** The extracted prose text of the segment. */
   text: string;
+  /** The issues the reader ignored in the segment's file; none when omitted. */
+  ignored?: readonly IgnoredIssue[] | undefined;
 }
 
 /** The lints found in one segment, with spans in that segment's own coordinates. */
@@ -108,23 +111,6 @@ export interface HarperWorkerClient {
    */
   lint(segments: SegmentInput[]): Promise<SegmentLints[] | null>;
   /**
-   * Apply one of a lint's suggestions to the segment text.
-   *
-   * @param segmentText - The segment the lint was found in.
-   * @param lint - The lint whose suggestion is being applied.
-   * @param suggestionIndex - The index into the lint's suggestions.
-   * @returns The corrected segment text.
-   */
-  applySuggestion(segmentText: string, lint: EngineLint, suggestionIndex: number): Promise<string>;
-  /**
-   * Ignore future occurrences of a lint for this user.
-   *
-   * @param segmentText - The segment the lint was found in.
-   * @param lint - The lint to stop reporting.
-   * @returns A promise that resolves once the ignore is recorded.
-   */
-  ignore(segmentText: string, lint: EngineLint): Promise<void>;
-  /**
    * Lint a segment and group the lints by their source rule.
    *
    * @param segmentText - The segment to lint.
@@ -153,19 +139,6 @@ export interface HarperWorkerClient {
    * @returns The list of added terms.
    */
   exportWords(): Promise<string[]>;
-  /**
-   * Import a privacy-hashed ignored-lints blob.
-   *
-   * @param json - The blob previously produced by `exportIgnoredLints`.
-   * @returns A promise that resolves once the ignores are imported.
-   */
-  importIgnoredLints(json: string): Promise<void>;
-  /**
-   * Export the privacy-hashed ignored-lints blob for persistence.
-   *
-   * @returns The opaque ignored-lints blob.
-   */
-  exportIgnoredLints(): Promise<string>;
   /**
    * Switch the enforced English dialect.
    *
@@ -226,11 +199,10 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
   let setupPromise: Promise<void> | null = null;
   let lintSeq = 0;
   const listeners = new Set<(status: EngineStatus) => void>();
-  // Per-segment result cache keyed by segment text: an unchanged paragraph is never re-linted (research
-  // R11). Cleared whenever the dictionary, ignores, dialect, or rule config change, since those alter
-  // what a given text lints to. Bounded, evicting the oldest entry (Map preserves insertion order).
-  // It holds the engine's `EngineLint` objects untouched, so a cache hit still carries each lint's rule
-  // name and — crucially — the same object identity the engine registered for apply/ignore.
+  // Per-segment result cache keyed by the segment's text and the ignored issues that could be in it: an
+  // unchanged paragraph is never re-linted, and ignoring an issue re-lints only the paragraphs it could be
+  // in. Cleared whenever the dictionary, dialect, or rule config change, since those alter what a given text
+  // lints to. Bounded, evicting the oldest entry (Map preserves insertion order).
   const segmentCache = new Map<string, EngineLint[]>();
 
   // Counts the changes to those settings, so a result computed under the old ones is not cached after them.
@@ -260,11 +232,11 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
   /**
    * Store a segment's lints, evicting the oldest entry when the cache exceeds its bound.
    *
-   * @param text - The segment text (the cache key).
+   * @param key - The segment's cache key.
    * @param lints - The lints found in that segment.
    */
-  function cacheSegment(text: string, lints: EngineLint[]): void {
-    segmentCache.set(text, lints);
+  function cacheSegment(key: string, lints: EngineLint[]): void {
+    segmentCache.set(key, lints);
     if (segmentCache.size > SEGMENT_CACHE_MAX) {
       const oldest = segmentCache.keys().next().value;
       if (oldest !== undefined) segmentCache.delete(oldest);
@@ -337,7 +309,9 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       if (!(await ensureReady())) return null;
       const results: SegmentLints[] = [];
       for (const segment of segments) {
-        const cached = segmentCache.get(segment.text);
+        const ignored = couldMatch(segment.text, segment.ignored ?? []);
+        const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
+        const cached = segmentCache.get(key);
         if (cached) {
           results.push({ id: segment.id, lints: cached });
           continue;
@@ -362,7 +336,7 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
         let lints: EngineLint[];
         const version = settingsVersion;
         try {
-          lints = await engine.lint(segment.text);
+          lints = await engine.lint(segment.text, ignored);
         } catch (error) {
           if (!isEngineGoneError(error)) {
             // Dropped whether or not this pass still matters: a trapped engine has to be rebuilt
@@ -378,18 +352,11 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
           return null;
         }
         if (seq !== lintSeq) return null; // superseded mid-flight — discard
-        if (version === settingsVersion) cacheSegment(segment.text, lints);
+        if (version === settingsVersion) cacheSegment(key, lints);
         results.push({ id: segment.id, lints });
       }
       if (seq !== lintSeq) return null;
       return results;
-    },
-    applySuggestion(segmentText, lint, suggestionIndex) {
-      return engine.applySuggestion(segmentText, lint, suggestionIndex);
-    },
-    ignore(segmentText, lint) {
-      // an ignored lint stops being reported — cached results are now stale
-      return changeSettings(() => engine.ignore(segmentText, lint));
     },
     organizedLints(segmentText) {
       return engine.organizedLints(segmentText);
@@ -406,13 +373,6 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     },
     exportWords() {
       return engine.exportWords();
-    },
-    importIgnoredLints(json) {
-      // ignored lints suppress results — invalidate the cache
-      return changeSettings(() => engine.importIgnoredLints(json));
-    },
-    exportIgnoredLints() {
-      return engine.exportIgnoredLints();
     },
     setDialect(dialect) {
       // a dialect change alters which spellings are flagged

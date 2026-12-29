@@ -1,0 +1,223 @@
+[
+  {
+    "passage": "This is a grammer test.",
+    "issues": [
+      {
+        "rule": "SpellCheck",
+        "text": "grammer",
+        "before": "This is a",
+        "after": "test."
+      }
+    ]
+  },
+  {
+    "passage": "He could of went to the the store with a grammer book.",
+    "issues": [
+      {
+        "rule": "ModalOf",
+        "text": "could of",
+        "before": "He",
+        "after": "went to the"
+      },
+      {
+        "rule": "RepeatedWords",
+        "text": "the the",
+        "before": "of went to",
+        "after": "store with a"
+      },
+      {
+        "rule": "SpellCheck",
+        "text": "grammer",
+        "before": "store with a",
+        "after": "book."
+      }
+    ]
+  },
+  {
+    "passage": "We went there , and left.",
+    "issues": [
+      {
+        "rule": "CommaFixes",
+        "text": "",
+        "before": "We went there",
+        "after": ", and left."
+      }
+    ]
+  },
+  {
+    "passage": "We bought apples, pears and plums.",
+    "issues": [
+      {
+        "rule": "OxfordComma",
+        "text": "pears",
+        "before": "We bought apples,",
+        "after": "and plums."
+      }
+    ]
+  },
+  {
+    "passage": "The committee that met on the first day of the month in the large building near the river decided after a very long discussion that the grammer of the document which had been written by several people over many years should be improved before it was sent to the many readers who were waiting for it with great patience.",
+    "issues": [
+      {
+        "rule": "LongSentences",
+        "text": "The committee that met on the first day of the month in the large building near the river decided after a very long discussion that the grammer of the document which had been written by several people over many years should be improved before it was sent to the many readers who were waiting for it with great patience.",
+        "before": "",
+        "after": ""
+      },
+      {
+        "rule": "SpellCheck",
+        "text": "grammer",
+        "before": "discussion that the",
+        "after": "of the document"
+      }
+    ]
+  },
+  {
+    "passage": "The cat sneaked past the guard.",
+    "issues": [
+      {
+        "rule": "SneakedSnuck",
+        "text": "sneaked",
+        "before": "The cat",
+        "after": "past the guard."
+      }
+    ]
+  },
+  {
+    "passage": "The cat snuck past the guard.",
+    "issues": [
+      {
+        "rule": "SneakedSnuck",
+        "text": "snuck",
+        "before": "The cat",
+        "after": "past the guard."
+      }
+    ]
+  },
+  {
+    "passage": "She won the nobel peace price last year.",
+    "issues": [
+      {
+        "rule": "NobelPeacePrize",
+        "text": "nobel peace price",
+        "before": "She won the",
+        "after": "last year."
+      },
+      {
+        "rule": "SpellCheck",
+        "text": "nobel",
+        "before": "She won the",
+        "after": "peace price last"
+      },
+      {
+        "rule": "OrthographicConsistency",
+        "text": "nobel",
+        "before": "She won the",
+        "after": "peace price last"
+      }
+    ]
+  },
+  {
+    "passage": "😀 We recieve alot of mail  from an user.",
+    "issues": [
+      {
+        "rule": "SpellCheck",
+        "text": "recieve",
+        "before": "😀 We",
+        "after": "alot of mail"
+      },
+      {
+        "rule": "OpenCompounds",
+        "text": "alot",
+        "before": "😀 We recieve",
+        "after": "of mail from"
+      },
+      {
+        "rule": "Spaces",
+        "text": "",
+        "before": "alot of mail",
+        "after": "from an user."
+      },
+      {
+        "rule": "AnA",
+        "text": "an",
+        "before": "of mail from",
+        "after": "user."
+      },
+      {
+        "rule": "SplitWords",
+        "text": "alot",
+        "before": "😀 We recieve",
+        "after": "of mail from"
+      },
+      {
+        "rule": "SpellCheck",
+        "text": "alot",
+        "before": "😀 We recieve",
+        "after": "of mail from"
+      }
+    ]
+  },
+  {
+    "passage": "the server restarts. it then waits.",
+    "issues": [
+      {
+        "rule": "SentenceCapitalization",
+        "text": "the",
+        "before": "",
+        "after": "server restarts. it"
+      }
+    ]
+  },
+  {
+    "passage": "I have 3 cats and an dog.",
+    "issues": [
+      {
+        "rule": "AnA",
+        "text": "an",
+        "before": "3 cats and",
+        "after": "dog."
+      }
+    ]
+  },
+  {
+    "passage": "Their is a problem with the color of the button.",
+    "issues": [
+      {
+        "rule": "TheirToThere",
+        "text": "Their",
+        "before": "",
+        "after": "is a problem"
+      },
+      {
+        "rule": "SpellCheck",
+        "text": "color",
+        "before": "problem with the",
+        "after": "of the button."
+      },
+      {
+        "rule": "TheirToTheyre",
+        "text": "Their",
+        "before": "",
+        "after": "is a problem"
+      }
+    ]
+  },
+  {
+    "passage": "In order to begin , press the the key.",
+    "issues": [
+      {
+        "rule": "CommaFixes",
+        "text": "",
+        "before": "order to begin",
+        "after": ", press the"
+      },
+      {
+        "rule": "RepeatedWords",
+        "text": "the the",
+        "before": "begin , press",
+        "after": "key."
+      }
+    ]
+  }
+]

@@ -7,6 +7,9 @@ import {
   DISPLAY_NAME_MAX_CHARACTERS as DOMAIN_DISPLAY_NAME_MAX_CHARACTERS,
   hasHiddenCharacters,
   textVersion,
+  IGNORED_ISSUE_RULE_MAX_LEN as DOMAIN_IGNORED_ISSUE_RULE_MAX_LEN,
+  IGNORED_ISSUE_TEXT_MAX_LEN as DOMAIN_IGNORED_ISSUE_TEXT_MAX_LEN,
+  IGNORED_ISSUE_CONTEXT_MAX_LEN as DOMAIN_IGNORED_ISSUE_CONTEXT_MAX_LEN,
 } from '@asciidocollab/domain';
 import {
   REVIEW_BODY_MAX_LEN as SHARED_REVIEW_BODY_MAX_LEN,
@@ -16,6 +19,9 @@ import {
   DISPLAY_NAME_MAX_CHARACTERS as SHARED_DISPLAY_NAME_MAX_CHARACTERS,
   displayNameHasHiddenCharacters,
   EMPTY_TEXT_VERSION,
+  IGNORED_ISSUE_RULE_MAX_LEN as SHARED_IGNORED_ISSUE_RULE_MAX_LEN,
+  IGNORED_ISSUE_TEXT_MAX_LEN as SHARED_IGNORED_ISSUE_TEXT_MAX_LEN,
+  IGNORED_ISSUE_CONTEXT_MAX_LEN as SHARED_IGNORED_ISSUE_CONTEXT_MAX_LEN,
 } from '@asciidocollab/shared';
 
 /**
@@ -46,6 +52,12 @@ describe('cross-layer mirror parity', () => {
 
   test('the review body limit agrees between shared and domain', () => {
     expect(SHARED_REVIEW_BODY_MAX_LEN).toBe(DOMAIN_REVIEW_BODY_MAX_LEN);
+  });
+
+  test('the limits of an ignored grammar issue agree between shared and domain', () => {
+    expect(SHARED_IGNORED_ISSUE_RULE_MAX_LEN).toBe(DOMAIN_IGNORED_ISSUE_RULE_MAX_LEN);
+    expect(SHARED_IGNORED_ISSUE_TEXT_MAX_LEN).toBe(DOMAIN_IGNORED_ISSUE_TEXT_MAX_LEN);
+    expect(SHARED_IGNORED_ISSUE_CONTEXT_MAX_LEN).toBe(DOMAIN_IGNORED_ISSUE_CONTEXT_MAX_LEN);
   });
 
   test('how many people and agents one comment may name agrees between shared and domain', () => {

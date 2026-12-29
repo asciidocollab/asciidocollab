@@ -1,4 +1,5 @@
 import type { GrammarDialect } from './dialect';
+import type { IgnoredIssue } from './ignored-issue';
 
 /**
  * The domain-typed seam between our code and the Harper WASM engine. Everything above this interface
@@ -31,8 +32,7 @@ export interface EngineSuggestion {
 
 /**
  * One issue Harper found in a segment, flattened to plain data. Rendering and mapping code read these
- * fields directly; `applySuggestion` and `ignore` take the whole `EngineLint` back so the engine can
- * re-resolve its own underlying lint object by identity, without that object ever crossing the seam.
+ * fields directly, and no engine object ever crosses the seam.
  */
 export interface EngineLint {
   /** The location of the problem, in the linted segment's own coordinates. */
@@ -52,7 +52,7 @@ export interface EngineLint {
   readonly rule: string;
   /** A human-readable description of the problem. */
   readonly message: string;
-  /** The ordered suggested fixes, index-aligned with `applySuggestion`. */
+  /** The suggested fixes, best first. */
   readonly suggestions: EngineSuggestion[];
 }
 
@@ -69,13 +69,16 @@ export interface HarperEngine {
    */
   setup(): Promise<void>;
   /**
-   * Lint one prose segment as plaintext.
+   * Lint one prose segment as plaintext, leaving out the issues the reader ignored.
+   *
+   * An issue that an ignored one covered is reported. Nothing stays ignored after the call.
    *
    * @param segmentText - The extracted prose of a single block, with markup already removed.
+   * @param ignored - The reader's ignored issues for the file; none when omitted.
    * @returns The lints found in document order, with spans in the segment's own coordinates and each
    *   carrying the {@link EngineLint.rule} that produced it.
    */
-  lint(segmentText: string): Promise<EngineLint[]>;
+  lint(segmentText: string, ignored?: readonly IgnoredIssue[]): Promise<EngineLint[]>;
   /**
    * Lint a segment and group the lints by their source rule for the panel and rules views.
    *
@@ -83,23 +86,6 @@ export interface HarperEngine {
    * @returns A map of rule name to the lints that rule produced.
    */
   organizedLints(segmentText: string): Promise<Record<string, EngineLint[]>>;
-  /**
-   * Apply one of a lint's suggestions to the segment text.
-   *
-   * @param segmentText - The segment the lint was found in.
-   * @param lint - The lint whose suggestion is being applied.
-   * @param suggestionIndex - The index into the lint's `suggestions`.
-   * @returns The corrected segment text.
-   */
-  applySuggestion(segmentText: string, lint: EngineLint, suggestionIndex: number): Promise<string>;
-  /**
-   * Ignore future occurrences of a lint, stored as a privacy-respecting hash.
-   *
-   * @param segmentText - The segment the lint was found in, used to compute the ignore hash.
-   * @param lint - The lint to stop reporting.
-   * @returns A promise that resolves once the ignore is recorded.
-   */
-  ignore(segmentText: string, lint: EngineLint): Promise<void>;
   /**
    * Add accepted dictionary terms so they stop being flagged. Heavy, so callers batch terms.
    *
@@ -121,19 +107,6 @@ export interface HarperEngine {
    * @returns The list of user-added dictionary terms.
    */
   exportWords(): Promise<string[]>;
-  /**
-   * Import a privacy-hashed ignored-lints blob, appending to any existing ignores.
-   *
-   * @param json - The blob previously produced by `exportIgnoredLints`.
-   * @returns A promise that resolves once the ignores are imported.
-   */
-  importIgnoredLints(json: string): Promise<void>;
-  /**
-   * Export the privacy-hashed ignored-lints blob so it can be persisted for this user.
-   *
-   * @returns The opaque ignored-lints blob.
-   */
-  exportIgnoredLints(): Promise<string>;
   /**
    * Switch the enforced English dialect. The caller decides when to re-lint afterwards.
    *

@@ -186,8 +186,8 @@ describe('grammar diagnostics on a read-only editor', () => {
   });
 
   test('keeps Ignore, which stores a private per-user dismissal rather than editing anything', async () => {
-    // The server authorizes the ignored-lints write for any project MEMBER (`requireDocumentMember`),
-    // and the blob is scoped to the caller's own user id — so taking this away from a viewer would
+    // The server lets any project MEMBER save an ignored issue, and the record belongs to the caller
+    // alone, so taking this away from a viewer would
     // remove their only way to quieten a false positive in a document they are reading.
     const onIgnore = jest.fn();
     const view = lintingView(true, misspellingDeps(onIgnore));

@@ -246,9 +246,8 @@ export {
   requireDictionaryMember,
   DICTIONARY_RESOURCE_TYPE,
 } from './grammar/grammar-authorization';
-export { GetIgnoredLintsUseCase } from './grammar/get-ignored-lints';
-export { ReplaceIgnoredLintsUseCase } from './grammar/replace-ignored-lints';
-export { requireDocumentMember, IGNORED_LINT_RESOURCE_TYPE } from './grammar/ignored-lint-authorization';
+export { ListIgnoredIssuesUseCase } from './grammar/list-ignored-issues';
+export { AddIgnoredIssueUseCase, MAX_IGNORED_ISSUES_PER_PROJECT } from './grammar/add-ignored-issue';
 export {
   NotifyUsersUseCase,
   notificationText,

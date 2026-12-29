@@ -23,13 +23,15 @@ jest.mock('@/lib/codemirror/asciidoc-language', () => {
 
 const noop = (): void => {};
 
+const IGNORED = { rule: 'SpellCheck', text: 'wrold', before: 'The', after: 'turns.' };
+
 // The grammar-engine factory spawns the Harper worker via `new URL(…, import.meta.url)`, which the
 // commonjs runtime cannot parse. The client below is mocked anyway, so the engine is never used.
 jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => ({}) }));
 
 // A worker client that is ready the moment it is warmed up, so the hook's grammar path activates
 // without the real harper.js ESM/WASM package (which cannot load under jest).
-const clientCalls = { resetWords: 0, importIgnoredLints: 0 };
+const clientCalls = { resetWords: 0 };
 jest.mock('@/lib/codemirror/harper/harper-worker-client', () => ({
   ...(jest.requireActual('@/lib/codemirror/harper/harper-worker-client') as object),
   createHarperWorkerClient: () => ({
@@ -41,9 +43,6 @@ jest.mock('@/lib/codemirror/harper/harper-worker-client', () => ({
     lint: async () => [],
     resetWords: async () => {
       clientCalls.resetWords += 1;
-    },
-    importIgnoredLints: async () => {
-      clientCalls.importIgnoredLints += 1;
     },
     dispose: async () => {},
   }),
@@ -108,7 +107,6 @@ describe('useEditorMount grammar refresh wiring', () => {
   beforeEach(() => {
     refreshCalls.count = 0;
     clientCalls.resetWords = 0;
-    clientCalls.importIgnoredLints = 0;
   });
 
   test('leaves the open file\'s underlines alone when the check scope changes', async () => {
@@ -193,10 +191,11 @@ describe('useEditorMount grammar refresh wiring', () => {
     });
   });
 
-  test('re-lints after the dictionary and the ignored-lints blob are reconciled into the worker', async () => {
+  test('re-lints after the dictionary is reconciled, and when what is ignored in the open file changes', async () => {
+    const dictionaryTerms = ['asciidoctor'];
     let utilities!: ReturnType<typeof render>;
     act(() => {
-      utilities = render(<Harness options={grammarOptions({ dictionaryTerms: ['asciidoctor'] })} />);
+      utilities = render(<Harness options={grammarOptions({ dictionaryTerms, fileNodeId: 'f1' })} />);
     });
     await settle();
     expect(clientCalls.resetWords).toBe(1);
@@ -205,12 +204,23 @@ describe('useEditorMount grammar refresh wiring', () => {
 
     act(() => {
       utilities.rerender(
-        <Harness options={grammarOptions({ dictionaryTerms: ['asciidoctor'], ignoredLintsBlob: 'blob' })} />,
+        <Harness
+          options={grammarOptions({ dictionaryTerms, fileNodeId: 'f1', ignoredIssues: new Map([['other', [IGNORED]]]) })}
+        />,
       );
     });
     await settle();
-    expect(clientCalls.importIgnoredLints).toBe(1);
-    expect(refreshCalls.count).toBeGreaterThan(afterDictionary);
+    expect(refreshCalls.count).toBe(afterDictionary); // another file's list says nothing about this one
+
+    act(() => {
+      utilities.rerender(
+        <Harness
+          options={grammarOptions({ dictionaryTerms, fileNodeId: 'f1', ignoredIssues: new Map([['f1', [IGNORED]]]) })}
+        />,
+      );
+    });
+    await settle();
+    expect(refreshCalls.count).toBe(afterDictionary + 1);
 
     act(() => {
       utilities.unmount();

@@ -36,18 +36,10 @@ function makeFakeEngine(overrides: Partial<HarperEngine> = {}): HarperEngine & {
     async organizedLints() {
       return {};
     },
-    async applySuggestion(text) {
-      return text;
-    },
-    async ignore() {},
     async importWords() {},
     async clearWords() {},
     async exportWords() {
       return [];
-    },
-    async importIgnoredLints() {},
-    async exportIgnoredLints() {
-      return '';
     },
     async setDialect() {},
     async getLintConfig() {
@@ -293,7 +285,6 @@ describe('createHarperWorkerClient', () => {
     const second = await client.lint([{ id: 's1', text: 'a bad line' }]);
     expect(engine.lintCalls.filter((text) => text === 'a bad line')).toHaveLength(1); // a cache hit
     expect(second![0]!.lints[0]!.rule).toBe('SpellCheck');
-    // The same object, so the identity `ignore` and `applySuggestion` are matched on survives caching.
     expect(second![0]!.lints[0]!).toBe(first![0]!.lints[0]!);
   });
 
@@ -415,27 +406,19 @@ describe('createHarperWorkerClient', () => {
 });
 
 describe('createHarperWorkerClient — cache invalidation and eviction', () => {
-  test('ignoring a lint invalidates the cache, so the dismissed issue stops coming back', async () => {
-    // Without this the very next lint pass replays the cached result, and the underline the reader just
-    // dismissed reappears until something else happened to clear the cache.
-    let flag = true;
-    const engine = makeFakeEngine({
-      async lint(text) {
-        return flag && text.includes('bad')
-          ? [{ span: { start: 0, end: 3 }, kind: 'Spelling', rule: 'SpellCheck', message: 'bad', suggestions: [] }]
-          : [];
-      },
-      async ignore() {
-        flag = false;
-      },
-    });
-    const client = createHarperWorkerClient(engine);
-    await client.warmUp();
-    const first = await client.lint([{ id: '0', text: 'bad text' }]);
-    expect(first?.[0]!.lints).toHaveLength(1);
-    await client.ignore('bad text', first![0]!.lints[0]!);
-    const second = await client.lint([{ id: '0', text: 'bad text' }]);
-    expect(second?.[0]!.lints).toHaveLength(0);
+  test('an ignored issue re-lints only the passages it could be in', async () => {
+    const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
+    const client = createHarperWorkerClient(makeFakeEngine({ lint }));
+    const passages = [{ id: '0', text: 'a bad line' }, { id: '1', text: 'another line' }];
+    await client.lint(passages);
+    const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
+
+    await client.lint(passages.map((passage) => ({ ...passage, ignored })));
+    expect(lint.mock.calls).toEqual([['a bad line', []], ['another line', []], ['a bad line', ignored]]);
+
+    await client.lint(passages.map((passage) => ({ ...passage, ignored })));
+    await client.lint(passages);
+    expect(lint).toHaveBeenCalledTimes(3); // both answers of the passage are still cached
   });
 
   test('a rule-config change invalidates the cache', async () => {
@@ -498,24 +481,10 @@ describe('createHarperWorkerClient — cache invalidation and eviction', () => {
     expect(engine.lintCalls.length).toBe(afterFill + 1);
   });
 
-  test('re-exports what the engine holds after an ignore', async () => {
-    const engine = makeFakeEngine({
-      async exportIgnoredLints() {
-        return '["hash-a"]';
-      },
-    });
-    const client = createHarperWorkerClient(engine);
-    await client.warmUp();
-    await expect(client.exportIgnoredLints()).resolves.toBe('["hash-a"]');
-  });
-
   test('forwards the read-only engine calls straight through', async () => {
     // These neither read nor invalidate the segment cache: they ask the engine a question about a
     // piece of text and hand the answer back unchanged.
     const engine = makeFakeEngine({
-      async applySuggestion(text) {
-        return `${text}!`;
-      },
       async organizedLints() {
         return { SpellCheck: [] };
       },
@@ -526,33 +495,8 @@ describe('createHarperWorkerClient — cache invalidation and eviction', () => {
     const client = createHarperWorkerClient(engine);
     await client.warmUp();
 
-    await expect(
-      client.applySuggestion('bad text', {
-        span: { start: 0, end: 3 },
-        kind: 'Spelling',
-        rule: 'SpellCheck',
-        message: '“bad” may be misspelled',
-        suggestions: [{ text: 'bar', kind: 'replace' }],
-      }, 0),
-    ).resolves.toBe('bad text!');
     await expect(client.organizedLints('bad text')).resolves.toEqual({ SpellCheck: [] });
     await expect(client.exportWords()).resolves.toEqual(['asciidoc']);
-  });
-
-  test('importing ignored lints invalidates the cached results they would suppress', async () => {
-    // Restoring the reader's ignored-lint blob changes what the engine reports; serving the cache
-    // afterwards would keep showing issues the reader had already dismissed.
-    const engine = makeFakeEngine();
-    const client = createHarperWorkerClient(engine);
-    await client.warmUp();
-
-    await client.lint([{ id: '1', text: 'a bad line' }]);
-    await client.lint([{ id: '1', text: 'a bad line' }]);
-    expect(engine.lintCalls).toHaveLength(1); // second pass served from the cache
-
-    await client.importIgnoredLints('["hash-a"]');
-    await client.lint([{ id: '1', text: 'a bad line' }]);
-    expect(engine.lintCalls).toHaveLength(2);
   });
 
   test('a pass superseded while the engine was still starting reports nothing', async () => {

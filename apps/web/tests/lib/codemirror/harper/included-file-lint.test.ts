@@ -70,6 +70,23 @@ describe('createIncludedFileLinter', () => {
     ]);
   });
 
+  test('checks each file with what the reader ignored in that file', async () => {
+    const seen: (SegmentInput['ignored'])[] = [];
+    const client = fakeClient({
+      async lint(segments) {
+        seen.push(...segments.map((segment) => segment.ignored));
+        return [];
+      },
+    });
+    const ignored = [{ rule: 'SpellCheck', text: 'wrold', before: 'The', after: 'turns.' }];
+    await createIncludedFileLinter({ parse }).lint([file('a.adoc', 'The wrold turns.\n'), file('b.adoc', 'The wrold turns.\n')], {
+      client,
+      yieldToUi: noYield,
+      getIgnoredIssues: (fileId) => (fileId === 'id:a.adoc' ? ignored : undefined),
+    });
+    expect(seen).toEqual([ignored, undefined]);
+  });
+
   test('reads a built-in attribute the include tree redefines as a placeholder, and re-reads it when the names change', async () => {
     let names: ReadonlySet<string> = new Set(['cpp']);
     const linter = createIncludedFileLinter({ parse, getDefinedAttributeNames: () => names });

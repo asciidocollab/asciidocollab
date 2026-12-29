@@ -26,7 +26,7 @@ import { InMemoryProjectDictionaryRepository } from '../../ports/grammar/in-memo
 import { InMemoryProjectAgentPolicyRepository } from '../../ports/agent/in-memory-project-agent-policy.repository';
 import { InMemoryReviewCommentRepository } from '../../ports/review/in-memory-review-comment.repository';
 import { InMemoryReviewReactionRepository } from '../../ports/review/in-memory-review-reaction.repository';
-import { InMemoryIgnoredLintRepository } from '../../ports/grammar/in-memory-ignored-lint.repository';
+import { InMemoryIgnoredIssueRepository } from '../../ports/grammar/in-memory-ignored-issue.repository';
 import { InMemoryGitRepositoryRepository } from '../../ports/project/in-memory-git-repository.repository';
 import { InMemoryTemplateRepository } from '../../ports/project/in-memory-template.repository';
 import { CollaborativeContentReader } from '../../../src/ports/storage/collaborative-content-reader';
@@ -37,7 +37,7 @@ import { Document } from '../../../src/entities/document';
 import { Asset } from '../../../src/entities/asset';
 import { ReviewComment } from '../../../src/entities/review-comment';
 import { ReviewReaction } from '../../../src/entities/review-reaction';
-import { IgnoredLint } from '../../../src/entities/ignored-lint';
+import { IgnoredIssue } from '../../../src/entities/ignored-issue';
 import { GitRepository } from '../../../src/entities/git-repository';
 import { Template } from '../../../src/entities/template';
 import { REVIEW_ITEM_KINDS, ReviewItemKind } from '../../../src/constants/review';
@@ -50,7 +50,7 @@ import { ContentId } from '../../../src/value-objects/ids/content-id';
 import { YjsStateId } from '../../../src/value-objects/ids/yjs-state-id';
 import { ReviewCommentId } from '../../../src/value-objects/ids/review-comment-id';
 import { ReviewReactionId } from '../../../src/value-objects/ids/review-reaction-id';
-import { IgnoredLintId } from '../../../src/value-objects/ids/ignored-lint-id';
+import { IgnoredIssueId } from '../../../src/value-objects/ids/ignored-issue-id';
 import { GitRepositoryId } from '../../../src/value-objects/ids/git-repository-id';
 import { TemplateId } from '../../../src/value-objects/ids/template-id';
 import { MimeType } from '../../../src/value-objects/files/mime-type';
@@ -242,7 +242,9 @@ const SOURCE_REACTIONS: ReadonlyArray<readonly [string, UserId, string]> = [
   ['ff0e8400-e29b-41d4-a716-446655440002', VIEWER_ID, '🎉'],
 ];
 
-const SOURCE_IGNORED_LINTS: ReadonlyArray<readonly [string, UserId, FileNodeId]> = [
+const IGNORED_CONTENT = { rule: 'SpellCheck', text: 'wrold', before: 'The', after: 'turns.' };
+
+const SOURCE_IGNORED_ISSUES: ReadonlyArray<readonly [string, UserId, FileNodeId]> = [
   ['ab0e8400-e29b-41d4-a716-446655440001', OWNER_ID, SOURCE_INTRO_ID],
   ['ab0e8400-e29b-41d4-a716-446655440002', EDITOR_ID, SOURCE_INDEX_ID],
 ];
@@ -289,7 +291,7 @@ describe('what a clone does not carry over from its source', () => {
   let agentPolicyRepo: InMemoryProjectAgentPolicyRepository;
   let reviewCommentRepo: InMemoryReviewCommentRepository;
   let reviewReactionRepo: InMemoryReviewReactionRepository;
-  let ignoredLintRepo: InMemoryIgnoredLintRepository;
+  let ignoredIssueRepo: InMemoryIgnoredIssueRepository;
   let gitRepositoryRepo: InMemoryGitRepositoryRepository;
   let templateRepo: InMemoryTemplateRepository;
   let logger: { warn: jest.Mock };
@@ -312,7 +314,7 @@ describe('what a clone does not carry over from its source', () => {
     agentPolicyRepo = new InMemoryProjectAgentPolicyRepository();
     reviewCommentRepo = new InMemoryReviewCommentRepository();
     reviewReactionRepo = new InMemoryReviewReactionRepository();
-    ignoredLintRepo = new InMemoryIgnoredLintRepository();
+    ignoredIssueRepo = new InMemoryIgnoredIssueRepository();
     gitRepositoryRepo = new InMemoryGitRepositoryRepository();
     templateRepo = new InMemoryTemplateRepository();
     logger = { warn: jest.fn() };
@@ -444,27 +446,24 @@ describe('what a clone does not carry over from its source', () => {
 
   describe('privately dismissed grammar issues', () => {
     test('no user\'s dismissals follow their files into the copy', async () => {
-      for (const [id, userId, documentId] of SOURCE_IGNORED_LINTS) {
-        await ignoredLintRepo.upsert(
-          new IgnoredLint(IgnoredLintId.create(id), userId, documentId, '{"ignored":["hash-1"]}'),
+      for (const [id, userId, documentId] of SOURCE_IGNORED_ISSUES) {
+        await ignoredIssueRepo.add(
+          new IgnoredIssue(IgnoredIssueId.create(id), userId, documentId, IGNORED_CONTENT),
+          SOURCE_PROJECT_ID,
+          100,
         );
       }
 
       const cloneId = await cloneOf(useCase, OWNER_ID);
 
-      // These records are keyed by (user, file node), so the copy's own nodes are
-      // the only place a copied one could show up.
-      const cloneNodes = await fileNodeRepo.findByProjectId(cloneId);
-      expect(cloneNodes).toHaveLength(8);
-      for (const node of cloneNodes) {
-        for (const userId of ALL_USER_IDS) {
-          expect(await ignoredLintRepo.findByUserAndDocument(userId, node.id)).toBeNull();
-        }
+      for (const userId of ALL_USER_IDS) {
+        expect(await ignoredIssueRepo.listByUserAndProject(userId, cloneId)).toEqual([]);
       }
 
       // Each author keeps their own dismissals on the source's files.
-      for (const [, userId, documentId] of SOURCE_IGNORED_LINTS) {
-        expect(await ignoredLintRepo.findByUserAndDocument(userId, documentId)).not.toBeNull();
+      for (const [id, userId] of SOURCE_IGNORED_ISSUES) {
+        const kept = await ignoredIssueRepo.listByUserAndProject(userId, SOURCE_PROJECT_ID);
+        expect(kept.map((issue) => issue.id.value)).toContain(id);
       }
     });
   });
@@ -556,7 +555,7 @@ describe('what a clone does not carry over from its source', () => {
     const excludedStores: readonly object[] = [
       reviewCommentRepo,
       reviewReactionRepo,
-      ignoredLintRepo,
+      ignoredIssueRepo,
       gitRepositoryRepo,
       templateRepo,
     ];

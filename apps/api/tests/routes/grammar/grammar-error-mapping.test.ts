@@ -14,7 +14,7 @@ jest.mock('@asciidocollab/domain', () => {
     ...actual,
     AddDictionaryTermUseCase: FailingUseCase,
     RemoveDictionaryTermUseCase: FailingUseCase,
-    ReplaceIgnoredLintsUseCase: FailingUseCase,
+    AddIgnoredIssueUseCase: FailingUseCase,
   };
 });
 
@@ -24,7 +24,7 @@ jest.mock('../../../src/plugins/require-auth', () => ({
 }));
 
 import { dictionaryRoutes } from '../../../src/routes/grammar/dictionary';
-import { ignoredLintsRoutes } from '../../../src/routes/grammar/ignored-lints';
+import { ignoredIssuesRoutes } from '../../../src/routes/grammar/ignored-issues';
 import { decorateApp } from '../../helpers/decorate-app';
 
 const PROJECT_ID = '550e8400-e29b-41d4-a716-446655440002';
@@ -40,16 +40,16 @@ async function buildServer(): Promise<FastifyInstance> {
       add: jest.fn(),
       removeById: jest.fn(async () => true),
     },
-    ignoredLint: {
-      findByUserAndDocument: jest.fn(async () => null),
-      upsert: jest.fn(),
+    ignoredIssue: {
+      listByUserAndProject: jest.fn(async () => []),
+      add: jest.fn(),
     },
     fileNode: { findById: jest.fn(async () => ({ projectId: { value: PROJECT_ID } })) },
     projectMember: { findByCompositeKey: jest.fn(async () => ({ role: { value: 'editor' } })) },
     auditLog: { save: jest.fn() },
   });
   await app.register(dictionaryRoutes);
-  await app.register(ignoredLintsRoutes);
+  await app.register(ignoredIssuesRoutes);
   await app.ready();
   return app;
 }
@@ -82,13 +82,13 @@ describe('grammar routes — unexpected error mapping', () => {
     await app.close();
   });
 
-  it('answers 500 when replacing the ignored-lints blob fails for an unexpected reason', async () => {
+  it('answers 500 when saving an ignored issue fails for an unexpected reason', async () => {
     const app = await buildServer();
 
     const response = await app.inject({
-      method: 'PUT',
-      url: `/api/documents/${DOCUMENT_ID}/ignored-lints`,
-      payload: { ignoredLintsJson: '["hash-a"]' },
+      method: 'POST',
+      url: `/api/documents/${DOCUMENT_ID}/ignored-issues`,
+      payload: { rule: 'SpellCheck', text: 'grammer', before: '', after: '' },
     });
 
     expect(response.statusCode).toBe(500);

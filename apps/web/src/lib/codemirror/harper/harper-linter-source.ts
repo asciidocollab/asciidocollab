@@ -4,6 +4,7 @@ import type { Diagnostic } from '@codemirror/lint';
 import { extractProseSegments, type ProseSegment } from '../prose-segments';
 import { isReportableLint, lintToDiagnostic, type GrammarDiagnostic } from './lint-to-diagnostic';
 import type { HarperWorkerClient, SegmentLints } from './harper-worker-client';
+import type { IgnoredIssue } from './ignored-issue';
 
 /**
  * The `@codemirror/lint` source backed by the Harper worker client. It walks the document's prose
@@ -34,7 +35,7 @@ export type LintScope = 'this-file' | 'whole-document';
  * Dependencies the Harper lint source reads on each run.
  *
  * The dialect and the hydration state are deliberately absent: both live on the client (a dialect
- * change goes through `setDialect`, hydration through `importWords`/`importIgnoredLints`, each
+ * change goes through `setDialect`, hydration through `importWords`, each
  * invalidating its cache), so a getter here would be a second, stale copy of the same fact.
  */
 export interface HarperLintSourceDeps {
@@ -55,6 +56,12 @@ export interface HarperLintSourceDeps {
    * @returns The names, read on each run.
    */
   getDefinedAttributeNames?: () => ReadonlySet<string>;
+  /**
+   * The issues the reader ignored in the open file. Omitted when there are none to know of.
+   *
+   * @returns The ignored issues, read on each run.
+   */
+  getIgnoredIssues?: () => readonly IgnoredIssue[];
 }
 
 /**
@@ -103,13 +110,16 @@ export function harperLintSource(
 
     // The lint id is the segment's index into the list; buildGrammarDiagnostics maps results back by
     // that same index, so positions stay correct.
-    const results = await deps.client.lint(segments.map((segment, index) => ({ id: String(index), text: segment.text })));
+    const ignored = deps.getIgnoredIssues?.();
+    const results = await deps.client.lint(
+      segments.map((segment, index) => ({ id: String(index), text: segment.text, ignored })),
+    );
     if (!results) return []; // superseded or engine unavailable — show nothing, stay usable
     const diagnostics = buildGrammarDiagnostics(segments, results);
     const onIgnore = deps.onIgnore;
     if (!onIgnore) return diagnostics;
     // "Ignore" belongs on the tooltip beside the fixes, and it is attached HERE rather than in the pure
-    // mapper because dismissing a lint needs the client that produced it.
+    // mapper because only the host knows where a dismissal is kept.
     return diagnostics.map((diagnostic) => ({
       ...diagnostic,
       actions: [

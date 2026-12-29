@@ -28,7 +28,8 @@ import { useIncludeCompletions, useImagePaths } from '@/hooks/use-include-comple
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
 import { useProjectDictionary } from '@/hooks/use-project-dictionary';
-import { useIgnoredLints } from '@/hooks/use-ignored-lints';
+import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
+import type { IgnoredIssue } from '@asciidocollab/shared';
 import type { DictionaryTermDto } from '@asciidocollab/shared';
 import { GrammarStatus } from '@/components/grammar/grammar-status';
 import type { LintScope } from '@/lib/codemirror/harper/harper-linter-source';
@@ -487,7 +488,7 @@ export function AsciiDocEditor({
   // no other writing control should not be steering the checker either.
   const canConfigureRules =
     collab?.role === 'observer' ? false : (canConfigureRulesProperty ?? canEdit);
-  const ignoredLints = useIgnoredLints(grammarEnabled ? (fileNodeId ?? null) : null);
+  const ignoredIssues = useIgnoredIssues(grammarEnabled ? (projectId ?? null) : null);
   const includePaths = useIncludeCompletions(projectId ?? '');
   const imagePaths = useImagePaths(includePaths);
 
@@ -559,12 +560,12 @@ export function AsciiDocEditor({
 
   // Store a dismissal against the open document. Passed as `undefined` when there is no document id:
   // that removes the Ignore action rather than offering one that is forgotten on the next reload.
-  const { save: saveIgnoredLints } = ignoredLints;
-  const persistIgnoredLints = useCallback(
-    (next: string) => {
-      void saveIgnoredLints(next);
+  const { ignore: ignoreIn } = ignoredIssues;
+  const ignoreInOpenFile = useCallback(
+    (issue: IgnoredIssue) => {
+      if (fileNodeId) ignoreIn(fileNodeId, issue);
     },
-    [saveIgnoredLints],
+    [ignoreIn, fileNodeId],
   );
 
   const { containerReference, viewReference, getHarperClient, ignoreGrammarIssue } = useEditorMount({
@@ -583,8 +584,9 @@ export function AsciiDocEditor({
     grammarLanguageIsEnglish: grammarSettings.languageIsEnglish,
     grammarDialect: grammarSettings.dialect,
     dictionaryTerms: dictionary.terms,
-    ignoredLintsBlob: ignoredLints.blob,
-    onIgnoredLintsChange: grammarEnabled && fileNodeId ? persistIgnoredLints : undefined,
+    ignoredIssues: ignoredIssues.byFile,
+    fileNodeId: fileNodeId ?? null,
+    onIgnoreIssue: grammarEnabled && fileNodeId ? ignoreInOpenFile : undefined,
     lintScope,
     onGrammarDiagnostics: setGrammarDiagnostics,
     onGrammarStatusChange: setGrammarStatus,
@@ -922,6 +924,8 @@ export function AsciiDocEditor({
         // any other text without one is stored as a file, which happens to text too large to edit.
         notCoEditableType={!isAsciiDoc}
         blameError={blameEnabled ? blameError : null}
+        ignoredIssuesProblem={ignoredIssues.problem}
+        onDismissIgnoredIssuesProblem={ignoredIssues.dismissProblem}
         agentFileNotice={agentFileNotice}
         onDismissAgentFileNotice={onDismissAgentFileNotice}
       />

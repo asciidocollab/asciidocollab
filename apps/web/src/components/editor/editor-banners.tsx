@@ -24,6 +24,10 @@ interface EditorBannersProperties {
   notCoEditableType?: boolean;
   /** A display message when the inline blame gutter's load was refused, or null/undefined for none. */
   blameError?: string | null;
+  /** What went wrong with the issues the reader ignored, or null/undefined for nothing. */
+  ignoredIssuesProblem?: string | null;
+  /** Puts that message away. */
+  onDismissIgnoredIssuesProblem?: () => void;
   /** That an agent deleted or moved this file without approval, or null/undefined for none. */
   agentFileNotice?: AgentFileNotice | null;
   /** Puts the agent's notice away. */
@@ -121,6 +125,8 @@ export function EditorBanners({
   collabUnavailable,
   notCoEditableType,
   blameError,
+  ignoredIssuesProblem,
+  onDismissIgnoredIssuesProblem,
   agentFileNotice,
   onDismissAgentFileNotice,
 }: EditorBannersProperties) {
@@ -136,6 +142,12 @@ export function EditorBanners({
       {blameError && (
         <div role="status" data-testid="blame-error-banner" className={WARNING_CLASS}>
           <span>{blameError}</span>
+        </div>
+      )}
+      {ignoredIssuesProblem && (
+        <div role="status" data-testid="ignored-issues-banner" className={WARNING_CLASS}>
+          <span>{ignoredIssuesProblem}</span>
+          <Button size="compact" variant="outline" onClick={onDismissIgnoredIssuesProblem}>Dismiss</Button>
         </div>
       )}
       {agentFileNotice && <AgentFileBanner notice={agentFileNotice} onDismiss={onDismissAgentFileNotice} />}

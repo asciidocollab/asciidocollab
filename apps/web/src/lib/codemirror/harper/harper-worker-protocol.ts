@@ -1,5 +1,6 @@
 import type { GrammarDialect } from './dialect';
 import type { EngineLint } from './harper-engine';
+import type { IgnoredIssue } from './ignored-issue';
 
 /**
  * @file The `postMessage` protocol between the main thread and the Harper grammar worker.
@@ -18,29 +19,16 @@ import type { EngineLint } from './harper-engine';
 export type HarperCall =
   /** Complete the (idempotent) engine warm-up. */
   | { readonly method: 'setup' }
-  /** Lint one prose segment, in document order. */
-  | { readonly method: 'lint'; readonly segmentText: string }
+  /** Lint one prose segment, in document order, without the issues the reader ignored. */
+  | { readonly method: 'lint'; readonly segmentText: string; readonly ignored: readonly IgnoredIssue[] }
   /** Lint one prose segment, grouped by the rule that produced each lint. */
   | { readonly method: 'organizedLints'; readonly segmentText: string }
-  /** Apply the `suggestionIndex`-th suggestion of `lint` to `segmentText`. */
-  | {
-      readonly method: 'applySuggestion';
-      readonly segmentText: string;
-      readonly lint: EngineLint;
-      readonly suggestionIndex: number;
-    }
-  /** Stop reporting `lint` in future passes. */
-  | { readonly method: 'ignore'; readonly segmentText: string; readonly lint: EngineLint }
   /** Add accepted dictionary terms. */
   | { readonly method: 'importWords'; readonly words: readonly string[] }
   /** Drop every previously added term, leaving the curated dictionary intact. */
   | { readonly method: 'clearWords' }
   /** Read back the added terms. */
   | { readonly method: 'exportWords' }
-  /** Import a privacy-hashed ignored-lints blob. */
-  | { readonly method: 'importIgnoredLints'; readonly json: string }
-  /** Export the privacy-hashed ignored-lints blob. */
-  | { readonly method: 'exportIgnoredLints' }
   /** Switch the enforced English dialect. */
   | { readonly method: 'setDialect'; readonly dialect: GrammarDialect }
   /** Read the rule on/off configuration. */
@@ -67,20 +55,12 @@ export type HarperValue =
   | { readonly method: 'lint'; readonly result: EngineLint[] }
   /** The segment's lints, keyed by the rule that produced them. */
   | { readonly method: 'organizedLints'; readonly result: Record<string, EngineLint[]> }
-  /** The segment text with the suggestion applied. */
-  | { readonly method: 'applySuggestion'; readonly result: string }
-  /** The lint is now ignored. */
-  | { readonly method: 'ignore'; readonly result: null }
   /** The terms were added. */
   | { readonly method: 'importWords'; readonly result: null }
   /** The added terms were dropped. */
   | { readonly method: 'clearWords'; readonly result: null }
   /** The user-added dictionary terms. */
   | { readonly method: 'exportWords'; readonly result: string[] }
-  /** The ignores were imported. */
-  | { readonly method: 'importIgnoredLints'; readonly result: null }
-  /** The opaque ignored-lints blob. */
-  | { readonly method: 'exportIgnoredLints'; readonly result: string }
   /** The dialect is now in force. */
   | { readonly method: 'setDialect'; readonly result: null }
   /** The current rule configuration. */

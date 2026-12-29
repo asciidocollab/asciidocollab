@@ -3,6 +3,7 @@ import { extractProseSegments, spanToDocumentRange, type ProseSegment } from '..
 import { categoryForLintKind, type GrammarCategory } from './category-colors';
 import { isReportableLint } from './lint-to-diagnostic';
 import type { HarperWorkerClient } from './harper-worker-client';
+import type { IgnoredIssue } from './ignored-issue';
 
 /**
  * The cross-file half of the writing checker: the pass that checks the files an open document pulls in
@@ -66,6 +67,13 @@ export interface IncludedFileLintResult {
 export interface IncludedFileLintRun {
   /** The worker client that lints off the main thread (shared with the open file's lint source). */
   readonly client: HarperWorkerClient;
+  /**
+   * The issues the reader ignored in one of the files. Omitted when there are none to know of.
+   *
+   * @param fileId - The file's node id.
+   * @returns The ignored issues of that file.
+   */
+  readonly getIgnoredIssues?: (fileId: string) => readonly IgnoredIssue[] | undefined;
   /** Returns true once the pass should stop (the scope changed, or the editor unmounted). */
   readonly isCancelled?: () => boolean;
   /** Awaited between files so a large include tree never blocks the UI in one go. */
@@ -195,8 +203,9 @@ export function createIncludedFileLinter(options: IncludedFileLinterOptions): In
         if (run.isCancelled?.()) return { issues, completed: false };
         const { segments, lineStarts } = parseFile(file);
         if (segments.length === 0) continue;
+        const ignored = run.getIgnoredIssues?.(file.fileId);
         const results = await run.client.lint(
-          segments.map((segment, index) => ({ id: String(index), text: segment.text })),
+          segments.map((segment, index) => ({ id: String(index), text: segment.text, ignored })),
         );
         // `null` means the shared client superseded this request (or the engine is unavailable). The
         // remaining files were never checked, so report the pass as incomplete rather than publishing

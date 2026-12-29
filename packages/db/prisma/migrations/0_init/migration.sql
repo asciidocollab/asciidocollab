@@ -499,14 +499,18 @@ CREATE TABLE "project_dictionary_terms" (
 );
 
 -- CreateTable
-CREATE TABLE "ignored_lints" (
+CREATE TABLE "ignored_issues" (
     "id" UUID NOT NULL,
     "userId" UUID NOT NULL,
     "documentId" UUID NOT NULL,
-    "ignoredLintsJson" TEXT NOT NULL DEFAULT '',
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "rule" TEXT NOT NULL,
+    "text" TEXT NOT NULL,
+    "before" TEXT NOT NULL,
+    "after" TEXT NOT NULL,
+    "contentKey" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "ignored_lints_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "ignored_issues_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -972,7 +976,10 @@ CREATE INDEX "project_dictionary_terms_projectId_idx" ON "project_dictionary_ter
 CREATE UNIQUE INDEX "project_dictionary_terms_projectId_term_key" ON "project_dictionary_terms"("projectId", "term");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "ignored_lints_userId_documentId_key" ON "ignored_lints"("userId", "documentId");
+CREATE INDEX "ignored_issues_documentId_idx" ON "ignored_issues"("documentId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ignored_issues_userId_documentId_contentKey_key" ON "ignored_issues"("userId", "documentId", "contentKey");
 
 -- CreateIndex
 CREATE INDEX "review_comments_projectId_idx" ON "review_comments"("projectId");
@@ -1215,10 +1222,10 @@ ALTER TABLE "project_render_configs" ADD CONSTRAINT "project_render_configs_proj
 ALTER TABLE "project_dictionary_terms" ADD CONSTRAINT "project_dictionary_terms_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ignored_lints" ADD CONSTRAINT "ignored_lints_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ignored_issues" ADD CONSTRAINT "ignored_issues_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ignored_lints" ADD CONSTRAINT "ignored_lints_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "FileNode"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ignored_issues" ADD CONSTRAINT "ignored_issues_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "FileNode"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "review_comments" ADD CONSTRAINT "review_comments_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE;

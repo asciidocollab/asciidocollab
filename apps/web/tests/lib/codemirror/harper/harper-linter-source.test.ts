@@ -175,6 +175,25 @@ describe('harperLintSource', () => {
 });
 
 describe('harperLintSource ignore action', () => {
+  test('checks every passage with the ignored issues of the moment', async () => {
+    const seen: (SegmentInput['ignored'])[] = [];
+    const client = fakeClient({
+      async lint(segments) {
+        seen.push(...segments.map((segment) => segment.ignored));
+        return [];
+      },
+    });
+    let ignored = [{ rule: 'SpellCheck', text: 'wrold', before: '', after: '' }];
+    const source = harperLintSource({ client, getIgnoredIssues: () => ignored });
+    const view = makeView('The wrold turns.\n');
+    const first = ignored;
+    await source(view);
+    ignored = [];
+    await source(view);
+    expect(seen).toEqual([first, []]);
+    view.destroy();
+  });
+
   test('offers Ignore on the tooltip beside the fixes when the host can store it', async () => {
     const onIgnore = jest.fn();
     const view = makeView('The wrold is round.\n');

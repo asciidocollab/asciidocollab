@@ -159,8 +159,8 @@ export function createHarperEngineProxy(
     async setup() {
       await send({ method: 'setup' });
     },
-    async lint(segmentText) {
-      const value = await send({ method: 'lint', segmentText });
+    async lint(segmentText, ignored = []) {
+      const value = await send({ method: 'lint', segmentText, ignored });
       if (!isValueOf(value, 'lint')) throw mismatch('lint', value);
       return value.result;
     },
@@ -168,14 +168,6 @@ export function createHarperEngineProxy(
       const value = await send({ method: 'organizedLints', segmentText });
       if (!isValueOf(value, 'organizedLints')) throw mismatch('organizedLints', value);
       return value.result;
-    },
-    async applySuggestion(segmentText, lint, suggestionIndex) {
-      const value = await send({ method: 'applySuggestion', segmentText, lint, suggestionIndex });
-      if (!isValueOf(value, 'applySuggestion')) throw mismatch('applySuggestion', value);
-      return value.result;
-    },
-    async ignore(segmentText, lint) {
-      await send({ method: 'ignore', segmentText, lint });
     },
     async importWords(words) {
       await send({ method: 'importWords', words });
@@ -186,14 +178,6 @@ export function createHarperEngineProxy(
     async exportWords() {
       const value = await send({ method: 'exportWords' });
       if (!isValueOf(value, 'exportWords')) throw mismatch('exportWords', value);
-      return value.result;
-    },
-    async importIgnoredLints(json) {
-      await send({ method: 'importIgnoredLints', json });
-    },
-    async exportIgnoredLints() {
-      const value = await send({ method: 'exportIgnoredLints' });
-      if (!isValueOf(value, 'exportIgnoredLints')) throw mismatch('exportIgnoredLints', value);
       return value.result;
     },
     async setDialect(next) {

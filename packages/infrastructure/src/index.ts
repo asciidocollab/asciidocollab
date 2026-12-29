@@ -56,7 +56,7 @@ export { createWebhookProviderAdapterRegistry } from './services/git-webhooks/we
 export { PrismaCollaborationSessionRepository } from './persistence/project/prisma-collaboration-session-repository';
 export { PrismaProjectRenderConfigRepository } from './persistence/project/prisma-project-render-config.repository';
 export { PrismaProjectDictionaryRepository } from './persistence/grammar/prisma-project-dictionary.repository';
-export { PrismaIgnoredLintRepository } from './persistence/grammar/prisma-ignored-lint.repository';
+export { PrismaIgnoredIssueRepository } from './persistence/grammar/prisma-ignored-issue.repository';
 
 // file-tree/
 export { PrismaFileNodeRepository } from './persistence/file-tree/prisma-file-node.repository';

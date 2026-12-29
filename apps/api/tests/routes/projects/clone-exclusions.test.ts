@@ -285,10 +285,10 @@ describe('what a project copy leaves behind', () => {
     });
 
     // Each author's own dismissed grammar issues for the document.
-    await testContext.client.ignoredLint.createMany({
+    await testContext.client.ignoredIssue.createMany({
       data: [
-        { id: randomUUID(), userId: sourceOwner.id, documentId: intro.fileNodeId, ignoredLintsJson: '{"lints":["a"]}' },
-        { id: randomUUID(), userId: editorMember.id, documentId: intro.fileNodeId, ignoredLintsJson: '{"lints":["b"]}' },
+        { id: randomUUID(), userId: sourceOwner.id, documentId: intro.fileNodeId, rule: 'SpellCheck', text: 'a', before: '', after: '', contentKey: 'a' },
+        { id: randomUUID(), userId: editorMember.id, documentId: intro.fileNodeId, rule: 'SpellCheck', text: 'b', before: '', after: '', contentKey: 'b' },
       ],
     });
 
@@ -351,7 +351,7 @@ describe('what a project copy leaves behind', () => {
       testContext.client.reviewComment.count({ where: { projectId: source.projectId, kind: 'COMMENT' } }),
       testContext.client.reviewComment.count({ where: { projectId: source.projectId, kind: 'TASK' } }),
       testContext.client.reviewReaction.count({ where: { comment: { projectId: source.projectId } } }),
-      testContext.client.ignoredLint.count({ where: { fileNode: { projectId: source.projectId } } }),
+      testContext.client.ignoredIssue.count({ where: { fileNode: { projectId: source.projectId } } }),
       testContext.client.gitRepository.count({ where: { projectId: source.projectId } }),
       testContext.client.auditLog.findMany({ where: { projectId: source.projectId } }),
     ]);
@@ -414,7 +414,7 @@ describe('what a project copy leaves behind', () => {
   });
 
   test('the copy carries no dismissed grammar issues', async () => {
-    expect(await testContext.client.ignoredLint.count({ where: { fileNode: { projectId: cloneId } } })).toBe(0);
+    expect(await testContext.client.ignoredIssue.count({ where: { fileNode: { projectId: cloneId } } })).toBe(0);
   });
 
   test('the copy has no git remote, and the source credential handle appears on no other row', async () => {

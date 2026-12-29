@@ -92,7 +92,7 @@ import { gitWebhookRoutes } from '../routes/git/webhooks';
 import { gitLiveUpdatesRoutes } from '../routes/projects/git/live-updates';
 import { gitConnectionRoutes } from '../routes/projects/git/connection';
 import { dictionaryRoutes } from '../routes/grammar/dictionary';
-import { ignoredLintsRoutes } from '../routes/grammar/ignored-lints';
+import { ignoredIssuesRoutes } from '../routes/grammar/ignored-issues';
 import { pdfExtensionRoutes } from '../routes/projects/pdf-extensions';
 import { projectRefactoringRoutes } from '../routes/projects/refactoring';
 import { projectSearchRoutes } from '../routes/projects/search';
@@ -208,7 +208,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       await innerApp.register(gitOAuthProvidersRoutes);
       await innerApp.register(gitProvidersRoutes);
       await innerApp.register(dictionaryRoutes);
-      await innerApp.register(ignoredLintsRoutes);
+      await innerApp.register(ignoredIssuesRoutes);
       await innerApp.register(pdfExtensionRoutes);
       await innerApp.register(projectRefactoringRoutes);
       await innerApp.register(projectSearchRoutes);
