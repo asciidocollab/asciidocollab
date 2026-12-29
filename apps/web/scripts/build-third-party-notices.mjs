@@ -75,7 +75,7 @@ const EMBEDDED = [
   },
   {
     package: 'harper.js',
-    version: '2.7.0', // after an update, run generate-harper-notices.mjs
+    version: '3.2.0', // after an update, run generate-harper-notices.mjs
     title: 'The Rust libraries and word lists built into Harper',
     terms:
       'Each library is under its own license. The dictionary is based on SCOWL, whose notice is in ' +

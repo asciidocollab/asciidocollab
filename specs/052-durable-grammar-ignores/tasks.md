@@ -63,7 +63,7 @@ Requirement numbers stay in this folder and never enter code, comments or test n
 - [X] T014 [US4] Export the rule names the product treats specially from `apps/web/src/lib/codemirror/harper/lint-to-diagnostic.ts` as one list, and check in `local-engine.test.ts` that the engine has each.
 - [X] T003 [US4] Save as `apps/web/tests/fixtures/harper-2.7.0-issues.json` what version 2.7.0 reports for the sample passages, as records with rule, text, before and after, made by the functions of T004. Do this before T016.
 - [X] T015 [US4] Prove with `harper-2.7.0-issues.json` that saved records hide their issues on the installed engine, in `local-engine.test.ts`.
-- [ ] T016 [US4] Upgrade `harper.js` to 3.2.0 in `apps/web/package.json` and `pnpm-lock.yaml`, regenerate `apps/web/third-party/embedded/harper-crates.txt` from the tag `v3.2.0`, and update `apps/web/scripts/build-third-party-notices.mjs`. No change to `ignored-issue.ts` or `local-engine.ts`.
+- [X] T016 [US4] Upgrade `harper.js` to 3.2.0 in `apps/web/package.json` and `pnpm-lock.yaml`, regenerate `apps/web/third-party/embedded/harper-crates.txt` from the tag `v3.2.0`, and update `apps/web/scripts/build-third-party-notices.mjs`. No change to `ignored-issue.ts` or `local-engine.ts`.
 
 ## Phase 7: Polish
 
