@@ -106,6 +106,17 @@ describe('useIgnoredIssues', () => {
     expect(result.current.byFile.size).toBe(1);
   });
 
+  it('keeps saying that an issue was not saved when the next load fails too', async () => {
+    const { result, rerender } = renderHook(({ file }) => useIgnoredIssues('p1', file), { initialProps: { file: 'doc1' } });
+    await waitFor(() => expect(result.current.byFile.size).toBe(1));
+    mockedApi.addIgnoredIssue.mockRejectedValue(new Error('offline'));
+    mockedApi.listIgnoredIssues.mockRejectedValue(new Error('offline'));
+    await act(async () => result.current.ignore('doc1', ALOT));
+    rerender({ file: 'doc2' });
+    await act(async () => {});
+    expect(result.current.problem).toMatch(/could not be ignored/);
+  });
+
   it('drops the answers for a project that was left', async () => {
     const answers: { resolve: (answer: { data: IgnoredIssueListDto }) => void; reject: () => void }[] = [];
     mockedApi.listIgnoredIssues.mockImplementation(

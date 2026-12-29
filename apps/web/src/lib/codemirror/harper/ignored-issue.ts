@@ -72,7 +72,7 @@ export function describeIssue(passage: string, issue: ReportedIssue): IgnoredIss
 
 /** An ignored issue as it is compared with the issues of one passage. */
 export interface IgnoredIssueInFile extends IgnoredIssue {
-  /** Whether the passage it was ignored in is still in the file as it was, so only the very same words count. */
+  /** Whether its words stand in several places of the file, so that only the very same context tells which. */
   exactOnly?: boolean;
 }
 
@@ -83,8 +83,8 @@ const WORD_GOES_ON = /^(?:['’-]?\p{L}|\p{N}|\p{M})/u;
 const WORD_BEGAN_BEFORE = /(?:\p{L}['’-]?|\p{N}|\p{M})$/u;
 
 /**
- * Whether the words around an issue are the saved ones. When the passage has changed, there may be more in
- * front of them and after them. A side without words can only gain some after the issue, and only when the
+ * Whether the words around an issue are the saved ones. Unless only the same context counts, there may be
+ * more in front of them and after them. A side without words can only gain some after the issue, and only when the
  * words before it still tell it from the same words elsewhere.
  */
 function hasContext(issue: IgnoredIssue, record: IgnoredIssueInFile): boolean {
@@ -105,27 +105,17 @@ function endsWithWords(text: string, words: string): boolean {
   return text.endsWith(words) && !WORD_BEGAN_BEFORE.test(text.slice(0, -words.length));
 }
 
-/** Whether context this short was cut off by the edge of the passage. */
-function reachesEdge(context: string): boolean {
-  return context === '' || context.split(' ').length < CONTEXT_WORDS;
-}
-
 /**
- * Tells whether a passage is still as it was where an issue was ignored.
+ * Counts where the saved words stand in a passage.
  *
  * @param passage - A passage of the file.
  * @param record - The ignored issue.
- * @returns True when the saved words are there, at the edges of the passage where they were.
+ * @returns How often the flagged words occur between the saved ones.
  */
-export function isAtHome(passage: string, record: IgnoredIssue): boolean {
+export function countPlaces(passage: string, record: IgnoredIssue): number {
   // Whether there was a space between the parts is not saved, so none are compared.
-  const text = normalise(passage).replaceAll(' ', '');
   const saved = (record.before + record.text + record.after).replaceAll(' ', '');
-  const atStart = reachesEdge(record.before);
-  const atEnd = reachesEdge(record.after);
-  if (atStart && atEnd) return text === saved;
-  if (atStart) return text.startsWith(saved);
-  return atEnd ? text.endsWith(saved) : text.includes(saved);
+  return saved === '' ? 0 : normalise(passage).replaceAll(' ', '').split(saved).length - 1;
 }
 
 /**
@@ -134,9 +124,8 @@ export function isAtHome(passage: string, record: IgnoredIssue): boolean {
  * A record whose rule the checker no longer has matches any rule: a renamed or merged rule reports the
  * same words under another name, and the reader has already judged them.
  *
- * Writing more in front of or after the saved words does not bring back what was ignored there. That only
- * goes for a passage that changed: while it is in the file as it was, the same words elsewhere are another
- * issue.
+ * Writing more in front of or after the saved words does not bring back what was ignored there, as long as
+ * the file has them in one place only. Otherwise one ignored issue could hide others.
  *
  * @param issue - The issue, as {@link describeIssue} wrote it.
  * @param ignored - The reader's records for the file.

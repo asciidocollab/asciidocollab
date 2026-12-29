@@ -1,7 +1,7 @@
 import {
   couldMatch,
   describeIssue,
-  isAtHome,
+  countPlaces,
   isIgnored,
   type IgnoredIssue,
 } from '@/lib/codemirror/harper/ignored-issue';
@@ -118,21 +118,21 @@ describe('couldMatch', () => {
   });
 });
 
-describe('isAtHome', () => {
+describe('countPlaces', () => {
   it.each([
-    ['a whole passage', 'Check the grammer', 'Check the grammer', true],
-    ['a whole passage that others go on from', 'Check the grammer', 'Check the grammer in chapter two', false],
-    ['the start of a passage', 'The grammer (here) is not good', 'The  grammer (here) is not bad', true],
-    ['the start of a passage', 'The grammer (here) is not good', 'So: The grammer (here) is not good', false],
-    ['the end of a passage', 'We all know this grammer.', 'We all knew this grammer.', false],
-    ['the end of a passage', 'So we all know this grammer.', 'Now we all know this grammer.', true],
-    ['the middle of a passage', 'So we all know this grammer is not good', 'Say: we all know this grammer is not good!', true],
-  ])('finds %s', (_what, ignoredIn, passage, expected) => {
-    expect(isAtHome(passage, describeWords(ignoredIn, 'grammer'))).toBe(expected);
+    ['The  grammer (here) is not bad', 1],
+    ['The grammer (here) is good. The grammer (here) is bad.', 2],
+    ['This grammer (here) is not bad', 0],
+  ])('counts the saved words in "%s"', (passage, expected) => {
+    expect(countPlaces(passage, describeWords('The grammer (here) is', 'grammer'))).toBe(expected);
+  });
+
+  it('counts nothing without any words', () => {
+    expect(countPlaces('Some text', { rule: 'Spaces', text: '', before: '', after: '' })).toBe(0);
   });
 });
 
-describe('an ignored issue whose passage changed', () => {
+describe('an ignored issue whose passage grew', () => {
   const record = describeWords('The grammer is bad', 'grammer');
 
   it.each([

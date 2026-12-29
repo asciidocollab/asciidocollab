@@ -29,9 +29,10 @@ Measured on harper.js 2.7.0 and 3.2.0 in Node 24.
   first and last 900 characters around a marker with its length and a checksum, so an edit in the middle still counts.
 - **Decision**: A record whose rule the engine no longer has matches any rule. The worker reads the rule names from the
   engine's own configuration.
-- **Decision**: When a passage has changed, more whole words may stand before or after the saved ones. A writer who
-  ignores an issue and types on would otherwise see it again, which never happened with the checker's own ignores. The
-  client looks at all passages of the file: while one is still as saved, only an exact match counts.
+- **Decision**: More whole words may stand before or after the saved ones when the file has the saved words in one place
+  only. A writer who ignores an issue and types on would otherwise see it again, which never happened with the checker's
+  own ignores. The client counts the places over all passages of the file; with more than one, only an exact match
+  counts, so an ignored issue never hides several others.
 - **Rejected**: Text anchors as used by review comments. They follow a passage through edits; an ignore must end with them.
 
 ## R4. How the browser gets the records

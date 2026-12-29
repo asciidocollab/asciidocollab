@@ -1,7 +1,7 @@
 import type { GrammarDialect } from './dialect';
 import { HarperEngineInitError, type HarperEngine, type EngineLint } from './harper-engine';
 import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
-import { couldMatch, isAtHome, type IgnoredIssue, type IgnoredIssueInFile } from './ignored-issue';
+import { couldMatch, countPlaces, type IgnoredIssue, type IgnoredIssueInFile } from './ignored-issue';
 
 /**
  * Main-thread client around a {@link HarperEngine}. It owns three concerns the raw engine does not:
@@ -180,8 +180,8 @@ const SEGMENT_CACHE_MAX = 1000;
 interface Candidate {
   /** The ignored issue. */
   readonly issue: IgnoredIssue;
-  /** Whether the passage is still as it was where the issue was ignored. */
-  readonly atHome: boolean;
+  /** How often its words stand in the passage. */
+  readonly places: number;
 }
 
 /** How many passages are remembered with their ignored issues, for each list, before starting over. */
@@ -262,7 +262,7 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
    * Finds the ignored issues that could be in a passage.
    *
    * @param segment - The passage, with the ignored issues of its file.
-   * @returns Those that could be in it, each with whether this is the passage it was ignored in.
+   * @returns Those that could be in it, each with how often its words stand in it.
    */
   function candidatesFor({ text, ignored }: SegmentInput): Candidate[] {
     if (!ignored || ignored.length === 0) return [];
@@ -273,7 +273,7 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     }
     let found = known.get(text);
     if (!found) {
-      found = couldMatch(text, ignored).map((issue) => ({ issue, atHome: isAtHome(text, issue) }));
+      found = couldMatch(text, ignored).map((issue) => ({ issue, places: countPlaces(text, issue) }));
       known.set(text, found);
     }
     return found;
@@ -287,9 +287,12 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
    */
   function ignoredIn(segments: readonly SegmentInput[]): IgnoredIssueInFile[][] {
     const found = segments.map((segment) => candidatesFor(segment));
-    const atHome = new Set(found.flat().filter((candidate) => candidate.atHome).map(({ issue }) => issue));
+    const places = new Map<IgnoredIssue, number>();
+    for (const candidate of found.flat()) {
+      places.set(candidate.issue, (places.get(candidate.issue) ?? 0) + candidate.places);
+    }
     return found.map((passage) =>
-      passage.map(({ issue }) => (atHome.has(issue) ? { ...issue, exactOnly: true } : issue)),
+      passage.map(({ issue }) => (places.get(issue) === 1 ? issue : { ...issue, exactOnly: true })),
     );
   }
 

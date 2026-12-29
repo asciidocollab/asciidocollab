@@ -7,7 +7,8 @@
   applies fixes itself, from the replacement in the report.
 - Everything else is unchanged.
 
-A record may carry `exactOnly`: its passage is still in the file as it was, so only the very same context matches.
+A record may carry `exactOnly`: its words stand in several places of the file, so only the very same
+context matches.
 
 `HarperWorkerClient.lint` accepts the records of each passage's file. Its cache depends on the passage and on those
 records that could match it, so a new record affects only the passages it is about.

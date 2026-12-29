@@ -407,15 +407,18 @@ describe('createHarperWorkerClient', () => {
 });
 
 describe('createHarperWorkerClient — cache invalidation and eviction', () => {
-  test('lets an ignored issue follow its passage only once that passage has changed', async () => {
+  test('lets an ignored issue follow a passage that grew only when no other place could be meant', async () => {
     const lint = jest.fn<Promise<EngineLint[]>, Parameters<HarperEngine['lint']>>().mockResolvedValue([]);
     const client = createHarperWorkerClient(makeFakeEngine({ lint }));
-    const ignored = [{ rule: 'SpellCheck', text: 'grammer', before: 'Check the', after: '' }];
-    const other = { id: '1', text: 'Check the grammer in chapter two', ignored };
-    await client.lint([{ id: '0', text: 'Check the grammer', ignored }, other]);
-    expect(lint).toHaveBeenLastCalledWith(other.text, [{ ...ignored[0], exactOnly: true }]);
-    await client.lint([{ id: '0', text: 'Check the grammer in chapter one', ignored }, other]);
-    expect(lint).toHaveBeenLastCalledWith(other.text, ignored);
+    const ignored = [{ rule: 'SpellCheck', text: 'grammer', before: 'The', after: '' }];
+    const grown = 'The grammer is bad.';
+    await client.lint([{ id: '0', text: grown, ignored }]);
+    expect(lint).toHaveBeenLastCalledWith(grown, ignored);
+
+    const exactOnly = [{ ...ignored[0], exactOnly: true }];
+    await client.lint([{ id: '0', text: grown, ignored }, { id: '1', text: 'The grammer book.', ignored }]);
+    expect(lint).toHaveBeenCalledWith(grown, exactOnly);
+    expect(lint).toHaveBeenLastCalledWith('The grammer book.', exactOnly);
   });
 
   test('compares a passage with the ignored issues once, until either changes', async () => {
@@ -439,7 +442,7 @@ describe('createHarperWorkerClient — cache invalidation and eviction', () => {
     const ignored = [{ rule: 'SpellCheck', text: 'bad', before: 'a', after: 'line' }];
 
     await client.lint(passages.map((passage) => ({ ...passage, ignored })));
-    expect(lint.mock.calls).toEqual([['a bad line', []], ['another line', []], ['a bad line', [{ ...ignored[0], exactOnly: true }]]]);
+    expect(lint.mock.calls).toEqual([['a bad line', []], ['another line', []], ['a bad line', ignored]]);
 
     await client.lint(passages.map((passage) => ({ ...passage, ignored })));
     await client.lint(passages);

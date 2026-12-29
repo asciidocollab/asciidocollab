@@ -62,13 +62,19 @@ interface ProjectIssues {
  */
 export function useIgnoredIssues(projectId: string, openFileId: string | null): UseIgnoredIssues {
   const [known, setKnown] = useState<ProjectIssues>({ projectId, loaded: null, added: [] });
-  const [problem, setProblem] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const current = known.projectId === projectId ? known : null;
+
+  const dismissProblem = useCallback(() => {
+    setLoadFailed(false);
+    setSaveFailed(false);
+  }, []);
 
   useEffect(() => {
     setKnown((previous) => (previous.projectId === projectId ? previous : { projectId, loaded: null, added: [] }));
-    setProblem(null);
-  }, [projectId]);
+    dismissProblem();
+  }, [projectId, dismissProblem]);
 
   useEffect(() => {
     let active = true;
@@ -79,10 +85,10 @@ export function useIgnoredIssues(projectId: string, openFileId: string | null): 
         const loaded = [...response.data.issues];
         if (!active) return;
         setKnown((previous) => (sameIssues(previous.loaded, loaded) ? previous : { ...previous, loaded }));
-        setProblem((previous) => (previous === LOAD_PROBLEM ? null : previous));
+        setLoadFailed(false);
       })
       .catch(() => {
-        if (active) setProblem(LOAD_PROBLEM);
+        if (active) setLoadFailed(true);
       });
     return () => {
       active = false;
@@ -99,16 +105,14 @@ export function useIgnoredIssues(projectId: string, openFileId: string | null): 
   const ignore = useCallback((documentId: string, issue: IgnoredIssue) => {
     const entry: IgnoredIssueDto = { documentId, ...issue };
     setKnown((previous) => ({ ...previous, added: [...previous.added, entry] }));
-    setProblem(null);
+    dismissProblem();
     grammarApi.addIgnoredIssue(documentId, issue).catch(() => {
       setKnown((previous) => ({ ...previous, added: previous.added.filter((other) => other !== entry) }));
-      setProblem(SAVE_PROBLEM);
+      setSaveFailed(true);
     });
-  }, []);
-
-  const dismissProblem = useCallback(() => setProblem(null), []);
+  }, [dismissProblem]);
 
   // A list that was loaded before is still in use when loading it again fails, so there is nothing to say.
-  const shownProblem = problem === LOAD_PROBLEM && loaded ? null : problem;
-  return { byFile, problem: shownProblem, dismissProblem, ignore };
+  const loadProblem = loadFailed && !loaded ? LOAD_PROBLEM : null;
+  return { byFile, problem: saveFailed ? SAVE_PROBLEM : loadProblem, dismissProblem, ignore };
 }
