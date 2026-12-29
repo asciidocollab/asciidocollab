@@ -6,7 +6,7 @@ import { buildParser } from '@lezer/generator';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
-import { forceLinting, forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
+import { forceLinting, forEachDiagnostic, linter, type Diagnostic } from '@codemirror/lint';
 import {
   createGrammarLinter,
   readOnlyGrammarDiagnostic,
@@ -243,5 +243,72 @@ describe('readOnlyGrammarDiagnostic', () => {
       message: 'no actions offered',
     } as unknown as Diagnostic);
     expect(stripped.actions).toEqual([]);
+  });
+});
+
+/** A view with the grammar linter over a client answered by hand, beside a source that numbers its runs. */
+function replacedCheckView() {
+  const answers: { resolve: (results: SegmentLints[] | null) => void; reject: (error: Error) => void }[] = [];
+  const stub: Partial<HarperWorkerClient> = {
+    lint: () => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }),
+  };
+  let runs = 0;
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: 'The wrold turns.\n',
+      extensions: [
+        langExtension,
+        createGrammarLinter({ client: stub as HarperWorkerClient }),
+        linter(() => {
+          runs += 1;
+          return [{ from: 0, to: 3, severity: 'info', message: `run ${runs}` }];
+        }),
+      ],
+    }),
+  });
+  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceLinting(view);
+  refreshGrammarLints(view);
+  return { view, answers };
+}
+
+/** What the view shows once every answer given so far has arrived. */
+async function shown(view: EditorView): Promise<string[]> {
+  const diagnostics = await lintedDiagnostics(view);
+  return diagnostics.map((diagnostic) => diagnostic.message);
+}
+
+/** The answer for the test document. */
+const found = [{ id: '0', lints: [MISSPELLING] }];
+
+describe('a check that another one replaces', () => {
+  test('leaves the newest results of every source in place when it is answered last', async () => {
+    const { view, answers } = replacedCheckView();
+    expect(answers).toHaveLength(2);
+    // Remembered passages answer the newer check at once, while the older one still waits for the engine.
+    answers[1].resolve(found);
+    await shown(view);
+    answers[0].resolve(null);
+    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
+    view.destroy();
+  });
+
+  test('leaves the newest results of every source in place when it is answered first', async () => {
+    const { view, answers } = replacedCheckView();
+    answers[0].resolve(null);
+    await shown(view);
+    answers[1].resolve(found);
+    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
+    view.destroy();
+  });
+
+  test('does not hold the newer one back when it fails', async () => {
+    const reported = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { view, answers } = replacedCheckView();
+    answers[1].resolve(found);
+    answers[0].reject(new Error('the engine broke'));
+    expect(await shown(view)).toEqual(['run 2', MISSPELLING.message]);
+    view.destroy();
+    reported.mockRestore();
   });
 });
