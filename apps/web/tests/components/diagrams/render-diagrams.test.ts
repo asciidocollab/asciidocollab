@@ -212,6 +212,30 @@ describe('renderDiagrams', () => {
     expect(container.querySelector('svg a')?.innerHTML).toBe('');
   });
 
+  it('keeps what shows the steps of an edge, and stops them for a reader who wants less motion', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A e1@--> B\n e1@{ step: 1 }');
+    const style = '<style>@media (prefers-reduced-motion:reduce){.edge-step-dot{display:none}}</style>';
+    const dot =
+      '<circle class="edge-step-dot" r="4" opacity="0"><animateMotion path="M0,0L36,0" keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" dur="2" repeatCount="indefinite"></animateMotion>' +
+      '<animate attributeName="opacity" values="1;0" keyTimes="0;0.5" calcMode="discrete" dur="2" repeatCount="indefinite"></animate></circle>';
+    const renderMermaid = jest.fn().mockResolvedValue(`<svg xmlns="http://www.w3.org/2000/svg">${style}${dot}</svg>`);
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.innerHTML).toBe(style + dot);
+  });
+
+  it('keeps the pointer over a node with a link, and no other cursor', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A');
+    const renderMermaid = jest
+      .fn()
+      .mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"><g cursor="pointer"></g><g cursor="url(https://x.test/a.cur), auto"></g></svg>');
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.innerHTML).toBe('<g cursor="pointer"></g><g></g>');
+  });
+
   it('leaves out the class names of a drawing, which our own styles could match', async () => {
     const container = makePlaceholder('mermaid', 'classDiagram\n class Order');
     const renderMermaid = jest.fn().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg" class="hidden"><text class="title" font-size="14">Order</text></svg>');

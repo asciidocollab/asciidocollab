@@ -133,29 +133,39 @@ const defaultRenderVega: DiagramRenderer = (source) => svgFromShim(createVegaShi
 /** Drives the real Graphviz WASM engine (via its shim); only runnable in a browser/worker. */
 const defaultRenderGraphviz: DiagramRenderer = (source) => svgFromShim(createGraphvizShim(), source);
 
+/** What mermaid animates of an edge: its moving dashes, and when a step of it shows. */
+const ANIMATED_ATTRIBUTES: ReadonlySet<string | null> = new Set(['stroke-dashoffset', 'opacity']);
+
+/** What an animation needs that DOMPurify does not know, in lower case as it asks for it. */
+const TIMING_ATTRIBUTES: ReadonlySet<string> = new Set(['from', 'to', 'calcmode']);
+
 let svgPurifier: ReturnType<typeof createDOMPurify> | undefined;
 
 /**
  * Sanitize rendered SVG markup with a SEPARATE svg-profile DOMPurify pass. This is deliberately its
  * own instance, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
  * touched, weakened, or widened here. The svg + svgFilters profiles keep vector markup while dropping
- * scripts, event handlers, and any HTML the engines should never emit. The one animation let through is
- * the moving dashes of an animated edge: any other could change an attribute after it was checked. Class
- * names go too: no engine draws with them, and one such as `title` would take the style of a caption.
+ * scripts, event handlers, and any HTML the engines should never emit. The animations let through are
+ * those of mermaid's edges: any other could change an attribute after it was checked. Class names go too,
+ * because one such as `title` would take the style of a caption; only those of an edge drawn step by step
+ * stay, with which a drawing stops moving for a reader who wants less motion.
  */
 function defaultSanitizeSvg(svg: string): string {
   if (!svgPurifier) {
     svgPurifier = createDOMPurify(globalThis.window);
     svgPurifier.addHook('uponSanitizeElement', (node, { tagName }) => {
       if (tagName !== 'animate' || !(node instanceof Element)) return;
-      if (node.getAttribute('attributeName') !== 'stroke-dashoffset') node.remove();
+      if (!ANIMATED_ATTRIBUTES.has(node.getAttribute('attributeName'))) node.remove();
+    });
+    svgPurifier.addHook('uponSanitizeAttribute', (_node, attribute) => {
+      if (attribute.attrName === 'class') attribute.keepAttr = attribute.attrValue.startsWith('edge-step-');
+      if (attribute.attrName === 'cursor') attribute.keepAttr = attribute.attrValue === 'pointer';
     });
   }
   return svgPurifier.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ['animate'],
-    FORBID_ATTR: ['class'],
-    ADD_ATTR: (name, tag) => tag === 'animate' && (name === 'from' || name === 'to'),
+    ADD_ATTR: (name, tag) => (tag.startsWith('animate') ? TIMING_ATTRIBUTES.has(name) : name === 'cursor'),
   });
 }
 

@@ -15,13 +15,16 @@ import { writeEmphasis } from './markdown-emphasis';
 
 type InlineSpans = NonNullable<Parameters<DiagramPlugin['render']>[2]['inline']>;
 
+/** The dash of a private member of a class, where Markdown would begin a list; a list has more lines. */
+const PRIVATE_MEMBER_RE = /^(\s*)-(?= [^\n]*$)/;
+
 /** Has mermaid lay out each Markdown label with its emphasis worked out. */
-function readingEmphasis({ label }: InlineSpans): Pick<InlineSpans, 'label'> {
+function readingEmphasis({ label }: InlineSpans, diagram: string): Pick<InlineSpans, 'label'> {
   return {
     label(this: InlineSpans, raw, font, measurer, how) {
       const boxes = label?.(raw, font, measurer, how);
       if (boxes || how.markup !== 'markdown') return boxes;
-      const source = writeEmphasis(raw);
+      const source = writeEmphasis(diagram === 'class' ? raw.replace(PRIVATE_MEMBER_RE, String.raw`$1\-`) : raw);
       return source === raw ? undefined : (this.extract(source, font, measurer) ?? { source, boxes: [] });
     },
   };
@@ -30,8 +33,8 @@ function readingEmphasis({ label }: InlineSpans): Pick<InlineSpans, 'label'> {
 /** Changes how the labels are read, in the one hook of a drawing that runs before they are laid out. */
 const EMPHASIS: ExtensionPlugin = {
   id: 'markdown-emphasis',
-  postParse(ast, { inline }) {
-    if (inline) Object.assign(inline, readingEmphasis(inline));
+  postParse(ast, { inline, diagram }) {
+    if (inline) Object.assign(inline, readingEmphasis(inline, diagram));
     return ast;
   },
 };

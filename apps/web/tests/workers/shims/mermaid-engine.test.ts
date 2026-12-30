@@ -80,6 +80,7 @@ describe('loadMermaid', () => {
 
   it.each([
     ['class member', 'classDiagram\n  class A{\n    +f(*args, **kwargs)\n  }', '+f(*args, **kwargs)'],
+    ['private class member', 'classDiagram\n  class A {\n    - _name : String\n  }', '- _name : String'],
     ['class label', 'classDiagram\n  class A["f(int *p, int *q)"]', 'f(int *p, int *q)'],
     ['class relation', 'classDiagram\n  A "*" --> "1..*" B : f(*a, *b)', 'f(*a, *b)'],
     ['state', 'stateDiagram-v2\n  s1: f(*a, *b)', 'f(*a, *b)'],
