@@ -1,13 +1,31 @@
 /**
  * Post-process a mermaid-rendered SVG so the downstream PDF renderer (prawn-svg, inside the Ruby wasm
- * engine) draws its colours correctly.
+ * engine) draws its labels and colours correctly.
  *
  * This is a pure string transform (no DOM), so it runs identically on every path the mermaid shim takes:
  * the browser main-thread pre-pass, a worker, and the Node parity harness. It runs only on the PDF path
  * (the shim); the on-screen preview keeps mermaid's native output untouched.
  */
 
-import { STYLE_OR_TAG_RE } from './bounded-svg-patterns';
+import { ANCHORED_TEXT_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE } from './bounded-svg-patterns';
+
+/**
+ * Write each line of a centred label as one run of text. Mermaid gives every change of style in a line,
+ * such as a bold word, a tspan of its own. A browser sets those one after the other; prawn-svg centres each
+ * on the same point, so the words lie on top of each other. The line loses its styles and stays readable.
+ *
+ * @param svg - The mermaid-rendered SVG markup.
+ * @returns The SVG with one tspan for each line of a centred or right-aligned label.
+ */
+export function joinAnchoredRuns(svg: string): string {
+  return svg.replaceAll(ANCHORED_TEXT_RE, (element) =>
+    element.replaceAll(
+      STYLED_LINE_RE,
+      (_line, position: string, first: string, rest: string) =>
+        `<tspan${position}>${first}${rest.replaceAll(/<[^<>]*>/g, '')}</tspan>`,
+    ),
+  );
+}
 
 /**
  * A fill or stroke written in CSS with a colour function prawn-svg cannot read (`fill:rgba(…)`, maybe

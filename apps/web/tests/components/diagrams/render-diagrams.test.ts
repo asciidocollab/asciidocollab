@@ -357,6 +357,7 @@ describe('renderDiagrams — bundled engines', () => {
     jest.doMock('mermaid', () => ({
       __esModule: true,
       default: {
+        registerPlugins: () => undefined,
         initialize: () => undefined,
         render: async () => ({
           svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><g>drawn</g></svg>',
@@ -372,25 +373,6 @@ describe('renderDiagrams — bundled engines', () => {
     const placeholder = container.querySelector('.adc-diagram');
     expect(placeholder?.querySelector('script')).toBeNull();
     expect(placeholder?.querySelector('svg')).not.toBeNull();
-  });
-
-  it('draws a mind map without the icons it cannot show', async () => {
-    const sources: string[] = [];
-    jest.doMock('mermaid', () => ({
-      __esModule: true,
-      default: {
-        initialize: () => undefined,
-        render: async (_id: string, source: string) => {
-          sources.push(source);
-          return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><g>drawn</g></svg>' };
-        },
-      },
-    }));
-    const { renderDiagrams: render } = await import('@/components/diagrams/render-diagrams');
-
-    await render(makePlaceholder('mermaid', 'mindmap\n  A\n  ::icon(fa fa-book)\n  B'));
-
-    expect(sources).toEqual(['mindmap\n  A\n\n  B']);
   });
 
   it('drives the bundled vega engine through its offline shim', async () => {

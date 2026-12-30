@@ -1,9 +1,50 @@
 /* @jest-environment jsdom */
-import { solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
+import { joinAnchoredRuns, solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
 
 /** Wrap fragment markup in a minimal SVG document so DOMParser accepts it as image/svg+xml. */
 const svg = (inner: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+
+/** What a text element draws: one entry for each tspan. */
+function runs(markup: string): string[] {
+  const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml');
+  return [...parsed.querySelectorAll('tspan')].map((run) => `${run.getAttribute('x')} ${run.textContent}`);
+}
+
+describe('joinAnchoredRuns', () => {
+  it.each(['middle', 'end'])('writes a line in several styles as one run when its anchor is %s', (anchor) => {
+    const label = svg(
+      `<text class="name" text-anchor="${anchor}" xml:space="preserve"><tspan x="0" y="4.62">some </tspan>` +
+        '<tspan font-weight="bold">a &lt; b</tspan><tspan> x</tspan></text>',
+    );
+
+    expect(runs(joinAnchoredRuns(label))).toEqual(['0 some a < b x']);
+  });
+
+  it('does not spread the style of the first words over the line', () => {
+    const label = svg('<text text-anchor="middle"><tspan x="0" y="1" font-weight="bold">Note</tspan><tspan>: x</tspan></text>');
+
+    expect(joinAnchoredRuns(label)).toContain('<tspan x="0" y="1">Note: x</tspan>');
+  });
+
+  it('keeps the lines of a label apart, and the style of a line that has only one', () => {
+    const label = svg(
+      '<text text-anchor="middle"><tspan x="0" y="1">The </tspan><tspan font-weight="bold">cat</tspan>' +
+        '<tspan x="0" y="17" font-style="italic">in the hat</tspan></text>',
+    );
+
+    const joined = joinAnchoredRuns(label);
+
+    expect(runs(joined)).toEqual(['0 The cat', '0 in the hat']);
+    expect(joined).toContain('<tspan x="0" y="17" font-style="italic">');
+  });
+
+  it('leaves text that starts at its position alone', () => {
+    const label = svg('<text text-anchor="start"><tspan x="0" y="1">Text: </tspan><tspan font-weight="bold">bold</tspan></text>');
+
+    expect(joinAnchoredRuns(label)).toBe(label);
+  });
+});
 
 describe('solidifyMermaidColors', () => {
   it.each([

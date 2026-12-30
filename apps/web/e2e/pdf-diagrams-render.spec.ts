@@ -34,6 +34,7 @@ const DOC = [
   'graph LR',
   '  A[Square Rect] --> B((Circle))',
   '  A --> C(Round Rect)',
+  '  C --> D["`Partly **bold** label`"]',
   '----',
   '',
   'And some math: stem:[sqrt(4) = 2].',
@@ -78,6 +79,7 @@ test.describe('PDF diagram rendering', () => {
       // contiguous string, and the interleaved-word artifact never does.
       expect(pdfText).toContain('Square Rect');
       expect(pdfText).toContain('Round Rect');
+      expect(pdfText).toContain('Partly bold label');
       expect(pdfText).toContain('Circle');
       expect(pdfText).not.toMatch(/SRqeucatre|RReocutnd/);
 

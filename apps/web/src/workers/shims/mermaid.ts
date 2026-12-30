@@ -22,8 +22,8 @@ import type {
   ShimOutput,
 } from '@asciidocollab/asciidoc-pdf';
 
-import { withoutIconLines } from './mermaid-source';
-import { solidifyMermaidColors } from './mermaid-svg';
+import { loadMermaid } from './mermaid-engine';
+import { joinAnchoredRuns, solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
 const SVG_FORMAT: ShimAssetFormat = 'svg';
@@ -64,10 +64,9 @@ export function buildPreviewMermaidConfig(): InitializeConfig {
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
 const defaultMermaidRenderer: MermaidRenderer = async (config, source) => {
-  const mermaidModule = await import('mermaid');
-  const mermaid = mermaidModule.default;
+  const mermaid = await loadMermaid();
   mermaid.initialize(config);
-  const { svg } = await mermaid.render(RENDER_TARGET_ID, withoutIconLines(source));
+  const { svg } = await mermaid.render(RENDER_TARGET_ID, source);
   return svg;
 };
 
@@ -96,7 +95,7 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
       try {
         const svg = await renderer(buildMermaidConfig(), input.source);
         // A few diagram types still write rgba(…), which prawn-svg paints black.
-        return succeed(solidifyMermaidColors(svg));
+        return succeed(solidifyMermaidColors(joinAnchoredRuns(svg)));
       } catch (error) {
         return fail(error);
       }

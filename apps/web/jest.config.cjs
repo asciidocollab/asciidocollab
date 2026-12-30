@@ -26,7 +26,8 @@ const sharedTransform = {
 // them (the currently-installed @dicebear packages declare no runtime deps, so this covers the whole
 // graph; if a future bump adds a non-@dicebear ESM dep, widen the negative lookahead). Suites that
 // stub the avatar still `jest.mock('@dicebear/core')` per file, which overrides the real module.
-const transformIgnorePatterns = ['/node_modules/\\.pnpm/(?!@dicebear\\+)'];
+// Mermaid is ESM too, and draws without a DOM, so a unit test can check a real diagram.
+const transformIgnorePatterns = ['/node_modules/\\.pnpm/(?!@dicebear\\+|mermaid@|@mermaid-js\\+)'];
 
 const sharedModuleNameMapper = {
   '^@/(.*)$': '<rootDir>/src/$1',

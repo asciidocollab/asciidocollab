@@ -129,6 +129,7 @@ describe('mermaid diagram shim — bundled engine', () => {
         initialize: (config: InitializeConfig) => {
           initialized.push(config);
         },
+        registerPlugins: () => undefined,
         render: async (id: string, source: string) => {
           renderCalls.push([id, source]);
           return { svg: SAMPLE_SVG };
@@ -146,8 +147,5 @@ describe('mermaid diagram shim — bundled engine', () => {
     if (output.ok) {
       expect(new TextDecoder().decode(output.asset.bytes)).toBe(SAMPLE_SVG);
     }
-
-    await create().render(blockInput('mindmap\n  A\n  ::icon(fa fa-book)'));
-    expect(renderCalls[1][1]).toBe('mindmap\n  A\n');
   });
 });

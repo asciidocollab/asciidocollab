@@ -24,6 +24,18 @@ export const STROKE_WIDTH_ELEMENT_RE = /<(rect|line|path|ellipse|circle|polyline
 export const SVG_ROOT_OPEN_RE = /(<svg\b[^>]*>)/;
 
 /**
+ * Matches one `<text>` element whose text is centred on its position, or ends there. The text of a label
+ * is escaped, so the first `</text>` closes it.
+ */
+export const ANCHORED_TEXT_RE = /<text\b[^>]*\btext-anchor="(?:middle|end)"[^>]*>[\S\s]*?<\/text>/g;
+
+/**
+ * Matches one line of a mermaid label that is written in several styles: a tspan with a position, and the
+ * tspans without one that go on where it ends. Each holds text only, so a match stays inside its line.
+ */
+export const STYLED_LINE_RE = /<tspan( x="[^"]*" y="[^"]*")[^>]*>([^<]*)<\/tspan>((?:<tspan(?! x=)[^>]*>[^<]*<\/tspan>)+)/g;
+
+/**
  * Matches the places a mermaid SVG writes colours: a whole `<style>` element (mermaid's CSS holds no
  * `<`), or a single tag with its attributes. Label text between tags is never matched, so a colour a
  * label merely names stays as written. Bounded input, as above.

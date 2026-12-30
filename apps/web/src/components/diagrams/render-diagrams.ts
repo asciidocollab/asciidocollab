@@ -27,7 +27,7 @@
 import DOMPurify from 'dompurify';
 
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
-import { withoutIconLines } from '@/workers/shims/mermaid-source';
+import { loadMermaid } from '@/workers/shims/mermaid-engine';
 import { createVegaShim } from '@/workers/shims/vega';
 import { createGraphvizShim } from '@/workers/shims/graphviz';
 import type { RenderShim } from '@asciidocollab/asciidoc-pdf';
@@ -120,11 +120,10 @@ let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
 const defaultRenderMermaid: DiagramRenderer = async (source) => {
-  const mermaidModule = await import('mermaid');
-  const mermaid = mermaidModule.default;
+  const mermaid = await loadMermaid();
   mermaid.initialize(buildPreviewMermaidConfig());
   mermaidRenderSequence += 1;
-  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, withoutIconLines(source));
+  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source);
   return svg;
 };
 
