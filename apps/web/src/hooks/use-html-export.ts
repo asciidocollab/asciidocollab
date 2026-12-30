@@ -11,7 +11,7 @@ import {
   composeExportCss,
   type ExportDocumentDetails,
 } from '@/lib/html-export/build-standalone-html';
-import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
+import { readForExport, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { filterFontFaces, resolveFontFaces } from '@/lib/html-export/font-faces';
 import {
   resolveImageAssets,
@@ -329,17 +329,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
         const bodyHtml = DOMPurify.sanitize(rendered.html, { USE_PROFILES: { html: true } });
 
         setPhase('diagrams-math');
-        // A diagram is drawn without a configuration file that fails to load, which would go unseen in the file.
-        const unloaded = new Set<string>();
-        const { readFile } = request;
-        const readConfig: ReadProjectFile | undefined = readFile && (async (path) => {
-          try {
-            return await readFile(path);
-          } catch (error_) {
-            unloaded.add(path);
-            throw error_;
-          }
-        });
+        const configs = readForExport(request.readFile);
         // Only the engines this document actually needs are loaded; both are heavy and lazily imported.
         const { html: renderedHtml, extraCss, assets: diagramAssets } = await prerenderContent(
           bodyHtml,
@@ -347,7 +337,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
           {
             diagrams: rendered.diagrams,
             math: rendered.math,
-            readFile: readConfig,
+            readFile: configs.readFile,
             // A zip stores each diagram as its own `.svg` and links to it, the way it already stores
             // the document's images, fonts and stylesheet; a single file has nowhere to put them, so
             // they stay inline. One decision, taken from the packaging, rather than two paths.
@@ -355,7 +345,8 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
           },
         );
         if (!isCurrent()) return;
-        if (unloaded.size > 0) throw new Error(`${[...unloaded].join(', ')} could not be loaded. Nothing was exported; try again.`);
+        const failure = configs.failure();
+        if (failure !== undefined) throw new Error(failure);
 
         setPhase('assets');
         const fetcher: AssetFetcher = fetchAsset ?? ((source) => fetchProjectImage(projectId, source));

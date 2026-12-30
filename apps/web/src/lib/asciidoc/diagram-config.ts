@@ -36,3 +36,37 @@ export function projectFileReader(getFiles: () => Readonly<Record<string, string
     return files[path];
   };
 }
+
+/** Reads files for an export, and remembers which of them could not be loaded. */
+export interface ExportReader {
+  /** Reads a file as the given reader does, if there was one. */
+  readonly readFile: ReadProjectFile | undefined;
+  /**
+   * Tells why the export has to stop: a diagram is drawn without a configuration file that fails to load, which
+   * would go unseen in the exported document.
+   *
+   * @returns What to tell the user, or `undefined` when every file was read or is not in the project.
+   */
+  readonly failure: () => string | undefined;
+}
+
+/**
+ * Watches the reading of configuration files for one export.
+ *
+ * @param readFile - Reads a file of the project.
+ * @returns The reader to hand to the drawing, and what it met.
+ */
+export function readForExport(readFile: ReadProjectFile | undefined): ExportReader {
+  const unloaded = new Set<string>();
+  return {
+    readFile: readFile && (async (path) => {
+      try {
+        return await readFile(path);
+      } catch (error) {
+        unloaded.add(path);
+        throw error;
+      }
+    }),
+    failure: () => (unloaded.size === 0 ? undefined : `${[...unloaded].join(', ')} could not be loaded. Nothing was exported; try again.`),
+  };
+}

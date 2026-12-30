@@ -1,4 +1,4 @@
-import { projectFileReader, readDiagramConfig } from '@/lib/asciidoc/diagram-config';
+import { projectFileReader, readDiagramConfig, readForExport } from '@/lib/asciidoc/diagram-config';
 
 describe('readDiagramConfig', () => {
   it('reads from the root of the project, and nothing outside it', async () => {
@@ -33,5 +33,25 @@ describe('projectFileReader', () => {
 
   it('fails when a file the editor does not have cannot be loaded', async () => {
     await expect(projectFileReader(() => ({}), jest.fn().mockRejectedValue(new Error('offline')))('b.json')).rejects.toThrow('offline');
+  });
+});
+
+describe('readForExport', () => {
+  it('has nothing to say while every file is read or is not there', async () => {
+    const { readFile, failure } = readForExport(async (path) => (path === 'a.json' ? '{}' : undefined));
+
+    expect([await readFile?.('a.json'), await readFile?.('gone.json')]).toEqual(['{}', undefined]);
+    expect(failure()).toBeUndefined();
+  });
+
+  it('names each file that could not be loaded once', async () => {
+    const { readFile, failure } = readForExport(async () => { throw new Error('503'); });
+
+    for (const path of ['a.json', 'b.json', 'a.json']) await expect(readFile?.(path)).rejects.toThrow('503');
+    expect(failure()).toBe('a.json, b.json could not be loaded. Nothing was exported; try again.');
+  });
+
+  it('reads nothing without a reader', () => {
+    expect(readForExport(undefined).readFile).toBeUndefined();
   });
 });

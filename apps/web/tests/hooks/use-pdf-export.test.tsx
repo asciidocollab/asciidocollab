@@ -7,9 +7,10 @@ import type {
   RenderResult,
 } from '@asciidocollab/asciidoc-pdf';
 import { usePdfExport, type UsePdfExportDeps } from '@/hooks/use-pdf-export';
-import type {
-  MermaidPrerenderer,
-  MermaidPrerenderResult,
+import {
+  createMermaidPrerenderer,
+  type MermaidPrerenderer,
+  type MermaidPrerenderResult,
 } from '@/lib/pdf/prerender-mermaid';
 
 // ── Worker mock ──────────────────────────────────────────────────────────────
@@ -95,6 +96,16 @@ async function exportAndSettle(
 /** Render the hook with an optional injected pre-pass factory. */
 function renderExport(deps?: UsePdfExportDeps) {
   return renderHook(() => usePdfExport(deps));
+}
+
+/** The real pre-pass, with an engine that draws an empty picture. */
+function drawingPrerenderer(): MermaidPrerenderer {
+  return createMermaidPrerenderer({ mermaidRenderer: async () => '<svg></svg>', scheduleIdle: (callback) => callback() });
+}
+
+/** Every render message the hook posted. */
+function renderMessages() {
+  return lastWorker().postMessage.mock.calls.filter(([message]) => message.type === 'render');
 }
 
 /** The render request the hook posted (skipping the leading warmup message). */
@@ -332,8 +343,38 @@ describe('usePdfExport', () => {
 
     await exportAndSettle(result.current.exportPdf, SNAPSHOT);
 
-    expect(prerender.mock.calls[0][1]).toMatchObject({ readFile });
+    await expect(prerender.mock.calls[0][1].readFile('look.json')).resolves.toBe('{}');
     expect(lastRenderRequest().diagramConfigs).toBe(configs);
+  });
+
+  describe('with a configuration file', () => {
+    const snapshot = { ...SNAPSHOT, files: { 'book.adoc': '[mermaid,config=look.json]\n----\nflowchart LR\n  A\n----\n' } };
+
+    it('exports nothing when it cannot be loaded, says which, and exports once it can', async () => {
+      const readLook = jest.fn<Promise<string | undefined>, [string]>().mockRejectedValueOnce(new Error('503')).mockResolvedValue('{"theme":"dark"}');
+      const { result } = renderExport({ createPrerenderer: drawingPrerenderer, readFile: readLook });
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(renderMessages()).toHaveLength(0);
+      expect(result.current.isExporting).toBe(false);
+      expect(result.current.error?.message).toBe('look.json could not be loaded. Nothing was exported; try again.');
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(result.current.error).toBeUndefined();
+      expect(lastRenderRequest().diagramConfigs).toEqual(new Map([['look.json', '{"theme":"dark"}']]));
+      expect(lastRenderRequest().generatedAssets).toHaveLength(1);
+    });
+
+    it.each([['is not in the project', undefined], ['holds no settings', 'no JSON']])('exports when it %s', async (_name, text) => {
+      const { result } = renderExport({ createPrerenderer: drawingPrerenderer, readFile: async () => text });
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(renderMessages()).toHaveLength(1);
+      expect(result.current.error).toBeUndefined();
+    });
   });
 
   it('surfaces the diagram phase for the pre-pass before the worker reports progress', async () => {

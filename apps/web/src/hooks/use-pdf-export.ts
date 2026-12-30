@@ -21,7 +21,7 @@ import {
   type MermaidPrerenderResult,
 } from '@/lib/pdf/prerender-mermaid';
 import { documentTextOf, type SourceLine } from '@/lib/pdf/document-text';
-import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
+import { readForExport, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { exportFileName } from '@/lib/export-file-name';
 
 /** A pre-pass that produced nothing, for an export whose pre-pass failed. */
@@ -100,7 +100,7 @@ export interface UsePdfExportDeps {
    * request for the same reason the preview does it — see {@link UsePdfPreviewOptions.extensions}.
    */
   readonly extensions?: PdfExtensionBundle;
-  /** Reads the configuration files that mermaid diagrams ask for. */
+  /** Reads the configuration files that mermaid diagrams ask for. The export stops when one of them cannot be loaded. */
   readonly readFile?: ReadProjectFile;
 }
 
@@ -239,18 +239,26 @@ export function usePdfExport(deps: UsePdfExportDeps = {}): UsePdfExportResult {
       // The pre-pass failing on its own terms (an include the assembler cannot read, the mermaid engine
       // failing to load) must not stop the export: it renders with nothing pre-seeded, and the worker
       // reports each diagram it could not draw.
+      const configs = readForExport(readFileReference.current);
       let prepass: MermaidPrerenderResult = NO_PREPASS;
       let originOf: (line: number) => SourceLine = (line) => ({ path: snapshot.rootPath, line });
       try {
         const document = documentTextOf(snapshot);
         originOf = document.originOf;
-        prepass = await prerenderer.prerender(document.text, { signal: abort.signal, attributes: snapshot.attributes, readFile: readFileReference.current });
+        prepass = await prerenderer.prerender(document.text, { signal: abort.signal, attributes: snapshot.attributes, readFile: configs.readFile });
       } catch {
         // Left as NO_PREPASS: the export goes on without pre-seeded diagrams.
       }
 
       // A newer export superseded this one while its pre-pass ran; drop it silently.
       if (latestRequestIdReference.current !== requestId) return;
+
+      const failure = configs.failure();
+      if (failure !== undefined) {
+        setError({ requestId, phase: 'preprocessing', code: 'config-unloaded', message: failure });
+        setIsExporting(false);
+        return;
+      }
 
       const prepassDiagnostics = prepass.diagnostics.map((diagnostic) =>
         toRenderDiagnostic(diagnostic, originOf(diagnostic.line)),
