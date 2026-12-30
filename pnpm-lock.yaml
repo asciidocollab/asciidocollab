@@ -498,8 +498,8 @@ importers:
         specifier: ^2.6.3
         version: 2.6.3
       harper.js:
-        specifier: 2.7.0
-        version: 2.7.0
+        specifier: 3.2.0
+        version: 3.2.0
       highlight.js:
         specifier: ^11.11.1
         version: 11.11.1
@@ -5926,8 +5926,8 @@ packages:
     engines: {node: '>=0.4.7'}
     hasBin: true
 
-  harper.js@2.7.0:
-    resolution: {integrity: sha512-INDnUMNJvQzv5Zv9lhgGuIRYNIpDvOXcieCbo5ED/dwn8V/02zVW5kKvU6jSJJHq1MpY0VDyg+5RjE7z5D+FeA==}
+  harper.js@3.2.0:
+    resolution: {integrity: sha512-TDsvGAavw1G0tDNzAkzDkv2Q/Z0kRSXgA4cJepdiiqJ9AJH2dr68D40W7W5uKiskZES/u3mjfgIdOEXVZCdhtA==}
 
   has-bigints@1.1.0:
     resolution: {integrity: sha512-R3pbpkcIqv2Pm3dUwgjclDRVmWpTJW2DcMzcIhEXEx1oh/CEMObMm3KLmRJOdvhM7o4uQBnwr8pzRK2sJWIqfg==}
@@ -14418,7 +14418,7 @@ snapshots:
     optionalDependencies:
       uglify-js: 3.19.3
 
-  harper.js@2.7.0:
+  harper.js@3.2.0:
     dependencies:
       fflate: 0.8.3
 

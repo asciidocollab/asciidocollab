@@ -37,7 +37,7 @@ import type {
   ProjectRenderConfigRepository,
   ProjectDictionaryRepository,
   ProjectAgentPolicyRepository,
-  IgnoredLintRepository,
+  IgnoredIssueRepository,
   ReviewCommentRepository,
   ReviewReactionRepository,
   ProjectFileStore,
@@ -134,7 +134,7 @@ export interface AppContainer {
     /** Repository for the project's agent policy. */
     projectAgentPolicy: ProjectAgentPolicyRepository;
     /** Repository for per-user, per-document ignored grammar lints. */
-    ignoredLint: IgnoredLintRepository;
+    ignoredIssue: IgnoredIssueRepository;
     /** Repository for review comments/tasks persistence. */
     reviewComment: ReviewCommentRepository;
     /** Repository for review reactions persistence. */
@@ -433,7 +433,7 @@ declare module 'fastify' {
       projectRenderConfig: ProjectRenderConfigRepository;
       projectDictionary: ProjectDictionaryRepository;
       projectAgentPolicy: ProjectAgentPolicyRepository;
-      ignoredLint: IgnoredLintRepository;
+      ignoredIssue: IgnoredIssueRepository;
     };
     stores: {
       fileStore: ProjectFileStore;

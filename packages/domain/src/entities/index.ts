@@ -25,7 +25,13 @@ export type { KeyBinding } from './key-binding';
 export { EditorPreferences } from './editor-preferences';
 export { ProjectRenderConfig, type RenderConfigData } from './project-render-config';
 export { ProjectDictionaryTerm } from './project-dictionary-term';
-export { IgnoredLint } from './ignored-lint';
+export {
+  IgnoredIssue,
+  IGNORED_ISSUE_RULE_MAX_LEN,
+  IGNORED_ISSUE_TEXT_MAX_LEN,
+  IGNORED_ISSUE_CONTEXT_MAX_LEN,
+  type IgnoredIssueContent,
+} from './ignored-issue';
 export { ReviewComment, type ReviewItemVersion } from './review-comment';
 export { ReviewReaction } from './review-reaction';
 export { ReviewMention, type ReviewMentionData } from './review-mention';

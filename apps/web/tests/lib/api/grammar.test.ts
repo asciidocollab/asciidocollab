@@ -197,103 +197,38 @@ describe('grammarApi.removeDictionaryTerm', () => {
   });
 });
 
-describe('grammarApi.getIgnoredLints', () => {
+describe('grammarApi ignored issues', () => {
   const originalFetch = globalThis.fetch;
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
-  it('GETs the ignored-lints blob for a document', async () => {
-    const body = { data: { ignoredLintsJson: '{"h1":true}' } };
+  const ISSUE = { rule: 'SpellCheck', text: 'grammer', before: 'this is', after: 'at work' };
+
+  it('GETs what the caller ignored in a project', async () => {
+    const body = { data: { issues: [{ documentId: 'doc-1', ...ISSUE }] } };
     const fetchMock = stubFetch(mockResponse(true, 200, body));
-
-    await expect(grammarApi.getIgnoredLints('doc-1')).resolves.toEqual(body);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/documents/doc-1/ignored-lints`, bodylessInit);
+    await expect(grammarApi.listIgnoredIssues('p-1')).resolves.toEqual(body);
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/projects/p-1/ignored-issues`, bodylessInit);
   });
 
-  it('interpolates the document id into the path', async () => {
-    const fetchMock = stubFetch(mockResponse(true, 200, { data: { ignoredLintsJson: '' } }));
-
-    await grammarApi.getIgnoredLints('doc-42');
-
-    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/documents/doc-42/ignored-lints`, bodylessInit);
-  });
-
-  it('surfaces an unauthenticated read as an ApiError', async () => {
-    stubFetch(mockResponse(false, 401, { error: { code: 'UNAUTHORIZED', message: 'Sign in required' } }));
-
-    const error: unknown = await grammarApi.getIgnoredLints('doc-1').catch((error_: unknown) => error_);
-    if (!(error instanceof ApiError)) throw new Error('expected an ApiError');
-    expect(error.status).toBe(401);
-    expect(error.code).toBe('UNAUTHORIZED');
-    expect(error.message).toBe('Sign in required');
-  });
-
-  it('propagates the parse failure when the server returns an HTML error page', async () => {
-    stubFetch(unparseableResponse(false, 504));
-
-    const error: unknown = await grammarApi.getIgnoredLints('doc-1').catch((error_: unknown) => error_);
-    expect((error as { name?: string }).name).toBe('ApiError');
-    expect((error as { status?: number }).status).toBe(504);
-    expect((error as { code?: string }).code).toBe('UNKNOWN_ERROR');
-    expect((error as Error).message).toBe('An unexpected error occurred');
-  });
-});
-
-describe('grammarApi.putIgnoredLints', () => {
-  const originalFetch = globalThis.fetch;
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  it('PUTs the blob as a JSON body and resolves with nothing', async () => {
-    const fetchMock = stubFetch(mockResponse(true, 200, { data: { ignoredLintsJson: '{"h1":true}' } }));
-
-    await expect(grammarApi.putIgnoredLints('doc-1', '{"h1":true}')).resolves.toBeUndefined();
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/documents/doc-1/ignored-lints`, {
-      method: 'PUT',
-      body: JSON.stringify({ ignoredLintsJson: '{"h1":true}' }),
+  it('POSTs one issue, and only the fields that identify it', async () => {
+    const fetchMock = stubFetch(mockResponse(true, 201, { data: { documentId: 'doc-1', ...ISSUE } }));
+    const withMore = { ...ISSUE, documentId: 'doc-1' };
+    await expect(grammarApi.addIgnoredIssue('doc-1', withMore)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE_URL}/api/documents/doc-1/ignored-issues`, {
+      method: 'POST',
+      body: JSON.stringify(ISSUE),
       credentials: 'include',
       cache: 'no-store',
       headers: jsonHeaders,
     });
   });
 
-  it('double-encodes the blob, so the payload stays a single JSON string field', async () => {
-    const fetchMock = stubFetch(mockResponse(true, 200, { data: { ignoredLintsJson: '' } }));
-
-    await grammarApi.putIgnoredLints('doc-1', '{"a":1}');
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.body).toBe(String.raw`{"ignoredLintsJson":"{\"a\":1}"}`);
-    expect(init.method).toBe('PUT');
-  });
-
-  it('surfaces an oversized-blob rejection as an ApiError', async () => {
-    stubFetch(mockResponse(false, 413, { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Ignored-lints blob too large' } }));
-
-    const error: unknown = await grammarApi.putIgnoredLints('doc-1', '{}').catch((error_: unknown) => error_);
-    if (!(error instanceof ApiError)) throw new Error('expected an ApiError');
-    expect(error.status).toBe(413);
-    expect(error.code).toBe('PAYLOAD_TOO_LARGE');
-    expect(error.message).toBe('Ignored-lints blob too large');
-  });
-
-  it('reports an ApiError carrying the status when the server returns an HTML error page', async () => {
-    // REWRITTEN with the transport fix. The body is now parsed only AFTER the response.ok check,
-    // and defensively, so a proxy's HTML error page yields an ApiError with the real status rather
-    // than a bare SyntaxError. The previous assertion — that `code` was undefined — documented
-    // precisely the defect: the caller lost the status exactly when the failure was infrastructural.
+  it('surfaces a refusal, and an HTML error page, as an ApiError with its status', async () => {
+    stubFetch(mockResponse(false, 403, { error: { code: 'FORBIDDEN', message: 'Permission denied' } }));
+    await expect(grammarApi.addIgnoredIssue('doc-1', ISSUE)).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
     stubFetch(unparseableResponse(false, 502));
-
-    const error: unknown = await grammarApi.putIgnoredLints('doc-1', '{}').catch((error_: unknown) => error_);
-    expect((error as { name?: string }).name).toBe('ApiError');
-    expect((error as { status?: number }).status).toBe(502);
-    expect((error as { code?: string }).code).toBe('UNKNOWN_ERROR');
-    expect((error as Error).message).toBe('An unexpected error occurred');
+    await expect(grammarApi.listIgnoredIssues('p-1')).rejects.toMatchObject({ name: 'ApiError', status: 502 });
   });
 });

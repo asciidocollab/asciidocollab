@@ -24,6 +24,10 @@ interface EditorBannersProperties {
   notCoEditableType?: boolean;
   /** A display message when the inline blame gutter's load was refused, or null/undefined for none. */
   blameError?: string | null;
+  /** What went wrong with the issues the reader ignored, or null/undefined for nothing. */
+  ignoredIssuesProblem?: string | null;
+  /** Puts that message away. */
+  onDismissIgnoredIssuesProblem?: () => void;
   /** That an agent deleted or moved this file without approval, or null/undefined for none. */
   agentFileNotice?: AgentFileNotice | null;
   /** Puts the agent's notice away. */
@@ -113,6 +117,25 @@ function AgentFileBanner({ notice, onDismiss }: { notice: AgentFileNotice; onDis
   );
 }
 
+/** What {@link IgnoredIssuesBanner} shows. */
+interface IgnoredIssuesBannerProperties {
+  /** What went wrong, in words for the reader; nothing is shown without it. */
+  problem?: string | null;
+  /** Puts the message away. */
+  onDismiss?: () => void;
+}
+
+/** Says that ignored grammar issues could not be loaded or saved, until it is dismissed. */
+export function IgnoredIssuesBanner({ problem, onDismiss }: IgnoredIssuesBannerProperties) {
+  if (!problem) return null;
+  return (
+    <div role="status" data-testid="ignored-issues-banner" className={WARNING_CLASS}>
+      <span>{problem}</span>
+      <Button size="compact" variant="outline" onClick={onDismiss}>Dismiss</Button>
+    </div>
+  );
+}
+
 /** Notification strips rendered above the editor canvas. */
 export function EditorBanners({
   connectionState,
@@ -121,6 +144,8 @@ export function EditorBanners({
   collabUnavailable,
   notCoEditableType,
   blameError,
+  ignoredIssuesProblem,
+  onDismissIgnoredIssuesProblem,
   agentFileNotice,
   onDismissAgentFileNotice,
 }: EditorBannersProperties) {
@@ -138,6 +163,7 @@ export function EditorBanners({
           <span>{blameError}</span>
         </div>
       )}
+      <IgnoredIssuesBanner problem={ignoredIssuesProblem} onDismiss={onDismissIgnoredIssuesProblem} />
       {agentFileNotice && <AgentFileBanner notice={agentFileNotice} onDismiss={onDismissAgentFileNotice} />}
     </>
   );

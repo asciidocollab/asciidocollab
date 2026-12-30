@@ -154,3 +154,18 @@ describe('EditorBanners — an agent deleted or moved the open file', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('EditorBanners ignored issues', () => {
+  test('says what went wrong with ignoring an issue until it is dismissed', () => {
+    const dismiss = jest.fn();
+    render(<EditorBanners ignoredIssuesProblem="Could not be ignored." onDismissIgnoredIssuesProblem={dismiss} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Could not be ignored.');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  test('shows nothing while nothing went wrong', () => {
+    render(<EditorBanners ignoredIssuesProblem={null} />);
+    expect(screen.queryByTestId('ignored-issues-banner')).not.toBeInTheDocument();
+  });
+});

@@ -1,27 +1,27 @@
-Harper 2.7.0 contains these Rust crates, unchanged. The source of each is at
+Harper 3.2.0 contains these Rust crates, unchanged. The source of each is at
 https://crates.io/crates/<name>/<version>.
 
 --- adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
     allocator-api2 0.2.21 (MIT OR Apache-2.0)
-    dtoa 1.0.10 (MIT OR Apache-2.0)
-    fastrand 2.3.0 (Apache-2.0 OR MIT)
+    dtoa 1.0.11 (MIT OR Apache-2.0)
+    fastrand 2.5.0 (Apache-2.0 OR MIT)
     futures-lite 2.6.1 (Apache-2.0 OR MIT)
-    itoa 1.0.15 (MIT OR Apache-2.0)
+    itoa 1.0.18 (MIT OR Apache-2.0)
+    lazy_static 1.5.1 (MIT OR Apache-2.0)
     once_cell 1.21.4 (MIT OR Apache-2.0)
     parking 2.2.1 (Apache-2.0 OR MIT)
-    pin-project-lite 0.2.16 (Apache-2.0 OR MIT)
-    portable-atomic 1.11.1 (Apache-2.0 OR MIT)
-    rustc-hash 2.1.1 (Apache-2.0 OR MIT)
-    serde 1.0.228 (MIT OR Apache-2.0)
+    pin-project-lite 0.2.17 (Apache-2.0 OR MIT)
+    portable-atomic 1.15.0 (Apache-2.0 OR MIT)
+    rustc-hash 2.1.3 (Apache-2.0 OR MIT)
+    serde 1.0.229 (MIT OR Apache-2.0)
     serde_bytes 0.11.19 (MIT OR Apache-2.0)
-    serde_core 1.0.228 (MIT OR Apache-2.0)
-    serde_json 1.0.150 (MIT OR Apache-2.0)
-    thin-vec 0.2.16 (MIT OR Apache-2.0)
+    serde_core 1.0.229 (MIT OR Apache-2.0)
+    serde_json 1.0.154 (MIT OR Apache-2.0)
+    thin-vec 0.2.21 (MIT OR Apache-2.0)
     thiserror 1.0.69 (MIT OR Apache-2.0)
-    thiserror 2.0.18 (MIT OR Apache-2.0)
+    thiserror 2.0.21 (MIT OR Apache-2.0)
     typed-path 0.12.3 (MIT OR Apache-2.0)
-    utf-8 0.7.6 (MIT OR Apache-2.0)
-    zmij 1.0.2 (MIT)
+    zmij 1.0.23 (MIT)
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -75,10 +75,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- aho-corasick 1.1.3 (Unlicense OR MIT)
-    byteorder 1.5.0 (Unlicense OR MIT)
+--- aho-corasick 1.1.5 (Unlicense OR MIT)
     fst 0.4.7 (Unlicense/MIT)
-    memchr 2.7.5 (Unlicense OR MIT)
+    memchr 2.8.3 (Unlicense OR MIT)
     walkdir 2.5.0 (Unlicense/MIT)
 
 The MIT License (MIT)
@@ -103,7 +102,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---- ammonia 4.1.2 (MIT OR Apache-2.0)
+--- ammonia 4.2.4 (MIT OR Apache-2.0)
 
 Copyright (c) 2015-2022 The ammonia Developers
 
@@ -128,12 +127,12 @@ SOFTWARE.
 --- anstream 1.0.0 (MIT OR Apache-2.0)
     anstyle 1.0.14 (MIT OR Apache-2.0)
     anstyle-parse 1.0.0 (MIT OR Apache-2.0)
-    anstyle-query 1.1.3 (MIT OR Apache-2.0)
-    clap 4.6.1 (MIT OR Apache-2.0)
-    clap_builder 4.6.0 (MIT OR Apache-2.0)
-    clap_lex 1.0.0 (MIT OR Apache-2.0)
-    colorchoice 1.0.4 (MIT OR Apache-2.0)
-    is_terminal_polyfill 1.70.1 (MIT OR Apache-2.0)
+    anstyle-query 1.1.5 (MIT OR Apache-2.0)
+    clap 4.6.7 (MIT OR Apache-2.0)
+    clap_builder 4.6.7 (MIT OR Apache-2.0)
+    clap_lex 1.1.1 (MIT OR Apache-2.0)
+    colorchoice 1.0.5 (MIT OR Apache-2.0)
+    is_terminal_polyfill 1.70.2 (MIT OR Apache-2.0)
     serde_spanned 0.6.9 (MIT OR Apache-2.0)
     toml 0.8.23 (MIT OR Apache-2.0)
     toml_datetime 0.6.11 (MIT OR Apache-2.0)
@@ -212,15 +211,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- bitflags 2.11.0 (MIT OR Apache-2.0)
-    getopts 0.2.23 (MIT OR Apache-2.0)
-    log 0.4.29 (MIT OR Apache-2.0)
+--- bitflags 2.13.2 (MIT OR Apache-2.0)
+    getopts 0.2.24 (MIT OR Apache-2.0)
+    log 0.4.34 (MIT OR Apache-2.0)
     num-complex 0.4.6 (MIT OR Apache-2.0)
-    num-integer 0.1.46 (MIT OR Apache-2.0)
+    num-integer 0.1.47 (MIT OR Apache-2.0)
     num-traits 0.2.19 (MIT OR Apache-2.0)
-    regex 1.12.3 (MIT OR Apache-2.0)
-    regex-automata 0.4.13 (MIT OR Apache-2.0)
-    regex-syntax 0.8.5 (MIT OR Apache-2.0)
+    regex 1.13.1 (MIT OR Apache-2.0)
+    regex-automata 0.4.18 (MIT OR Apache-2.0)
+    regex-syntax 0.8.11 (MIT OR Apache-2.0)
 
 Copyright (c) 2014 The Rust Project Developers
 
@@ -248,7 +247,33 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- bumpalo 3.19.0 (MIT OR Apache-2.0)
+--- boxcar 0.2.14 (MIT)
+    ecow 0.2.6 (MIT OR Apache-2.0)
+    half 2.7.1 (MIT OR Apache-2.0)
+    unicode-math-class 0.1.0 (MIT OR Apache-2.0)
+    unscanny 0.1.0 (MIT OR Apache-2.0)
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--- bumpalo 3.20.3 (MIT OR Apache-2.0)
 
 Copyright (c) 2019 Nick Fitzgerald
 
@@ -314,7 +339,7 @@ No license file in the crate. Authors: laggui, nathanielsimard. The texts of the
 
 No license file in the crate. Authors: nathanielsimard. The texts of the MIT License and the Apache License 2.0 are in this file.
 
---- bytemuck 1.24.0 (Zlib OR Apache-2.0 OR MIT)
+--- bytemuck 1.25.2 (Zlib OR Apache-2.0 OR MIT)
 
 MIT License
 
@@ -326,7 +351,7 @@ The above copyright notice and this permission notice (including the next paragr
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
---- cached 0.59.0 (MIT)
+--- cached 2.0.2 (MIT)
 
 Copyrights in the "cached" project are retained by their contributors. No
 copyright assignment is required to contribute to the "cached" project.
@@ -357,7 +382,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- cached_proc_macro_types 0.1.1 (MIT)
+--- cached_proc_macro_types 1.0.0 (MIT)
 
 MIT License
 
@@ -381,11 +406,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- cfg-if 1.0.1 (MIT OR Apache-2.0)
-    js-sys 0.3.98 (MIT OR Apache-2.0)
-    wasm-bindgen 0.2.121 (MIT OR Apache-2.0)
-    wasm-bindgen-futures 0.4.71 (MIT OR Apache-2.0)
-    wasm-bindgen-shared 0.2.121 (MIT OR Apache-2.0)
+--- cfg-if 1.0.5 (MIT OR Apache-2.0)
+    js-sys 0.3.106 (MIT OR Apache-2.0)
+    wasm-bindgen 0.2.129 (MIT OR Apache-2.0)
+    wasm-bindgen-futures 0.4.79 (MIT OR Apache-2.0)
+    wasm-bindgen-shared 0.2.129 (MIT OR Apache-2.0)
 
 Copyright (c) 2014 Alex Crichton
 
@@ -413,7 +438,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- chrono 0.4.44 (MIT OR Apache-2.0)
+--- chrono 0.4.45 (MIT OR Apache-2.0)
 
 Rust-chrono is dual-licensed under The MIT License [1] and
 Apache 2.0 License [2]. Copyright (c) 2014--2026, Kang Seonghoon and
@@ -655,8 +680,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~
 
---- colored 3.0.0 (MPL-2.0)
-    cssparser 0.35.0 (MPL-2.0)
+--- colored 3.1.1 (MPL-2.0)
+    cssparser 0.38.0 (MPL-2.0)
     dtoa-short 0.3.5 (MPL-2.0)
 
 Mozilla Public License Version 2.0
@@ -1092,7 +1117,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- crc32fast 1.5.0 (MIT OR Apache-2.0)
+--- crc32fast 1.5.2 (MIT OR Apache-2.0)
 
 MIT License
 
@@ -1116,9 +1141,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- crossbeam-deque 0.8.6 (MIT OR Apache-2.0)
-    crossbeam-epoch 0.9.18 (MIT OR Apache-2.0)
-    crossbeam-utils 0.8.21 (MIT OR Apache-2.0)
+--- crossbeam-deque 0.8.8 (MIT OR Apache-2.0)
+    crossbeam-epoch 0.9.21 (MIT OR Apache-2.0)
+    crossbeam-utils 0.8.23 (MIT OR Apache-2.0)
 
 The MIT License (MIT)
 
@@ -1172,7 +1197,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- data-encoding 2.9.0 (MIT)
+--- data-encoding 2.11.1 (MIT)
 
 The MIT License (MIT)
 
@@ -1198,7 +1223,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --- derive_more 1.0.0 (MIT)
-    derive_more 2.0.1 (MIT)
+    derive_more 2.1.1 (MIT)
 
 The MIT License (MIT)
 
@@ -1222,33 +1247,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- ecow 0.2.5 (MIT OR Apache-2.0)
-    half 2.7.1 (MIT OR Apache-2.0)
-    unicode-math-class 0.1.0 (MIT OR Apache-2.0)
-    unscanny 0.1.0 (MIT OR Apache-2.0)
-
-MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
---- either 1.15.0 (MIT OR Apache-2.0)
-    itertools 0.14.0 (MIT OR Apache-2.0)
+--- either 1.19.0 (MIT OR Apache-2.0)
+    itertools 0.15.0 (MIT OR Apache-2.0)
     maplit 1.0.2 (MIT/Apache-2.0)
     rawpointer 0.2.1 (MIT/Apache-2.0)
 
@@ -1278,11 +1278,11 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- embassy-futures 0.1.1 (MIT OR Apache-2.0)
+--- embassy-futures 0.1.2 (MIT OR Apache-2.0)
 
 No license file in the crate. The texts of the MIT License and the Apache License 2.0 are in this file.
 
---- equivalent 1.0.2 (Apache-2.0 OR MIT)
+--- equivalent 1.0.3 (Apache-2.0 OR MIT)
 
 Copyright (c) 2016--2023
 
@@ -1340,9 +1340,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- flate2 1.1.5 (MIT OR Apache-2.0)
+--- flate2 1.1.10 (MIT OR Apache-2.0)
 
-Copyright (c) 2014-2025 Alex Crichton
+Copyright (c) 2014-2026 Alex Crichton
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1415,7 +1415,7 @@ the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 
---- form_urlencoded 1.2.1 (MIT OR Apache-2.0)
+--- form_urlencoded 1.2.2 (MIT OR Apache-2.0)
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -1443,39 +1443,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- futf 0.1.5 (MIT / Apache-2.0)
-    tendril 0.4.3 (MIT/Apache-2.0)
-
-Copyright (c) 2015 Keegan McAllister
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
---- futures-core 0.3.32 (MIT OR Apache-2.0)
-    futures-io 0.3.32 (MIT OR Apache-2.0)
-    futures-task 0.3.32 (MIT OR Apache-2.0)
-    futures-util 0.3.32 (MIT OR Apache-2.0)
+--- futures-core 0.3.34 (MIT OR Apache-2.0)
+    futures-io 0.3.34 (MIT OR Apache-2.0)
+    futures-task 0.3.34 (MIT OR Apache-2.0)
+    futures-util 0.3.34 (MIT OR Apache-2.0)
 
 Copyright (c) 2016 Alex Crichton
 Copyright (c) 2017 The Tokio Authors
@@ -1533,9 +1504,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- html5ever 0.35.0 (MIT OR Apache-2.0)
-    markup5ever 0.35.0 (MIT OR Apache-2.0)
-    web_atoms 0.1.3 (MIT OR Apache-2.0)
+--- html5ever 0.40.1 (MIT OR Apache-2.0)
+    markup5ever 0.40.0 (MIT OR Apache-2.0)
+    web_atoms 0.3.0 (MIT OR Apache-2.0)
 
 Copyright (c) 2014 The html5ever Project Developers
 
@@ -1563,21 +1534,21 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- icu_collections 2.0.0 (Unicode-3.0)
-    icu_locale_core 2.0.0 (Unicode-3.0)
-    icu_normalizer 2.0.0 (Unicode-3.0)
-    icu_normalizer_data 2.0.0 (Unicode-3.0)
-    icu_properties 2.0.1 (Unicode-3.0)
-    icu_properties_data 2.0.1 (Unicode-3.0)
-    icu_provider 2.0.0 (Unicode-3.0)
-    litemap 0.8.0 (Unicode-3.0)
-    potential_utf 0.1.2 (Unicode-3.0)
-    tinystr 0.8.1 (Unicode-3.0)
-    writeable 0.6.1 (Unicode-3.0)
-    yoke 0.8.0 (Unicode-3.0)
-    zerofrom 0.1.6 (Unicode-3.0)
-    zerotrie 0.2.2 (Unicode-3.0)
-    zerovec 0.11.2 (Unicode-3.0)
+--- icu_collections 2.3.0 (Unicode-3.0)
+    icu_locale_core 2.3.0 (Unicode-3.0)
+    icu_normalizer 2.3.0 (Unicode-3.0)
+    icu_normalizer_data 2.3.0 (Unicode-3.0)
+    icu_properties 2.3.0 (Unicode-3.0)
+    icu_properties_data 2.3.0 (Unicode-3.0)
+    icu_provider 2.3.1 (Unicode-3.0)
+    litemap 0.8.3 (Unicode-3.0)
+    potential_utf 0.1.6 (Unicode-3.0)
+    tinystr 0.8.4 (Unicode-3.0)
+    writeable 0.6.4 (Unicode-3.0)
+    yoke 0.8.3 (Unicode-3.0)
+    zerofrom 0.1.8 (Unicode-3.0)
+    zerotrie 0.2.5 (Unicode-3.0)
+    zerovec 0.11.8 (Unicode-3.0)
 
 UNICODE LICENSE V3
 
@@ -1626,11 +1597,11 @@ SPDX-License-Identifier: Unicode-3.0
 Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
---- idna 1.0.3 (MIT OR Apache-2.0)
-    percent-encoding 2.3.1 (MIT OR Apache-2.0)
-    url 2.5.4 (MIT OR Apache-2.0)
+--- idna 1.1.0 (MIT OR Apache-2.0)
+    percent-encoding 2.3.2 (MIT OR Apache-2.0)
+    url 2.5.8 (MIT OR Apache-2.0)
 
-Copyright (c) 2013-2022 The rust-url developers
+Copyright (c) 2013-2025 The rust-url developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1656,7 +1627,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- idna_adapter 1.2.1 (Apache-2.0 OR MIT)
+--- idna_adapter 1.2.2 (Apache-2.0 OR MIT)
 
 Copyright (c) The rust-url developers
 
@@ -1684,39 +1655,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- indexmap 2.13.1 (Apache-2.0 OR MIT)
+--- indexmap 2.14.2 (Apache-2.0 OR MIT)
 
 Copyright (c) 2016--2017
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
---- lazy_static 1.5.0 (MIT OR Apache-2.0)
-    rayon 1.12.0 (MIT OR Apache-2.0)
-    rayon-core 1.13.0 (MIT OR Apache-2.0)
-
-Copyright (c) 2010 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1752,7 +1693,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
---- libm 0.2.15 (MIT)
+--- libm 0.2.16 (MIT)
 
 rust-lang/libm as a whole is available for use under the MIT license:
 
@@ -2013,33 +1954,10 @@ have been licensed under extremely permissive terms.
 
 Copyright notices are retained in src/* files where relevant.
 
---- libz-rs-sys 0.5.5 (Zlib)
-    zlib-rs 0.5.5 (Zlib)
-
-(C) 2024 Trifecta Tech Foundation
-
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-
-3. This notice may not be removed or altered from any source distribution.
-
 --- lock_api 0.4.14 (MIT OR Apache-2.0)
     parking_lot 0.12.5 (MIT OR Apache-2.0)
     parking_lot_core 0.9.12 (MIT OR Apache-2.0)
-    thread_local 1.1.9 (MIT OR Apache-2.0)
+    thread_local 1.1.10 (MIT OR Apache-2.0)
 
 Copyright (c) 2016 The Rust Project Developers
 
@@ -2067,7 +1985,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- lru 0.18.0 (MIT)
+--- lru 0.18.5 (MIT)
 
 MIT License
 
@@ -2091,11 +2009,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- mac 0.1.1 (MIT/Apache-2.0)
-
-No license file in the crate. Authors: Jonathan Reem. The texts of the MIT License and the Apache License 2.0 are in this file.
-
---- matrixmultiply 0.3.10 (MIT/Apache-2.0)
+--- matrixmultiply 0.3.11 (MIT/Apache-2.0)
 
 Copyright (c) 2016 - 2023 Ulrik Sverdrup "bluss"
 Copyirhgt (c) 2018 R. Janis Goldschmidt
@@ -2125,7 +2039,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0)
+--- miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0)
 
 MIT License
 
@@ -2183,7 +2097,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --- new_debug_unreachable 1.0.6 (MIT)
-    ordered-float 5.3.0 (MIT)
+    ordered-float 5.5.0 (MIT)
 
 Copyright (c) 2015 Jonathan Reem
 
@@ -2211,8 +2125,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- phf 0.11.3 (MIT)
-    phf_shared 0.11.3 (MIT)
+--- phf 0.14.0 (MIT)
+    phf_shared 0.14.0 (MIT)
 
 The MIT License (MIT)
 
@@ -2312,9 +2226,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---- rand 0.9.2 (MIT OR Apache-2.0)
+--- rand 0.9.5 (MIT OR Apache-2.0)
     rand_chacha 0.9.0 (MIT OR Apache-2.0)
-    rand_core 0.9.3 (MIT OR Apache-2.0)
+    rand_core 0.9.5 (MIT OR Apache-2.0)
 
 Copyright 2018 Developers of the Rand project
 Copyright (c) 2014 The Rust Project Developers
@@ -2371,8 +2285,37 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- rmp 0.8.14 (MIT)
-    rmp-serde 1.3.0 (MIT)
+--- rayon 1.12.0 (MIT OR Apache-2.0)
+    rayon-core 1.13.0 (MIT OR Apache-2.0)
+
+Copyright (c) 2010 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--- rmp 0.8.15 (MIT)
+    rmp-serde 1.3.1 (MIT)
 
 MIT License
 
@@ -2397,6 +2340,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --- rs-conllu 0.3.0 (MIT OR Apache-2.0)
+    siphasher 1.0.4 (MIT OR Apache-2.0)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -2416,7 +2360,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- ruzstd 0.8.3 (MIT)
+--- ruzstd 0.9.1 (MIT)
 
 MIT License
 
@@ -2538,7 +2482,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---- simd-adler32 0.3.7 (MIT)
+--- simd-adler32 0.3.10 (MIT)
 
 MIT License
 
@@ -2562,17 +2506,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- siphasher 1.0.1 (MIT/Apache-2.0)
-
-Copyright 2012-2016 The Rust Project Developers.
-Copyright 2016-2024 Frank Denis.
-
-Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
-option.
-
---- slab 0.4.11 (MIT)
+--- slab 0.4.12 (MIT)
 
 Copyright (c) 2019 Carl Lerche
 
@@ -2600,7 +2534,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- smallvec 1.15.1 (MIT OR Apache-2.0)
+--- smallvec 1.16.3 (MIT OR Apache-2.0)
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -2628,7 +2562,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- spin 0.10.0 (MIT)
+--- spin 0.10.1 (MIT)
     zip 8.6.0 (MIT)
 
 The MIT License (MIT)
@@ -2653,7 +2587,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- stable_deref_trait 1.2.0 (MIT/Apache-2.0)
+--- stable_deref_trait 1.2.1 (MIT OR Apache-2.0)
 
 Copyright (c) 2017 Robert Grosse
 
@@ -2681,7 +2615,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- string_cache 0.8.9 (MIT OR Apache-2.0)
+--- string_cache 0.11.0 (MIT OR Apache-2.0)
 
 Copyright (c) 2012-2013 Mozilla Foundation
 
@@ -2759,6 +2693,34 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+--- tendril 0.5.1 (MIT OR Apache-2.0)
+
+Copyright (c) 2015 Keegan McAllister
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
 --- tracing 0.1.44 (MIT)
     tracing-core 0.1.36 (MIT)
     tracing-subscriber 0.3.23 (MIT)
@@ -2817,7 +2779,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- twox-hash 2.1.2 (MIT)
+--- twox-hash 2.1.5 (MIT)
 
 The MIT License (MIT)
 
@@ -2847,9 +2809,9 @@ SOFTWARE.
 
 No license file in the crate. Authors: The Typst Project Developers. The texts of the MIT License and the Apache License 2.0 are in this file.
 
---- unicase 2.8.1 (MIT OR Apache-2.0)
+--- unicase 2.10.0 (MIT OR Apache-2.0)
 
-Copyright (c) 2014-2017 Sean McArthur
+Copyright (c) 2014-2026 Sean McArthur
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -2869,7 +2831,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
---- unicode-blocks 0.1.9 (MIT)
+--- unicode-blocks 0.1.10 (MIT)
 
 MIT License
 
@@ -2893,7 +2855,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- unicode-ident 1.0.18 ((MIT OR Apache-2.0) AND Unicode-3.0)
+--- unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0)
 
 Apache License
                         Version 2.0, January 2004
@@ -3166,7 +3128,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- unicode-segmentation 1.12.0 (MIT OR Apache-2.0)
+--- unicode-segmentation 1.13.3 (MIT OR Apache-2.0)
     unicode-width 0.2.2 (MIT OR Apache-2.0)
 
 Copyright (c) 2015 The Rust Project Developers
@@ -3275,7 +3237,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- uuid 1.23.0 (Apache-2.0 OR MIT)
+--- uuid 1.28.0 (Apache-2.0 OR MIT)
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -3328,7 +3290,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- winnow 0.7.12 (MIT)
+--- winnow 0.7.15 (MIT)
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -3349,7 +3311,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
---- zerocopy 0.8.26 (BSD-2-Clause OR Apache-2.0 OR MIT)
+--- zerocopy 0.8.63 (BSD-2-Clause OR Apache-2.0 OR MIT)
 
 Copyright 2023 The Fuchsia Authors
 
@@ -3377,7 +3339,29 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
---- zopfli 0.8.3 (Apache-2.0)
+--- zlib-rs 0.6.8 (Zlib)
+
+(C) 2024 Trifecta Tech Foundation
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+--- zopfli 0.8.4 (Apache-2.0)
 
 Apache License
                            Version 2.0, January 2004

@@ -11,7 +11,7 @@ export type { EditorPreferencesRepository } from './user/editor-preferences.repo
 export type { ProjectRepository, PaginationParameters, PaginatedProjects } from './project/project.repository';
 export type { ProjectMemberRepository } from './project/project-member.repository';
 export type { ProjectDictionaryRepository } from './grammar/project-dictionary.repository';
-export type { IgnoredLintRepository } from './grammar/ignored-lint.repository';
+export type { IgnoredIssueRepository } from './grammar/ignored-issue.repository';
 export type { TemplateRepository } from './project/template.repository';
 export type { GitRepositoryRepository, RefreshedSyncStatusFields } from './project/git-repository.repository';
 export type { CollaborationSessionRepository } from './project/collaboration-session.repository';

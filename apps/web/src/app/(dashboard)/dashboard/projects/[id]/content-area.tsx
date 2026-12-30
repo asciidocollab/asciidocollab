@@ -1,4 +1,5 @@
 'use client';
+import type { UseIgnoredIssues } from '@/hooks/use-ignored-issues';
 import type { ComponentProps } from 'react';
 import { isThemeFilePath } from '@asciidocollab/shared';
 import { AsciiDocEditor, type EditorGrammarState } from '@/components/editor/asciidoc-editor';
@@ -57,6 +58,8 @@ interface ContentAreaProperties {
   projectOptions?: Readonly<Record<string, string>>;
   /** Project document language (ISO 639-1) driving the spellchecker, or null when unset. */
   projectLanguage: string | null;
+  /** The grammar issues the user ignored in the project, kept while files are opened and closed. */
+  ignoredIssues: UseIgnoredIssues;
   onScrollLine?: (line: number) => void;
   onSelectionLine?: (line: number) => void;
   onLineClick?: (line: number) => void;
@@ -162,6 +165,7 @@ export function ContentArea({
   auxiliaryTextCache,
   projectOptions,
   projectLanguage,
+  ignoredIssues,
   onScrollLine,
   onSelectionLine,
   onLineClick,
@@ -274,6 +278,7 @@ export function ContentArea({
       onGrammarStateChange={onGrammarStateChange}
       isAsciiDoc={isAsciiDocFile(selectedFile.nodeName)}
       spellcheckLanguage={projectLanguage}
+      ignoredIssues={ignoredIssues}
       onScrollLine={onScrollLine}
       onSelectionLine={onSelectionLine}
       onLineClick={onLineClick}

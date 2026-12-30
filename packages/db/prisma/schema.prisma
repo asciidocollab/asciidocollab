@@ -278,7 +278,7 @@ model User {
   emailVerificationTokens EmailVerificationToken[]
   sentInvitations         UserInvitation[]         @relation("InvitedBy")
   keyBindings             UserKeyBinding[]
-  ignoredLints            IgnoredLint[]
+  ignoredIssues           IgnoredIssue[]
   editorPreferences       EditorPreferences?
   authoredReviewComments  ReviewComment[]          @relation("ReviewAuthor")
   assignedReviewItems     ReviewComment[]          @relation("ReviewAssignee")
@@ -364,7 +364,7 @@ model FileNode {
   document            Document?
   asset               Asset?
   mainFileForProjects Project[]       @relation("ProjectMainFile")
-  ignoredLints        IgnoredLint[]
+  ignoredIssues       IgnoredIssue[]
   binarySuggestions   ReviewComment[] @relation("ReviewTargetFile")
 
   @@unique([projectId, path])
@@ -830,21 +830,26 @@ model ProjectDictionaryTerm {
   @@map("project_dictionary_terms")
 }
 
-// A single author's private set of dismissed grammar issues for one document (feature 042 / US6). The
-// blob is exactly harper.js `exportIgnoredLints()` output — privacy-hashed, NOT raw prose — stored and
-// round-tripped verbatim, one row per (user, document). documentId reuses the FileNode id concept.
-model IgnoredLint {
-  id               String   @id @default(uuid()) @db.Uuid
-  userId           String   @db.Uuid
-  documentId       String   @db.Uuid
-  ignoredLintsJson String   @default("")
-  updatedAt        DateTime @updatedAt
+// One grammar issue that one user ignored in one file, private to that user. It is kept in words, not in
+// the checker's own format, so an upgrade of the checker cannot invalidate it. contentKey is a hash of
+// rule, text, before and after, because the text can be longer than an index entry may be.
+model IgnoredIssue {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  documentId String   @db.Uuid
+  rule       String
+  text       String
+  before     String
+  after      String
+  contentKey String
+  createdAt  DateTime @default(now())
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   fileNode FileNode @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, documentId])
-  @@map("ignored_lints")
+  @@unique([userId, documentId, contentKey])
+  @@index([documentId])
+  @@map("ignored_issues")
 }
 
 model ReviewComment {

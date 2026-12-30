@@ -1,13 +1,13 @@
 /**
- * Grammar API client (feature 042): the project dictionary, per-user ignored lints, and project grammar
- * settings. No request or response carries document prose — only accepted terms, privacy-hashed
- * ignored-lint blobs, and settings.
+ * Grammar API client: the project dictionary, and the issues the signed-in user ignored. An ignored issue
+ * carries the flagged words and a few around them; nothing else of a document is sent.
  */
 import { apiRequest } from '@/lib/api/transport';
 import type {
   DictionaryListDto,
   DictionaryTermDto,
-  IgnoredLintsDto,
+  IgnoredIssue,
+  IgnoredIssueListDto,
 } from '@asciidocollab/shared';
 
 export const grammarApi = {
@@ -32,16 +32,16 @@ export const grammarApi = {
     await apiRequest(`/api/projects/${projectId}/dictionary/${termId}`, { method: 'DELETE' });
   },
 
-  /** Fetch the caller's privacy-hashed ignored-lints blob for a document (empty string when none). */
-  async getIgnoredLints(documentId: string): Promise<{ /** The caller's ignored-lints blob. */ data: IgnoredLintsDto }> {
-    return apiRequest(`/api/documents/${documentId}/ignored-lints`);
+  /** Fetch the issues the caller ignored in every file of a project. */
+  async listIgnoredIssues(projectId: string): Promise<{ /** The caller's ignored issues. */ data: IgnoredIssueListDto }> {
+    return apiRequest(`/api/projects/${projectId}/ignored-issues`);
   },
 
-  /** Replace the caller's ignored-lints blob for a document (full upsert). */
-  async putIgnoredLints(documentId: string, ignoredLintsJson: string): Promise<void> {
-    await apiRequest(`/api/documents/${documentId}/ignored-lints`, {
-      method: 'PUT',
-      body: JSON.stringify({ ignoredLintsJson }),
+  /** Ignore one issue in a document for the caller; ignoring it again changes nothing. */
+  async addIgnoredIssue(documentId: string, { rule, text, before, after }: IgnoredIssue): Promise<void> {
+    await apiRequest(`/api/documents/${documentId}/ignored-issues`, {
+      method: 'POST',
+      body: JSON.stringify({ rule, text, before, after }),
     });
   },
 };

@@ -6,7 +6,7 @@ import { buildParser } from '@lezer/generator';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
-import { forceLinting, forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
+import { forceLinting, forEachDiagnostic, linter, type Diagnostic } from '@codemirror/lint';
 import {
   createGrammarLinter,
   readOnlyGrammarDiagnostic,
@@ -14,7 +14,14 @@ import {
   grammarRefreshEffect,
 } from '@/lib/codemirror/editor-grammar-linter';
 import type { HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
-import type { HarperWorkerClient, SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
+import {
+  createHarperWorkerClient,
+  type HarperWorkerClient,
+  type SegmentInput,
+  type SegmentLints,
+} from '@/lib/codemirror/harper/harper-worker-client';
+import type { EngineLint, HarperEngine } from '@/lib/codemirror/harper/harper-engine';
+import type { IgnoredIssue } from '@/lib/codemirror/harper/ignored-issue';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
@@ -186,8 +193,8 @@ describe('grammar diagnostics on a read-only editor', () => {
   });
 
   test('keeps Ignore, which stores a private per-user dismissal rather than editing anything', async () => {
-    // The server authorizes the ignored-lints write for any project MEMBER (`requireDocumentMember`),
-    // and the blob is scoped to the caller's own user id — so taking this away from a viewer would
+    // The server lets any project MEMBER save an ignored issue, and the record belongs to the caller
+    // alone, so taking this away from a viewer would
     // remove their only way to quieten a false positive in a document they are reading.
     const onIgnore = jest.fn();
     const view = lintingView(true, misspellingDeps(onIgnore));
@@ -243,5 +250,69 @@ describe('readOnlyGrammarDiagnostic', () => {
       message: 'no actions offered',
     } as unknown as Diagnostic);
     expect(stripped.actions).toEqual([]);
+  });
+});
+
+/** The refresh is asked for while the engine is still busy, so its answers are given by hand. */
+function busyEngineView() {
+  const answers: ((lints: EngineLint[]) => void)[] = [];
+  const engine: Partial<HarperEngine> = {
+    setup: async () => undefined,
+    lint: () => new Promise((resolve) => { answers.push(resolve); }),
+  };
+  let runs = 0;
+  let ignored: IgnoredIssue[] = [];
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: 'The wrold turns.\n',
+      extensions: [
+        langExtension,
+        createGrammarLinter({
+          client: createHarperWorkerClient(engine as HarperEngine),
+          getIgnoredIssues: () => ignored,
+        }),
+        linter(() => {
+          runs += 1;
+          return [{ from: 0, to: 3, severity: 'info', message: `run ${runs}` }];
+        }),
+      ],
+    }),
+  });
+  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  return {
+    view,
+    answers,
+    /** Changes what is ignored, which checks the passage again, and gives what the view then shows. */
+    async refresh(issues: IgnoredIssue[]): Promise<string[]> {
+      ignored = issues;
+      refreshGrammarLints(view);
+      return shown(view);
+    },
+  };
+}
+
+/** The messages the view shows once every answer given so far has arrived. */
+async function shown(view: EditorView): Promise<string[]> {
+  const diagnostics = await lintedDiagnostics(view);
+  return diagnostics.map((diagnostic) => diagnostic.message);
+}
+
+/** The misspelling as an ignored issue. */
+const IGNORED: IgnoredIssue = { rule: 'SpellCheck', text: 'wrold', before: 'The', after: 'turns.' };
+
+describe('a check that another one replaces', () => {
+  test('leaves the issues of the newer one, which needed no engine, in place', async () => {
+    const { view, answers, refresh } = busyEngineView();
+    await shown(view);
+    answers[0]([MISSPELLING]);
+    expect(await shown(view)).toEqual(['run 1', MISSPELLING.message]);
+
+    // Ignored, and taken back while the engine is still at it. The newer check never waits for the engine.
+    await refresh([IGNORED]);
+    expect(answers).toHaveLength(2);
+    expect(await refresh([])).toEqual(['run 3', MISSPELLING.message]);
+    answers[1]([]);
+    expect(await shown(view)).toEqual(['run 3', MISSPELLING.message]);
+    view.destroy();
   });
 });

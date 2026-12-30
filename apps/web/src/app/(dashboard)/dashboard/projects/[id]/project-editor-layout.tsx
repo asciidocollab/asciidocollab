@@ -14,6 +14,8 @@ import { LogoMark } from '@/components/logo';
 import { FileTree } from '@/components/file-tree/file-tree';
 import { type EditorGrammarState } from '@/components/editor/asciidoc-editor';
 import { useProjectSymbolIndex } from '@/hooks/use-project-symbol-index';
+import { IgnoredIssuesBanner } from '@/components/editor/editor-banners';
+import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
@@ -164,6 +166,7 @@ export function ProjectEditorLayout({
   );
 
   const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
+  const ignoredIssues = useIgnoredIssues(projectId, selectedFile?.nodeId ?? null);
 
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
@@ -759,6 +762,8 @@ export function ProjectEditorLayout({
             data-testid="content-panel"
           >
             <RibbonChoiceProvider>
+            {/* Above every kind of file: the save may fail after another one was opened. */}
+            <IgnoredIssuesBanner problem={ignoredIssues.saveProblem} onDismiss={ignoredIssues.dismissProblem} />
             <ContentArea
               projectOptions={projectOptions}
               selectedFile={selectedFile}
@@ -777,6 +782,7 @@ export function ProjectEditorLayout({
               assetCache={assetCache}
               auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
+              ignoredIssues={ignoredIssues}
               onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
               onLineClick={previewOpen ? handleLineClick : undefined}

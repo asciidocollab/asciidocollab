@@ -92,7 +92,7 @@ describe('createHarperEngineProxy', () => {
     const pending = engine.lint('teh cat');
     expect(worker().calls()).toEqual([
       { method: 'setDialect', dialect: 'en-GB' },
-      { method: 'lint', segmentText: 'teh cat' },
+      { method: 'lint', segmentText: 'teh cat', ignored: [] },
     ]);
 
     worker().answer(1, { method: 'lint', result: [LINT] });
@@ -102,55 +102,45 @@ describe('createHarperEngineProxy', () => {
   it('reuses the one worker across calls', async () => {
     const { engine, createWorker, worker } = makeProxy();
     const first = engine.exportWords();
-    const second = engine.exportIgnoredLints();
+    const second = engine.organizedLints('teh cat');
     worker().answer(1, { method: 'exportWords', result: ['asciidoc'] });
-    worker().answer(2, { method: 'exportIgnoredLints', result: '[]' });
+    worker().answer(2, { method: 'organizedLints', result: {} });
 
     await expect(first).resolves.toEqual(['asciidoc']);
-    await expect(second).resolves.toBe('[]');
+    await expect(second).resolves.toEqual({});
     expect(createWorker).toHaveBeenCalledTimes(1);
   });
 
-  it('carries every engine call across the boundary as plain data', async () => {
+  it('sends the ignored issues with the passage they could be in', async () => {
     const { engine, worker } = makeProxy();
-    const pending = engine.applySuggestion('teh cat', LINT, 0);
-    expect(worker().calls().at(-1)).toEqual({
-      method: 'applySuggestion',
-      segmentText: 'teh cat',
-      lint: LINT,
-      suggestionIndex: 0,
-    });
+    const ignored = [{ rule: 'SpellCheck', text: 'teh', before: '', after: 'cat' }];
+    const pending = engine.lint('teh cat', ignored);
+    expect(worker().calls().at(-1)).toEqual({ method: 'lint', segmentText: 'teh cat', ignored });
 
-    worker().answer(1, { method: 'applySuggestion', result: 'the cat' });
-    await expect(pending).resolves.toBe('the cat');
+    worker().answer(1, { method: 'lint', result: [] });
+    await expect(pending).resolves.toEqual([]);
   });
 
-  it('carries the dictionary and ignored-lint calls that answer with nothing', async () => {
+  it('carries the dictionary and rule calls that answer with nothing', async () => {
     // These are the writes: they change what the engine reports next, and the caller only needs to
     // know the worker got them. Each must still be awaited, or a `resetWords` could re-import before
     // the clear landed.
     const { engine, worker } = makeProxy();
     const calls = [
-      engine.ignore('teh cat', LINT),
       engine.importWords(['asciidoc']),
       engine.clearWords(),
-      engine.importIgnoredLints('[]'),
       engine.setLintConfig({ SpellCheck: false }),
     ];
     expect(worker().calls().slice(1)).toEqual([
-      { method: 'ignore', segmentText: 'teh cat', lint: LINT },
       { method: 'importWords', words: ['asciidoc'] },
       { method: 'clearWords' },
-      { method: 'importIgnoredLints', json: '[]' },
       { method: 'setLintConfig', config: { SpellCheck: false } },
     ]);
 
-    worker().answer(1, { method: 'ignore', result: null });
-    worker().answer(2, { method: 'importWords', result: null });
-    worker().answer(3, { method: 'clearWords', result: null });
-    worker().answer(4, { method: 'importIgnoredLints', result: null });
-    worker().answer(5, { method: 'setLintConfig', result: null });
-    await expect(Promise.all(calls)).resolves.toEqual([undefined, undefined, undefined, undefined, undefined]);
+    worker().answer(1, { method: 'importWords', result: null });
+    worker().answer(2, { method: 'clearWords', result: null });
+    worker().answer(3, { method: 'setLintConfig', result: null });
+    await expect(Promise.all(calls)).resolves.toEqual([undefined, undefined, undefined]);
   });
 
   it('returns the rule configuration and the rule descriptions the worker holds', async () => {
@@ -180,11 +170,7 @@ describe('createHarperEngineProxy', () => {
     // answers raced. Returning it anyway would hand a lint array back as a dictionary, and so on.
     await expect(crossed((engine) => engine.lint('teh cat'))).rejects.toThrow(/lint/);
     await expect(crossed((engine) => engine.organizedLints('teh cat'))).rejects.toThrow(/organizedLints/);
-    await expect(crossed((engine) => engine.applySuggestion('teh cat', LINT, 0))).rejects.toThrow(
-      /applySuggestion/,
-    );
     await expect(crossed((engine) => engine.exportWords())).rejects.toThrow(/exportWords/);
-    await expect(crossed((engine) => engine.exportIgnoredLints())).rejects.toThrow(/exportIgnoredLints/);
     await expect(crossed((engine) => engine.getLintConfig())).rejects.toThrow(/getLintConfig/);
   });
 

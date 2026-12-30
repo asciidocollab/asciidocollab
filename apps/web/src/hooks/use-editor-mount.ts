@@ -1,7 +1,7 @@
 'use client';
 import { withRenderGating } from '@/lib/asciidoc/region-scope';
 import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { EditorState, Compartment, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { refreshHeadingLevelsEffect } from '@/lib/codemirror/asciidoc-heading-levels';
@@ -26,6 +26,8 @@ import {
 } from '@/lib/codemirror/harper/harper-worker-client';
 import type { HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
 import type { GrammarDiagnostic } from '@/lib/codemirror/harper/lint-to-diagnostic';
+import { describeIssue, type IgnoredIssue } from '@/lib/codemirror/harper/ignored-issue';
+import type { IgnoredIssuesByFile } from '@/hooks/use-ignored-issues';
 import {
   createIncludedFileLinter,
   type IncludedFile,
@@ -94,6 +96,9 @@ const CROSS_FILE_LINT_ATTEMPTS = 3;
 /** Quiet period, in milliseconds, before a superseded cross-file pass tries again. */
 const CROSS_FILE_LINT_RETRY_MS = 1500;
 
+/** The ignored issues of a reader who has none; one object, so a render does not look like a change. */
+const NO_IGNORED_ISSUES: IgnoredIssuesByFile = new Map();
+
 /**
  * Quiet period, in milliseconds, after the include tree's attribute names change before the checks re-run.
  * Typing inside an attribute entry changes the defined name on every keystroke; without the wait each one
@@ -144,16 +149,18 @@ interface UseEditorMountOptions {
   grammarDialect?: GrammarDialect;
   /** The project dictionary terms to hydrate into the worker via `importWords` (so they stop being flagged). */
   dictionaryTerms?: string[];
-  /** The caller's privacy-hashed ignored-lints blob to hydrate via `importIgnoredLints` (so ignores persist). */
-  ignoredLintsBlob?: string;
+  /** The issues the reader ignored, by file; the open file's are found under {@link fileNodeId}. */
+  ignoredIssues?: IgnoredIssuesByFile;
+  /** The file node id of the open file, or null when it has none. */
+  fileNodeId?: string | null;
   /**
-   * Persist the caller's ignored-lints blob after they dismiss an issue. Omitted when there is nowhere
-   * to store it, which also removes the Ignore action — better than offering a dismissal that is
-   * forgotten on reload.
+   * Hides an issue of the open file for this reader and stores that. Omitted when there is nowhere to
+   * store it, which also removes the Ignore action — better than offering a dismissal that is forgotten
+   * on reload.
    *
-   * @param blob - The engine's re-exported blob, to be stored as-is (opaque hashes, never prose).
+   * @param issue - What identifies the issue.
    */
-  onIgnoredLintsChange?: (blob: string) => void;
+  onIgnoreIssue?: (issue: IgnoredIssue) => void;
   /** The view-local lint scope: this file (default), or the whole `include::` document. */
   lintScope?: LintScope;
   /**
@@ -327,8 +334,9 @@ export function useEditorMount({
   grammarLanguageIsEnglish = false,
   grammarDialect = DEFAULT_GRAMMAR_DIALECT,
   dictionaryTerms,
-  ignoredLintsBlob,
-  onIgnoredLintsChange,
+  ignoredIssues = NO_IGNORED_ISSUES,
+  fileNodeId = null,
+  onIgnoreIssue,
   lintScope = 'this-file',
   onGrammarDiagnostics,
   onGrammarStatusChange,
@@ -381,11 +389,18 @@ export function useEditorMount({
   onGrammarDiagnosticsReference.current = onGrammarDiagnostics;
   const onGrammarStatusChangeReference = useRef(onGrammarStatusChange);
   onGrammarStatusChangeReference.current = onGrammarStatusChange;
-  const onIgnoredLintsChangeReference = useRef(onIgnoredLintsChange);
-  onIgnoredLintsChangeReference.current = onIgnoredLintsChange;
+  const onIgnoreIssueReference = useRef(onIgnoreIssue);
+  onIgnoreIssueReference.current = onIgnoreIssue;
+  const ignoredIssuesReference = useRef(ignoredIssues);
+  ignoredIssuesReference.current = ignoredIssues;
+  const openFileIgnoredIssues = fileNodeId === null ? undefined : ignoredIssues.get(fileNodeId);
+  const openFileIgnoredIssuesReference = useRef(openFileIgnoredIssues);
+  openFileIgnoredIssuesReference.current = openFileIgnoredIssues;
   // Checks the OTHER files of the include tree for "Whole document" scope. Held across passes so its
   // per-file parse cache survives, making a re-check of an unchanged tree nearly free.
   const includedFileLinterReference = useRef<IncludedFileLinter | null>(null);
+  // Whether a check of the other files may have taken the place of the open file's, without one since.
+  const openFileDisplacedReference = useRef(false);
   // True once the engine has loaded and the grammar lint source is live; drives disabling nspell so the
   // two never double-flag a misspelling, and reverts to nspell if the engine never loads (degradation).
   const [grammarActive, setGrammarActive] = useState(false);
@@ -874,29 +889,10 @@ export function useEditorMount({
     });
   }, [spellcheckLanguage, nspellRuns, spellIgnore]);
 
-  /**
-   * Dismiss one issue for this user: tell the engine to stop reporting that lint, persist the blob it
-   * re-exports, and re-lint so the underline goes away without waiting for the next keystroke.
-   *
-   * The engine matches the lint by object identity against what it handed out, so a diagnostic that has
-   * outlived its lint (the cache was cleared and the document re-linted) is rejected. That is caught and
-   * dropped: the issue simply stays underlined, which is the honest outcome, and it can be dismissed
-   * again from the fresh diagnostic.
-   */
+  /** Dismisses one issue for this reader: the host hides and stores it, and the new list re-lints the file. */
   const ignoreGrammarIssue = useCallback((diagnostic: GrammarDiagnostic) => {
-    const client = harperClientReference.current;
-    if (!client) return;
-    void (async () => {
-      try {
-        await client.ignore(diagnostic.grammarSegmentText, diagnostic.grammarLint);
-      } catch {
-        return;
-      }
-      onIgnoredLintsChangeReference.current?.(await client.exportIgnoredLints());
-      const view = viewReference.current;
-      if (view) refreshGrammarLints(view);
-    })();
-  }, [viewReference]);
+    onIgnoreIssueReference.current?.(describeIssue(diagnostic.grammarSegmentText, diagnostic.grammarLint));
+  }, []);
 
   // Grammar-checking lifecycle: when active (enabled AND English), lazily construct the Harper worker
   // client, warm it up off the typing path, and once the engine is ready reconfigure the grammar
@@ -964,7 +960,8 @@ export function useEditorMount({
             client: activeClient,
             getDefinedAttributeNames: () => crossDocumentNamesReference.current,
             // Only offered when the host can store the dismissal; otherwise the tooltip shows fixes alone.
-            ...(onIgnoredLintsChangeReference.current === undefined ? {} : { onIgnore: ignoreGrammarIssue }),
+            getIgnoredIssues: () => openFileIgnoredIssuesReference.current ?? [],
+            ...(onIgnoreIssueReference.current === undefined ? {} : { onIgnore: ignoreGrammarIssue }),
           };
           viewReference.current.dispatch({
             effects: grammarCompartment.current.reconfigure(createGrammarLinter(deps)),
@@ -1020,25 +1017,15 @@ export function useEditorMount({
       });
   }, [grammarActive, dictionaryTerms]);
 
-  // Hydrate the caller's ignored-lints blob into the worker once grammar is active, so issues they
-  // dismissed in a previous session (or on another device) stay hidden. Re-lint after importing.
+  // Re-lint when the open file's ignored issues load or change: the document did not, so the lint plugin
+  // would otherwise wait for the next keystroke. The lint source reads the list on each run.
+  const lintedIgnoredIssues = useRef(openFileIgnoredIssues);
   useEffect(() => {
-    if (!grammarActive || !ignoredLintsBlob) return;
-    const client = harperClientReference.current;
-    if (!client) return;
-    void client
-      .importIgnoredLints(ignoredLintsBlob)
-      .then(() => {
-        const view = viewReference.current;
-        if (view) refreshGrammarLints(view);
-      })
-      .catch((error: unknown) => {
-        // Same shape as the dictionary hydration above: a rejection here silently resurrects issues the
-        // reader already dismissed, with nothing on screen to explain it.
-        // A resurrected dismissed issue must surface.
-        reportError('Failed to hydrate dismissed grammar issues into the engine.', error);
-      });
-  }, [grammarActive, ignoredLintsBlob]);
+    if (lintedIgnoredIssues.current === openFileIgnoredIssues) return;
+    lintedIgnoredIssues.current = openFileIgnoredIssues;
+    const view = viewReference.current;
+    if (grammarActive && view) refreshGrammarLints(view);
+  }, [grammarActive, openFileIgnoredIssues]);
 
   // The include tree's file list, as a value an effect can depend on. Read during render (the hook
   // re-renders on every edit, so a newly added or removed `include::` shows up promptly) and only while
@@ -1048,21 +1035,36 @@ export function useEditorMount({
     ? (projectIndexAccessor()?.tree.nodes.join('|') ?? '')
     : '';
 
+  // What is ignored in the other files, as a value an effect can depend on: the lists are built anew with
+  // each issue ignored in the open file, which says nothing about the others.
+  const otherFilesIgnored = useMemo(
+    () => JSON.stringify([...ignoredIssues].filter(([fileId]) => fileId !== fileNodeId)),
+    [ignoredIssues, fileNodeId],
+  );
+
   // "Whole document" scope: check the other files of the open file's `include::` tree and publish the
   // result to the Writing panel. It deliberately does NOT run on the local user's keystrokes — those
   // change only the open file, whose issues come from the live editor lint — so the trigger set is
   // entering the scope, the engine becoming ready, the tree's file list changing, a collaborator
-  // touching a project file, and the attribute names the tree defines changing. Combined with the linter's per-file parse cache and the worker's
+  // touching a project file, the ignored issues of the other files arriving, and the attribute names the tree defines changing. Combined with the linter's per-file parse cache and the worker's
   // per-segment result cache, a repeat pass over an unchanged tree costs a few map lookups.
   useEffect(() => {
+    /** Checks the open file again if a pass over the other files was cut short after taking its place. */
+    const restoreOpenFile = (): void => {
+      const view = viewReference.current;
+      if (openFileDisplacedReference.current && view) refreshGrammarLints(view);
+      openFileDisplacedReference.current = false;
+    };
     if (!documentScopeWanted) {
       resetDocumentScope();
+      restoreOpenFile();
       return;
     }
     const client = harperClientReference.current;
     const index = projectIndexAccessor();
     if (!client || !index) {
       resetDocumentScope();
+      restoreOpenFile();
       return;
     }
 
@@ -1081,6 +1083,7 @@ export function useEditorMount({
     };
     if (!nodes.includes(openFileId)) {
       setDocumentScope({ state: 'outside-main', fileCount: 0, issues: [], reveal: null });
+      restoreOpenFile();
       return;
     }
 
@@ -1094,10 +1097,12 @@ export function useEditorMount({
     }
     if (files.length === 0) {
       setDocumentScope({ state: 'alone', fileCount: 0, issues: [], reveal: null });
+      restoreOpenFile();
       return;
     }
 
     let cancelled = false;
+    openFileDisplacedReference.current = true;
     const linter = (includedFileLinterReference.current ??= createIncludedFileLinter({
       parse: (text) => asciidocLanguage.parser.parse(text),
       getDefinedAttributeNames: () => crossDocumentNamesReference.current,
@@ -1114,7 +1119,11 @@ export function useEditorMount({
       let reached: readonly IncludedFileIssue[] = [];
       let completed = false;
       for (let attempt = 0; attempt < CROSS_FILE_LINT_ATTEMPTS && !cancelled; attempt++) {
-        const result = await linter.lint(files, { client, isCancelled: () => cancelled });
+        const result = await linter.lint(files, {
+          client,
+          getIgnoredIssues: (fileId) => ignoredIssuesReference.current.get(fileId),
+          isCancelled: () => cancelled,
+        });
         if (cancelled) return;
         reached = result.issues;
         if (result.completed) {
@@ -1129,14 +1138,13 @@ export function useEditorMount({
       }
       // This pass's own requests may have superseded an in-flight lint of the open file, leaving it with
       // no diagnostics. Ask for one more pass over the open file so its underlines come back.
-      const view = viewReference.current;
-      if (!cancelled && view) refreshGrammarLints(view);
+      if (!cancelled) restoreOpenFile();
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [documentScopeWanted, includeTreeSignature, renameRefreshNonce, namesVersion]);
+  }, [documentScopeWanted, includeTreeSignature, renameRefreshNonce, namesVersion, otherFilesIgnored]);
 
   // Leave nothing behind for the next editor: the panel's cross-file list belongs to this mount.
   useEffect(() => resetDocumentScope, []);

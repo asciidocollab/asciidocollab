@@ -1,6 +1,12 @@
 import type { GrammarDialect } from './dialect';
 import { HarperEngineInitError, type HarperEngine, type EngineLint } from './harper-engine';
 import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
+import {
+  indexIgnoredIssues,
+  type IgnoredIssue,
+  type IgnoredIssueInFile,
+  type IgnoredIssuePlaces,
+} from './ignored-issue';
 
 /**
  * Main-thread client around a {@link HarperEngine}. It owns three concerns the raw engine does not:
@@ -9,7 +15,8 @@ import { WORKER_GONE_MESSAGE } from './harper-engine-proxy';
  *    with an observable status. An init failure is surfaced (status `failed`) but not memoized, so a
  *    later attempt re-tries a clean init (spec degradation path and worker contract).
  * 2. Staleness guard — a monotonic sequence per lint request; a result whose request has since been
- *    superseded resolves to `null` and is discarded, so fast typing never renders stale underlines.
+ *    superseded resolves to `null` at once, so fast typing never renders stale underlines and the newest
+ *    request is always answered last.
  * 3. Graceful degradation — if the engine cannot initialise, `lint()` resolves to `null` rather than
  *    throwing, so the lint source simply shows nothing and the editor stays usable (Principle X).
  *
@@ -48,6 +55,8 @@ export interface SegmentInput {
   id: string;
   /** The extracted prose text of the segment. */
   text: string;
+  /** The issues the reader ignored in the segment's file; none when omitted. */
+  ignored?: readonly IgnoredIssue[] | undefined;
 }
 
 /** The lints found in one segment, with spans in that segment's own coordinates. */
@@ -108,23 +117,6 @@ export interface HarperWorkerClient {
    */
   lint(segments: SegmentInput[]): Promise<SegmentLints[] | null>;
   /**
-   * Apply one of a lint's suggestions to the segment text.
-   *
-   * @param segmentText - The segment the lint was found in.
-   * @param lint - The lint whose suggestion is being applied.
-   * @param suggestionIndex - The index into the lint's suggestions.
-   * @returns The corrected segment text.
-   */
-  applySuggestion(segmentText: string, lint: EngineLint, suggestionIndex: number): Promise<string>;
-  /**
-   * Ignore future occurrences of a lint for this user.
-   *
-   * @param segmentText - The segment the lint was found in.
-   * @param lint - The lint to stop reporting.
-   * @returns A promise that resolves once the ignore is recorded.
-   */
-  ignore(segmentText: string, lint: EngineLint): Promise<void>;
-  /**
    * Lint a segment and group the lints by their source rule.
    *
    * @param segmentText - The segment to lint.
@@ -153,19 +145,6 @@ export interface HarperWorkerClient {
    * @returns The list of added terms.
    */
   exportWords(): Promise<string[]>;
-  /**
-   * Import a privacy-hashed ignored-lints blob.
-   *
-   * @param json - The blob previously produced by `exportIgnoredLints`.
-   * @returns A promise that resolves once the ignores are imported.
-   */
-  importIgnoredLints(json: string): Promise<void>;
-  /**
-   * Export the privacy-hashed ignored-lints blob for persistence.
-   *
-   * @returns The opaque ignored-lints blob.
-   */
-  exportIgnoredLints(): Promise<string>;
   /**
    * Switch the enforced English dialect.
    *
@@ -203,6 +182,9 @@ export interface HarperWorkerClient {
 /** Upper bound on cached per-segment lint results, so a long document does not grow the cache without limit. */
 const SEGMENT_CACHE_MAX = 1000;
 
+/** How many passages are remembered with their ignored issues, for each list, before starting over. */
+const CANDIDATES_MAX = 10_000;
+
 /**
  * How long warm-up may stay pending before it is treated as a failed init.
  *
@@ -226,11 +208,10 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
   let setupPromise: Promise<void> | null = null;
   let lintSeq = 0;
   const listeners = new Set<(status: EngineStatus) => void>();
-  // Per-segment result cache keyed by segment text: an unchanged paragraph is never re-linted (research
-  // R11). Cleared whenever the dictionary, ignores, dialect, or rule config change, since those alter
-  // what a given text lints to. Bounded, evicting the oldest entry (Map preserves insertion order).
-  // It holds the engine's `EngineLint` objects untouched, so a cache hit still carries each lint's rule
-  // name and — crucially — the same object identity the engine registered for apply/ignore.
+  // Per-segment result cache keyed by the segment's text and the ignored issues that could be in it: an
+  // unchanged paragraph is never re-linted, and ignoring an issue re-lints only the paragraphs it could be
+  // in. Cleared whenever the dictionary, dialect, or rule config change, since those alter what a given text
+  // lints to. Bounded, evicting the oldest entry (Map preserves insertion order).
   const segmentCache = new Map<string, EngineLint[]>();
 
   // Counts the changes to those settings, so a result computed under the old ones is not cached after them.
@@ -260,16 +241,65 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
   /**
    * Store a segment's lints, evicting the oldest entry when the cache exceeds its bound.
    *
-   * @param text - The segment text (the cache key).
+   * @param key - The segment's cache key.
    * @param lints - The lints found in that segment.
    */
-  function cacheSegment(text: string, lints: EngineLint[]): void {
-    segmentCache.set(text, lints);
+  function cacheSegment(key: string, lints: EngineLint[]): void {
+    segmentCache.set(key, lints);
     if (segmentCache.size > SEGMENT_CACHE_MAX) {
       const oldest = segmentCache.keys().next().value;
       if (oldest !== undefined) segmentCache.delete(oldest);
     }
   }
+
+  // The ignored issues that could be in each passage, for as long as the file's list is the same one, so that a
+  // keystroke only looks up the passage it changed.
+  const lookups = new WeakMap<
+    readonly IgnoredIssue[],
+    { find: (passage: string) => IgnoredIssuePlaces[]; found: Map<string, IgnoredIssuePlaces[]> }
+  >();
+
+  /**
+   * Finds the ignored issues that could be in a passage.
+   *
+   * @param segment - The passage, with the ignored issues of its file.
+   * @returns Those that could be in it, each with how often its words stand in it.
+   */
+  function candidatesFor({ text, ignored }: SegmentInput): IgnoredIssuePlaces[] {
+    if (!ignored || ignored.length === 0) return [];
+    let lookup = lookups.get(ignored);
+    if (!lookup) {
+      lookup = { find: indexIgnoredIssues(ignored), found: new Map() };
+      lookups.set(ignored, lookup);
+    }
+    let found = lookup.found.get(text);
+    if (!found) {
+      found = lookup.find(text);
+      if (lookup.found.size >= CANDIDATES_MAX) lookup.found.clear();
+      lookup.found.set(text, found);
+    }
+    return found;
+  }
+
+  /**
+   * Finds what to leave out of each passage of a file.
+   *
+   * @param segments - The passages of one file.
+   * @returns For each passage, the ignored issues that could be in it.
+   */
+  function ignoredIn(segments: readonly SegmentInput[]): IgnoredIssueInFile[][] {
+    const found = segments.map((segment) => candidatesFor(segment));
+    const places = new Map<IgnoredIssue, number>();
+    for (const candidate of found.flat()) {
+      places.set(candidate.issue, (places.get(candidate.issue) ?? 0) + candidate.places);
+    }
+    return found.map((passage) =>
+      passage.map(({ issue }) => (places.get(issue) === 1 ? issue : { ...issue, exactOnly: true })),
+    );
+  }
+
+  // Ends the request that is being answered, for a newer one that takes its place.
+  let supersede: (() => void) | undefined;
 
   /** Read the live status through a function so control-flow narrowing never fixes it to one variant. */
   function readStatus(): EngineStatus {
@@ -318,6 +348,68 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     return readStatus() === 'ready';
   }
 
+  /**
+   * Lints the segments one after the other.
+   *
+   * @param segments - The prose segments to lint.
+   * @param seq - The number of the request, which a newer one leaves behind.
+   * @returns The lints of each segment, or null when the request was superseded or the engine is unavailable.
+   */
+  async function checkSegments(segments: SegmentInput[], seq: number): Promise<SegmentLints[] | null> {
+    if (!(await ensureReady())) return null;
+    const results: SegmentLints[] = [];
+    const ignoredBySegment = ignoredIn(segments);
+    for (const [index, segment] of segments.entries()) {
+      const ignored = ignoredBySegment[index];
+      const key = ignored.length === 0 ? segment.text : JSON.stringify([segment.text, ignored]);
+      const cached = segmentCache.get(key);
+      if (cached) {
+        results.push({ id: segment.id, lints: cached });
+        continue;
+      }
+      // A rejection here is usually the engine going away underneath the pass — the editor
+      // unmounting with this call in flight, or a worker that died — and `null` is exactly what the
+      // callers already treat as "no results this time": both of them say so where they check for
+      // it. Letting it propagate instead would surface as an unhandled rejection out of a CodeMirror
+      // lint source or an included-file pass, neither of which has anywhere to put an error.
+      //
+      // "Usually" is the whole reason this does not swallow indiscriminately. A rejection that is
+      // NOT teardown — a wasm trap, a segment the engine cannot parse — is a broken engine, and
+      // returning `null` for it reports a clean document forever: the reader sees no writing issues
+      // and no indication that nothing is being checked. That failure is put through the same
+      // `failed` status an init failure uses, which is the one channel the panel can report.
+      //
+      // And, exactly as an init failure does, it is NOT memoized. `setupPromise` has to be dropped
+      // with the status: left in place it is an already-resolved promise that `ensureReady` awaits
+      // before returning `readStatus() === 'ready'` — false, for the rest of the session. One
+      // transient trap would then stop grammar checking permanently, on an engine that is fine and
+      // that the proxy would have rebuilt on the next call, and no later pass could recover it.
+      let lints: EngineLint[];
+      const version = settingsVersion;
+      try {
+        lints = await engine.lint(segment.text, ignored);
+      } catch (error) {
+        if (!isEngineGoneError(error)) {
+          // Dropped whether or not this pass still matters: a trapped engine has to be rebuilt
+          // before anything is linted again, and that is bookkeeping rather than something the
+          // reader is shown.
+          setupPromise = null; // do not memoize the failure — allow a clean retry
+          // The STATUS is what the reader is shown, so it follows the same staleness rule as every
+          // other exit from this loop. A pass superseded while it sat in this `await` has already
+          // been replaced by one that will report its own outcome; letting its failure through as
+          // well would put "grammar checking failed" over a document the newer pass lints cleanly.
+          if (seq === lintSeq) setStatus('failed');
+        }
+        return null;
+      }
+      if (seq !== lintSeq) return null; // superseded mid-flight — discard
+      if (version === settingsVersion) cacheSegment(key, lints);
+      results.push({ id: segment.id, lints });
+    }
+    if (seq !== lintSeq) return null;
+    return results;
+  }
+
   return {
     async warmUp() {
       await ensureReady();
@@ -332,64 +424,14 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async lint(segments) {
-      const seq = ++lintSeq;
-      if (!(await ensureReady())) return null;
-      const results: SegmentLints[] = [];
-      for (const segment of segments) {
-        const cached = segmentCache.get(segment.text);
-        if (cached) {
-          results.push({ id: segment.id, lints: cached });
-          continue;
-        }
-        // A rejection here is usually the engine going away underneath the pass — the editor
-        // unmounting with this call in flight, or a worker that died — and `null` is exactly what the
-        // callers already treat as "no results this time": both of them say so where they check for
-        // it. Letting it propagate instead would surface as an unhandled rejection out of a CodeMirror
-        // lint source or an included-file pass, neither of which has anywhere to put an error.
-        //
-        // "Usually" is the whole reason this does not swallow indiscriminately. A rejection that is
-        // NOT teardown — a wasm trap, a segment the engine cannot parse — is a broken engine, and
-        // returning `null` for it reports a clean document forever: the reader sees no writing issues
-        // and no indication that nothing is being checked. That failure is put through the same
-        // `failed` status an init failure uses, which is the one channel the panel can report.
-        //
-        // And, exactly as an init failure does, it is NOT memoized. `setupPromise` has to be dropped
-        // with the status: left in place it is an already-resolved promise that `ensureReady` awaits
-        // before returning `readStatus() === 'ready'` — false, for the rest of the session. One
-        // transient trap would then stop grammar checking permanently, on an engine that is fine and
-        // that the proxy would have rebuilt on the next call, and no later pass could recover it.
-        let lints: EngineLint[];
-        const version = settingsVersion;
-        try {
-          lints = await engine.lint(segment.text);
-        } catch (error) {
-          if (!isEngineGoneError(error)) {
-            // Dropped whether or not this pass still matters: a trapped engine has to be rebuilt
-            // before anything is linted again, and that is bookkeeping rather than something the
-            // reader is shown.
-            setupPromise = null; // do not memoize the failure — allow a clean retry
-            // The STATUS is what the reader is shown, so it follows the same staleness rule as every
-            // other exit from this loop. A pass superseded while it sat in this `await` has already
-            // been replaced by one that will report its own outcome; letting its failure through as
-            // well would put "grammar checking failed" over a document the newer pass lints cleanly.
-            if (seq === lintSeq) setStatus('failed');
-          }
-          return null;
-        }
-        if (seq !== lintSeq) return null; // superseded mid-flight — discard
-        if (version === settingsVersion) cacheSegment(segment.text, lints);
-        results.push({ id: segment.id, lints });
-      }
-      if (seq !== lintSeq) return null;
-      return results;
-    },
-    applySuggestion(segmentText, lint, suggestionIndex) {
-      return engine.applySuggestion(segmentText, lint, suggestionIndex);
-    },
-    ignore(segmentText, lint) {
-      // an ignored lint stops being reported — cached results are now stale
-      return changeSettings(() => engine.ignore(segmentText, lint));
+    lint(segments) {
+      // The replaced request ends here and not once the engine is done with it: a request for remembered
+      // passages needs no engine, and would be answered before it.
+      supersede?.();
+      const superseded = new Promise<null>((resolve) => {
+        supersede = () => resolve(null);
+      });
+      return Promise.race([checkSegments(segments, ++lintSeq), superseded]);
     },
     organizedLints(segmentText) {
       return engine.organizedLints(segmentText);
@@ -406,13 +448,6 @@ export function createHarperWorkerClient(engine: HarperEngine): HarperWorkerClie
     },
     exportWords() {
       return engine.exportWords();
-    },
-    importIgnoredLints(json) {
-      // ignored lints suppress results — invalidate the cache
-      return changeSettings(() => engine.importIgnoredLints(json));
-    },
-    exportIgnoredLints() {
-      return engine.exportIgnoredLints();
     },
     setDialect(dialect) {
       // a dialect change alters which spellings are flagged
