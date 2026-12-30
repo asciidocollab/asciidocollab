@@ -27,6 +27,7 @@
 import DOMPurify from 'dompurify';
 
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
+import { withoutIconLines } from '@/workers/shims/mermaid-source';
 import { createVegaShim } from '@/workers/shims/vega';
 import { createGraphvizShim } from '@/workers/shims/graphviz';
 import type { RenderShim } from '@asciidocollab/asciidoc-pdf';
@@ -123,7 +124,7 @@ const defaultRenderMermaid: DiagramRenderer = async (source) => {
   const mermaid = mermaidModule.default;
   mermaid.initialize(buildPreviewMermaidConfig());
   mermaidRenderSequence += 1;
-  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source);
+  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, withoutIconLines(source));
   return svg;
 };
 

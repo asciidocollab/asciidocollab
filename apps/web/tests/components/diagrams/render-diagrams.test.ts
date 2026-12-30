@@ -374,6 +374,25 @@ describe('renderDiagrams — bundled engines', () => {
     expect(placeholder?.querySelector('svg')).not.toBeNull();
   });
 
+  it('draws a mind map without the icons it cannot show', async () => {
+    const sources: string[] = [];
+    jest.doMock('mermaid', () => ({
+      __esModule: true,
+      default: {
+        initialize: () => undefined,
+        render: async (_id: string, source: string) => {
+          sources.push(source);
+          return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><g>drawn</g></svg>' };
+        },
+      },
+    }));
+    const { renderDiagrams: render } = await import('@/components/diagrams/render-diagrams');
+
+    await render(makePlaceholder('mermaid', 'mindmap\n  A\n  ::icon(fa fa-book)\n  B'));
+
+    expect(sources).toEqual(['mindmap\n  A\n\n  B']);
+  });
+
   it('drives the bundled vega engine through its offline shim', async () => {
     class FakeView {
       async toSVG(): Promise<string> {

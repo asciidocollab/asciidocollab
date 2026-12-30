@@ -22,6 +22,7 @@ import type {
   ShimOutput,
 } from '@asciidocollab/asciidoc-pdf';
 
+import { withoutIconLines } from './mermaid-source';
 import { solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
@@ -66,7 +67,7 @@ const defaultMermaidRenderer: MermaidRenderer = async (config, source) => {
   const mermaidModule = await import('mermaid');
   const mermaid = mermaidModule.default;
   mermaid.initialize(config);
-  const { svg } = await mermaid.render(RENDER_TARGET_ID, source);
+  const { svg } = await mermaid.render(RENDER_TARGET_ID, withoutIconLines(source));
   return svg;
 };
 
