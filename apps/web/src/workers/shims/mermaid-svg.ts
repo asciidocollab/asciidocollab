@@ -7,7 +7,7 @@
  * (the shim); the on-screen preview keeps mermaid's native output untouched.
  */
 
-import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, POSITIONED_LINE_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
+import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, POSITIONED_LINE_RE, STYLED_BASELINE_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
 
 /** A tag of a line with its attributes, or the text between two tags. */
 const LINE_PART_RE = /<tspan([^<>]*)>|<\/tspan>|([^<]+)/g;
@@ -63,6 +63,46 @@ export function plainLabels(svg: string): string {
   return svg.replaceAll(TEXT_ELEMENT_RE, (element) => {
     const text = element.replaceAll(LABEL_LINK_RE, '');
     return ANCHORED_TEXT_OPEN_RE.test(text) ? joinRuns(text) : text;
+  });
+}
+
+/** How far each baseline moves a text down from its position, in font sizes, by the measures of Helvetica and Arimo. */
+const BASELINE_SHIFTS: ReadonlyMap<string, string> = new Map([
+  ['middle', '0.26em'],
+  ['central', '0.347em'],
+  ['hanging', '0.724em'],
+  ['text-before-edge', '0.905em'],
+]);
+
+/** What is between the brackets of a tag. */
+const TAG_RE = /<([^<>]*)>/g;
+
+/** A baseline in a tag, as an attribute. One in its style goes before it. */
+const BASELINE_ATTRIBUTE_RE = /\sdominant-baseline="([^"]*)"/;
+
+/**
+ * Writes the baseline of each text as a move of the text. Prawn-svg knows only `middle`, which it moves by the
+ * same distance whatever the size of the text; it draws any other as if there were none, so a name that is
+ * centred in its box came out too high. Mermaid writes no baseline in a style sheet, and none is read there.
+ *
+ * @param svg - The mermaid-rendered SVG markup.
+ * @returns The SVG with every text where the preview has it.
+ */
+export function placeBaselines(svg: string): string {
+  if (!svg.includes('dominant-baseline')) return svg;
+  const shifts: (string | undefined)[] = [];
+  return svg.replaceAll(TAG_RE, (tag, written: string) => {
+    if (written.startsWith('/')) {
+      shifts.pop();
+      return tag;
+    }
+    const own = STYLED_BASELINE_RE.exec(written) ?? BASELINE_ATTRIBUTE_RE.exec(written);
+    const shift = own === null ? shifts.at(-1) : BASELINE_SHIFTS.get(own[1]);
+    if (!written.endsWith('/')) shifts.push(shift);
+    if (shift === undefined) return tag;
+    const rest = written.replace(STYLED_BASELINE_RE, '').replace(BASELINE_ATTRIBUTE_RE, '');
+    const isPlaced = /^text\b/.test(rest) || (/^tspan\b/.test(rest) && rest.includes(' y="'));
+    return `<${isPlaced ? rest.replace(/^\w+/, (name) => `${name} dy="${shift}"`) : rest}>`;
   });
 }
 

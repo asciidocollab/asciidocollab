@@ -1,5 +1,5 @@
 /* @jest-environment jsdom */
-import { plainLabels, solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
+import { placeBaselines, plainLabels, solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
 
 /** Wrap fragment markup in a minimal SVG document so DOMParser accepts it as image/svg+xml. */
 const svg = (inner: string): string =>
@@ -89,6 +89,49 @@ describe('plainLabels', () => {
     const label = svg('<text text-anchor="start"><tspan x="0" y="1">Text: </tspan><tspan font-weight="bold">bold</tspan></text>');
 
     expect(plainLabels(label)).toBe(label);
+  });
+});
+
+describe('placeBaselines', () => {
+  it.each([
+    ['middle', '0.26em'],
+    ['central', '0.347em'],
+    ['hanging', '0.724em'],
+    ['text-before-edge', '0.905em'],
+  ])('moves a text down by as much as %s puts its baseline below its position', (baseline, moved) => {
+    const placed = svg(`<text dy="${moved}" x="5" y="16">Reserving a book</text>`);
+
+    expect(placeBaselines(svg(`<text x="5" y="16" dominant-baseline="${baseline}">Reserving a book</text>`))).toBe(placed);
+    expect(placeBaselines(svg(`<text x="5" y="16" style="dominant-baseline: ${baseline}">Reserving a book</text>`))).toBe(placed.replace(' y="16"', ' y="16" style=""'));
+    expect(placeBaselines(svg(`<g dominant-baseline="${baseline}"><g><text y="1">A</text></g></g><text y="2">B</text>`))).toBe(
+      svg(`<g><g><text dy="${moved}" y="1">A</text></g></g><text y="2">B</text>`),
+    );
+  });
+
+  it.each(['auto', 'alphabetic', 'no-such-value'])('leaves a text with the baseline %s where it is', (baseline) => {
+    const label = svg(`<text y="1" dominant-baseline="${baseline}">A</text>`);
+
+    expect(placeBaselines(label)).toBe(label);
+  });
+
+  it('moves every line that has its own position, and what follows on one of them once', () => {
+    const label = svg('<text x="0" y="1" dominant-baseline="central"><tspan x="0" y="1">A<tspan dy="-4">2</tspan></tspan><tspan x="0" y="9">B</tspan></text>');
+
+    expect(placeBaselines(label)).toBe(
+      svg('<text dy="0.347em" x="0" y="1"><tspan dy="0.347em" x="0" y="1">A<tspan dy="-4">2</tspan></tspan><tspan dy="0.347em" x="0" y="9">B</tspan></text>'),
+    );
+  });
+
+  it('lets a text keep its own baseline inside a group with another one', () => {
+    const label = '<g dominant-baseline="hanging"><path d="M0,0"/><text y="1" dominant-baseline="auto">A</text><text y="2">B</text></g>';
+
+    expect(placeBaselines(svg(label))).toBe(svg('<g><path d="M0,0"/><text y="1" dominant-baseline="auto">A</text><text dy="0.724em" y="2">B</text></g>'));
+  });
+
+  it('leaves words that name a baseline', () => {
+    const label = svg('<text y="1">dominant-baseline="central"</text>');
+
+    expect(placeBaselines(label)).toBe(label);
   });
 });
 

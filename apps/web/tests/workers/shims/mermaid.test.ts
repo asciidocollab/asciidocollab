@@ -96,6 +96,19 @@ describe('mermaid diagram shim', () => {
     ]);
   });
 
+  it.each([
+    ['zenuml\n  title Reserving a book\n  Member->Catalogue: Reserve a book', 3],
+    ['quadrantChart\n  x-axis Low --> High\n  quadrant-1 Expand', 3],
+    ['treemap-beta\n"A"\n  "B": 3', 3],
+    ['xychart-beta\n  title "Sales"\n  x-axis [a, b]\n  y-axis "Books"\n  bar [1, 2]', 5],
+  ])('leaves no baseline to a renderer that knows only one of them, in %j', async (source, least) => {
+    const output = await createMermaidShim().render(blockInput(source));
+
+    const markup = output.ok ? new TextDecoder().decode(output.asset.bytes) : '';
+    expect(markup).not.toMatch(/dominant-baseline="(?!auto)/);
+    expect(markup.match(/<text dy="0\.\d+em"/g)?.length).toBeGreaterThanOrEqual(least);
+  });
+
   it('hands the block source to the engine unchanged (inert data)', async () => {
     let seen: string | undefined;
     const shim = createMermaidShim(async (_config, source) => {

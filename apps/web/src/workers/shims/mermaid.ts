@@ -24,7 +24,7 @@ import type {
 } from '@asciidocollab/asciidoc-pdf';
 
 import { drawMermaid } from './mermaid-engine';
-import { plainLabels, solidifyMermaidColors } from './mermaid-svg';
+import { placeBaselines, plainLabels, solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
 const SVG_FORMAT: ShimAssetFormat = 'svg';
@@ -139,7 +139,7 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
         const skipped = new Set<string>();
         const svg = await renderer(buildMermaidConfig(input.params.theme, input.params.config), input.source, (address) => skipped.add(address));
         // A few diagram types still write rgba(…), which prawn-svg paints black.
-        return succeed(solidifyMermaidColors(plainLabels(svg)), skipped);
+        return succeed(solidifyMermaidColors(placeBaselines(plainLabels(svg))), skipped);
       } catch (error) {
         return fail(error);
       }

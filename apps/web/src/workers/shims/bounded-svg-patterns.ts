@@ -44,6 +44,9 @@ export const LABEL_LINK_RE = /<\/?a\b[^<>]*>|<title>[^<]*<\/title>/g;
  */
 export const STYLED_LINE_RE = /<tspan( x="[^"]*" y="[^"]*")[^>]*>[^<]*<\/tspan>(?:<tspan(?! x=)[^>]*>[^<]*<\/tspan>)+/g;
 
+/** Matches a baseline in the style of a tag. */
+export const STYLED_BASELINE_RE = /(?<=\sstyle="[^"]*)(?<![\w-])dominant-baseline:\s*([\w-]+)/;
+
 /**
  * Matches the places a mermaid SVG writes colours: a whole `<style>` element (mermaid's CSS holds no
  * `<`), or a single tag with its attributes. Label text between tags is never matched, so a colour a
