@@ -19,7 +19,7 @@
 
 import {
   apiAttributeSeed,
-  mermaidThemeFinder,
+  mermaidThemes,
   PDF_RENDER_INTRINSIC_ATTRIBUTES,
   renderGatingAttributes,
 } from '@asciidocollab/asciidoc-core';
@@ -370,15 +370,30 @@ interface BlockAttributes {
   readonly params: Record<string, string>;
 }
 
+/** The attributes of a list, without the blanks around them. A comma in quotes separates nothing. */
+function splitAttributes(list: string): string[] {
+  return (list.match(/(?:"[^"]*"|'[^']*'|[^,])+/g) ?? []).map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+/** What may stand between a block and an attribute line above it: a title, a comment, a blank line or an attribute line. */
+const BLOCK_METADATA_RE = /^(?:\.[^.\s].*|\/\/(?!\/).*|\[.*\]\s*|\s*)$/;
+
+/** The `theme` of the block whose own attribute line is at `index`: the last one that it or a line above it gives. */
+function writtenTheme(lines: readonly string[], index: number): string | undefined {
+  for (let at = index; at >= 0 && BLOCK_METADATA_RE.test(lines[at]); at -= 1) {
+    const list = BLOCK_ATTR_RE.exec(lines[at])?.[1] ?? '';
+    const theme = splitAttributes(list).findLast((part) => /^theme\s*=/.test(part));
+    if (theme !== undefined) return theme.slice(theme.indexOf('=') + 1).trim();
+  }
+  return undefined;
+}
+
 function parseAttributeLine(line: string): BlockAttributes | null {
   const match = BLOCK_ATTR_RE.exec(line);
   if (match === null) {
     return null;
   }
-  const parts = match[1]
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const parts = splitAttributes(match[1]);
   if (parts.length === 0) {
     return null;
   }
@@ -487,11 +502,10 @@ function detectInlineMatches(line: string, lineNumber: number): InlineMatch[] {
  * Walk the document once, in order, classifying it into renderable/unsupported blocks, verbatim
  * regions copied through unchanged, and prose lines with their inline math. This pragmatic line scan
  * (no full AsciiDoc parse) is the sole detection authority: both the public {@link detectRenderableBlocks}
- * and the stage's rewrite loop drive it, so the two can never diverge on what is renderable.
+ * and the stage's rewrite loop drive it through {@link scanDocument}, so the two can never diverge on what is renderable.
  */
-function* scanDocument(text: string, attributes: Readonly<Record<string, string>>): Generator<ScanEvent> {
+function* scanLines(text: string): Generator<ScanEvent> {
   const lines = text.split('\n');
-  const mermaidTheme = mermaidThemeFinder(text, renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes)));
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
@@ -506,15 +520,13 @@ function* scanDocument(text: string, attributes: Readonly<Record<string, string>
           close += 1;
         }
         if (close < lines.length) {
-          // Part of what the diagram is drawn with, so it is part of its hash too.
-          const theme = attribute.name === MERMAID_NOTATION ? mermaidTheme(index + 1, attribute.params.theme) : undefined;
           yield {
             kind: 'block',
             block: {
               category,
               notation: attribute.name,
               source: lines.slice(index + 2, close).join('\n'),
-              params: { ...attribute.params, ...(theme !== undefined && { theme }), [BLOCK_NOTATION_PARAM]: attribute.name },
+              params: { ...attribute.params, [BLOCK_NOTATION_PARAM]: attribute.name },
               line: index + 1,
               originalBlock: lines.slice(index, close + 1),
               // Read (but do not consume) a caption on the line above: it stays in the output so
@@ -547,6 +559,23 @@ function* scanDocument(text: string, attributes: Readonly<Record<string, string>
     yield { kind: 'prose', line, matches: detectInlineMatches(line, index + 1) };
     index += 1;
   }
+}
+
+/**
+ * {@link scanLines}, with the theme of each mermaid diagram among its params: the diagram is drawn with it,
+ * so it is part of the content address too.
+ */
+function scanDocument(text: string, attributes: Readonly<Record<string, string>>): ScanEvent[] {
+  const events = [...scanLines(text)];
+  const lines = text.split('\n');
+  const mermaid = events.flatMap((event) => (event.kind === 'block' && event.block.notation === MERMAID_NOTATION ? [event.block] : []));
+  const start = renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes));
+  const themes = mermaidThemes(text, start, mermaid.map(({ line }) => ({ line, theme: writtenTheme(lines, line - 1) })));
+  for (const [index, { params }] of mermaid.entries()) {
+    const theme = themes[index];
+    if (theme !== undefined) params.theme = theme;
+  }
+  return events;
 }
 
 /**

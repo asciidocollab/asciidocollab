@@ -7,22 +7,12 @@ import { resolveRenderedAttributeScopesAt } from './extraction';
 
 const DOCUMENT_ATTRIBUTE = 'mermaid-theme';
 
-/** A line after which the theme may be another one: the end of a region that is left out takes back what it set. */
-const MAY_CHANGE_RE = /mermaid-theme|^endif::/i;
-
-/**
- * Finds the theme of the Mermaid block at a line.
- *
- * @param line - The 1-based line of the block.
- * @param written - The value of the block's `theme` attribute, with or without its quotes, if it has one.
- * @returns The name of the theme as written, known or not, or `undefined` when nothing asks for one.
- */
-export type MermaidThemeFinder = (line: number, written: string | undefined) => string | undefined;
-
-/** Where each line of a text starts, and after the last one where another would. */
-function lineStartsOf(lines: readonly string[]): number[] {
-  let next = 0;
-  return [0, ...lines.map((line) => (next += line.length + 1))];
+/** A Mermaid block of a document. */
+export interface MermaidBlock {
+  /** The 1-based line it starts at. */
+  readonly line: number;
+  /** The value of its `theme` attribute, with or without its quotes, if it has one. */
+  readonly theme: string | undefined;
 }
 
 /** Reads or finds no file. */
@@ -38,37 +28,30 @@ function scopesAt(content: string, offsets: readonly number[], start: ReadonlyMa
 }
 
 /**
- * Prepares to find the themes of a document's Mermaid blocks. The document is read when the first theme is
- * asked for, and once for all blocks that leave the theme to it.
+ * Finds the themes of a document's Mermaid blocks. The document is walked once at most, however many there are.
  *
  * @param content - The document, with its includes in place.
  * @param start - The attributes it starts with, the renderer's own among them: they decide its conditional regions.
- * @returns Finds the theme of one block.
+ * @param blocks - Where each diagram is, and what it says about its theme.
+ * @returns For each block the name of its theme as written, known or not, or `undefined` when nothing asks for one.
  */
-export function mermaidThemeFinder(content: string, start: ReadonlyMap<string, string>): MermaidThemeFinder {
-  /** The lines that may change the document's theme, with the theme in effect below each. */
-  let changes: Array<{ readonly line: number; readonly theme: string | undefined }> | undefined;
+export function mermaidThemes(
+  content: string,
+  start: ReadonlyMap<string, string>,
+  blocks: readonly MermaidBlock[],
+): Array<string | undefined> {
+  const inDocument = content.toLowerCase().includes(DOCUMENT_ATTRIBUTE);
+  const themes = blocks.map(({ theme }) => (theme === undefined ? start.get(DOCUMENT_ATTRIBUTE) : theme.replace(/^(["'])(.*)\1$/, '$2')));
+  // The other blocks need nothing of what the document sets.
+  const depending = [...blocks.entries()].filter(([, { theme }]) => (theme === undefined ? inDocument : theme.includes('{')));
+  if (depending.length === 0) return themes;
 
-  const readChanges = (): NonNullable<typeof changes> => {
-    if (!content.toLowerCase().includes(DOCUMENT_ATTRIBUTE)) return [{ line: 0, theme: start.get(DOCUMENT_ATTRIBUTE) }];
-    const lines = content.split('\n');
-    const starts = lineStartsOf(lines);
-    const mentions = lines.flatMap((line, index) => (MAY_CHANGE_RE.test(line) ? [index + 1] : []));
-    const scopes = scopesAt(content, mentions.map((line) => starts[line]), start);
-    return [
-      { line: 0, theme: start.get(DOCUMENT_ATTRIBUTE) },
-      ...mentions.map((line, index) => ({ line, theme: scopes[index].get(DOCUMENT_ATTRIBUTE) })),
-    ];
-  };
-
-  return (line, written) => {
-    if (written === undefined) {
-      changes ??= readChanges();
-      return changes.findLast((change) => change.line < line)?.theme;
-    }
-    const theme = written.replace(/^(["'])(.*)\1$/, '$2');
-    if (!theme.includes('{')) return theme;
-    const [scope] = scopesAt(content, [lineStartsOf(content.split('\n'))[line - 1]], start);
-    return substitutePathAttributes(theme, scope);
-  };
+  let next = 0;
+  const lineStarts = [0, ...content.split('\n').map((line) => (next += line.length + 1))];
+  const scopes = scopesAt(content, depending.map(([, { line }]) => lineStarts[line - 1]), start);
+  for (const [position, [index, block]] of depending.entries()) {
+    const theme = block.theme === undefined ? undefined : themes[index];
+    themes[index] = theme === undefined ? scopes[position].get(DOCUMENT_ATTRIBUTE) : substitutePathAttributes(theme, scopes[position]);
+  }
+  return themes;
 }

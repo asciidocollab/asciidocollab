@@ -163,8 +163,9 @@ async function loadMermaid(): Promise<Mermaid> {
  */
 export async function drawMermaid(id: string, source: string, config: InitializeConfig): Promise<string> {
   const mermaid = await loadMermaid();
-  mermaid.initialize(config);
   await loadPictures(mermaid, source);
+  // The settings are those of the page: another diagram may set its own whenever this one waits.
+  mermaid.initialize(config);
   const { svg } = await mermaid.render(id, source);
   return showPictures(svg).replace(BACKDROP_RE, '$1$3$2$4');
 }

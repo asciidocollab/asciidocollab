@@ -368,11 +368,17 @@ export async function renderDiagrams(
       continue;
     }
 
+    const theme = placeholder.dataset.diagramTheme;
+    // The document may change while a diagram is drawn. The pass that follows the change draws it then.
+    const isOutdated = (): boolean =>
+      readSource(placeholder) !== source || placeholder.dataset.diagramTheme !== theme || placeholder.dataset.diagramEngine !== engine;
     try {
-      const svg = await renderer(source, placeholder.dataset.diagramTheme);
+      const svg = await renderer(source, theme);
+      if (isOutdated()) continue;
       injectRendered(placeholder, source, resolved.sanitizeSvg(svg));
       rendered += 1;
     } catch (error) {
+      if (isOutdated()) continue;
       // Fail-soft: a malformed/unsupported diagram must never break the preview — the others render.
       showSourceOnly(placeholder, source, 'render-failed');
       warnings.push({ engine, sourceLine, code: 'render-failed', message: messageOf(error) });

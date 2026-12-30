@@ -59,6 +59,29 @@ describe('renderDiagrams', () => {
     expect(renderMermaid).toHaveBeenCalledWith('graph TD; A', 'forest');
   });
 
+  it.each([
+    ['theme', (placeholder: HTMLElement) => { placeholder.dataset.diagramTheme = 'forest'; }],
+    ['source', (placeholder: HTMLElement) => { placeholder.textContent = 'graph TD; B'; }],
+    ['engine', (placeholder: HTMLElement) => { placeholder.dataset.diagramEngine = 'graphviz'; }],
+  ])('leaves a diagram whose %s changed while it was drawn to the next pass', async (_name, change) => {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-theme="dark">graph TD; A</div>';
+    const [placeholder] = container.querySelectorAll<HTMLElement>('.adc-diagram');
+    const drawing = jest.fn().mockImplementationOnce(async () => {
+      change(placeholder);
+      return okSvg('outdated');
+    }).mockImplementationOnce(async () => {
+      placeholder.dataset.diagramTheme = 'neo';
+      throw new Error('outdated');
+    }).mockResolvedValue(okSvg('current'));
+    const deps = { renderMermaid: drawing, renderGraphviz: drawing };
+
+    expect(await renderDiagrams(container, deps)).toEqual({ rendered: 0, preserved: 0, warnings: [] });
+    expect(await renderDiagrams(container, deps)).toEqual({ rendered: 0, preserved: 0, warnings: [] });
+    expect(container.querySelector('svg')).toBeNull();
+    expect(await renderDiagrams(container, deps)).toMatchObject({ rendered: 1 });
+  });
+
   it('renders a graphviz placeholder to SVG', async () => {
     const container = makePlaceholder('graphviz', 'digraph { a -> b }');
     const renderGraphviz = jest.fn().mockResolvedValue(okSvg('graphviz'));

@@ -177,6 +177,19 @@ describe('detectRenderableBlocks', () => {
     expect(detectRenderableBlocks(block('mermaid'))[0].params).not.toHaveProperty('theme');
   });
 
+  it.each([
+    ['[theme=forest]\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n// why\n.Title\n\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n', 'mermaid,theme=neo', 'neo'],
+    ['[theme=forest]\ntext\n\n', 'mermaid', 'dark'],
+    ['', 'mermaid,title="a, theme=neo"', 'dark'],
+    ['', 'mermaid,theme="{own}"', 'base'],
+  ])('reads the theme from all the attribute lines of a block: %j before [%s]', (before, attributes, theme) => {
+    const text = `:own: base\n:mermaid-theme: dark\n\n${before}${block(attributes)}`;
+
+    expect(detectRenderableBlocks(text)[0].params.theme).toBe(theme);
+  });
+
   it('returns block and inline renderables in document order, excluding unsupported and verbatim', () => {
     const blocks = detectRenderableBlocks(REPRESENTATIVE_DOCUMENT);
 

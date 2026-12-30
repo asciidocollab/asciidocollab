@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidThemeFinder } from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidThemes } from '@asciidocollab/asciidoc-core';
 import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
 import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
@@ -136,8 +136,10 @@ interface DiagramBlock {
   /** The file the diagram block was written in, and its line THERE (not in the assembled document). */
   origin: { path: string; line: number };
   source: string;
+  /** The block's line in the assembled document. */
+  line: number;
   /** The theme the block's `theme` attribute asks for, or else the document's `:mermaid-theme:`. */
-  theme?: string;
+  theme: string | undefined;
 }
 
 /** Escape a raw diagram source for inert placement as element text content. */
@@ -1127,7 +1129,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Native-diagram blocks: located here (parsed style + source), then swapped for an inert placeholder
     // in the converted HTML so the main thread renders them on-screen (never the raw listing).
     const diagramBlocks: DiagramBlock[] = [];
-    const mermaidTheme = mermaidThemeFinder(source, buildAssemblerSeed(attributes));
     // Track the document title line number (from the level-0 section block).
     // The showtitle <h1> has no id attribute, so it needs special handling below.
     let documentTitleOrigin: { path: string; line: number } | null = null;
@@ -1178,7 +1179,8 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         diagramBlocks.push({
           id: diagramId,
           engine,
-          ...(engine === 'mermaid' && { theme: mermaidTheme(lineNumber, typeof theme === 'string' ? theme : undefined) }),
+          line: lineNumber,
+          theme: typeof theme === 'string' ? theme : undefined,
           origin: originOf(startLine),
           source: typeof rawSource === 'string' ? rawSource : String(rawSource ?? ''),
         });
@@ -1236,6 +1238,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Swap each native-diagram block's rendered listing for its inert placeholder (`html`-profile-safe
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's
     // own `data-source-line` is authoritative and no leftover diagram id is decorated.
+    const mermaidBlocks = diagramBlocks.filter(({ engine }) => engine === 'mermaid');
+    const themes = mermaidThemes(source, buildAssemblerSeed(attributes), mermaidBlocks);
+    for (const [index, block] of mermaidBlocks.entries()) block.theme = themes[index];
     for (const diagram of diagramBlocks) {
       html = replaceElementById(html, diagram.id, buildDiagramPlaceholder(diagram));
     }

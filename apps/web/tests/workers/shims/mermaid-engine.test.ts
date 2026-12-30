@@ -179,6 +179,14 @@ describe('drawMermaid', () => {
     expect(markup).not.toContain('adc-backdrop');
   });
 
+  it('keeps the settings of diagrams that are drawn at the same time apart', async () => {
+    const source = 'flowchart LR\n  A[img] --> B';
+    const alone = [await drawMermaid('test', source, buildPreviewMermaidConfig('dark')), await drawMermaid('test', source, buildPreviewMermaidConfig('forest'))];
+    const together = await Promise.all(['dark', 'forest'].map((theme) => drawMermaid('test', source, buildPreviewMermaidConfig(theme))));
+
+    expect(together).toEqual(alone);
+  });
+
   it('draws every theme, and lets the diagram choose another one', async () => {
     const source = 'sequenceDiagram\n  A->>B: x';
     const names = ['default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark', 'redux', 'redux-dark', 'redux-color', 'redux-dark-color', 'classic', 'classic-dark'];

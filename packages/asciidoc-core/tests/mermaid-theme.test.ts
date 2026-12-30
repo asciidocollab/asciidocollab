@@ -1,6 +1,11 @@
-import { assembleIncludes, mermaidThemeFinder } from '../src';
+import { assembleIncludes, mermaidThemes } from '../src';
 
-describe('mermaidThemeFinder', () => {
+/** The theme of one block, or of one with that `theme` attribute. */
+function themeAt(content: string, line: number, theme?: string, start: ReadonlyMap<string, string> = new Map()): string | undefined {
+  return mermaidThemes(content, start, [{ line, theme }])[0];
+}
+
+describe('mermaidThemes', () => {
   const written = [
     '= Doc', // 1
     ':brand: neo', // 2
@@ -28,7 +33,7 @@ describe('mermaidThemeFinder', () => {
     [15, undefined],
     [17, 'base'],
   ])('gives the block at line %i the theme that the document has there', (line, theme) => {
-    expect(mermaidThemeFinder(written, new Map())(line, undefined)).toBe(theme);
+    expect(themeAt(written, line)).toBe(theme);
   });
 
   it.each([
@@ -39,20 +44,21 @@ describe('mermaidThemeFinder', () => {
     ['{unknown}', '{unknown}'],
     ['""', ''],
   ])('puts %s of a block before the theme of the document', (attribute, theme) => {
-    expect(mermaidThemeFinder(written, new Map())(17, attribute)).toBe(theme);
+    expect(themeAt(written, 17, attribute)).toBe(theme);
   });
 
   it('starts from the attributes that the renderer is given', () => {
-    const find = mermaidThemeFinder('[mermaid]\n\n:mermaid-theme: base\n\n[mermaid]', new Map([['mermaid-theme', 'dark']]));
+    const start = new Map([['mermaid-theme', 'dark']]);
+    const content = '[mermaid]\n\n:mermaid-theme: base\n\n[mermaid]';
 
-    expect([find(1, undefined), find(5, undefined)]).toEqual(['dark', 'base']);
+    expect([themeAt(content, 1, undefined, start), themeAt(content, 5, undefined, start), themeAt('[mermaid]', 1, undefined, start)]).toEqual(['dark', 'base', 'dark']);
   });
 
   it('leaves out what the renderer leaves out', () => {
     const content = 'ifdef::backend-pdf[]\n:mermaid-theme: base\nendif::[]\n\n[mermaid]';
 
-    expect(mermaidThemeFinder(content, new Map([['backend-pdf', '']]))(5, undefined)).toBe('base');
-    expect(mermaidThemeFinder(content, new Map([['backend-html5', '']]))(5, undefined)).toBeUndefined();
+    expect(themeAt(content, 5, undefined, new Map([['backend-pdf', '']]))).toBe('base');
+    expect(themeAt(content, 5, undefined, new Map([['backend-html5', '']]))).toBeUndefined();
   });
 
   it('sees what an included file sets, below its include', () => {
@@ -63,18 +69,25 @@ describe('mermaidThemeFinder', () => {
       buildPlaceholder: () => '',
     });
     const lines = content.split('\n');
-    const find = mermaidThemeFinder(content, new Map());
 
-    expect([find(1, undefined), find(lines.lastIndexOf('[mermaid]') + 1, undefined)]).toEqual([undefined, 'neo']);
+    expect([themeAt(content, 1), themeAt(content, lines.lastIndexOf('[mermaid]') + 1)]).toEqual([undefined, 'neo']);
   });
 
   it('sets nothing from an include that is still there', () => {
     const content = ':mermaid-theme: base\n\ninclude::missing.adoc[]\n:mermaid-theme: neo\n\n[mermaid]';
 
-    expect(mermaidThemeFinder(content, new Map())(6, undefined)).toBe('neo');
+    expect(themeAt(content, 6)).toBe('neo');
   });
 
   it('gives no theme where nothing asks for one', () => {
-    expect(mermaidThemeFinder('[mermaid]', new Map())(1, undefined)).toBeUndefined();
+    expect(themeAt('[mermaid]', 1)).toBeUndefined();
+  });
+
+  it('answers for thousands of blocks at once', () => {
+    const count = 5000;
+    const content = `:t: neo\n${'[mermaid,theme={t}]\n'.repeat(count)}`;
+    const blocks = Array.from({ length: count }, (_value, index) => ({ line: index + 2, theme: '{t}' }));
+
+    expect(new Set(mermaidThemes(content, new Map(), blocks))).toEqual(new Set(['neo']));
   });
 });
