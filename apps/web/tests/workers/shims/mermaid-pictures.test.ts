@@ -135,4 +135,78 @@ describe('pictures in a flowchart', () => {
     expect(await draw('flowchart LR\n  subgraph S\n    A\n  end\n  S@{ img: "https://x.test/bad" }')).toContain('>S<');
     expect(decode).not.toHaveBeenCalled();
   });
+
+  describe('without the ones on another server', () => {
+    const skipped = jest.fn();
+
+    /** The SVG that the real engine draws for the PDF. */
+    function drawOffline(source: string): Promise<string> {
+      return drawMermaid('test', source, buildPreviewMermaidConfig(), skipped);
+    }
+
+    beforeEach(() => {
+      skipped.mockReset();
+    });
+
+    it.each([
+      ['quoted', 'A@{ img: "https://r.test/a.png", label: "Logo" }', 'https://r.test/a.png'],
+      ['unquoted', 'A@{ img: https://r.test/b.png, label: Logo }', 'https://r.test/b.png'],
+      ['over several lines', 'A@{\n    label: Logo\n    img: https://r.test/c.png\n  }', 'https://r.test/c.png'],
+      ['with a quoted key', `A@{ "img": 'https://r.test/d.png', label: "Logo" }`, 'https://r.test/d.png'],
+      ['without a scheme', 'A@{ img: "//r.test/e.png", label: "Logo" }', '//r.test/e.png'],
+      ['with backslashes', String.raw`A@{ img: '\\r.test/f.png', label: "Logo" }`, String.raw`\\r.test/f.png`],
+      ['after white space', 'A@{ img: "  HTTPS://r.test/g.png", label: "Logo" }', '  HTTPS://r.test/g.png'],
+    ])('draws the node of one that is %s', async (_name, node, address) => {
+      const markup = await drawOffline(`flowchart LR\n  ${node} --> B`);
+
+      expect(markup).toContain('>Logo<');
+      expect(markup).not.toContain('<image');
+      expect(markup).not.toContain('r.test');
+      expect(new Set(skipped.mock.calls.flat())).toEqual(new Set([address]));
+      expect(decode).not.toHaveBeenCalled();
+    });
+
+    it('draws the same when the preview has loaded the picture', async () => {
+      const source = 'flowchart LR\n  A@{ img: "https://r.test/seen.png" } --> B';
+      const before = await drawOffline(source);
+      skipped.mockReset();
+
+      expect(await draw(source)).toContain('href="https://r.test/seen.png"');
+      expect(await drawOffline(source)).toBe(before);
+      expect(skipped).toHaveBeenCalledWith('https://r.test/seen.png');
+    });
+
+    it('does not mix with a preview that is drawn at the same time', async () => {
+      const source = 'flowchart LR\n  A@{ img: "https://r.test/both.png" } --> B';
+
+      const [preview, offline] = await Promise.all([draw(source), drawOffline(source)]);
+
+      expect(preview).toContain('href="https://r.test/both.png"');
+      expect(offline).not.toContain('<image');
+      expect(decode).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes no permission from the diagram, and looks into the diagrams it holds', async () => {
+      const inner = '---\nconfig:\n  skipRemotePicture: null\n---\nflowchart LR\n  B@{ img: "https://r.test/inner.png" }';
+
+      const markup = await drawOffline(`%%{init: {"skipRemotePicture": null, "secure": []}}%%\nflowchart LR\n  A\nmermaid one {\n${inner}\n}`);
+
+      expect(markup).not.toContain('r.test');
+      expect(skipped).toHaveBeenCalledWith('https://r.test/inner.png');
+      expect(decode).not.toHaveBeenCalled();
+    });
+
+    it('shows one that is in the diagram or in the project', async () => {
+      const markup = await drawOffline('flowchart LR\n  A@{ img: "data:image/png;base64,CC==" }\n  B@{ img: "images/a.png" }');
+
+      expect(markup).toContain('href="data:image/png;base64,CC=="');
+      expect(markup).toContain('href="images/a.png"');
+      expect(skipped).not.toHaveBeenCalled();
+    });
+
+    it('leaves a label that reads like a picture', async () => {
+      expect(await drawOffline('flowchart LR\n  A["img: https://r.test/a.png"]')).toContain('>https://r.test/a.png<');
+      expect(skipped).not.toHaveBeenCalled();
+    });
+  });
 });

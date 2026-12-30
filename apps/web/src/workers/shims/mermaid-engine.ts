@@ -11,10 +11,10 @@
  */
 
 import { handDrawnLoader } from '@mermaid-js/plugin-hand-drawn/loader';
-import type { DiagramPlugin, ExtensionPlugin, ExternalDiagram, InitializeConfig, Mermaid } from 'mermaid';
+import type { DiagramPlugin, ExtensionPlugin, ExternalDiagram, Mermaid } from 'mermaid';
 
 import { writeEmphasis } from './markdown-emphasis';
-import { loadPictures, placePictures, showPictures } from './mermaid-pictures';
+import { loadPictures, placePictures, showPictures, type ParserSettings, type PictureSettings } from './mermaid-pictures';
 
 type InlineSpans = NonNullable<Parameters<DiagramPlugin['render']>[2]['inline']>;
 
@@ -87,13 +87,13 @@ function readComments(diagram: unknown): void {
 }
 
 /** A diagram of mermaid with a change to what its parser read. */
-function adapted<Model, Layout>(plugin: DiagramPlugin<Model, Layout>, change: (diagram: Model) => void): DiagramPlugin<Model, Layout> {
+function adapted<Model, Layout>(plugin: DiagramPlugin<Model, Layout>, change: (diagram: Model, settings: ParserSettings) => void): DiagramPlugin<Model, Layout> {
   const parse = plugin.parse.bind(plugin);
   return {
     ...plugin,
     parse(text, context) {
       const result = parse(text, context);
-      change(result.model);
+      change(result.model, context.config);
       return result;
     },
   };
@@ -168,14 +168,22 @@ async function loadMermaid(): Promise<Mermaid> {
  * @param id - The id of the drawn SVG, and the prefix of the ids in it.
  * @param source - The text of the diagram.
  * @param config - The settings, which the diagram's own ones add to.
+ * @param skipRemotePicture - Draws no picture that is on another server, and is told the address of each.
  * @returns The SVG markup, not sanitized.
  * @throws {Error} When the diagram has a fault, or something it needs cannot be loaded.
  */
-export async function drawMermaid(id: string, source: string, config: InitializeConfig): Promise<string> {
+export async function drawMermaid(
+  id: string,
+  source: string,
+  config: PictureSettings,
+  skipRemotePicture?: PictureSettings['skipRemotePicture'],
+): Promise<string> {
   const mermaid = await loadMermaid();
-  await loadPictures(mermaid, source);
+  // Written even when it is absent, over anything of that name in the configuration file.
+  const settings: PictureSettings = { ...config, skipRemotePicture };
+  await loadPictures(mermaid, source, settings);
   // The settings are those of the page: another diagram may set its own whenever this one waits.
-  mermaid.initialize(config);
+  mermaid.initialize(settings);
   const { svg } = await mermaid.render(id, source);
   return showPictures(placeBackdrop(svg));
 }

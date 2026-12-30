@@ -76,4 +76,23 @@ describe('createMermaidPrerenderer remote-resource skipping', () => {
     const remote = result.diagnostics.filter((d) => d.code === 'remote-skipped');
     expect(remote).toHaveLength(1);
   });
+
+  it('says of a diagram that it was drawn without its remote pictures, also when it is not drawn again', async () => {
+    const renderer = jest.fn<Promise<string>, Parameters<MermaidRenderer>>(async (_config, _source, skipRemotePicture) => {
+      for (const address of ['https://r.test/a.png', 'https://r.test/a.png', 'https://r.test/b.png']) skipRemotePicture(address);
+      return '<svg></svg>';
+    });
+    const prerenderer = createMermaidPrerenderer({ mermaidRenderer: renderer, scheduleIdle: runNow });
+    const text = '[mermaid]\n----\nflowchart LR\n  A@{ img: "https://r.test/a.png" }\n----\n';
+
+    const results = [await prerenderer.prerender(text), await prerenderer.prerender(text)];
+
+    for (const { assets, diagnostics } of results) {
+      // The worker reports it, for the asset it is handed.
+      expect(diagnostics).toEqual([]);
+      expect(assets[0].warning?.code).toBe('remote-skipped');
+      expect(assets[0].warning?.message).toMatch(/: https:\/\/r\.test\/a\.png, https:\/\/r\.test\/b\.png$/);
+    }
+    expect(renderer).toHaveBeenCalledTimes(1);
+  });
 });

@@ -25,7 +25,7 @@ describe('readMermaidConfig', () => {
     expect(config).not.toHaveProperty('polluted');
   });
 
-  it.each(['<b>', 'a>b', 'red;}*{color:red', 'url(https://x.test/a)', 'URL (data:x)'])('leaves out the value %j, which is no plain setting', (value) => {
+  it.each(['<b>', 'a>b', 'red;}*{color:red', 'url(https://x.test/a)', 'URL (data:x)', String.raw`u\72l(x)`, 'image-set("a.png" 1x)'])('leaves out the value %j, which is no plain setting', (value) => {
     expect(readMermaidConfig(JSON.stringify({ themeVariables: { lineColor: value, primaryColor: '#fff' } }))).toEqual({
       themeVariables: { primaryColor: '#fff' },
     });

@@ -34,7 +34,7 @@ import { useHtmlExport } from '@/hooks/use-html-export';
 import { usePdfExport } from '@/hooks/use-pdf-export';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
-import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
+import { projectFileReader } from '@/lib/asciidoc/diagram-config';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import {
   resolveRenderAttributes,
@@ -241,10 +241,7 @@ export function useEditorRenderPipeline({
 
   // Any text file of the project, for what a render finds it needs, such as a diagram's configuration. The
   // open file and the ones it includes come from the editor, which has what is being typed.
-  const readProjectFile = useCallback<ReadProjectFile>(
-    async (path) => getProjectFiles()[path] ?? readAuxiliaryFile(path),
-    [getProjectFiles, readAuxiliaryFile],
-  );
+  const readProjectFile = useMemo(() => projectFileReader(getProjectFiles, readAuxiliaryFile), [getProjectFiles, readAuxiliaryFile]);
 
   const { exportPdf, isExporting: isExportingPdf, phase: exportPhase, error: exportError, diagnostics: exportDiagnostics } =
     usePdfExport({ extensions: projectExtensionBundle, projectName, readFile: readProjectFile });

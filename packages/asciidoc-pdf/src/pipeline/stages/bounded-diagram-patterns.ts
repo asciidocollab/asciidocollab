@@ -7,7 +7,8 @@
  */
 
 /**
- * Mermaid's one remote-fetch vector from source text: an `<img src="…">` HTML embed inside a node label.
+ * The remote fetch that is found in a mermaid source before it is drawn (the shim draws a node without the
+ * picture of its `img` key when that is remote, and says so): an `<img src="…">` HTML embed inside a node label.
  * With HTML labels enabled the browser retrieves that `src`, so a remote one must be skipped. A URL that
  * merely appears as label TEXT (not inside an `<img src>`) is drawn inertly and fetched by nothing, so it
  * is not matched here.

@@ -848,6 +848,7 @@ async function renderOrReuse(
       bytes: output.asset.bytes,
       rasterFallback: output.asset.rasterFallback,
       altText: request.altText,
+      ...(output.asset.warning !== undefined && { warning: output.asset.warning }),
     };
     context.cache.set(asset);
     if (asset.rasterFallback) {
@@ -860,6 +861,17 @@ async function renderOrReuse(
         message: `Rendered ${request.category} rasterized to PNG because the SVG used a feature the PDF renderer cannot draw.`,
       });
     }
+  }
+
+  // Also for one that was drawn before: what is missing from it is missing here too.
+  if (asset.warning !== undefined) {
+    context.diagnostics.report({
+      severity: SEVERITY_WARNING,
+      code: asset.warning.code,
+      resource: request.resource,
+      location: { path: request.resource, line: request.line },
+      message: asset.warning.message,
+    });
   }
 
   const genPath = `${GEN_DIR_PATH}/${asset.sourceHash}.${asset.format}`;

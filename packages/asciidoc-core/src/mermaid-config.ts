@@ -23,8 +23,8 @@ const REFUSED_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
-/** Markup, a style sheet, or an address to load something from. */
-const UNSAFE_TEXT_RE = /[<>{}]|url\s*\(/i;
+/** Markup, a style sheet, an address to load something from, or the escapes that could hide one. */
+const UNSAFE_TEXT_RE = /[<>{}\\]|url\s*\(|image-set\s*\(/i;
 
 /**
  * Reads a configuration file.

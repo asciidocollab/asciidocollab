@@ -145,6 +145,8 @@ export interface GeneratedAsset {
   readonly rasterFallback: boolean;
   /** Derived alt text applied to the emitted `image::`/`image:` reference for accessibility. */
   readonly altText: string;
+  /** What the drawing leaves out, reported wherever the asset is used. */
+  readonly warning?: { readonly code: DiagnosticCode; readonly message: string };
 }
 
 /**

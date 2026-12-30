@@ -29,6 +29,7 @@ import { plainLabels, solidifyMermaidColors } from './mermaid-svg';
 const DIAGRAM_KIND: ShimKind = 'diagram';
 const SVG_FORMAT: ShimAssetFormat = 'svg';
 const MALFORMED_CODE: DiagnosticCode = 'malformed-diagram';
+const REMOTE_CODE: DiagnosticCode = 'remote-skipped';
 
 const ENGINE_NAME = 'mermaid';
 const ENGINE_VERSION = '13.0.0';
@@ -40,9 +41,10 @@ const SECURITY_LEVEL: NonNullable<InitializeConfig['securityLevel']> = 'strict';
 
 /**
  * The seam over the real (DOM-bound) mermaid engine: apply {@link InitializeConfig} and render one
- * source string to an SVG string. Unit tests inject a fake; the default drives real mermaid.
+ * source string to an SVG string, without the pictures on another server, whose addresses it names.
+ * Unit tests inject a fake; the default drives real mermaid.
  */
-export type MermaidRenderer = (config: InitializeConfig, source: string) => Promise<string>;
+export type MermaidRenderer = (config: InitializeConfig, source: string, skipRemotePicture: (address: string) => void) => Promise<string>;
 
 /** Every theme of mermaid. */
 const THEMES: Readonly<Record<Exclude<NonNullable<InitializeConfig['theme']>, 'auto' | 'null'>, true>> = {
@@ -98,16 +100,27 @@ export function buildPreviewMermaidConfig(theme?: string, configText?: string): 
 }
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
-const defaultMermaidRenderer: MermaidRenderer = (config, source) => drawMermaid(RENDER_TARGET_ID, source, config);
+const defaultMermaidRenderer: MermaidRenderer = (config, source, skipRemotePicture) =>
+  drawMermaid(RENDER_TARGET_ID, source, config, skipRemotePicture);
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function succeed(svg: string): ShimOutput {
+function succeed(svg: string, skippedPictures: ReadonlySet<string>): ShimOutput {
   return {
     ok: true,
-    asset: { format: SVG_FORMAT, bytes: new TextEncoder().encode(svg), rasterFallback: false },
+    asset: {
+      format: SVG_FORMAT,
+      bytes: new TextEncoder().encode(svg),
+      rasterFallback: false,
+      ...(skippedPictures.size > 0 && {
+        warning: {
+          code: REMOTE_CODE,
+          message: `This mermaid diagram is drawn without its remote pictures, which are never fetched during export: ${[...skippedPictures].join(', ').slice(0, 200)}`,
+        },
+      }),
+    },
   };
 }
 
@@ -123,9 +136,10 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
     version: ENGINE_VERSION,
     async render(input: ShimInput): Promise<ShimOutput> {
       try {
-        const svg = await renderer(buildMermaidConfig(input.params.theme, input.params.config), input.source);
+        const skipped = new Set<string>();
+        const svg = await renderer(buildMermaidConfig(input.params.theme, input.params.config), input.source, (address) => skipped.add(address));
         // A few diagram types still write rgba(…), which prawn-svg paints black.
-        return succeed(solidifyMermaidColors(plainLabels(svg)));
+        return succeed(solidifyMermaidColors(plainLabels(svg)), skipped);
       } catch (error) {
         return fail(error);
       }

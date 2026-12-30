@@ -18,3 +18,21 @@ export async function readDiagramConfig(path: string, readFile: ReadProjectFile)
   const target = resolveSandboxedPath('', path);
   return target.ok ? readFile(target.path) : undefined;
 }
+
+/**
+ * Reads any text file of the project, from the editor where that has it.
+ *
+ * @param getFiles - Gives the texts the editor has, by project path.
+ * @param readStored - Reads a file from the server, and has it noticed from then on when somebody changes it.
+ * @returns A function that gives the text at a path as it is at present.
+ */
+export function projectFileReader(getFiles: () => Readonly<Record<string, string>>, readStored: ReadProjectFile): ReadProjectFile {
+  return async (path) => {
+    const files = getFiles();
+    const stored = readStored(path);
+    if (!Object.hasOwn(files, path)) return stored;
+    // Asked for only to notice a change. The text is here, so it is no matter when it cannot be loaded.
+    stored.catch(() => {});
+    return files[path];
+  };
+}

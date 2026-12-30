@@ -225,6 +225,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
         bytes: output.asset.bytes,
         rasterFallback: output.asset.rasterFallback,
         altText: '',
+        ...(output.asset.warning !== undefined && { warning: output.asset.warning }),
       };
       remember(sourceHash, asset);
       assets.push(asset);

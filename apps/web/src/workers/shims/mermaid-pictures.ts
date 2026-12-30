@@ -1,5 +1,5 @@
 import type { flowchart } from '@mermaid-js/diagram-flowchart';
-import type { Mermaid } from 'mermaid';
+import type { DiagramPlugin, InitializeConfig, Mermaid } from 'mermaid';
 
 /**
  * Gives the pictures of a flowchart (`A@{ img: "…" }`) their own size. Mermaid 13 draws without a DOM and
@@ -24,6 +24,28 @@ const LONGEST_SIDE = 4000;
 const STAND_IN = 'adc-picture/';
 
 const STAND_IN_RE = new RegExp(String.raw`(<image\b[^>]*?\shref=")${STAND_IN}([^"]*)"`, 'g');
+
+/** The settings of a drawing, with what is to happen to a picture on another server. */
+export interface PictureSettings extends InitializeConfig {
+  /**
+   * Given for a drawing that may not reach another server. It is told the address of each picture that would,
+   * and the node is drawn without it. A diagram cannot set this, because mermaid takes no setting from it that
+   * mermaid does not know.
+   */
+  readonly skipRemotePicture?: ((address: string) => void) | undefined;
+}
+
+/** The same settings as mermaid hands them to its parsers. */
+export type ParserSettings = Parameters<DiagramPlugin['parse']>[1]['config'] & Pick<PictureSettings, 'skipRemotePicture'>;
+
+/**
+ * Whether a browser would ask another server for this address. It ignores white space and control characters
+ * in an address, and takes a backslash for a slash.
+ */
+function isRemote(address: string): boolean {
+  const read = address.replaceAll(/[\p{Cc}\s]/gu, '');
+  return /^(?:[a-z][a-z\d+.-]*:|[/\\]{2})/i.test(read) && !/^data:/i.test(read);
+}
 
 interface Size {
   readonly width: number;
@@ -56,8 +78,9 @@ async function measure(address: string): Promise<void> {
 }
 
 /** The pictures of a diagram that have no known size. Mermaid's own parser finds them. */
-async function unmeasured(mermaid: Mermaid, source: string): Promise<Iterable<string>> {
+async function unmeasured(mermaid: Mermaid, source: string, settings: PictureSettings): Promise<Iterable<string>> {
   try {
+    mermaid.initialize(settings);
     await mermaid.parse(source);
   } catch (error) {
     // Mermaid wraps what a parser throws.
@@ -73,13 +96,14 @@ async function unmeasured(mermaid: Mermaid, source: string): Promise<Iterable<st
  *
  * @param mermaid - The engine, whose flowcharts pass through `placePictures`.
  * @param source - The text of the diagram.
+ * @param settings - The settings it is drawn with.
  */
-export async function loadPictures(mermaid: Mermaid, source: string): Promise<void> {
+export async function loadPictures(mermaid: Mermaid, source: string, settings: PictureSettings): Promise<void> {
   if (!source.includes('img')) return;
   const tried = new Set<string>();
   // The reading stops at the first flowchart with such pictures, and the diagram may hold more flowcharts.
   for (;;) {
-    const untried = [...(await unmeasured(mermaid, source))].filter((address) => !tried.has(address));
+    const untried = [...(await unmeasured(mermaid, source, settings))].filter((address) => !tried.has(address));
     if (untried.length === 0) return;
     for (const address of untried) tried.add(address);
     await Promise.all(untried.map(measure));
@@ -109,12 +133,18 @@ function sizeOf(node: FlowModel['vertices'][number], picture: Size): Size {
  * Sizes every picture in a parsed flowchart, and puts a stand-in in the place of its address.
  *
  * @param diagram - What the parser read.
+ * @param settings - The settings it is drawn with.
  * @throws {Error} When a picture was not loaded.
  */
-export function placePictures(diagram: FlowModel): void {
+export function placePictures(diagram: FlowModel, { skipRemotePicture }: ParserSettings): void {
   const missing = new Set<string>();
   for (const node of diagram.vertices) {
     if (!node.img) continue;
+    if (skipRemotePicture !== undefined && isRemote(node.img)) {
+      skipRemotePicture(node.img);
+      Reflect.deleteProperty(node, 'img');
+      continue;
+    }
     const picture = sizes.get(node.img);
     if (!picture) {
       missing.add(node.img);
