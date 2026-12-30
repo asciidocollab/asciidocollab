@@ -147,6 +147,7 @@ const TAKEN_OVER = {
   ],
   'Apache-2.0': [
     ['@img/sharp-*', 'sharp', '2013 Lovell Fuller and others'],
+    ['@opentelemetry/api', 'OpenTelemetry', 'The OpenTelemetry Authors'],
     ['@mathjax/src', 'MathJax', '(c) 2009-2026 The MathJax Consortium, (c) 2018-2026 Omar Al-Ithawi, 2025 Volker Sorge'],
     ['dompurify', 'DOMPurify', '(c) Cure53 and other contributors'],
     ['katex', 'the escaping of React', 'Facebook, Inc.'],

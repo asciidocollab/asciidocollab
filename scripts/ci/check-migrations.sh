@@ -27,9 +27,10 @@ export ASCIIDOCOLLAB_SHADOW_DATABASE_URL="$SHADOW_URL"
 # `migrate diff` reads the primary datasource URL out of prisma.config.ts even
 # though this check only ever touches the shadow database, and that config no
 # longer invents a default (it throws instead — see MissingDatabaseUrlError).
-# Point it at the shadow database, UNCONDITIONALLY: the shadow database is the
-# only database this script may legitimately write to, and overwriting whatever
-# the caller exported is the point. A `:-` fallback here would mean any shell
+# Point it at a database that does not exist, UNCONDITIONALLY: the shadow database
+# is the only one this script may legitimately write to, and overwriting whatever
+# the caller exported is the point. It cannot be the shadow database itself:
+# Prisma refuses the same URL for both since 7.10 (P3025). A `:-` fallback here would mean any shell
 # that had sourced the dev environment (scripts/dev.sh) silently resolved the
 # primary datasource to the real dev database — the exact "ambient env selects
 # the target" shape that removing the localhost:5432/dev default from
@@ -39,7 +40,12 @@ export ASCIIDOCOLLAB_SHADOW_DATABASE_URL="$SHADOW_URL"
 # No caller needs to override it: a drift check against a database other than
 # the shadow one is not a thing this script offers. Aim the shadow database
 # itself with ASCIIDOCOLLAB_SHADOW_DATABASE_URL.
-export ASCIIDOCOLLAB_DATABASE_URL="$SHADOW_URL"
+ASCIIDOCOLLAB_DATABASE_URL="$(node -e '
+const url = new URL(process.env.ASCIIDOCOLLAB_SHADOW_DATABASE_URL);
+url.pathname += "_no_such_database";
+console.log(url.toString());
+')"
+export ASCIIDOCOLLAB_DATABASE_URL
 
 echo "==> checking prisma/migrations is in sync with schema.prisma"
 
