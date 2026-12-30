@@ -55,7 +55,7 @@ describe('Email Change', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/auth/email/change-request',
-      payload: { newEmail: 'any@example.com' },
+      payload: { newEmail: 'any@example.com', currentPassword: TEST_PASSWORD },
     });
     expect(response.statusCode).toBe(401);
     expect(response.json().error.code).toBe('UNAUTHORIZED');
@@ -66,7 +66,7 @@ describe('Email Change', () => {
       method: 'POST',
       url: '/auth/email/change-request',
       headers: { cookie: sessionCookie },
-      payload: { newEmail: TEST_EMAIL },
+      payload: { newEmail: TEST_EMAIL, currentPassword: TEST_PASSWORD },
     });
     expect(response.statusCode).toBe(200);
     // No token created
@@ -79,7 +79,7 @@ describe('Email Change', () => {
       method: 'POST',
       url: '/auth/email/change-request',
       headers: { cookie: sessionCookie },
-      payload: { newEmail: TEST_EMAIL },
+      payload: { newEmail: TEST_EMAIL, currentPassword: TEST_PASSWORD },
     });
     expect(response.statusCode).toBe(200);
   });
@@ -89,7 +89,7 @@ describe('Email Change', () => {
       method: 'POST',
       url: '/auth/email/change-request',
       headers: { cookie: sessionCookie },
-      payload: { newEmail: 'newvalid@example.com' },
+      payload: { newEmail: 'newvalid@example.com', currentPassword: TEST_PASSWORD },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().message).toBeDefined();
@@ -97,6 +97,22 @@ describe('Email Change', () => {
     const token = await app.prisma.emailChangeToken.findFirst({ where: { userId } });
     expect(token).not.toBeNull();
     expect(token?.pendingEmail).toBe('newvalid@example.com');
+  });
+
+  test('400 INVALID_PASSWORD for a wrong password — keeps the earlier request, counts a failed sign-in', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/email/change-request',
+      headers: { cookie: sessionCookie },
+      payload: { newEmail: 'other@example.com', currentPassword: 'wrong' },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toEqual({ code: 'INVALID_PASSWORD', message: 'Current password is incorrect' });
+    const pending = await app.prisma.emailChangeToken.findMany({ where: { userId } });
+    expect(pending.map(({ pendingEmail }) => pendingEmail)).toEqual(['newvalid@example.com']);
+    expect(await app.prisma.authAttemptTelemetry.count({ where: { identifier: TEST_EMAIL } })).toBe(1);
+    await app.prisma.authAttemptTelemetry.deleteMany();
   });
 
   test('400 INVALID_TOKEN on POST /auth/email/confirm with expired token', async () => {
@@ -167,6 +183,20 @@ describe('Email Change', () => {
     test('opening it changes nothing', async () => {
       const response = await app.inject({ method: 'GET', url: `/auth/email/confirm?token=${rawToken}` });
       expect(response.statusCode).toBe(404);
+    });
+
+    test('an address that somebody else took meanwhile is refused with the reason', async () => {
+      const taken = await app.prisma.user.create({
+        data: { email: 'untouched@example.com', displayName: 'Somebody Else', passwordHash: 'hash' },
+      });
+
+      const response = await app.inject({
+        method: 'POST', url: '/auth/email/confirm', payload: { token: rawToken, password: TEST_PASSWORD },
+      });
+
+      await app.prisma.user.delete({ where: { id: taken.id } });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error.code).toBe('DUPLICATE_EMAIL');
     });
 
     test('a wrong password changes nothing and is counted as a failed sign-in', async () => {

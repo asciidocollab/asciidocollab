@@ -9,7 +9,7 @@ export { CommonPasswordFileChecker, createCommonPasswordChecker } from './common
 export { SessionEncryption, type SessionEncryptionConfig } from './session-encryption';
 export { PrismaSessionStore } from './prisma-session-store';
 export { SmtpPasswordResetNotifier } from './smtp-password-reset-notifier';
-export { SmtpEmailChangeNotifier } from './smtp-email-change-notifier';
+export { SmtpEmailChangeNotifier, type MailTemplate } from './smtp-email-change-notifier';
 export { SmtpRegistrationInvitationNotifier } from './smtp-registration-invitation-notifier';
 export { SmtpEmailVerificationNotifier } from './smtp-email-verification-notifier';
 export {

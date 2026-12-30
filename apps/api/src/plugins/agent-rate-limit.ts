@@ -70,6 +70,18 @@ export class FixedWindowLimiter {
   }
 
   /**
+   * Takes back one counted request, for one that turned out not to count.
+   *
+   * @param key - Bucket key.
+   * @param limit - Requests allowed per window and the window length.
+   * @param now - Current time in milliseconds.
+   */
+  giveBack(key: string, limit: AgentRateLimit, now: number): void {
+    const window = this.current(key, limit, now);
+    if (window !== null) window.count = Math.max(0, window.count - 1);
+  }
+
+  /**
    * Counts one request against two keys only when both allow it, so a request one bucket refuses spends
    * nothing of the other. Nothing awaits between the reads and the counts, so no other request of this
    * process can count in between.

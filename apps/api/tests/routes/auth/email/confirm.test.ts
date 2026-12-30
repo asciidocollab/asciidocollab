@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { ConfirmEmailChangeUseCase, InvalidPasswordError, InvalidTokenError, UserId } from '@asciidocollab/domain';
+import { ConfirmEmailChangeUseCase, DuplicateEmailError, InvalidPasswordError, InvalidTokenError, UserId } from '@asciidocollab/domain';
 import { emailConfirmRoute } from '../../../../src/routes/auth/email/confirm';
 import { decorateApp } from '../../../helpers/decorate-app';
 
@@ -47,6 +47,15 @@ describe('POST /auth/email/confirm', () => {
 
     expect(response.statusCode).toBe(status);
     expect(response.json().error).toEqual({ code, message: error.message });
+  });
+
+  it('answers 409 when another account has the address by now, without repeating the address', async () => {
+    const { attempt } = serverThat({ success: false, error: new DuplicateEmailError('new@example.com') });
+
+    const response = await attempt();
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toEqual({ code: 'DUPLICATE_EMAIL', message: 'Another account has this address by now' });
   });
 
   it('takes a limited number of attempts for one link, and still takes others', async () => {

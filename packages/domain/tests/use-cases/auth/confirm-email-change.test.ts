@@ -12,6 +12,8 @@ import { InMemoryPasswordResetTokenRepository } from '../../ports/auth-tokens/in
 import { PasswordResetToken } from '../../../src/entities/password-reset-token';
 import { PasswordResetTokenId } from '../../../src/value-objects/ids/password-reset-token-id';
 import { InvalidPasswordError } from '../../../src/errors/auth/invalid-password';
+import { DuplicateEmailError } from '../../../src/errors/auth/duplicate-email';
+import type { EmailChangeNotifier } from '../../../src/services/email-change-notifier';
 import type { PasswordHasher } from '../../../src/services/password-hasher';
 import { UserRepository } from '../../../src/ports/user/user.repository';
 import { TokenGenerator } from '../../../src/services/token-generator';
@@ -68,6 +70,7 @@ const resetLink = () => new PasswordResetToken(
 
 describe('ConfirmEmailChangeUseCase', () => {
   let passwordResets: InMemoryPasswordResetTokenRepository;
+  let notifier: jest.Mocked<EmailChangeNotifier>;
   let failedSignIns: InMemoryAuthAttemptTelemetryRepository;
   let tokenRepo: InMemoryEmailChangeTokenRepository;
   let auditRepo: InMemoryAuditLogRepository;
@@ -87,9 +90,10 @@ describe('ConfirmEmailChangeUseCase', () => {
     passwordResets = new InMemoryPasswordResetTokenRepository(userRepo);
     tokenRepo = new InMemoryEmailChangeTokenRepository(userRepo, passwordResets);
     tokenGenerator = makeTokenGenerator('raw-token');
+    notifier = { sendConfirmationEmail: jest.fn(), sendChangeRequestedNotice: jest.fn(), sendChangedNotice: jest.fn() };
     failedSignIns = new InMemoryAuthAttemptTelemetryRepository();
     useCase = new ConfirmEmailChangeUseCase({
-      users: userRepo, tokens: tokenRepo, auditLog: auditRepo, failedSignIns, tokenGenerator, passwordHasher,
+      users: userRepo, tokens: tokenRepo, auditLog: auditRepo, failedSignIns, tokenGenerator, passwordHasher, notifier,
     });
   });
 
@@ -109,6 +113,40 @@ describe('ConfirmEmailChangeUseCase', () => {
       expect.objectContaining({ identifier: 'old@example.com', eventType: 'failed_sign_in', ipAddress: CONTEXT.ipAddress }),
     ]);
     expect(await confirm()).toMatchObject({ success: true });
+  });
+
+  test('tells the old address once the new one is stored', async () => {
+    await tokenRepo.save(createValidToken());
+    await confirm('raw-token', 'wrong');
+    expect(notifier.sendChangedNotice).not.toHaveBeenCalled();
+
+    await confirm();
+
+    expect(notifier.sendChangedNotice.mock.calls).toEqual([['old@example.com']]);
+  });
+
+  test('has changed the address also when the old one cannot be told', async () => {
+    await tokenRepo.save(createValidToken());
+    notifier.sendChangedNotice.mockRejectedValue(new Error('SMTP down'));
+
+    expect(await confirm()).toMatchObject({ success: true });
+  });
+
+  test('refuses clearly when somebody else has the address by now, and tells nobody', async () => {
+    await tokenRepo.save(createValidToken());
+    jest.spyOn(tokenRepo, 'confirm').mockRejectedValue(new DuplicateEmailError('new@example.com'));
+
+    expect(await confirm()).toEqual({ success: false, error: expect.any(DuplicateEmailError) });
+
+    expect(notifier.sendChangedNotice).not.toHaveBeenCalled();
+    expect(await auditRepo.findAll()).toHaveLength(0);
+  });
+
+  test('passes any other failure on', async () => {
+    await tokenRepo.save(createValidToken());
+    jest.spyOn(tokenRepo, 'confirm').mockRejectedValue(new Error('database down'));
+
+    await expect(confirm()).rejects.toThrow('database down');
   });
 
   test('says nothing about the password when the link is not good', async () => {
@@ -235,7 +273,7 @@ describe('ConfirmEmailChangeUseCase', () => {
     const throwingAudit = { save: jest.fn().mockRejectedValue(new Error('audit db down')) } as never;
     const logger = { warn: jest.fn() };
     useCase = new ConfirmEmailChangeUseCase({
-      users: userRepo, tokens: tokenRepo, auditLog: throwingAudit, failedSignIns, tokenGenerator, passwordHasher, logger,
+      users: userRepo, tokens: tokenRepo, auditLog: throwingAudit, failedSignIns, tokenGenerator, passwordHasher, notifier, logger,
     });
 
     // The email change (the business operation) committed and the single-use token was

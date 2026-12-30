@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { UserId, ChangePasswordUseCase } from '@asciidocollab/domain';
+import { withPasswordAttempt } from '../../../lib/password-attempts';
 import { buildPasswordPolicy } from '../../../services/password-policy';
 import { requestContextFrom } from '../../../lib/request-context';
 import { requestLogger } from '../../../lib/request-logger';
@@ -30,16 +31,19 @@ async function announcePasswordChange(request: FastifyRequest, userId: UserId): 
 }
 
 /**
- * Registers the password change route.
+ * Registers `POST /auth/password/change`: a signed-in person replaces their password, for which they enter the current
+ * one. Requests are limited per address they come from. Wrong passwords are counted by {@link withPasswordAttempt}.
  *
  * @param app - The Fastify instance to register the route on.
  */
 export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
+  const limit = app.config.auth.passwordChange;
+
   app.post<{ Body: ChangePasswordDto }>('/auth/password/change', {
     config: {
       rateLimit: {
-        max: app.config.auth.passwordChange.rateLimitMax,
-        timeWindow: app.config.auth.passwordChange.rateLimitWindow,
+        max: limit.rateLimitMax,
+        timeWindow: limit.rateLimitWindow,
       },
     },
     schema: {
@@ -74,17 +78,19 @@ export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
       request.server.repos.emailChangeToken,
       request.server.repos.passwordResetToken,
       request.server.agent.endAgentGrant,
+      request.server.repos.authAttemptTelemetry,
+      request.server.config.failedSignIn.coalesceWindowMinutes * 60_000,
       requestLogger(request),
     );
 
-    const result = await useCase.execute(
+    const result = await withPasswordAttempt(request, reply, () => useCase.execute(
       userId,
       currentPassword,
       newPassword,
       historyDepth,
       request.session.sessionId,
       requestContextFrom(request),
-    );
+    ));
 
     if (!result.success) {
       let code: string;

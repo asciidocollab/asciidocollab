@@ -9,7 +9,7 @@ import type { RequestContext } from '../../types/request-context';
 import type { Result } from '../../types/result';
 import type { UserId } from '../../value-objects/ids/user-id';
 import { recordAuditSuccess } from '../audit-recording';
-import { recordFailedPasswordEntry } from './record-failed-sign-in';
+import { checkAccountPassword } from './check-account-password';
 
 /** What checking a signed-in person's password again reads and records. */
 export interface ReauthenticateDependencies {
@@ -57,14 +57,10 @@ export class ReauthenticateUseCase {
    * @throws {Error} Only on a storage failure of the account.
    */
   async execute(input: ReauthenticateInput): Promise<Result<Date, InvalidPasswordError>> {
-    const { users, passwordHasher, auditLog, failedSignIns, logger } = this.dependencies;
-    const { userId, password, context, now, windowSizeMs } = input;
+    const { users, auditLog, logger } = this.dependencies;
+    const { userId, context, now } = input;
     const user = await users.findById(userId);
-    const valid = user?.passwordHash !== null && user?.passwordHash !== undefined && (await passwordHasher.verify(user.passwordHash, password));
-    if (user === null || !valid) {
-      if (user !== null) {
-        await recordFailedPasswordEntry(failedSignIns, { identifier: user.email, context, now, windowSizeMs }, logger);
-      }
+    if (user === null || (await checkAccountPassword(user, this.dependencies, input)) === null) {
       return { success: false, error: new InvalidPasswordError('The password is not right') };
     }
     await recordAuditSuccess(

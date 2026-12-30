@@ -38,6 +38,7 @@ export interface EmailChangeTokenRepository {
    * @param loaded - The user as this request read it.
    * @param updated - The same user with the new address.
    * @returns True when the address was stored; false when the token is gone or used, or the user was changed in between.
+   * @throws {DuplicateEmailError} When another account has the address by now; the token stays unused.
    */
   confirm(token: EmailChangeToken, usedAt: Date, loaded: User, updated: User): Promise<boolean>;
   /**

@@ -173,14 +173,35 @@ Whatever the setting, git commits never record an address that is not verified. 
 person instead, as if they had chosen that in their settings. The history and the authors of lines link a commit to a
 person only when the address of its author is the verified address of that person.
 
-A person who changes their address gets a link at the new one. Its page asks for the password of the account too, and
-takes `ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_MAX` attempts (default `10`) per
-`ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_WINDOW` milliseconds (default one hour), counted in the same way.
+A person who wants another address enters their current password with it. Each address they come from may ask
+`ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_MAX` times (default `5`) per
+`ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_WINDOW` milliseconds (default one hour), and each account may ask as
+often for changes that send mail. The person gets a link at the new address. Its page asks for the password of the
+account too, and takes `ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_MAX` attempts (default `10`) per
+`ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_WINDOW` milliseconds (default one hour), counted for each link and for each
+address they come from.
 
-You can change the setting at any time. The user list of the administrators keeps showing which addresses are verified.
-When you turn it on again, people with an unverified address have to confirm it, even if they are signed in. Until then
-they cannot open documents, and their AI assistants are refused. The assistants keep their access and continue once the
-address is verified. Restart the collaboration server together with the API: documents that are already open stay open
+A session ends when `ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX` wrong passwords (default `5`, at least `1`) are entered in it in one
+window of `ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_WINDOW` milliseconds (default 15 minutes). Wrong passwords count together
+wherever a signed-in person enters their current one: to change the password, to ask for another address, or to confirm
+a decision such as an assistant's push. The other sessions of the account go on. The page that confirms a decision also
+takes at most that many entries per session and window, right or wrong; reaching this limit does not end the session.
+
+The old address is told twice: when the change is asked for, and when it is confirmed. Each mail says what to do if it
+was somebody else. The first one never names the new address, because it is also sent when that address belongs to
+another account. You can replace the texts; `{frontendUrl}` stands for the address of the web app:
+
+| Variable                                                | Mail                                             |
+|---------------------------------------------------------|--------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_SUBJECT`        | Subject of the mail when a change is asked for   |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_HTML_TEMPLATE`  | HTML body of that mail                           |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_SUBJECT`       | Subject of the mail once the change is confirmed |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_HTML_TEMPLATE` | HTML body of that mail                           |
+
+You can turn `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED` on or off at any time. The user list of the administrators
+keeps showing which addresses are verified. When you turn it on again, people with an unverified address have to confirm
+it, even if they are signed in. Until then they cannot open documents, and their AI assistants are refused. The
+assistants keep their access and continue once the address is verified. Restart the collaboration server together with the API: documents that are already open stay open
 until then.
 
 ## PDF converter extensions

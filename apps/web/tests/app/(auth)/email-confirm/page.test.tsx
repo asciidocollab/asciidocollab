@@ -95,6 +95,16 @@ describe('EmailConfirmPage', () => {
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
 
+  test('says that another account has the address by now', async () => {
+    fetchMock.mockResolvedValue(refusal(409, 'DUPLICATE_EMAIL'));
+
+    await confirm();
+
+    expect(screen.getByText('Another account uses this email address by now. Your account keeps its old one.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to account' })).toHaveAttribute('href', '/dashboard/account');
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+
   test('says so at once when the address has no token', async () => {
     await open();
 

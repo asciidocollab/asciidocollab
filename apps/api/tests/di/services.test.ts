@@ -107,9 +107,27 @@ describe('mail wiring', () => {
     jest.restoreAllMocks();
   });
 
+  it('tells the old address how to stop a change: by a reset before it is confirmed, by the administrator after', async () => {
+    const send = jest.spyOn(StubEmailSender.prototype, 'send').mockResolvedValue();
+    const app = await buildServer();
+    await app.ready();
+
+    await app.services.emailChangeNotifier.sendChangeRequestedNotice(address);
+    await app.services.emailChangeNotifier.sendChangedNotice(address);
+    await app.close();
+
+    const [requested, changed] = send.mock.calls.map(([, subject, html]) => ({ subject, html }));
+    expect(requested.html).toContain(`href="${app.config.api.frontendUrl}/forgot-password"`);
+    expect(changed.html).toContain('administrator');
+    expect(changed.html).not.toContain('forgot-password');
+    expect(changed.subject).not.toBe(requested.subject);
+  });
+
   it.each<[string, (services: Services) => Promise<void>]>([
     ['a password reset', ({ passwordResetNotifier }) => passwordResetNotifier.sendResetEmail(address, 'token')],
     ['an email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendConfirmationEmail(address, 'token')],
+    ['a requested email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendChangeRequestedNotice(address)],
+    ['a confirmed email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendChangedNotice(address)],
     ['a new account', ({ emailVerificationNotifier }) =>
       emailVerificationNotifier.sendVerificationEmail(Email.create(address), 'token')],
     ['another verification link', ({ emailVerificationNotifier }) =>

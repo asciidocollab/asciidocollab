@@ -133,7 +133,7 @@ describe('authApi behavior', () => {
 
   test('requestEmailChange sends POST to /auth/email/change-request', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse({ message: 'Verification sent' }));
-    await authApi.requestEmailChange('new@example.com');
+    await authApi.requestEmailChange('new@example.com', 'OldPass1!');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/email/change-request');
     expect(fetchMock.mock.calls[0][1].method).toBe('POST');
   });

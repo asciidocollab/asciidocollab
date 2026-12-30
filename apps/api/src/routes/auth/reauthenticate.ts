@@ -1,41 +1,30 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ReauthenticateUseCase, UserId } from '@asciidocollab/domain';
 import type { AuthErrorResponseDto, ReauthenticateDto, ReauthenticatedDto } from '@asciidocollab/shared';
+import { addressKey } from '../../lib/client-address';
+import { withPasswordAttempt } from '../../lib/password-attempts';
 import { requestContextFrom } from '../../lib/request-context';
 import { requestLogger } from '../../lib/request-logger';
 import { signInRateLimit } from '../../lib/sign-in-rate-limit';
 import '../../types/session';
 
 /**
- * Ends the session of a person who reached the sign-in limit while re-entering their password: whoever
- * guesses it from a signed-in browser loses the session as well.
- *
- * @param request - The refused request.
- */
-function endSession(request: FastifyRequest): void {
-  request.session.destroy().catch((error: unknown) => {
-    request.log.warn({ err: error }, 'could not end the session at the sign-in limit');
-  });
-}
-
-/**
- * Keys the route's attempts on the signed-in person, so whoever guesses one account's password counts
- * every attempt together from any address, and people sharing an address do not use up each other's.
- * A request without a signed-in person, which the route refuses anyway, counts by address.
+ * Keys the requests on their session, so that nobody can use up those of somebody else. A request without a signed-in
+ * person, which the route refuses anyway, counts by address.
  *
  * @param request - The attempt.
- * @returns The key its attempts are counted under.
+ * @returns The key it is counted under.
  */
-function reauthenticationKey(request: FastifyRequest): string {
-  const { userId } = request.session;
-  return userId === undefined ? `address:${request.ip}` : `user:${userId}`;
+function sessionKey({ session, ip }: FastifyRequest): string {
+  return session.userId === undefined ? `address:${addressKey(ip)}` : `session:${session.sessionId}`;
 }
 
 /**
  * Registers `POST /auth/reauthenticate`: a signed-in person enters their password again before a decision
  * that needs it, such as approving an agent's push, and the session records when. A wrong password is
- * recorded as a failed sign-in of the account; the route is limited like sign-in, counted per person
- * rather than per address, and reaching the limit ends the session. The password is redacted from the logs with every other password field.
+ * recorded as a failed sign-in of the account and counted by {@link withPasswordAttempt}. All requests of a session are
+ * limited like sign-in, because each one hashes a password; reaching that limit does not end the session. The password
+ * is redacted from the logs with every other password field.
  *
  * @param app - The verified-session scope the route joins.
  */
@@ -43,7 +32,7 @@ export async function reauthenticateRoute(app: FastifyInstance): Promise<void> {
   app.post<{ Body: ReauthenticateDto }>(
     '/auth/reauthenticate',
     {
-      config: { rateLimit: { ...signInRateLimit(app, endSession), keyGenerator: reauthenticationKey } },
+      config: { rateLimit: { ...signInRateLimit(app), keyGenerator: sessionKey } },
       schema: {
         body: {
           type: 'object',
@@ -65,13 +54,13 @@ export async function reauthenticateRoute(app: FastifyInstance): Promise<void> {
         failedSignIns: request.server.repos.authAttemptTelemetry,
         logger: requestLogger(request),
       });
-      const result = await useCase.execute({
+      const result = await withPasswordAttempt(request, reply, () => useCase.execute({
         userId: UserId.create(userId),
         password: request.body.password,
         context: requestContextFrom(request),
         now: new Date(),
         windowSizeMs: request.server.config.failedSignIn.coalesceWindowMinutes * 60_000,
-      });
+      }));
       if (!result.success) {
         return reply.status(401).send({ error: { code: 'INVALID_PASSWORD', message: 'The password is not right' } } satisfies AuthErrorResponseDto);
       }

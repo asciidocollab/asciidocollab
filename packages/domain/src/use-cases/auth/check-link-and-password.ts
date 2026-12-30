@@ -2,30 +2,21 @@ import type { User } from '../../entities/user';
 import { InvalidPasswordError } from '../../errors/auth/invalid-password';
 import { InvalidTokenError } from '../../errors/auth/invalid-token';
 import type { AuditLogRepository } from '../../ports/admin/audit-log.repository';
-import type { AuthAttemptTelemetryRepository } from '../../ports/admin/auth-attempt-telemetry.repository';
-import type { Logger } from '../../ports/observability/logger';
 import type { UserRepository } from '../../ports/user/user.repository';
-import type { PasswordHasher } from '../../services/password-hasher';
 import type { TokenGenerator } from '../../services/token-generator';
 import type { RequestContext } from '../../types/request-context';
 import type { Result } from '../../types/result';
 import type { UserId } from '../../value-objects/ids/user-id';
-import { recordFailedPasswordEntry } from './record-failed-sign-in';
+import { checkAccountPassword, type PasswordCheckDependencies } from './check-account-password';
 
 /** What a confirmation through a mailed link reads and records, whatever it confirms. */
-export interface LinkConfirmationDependencies {
+export interface LinkConfirmationDependencies extends PasswordCheckDependencies {
   /** The accounts. */
   readonly users: UserRepository;
   /** Where a confirmation is recorded. */
   readonly auditLog: AuditLogRepository;
-  /** Where a wrong password is counted, as a failed sign-in is. */
-  readonly failedSignIns: AuthAttemptTelemetryRepository;
   /** Finds the stored form of a link's token. */
   readonly tokenGenerator: TokenGenerator;
-  /** Checks the password. */
-  readonly passwordHasher: PasswordHasher;
-  /** Sink for a record that failed. */
-  readonly logger?: Logger;
 }
 
 /** One attempt to confirm something through a mailed link. */
@@ -74,17 +65,13 @@ export async function checkLinkAndPassword<Link extends StoredLink>(
   dependencies: LinkConfirmationDependencies,
   input: LinkConfirmationInput,
 ): Promise<Result<CheckedLink<Link>, InvalidTokenError | InvalidPasswordError>> {
-  const { users, failedSignIns, tokenGenerator, passwordHasher, logger } = dependencies;
+  const { users, tokenGenerator } = dependencies;
   const link = await findLink(tokenGenerator.hashToken(input.token));
   const user = link?.isValid ? await users.findById(link.userId) : null;
   if (link === null || user === null) return { success: false, error: unusableLink() };
 
-  const { passwordHash } = user;
-  if (passwordHash === null || !(await passwordHasher.verify(passwordHash, input.password))) {
-    const { context, windowSizeMs } = input;
-    await recordFailedPasswordEntry(failedSignIns, { identifier: user.email, context, now: new Date(), windowSizeMs }, logger);
-    return { success: false, error: new InvalidPasswordError('The password is not right') };
-  }
+  const passwordHash = await checkAccountPassword(user, dependencies, { ...input, now: new Date() });
+  if (passwordHash === null) return { success: false, error: new InvalidPasswordError('The password is not right') };
   return { success: true, value: { link, user, passwordHash } };
 }
 

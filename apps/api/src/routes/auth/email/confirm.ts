@@ -15,6 +15,7 @@ export async function emailConfirmRoute(app: FastifyInstance): Promise<void> {
     confirm: (dependencies, input) => new ConfirmEmailChangeUseCase({
       ...dependencies,
       tokens: app.repos.emailChangeToken,
+      notifier: app.services.emailChangeNotifier,
     }).execute(input),
     answer: async (_confirmed, _request, reply) =>
       reply.status(200).send({ message: 'Email address updated successfully' } satisfies AuthSuccessResponseDto),

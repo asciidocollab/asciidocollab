@@ -288,21 +288,21 @@ describe('authApi profile endpoints', () => {
     expect(requestBody()).toEqual({ displayName: 'Renamed', avatarKey: null, appTheme: 'dark' });
   });
 
-  test('requestEmailChange POSTs the new address to /auth/email/change-request', async () => {
+  test('requestEmailChange POSTs the new address and the password to /auth/email/change-request', async () => {
     okOnce({ message: 'Verification sent' });
 
-    await authApi.requestEmailChange('new@example.com');
+    await authApi.requestEmailChange('new@example.com', 'OldPass1!');
 
     expect(requestUrl()).toBe(`${API_BASE_URL}/auth/email/change-request`);
     expect(requestInit().method).toBe('POST');
-    expect(requestInit().body).toBe(JSON.stringify({ newEmail: 'new@example.com' }));
-    expect(requestBody()).toEqual({ newEmail: 'new@example.com' });
+    expect(requestInit().body).toBe(JSON.stringify({ newEmail: 'new@example.com', currentPassword: 'OldPass1!' }));
+    expect(requestBody()).toEqual({ newEmail: 'new@example.com', currentPassword: 'OldPass1!' });
   });
 
   test('requestEmailChange surfaces a Fastify validation failure', async () => {
     failOnce(400, { statusCode: 400, error: 'Bad Request', code: 'FST_ERR_VALIDATION', message: 'body/newEmail must match format "email"' });
 
-    await expect(authApi.requestEmailChange('not-an-email')).rejects.toMatchObject({
+    await expect(authApi.requestEmailChange('not-an-email', 'OldPass1!')).rejects.toMatchObject({
       status: 400,
       code: 'FST_ERR_VALIDATION',
       message: 'body/newEmail must match format "email"',

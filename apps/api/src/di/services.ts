@@ -22,11 +22,17 @@ import {
   createWebhookProviderAdapterRegistry,
   MagicByteMediaTypeSniffer,
   StrictSvgValidator,
+  type MailTemplate,
 } from '@asciidocollab/infrastructure';
 import type { EmailSender, UploadContentChecks } from '@asciidocollab/domain';
 import type { getConfig } from '../config';
 import { GitCredentialRenewal } from '../lib/git-credential-renewal';
 import type { AppContainer } from '..';
+
+/** Fills the address of the web app into the body of a mail. */
+function withFrontendUrl(template: MailTemplate, frontendUrl: string): MailTemplate {
+  return { subject: template.subject, html: template.html.replaceAll('{frontendUrl}', frontendUrl) };
+}
 
 /** Inputs required to construct the domain service container. */
 export interface CreateServicesInput {
@@ -146,8 +152,9 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
 
   const emailChangeNotifier = new SmtpEmailChangeNotifier(
     backgroundEmailSender,
-    appConfig.auth.email.templates.emailChangeRequest.subject,
-    appConfig.auth.email.templates.emailChangeRequest.html.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
+    withFrontendUrl(appConfig.auth.email.templates.emailChangeRequest, appConfig.api.frontendUrl),
+    withFrontendUrl(appConfig.auth.email.templates.emailChangeNotice, appConfig.api.frontendUrl),
+    withFrontendUrl(appConfig.auth.email.templates.emailChangedNotice, appConfig.api.frontendUrl),
   );
 
   const registrationInvitationNotifier = new SmtpRegistrationInvitationNotifier(

@@ -121,6 +121,7 @@ export { CheckSystemSetupUseCase } from './settings/check-system-setup';
 export { UpdateDisplayNameUseCase } from './auth/update-display-name';
 export type { UpdateDisplayNameResult } from './auth/update-display-name';
 export { RequestEmailChangeUseCase } from './auth/request-email-change';
+export type { RequestEmailChangeDependencies, RequestEmailChangeInput } from './auth/request-email-change';
 export { ConfirmEmailChangeUseCase } from './auth/confirm-email-change';
 export type { ConfirmEmailChangeDependencies, ConfirmEmailChangeResult } from './auth/confirm-email-change';
 export { DeleteProjectUseCase } from './project/delete-project';

@@ -93,6 +93,19 @@ describe('FixedWindowLimiter', () => {
     expect(limiter.hit('k', limit, MINUTE)).toMatchObject({ allowed: true, remaining: 1 });
   });
 
+  it('takes a hit back in its window, and never more than were counted', () => {
+    const limiter = new FixedWindowLimiter();
+    const limit = { rateLimitMax: 1, rateLimitWindow: MINUTE };
+    limiter.hit('k', limit, 0);
+    limiter.giveBack('k', limit, 10);
+    limiter.giveBack('k', limit, 10);
+
+    expect(limiter.hit('k', limit, 20)).toMatchObject({ allowed: true, remaining: 0 });
+
+    limiter.giveBack('k', limit, MINUTE);
+    expect(limiter.peek('k', limit, MINUTE)).toMatchObject({ allowed: true, remaining: 1 });
+  });
+
   it('forgets ended windows within a minute of further hits, and keeps those that still count', () => {
     const limiter = new FixedWindowLimiter();
     const keys = () => [...Reflect.get(limiter, 'windows').keys()];

@@ -1,5 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
+  DuplicateEmailError,
   EmailChangeToken,
   EmailChangeTokenId,
   User,
@@ -52,10 +53,10 @@ export class PrismaEmailChangeTokenRepository implements EmailChangeTokenReposit
    * @param loaded - The user as this request read it.
    * @param updated - The same user with the new address.
    * @returns True when the address was stored, false when nothing was.
-   * @throws {Error} On a storage failure, or when somebody else has the address by now; nothing is stored then.
+   * @throws {DuplicateEmailError} When somebody else has the address by now; nothing is stored then.
    */
   async confirm(token: EmailChangeToken, usedAt: Date, loaded: User, updated: User): Promise<boolean> {
-    return this.prisma.$transaction(async (transaction) => {
+    const stored = this.prisma.$transaction(async (transaction) => {
       const claimed = await transaction.emailChangeToken.updateMany({ where: { id: token.id.value, usedAt: null }, data: { usedAt } });
       if (claimed.count === 0) return false;
       if (await new PrismaUserRepository(transaction).saveChanges(loaded, updated, { samePassword: true })) {
@@ -65,6 +66,11 @@ export class PrismaEmailChangeTokenRepository implements EmailChangeTokenReposit
       }
       await transaction.emailChangeToken.updateMany({ where: { id: token.id.value }, data: { usedAt: null } });
       return false;
+    });
+    return stored.catch((error: unknown) => {
+      // The address is the only unique value this writes.
+      const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+      throw taken ? new DuplicateEmailError(updated.email.value) : error;
     });
   }
 

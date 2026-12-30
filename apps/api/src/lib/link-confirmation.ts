@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  DuplicateEmailError,
   InvalidPasswordError,
   type InvalidTokenError,
   type LinkConfirmationDependencies,
@@ -11,6 +12,24 @@ import type { AgentRateLimit } from '../config/schema-agent';
 import { FixedWindowLimiter, tooManyRequests } from '../plugins/agent-rate-limit';
 import { requestContextFrom } from './request-context';
 import { requestLogger } from './request-logger';
+
+/** Why a link or its password is refused. */
+type LinkRefusal = InvalidTokenError | InvalidPasswordError | DuplicateEmailError;
+
+/**
+ * Finds the answer to a refused confirmation. A taken address is named as the reason, because only somebody with a
+ * good link and the right password gets that far.
+ *
+ * @param error - Why it was refused.
+ * @returns The status with the code and message of the body.
+ */
+function refusalAnswer(error: LinkRefusal): { /** HTTP status. */ status: number; /** Error body. */ error: AuthErrorResponseDto['error'] } {
+  if (error instanceof DuplicateEmailError) {
+    return { status: 409, error: { code: 'DUPLICATE_EMAIL', message: 'Another account has this address by now' } };
+  }
+  const [status, code] = error instanceof InvalidPasswordError ? [401, 'INVALID_PASSWORD'] : [400, 'INVALID_TOKEN'];
+  return { status, error: { code, message: error.message } };
+}
 
 /** What is particular to one kind of mailed link. */
 export interface LinkConfirmation<Confirmed> {
@@ -26,7 +45,7 @@ export interface LinkConfirmation<Confirmed> {
   confirm: (
     dependencies: LinkConfirmationDependencies,
     input: LinkConfirmationInput,
-  ) => Promise<Result<Confirmed, InvalidTokenError | InvalidPasswordError>>;
+  ) => Promise<Result<Confirmed, LinkRefusal>>;
   /**
    * Answers a confirmation that was stored.
    *
@@ -87,8 +106,7 @@ export function registerLinkConfirmation<Confirmed>(app: FastifyInstance, url: s
     });
 
     if (result.success) return link.answer(result.value, request, reply);
-    const { error } = result;
-    const [status, code] = error instanceof InvalidPasswordError ? [401, 'INVALID_PASSWORD'] : [400, 'INVALID_TOKEN'];
-    return reply.status(status).send({ error: { code, message: error.message } } satisfies AuthErrorResponseDto);
+    const { status, error } = refusalAnswer(result.error);
+    return reply.status(status).send({ error } satisfies AuthErrorResponseDto);
   });
 }

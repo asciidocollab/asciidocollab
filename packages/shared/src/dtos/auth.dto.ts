@@ -117,6 +117,8 @@ export interface UpdateDisplayNameDto {
 export interface RequestEmailChangeDto {
   /** New email address to change to. */
   newEmail: string;
+  /** The password the account has now. */
+  currentPassword: string;
 }
 
 /** Password complexity requirements surfaced to the client. */

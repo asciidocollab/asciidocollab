@@ -14,11 +14,13 @@ import { PasswordResetToken } from '../../../src/entities/password-reset-token';
 import { PasswordResetTokenId } from '../../../src/value-objects/ids/password-reset-token-id';
 import { InMemoryEmailChangeTokenRepository } from '../../ports/auth-tokens/in-memory-email-change-token.repository';
 import { InMemorySessionRepository } from '../../ports/user/in-memory-session.repository';
+import { InMemoryAuthAttemptTelemetryRepository } from '../../ports/admin/in-memory-auth-attempt-telemetry.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
 import { agentRevocationWorld } from '../../services/agent-revocation-world';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 
 const CURRENT_SESSION = 'current-session';
+const HOUR = 3_600_000;
 
 function createTestUser(passwordHash: string = 'current-hash'): User {
   return new User(
@@ -43,6 +45,7 @@ describe('ChangePasswordUseCase', () => {
   let userRepo: UserRepository;
   let passwordHasher: PasswordHasher;
   let breachChecker: BreachChecker;
+  let failedSignIns: InMemoryAuthAttemptTelemetryRepository;
   let auditLogRepo: InMemoryAuditLogRepository;
   let sessionRepo: InMemorySessionRepository;
   let emailChanges: InMemoryEmailChangeTokenRepository;
@@ -76,6 +79,7 @@ describe('ChangePasswordUseCase', () => {
       isBreached: jest.fn().mockResolvedValue(false),
     } as unknown as BreachChecker;
 
+    failedSignIns = new InMemoryAuthAttemptTelemetryRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
     sessionRepo = new InMemorySessionRepository();
     emailChanges = new InMemoryEmailChangeTokenRepository(userRepo);
@@ -94,6 +98,8 @@ describe('ChangePasswordUseCase', () => {
       emailChanges,
       passwordResets,
       agents.endAgentGrant,
+      failedSignIns,
+      HOUR,
     );
   });
 
@@ -244,7 +250,7 @@ describe('ChangePasswordUseCase', () => {
       const logger = { warn: jest.fn() };
       const logged = new ChangePasswordUseCase(
         userRepo, passwordHasher, defaultPolicy, breachChecker, auditLogRepo, sessionRepo, emailChanges, passwordResets,
-        agents.endAgentGrant, logger,
+        agents.endAgentGrant, failedSignIns, HOUR, logger,
       );
 
       const result = await logged.execute(
@@ -339,6 +345,8 @@ describe('ChangePasswordUseCase', () => {
         emailChanges,
         passwordResets,
         agents.endAgentGrant,
+        failedSignIns,
+        HOUR,
         logger,
       );
 
@@ -440,6 +448,19 @@ describe('ChangePasswordUseCase', () => {
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error.name).toBe('InvalidPasswordError');
       expect(sessionRepo.deletedUserIds).toEqual([]);
+    });
+
+    test('counts a wrong current password as a failed sign-in, and a right one not', async () => {
+      const userId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+      const context = { ipAddress: '203.0.113.7', userAgent: 'jest' };
+      jest.mocked(passwordHasher.verify).mockResolvedValueOnce(false);
+
+      await useCase.execute(userId, 'WrongPassword1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION, context);
+      await useCase.execute(userId, 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION, context);
+
+      expect(await failedSignIns.findAll()).toEqual([
+        expect.objectContaining({ identifier: 'test@example.com', eventType: 'failed_sign_in', ipAddress: context.ipAddress, attemptCount: 1 }),
+      ]);
     });
 
     test('refuses the current password as the new one, and ends nothing', async () => {

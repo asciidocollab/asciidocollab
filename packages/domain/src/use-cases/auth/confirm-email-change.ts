@@ -1,6 +1,8 @@
 import type { UserId } from '../../value-objects/ids/user-id';
 import { Email } from '../../value-objects/identity/email';
 import type { EmailChangeTokenRepository } from '../../ports/auth-tokens/email-change-token.repository';
+import type { EmailChangeNotifier } from '../../services/email-change-notifier';
+import { DuplicateEmailError } from '../../errors/auth/duplicate-email';
 import type { InvalidPasswordError } from '../../errors/auth/invalid-password';
 import type { InvalidTokenError } from '../../errors/auth/invalid-token';
 import type { Result } from '../../types/result';
@@ -27,6 +29,8 @@ export interface ConfirmEmailChangeResult {
 export interface ConfirmEmailChangeDependencies extends LinkConfirmationDependencies {
   /** The links people were sent to their new address. */
   readonly tokens: EmailChangeTokenRepository;
+  /** Tells the old address. */
+  readonly notifier: EmailChangeNotifier;
 }
 
 /**
@@ -43,21 +47,30 @@ export class ConfirmEmailChangeUseCase {
   /**
    * Stores the new address, which counts as verified, and uses the link up. The password-reset links of the user
    * end, as they were sent to the old address. A link that was dropped meanwhile, by a new password for example,
-   * changes nothing, and neither does one whose account got another password after it was checked.
+   * changes nothing, and neither does one whose account got another password after it was checked. The old address
+   * is told of the change.
    *
    * @param input - The token and password, and where they came from.
-   * @returns The old and the new address; an `InvalidTokenError` for a link that cannot be used; or an
-   *   `InvalidPasswordError`, which only somebody with a good link gets.
-   * @throws {Error} On a storage failure, or when somebody else has the address by now.
+   * @returns The old and the new address; an `InvalidTokenError` for a link that cannot be used; or, only for
+   *   somebody with a good link, an `InvalidPasswordError`, or a `DuplicateEmailError` when another account has the
+   *   address by now.
+   * @throws {Error} Only on a storage failure.
    */
-  async execute(input: LinkConfirmationInput): Promise<Result<ConfirmEmailChangeResult, InvalidTokenError | InvalidPasswordError>> {
+  async execute(
+    input: LinkConfirmationInput,
+  ): Promise<Result<ConfirmEmailChangeResult, InvalidTokenError | InvalidPasswordError | DuplicateEmailError>> {
     const { tokens, auditLog, logger } = this.dependencies;
     const checked = await checkLinkAndPassword((hash) => tokens.findByTokenHash(hash), this.dependencies, input);
     if (!checked.success) return checked;
     const { link, user } = checked.value;
 
     const updatedUser = user.with({ email: Email.create(link.pendingEmail), emailVerified: true });
-    if (!(await tokens.confirm(link, new Date(), user, updatedUser))) return { success: false, error: unusableLink() };
+    try {
+      if (!(await tokens.confirm(link, new Date(), user, updatedUser))) return { success: false, error: unusableLink() };
+    } catch (error) {
+      if (error instanceof DuplicateEmailError) return { success: false, error };
+      throw error;
+    }
 
     // The address is stored from here on, so nothing below may fail the request.
     const previousEmail = user.email.value;
@@ -76,6 +89,18 @@ export class ConfirmEmailChangeUseCase {
       context: input.context,
     }, logger);
 
+    await this.tellOldAddress(previousEmail);
+
     return { success: true, value: { userId: user.id, previousEmail, newEmail } };
+  }
+
+  /** Tells the old address that the account moved. The change is stored already, so a failure is only logged. */
+  private async tellOldAddress(previousEmail: string): Promise<void> {
+    const { notifier, logger } = this.dependencies;
+    try {
+      await notifier.sendChangedNotice(previousEmail);
+    } catch (error) {
+      logger?.warn('failed to tell the old address about an email change', { error });
+    }
   }
 }

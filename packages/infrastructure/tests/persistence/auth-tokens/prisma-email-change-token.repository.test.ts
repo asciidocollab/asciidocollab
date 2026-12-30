@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { Email, EmailChangeToken, EmailChangeTokenId, User, UserId } from '@asciidocollab/domain';
+import { DuplicateEmailError, Email, EmailChangeToken, EmailChangeTokenId, User, UserId } from '@asciidocollab/domain';
 import { PrismaEmailChangeTokenRepository } from '../../../src/persistence/auth-tokens/prisma-email-change-token.repository';
 import { PrismaUserRepository } from '../../../src/persistence/user/prisma-user.repository';
 import { startTestContainer, stopTestContainer, TestContainer } from '../../helpers/prisma-test-container';
@@ -394,9 +394,16 @@ describe('PrismaEmailChangeTokenRepository', () => {
       const { user, token, updated } = await pendingChange('hash-taken');
       await userRepo.save(createTestUser({ email: updated.email }));
 
-      await expect(repo.confirm(token, new Date(), user, updated)).rejects.toMatchObject({ code: 'P2002' });
+      await expect(repo.confirm(token, new Date(), user, updated)).rejects.toBeInstanceOf(DuplicateEmailError);
 
       expect(await repo.findByTokenHash('hash-taken')).toMatchObject({ isUsed: false });
+    });
+
+    it('passes any other failure of the database on', async () => {
+      const { user, token, updated } = await pendingChange('hash-broken');
+      jest.spyOn(client, '$transaction').mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(repo.confirm(token, new Date(), user, updated)).rejects.toThrow('connection lost');
     });
 
     it('makes a deletion at the same time wait, so no address is stored after the deletion', async () => {

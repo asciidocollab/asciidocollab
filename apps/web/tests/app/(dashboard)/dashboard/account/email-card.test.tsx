@@ -1,22 +1,36 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { EmailCard } from '@/app/(dashboard)/dashboard/account/email-card';
 
-const mockRequestEmailChange = jest.fn().mockResolvedValue(undefined);
-jest.mock('@/lib/api', () => ({
-  authApi: {
-    requestEmailChange: (...arguments_: unknown[]) => mockRequestEmailChange(...arguments_),
-  },
-  ApiError: class ApiError extends Error {},
-}));
+const fetchMock = jest.fn();
+
+/** The answer of the server to one request. */
+function answer(status: number, body: object) {
+  return { ok: status < 400, status, json: async () => body };
+}
+
+/** Enters an address and a password and sends them. */
+async function save(newEmail = 'new@example.com', password = 'CurrentP@ssw0rd1!') {
+  fireEvent.change(screen.getByLabelText(/new email address/i), { target: { value: newEmail } });
+  fireEvent.change(screen.getByLabelText('Current password'), { target: { value: password } });
+  await act(async () => {
+    fireEvent.submit(screen.getByRole('form', { name: /change email/i }));
+  });
+}
 
 function renderCard(email = 'old@example.com') {
   return render(<EmailCard email={email} />);
 }
 
 describe('EmailCard', () => {
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
-    jest.clearAllMocks();
-    mockRequestEmailChange.mockResolvedValue(undefined);
+    fetchMock.mockReset();
+    globalThis.fetch = fetchMock;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = originalFetch;
   });
 
   test('shows the current email and a disabled save button initially', () => {
@@ -51,50 +65,75 @@ describe('EmailCard', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  test('submits a valid change and shows the confirmation message', async () => {
+  test('keeps the button disabled until the password is entered', () => {
     renderCard();
-    fireEvent.change(screen.getByLabelText(/new email address/i), {
-      target: { value: 'new@example.com' },
-    });
-    fireEvent.submit(screen.getByRole('form', { name: /change email/i }));
-    await waitFor(() => {
-      expect(mockRequestEmailChange).toHaveBeenCalledWith('new@example.com');
-    });
-    expect(await screen.findByText('new@example.com')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/new email address/i), { target: { value: 'new@example.com' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  test('asks for the password once its field was left empty', () => {
+    renderCard();
+    fireEvent.blur(screen.getByLabelText('Current password'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Current password is required');
+  });
+
+  test('sends the address with the password and says where to confirm it', async () => {
+    fetchMock.mockResolvedValue(answer(200, { message: 'sent' }));
+    renderCard();
+
+    await save();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/auth\/email\/change-request$/);
+    expect(JSON.parse(init.body)).toEqual({ newEmail: 'new@example.com', currentPassword: 'CurrentP@ssw0rd1!' });
+    expect(screen.getByText('new@example.com')).toBeInTheDocument();
     expect(screen.getByText(/check your email/i)).toBeInTheDocument();
   });
 
-  test('does not call the API when submitting an invalid/unchanged form', async () => {
+  test('sends nothing when the form is not complete', async () => {
     renderCard();
-    // Form is submitted while empty (invalid) — guard should short-circuit.
-    fireEvent.submit(screen.getByRole('form', { name: /change email/i }));
-    await waitFor(() => {
-      expect(mockRequestEmailChange).not.toHaveBeenCalled();
-    });
+
+    await save('new@example.com', '');
+    await save('old@example.com');
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('shows the ApiError message when the request fails', async () => {
-    const { ApiError } = require('@/lib/api');
-    mockRequestEmailChange.mockRejectedValueOnce(new ApiError('Email already in use'));
+  test('says at the password that it is wrong, until another one is entered', async () => {
+    fetchMock.mockResolvedValue(answer(400, { error: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect' } }));
     renderCard();
-    fireEvent.change(screen.getByLabelText(/new email address/i), {
-      target: { value: 'new@example.com' },
-    });
-    fireEvent.submit(screen.getByRole('form', { name: /change email/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/email already in use/i);
-    });
+
+    await save();
+
+    const password = screen.getByLabelText('Current password');
+    expect(password).toHaveAccessibleDescription('Current password is incorrect');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.change(password, { target: { value: 'another' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  test('shows a generic message when the request fails with a non-ApiError', async () => {
-    mockRequestEmailChange.mockRejectedValueOnce(new Error('boom'));
+  test('shows the message of any other refusal', async () => {
+    fetchMock.mockResolvedValue(answer(500, { error: { code: 'INTERNAL_ERROR', message: 'Something broke' } }));
     renderCard();
-    fireEvent.change(screen.getByLabelText(/new email address/i), {
-      target: { value: 'new@example.com' },
-    });
-    fireEvent.submit(screen.getByRole('form', { name: /change email/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/failed to request email change/i);
-    });
+
+    await save();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Something broke');
+    expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  test('says so when the server cannot be reached', async () => {
+    fetchMock.mockRejectedValue(new Error('network down'));
+    renderCard();
+
+    await save();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/failed to request email change/i);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });

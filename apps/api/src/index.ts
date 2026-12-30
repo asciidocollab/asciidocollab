@@ -68,6 +68,7 @@ import { createServices } from './di/services';
 import { registerPlugins } from './di/plugins';
 import { registerRoutes } from './di/routes';
 import { createAgentContainer } from './di/agent';
+import { PasswordAttempts } from './lib/password-attempts';
 import type { AgentContainer } from './di/agent';
 import { agentSweepsPlugin } from './plugins/agent-sweeps';
 import { createInternalServer } from './internal-server';
@@ -248,6 +249,7 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
   });
 
   app.decorate('config', appConfig);
+  app.decorate('passwordAttempts', new PasswordAttempts(appConfig.auth.login));
 
   if (overrides?.prisma) {
     app.decorate('prisma', overrides.prisma);
@@ -404,6 +406,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     config: ReturnType<typeof getConfig>;
     prisma: PrismaClient;
+    /** The wrong passwords each session entered, on every route that asks a signed-in person for theirs. */
+    passwordAttempts: PasswordAttempts;
     agent: AgentContainer;
     repos: {
       user: UserRepository;

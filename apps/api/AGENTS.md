@@ -51,6 +51,17 @@ them before it is stored and again after it. `EmailChangeTokenRepository.confirm
 so a token deleted meanwhile changes nothing. Once the user is stored, a failure of what follows is only logged, unless
 the same request can be repeated, as a reset can with its link.
 
+**A session is not enough to move an account to another address.** Asking for one takes the current password, checked
+before the new address is looked up. The old address is told when a change is asked for and when it is confirmed. The
+first notice goes out before the lookup and does not name the new address: whoever asks can read it, and must not learn
+from it who has an account.
+
+**Whoever guesses the password in a session loses that session, and no other.** Every route where a signed-in person
+enters their password runs its use case in `withPasswordAttempt` (`lib/password-attempts.ts`). All these routes share one
+count per session, limited by `auth.login`. Only an `InvalidPasswordError` stays counted, and the last one ends the
+session in the same request. Request limits of a route are separate and never end a session. Do not refuse the whole
+account: somebody with a stolen session could then keep its owner from changing the password. The use case checks with `checkAccountPassword`, which counts a wrong password as a failed sign-in.
+
 **Mail that anybody can have sent is limited per address.** A public route that mails an address somebody typed uses
 `limitMailPerAddress` (`lib/mail-per-address.ts`) and answers the same, in the same time, when it sends nothing.
 Registering needs no such limit: it mails an address only when it creates its account.

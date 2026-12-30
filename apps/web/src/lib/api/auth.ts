@@ -100,11 +100,11 @@ export const authApi = {
     });
   },
 
-  async requestEmailChange(newEmail: string): Promise<{ /** Confirmation message from the server. */
+  async requestEmailChange(newEmail: string, currentPassword: string): Promise<{ /** Confirmation message from the server. */
   message: string }> {
     return apiRequest('/auth/email/change-request', {
       method: 'POST',
-      body: JSON.stringify({ newEmail }),
+      body: JSON.stringify({ newEmail, currentPassword }),
     });
   },
 };

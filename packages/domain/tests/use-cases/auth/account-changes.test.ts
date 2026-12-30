@@ -92,7 +92,7 @@ describe('Changing one thing about an account', () => {
   const changes: Array<[string, () => Promise<{ success: boolean }>, object]> = [
     [
       'the password',
-      () => new ChangePasswordUseCase(users, hasher, policy, breachChecker, auditLog, sessions, emailChanges, passwordResets, agents.endAgentGrant)
+      () => new ChangePasswordUseCase(users, hasher, policy, breachChecker, auditLog, sessions, emailChanges, passwordResets, agents.endAgentGrant, failedSignIns, 3_600_000)
         .execute(USER_ID, 'old', NEW_PASSWORD, 5, 'session'),
       { passwordHash: `hash of ${NEW_PASSWORD}`, passwordHistory: ['hash of older', 'hash of old'] },
     ],
@@ -120,6 +120,7 @@ describe('Changing one thing about an account', () => {
         );
         return new ConfirmEmailChangeUseCase({
           users, tokens: emailChanges, auditLog, failedSignIns, tokenGenerator, passwordHasher: hasher,
+          notifier: { sendConfirmationEmail: jest.fn(), sendChangeRequestedNotice: jest.fn(), sendChangedNotice: jest.fn() },
         }).execute(entry);
       },
       { email: Email.create('new@example.com'), emailVerified: true },

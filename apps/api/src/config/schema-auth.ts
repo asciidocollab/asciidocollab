@@ -49,7 +49,10 @@ export interface AuthConfig {
   };
   /** Login rate limiting configuration. */
   login: {
-    /** Maximum failed login attempts before lockout. */
+    /**
+     * Maximum login attempts per IP per window. A signed-in session may enter as many wrong passwords per window before it
+     * ends, and confirm the password as often.
+     */
     rateLimitMax: number;
     /** Login rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -85,7 +88,7 @@ export interface AuthConfig {
   };
   /** Password change rate limiting configuration. */
   passwordChange: {
-    /** Maximum password change requests per user per window. */
+    /** Maximum password change requests per IP per window. */
     rateLimitMax: number;
     /** Password change rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -99,7 +102,7 @@ export interface AuthConfig {
   };
   /** Email change request rate limiting configuration. */
   emailChangeRequest: {
-    /** Maximum email change requests per IP per window. */
+    /** Maximum email change requests per window: all of them for each IP, and those that send mail for each account. */
     rateLimitMax: number;
     /** Email change request rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -144,6 +147,10 @@ export interface AuthConfig {
       passwordChanged: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
       /** Email change request confirmation email template. */
       emailChangeRequest: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
+      /** Template for the notice to the old address when a change is asked for. */
+      emailChangeNotice: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
+      /** Template for the notice to the old address once the change is confirmed. */
+      emailChangedNotice: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
     };
   };
   /** Invitation email and rate limiting configuration. */
@@ -295,14 +302,14 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   login: {
     rateLimitMax: {
-      doc: 'Maximum failed login attempts before lockout.',
-      format: 'integer',
+      doc: 'Maximum login attempts per IP per window. Also the wrong passwords per window with which a signed-in session ends, and how often it may confirm the password.',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Login rate limit window in milliseconds.',
-      format: 'integer',
+      format: 'positive-int',
       default: 900_000,
       env: 'ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_WINDOW',
     },
@@ -347,7 +354,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
     },
     addressRateLimitMax: {
       doc: 'Maximum password reset mails to one address per window, whoever asks for them.',
-      format: 'integer',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_ADDRESS_RATE_LIMIT_MAX',
     },
@@ -374,7 +381,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   passwordChange: {
     rateLimitMax: {
-      doc: 'Maximum password change requests per user per window.',
+      doc: 'Maximum password change requests per IP per window.',
       format: 'integer',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_CHANGE_RATE_LIMIT_MAX',
@@ -402,14 +409,14 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   emailChangeRequest: {
     rateLimitMax: {
-      doc: 'Maximum email change requests per IP per window.',
-      format: 'integer',
+      doc: 'Maximum email change requests per window: all of them for each IP, and those that send mail for each account.',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Email change request rate limit window in milliseconds.',
-      format: 'integer',
+      format: 'positive-int',
       default: 3_600_000,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_WINDOW',
     },
@@ -500,7 +507,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
     },
     addressRateLimitMax: {
       doc: 'Maximum resent verification mails to one address per window, whoever asks for them.',
-      format: 'integer',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_ADDRESS_RATE_LIMIT_MAX',
     },
@@ -604,6 +611,34 @@ export const authSchema: convict.Schema<AuthConfig> = {
           doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders. The page behind the link asks for the password.',
           format: String,
           default: '<p><a href="{frontendUrl}/email-confirm?token={token}">Confirm your new email address</a> with the password of your account.</p><p>You did not ask for this? Then you can ignore this email.</p>',
+        },
+      },
+      emailChangeNotice: {
+        subject: {
+          doc: 'Subject line for the notice to the old address when an email change is asked for.',
+          format: String,
+          default: '[ASCIIDOCOLLAB] Somebody asked to change your email address',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_SUBJECT',
+        },
+        html: {
+          doc: 'HTML body for the notice to the old address when an email change is asked for. Use {frontendUrl} placeholder. It cannot name the new address.',
+          format: String,
+          default: '<p>Somebody who is signed in to your account and knows its password asked to change its email address. The change takes effect once it is confirmed from the new address.</p><p>Was it you? Then there is nothing to do here.</p><p>It was not you? <a href="{frontendUrl}/forgot-password">Reset your password</a> now. This cancels the change and signs everybody out of your account.</p>',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_HTML_TEMPLATE',
+        },
+      },
+      emailChangedNotice: {
+        subject: {
+          doc: 'Subject line for the notice to the old address once an email change is confirmed.',
+          format: String,
+          default: '[ASCIIDOCOLLAB] The email address of your account was changed',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_SUBJECT',
+        },
+        html: {
+          doc: 'HTML body for the notice to the old address once an email change is confirmed. Use {frontendUrl} placeholder.',
+          format: String,
+          default: '<p>Your account now has another email address. This one no longer works for signing in or for resetting the password.</p><p>Was it you? Then there is nothing to do here.</p><p>It was not you? Contact the administrator of {frontendUrl} now. A password reset cannot help you any more.</p>',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_HTML_TEMPLATE',
         },
       },
     },
