@@ -4,7 +4,9 @@ import { signIn, createProject, cleanupProject, createViewerInProject } from './
 import { createAdocFile, editorContent, openFile, openProject, waitCollabSynced } from './helpers/editor';
 
 const FILE = 'notes.adoc';
-const TEXT = '= Notes\n\nThis is a grammer test.\n\nWe will recieve a letter.\n';
+/** Longer than the editor is high, in a listing, which is not checked. */
+const LISTING = `----\n${'x = 1\n'.repeat(80)}----\n`;
+const TEXT = `= Notes\n\nThis is a grammer test.\n\nWe will recieve a letter.\n\n${LISTING}`;
 
 /** Loading the checker's engine takes a while on a busy machine. */
 const CHECKED = { timeout: 45_000 };
@@ -119,6 +121,8 @@ test.describe('Ignored grammar issues', () => {
     const message = page.getByTestId('ignored-issues-banner');
     await expect(message).toContainText('could not be ignored');
     await expect(issues(page)).toHaveText(['grammer', 'recieve']);
+    // The editor makes room for the message.
+    await expect(page.getByTestId('editor-status-bar')).toBeInViewport({ ratio: 1 });
     await message.getByRole('button', { name: 'Dismiss' }).click();
     await expect(message).toHaveCount(0);
   });

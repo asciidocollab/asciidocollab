@@ -890,7 +890,7 @@ export function AsciiDocEditor({
 
   return (
     <div
-      className="asciidoc-editor flex flex-col h-full"
+      className="asciidoc-editor flex h-full min-h-0 flex-col"
       style={editorStyle(fontSize)}
       data-theme={theme}
       data-collab-state={effectiveConnectionState}
