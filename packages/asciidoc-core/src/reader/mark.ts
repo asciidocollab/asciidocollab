@@ -65,7 +65,8 @@ export function isSameMark(one: Mark, other: Mark): boolean {
     && one.introductions.isSameAs(other.introductions) && one.preamble.isSameAs(other.preamble)
     && isSameChain(one.included, other.included, isSameInclude) && isSameRecorded(one.recorded, other.recorded)
     && areSameItems(one.files, other.files, isSameRest)
-    && one.attributes.isSameAs(other.attributes) && one.shown.isSameAs(other.shown);
+    // A document can have very many attributes, which are gone through only where all of them may be the same.
+    && one.attributes.maybeSameAs(other.attributes) && one.shown.maybeSameAs(other.shown) && one.attributes.isSameAs(other.attributes) && one.shown.isSameAs(other.shown);
 }
 
 /**

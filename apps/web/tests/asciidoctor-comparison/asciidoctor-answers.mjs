@@ -193,14 +193,15 @@ export async function answer(document, folder) {
   cellDocuments = [];
   messages.clear();
   seen.clear();
+  // Without files of its own a document keeps its include lines as text, as a reader of one file alone does.
+  seen.readsIncludes = Object.keys(document.files).length > 0;
   unclosedOnConsole.length = 0;
   folder.hold(document.files);
   let html;
   let parsed;
   try {
     parsed = await load(document.text, {
-      // Without files of its own a document keeps its include lines as text, as a reader of one file alone does.
-      safe: Object.keys(document.files).length > 0 ? 'safe' : 'secure',
+      safe: 'safe',
       base_dir: folder.folder,
       // The app shows the title of a document, whatever that says.
       attributes: { ...document.attributes, showtitle: '' },
@@ -247,6 +248,9 @@ export async function answer(document, folder) {
     skipped: skippedLines(document.text),
     includes: seen.includes.map(({ path: from, line, target, file }) => ({ from: from === '<stdin>' ? null : from, line: isInPart(from, document) ? null : line, target, file })),
     stored: storedEntries(document),
+    replaced: seen.replaced,
+    // The first of those with the same mark, which a file included twice has.
+    images: Object.fromEntries([...html.matchAll(/<img src="([^"]*?iv(\d+)\.png)"/g)].toReversed().map(([, source, mark]) => [mark, source.replaceAll('%20', ' ')])),
   };
 }
 

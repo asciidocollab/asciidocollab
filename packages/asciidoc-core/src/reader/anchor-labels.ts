@@ -4,6 +4,7 @@
  * counts for the conditions below it.
  */
 
+import { rangeAt } from './passthroughs';
 import { behindCharacter } from './source-line';
 import { nextOf, type Range } from './stretches';
 
@@ -56,10 +57,10 @@ export function bibliographyIdOf(text: string): string | null {
  * All anchors in a line of a paragraph (`InlineAnchorScanRx`).
  *
  * @param text - The line.
- * @returns The anchors, from left to right.
+ * @returns The anchors, from left to right, each with where its label is written.
  */
-export function anchorsIn(text: string): TextAnchor[] {
-  const anchors: TextAnchor[] = [];
+export function anchorsIn(text: string): Array<TextAnchor & { readonly written: Range }> {
+  const anchors: Array<TextAnchor & { readonly written: Range }> = [];
   if (!text.includes('[[') && !text.includes('anchor:')) return anchors;
   const closingPair = nextOf(text, CLOSING_PAIR);
   const closingBracket = nextOf(text, CLOSING_BRACKET);
@@ -81,8 +82,30 @@ export function anchorsIn(text: string): TextAnchor[] {
     const [close, end] = closed;
     lastEnd = end;
     ANCHOR_START.lastIndex = Math.max(end, behindCharacter(text, start.index));
-    if (bracket === undefined) anchors.push({ id: inBrackets, label: comma === undefined ? '' : labelOf(text.slice(from, close)).replace(/(?<=.) $/, '') });
-    else anchors.push({ id: text.slice(from, bracket), label: text.slice(bracket + 1, close).replaceAll(String.raw`\]`, ']') });
+    if (bracket === undefined) anchors.push({ id: inBrackets, label: comma === undefined ? '' : labelOf(text.slice(from, close)).replace(/(?<=.) $/, ''), written: [from, close] });
+    else anchors.push({ id: text.slice(from, bracket), label: text.slice(bracket + 1, close).replaceAll(String.raw`\]`, ']'), written: [bracket + 1, close] });
   }
   return anchors;
+}
+
+/** What opens a footnote. */
+const FOOTNOTE = /(?<!\\)footnote(?:ref:|:[\p{Alphabetic}\p{N}\p{Pc}-]*)\[/gu;
+
+/**
+ * Finds the texts of footnotes and the labels of anchors. Where the macros of a text come ahead of its references, those
+ * in here are not replaced with the others.
+ *
+ * @param text - What holds them.
+ * @returns From where to where each goes, from left to right.
+ */
+export function takenByMacros(text: string): Range[] {
+  const closing = nextOf(text, CLOSING_BRACKET);
+  const taken: Range[] = [];
+  for (const { index, 0: opened } of text.matchAll(FOOTNOTE)) {
+    const from = index + opened.length;
+    const to = closing(from)?.[0];
+    if (to !== undefined && from >= (taken.at(-1)?.[1] ?? 0)) taken.push([from, to]);
+  }
+  const isInNote = ([from]: Range): boolean => rangeAt(taken, from) !== -1;
+  return [...taken, ...anchorsIn(text).map(({ written }) => written).filter((range) => !isInNote(range))].toSorted(([one], [other]) => one - other);
 }

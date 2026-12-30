@@ -3,6 +3,7 @@ import { ALL_LISTS, fenceOf, isAttributeLine, itemOf } from '../src/reader/line-
 import { LineList, LineReader } from '../src/reader/line-reader';
 import { takeItemLines } from '../src/reader/list-item-lines';
 import { linesOf } from '../src/reader/source-line';
+import { nothingSpent } from '../src/reader/spent';
 import { inOneGo, Pace } from '../src/reader/steps';
 import { StructureRecorder } from '../src/reader/structure';
 
@@ -21,7 +22,7 @@ function endsInReader(lines: readonly string[]): readonly number[] {
   const start = reader.take();
   const item = start === undefined ? null : itemOf(start.text, ALL_LISTS);
   if (item === null) throw new Error('The first line starts no item.');
-  inOneGo(takeItemLines(reader, item, new StructureRecorder('main.adoc'), new Pace()));
+  inOneGo(takeItemLines(reader, item, new StructureRecorder('main.adoc', nothingSpent()), new Pace()));
   const back: string[] = [];
   for (let line = reader.take(); line !== undefined; line = reader.take()) back.push(line.text);
   const top = back.findIndex((text) => text !== '');

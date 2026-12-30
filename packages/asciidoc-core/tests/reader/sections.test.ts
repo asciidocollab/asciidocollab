@@ -77,6 +77,7 @@ describe('the parts of a book', () => {
 
   it('show an introduction only at their start', () => {
     expect(shownTextsOf(`${BOOK}= Part\n\n[partintro]\nshown\n\n== Chapter\n\n[partintro]\nleft out`)).toEqual(['Guide', 'Part', 'shown', 'Chapter']);
+    expect(shownTextsOf('* an item\n[partintro]\nleft out')).toEqual(['an item']);
     expect(shownTextsOf(`${BOOK}= Part\n\n--\nshown\n--\n\n[partintro]\nshown too`)).toEqual(['Guide', 'Part', 'shown', 'shown too']);
     expect(shownTextsOf(`${BOOK}= Part\n\ntext\n\n[partintro]\nleft out {set:a:b}\n\nseen {a}`)).toEqual(['Guide', 'Part', 'text', 'seen {a}']);
   });

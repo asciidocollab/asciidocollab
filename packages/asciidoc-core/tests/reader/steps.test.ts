@@ -11,7 +11,7 @@ const COUNT = 30_000;
 
 const repeated = (line: string): string => `${line}\n`.repeat(COUNT);
 
-const runOf = (text: string, surroundings?: Surroundings): ReadingRun => new ReadingRun(new DocumentText(MAIN, text, false), optionsFor(surroundings), { mark: null, spent: nothingSpent(), pace: new Pace(), look: () => {} });
+const runOf = (text: string, surroundings?: Surroundings): ReadingRun => new ReadingRun(new DocumentText(MAIN, text, false), optionsFor(surroundings), { mark: null, ahead: null, spent: nothingSpent(), pace: new Pace(), look: () => {} });
 
 /** Stands for all of a value in a few characters: to compare very long ones item by item takes a test too long. */
 const digestOf = (value: unknown): string => createHash('sha256').update(JSON.stringify(value, (_, one: unknown) => (one instanceof Map || one instanceof Set ? [...one] : one))).digest('hex');
@@ -34,6 +34,7 @@ describe('a pause in a long reading', () => {
   it.each([
     ['a paragraph', repeated('word')], ['an admonition', `NOTE: ${repeated('word')}`], ['a quotation', `"${repeated('word')}word"\n-- me`], ['a quotation as in Markdown', `> ${repeated('word')}`], ['a verse', `[verse]\n${repeated('word')}`], ['a listing with markup', `[subs=normal]\n----\n${repeated('word')}----`],
     ['the text of an item', `* a\n${repeated('word')}`], ['the text below a term', `a::\n${repeated('word')}`], ['the text of an item in a cell', `|===\na|* a\n${repeated('word')}|===`],
+    ['a paragraph with attributes', `:x: y\n\n${repeated('{x} [{x}]*b* pass:a[{x}]')}`], ['a listing with attributes', `[subs=attributes]\n----\n${repeated('{x}')}----`], ['the text of an item with attributes', `* a\n${repeated('{x}')}`], ['a cell with attributes', `|===\n|a\n${repeated('{x}')}|===`],
   ])('comes as well while what stands in %s is noted', (_, text) => {
     const run = runOf(text);
     const work = workInSteps(run.read());
@@ -42,8 +43,18 @@ describe('a pause in a long reading', () => {
     expect(Math.max(...work)).toBeLessThanOrEqual(2 * LINES_IN_STEP + 100);
   });
 
+  it.each<[string, string]>([
+    ['one text', repeated('{x} image:a.png[]')], ['many texts', repeated('{x} image:a.png[]\n')], ['entries', repeated(':x: {y}\n\na\n')], ['lines no render shows', `a\n\nifdef::x[]\nifndef::x[]\n${repeated('{x} image:a.png[]')}endif::[]\nendif::[]`],
+  ])('comes as well while the uses in %s are found', (_, text) => {
+    const readings = new DocumentReadings(text, optionsFor());
+    const work = workInSteps(readings.usesInEverySettingInSteps());
+    expect(work.length).toBeGreaterThan(COUNT / LINES_IN_STEP / 3);
+    expect(Math.max(...work)).toBeLessThanOrEqual(2 * LINES_IN_STEP + 100);
+    expect(inOneGo(readings.usesInEverySettingInSteps()).get(MAIN)?.length).toBeGreaterThanOrEqual(2 * COUNT);
+  });
+
   it.each<[string, string, Surroundings?]>([
-    ['a table', `|===\n${repeated('|a |b')}|===\n\n== Below`], ['a paragraph', `${repeated('word')}\n== Below`], ['a listing', `----\n${repeated('== code')}----\n\n== Below`], ['a list', `${repeated('* a')}\n== Below`], ['an item', `* a\n${repeated('word <<x>>')}\n== Below`],
+    ['a table', `|===\n${repeated('|a |b')}|===\n\n== Below`], ['a paragraph', `${repeated('word')}\n== Below`], ['a listing', `----\n${repeated('== code')}----\n\n== Below`], ['a list', `${repeated('* a')}\n== Below`], ['a text with attributes', `* {x}\n${repeated('{x} image:a.png[]')}\n${repeated('{x} {counter:n}')}`], ['an item', `* a\n${repeated('word <<x>>')}\n== Below`],
     ['includes', `${repeated('include::a.adoc[]\n')}\n== Below`, { files: { 'a.adoc': 'word\n\n[[a]]' } }],
   ])('changes nothing in %s', (_, text, surroundings = {}) => {
     const options = optionsFor(surroundings);

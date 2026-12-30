@@ -194,6 +194,13 @@ describe('attributes as the text sees them', () => {
     expect(shownTextsOf(':attribute-missing: drop-line\n\n`a {x}`\nb')).toEqual(['b']);
   });
 
+  it('drops a line for what the render carries out before it, though it stands further down', () => {
+    const policy = 'a\n{nope} <<k>> [[j]]\n\n[id=]\n== S {set:attribute-missing:drop-line}';
+    expect(shownTextsOf(policy)).toEqual(['a', 'S {set:attribute-missing:drop-line}']);
+    const counted = ':attribute-missing: drop-line\n\na\n{n} b [[j]]\n\n|===\na|{counter:n}\n|===';
+    expect(shownTextsOf(counted)).toEqual(['a', '{n} b [[j]]', '{counter:n}']);
+  });
+
   it('are set last in a passthrough whose references are replaced, and not counted in one without', () => {
     const shown = read('pass:a[{set:x:1}] pass:[{counter:y}] stem:a[{set:z:1}] {set:x:2}\n{set:y:4}').shownAttributes;
     expect(['x', 'y', 'z'].map((name) => shown.get(name))).toEqual(['1', '4', '1']);

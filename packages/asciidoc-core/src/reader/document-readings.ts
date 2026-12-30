@@ -1,5 +1,7 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
+import type { ValuesAhead } from './document-attributes';
 import { DocumentText } from './document-text';
+import { usesInEverySetting, type UsesByFile } from './found-uses';
 import type { Until } from './mark';
 import { deadLinksInSteps, type DeadLinks, type IsNamed } from './dead-links';
 import { FileTexts, idsOfReading, type IdsOfReading } from './ids-of-reading';
@@ -23,7 +25,7 @@ const isSameSet = (one: ReadonlySet<string> = new Set(), other: ReadonlySet<stri
 const startsAs = (one: ReadOptions, other: ReadOptions): boolean =>
   one.file === other.file && (one.start ?? 'document') === (other.start ?? 'document') && isSameMap(one.attributes, other.attributes) && isSameSet(one.unset, other.unset) && isSameSet(one.locked, other.locked);
 
-/** How many lines are kept. Readings have most of their pieces in common, so that a line that was not read for one counts a tenth. */
+/** How many lines are kept, or as much of what takes as much memory. Readings have most of their pieces in common, so that a line that was not read for one counts a tenth. */
 const MAX_LINES_KEPT = 400_000;
 const COST_OF_SHARED_LINE = 0.1;
 
@@ -36,7 +38,10 @@ interface KnownReading {
   readonly reading: Reading;
 }
 
-const costOf = ({ pieces, reading }: KnownReading): number => pieces.linesRead + reading.lineCount * COST_OF_SHARED_LINE;
+const costOf = ({ pieces, reading: { lineCount, work } }: KnownReading): number => (pieces.linesRead + lineCount * COST_OF_SHARED_LINE) * (work / Math.max(1, lineCount));
+
+/** For how many settings a reading that stops finds what a complete one of an older text has left. */
+const MAX_LEFT = 20;
 
 /**
  * The readings of one text of a document, each from the pieces of those before. Of a very long document only some are kept. Nothing
@@ -61,6 +66,8 @@ export class DocumentReadings implements KnownReadings {
   private readonly ids = new WeakMap<Reading, IdsOfReading>();
   private readonly fileTexts: FileTexts;
   private readonly text: DocumentText;
+  /** By answers, what the last complete reading has found that the render carries out before the text. */
+  private readonly left: Map<string, ValuesAhead | null>;
   private resolveInclude: IncludeResolver;
 
   /**
@@ -75,6 +82,7 @@ export class DocumentReadings implements KnownReadings {
     const isLike = before !== null && startsAs(before.options, options);
     this.older = isLike ? before.latest() : new Map();
     this.olderSettings = isLike ? before.latestSettings() : new Map();
+    this.left = new Map(isLike ? [...before.left].slice(-MAX_LEFT) : []);
     this.fileTexts = new FileTexts(this.contents);
     this.text = before === null ? new DocumentText(file, content, skipsFrontMatter(options)) : before.text.next(file, content, skipsFrontMatter(options));
     this.contents.set(file, content);
@@ -137,7 +145,9 @@ export class DocumentReadings implements KnownReadings {
    *
    * @param answers - What conditions are told.
    * @param areAttributes - Whether all else finds the answers too.
-   * @param until - The file behind which nothing more is needed; null to read to the end.
+   * @param until - The file behind which nothing more is needed; null to read to the end. What titles and cells further
+   *   down leave for the text above them is then what they left in the last complete reading with these answers, of these
+   *   readings or those before, and without one it is not known.
    * @returns The reading.
    */
   read(answers: ConditionAnswers, areAttributes: boolean, until: Until | null = null): Reading {
@@ -164,8 +174,9 @@ export class DocumentReadings implements KnownReadings {
     if (known !== undefined) return known;
     const others = [near === null ? undefined : this.pieces.get(near), this.older.get(key), ...[...this.known.values()].map(({ pieces }) => pieces), ...this.older.values()];
     const before = others.find((other) => other && canServe(other, until)) ?? null;
-    const pieces = yield* readPiecesInSteps(this.text, { ...this.options, answers, answersAreAttributes: areAttributes }, before, { until });
+    const pieces = yield* readPiecesInSteps(this.text, { ...this.options, answers, answersAreAttributes: areAttributes }, before, { until, ahead: this.left.get(whole) });
     this.linesOfReadings += pieces.linesRead;
+    if (until === null) this.left.set(whole, pieces.ahead);
     const made = { pieces, reading: { ...structureOf(pieces), answers } };
     this.known.set(key, made);
     this.pieces.set(made.reading, pieces);
@@ -231,6 +242,20 @@ export class DocumentReadings implements KnownReadings {
       this.judged.delete(oldest[0]);
     }
     return judged;
+  }
+
+  /**
+   * Finds what all files of the document define and use in every setting of its conditions, for a change that has to
+   * reach all of it.
+   *
+   * @returns Each place once, by its file. Between two steps something else may run.
+   */
+  usesInEverySettingInSteps(): Generator<void, UsesByFile> {
+    const { file, answers } = this.options;
+    return usesInEverySetting({
+      file, answers, texts: this.contents,
+      read: (told, near) => this.readInSteps(told, true, null, near), piecesOf: (reading) => this.piecesOf(reading),
+    });
   }
 
   /**

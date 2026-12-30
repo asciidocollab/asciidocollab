@@ -16,6 +16,8 @@ export interface TableCell {
   readonly shown: number;
   /** How many copies of it the render reads and drops. */
   readonly dropped: number;
+  /** Whether it stands in the row of titles, in a row that is dropped above that, or in one first taken for the row of titles. */
+  readonly isTitle: boolean;
 }
 
 /** What a table is read by. */
@@ -143,6 +145,8 @@ interface ReadCell {
   readonly column: number;
   readonly style: CellContent | null;
   isShown: boolean;
+  /** Whether the row looked like one of titles when the cell ended. */
+  readonly isTakenForTitle: boolean;
 }
 
 const isBlankText = (line: SourceLine | undefined): boolean => line !== undefined && line.text.trim() === '';
@@ -200,6 +204,8 @@ class TableScanner {
   private readonly specs: CellSpec[] = [];
   private isOpen = false;
   private row: ReadCell[] = [];
+  /** Whether there is a row that is shown. */
+  private hasRow = false;
   /** The columns the current row has filled. */
   private filled = 0;
   /** The columns cells of rows above reach down into, for this row and those below. */
@@ -264,6 +270,8 @@ class TableScanner {
   /** The cells as they are shown. A row of titles has no styles, and copies of a cell that are read the same way are one. */
   private *finish(pace: Pace): Generator<void, TableCell[]> {
     const finished: TableCell[] = [];
+    /** The documents in a row that was taken for one of titles until a line below it showed that it is none. They are read once more. */
+    const again = new Set<TableCell>();
     const copies = new Map<readonly SourceLine[], Array<{ -readonly [Key in keyof TableCell]: TableCell[Key] }>>();
     // The titles are the first row that is shown. What is dropped above them is read as they are.
     let isTitle = this.header !== 'none';
@@ -280,13 +288,14 @@ class TableScanner {
         }
         const value = this.format === 'csv' ? withoutQuotes(cell.lines) : cell.lines;
         const lines = content === 'asciidoc' ? documentLines(value, this.format === 'psv') : value;
-        const copy = { lines, content, shown: cell.isShown ? 1 : 0, dropped: cell.isShown ? 0 : 1 };
+        const copy = { lines, content, shown: cell.isShown ? 1 : 0, dropped: cell.isShown ? 0 : 1, isTitle: isTitle || cell.isTakenForTitle };
         copies.set(cell.lines, [...before, copy]);
         finished.push(copy);
+        if (content === 'asciidoc' && cell.isTakenForTitle && this.header === 'none') again.add(copy);
       }
       if (row.some((cell) => cell.isShown)) isTitle = false;
     }
-    return finished;
+    return again.size === 0 ? finished : [...finished.filter((cell) => !again.has(cell)), ...again];
   }
 
   private contentOf(cell: ReadCell, isTitle: boolean): CellContent {
@@ -375,7 +384,7 @@ class TableScanner {
     const repeat = spent.copiedCells < MAX_COPIED_CELLS ? spec.repeat : 1;
     spent.copiedCells += repeat - 1;
     for (let count = 1; count <= repeat; count++) {
-      const cell: ReadCell = { lines, column: this.row.length, style: spec.style, isShown: true };
+      const cell: ReadCell = { lines, column: this.row.length, style: spec.style, isShown: true, isTakenForTitle: this.header === 'implicit' && !this.hasRow };
       this.row.push(cell);
       for (let below = 1; below < spec.rows; below++) this.spans[below] = (this.spans[below] ?? 0) + spec.columns;
       this.filled += spec.columns;
@@ -387,6 +396,7 @@ class TableScanner {
 
   private closeRow(isShown: boolean): void {
     if (!isShown) for (const cell of this.row) cell.isShown = false;
+    this.hasRow ||= isShown;
     if (this.width === -1) this.width = this.filled;
     this.rows.push(this.row);
     this.row = [];

@@ -41,7 +41,8 @@ describe('reading every conditional region', () => {
 
   it('gives equal comparisons the same answer', () => {
     const { readings, unreadLines } = readEveryRegion('ifeval::["{x}" == "a"]\n----\nendif::[]\ncode\nifeval::["{x}" == "a"]\n----\nendif::[]', optionsFor());
-    expect([readings.map(({ events }) => events), unreadLines]).toEqual([[[], []], []]);
+    const asked = { type: 'use', isRead: true, uses: [{ kind: 'reference', name: 'x', value: null }] };
+    expect([readings.map(({ events }) => events), unreadLines]).toMatchObject([[[asked, asked], [asked, asked]], []]);
   });
 
   it('turns different comparisons one by one', () => {

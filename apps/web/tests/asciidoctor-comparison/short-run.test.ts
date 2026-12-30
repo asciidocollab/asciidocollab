@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { makeDocument } from './documents';
-import { differences, type Answer } from './measures';
+import { differences, measuresOf, type Answer } from './measures';
 import { READERS } from './run-entry';
 import { SHORT_RUNS } from './short-runs';
 import knownDifferences from './known-differences.json';
@@ -43,7 +43,7 @@ describe.each(SHORT_RUNS)('documents of $kind compared with Asciidoctor', ({ kin
   it.each(Object.entries(READERS))('finds the %s wrong in the documents known to be, and in no other', (name, read) => {
     const found: Record<string, number[]> = {};
     for (const [index, document] of documents.entries()) {
-      for (const measure of differences(read(document), answers[index]!)) (found[measure] ??= []).push(index);
+      for (const measure of differences(read(document), answers[index]!, measuresOf(kind))) (found[measure] ??= []).push(index);
     }
     expect(found).toEqual(KNOWN[name]![kind]);
   });

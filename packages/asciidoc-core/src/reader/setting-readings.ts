@@ -1,6 +1,6 @@
 import type { ConditionAnswers } from './conditions';
 import { withAnswers, withCharacters } from './document-attributes';
-import { skippedRegionsIn, type DocumentPart } from './document-parts';
+import { CHARACTERS_AS_LINE, skippedRegionsIn, workOfCells, type DocumentPart } from './document-parts';
 import { addNamesInValues, decidingLinesOf, namesIn, setsAny, type DecidingLine } from './deciding-lines';
 import type { TextChange } from './document-text';
 import { isAtOrBehind, isBehind, isSameMark, movedMark, placeKeyOf, withNewerLines, type Mark } from './mark';
@@ -11,7 +11,7 @@ import { keyOf } from './read-structure';
 import { sizeOfPart } from './size-in-memory';
 import { firstThat, numbersByName, type NumbersByName } from './sorted';
 import type { SourceLine } from './source-line';
-import { addSpent, differenceOf, isAtLimit, nothingSpent, type Spent } from './spent';
+import { addSpent, differenceOf, isAtLimit, nothingSpent, otherIdBelow, type Spent } from './spent';
 import { Pace } from './steps';
 import type { DocumentStructure, ReadRegion, SkippedRegion } from './structure';
 
@@ -53,9 +53,6 @@ export interface ReadingCost {
   /** Says when something else may run. Many short readings take as long as a long one. */
   readonly pace: Pace;
 }
-
-/** How many characters of included files take about as long as a line that is read. */
-const CHARACTERS_AS_LINE = 400;
 
 /** How many attributes that conditions ask for take about as long. */
 const NAMES_AS_LINE = 8;
@@ -358,7 +355,7 @@ class StepSource {
   constructor(private readonly known: KnownSteps, private readonly track: DocumentTrack, options: ReadOptions) {
     const { text } = track.read;
     this.change = text.changeSince(known.text);
-    this.pieces = this.change && new KeptPieces(known, text, this.change, options);
+    this.pieces = this.change && new KeptPieces(known, text, this.change, options, track.read.ahead);
   }
 
   /** Whether a step starts at a place in the same way. */
@@ -463,7 +460,7 @@ export class SettingReading {
 
   /** Takes over the pieces up to the next one that is different. */
   private share(from: number, target: Mark | null): void {
-    const next = this.track.nextAsking(this.names, from);
+    const next = this.track.nextAsking([...this.names, otherIdBelow(this.spent)], from);
     const to = Math.min(next, this.track.numberBehind(target));
     if (to > from) {
       this.way.push({ from, to });
@@ -477,7 +474,7 @@ export class SettingReading {
     if (this.isByItself) return false;
     for (const source of this.sources) {
       const step = source.stepAt(mark);
-      if (step === null) continue;
+      if (step === null || step.piece.looked.has(otherIdBelow(this.spent))) continue;
       this.add(step);
       addSpent(this.spent, step.piece.spent);
       this.goTo(step.end);
@@ -508,13 +505,13 @@ export class SettingReading {
     const { isWhole } = this;
     let mine = this.state;
     const { reason, linesRead, attributes, mark: stoppedAt } = yield* runOn<'met' | 'there' | 'behind'>(this.track.read.text, this.options, {
-      start, spent: { ...this.spent }, pace: this.cost.pace, isWhole, keep: (part) => part,
+      start, spent: { ...this.spent }, pace: this.cost.pace, ahead: this.track.read.ahead, isWhole, keep: (part) => part,
       add: (piece, end) => {
         if (this.state !== mine) return;
         const beside = this.track.between(piece.start, end);
         this.add({ piece: { ...piece, found: this.keep(piece.found, beside.map(({ found }) => found)) }, end, beside });
         addSpent(this.spent, piece.spent);
-        this.cost.work += piece.spent.characters / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE);
+        this.cost.work += piece.spent.characters / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE) + workOfCells([piece.found]);
         mine = end === null ? { type: 'end' } : { type: 'apart', mark: end };
         this.state = mine;
       },
@@ -577,7 +574,7 @@ export class SettingReading {
   get known(): KnownSteps {
     // Nothing can go on from what has reached a limit.
     const steps = isAtLimit(this.spent) ? [] : [...this.steps];
-    return { text: this.track.read.text, pieces: steps.map(({ piece }) => piece), steps, answers: this.answers, answersAreAttributes: true };
+    return { text: this.track.read.text, pieces: steps.map(({ piece }) => piece), steps, answers: this.answers, answersAreAttributes: true, ahead: this.track.read.ahead };
   }
 }
 

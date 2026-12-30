@@ -1,0 +1,170 @@
+import { DocumentReadings, type FoundUse } from '../../src/reader';
+import { inOneGo } from '../../src/reader/steps';
+import { MAIN, optionsFor, type Surroundings } from './reading';
+
+const inEverySetting = (text: string, surroundings?: Surroundings): ReadonlyMap<string, readonly FoundUse[]> => inOneGo(new DocumentReadings(text, optionsFor(surroundings)).usesInEverySettingInSteps());
+
+const usesOf = (text: string, surroundings?: Surroundings): readonly FoundUse[] => inEverySetting(text, surroundings).get(MAIN) ?? [];
+
+/** Each use as `kind name: all of it`. */
+function writtenIn(text: string, surroundings?: Surroundings): string[] {
+  return usesOf(text, surroundings).map(({ kind, name, whole, place }) => {
+    expect(text.slice(place.from, place.to).toLowerCase()).toBe(name.toLowerCase());
+    return `${kind} ${name}: ${text.slice(whole.from, whole.to)}`;
+  });
+}
+
+/** The same where the page has a link in the place of an include. */
+const linksIn = (text: string): string[] => {
+  const uses = inOneGo(new DocumentReadings(text, { file: MAIN, resolveInclude: () => 'text' }).usesInEverySettingInSteps()).get(MAIN) ?? [];
+  return uses.map(({ kind, whole }) => `${kind} ${text.slice(whole.from, whole.to)}`);
+};
+
+/** What an included file has for a reference that has no value the first time. */
+const valueInFile = (below: string): unknown => inEverySetting(`include::a.adoc[]\n\n:x: A\n\n${below}`, { files: { 'a.adoc': 'a {x}' } }).get('a.adoc')?.map(({ value, isShown }) => [value, isShown]);
+
+/** Where the images of a document are looked for, on the page and in the PDF. */
+const foldersOf = (text: string, surroundings?: Surroundings): unknown[] =>
+  usesOf(text, surroundings).flatMap(({ kind, folders }) => (kind === 'image' ? [folders && [[...folders.html], [...folders.pdf]]] : []));
+
+describe('what a document defines and uses', () => {
+  it('is found with its place', () => {
+    const text = '= T\n:x: a \\\n  {y}\n:!z:\n\n{x} {set:v:1} {counter:n}\n\nimage::a.png[]\n\nb image:c.png[{x}]\n\nifdef::x,y[]\nendif::[]';
+    expect(writtenIn(text)).toEqual([
+      'definition x: :x: a \\\n  {y}', 'reference y: {y}', 'definition z: :!z:', 'reference x: {x}', 'definition v: {set:v:1}', 'definition n: {counter:n}',
+      'image a.png: image::a.png[]', 'image c.png: image:c.png[{x}]', 'reference x: {x}', 'condition x: ifdef::x,y[]', 'condition y: ifdef::x,y[]',
+    ]);
+  });
+
+  it('has the value that stands there', () => {
+    const values = usesOf(':x: a\n:!y:\n\n{x} {y} {set:v:1}{set:x!}').map(({ kind, name, value }) => [kind, name, value]);
+    expect(values).toEqual([['definition', 'x', 'a'], ['definition', 'y', null], ['reference', 'x', 'a'], ['reference', 'y', null], ['definition', 'v', '1'], ['definition', 'x', null]]);
+  });
+
+  it('goes on in another file, and in the line that stands for an include', () => {
+    const found = inEverySetting('include::a.adoc[]\n  {x} b', { files: { 'a.adoc': ':x: image:a.png[] \\\n' } });
+    expect(found.get('a.adoc')?.map(({ kind, name, whole }) => [kind, name, whole])).toEqual([['definition', 'x', { from: 0, to: 19 }], ['image', 'a.png', { from: 4, to: 17 }]]);
+    expect(found.get(MAIN)?.map(({ kind, name }) => `${kind} ${name}`)).toEqual(['include a.adoc', 'reference x']);
+    const missing = ':x: image:a.png[] \\\ninclude::gone.adoc[]\n\n{x}';
+    expect(writtenIn(missing, { files: {} })).toEqual([`definition x: ${missing.split('\n')[0]}`, 'image a.png: image:a.png[]', 'include gone.adoc: include::gone.adoc[]', 'reference x: {x}']);
+  });
+
+  it('ends with its file where it goes on in the next copy of that', () => {
+    const files = { 'a.adoc': '[a]\n:x: image:a.png[] \\\n' };
+    const found = inEverySetting('include::a.adoc[]\ninclude::a.adoc[]', { files }).get('a.adoc') ?? [];
+    expect(found.map(({ kind, whole }) => [kind, whole])).toEqual([['definition', { from: 4, to: 23 }], ['image', { from: 8, to: 21 }]]);
+  });
+
+  it('stands in a link too that the page has in the place of an include', () => {
+    const include = 'include::{y}.adoc[a {y},image:c.png[]]';
+    expect(linksIn(`b\n${include}`)).toEqual([`include ${include}`, 'reference {y}', 'reference {y}', 'image image:c.png[]']);
+    expect(linksIn(`:x: {y} \\\n${include}`)).toEqual(['definition :x: {y} \\\n' + include, 'reference {y}', `include ${include}`, 'reference {y}', 'reference {y}', 'image image:c.png[]']);
+    expect(linksIn('|===\n|b\ninclude::a.adoc[a {y}]\n|===')).toEqual(['include include::a.adoc[a {y}]', 'reference {y}']);
+    // Without the backslash the line is in two pieces, of which the last one is known.
+    expect(linksIn(String.raw`|===
+|b
+include::a.adoc[{x} \| {y}]
+|===`)).toEqual([String.raw`include include::a.adoc[{x} \| {y}]`, 'reference {y}']);
+  });
+
+  it('is that of a document nobody has told anything', () => {
+    const uses = inOneGo(new DocumentReadings('{x}\n\n{set:x:1}\n\n* {x}', { file: MAIN }).usesInEverySettingInSteps()).get(MAIN);
+    expect(uses?.map(({ value, isSetInPdf }) => [value, isSetInPdf])).toEqual([[null, undefined], ['1', undefined], [null, true]]);
+  });
+
+  it('has the value the page shows where the reader comes to it twice', () => {
+    expect(usesOf('= {x} T\n:x: A').map(({ kind, value }) => [kind, value])).toEqual([['reference', 'A'], ['definition', 'A']]);
+  });
+
+  it('is found in every file, and once in one that is included twice', () => {
+    const files = { 'a.adoc': 'a {x}\n\nimage::b.png[]\n' };
+    const found = inEverySetting(':imagesdir: one\n\ninclude::a.adoc[]\n\n:imagesdir: two\n\ninclude::a.adoc[]', { files });
+    expect(found.get(MAIN)?.map(({ kind, name }) => `${kind} ${name}`)).toEqual(['definition imagesdir', 'include a.adoc', 'definition imagesdir', 'include a.adoc']);
+    expect(found.get('a.adoc')?.map(({ kind, name }) => `${kind} ${name}`)).toEqual(['reference x', 'image b.png']);
+    expect([...(found.get('a.adoc')?.[1]?.folders?.html ?? [])]).toEqual(['one', 'two']);
+  });
+
+  it('has a value in a file that is included twice if one of the texts the page shows has', () => {
+    expect(valueInFile('include::a.adoc[]')).toEqual([['A', true]]);
+    expect(valueInFile('[partintro]\n--\ninclude::a.adoc[]\n--')).toEqual([[null, true]]);
+  });
+
+  it('says what the render drops, and what another render shows', () => {
+    const statesOf = (text: string): unknown[] => usesOf(text).filter(({ kind }) => kind === 'reference').map(({ name, isShown, isInDocument }) => [name, isShown, isInDocument]);
+    expect(statesOf('{x}\n\nifdef::p[]\n{y}\nendif::[]')).toEqual([['x', true, true], ['y', true, false]]);
+    expect(statesOf(':attribute-missing: drop-line\n\na\n{nope} {x}\n\n{nope}')).toEqual([['nope', true, true], ['x', true, true], ['nope', false, true]]);
+    expect(usesOf(':attribute-missing: drop-line\n\na\nb {nope} pass:a[{x}]').at(-1)).toMatchObject({ name: 'x', isShown: false, isInDocument: true });
+  });
+
+  it('is read by its text alone where no render shows it', () => {
+    const lines = [':a: {b}', ':!c:', String.raw`{d} \{e} +{f}+ {set:g:1} {counter:h} {i`, 'image::j.png[]', 'k image:l.png[]', 'ifdef::m,,n[]', 'endif::[]', 'include::o.adoc[]'];
+    const text = `ifdef::x[]\nifndef::x[]\n${lines.join('\n')}\nendif::[]\nendif::[]`;
+    const unread = usesOf(text).filter(({ isShown }) => !isShown);
+    expect(unread.map(({ kind, name }) => `${kind} ${name}`)).toEqual([
+      'definition a', 'reference b', 'definition c', 'reference d', 'definition g', 'definition h', 'image j.png', 'image l.png', 'condition m', 'condition n', 'include o.adoc',
+    ]);
+    expect(unread.map(({ name, place }) => text.slice(place.from, place.to) === name)).not.toContain(false);
+    expect(unread.map(({ name, value }) => [name, value]).slice(0, 4)).toEqual([['a', '{b}'], ['b', undefined], ['c', null], ['d', undefined]]);
+  });
+});
+
+describe('an image in a text', () => {
+  it.each([
+    ['image:a.png[b\nc] image:d e.png[]', ['image a.png: image:a.png[b', 'image d e.png: image:d e.png[]']],
+    [String.raw`a image:b.png[\] c] d`, [String.raw`image b.png: image:b.png[\] c]`]],
+    ['a image:b.png[', []],
+    ['a image:b.png [] image::c.png[]', []],
+    ['> image:a.png[]\n> -- b image:c.png[]', ['image a.png: image:a.png[]', 'image c.png: image:c.png[]']],
+    ['* image:a.png[]\nimage:b.png[]', ['image a.png: image:a.png[]', 'image b.png: image:b.png[]']],
+  ])('is found in %j', (text, images) => {
+    expect(writtenIn(text)).toEqual(images);
+  });
+
+  it('keeps a reference in what it shows as it is written', () => {
+    expect(writtenIn(':x: b\n\n[subs=+macros]\n----\nimage:{x}.png[]\n----')).toEqual(['definition x: :x: b', 'image {x}.png: image:{x}.png[]']);
+  });
+});
+
+describe('the folders of an image', () => {
+  it.each([
+    ['image::a.png[]', [['', '']]],
+    [':imagesdir: one\n\nimage::a.png[]\n\nb image:b.png[]\n\n:imagesdir!:\n\nimage::c.png[]', [['one', 'one'], ['one', 'one'], ['', '']]],
+    ['image::a.png[imagesdir=one]', [['one', '']]],
+    ['{set:imagesdir:one}\n\nimage::a.png[]\n\n* image:b.png[]\n\nc image:c.png[]', [['one', 'one'], ['', 'one'], ['one', 'one']]],
+    [':attribute-missing: drop-line\n:imagesdir: one\n\na\n{nope} image:a.png[]', [['one', 'one']]],
+    [':x: image:a.png[]\n:imagesdir: one\n\n{x}', [['one', 'one']]],
+    ['image:a.png[]\nb image:b.png[] pass:a[{set:imagesdir:one}] pass:m[image:c.png[\\]]', [['', ''], ['', ''], ['one', 'one']]],
+    ['{set:imagesdir:one} image:a.png[] pass:a[{set:imagesdir:two}]\n\nb image:b.png[]', [['one', 'one'], ['two', 'two']]],
+    ['* image:a.png[] pass:a[{set:imagesdir:one}]\n\nb image:b.png[]', [['', ''], ['', '']]],
+    [':imagesdir: one\n\n[subs="macros,attributes"]\n{set:imagesdir:two} image:a.png[]\n\nimage:b.png[]', [['one', 'one'], ['two', 'two']]],
+    ['.T image:a.png[]\n|===\n|image:b.png[] a|image::c.png[]\n|===', [['', ''], ['', ''], ['', '']]],
+  ])('are those of the page and of the PDF in %j', (text, folders) => {
+    expect(foldersOf(text)).toEqual(folders.map((pair) => pair.map((folder) => [folder])));
+  });
+
+  it.each([
+    ['image::a.png[]\n\n[id=]\n.T {set:imagesdir:one}\nimage::b.png[]\n\nc image:c.png[]', [['one', ''], ['one', ''], ['one', 'one']]],
+    [':x: image:a.png[]\n\n* {x} image:b.png[]\n\n[id=]\n== T {set:imagesdir:one}\n\nimage::c.png[]\n\n:imagesdir: two\n\nimage::d.png[]', [['one', ''], ['', ''], ['one', 'one'], ['two', 'two']]],
+    [':imagesdir: one\n\na image:a.png[]\n\n[id=]\n== T {set:imagesdir!}\n\nb image:b.png[]', [['', 'one'], ['', '']]],
+    ['a image:a.png[]\n\n{set:imagesdir:one}\n\nimage::b.png[]\n\n[id=]\n== T {set:imagesdir:two}\n\nimage::c.png[]', [['two', ''], ['one', 'one'], ['one', 'one']]],
+  ])('are in the PDF not those of a title that only the page has read before: %j', (text, folders) => {
+    expect(foldersOf(text)).toEqual(folders.map((pair) => pair.map((folder) => [folder])));
+  });
+
+  it('are those of every render', () => {
+    expect(foldersOf('ifdef::x[]\n:imagesdir: one\nendif::[]\n\nimage::a.png[]')).toEqual([[['', 'one'], ['', 'one']]]);
+  });
+
+  it('are not mixed with those another format has', () => {
+    const text = 'ifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\nifdef::backend-html5[]\n:imagesdir: web\nendif::[]\n\nimage::a.png[]';
+    expect(foldersOf(text, { attributes: { 'backend-html5': '', 'basebackend-html': '' } })).toEqual([[['web', ''], ['web', 'print', '']]]);
+    // Of a format of its own nobody knows that no page has it.
+    expect(foldersOf(text, { attributes: { 'backend-html5': '' } })).toEqual([[['web', 'print', ''], ['web', 'print', '']]]);
+  });
+
+  it('are none for what is no image', () => {
+    expect(writtenIn(String.raw`\image:a.png[] image: b.png[] image:c.png +image:d.png[]+ pass:[image:e.png[]] pass:m[image:f.png[\]]`)).toEqual([String.raw`image f.png: image:f.png[\]]`]);
+    expect(writtenIn('image:a+b+.png[] image: c\nimage:d[')).toEqual(['image a+b+.png: image:a+b+.png[]']);
+    expect(writtenIn('[subs=attributes]\n----\nimage:a.png[]\n----')).toEqual([]);
+  });
+});

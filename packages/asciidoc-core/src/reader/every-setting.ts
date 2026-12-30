@@ -28,6 +28,18 @@ export interface SettingSource {
   readonly piecesOf: (reading: Reading) => ReadPieces;
 }
 
+/**
+ * Takes a reading as soon as there is one.
+ *
+ * @param reading - The next one, that of the document first.
+ * @param isDocument - Whether it is that.
+ * @returns The steps it takes.
+ */
+export type TakeReading = (reading: Reading, isDocument: boolean) => Iterable<void>;
+
+/** What a reading leaves for the choice of the next ones. The rest of it can take much memory. */
+const withoutText = (reading: Reading, work: number): Reading => ({ ...reading, work, events: [], markup: [], blocks: [] });
+
 /** After how many pieces that are compared something else may run. */
 const PIECES_IN_STEP = 100;
 
@@ -148,6 +160,7 @@ function doMatter(one: string, other: string, alone: ReadonlyMap<string, Stretch
  * matters to the other: where the same stretch of the document looks for both, or both give or take the same id.
  */
 class SettingsReader {
+  /** By answers, what is needed further on of those that were taken. */
   private readonly readings = new Map<string, Reading>();
   /** By name, the answers that some condition needs. */
   private readonly wanted = new Map<string, Set<Answer>>();
@@ -161,10 +174,10 @@ class SettingsReader {
   private areTried = false;
   private linesRead = 0;
 
-  constructor(private readonly source: SettingSource, private readonly start: ConditionAnswers, private readonly file: string) {}
+  constructor(private readonly source: SettingSource, private readonly start: ConditionAnswers, private readonly file: string, private readonly take: TakeReading) {}
 
   /** Reads it as often as it takes, or as is worth it. */
-  *read(): Generator<void, readonly Reading[]> {
+  *read(): Generator<void, void> {
     let last = yield* this.readWith(this.start);
     for (let isDone = false; !isDone; ) {
       last = yield* this.meetAll(last);
@@ -173,7 +186,6 @@ class SettingsReader {
       isDone = this.waiting.length === 0 || this.isSpent(MAX_LINES_READ);
     }
     if (this.areTried) yield* this.readOneByOne();
-    return [...this.readings.values()].filter(({ answers }, index) => index === 0 || isPossible(answers));
   }
 
   /**
@@ -182,10 +194,10 @@ class SettingsReader {
    * before is not read again.
    */
   private *readOneByOne(): Generator<void, void> {
-    const { readings } = yield* readRegionsInSteps({ file: this.file, answers: this.start }, (answers) => this.readWith(answers));
+    const { readings } = yield* readRegionsInSteps({ file: this.file, answers: this.start }, (answers) => this.keptWith(answers));
     const all = readings.filter(({ answers }, index) => index === 0 || isPossible(answers));
     const tried = new Set(all.map(({ answers }) => keyOf(answers)));
-    let linesRead = all.reduce((sum, { lineCount }) => sum + lineCount, 0);
+    let linesRead = all.reduce((sum, { work }) => sum + work, 0);
     // Those that are found here are looked through as well.
     for (const reading of all) {
       for (const change of changesIn(reading)) {
@@ -194,8 +206,8 @@ class SettingsReader {
         const key = keyOf(answers);
         if (tried.has(key) || !isPossible(answers)) continue;
         tried.add(key);
-        const other = yield* this.readWith(answers);
-        linesRead += other.lineCount;
+        const other = yield* this.keptWith(answers);
+        linesRead += other.work;
         all.push(other);
       }
     }
@@ -205,15 +217,23 @@ class SettingsReader {
     return this.readings.size >= MAX_SETTINGS || this.linesRead > maxLines;
   }
 
+  /** What is kept of the reading with some answers, which is made unless it was. */
+  private *keptWith(answers: ConditionAnswers): Generator<void, Reading> {
+    return this.readings.get(keyOf(answers)) ?? (yield* this.readWith(answers));
+  }
+
   private *readWith(answers: ConditionAnswers, near: Reading | null = null): Generator<void, Reading> {
     const key = keyOf(answers);
-    const known = this.readings.get(key);
-    if (known !== undefined) return known;
     const reading = yield* this.source.read(answers, near);
+    if (this.readings.has(key)) return reading;
     yield;
-    this.readings.set(key, reading);
+    const isDocument = this.readings.size === 0;
+    // One that was read twice, for what the render carries out ahead of the text, counts as two.
+    const work = reading.work * Math.max(1, this.source.piecesOf(reading).linesRead / Math.max(1, reading.lineCount));
+    this.readings.set(key, withoutText(reading, work));
+    if (isDocument || isPossible(answers)) yield* this.take(reading, isDocument);
     // An answer takes about as long as a line, and one line can ask for thousands.
-    this.linesRead += reading.lineCount + answers.size;
+    this.linesRead += work + answers.size;
     for (const event of reading.events) if (event.type === 'entry') this.isSet.add(event.name);
     for (const { place } of reading.readRegions) this.isShown.add(`${place.from} ${place.file}`);
     for (const change of [...reading.skippedRegions.map(({ needs }) => needs), ...reading.readRegions.map(({ opposite }) => opposite)]) {
@@ -300,7 +320,7 @@ class SettingsReader {
         if (this.isShown.has(`${place.from} ${place.file}`)) continue;
         const answers = new Map([...reading.answers, ...needs]);
         this.areTried = true;
-        if (isPossible(answers)) yield* this.readWith(answers);
+        if (isPossible(answers)) yield* this.keptWith(answers);
       }
     }
   }
@@ -314,7 +334,7 @@ class SettingsReader {
         for (const answers of this.othersOf(names[index], before)) {
           if (this.isSpent(MAX_LINES_READ)) return;
           if (!isPossible(answers)) continue;
-          yield* this.readWith(answers);
+          yield* this.keptWith(answers);
           tries.push({ answers, chosen: [...chosen, index] });
         }
       }
@@ -330,6 +350,23 @@ class SettingsReader {
  * @param source - Reads it.
  * @param start - What conditions are told at first.
  * @param file - The name of the document.
+ * @param take - Takes each reading before the next one is made, so that they need not all be kept.
+ */
+export const takeEverySetting = (source: SettingSource, start: ConditionAnswers, file: string, take: TakeReading): Generator<void, void> => new SettingsReader(source, start, file, take).read();
+
+/**
+ * Reads a document in the same settings.
+ *
+ * @param source - Reads it.
+ * @param start - What conditions are told at first.
+ * @param file - The name of the document.
  * @returns The readings, that of the document first.
  */
-export const readEverySetting = (source: SettingSource, start: ConditionAnswers, file: string): Generator<void, readonly Reading[]> => new SettingsReader(source, start, file).read();
+export function* readEverySetting(source: SettingSource, start: ConditionAnswers, file: string): Generator<void, readonly Reading[]> {
+  const readings: Reading[] = [];
+  yield* takeEverySetting(source, start, file, (reading) => {
+    readings.push(reading);
+    return [];
+  });
+  return readings;
+}

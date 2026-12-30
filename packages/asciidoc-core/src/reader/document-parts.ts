@@ -1,3 +1,4 @@
+import type { AttributeUse } from './attribute-uses';
 import type { DocumentAttributes } from './document-attributes';
 import type { FileOffset } from './file-offsets';
 import { JoinedPlaces, type PlacePart } from './file-places';
@@ -18,6 +19,8 @@ export interface UnknownInclude {
 export interface DocumentPart extends Pick<DocumentStructure, 'events' | 'markup' | 'blocks' | 'skippedRegions' | 'readRegions' | 'doubtfulLines' | 'hasPreamble' | 'lineCount'> {
   /** Where the table of contents is to stand; null as well in every part below the header. */
   readonly contentsPlacement: DocumentAttributes['contentsPlacement'];
+  /** How many AsciiDoc cells were read, each one as often as it was. */
+  readonly cellCount: number;
   /** Whether a macro without an id of its own asks for it. */
   readonly hasContentsMacro: boolean;
   /** Whether a cell has a table of contents of its own. */
@@ -98,6 +101,31 @@ export function hasContents(parts: readonly DocumentPart[]): boolean {
   return placement === 'auto' || parts.some((part) => (placement === 'macro' ? part.hasContentsMacro : part.hasPreamble));
 }
 
+/** How many characters take about as long as a line that is read. */
+export const CHARACTERS_AS_LINE = 400;
+
+/** How many lines take as long as what comes on top of the lines of an AsciiDoc cell, which is a document of its own. */
+export const LINES_AS_CELL = 5;
+
+/**
+ * How much longer some parts take for the AsciiDoc cells in them.
+ *
+ * @param parts - What was found.
+ * @returns A number of lines.
+ */
+export const workOfCells = (parts: readonly Pick<DocumentPart, 'cellCount'>[]): number => LINES_AS_CELL * parts.reduce((sum, { cellCount }) => sum + cellCount, 0);
+
+/** How many lines take as long as some parts. A use of an attribute takes about as long as a line. */
+function workIn(parts: readonly DocumentPart[], lines: readonly SourceLine[], lineCount: number): number {
+  let [uses, characters] = [0, 0];
+  for (const { text } of lines) characters += text.length;
+  for (const { events, markup } of parts) {
+    for (const event of events) if (event.type === 'use') uses += event.uses.length;
+    for (const text of markup) uses += text.uses?.length ?? 0;
+  }
+  return Math.max(lineCount, uses, characters / CHARACTERS_AS_LINE) + workOfCells(parts);
+}
+
 /**
  * Puts the parts of a document together.
  *
@@ -109,13 +137,14 @@ export function hasContents(parts: readonly DocumentPart[]): boolean {
  */
 export function joinDocument(file: string, lines: readonly SourceLine[] | null, parts: readonly DocumentPart[], end: Pick<DocumentStructure, 'attributes' | 'shownAttributes' | 'isLimited'>): DocumentStructure {
   const places = new JoinedPlaces(file, lines);
+  const lineCount = parts.reduce((sum, part) => sum + part.lineCount, lines?.length ?? 0);
   for (const place of parts.flatMap((part) => part.places)) places.add(place);
   return {
     lines: places.kinds, firstTimes: places.firstTimes, levelOffsets: levelOffsetsIn(parts, places),
     hasPreamble: parts.some((part) => part.hasPreamble), hasContents: hasContents(parts),
     events: parts.flatMap((part) => part.events), markup: parts.flatMap((part) => part.markup), blocks: parts.flatMap((part) => part.blocks),
     skippedRegions: skippedRegionsIn(parts), readRegions: parts.flatMap((part) => part.readRegions), doubtfulLines: doubtfulLinesIn(parts),
-    ...end, lineCount: parts.reduce((sum, part) => sum + part.lineCount, lines?.length ?? 0),
+    ...end, lineCount, work: workIn(parts, lines ?? [], lineCount),
   };
 }
 
@@ -151,6 +180,12 @@ class Mover {
       case 'include': {
         return { ...event, place, above: this.placeOrNone(event.above) };
       }
+      case 'image': {
+        return { ...event, place, targetPlace: this.place(event.targetPlace) };
+      }
+      case 'use': {
+        return { ...event, place, end: this.place(event.end), uses: this.uses(event.uses) };
+      }
       default: {
         return { ...event, place };
       }
@@ -158,7 +193,12 @@ class Mover {
   }
 
   text(text: MarkupText): MarkupText {
-    return { ...text, lines: text.lines.map((line) => ({ ...line, place: this.place(line.place), source: movedLine(line.source, this.file, this.shift) })) };
+    const lines = text.lines.map((line) => ({ ...line, place: this.place(line.place), source: movedLine(line.source, this.file, this.shift) }));
+    return { ...text, lines, ...(text.uses && { uses: this.uses(text.uses) }) };
+  }
+
+  private uses(uses: readonly AttributeUse[]): readonly AttributeUse[] {
+    return uses.map((use) => ({ ...use, place: this.place(use.place), namePlace: this.place(use.namePlace) }));
   }
 
   lines(lines: ReadonlyMap<string, ReadonlySet<number>>): ReadonlyMap<string, ReadonlySet<number>> {

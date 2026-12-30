@@ -9,7 +9,7 @@ const MAX_INDENT = 100;
  * The lines of a file as a selection counts them: with the blanks at their ends, by which a tag may be none, and with a
  * lone `\r` as a character like any other.
  */
-function countedLines(content: string, file: string, files: FileLines): readonly SourceLine[] {
+const countedLines = (content: string, file: string, files: FileLines): readonly SourceLine[] => files.once(JSON.stringify(['counted', file]), content, () => {
   const all = files.of(content, file, false);
   const counted: SourceLine[] = [];
   for (const line of all) {
@@ -19,7 +19,7 @@ function countedLines(content: string, file: string, files: FileLines): readonly
   }
   if (counted.at(-1)?.text === '') counted.pop();
   return counted;
-}
+}) ?? [];
 
 /** The tags an include asks for or leaves out. */
 function namedTags(attributes: ListedAttributes): string[] {

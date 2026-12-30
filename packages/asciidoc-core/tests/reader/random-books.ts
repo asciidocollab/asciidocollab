@@ -23,6 +23,8 @@ const LINES = [
   'ifdef::k[]', 'ifdef::x[]', 'ifndef::k[]', 'ifdef::x,k[]', 'ifdef::x+k[]', 'ifndef::x,y[]', 'ifeval::["{k}" == "v"]', 'ifeval::["{x}" == ""]', 'endif::[]', 'endif::[]', 'endif::[]', 'endif::k[]', 'ifdef::k[== In {k}]', 'ifdef::x[----]', String.raw`\ifdef::k[]`,
   'include::a.adoc[]', 'include::b.adoc[]', 'include::c.adoc[]', 'include::{k}.adoc[]', 'include::a.adoc[leveloffset=+1]', 'include::b.adoc[tag=t]', 'include::b.adoc[lines=2..5]', 'include::c.adoc[indent=2]', 'include::c.adoc[depth=1]', 'include::gone.adoc[]', 'include::gone.adoc[opts=optional]', 'include::code.rb[]', 'include::main.adoc[]', String.raw`\include::b.adoc[]`,
   '// tag::t[]', '// end::t[]',
+  'x {k} {n} {w}', '* {k} {set:n:2}', '|{n} {set:k:c}', '[{k}]*b* {set:k:{n}}', ':w: pass:q,a[*{k}* {n}]', ':w: {k} image:{k}.png[]', '[id=]', '.T {set:w:t} {k}', 'image::{k}.png[{w}]', 'see image:{w}.png[] pass:a[{k}]', ':imagesdir: d{n}', '{set:imagesdir:e}', '[subs=attributes]',
+  '\n[id=]\n== L {k} {set:k:l}\n', '\n[id=]\n== L {counter:n}\n', '\n[id=]\n.L {set:n:5}\nimage::l.png[]\n', '\n|===\na|{counter:n}\n2*a|{k}\n|===\n',
 ];
 
 const TOPS = ['', '', '= Book\n', '= Book\nAna B\n:k: v\n\n', '= Book\n:doctype: book\n\n', '= cmd(1)\n:doctype: manpage\n\n', '= cmd(1)\n:doctype: manpage\n\n== NAME\n\ncmd - does\n\n', ':doctype: manpage\n== NAME\n\ncmd - does\n\n', '---\ntitle: x\n---\n'];

@@ -1,28 +1,17 @@
+import { mayHoldImage, NotedUses, type AttributeUse, type ImageFolders, type UsesOfText } from './attribute-uses';
 import type { ConditionAnswers } from './conditions';
+import type { DocumentAttributes } from './document-attributes';
 import type { DocumentPart, UnknownInclude } from './document-parts';
 import { FileOffsets, type FileOffset, type OpenPlace } from './file-offsets';
 import { FilePlaces } from './file-places';
 import type { Fence, FenceContext } from './line-grammar';
-import { offsetIn, type SourceLine } from './source-line';
+import { placeOf, type Place, type TextLine } from './place';
+import type { SourceLine } from './source-line';
+import { keepsValues, type Spent } from './spent';
 import { inParts, type Pace } from './steps';
 import { readsMarkup, type Substitution } from './substitutions';
 
-/** A stretch of one line of a file. */
-export interface Place {
-  /** The name it was read under. */
-  readonly file: string;
-  /** The 1-based number of the line. */
-  readonly line: number;
-  /** Offsets in the file, in UTF-16 units. */
-  readonly from: number;
-  /** Behind the last character. */
-  readonly to: number;
-  /** How often the file was included before, where it was. */
-  readonly repeat?: number;
-}
-
-/** Whether two places are the same one. */
-export const isSamePlace = (one: Place | null, other: Place): boolean => one?.file === other.file && one.from === other.from && one.repeat === other.repeat;
+export { isSamePlace, placeIn, placeOf, rangesOf, type Place, type TextLine } from './place';
 
 /** What a line of a file is to the reader. A line that is several things is the last of them it was read as. */
 export type LineKind =
@@ -186,20 +175,38 @@ export interface FencedBlock {
   readonly closing: Place | null;
 }
 
-/** Something found in a document. */
-export type StructureEvent = HeadingEvent | AnchorEvent | TakenEvent | EntryEvent | IncludeEvent | UnclosedEvent;
-
-/** What a line has of a text: the whole of it, or what is left without a marker or label. */
-export interface TextLine {
-  /** As it is written, or for a title that an attribute reference made, as that made it. */
-  readonly text: string;
-  /** Where its first and last character stand, or the whole line of such a title. */
+/** What lines use that are no text: an entry, a directive, a macro, an attribute list, an author line. */
+export interface UseEvent {
+  /** Tells it from the other events. */
+  readonly type: 'use';
+  /** The first of the lines. */
   readonly place: Place;
-  /** The line it was read from, by which {@link placeIn} finds a part of the text. */
-  readonly source: SourceLine;
-  /** What the attributes in the targets of its cross references stand for there, if it has any. */
-  readonly values?: ReadonlyMap<string, string>;
+  /** The last of them. */
+  readonly end: Place;
+  /** The attributes, in the order they are replaced. */
+  readonly uses: readonly AttributeUse[];
+  /** False where nobody reads the value the lines give an attribute, as the render has locked that or it is set already. */
+  readonly isRead: boolean;
+  /** Where the images in the value of an entry or in an author line are looked for, once `{name}` puts them into a text. */
+  readonly folders?: ImageFolders;
 }
+
+/** A block macro that shows an image. */
+export interface ImageEvent {
+  /** Tells it from the other events. */
+  readonly type: 'image';
+  /** The line. */
+  readonly place: Place;
+  /** The target as it is written. */
+  readonly target: string;
+  /** Where that stands. */
+  readonly targetPlace: Place;
+  /** Where the image is looked for. */
+  readonly folders: ImageFolders;
+}
+
+/** Something found in a document. */
+export type StructureEvent = HeadingEvent | AnchorEvent | TakenEvent | EntryEvent | IncludeEvent | UnclosedEvent | UseEvent | ImageEvent;
 
 /**
  * A text whose inline markup the render reads as one: a paragraph, a title, a term, a cell, or the text of a list item.
@@ -214,6 +221,12 @@ export interface MarkupText {
   readonly isShown: boolean;
   /** In an AsciiDoc cell of a table. */
   readonly isNested: boolean;
+  /** The attributes it uses, in the order they are replaced, those in its dropped lines among them. Missing without any. */
+  readonly uses?: readonly AttributeUse[];
+  /** Where its images are looked for, if it has any. */
+  readonly folders?: ImageFolders;
+  /** The same for the images in its passthroughs, where these set the folder themselves. */
+  readonly foldersInPassed?: ImageFolders;
 }
 
 /** A condition that leaves out the lines below it. */
@@ -281,6 +294,8 @@ export interface DocumentStructure {
   readonly shownAttributes: ReadonlyMap<string, string>;
   /** How many lines all files have that were read, each counted as often as it was included. */
   readonly lineCount: number;
+  /** How many lines take as long to read, and as much memory: more than that where lines are very long or use very many attributes. */
+  readonly work: number;
   /** Whether some of the document may be missing because it is larger than what is read of one. */
   readonly isLimited: boolean;
 }
@@ -299,32 +314,46 @@ export type Changeable<Item> = { -readonly [Key in keyof Item]: Item[Key] };
 /** A text that was noted and may go on. */
 export type NotedText = Changeable<MarkupText>;
 
-/** What the text sees at a place. */
-type ShownAttributes = Pick<ReadonlyMap<string, string>, 'get'>;
+/** A text that is to be noted. */
+export interface TextToNote extends Pick<MarkupText, 'substitutions' | 'isNested' | keyof UsesOfText> {
+  /** The lines the render shows. */
+  readonly lines: readonly SourceLine[];
+  /** The same with those that are dropped for an attribute that is not set, whose markup counts once it is. */
+  readonly written: readonly SourceLine[];
+}
 
-/** Tells a line with a cross reference, and finds the attributes in it. */
-export const HAS_REFERENCE = /<<|xref:/;
-const ATTRIBUTE = /\{([\w-]+)\}/g;
+/** What is kept of a text. There are so many that taking apart and putting together what is known of each would take time. */
+function notedText(text: TextToNote, lines: readonly TextLine[], isShown: boolean, hasUses = true): NotedText {
+  const noted: NotedText = { substitutions: text.substitutions, isNested: text.isNested, lines, isShown };
+  noteUses(noted, text);
+  if (!hasUses) delete noted.uses;
+  return noted;
+}
+
+/**
+ * Notes what is used in a text whose lines are noted already.
+ *
+ * @param noted - The text.
+ * @param found - What there is of it.
+ */
+export function noteUses(noted: NotedText, { uses, folders, foldersInPassed }: UsesOfText): void {
+  if (uses !== undefined) noted.uses = uses;
+  if (folders !== undefined) noted.folders = folders;
+  if (foldersInPassed !== undefined) noted.foldersInPassed = foldersInPassed;
+}
 
 /** The lines of a text that have something in them and stand in a file. */
-function textLines(lines: readonly SourceLine[], attributes: ShownAttributes): readonly TextLine[] {
+function textLines(lines: readonly SourceLine[]): readonly TextLine[] {
   return lines.flatMap((line) => {
-    const { text } = line;
-    const place = text.trim() === '' ? null : placeOf(line);
-    if (place === null) return [];
-    const names = text.includes('{') && HAS_REFERENCE.test(text) ? [...text.matchAll(ATTRIBUTE)].map(([, name]) => name.toLowerCase()) : [];
-    const values = new Map(names.flatMap((name) => {
-      const value = attributes.get(name);
-      return value === undefined ? [] : [[name, value] as const];
-    }));
-    return [{ text, place, source: line, ...(names.length > 0 && { values }) }];
+    const place = line.text.trim() === '' ? null : placeOf(line);
+    return place === null ? [] : [{ text: line.text, place, source: line }];
   });
 }
 
-function* textLinesInSteps(lines: readonly SourceLine[], attributes: ShownAttributes, pace: Pace): Generator<void, readonly TextLine[]> {
+function* textLinesInSteps(lines: readonly SourceLine[], pace: Pace): Generator<void, readonly TextLine[]> {
   const found: TextLine[] = [];
   yield* inParts(lines, pace, (part) => {
-    for (const line of textLines(part, attributes)) found.push(line);
+    for (const line of textLines(part)) found.push(line);
   });
   return found;
 }
@@ -382,6 +411,7 @@ export class StructureRecorder {
   private readonly readRegions: Array<Changeable<ReadRegion>> = [];
   private readonly doubtfulLines = new Map<string, Set<number>>();
   private lineCount = 0;
+  private cellCount = 0;
   /** Where the includes stand whose text is not known, as far as a table that is still to come can hold them. */
   private readonly unknown: Place[] = [];
   /** Those of them that stand in included files. */
@@ -395,8 +425,9 @@ export class StructureRecorder {
    * Starts with nothing noted.
    *
    * @param document - The name of the document itself.
+   * @param spent - What is used of the limits, which say whether places keep their values.
    */
-  constructor(private readonly document: string) {
+  constructor(private readonly document: string, private readonly spent: Spent) {
     this.places.goOnIn(document, 0);
   }
 
@@ -428,6 +459,11 @@ export class StructureRecorder {
   /** Notes that the page has a part before its first section. */
   notePreamble(): void {
     this.hasPreamble = true;
+  }
+
+  /** Notes an AsciiDoc cell, each time it is read. */
+  noteCell(): void {
+    this.cellCount++;
   }
 
   /** Notes that a cell has a table of contents. */
@@ -473,6 +509,105 @@ export class StructureRecorder {
   }
 
   /**
+   * Gets ready to take the uses of attributes in a text.
+   *
+   * @param inPdf - What the text sees in the PDF, where that is not what it sees on the page.
+   * @returns What takes them.
+   */
+  usesToNote(inPdf: DocumentAttributes | null): NotedUses {
+    return new NotedUses(keepsValues(this.spent), inPdf);
+  }
+
+  /**
+   * Finds what some lines use, and changes nothing by that.
+   *
+   * @param lines - Where to look.
+   * @param attributes - What they see.
+   * @param substitutions - What is done to them.
+   * @param inPdf - What they see in the PDF, where that is something else.
+   * @returns What there is of it, and the lines that are shown.
+   */
+  usesIn(lines: readonly SourceLine[], attributes: DocumentAttributes, substitutions: readonly Substitution[] = ['attributes'], inPdf: DocumentAttributes | null = null): UsesOfText & Pick<TextToNote, 'lines'> {
+    const noted = this.usesToNote(inPdf);
+    const after = lines.some(({ text }) => text.includes('{')) ? attributes.copy() : attributes;
+    const shown = after.carryOut(lines, substitutions, noted);
+    return { ...noted.in(lines, after), lines: shown };
+  }
+
+  /**
+   * Notes the attributes that a line uses which is no text.
+   *
+   * @param line - Where to look.
+   * @param attributes - What it sees.
+   * @param parts - Its parts in the order the render comes to them, where that is another one.
+   */
+  addUses(line: SourceLine, attributes: DocumentAttributes, parts: readonly SourceLine[] = [line]): void {
+    const { uses } = this.usesIn(parts, attributes);
+    const place = placeOf(line);
+    if (uses !== undefined && place !== null) this.events.push({ type: 'use', place, end: place, uses, isRead: true });
+  }
+
+  /**
+   * Notes the attributes a condition asks for by their names.
+   *
+   * @param line - The line of its directive.
+   * @param names - The names as they are written, with a `,` or `+` between them.
+   * @param start - Where they start in the line.
+   */
+  addCondition(line: SourceLine, names: string, start: number): void {
+    const place = placeOf(line);
+    if (place === null) return;
+    const uses: AttributeUse[] = [];
+    let from = start;
+    for (const name of names.split(/[+,]/)) {
+      const namePlace = placeOf(line, from, from + name.length);
+      if (name !== '' && namePlace !== null) uses.push({ kind: 'condition', name, place, namePlace });
+      from += name.length + 1;
+    }
+    this.events.push({ type: 'use', place, end: place, uses, isRead: true });
+  }
+
+  /**
+   * Notes what lines use that give an attribute its value.
+   *
+   * @param lines - The lines, at least one.
+   * @param attributes - What they see.
+   * @param isRead - Whether the attribute takes the value.
+   * @param steps - What is done to the value at once.
+   * @returns What is noted where they have an image, whose folder is known only below them.
+   */
+  addValue(lines: readonly SourceLine[], attributes: DocumentAttributes, isRead: boolean, steps?: readonly Substitution[]): Changeable<UseEvent> | null {
+    const hasImages = lines.some((line) => mayHoldImage(line));
+    const { uses } = this.usesIn(lines, attributes, steps);
+    const [first] = lines;
+    const [last] = lines.slice(-1);
+    const place = placeOf(first);
+    if (place === null || (uses === undefined && !hasImages)) return null;
+    const event: Changeable<UseEvent> = { type: 'use', place, end: placeOf(last) ?? place, uses: uses ?? [], isRead };
+    this.events.push(event);
+    return hasImages ? event : null;
+  }
+
+  /**
+   * Notes how much longer the value of an entry has become than what is written.
+   *
+   * @param characters - By how many it has grown, less than none for one that is shorter.
+   */
+  noteGrowth(characters: number): void {
+    this.spent.grownCharacters += Math.max(0, characters);
+  }
+
+  /**
+   * Notes that a block or a place in the text has an id, or that an AsciiDoc cell has looked them all up.
+   *
+   * @returns How often such a cell looks up what the first one with that id is called: twice for the first id of all.
+   */
+  noteId(): number {
+    this.spent.ids++;
+    return this.spent.ids === 1 ? 2 : 1;
+  }
+
+  /**
    * Notes an id no title below can have.
    *
    * @param id - What is taken.
@@ -480,6 +615,7 @@ export class StructureRecorder {
    * @param reference - What a cross reference can name it by as well.
    */
   addTaken(id: string, line: SourceLine, reference: string | null = null): void {
+    this.noteId();
     const place = placeOf(line);
     if (place !== null) this.events.push({ type: 'taken', id, reference, place });
   }
@@ -552,52 +688,38 @@ export class StructureRecorder {
   /**
    * Notes a text to look for inline markup in, unless its steps leave all markup alone or nothing of it is in a file.
    *
-   * @param lines - The lines of the text.
-   * @param substitutions - The steps it goes through.
-   * @param isNested - Whether it stands in an AsciiDoc cell.
-   * @param written - The same with those that are dropped for an attribute that is not set, whose markup counts once it is.
-   * @returns What {@link extendMarkup} can add lines to, or null when nothing is noted.
+   * @param text - What to note, with its steps.
+   * @returns What was noted of it, or null for nothing.
    */
-  addMarkup(lines: readonly SourceLine[], substitutions: readonly Substitution[], isNested: boolean, attributes: ShownAttributes, written = lines): NotedText | null {
-    if (!readsMarkup(substitutions)) return null;
-    this.addDropped(lines, substitutions, isNested, attributes, written);
-    return this.noteMarkup({ lines: textLines(lines, attributes), substitutions, isShown: true, isNested });
+  addMarkup(text: TextToNote): NotedText | null {
+    return readsMarkup(text.substitutions) ? this.noteMarkup(textLines(text.lines), text) : null;
   }
 
   /**
    * Does the same with a pause after some thousand lines each.
    *
-   * @param text - What {@link addMarkup} is given.
-   * @param text.lines - The lines of the text.
-   * @param text.substitutions - The steps it goes through.
-   * @param text.isNested - Whether it stands in an AsciiDoc cell.
-   * @param text.written - The lines with those that are dropped.
-   * @param attributes - What the text sees.
+   * @param text - What to note, with its steps.
    * @param pace - Counts the lines.
+   * @returns What {@link addMarkup} gives.
    */
-  *addMarkupInSteps({ lines, substitutions, isNested, written }: { readonly lines: readonly SourceLine[]; readonly substitutions: readonly Substitution[]; readonly isNested: boolean; readonly written: readonly SourceLine[] }, attributes: ShownAttributes, pace: Pace): Generator<void, void> {
-    if (!readsMarkup(substitutions)) return;
-    this.addDropped(lines, substitutions, isNested, attributes, written);
-    this.noteMarkup({ lines: yield* textLinesInSteps(lines, attributes, pace), substitutions, isShown: true, isNested });
+  *addMarkupInSteps(text: TextToNote, pace: Pace): Generator<void, NotedText | null> {
+    return readsMarkup(text.substitutions) ? this.noteMarkup(yield* textLinesInSteps(text.lines, pace), text) : null;
   }
 
-  private noteMarkup(text: NotedText): NotedText | null {
-    if (text.lines.length === 0) return null;
-    this.markup.push(text);
-    return text;
+  private noteMarkup(lines: readonly TextLine[], text: TextToNote): NotedText | null {
+    const dropped = this.linesDropped(text.lines, text.written);
+    // A text nothing is left of still says what it uses.
+    if (dropped.length > 0) this.markup.push(notedText(text, dropped, false, lines.length === 0));
+    if (lines.length === 0) return null;
+    const noted = notedText(text, lines, true);
+    this.markup.push(noted);
+    return noted;
   }
 
-  /** Adds lines to a text that goes on after something else was read, with a pause after some thousand of them each. */
-  *extendMarkup(text: NotedText, lines: readonly SourceLine[], attributes: ShownAttributes, written: readonly SourceLine[], pace: Pace): Generator<void, void> {
-    this.addDropped(lines, text.substitutions, text.isNested, attributes, written);
-    text.lines = [...text.lines, ...(yield* textLinesInSteps(lines, attributes, pace))];
-  }
-
-  private addDropped(lines: readonly SourceLine[], substitutions: readonly Substitution[], isNested: boolean, attributes: ShownAttributes, written: readonly SourceLine[]): void {
-    if (written.length === lines.length) return;
-    const kept = new Set(lines);
-    const dropped = textLines([...new Set(written)].filter((line) => !kept.has(line)), attributes);
-    if (dropped.length > 0) this.markup.push({ lines: dropped, substitutions, isShown: false, isNested });
+  private linesDropped(shown: readonly SourceLine[], written: readonly SourceLine[]): readonly TextLine[] {
+    if (written.length === shown.length) return [];
+    const kept = new Set(shown);
+    return textLines([...new Set(written)].filter((line) => !kept.has(line)));
   }
 
   /**
@@ -633,9 +755,15 @@ export class StructureRecorder {
     return { events: this.events.length, opened: this.places.openedCount, offsets: this.offsets.changeCount, hasPreamble: this.hasPreamble, hasContentsMacro: this.hasContentsMacro, hasContentsInCell: this.hasContentsInCell, blocks: this.blocks.length, markup: this.markup.length, skippedRegions: this.skippedRegions.length, readRegions: this.readRegions.length };
   }
 
-  /** Forgets what was found since a point, because the lines are read again. */
-  goBackTo(point: Checkpoint): void {
-    this.events.length = point.events;
+  /**
+   * Forgets what was found since a point, because the lines are read again.
+   *
+   * @param point - What {@link checkpoint} gave.
+   * @param keepsUses - Whether to keep what they use: read again, they can be part of a comment, where nothing looks for it.
+   */
+  goBackTo(point: Checkpoint, keepsUses = false): void {
+    const found = this.events.splice(point.events);
+    if (keepsUses) this.events.push(...found.filter(({ type }) => type === 'use'));
     this.places.goBackTo(point.opened);
     this.offsets.goBackTo(point.offsets);
     this.hasPreamble = point.hasPreamble;
@@ -646,6 +774,52 @@ export class StructureRecorder {
     this.readRegions.length = point.readRegions;
     this.blocks.length = point.blocks;
     for (const [line, block] of this.fences) if (block >= point.blocks) this.fences.delete(line);
+  }
+
+  /**
+   * Forgets what was found since a point, because it is a copy of what stands above that. Kept is only what stands for
+   * the references in it and where its images are looked for: that can be something else than in the first one. A line
+   * the first one drops is there if this one shows it.
+   *
+   * @param point - What {@link checkpoint} gave.
+   * @param first - The same for the first one, which ends where this one starts.
+   */
+  forgetCopy(point: Checkpoint, first: Checkpoint): void {
+    const shown = this.markup.slice(point.markup).flatMap(({ isShown, lines }) => (isShown ? lines.map(({ source }) => source) : []));
+    const used: StructureEvent[] = [];
+    const addUses = ({ uses, folders }: UsesOfText, place: Place | null, end: Place | null, isRead: boolean): void => {
+      const known = uses?.filter(({ kind, value }) => kind === 'reference' && value !== undefined) ?? [];
+      if (place !== null && end !== null && (known.length > 0 || folders !== undefined)) used.push({ type: 'use', place, end, uses: known, isRead, folders });
+    };
+    for (const event of this.events.slice(point.events)) {
+      if (event.type === 'image') used.push(event);
+      if (event.type === 'use') addUses(event, event.place, event.end, event.isRead);
+    }
+    for (const text of this.markup.slice(point.markup)) {
+      const [first] = text.lines;
+      const [last] = text.lines.slice(-1);
+      addUses(text, placeOf(first.source), placeOf(last.source), text.isShown);
+    }
+    this.goBackTo(point);
+    this.events.push(...used);
+    this.showDropped(first, shown);
+  }
+
+  /**
+   * Notes that a copy shows lines of a text which the first one drops.
+   *
+   * @param first - What {@link checkpoint} gave above that one, of which nothing but the first one is noted since.
+   * @param shown - All lines the copy shows.
+   */
+  showDropped(first: Checkpoint, shown: readonly SourceLine[]): void {
+    const dropped = this.markup.slice(first.markup).filter(({ isShown }) => !isShown);
+    if (dropped.length === 0) return;
+    const spotOf = (line: SourceLine): string => `${line.file}\t${placeOf(line)?.from}`;
+    const spots = new Set(shown.map((line) => spotOf(line)));
+    for (const { substitutions, isNested, lines } of dropped) {
+      const shownHere = lines.filter(({ source }) => spots.has(spotOf(source)));
+      if (shownHere.length > 0) this.markup.push({ substitutions, isNested, lines: shownHere, isShown: true });
+    }
   }
 
   /** Notes that the render shows nothing of the text found since a point. */
@@ -692,54 +866,21 @@ export class StructureRecorder {
    * @returns What was found in this part of the document.
    */
   takePart(open: readonly OpenPlace[]): DocumentPart {
-    const { hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount } = this;
+    const { hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, cellCount } = this;
     this.hasPreamble = false;
     this.hasContentsMacro = false;
     this.hasContentsInCell = false;
     this.contentsPlacement = null;
     this.lineCount = 0;
+    this.cellCount = 0;
     this.fences.clear();
     const doubtfulLines = new Map(this.doubtfulLines);
     this.doubtfulLines.clear();
     return {
-      hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, doubtfulLines,
+      hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, cellCount, doubtfulLines,
       events: this.events.splice(0), markup: this.markup.splice(0), blocks: this.blocks.splice(0),
       skippedRegions: this.skippedRegions.splice(0), forgotten: this.forgotten.splice(0), readRegions: this.readRegions.splice(0),
       places: this.places.take((file, repeat) => (file === this.document && repeat === 0) || open.some((one) => one.name === file && one.repeat === repeat)), offsets: this.offsets.take(this.offsets.waitingIn(open)),
     };
   }
-}
-
-/**
- * Where a line, or the end of it from a character on, stands.
- *
- * @param line - A line, or what is left of one.
- * @param start - The character to start with.
- * @param end - The character before which to end.
- * @returns The place, or null for a line the reader made up.
- */
-export function placeOf(line: SourceLine, start = 0, end = line.text.length): Place | null {
-  const { file, number, from, span, repeat } = line;
-  if (file === null) return null;
-  const range = span === undefined ? rangeIn(line, start, end) : { from, to: from + span };
-  return { file, line: number, ...range, ...(repeat !== undefined && { repeat }) };
-}
-
-/** The offsets of a part of a line. Blanks the reader put in stand nowhere. */
-function rangeIn(line: SourceLine, start: number, end: number): Pick<Place, 'from' | 'to'> {
-  const from = offsetIn(line, start);
-  return { from, to: end <= Math.max(start, line.added ?? 0) ? from : offsetIn(line, end - 1) + 1 };
-}
-
-/**
- * Where a part of a text stands. The text does not always hold every character of the file: a table takes the backslash
- * before a separator away, and an include can give its lines another indent.
- *
- * @param line - A line of the text.
- * @param start - The index of the first character of the part.
- * @param end - The index behind its last one.
- * @returns The place, which is the whole line where an attribute reference made the text.
- */
-export function placeIn({ place, source }: TextLine, start: number, end: number): Place {
-  return source.span === undefined ? { ...place, ...rangeIn(source, start, end) } : place;
 }

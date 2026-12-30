@@ -368,6 +368,8 @@ export class Preprocessor implements LineSource {
     if (around === undefined) recorder.mark(line, 'directive');
     else this.leaveOut(line, around.leftOut);
     const condition = directive.name === 'endif' ? null : conditionOf(directive);
+    if (around === undefined && directive.name === 'ifeval') recorder.addUses(line, attributes);
+    else if (around === undefined && directive.target !== '') recorder.addCondition(line, directive.target, directive.name.length + 2);
     pace.count(directive.target.length / CHARACTERS_OF_NAMES);
     if (condition === null) return;
     const hasText = directive.name !== 'ifeval' && directive.text !== '';
@@ -393,24 +395,27 @@ export class Preprocessor implements LineSource {
   private include(directive: Directive, line: SourceLine): SourceLine | null {
     const { attributes, recorder, spent, included } = this.context;
     const policy = attributes.get('attribute-missing');
-    const target = attributes.substitute(directive.target, policy === 'warn' ? 'drop-line' : undefined);
     const { maxDepth } = this.file;
+    const isTooDeep = this.filesAround.length >= maxDepth;
+    recorder.addUses(partOf(line, 0, directive.start), attributes);
+    const target = attributes.substitute(directive.target, policy === 'warn' ? 'drop-line' : undefined);
     const file = line.file ?? '';
     recorder.mark(line, 'include');
-    if (target !== '' && this.filesAround.length >= maxDepth) return this.found(line, target, 'text', line);
+    if (target !== '' && isTooDeep) return this.found(line, target, 'text', line);
     let answer: IncludeAnswer = 'missing';
     if (target !== '') answer = canInclude(spent) ? this.context.resolveInclude(withCharacters(target), file, included.filesThrough(file)) : 'unavailable';
+    // For a file nobody knows the list is read as for any other.
+    if (answer !== 'text') recorder.addUses(partOf(line, directive.start), attributes);
     if (answer === 'unavailable') return this.found(line, target, 'unavailable', null);
     // What the render writes in the place of the directive has the target with its references replaced.
-    const written = (text: string): SourceLine => withText(line, text);
     if (answer === 'text') {
-      const list = attributes.has('compat-mode') ? directive.text : `role=include${directive.text === '' ? '' : `,${directive.text}`}`;
-      return this.found(line, target, 'text', written(`link:${target.includes(' ') ? `pass:c[${target}]` : target}[${list}]`));
+      const role = attributes.has('compat-mode') ? '' : `role=include${directive.text === '' ? '' : ','}`;
+      return this.found(line, target, 'text', withText(line, `link:${target.includes(' ') ? `pass:c[${target}]` : target}[${role}${line.text.slice(directive.start)}`, directive.start));
     }
     const listed = readAttributeList(attributes.substitute(directive.text));
     if (answer === 'missing') {
       const isDropped = listed.has('optional-option') || (policy === 'drop-line' && !target);
-      return this.found(line, target, 'missing', isDropped ? null : { ...written(`Unresolved directive in ${file} - include::${target || directive.target}[${directive.text}]`), file: null });
+      return this.found(line, target, 'missing', isDropped ? null : { ...withText(line, `Unresolved directive in ${file} - include::${target || directive.target}[${directive.text}]`), file: null });
     }
     spent.includes++;
     spent.characters += answer.content.length;

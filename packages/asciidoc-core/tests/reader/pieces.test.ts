@@ -63,6 +63,12 @@ const withFootnotes = (top: string, middle: string): Files => ({ [MAIN]: `== A f
 
 const madeIds = (files: readonly Files[]): string[] => lastOf(files).reading.events.flatMap((event) => (event.type === 'heading' ? [event.madeId?.id ?? ''] : []));
 
+/** Entries of which each has a longer value than the one above it. */
+const growing = (count: number): string => `:a: b\n${':a: {a}b\n'.repeat(count)}\n`;
+
+/** A book with three places that have a value. */
+const book = (above: string, between: string): Files => ({ [MAIN]: `= T\n\n${lines(100)}\n${above}${lines(100)}\n{x}\n\n${between}{x}\n\n${lines(100)}\n{x}\n` });
+
 describe('a document that is read again after a change', () => {
   it('is read again only around the change', () => {
     const { readings } = lastOf([{ [MAIN]: inTheMiddle('one') }, { [MAIN]: inTheMiddle('two') }]);
@@ -91,6 +97,14 @@ describe('a document that is read again after a change', () => {
     const { readings, reading } = lastOf([{ [MAIN]: withAllKinds(''), 'a.adoc': 'x' }, { [MAIN]: withAllKinds('== New\n\nmore\n\n'), 'a.adoc': 'x' }]);
     expect(readings.linesRead).toBeLessThan(200);
     expect(titlesIn(reading)).toEqual(['T', 'First', 'New', 'Below']);
+  });
+
+  it('has the images, and the regions of repeated cells, further down as well', () => {
+    const files = { 'a.adoc': 'ifdef::x[]\none\nendif::[]\n', 'b.adoc': 'ifdef::x[]\ntwo\nendif::[]\n' };
+    const below = `image::a.png[]\n\n|===\n2*a|ifdef::x[]\nword\n|===\n\ninclude::a.adoc[]\n\ninclude::b.adoc[]\n\n${long}`;
+    const { readings, reading } = lastOf(['', 'new\n\nlines\n\n'].map((added) => ({ ...files, [MAIN]: `${added}${long}\n${below}` })));
+    expect(readings.linesRead).toBeLessThan(300);
+    expect(reading.skippedRegions.map(({ place }) => place.file)).toEqual([MAIN, 'a.adoc', 'b.adoc']);
   });
 
   it('is read to the end when a new line makes something else of all below it, and has the rest back when the line goes', () => {
@@ -169,6 +183,15 @@ describe('a document that is read again after a change', () => {
     expect(titlesIn(lastOf([large, small, { ...small, 'a.adoc': 'y' }]).reading)).toEqual(['In z']);
   });
 
+  it('has the values of its places as far down as a reading of now keeps them', () => {
+    const isKept = ({ reading }: ReturnType<typeof lastOf>): boolean[] => reading.markup.flatMap(({ uses = [] }) => uses.map((use) => 'value' in use));
+    expect(isKept(lastOf([book('', ''), book(growing(2900), '')]))).toEqual([false, false, false]);
+    expect(isKept(lastOf([book(growing(2900), ''), book('', '')]))).toEqual([true, true, true]);
+    expect(isKept(lastOf([book(growing(2000), growing(10)), book(growing(2000), growing(2200))]))).toEqual([true, false, false]);
+    expect(isKept(lastOf([book(growing(2000), growing(2200)), book(growing(20), growing(2200))]))).toEqual([true, true, true]);
+    expect(isKept(lastOf([book(growing(20), growing(2200)), book(growing(2000), growing(2200))]))).toEqual([true, false, false]);
+  });
+
   it('is not made of pieces of a document that starts in another way', () => {
     const text = `${lines(300)}\nifdef::a[== Below]`;
     const before = new DocumentReadings(text, optionsFor({}));
@@ -191,6 +214,7 @@ describe('wherever a document is cut into pieces', () => {
     ['another file was included above', (top) => ({ [MAIN]: `include::a.adoc[]\n\n${top}\ninclude::a.adoc[]`, 'a.adoc': 'a', 'b.adoc': 'a' }), (top) => ({ [MAIN]: `include::b.adoc[]\n\n${top}\ninclude::a.adoc[]`, 'a.adoc': 'a', 'b.adoc': 'a' })],
     ['a file in a file has not changed', (top) => ({ [MAIN]: `${top}\ninclude::b.adoc[]`, 'a.adoc': included, 'b.adoc': nested('x') }), (top) => ({ [MAIN]: `${top}\ninclude::b.adoc[]`, 'a.adoc': included, 'b.adoc': nested('y') })],
     ['a line has lost some of its blanks', (top) => ({ [MAIN]: `x\n\n${top}\ninclude::a.adoc[indent=0]`, 'a.adoc': '\t a <<x>>\n\t\n\t b\n'.repeat(60) }), (top) => ({ [MAIN]: `y\n\n${top}\ninclude::a.adoc[indent=0]`, 'a.adoc': '\t a <<x>>\n\t\n\t b\n'.repeat(60) })],
+    ['an entry with an image is the last line in a block', (top) => ({ [MAIN]: `x\n\n${top}\n====\n:w: image:a.png[]\n====\n\n${top}` }), (top) => ({ [MAIN]: `y\n\n${top}\n====\n:w: image:a.png[]\n====\n\n${top}` })],
     ['there was no text at all', () => ({ [MAIN]: '' }), (top) => ({ [MAIN]: top })],
     ['a region is left out in what was looked at in vain', (top) => ({ [MAIN]: `= cmd(1)\n:doctype: manpage\n\n${top}`, 'a.adoc': 'a' }), (top) => ({ [MAIN]: `= cmd(1)\n:doctype: manpage\n\n== NAME\n\nifdef::x[]\ninclude::a.adoc[]\nendif::[]\n\n${top}`, 'a.adoc': 'a' })],
   ])('it is right after a change when %s', (_, before, now) => {
@@ -278,6 +302,96 @@ describe('a document that is read up to a file', () => {
   });
 });
 
+/** A title that the render replaces before the text above it. */
+const lateTitle = (text: string): string => `[id=]\n== S ${text}`;
+const inCell = (text: string): string => `|===\na|${text}\n|===`;
+/** A table that repeats a cell very often. */
+const copiesBetween = (bar: string): string => `${bar}===\n${`1000*${bar}{counter:n}\n`.repeat(60)}${bar}===`;
+const UP_TO_A = { file: 'a.adoc', times: 1 };
+const withFileAbove = (below: string): string => `include::a.adoc[]\n\n${lines(300)}\n${below}\n`;
+const valueOfX = ({ markup }: DocumentStructure): string | null | undefined => markup.flatMap(({ uses = [] }) => uses).find(({ name }) => name === 'x')?.value;
+/** How many lines are read for a text, and how many it has. */
+const linesReadOf = (below: string, before: DocumentReadings | null = null): { readonly readings: DocumentReadings; readonly times: number } => {
+  const text = `:x: 1\n\n${lines(400)}\n${below}\n`;
+  const readings = new DocumentReadings(text, optionsFor({}), before);
+  readings.read(NOTHING, true);
+  return { readings, times: readings.linesRead / new DocumentText(MAIN, text, false).lines.length };
+};
+
+describe('what the render carries out before the text', () => {
+  it.each([
+    'text', lateTitle('S'), lateTitle('{x}'), lateTitle('{set:x:1}'), inCell('text'), inCell('{set:x:2}'), '{counter:x}',
+  ])('takes no second reading where it leaves the attributes as they are: %j', (below) => {
+    expect(linesReadOf(below).times).toBe(1);
+  });
+
+  it.each([lateTitle('{set:x:2}'), inCell('{counter:x}'), `${lateTitle('{set:x:2}{set:y:{x}}')}\n\n${inCell('{counter:x}')}\n\n[id=]\n.T {counter:x}\nimage::a.png[]`])('takes one more reading where it leaves others: %j', (below) => {
+    expect(linesReadOf(below).times).toBe(2);
+  });
+
+  it('has the limits of a document of its own each time', () => {
+    const image = '[id=]\n.T {set:x:A}\nimage::a.png[]';
+    for (const text of [`{x}\n\n${copiesBetween('|')}\n\n* {n}\n\n${image}`, `${inCell(`{x}\n\n${copiesBetween('!')}\n\n${image}`)}\n\n:y: {n}`]) {
+      const { events, markup } = readStructure(text, optionsFor({}));
+      const uses = [...events, ...markup].flatMap((one) => ('uses' in one ? one.uses ?? [] : [])).filter(({ kind }) => kind === 'reference');
+      expect(new Map(uses.map(({ name, value }) => [name, value]))).toEqual(new Map([['x', 'A'], ['n', '60000']]));
+    }
+  });
+
+  it('takes a few lines after a change that leaves it as it is', () => {
+    const { readings } = linesReadOf(`${lateTitle('{set:x:2}')}\n\none`);
+    expect(linesReadOf(`${lateTitle('{set:x:2}')}\n\ntwo`, readings).times).toBeLessThan(0.3);
+  });
+
+  it('takes less than two readings after a change that leaves something else', () => {
+    const first = linesReadOf(lateTitle('{set:x:2}'));
+    const second = linesReadOf(lateTitle('{set:x:B}'), first.readings);
+    expect(second.readings.read(NOTHING, true).attributes.get('x')).toBe('1');
+    expect(second.times).toBeGreaterThan(0.9);
+    expect(second.times).toBeLessThan(2);
+  });
+
+  it('is not known to a reading that stops above it, without a complete one', () => {
+    const options = optionsFor({ 'a.adoc': '{x}' });
+    expect(valueOfX(new DocumentReadings(withFileAbove(lateTitle('{set:x:A}')), options).read(NOTHING, true, UP_TO_A))).toBeNull();
+    expect(valueOfX(new DocumentReadings(withFileAbove(lateTitle('{set:x:A}')), options).read(NOTHING, true))).toBe('A');
+  });
+
+  it('is for a reading that stops above it what the last complete one has found, for the same setting', () => {
+    const options = optionsFor({ 'a.adoc': '{x}' });
+    let readings = new DocumentReadings(withFileAbove(`one\n\n${lateTitle('{set:x:A}')}`), options);
+    readings.read(NOTHING, true);
+    for (const typed of ['two', 'three']) {
+      readings = new DocumentReadings(withFileAbove(`${typed}\n\n${lateTitle('{set:x:B}')}`), options, readings);
+      expect(valueOfX(readings.read(NOTHING, true, UP_TO_A))).toBe('A');
+      expect(valueOfX(readings.read(new Map([['z', true]]), true, UP_TO_A))).toBeNull();
+    }
+    readings.read(NOTHING, true);
+    expect(valueOfX(new DocumentReadings(withFileAbove('four'), options, readings).read(NOTHING, true, UP_TO_A))).toBe('B');
+    const others = { ...options, attributes: new Map([['x', 'C']]) };
+    expect(valueOfX(new DocumentReadings(withFileAbove('four'), others, readings).read(NOTHING, true, UP_TO_A))).toBe('C');
+  });
+
+  it('is found with one more reading of a cell that has such a title, and never for a cell in a cell', () => {
+    const blocks = 100;
+    const workFor = (late: string, isNested: boolean): number => {
+      const text = `${lines(2 * blocks)}\n${late}`;
+      const document = new DocumentText(MAIN, inCell(isNested ? `!===\na!${text}\n!===` : text), false);
+      return workInSteps(readPiecesInSteps(document, optionsFor({}), null)).reduce((sum, some) => sum + some, 0);
+    };
+    /** How often the blocks of the cell are read once more than without the title. */
+    const timesMore = (late: string, isNested = false): number => Math.round((workFor(lateTitle(late), isNested) - workFor('text', isNested)) / blocks);
+    expect([timesMore('S'), timesMore('{set:y:2}')]).toEqual([0, 1]);
+    expect([timesMore('S', true), timesMore('{set:y:2}', true)]).toEqual([0, 0]);
+    // For the counter the document is read once more, and in it the cell twice again.
+    expect(workFor(lateTitle('{set:y:2}{counter:x}'), false)).toBe(2 * workFor(lateTitle('{set:y:2}'), false));
+    expect(workFor(lateTitle('{set:y:2}{counter:x}'), true)).toBe(2 * workFor(lateTitle('{set:y:2}'), true));
+  });
+});
+
+/** An image with an id whose title a cell looks up, below another id under a condition. */
+const withTitle = (first: string): string => `${lines(200)}\n${first}ifdef::x[== With x]\n\n${lines(200)}\n[#i]\n.T {counter:n}\nimage::a.png[]\n\n|===\na|b\n|===\n\n:y: {n}\n\n${lines(2000)}`;
+
 describe('a document that is read in another setting', () => {
   const text = `${lines(2000)}\nifdef::x[== With x]\n\n${lines(2000)}`;
 
@@ -288,6 +402,19 @@ describe('a document that is read in another setting', () => {
     expect(titlesIn(readings.read(new Map([['x', true]]), true))).toEqual(['With x']);
     expect(readings.linesRead - linesRead).toBeLessThan(200);
     expect(readings.read(new Map([['x', true]]), true)).toBe(readings.read(new Map([['x', true]]), true));
+  });
+
+  it.each([['', '2'], ['\n[[a]]\n', '1']])('reads the title of an image again that another id above it makes something else of: %j', (above, expected) => {
+    const readings = new DocumentReadings(withTitle(above), optionsFor({}));
+    expect(readings.read(NOTHING, true).attributes.get('y')).toBe(expected);
+    const { linesRead } = readings;
+    for (const answer of [true, false]) expect(readings.read(new Map([['x', answer]]), true).attributes.get('y')).toBe(answer ? '1' : expected);
+    if (expected === '1') expect(readings.linesRead - linesRead).toBeLessThan(300);
+    for (const [other, count] of [['', '2'], ['\n[[b]]\n', '1']]) {
+      const changed = new DocumentReadings(withTitle(other), optionsFor({}), readings);
+      expect(changed.read(NOTHING, true).attributes.get('y')).toBe(count);
+      expect(changed.read(new Map([['x', true]]), true).attributes.get('y')).toBe('1');
+    }
   });
 
   it('goes on in the middle of an included file', () => {

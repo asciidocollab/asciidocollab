@@ -1,5 +1,5 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import { withAnswers } from './document-attributes';
+import { withAnswers, type ValuesAhead } from './document-attributes';
 import { joinDocument } from './document-parts';
 import { DocumentText } from './document-text';
 import type { Reading, ReadInSteps, ReadOptions } from './read-options';
@@ -17,12 +17,17 @@ import type { DocumentStructure, IncludeEvent, LineKind, Place, SkippedRegion } 
  */
 export function readStructure(content: string, options: ReadOptions): DocumentStructure {
   const text = new DocumentText(options.file, content, skipsFrontMatter(options));
-  const spent = nothingSpent();
-  const run = new ReadingRun(text, options, { mark: null, spent, pace: new Pace(), look: () => {} });
-  const { attributes, shown } = inOneGo(run.read());
+  const readWith = (ahead: ValuesAhead | null) => {
+    const spent = nothingSpent();
+    const run = new ReadingRun(text, options, { mark: null, spent, pace: new Pace(), ahead, look: () => {} });
+    return { spent, recorder: run.recorder, ...inOneGo(run.read()) };
+  };
+  const first = readWith(null);
+  const { ahead } = first.shown;
+  const { spent, recorder, attributes, shown } = ahead === null ? first : readWith(ahead);
   const answers = options.answersAreAttributes === true ? (options.answers ?? NO_ANSWERS) : NO_ANSWERS;
   const end = { attributes: withAnswers(attributes.all, answers), shownAttributes: withAnswers(shown.all, answers), isLimited: isAtLimit(spent) };
-  return joinDocument(options.file, text.all, [run.recorder.takePart([])], end);
+  return joinDocument(options.file, text.all, [recorder.takePart([])], end);
 }
 
 /** How often a document is read at most to see its regions one by one. */
@@ -102,10 +107,10 @@ export function* readRegionsInSteps({ file, answers: start = NO_ANSWERS }: Pick<
   let unreadLines = kindsIn(first, file).flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : []));
   const tried = new Set([keyOf(start)]);
   const queue = [first];
-  let linesRead = first.lineCount;
-  const mayHelp = ({ lines, place }: SkippedRegion): boolean => lines.has(file) && (place.file !== file || unreadLines.some((line) => line >= place.line));
+  let linesRead = first.work;
+  const mayHelp = ({ lines, place }: SkippedRegion): boolean => lines.has(file) && (place.file !== file || (unreadLines.at(-1) ?? 0) >= place.line);
   const add = (reading: Reading): void => {
-    linesRead += reading.lineCount;
+    linesRead += reading.work;
     const left = unreadLines.filter((line) => !readsLine(reading, file, line));
     if (left.length < unreadLines.length) readings.push(reading);
     unreadLines = left;

@@ -135,13 +135,23 @@ export class AttributeValues {
   }
 
   /**
+   * Tells most of those apart that are not the same, without going through them.
+   *
+   * @param other - Others, which can have been set in another order.
+   * @returns False only where something differs.
+   */
+  maybeSameAs(other: AttributeValues): boolean {
+    return this.hash === other.hash;
+  }
+
+  /**
    * Whether the same attributes are set to the same values.
    *
    * @param other - Others, which can have been set in another order.
    * @returns False as soon as one differs.
    */
   isSameAs(other: AttributeValues): boolean {
-    if (this.hash !== other.hash) return false;
+    if (!this.maybeSameAs(other)) return false;
     let common = 0;
     while (common < this.layers.length && this.layers[common] === other.layers[common]) common++;
     // What stands in a layer both have is the same, unless a layer above it says something else.

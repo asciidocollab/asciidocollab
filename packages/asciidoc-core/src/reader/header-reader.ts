@@ -1,9 +1,13 @@
 import { authorAttributes, revisionAttributes, splitAuthors } from './author-and-revision';
+import type { AttributeUse } from './attribute-uses';
 import { BlockAttributes } from './block-attributes';
 import { withEntities } from './document-attributes';
 import { anchorAtEndOf, INNER_BREAK } from './line-grammar';
 import type { LineReader } from './line-reader';
-import type { DocumentContext, LinesAboveReader, TitleAhead } from './lines-above';
+import type { DocumentContext, LinesAboveReader, ReadTitle, TitleAhead } from './lines-above';
+import { noteUses } from './structure';
+import { partOf, type SourceLine } from './source-line';
+import { NORMAL_SUBSTITUTIONS } from './substitutions';
 
 /** What the title of a man page is without one. */
 const DEFAULT_COMMAND = 'command';
@@ -25,12 +29,24 @@ interface AuthorLine {
   readonly set: ReadonlyMap<string, string | undefined>;
 }
 
+/** The title of a document. */
+interface DocumentTitle extends ReadTitle {
+  /** The text the render has for it at the end of the header, which an entry can have changed. */
+  readonly shown: string;
+  /** Whether that is what stands there. */
+  readonly isAsWritten: boolean;
+  /** What the title of the browser tab uses besides, in which the passthroughs are replaced as well. */
+  readonly usesInTab: readonly AttributeUse[];
+}
+
 /** What the header leaves for the body. */
 export interface ReadHeader {
   /** What stands above the first block. */
   readonly above: BlockAttributes;
   /** Below a title an abstract may stand by itself. */
   readonly hasTitle: boolean;
+  /** The title, whose references the render replaces once more before those in the titles of images; empty for one it takes from an attribute. */
+  readonly title: readonly SourceLine[];
 }
 
 /** Reads the header of a document: its title, authors, revision and entries. */
@@ -50,7 +66,7 @@ export class HeaderReader {
    * @returns What stands above the first block, and whether there is a title.
    */
   read(reader: LineReader): ReadHeader {
-    const { attributes } = this.context;
+    const { attributes, recorder } = this.context;
     let above = new BlockAttributes();
     if (reader.skipBlankLines() !== null) this.linesAbove.read(reader, above);
     const title = this.linesAbove.titleAhead(reader, above);
@@ -62,27 +78,34 @@ export class HeaderReader {
     const isTitle = title !== null && title.level + attributes.levelOffset === 0;
     if (isTitle && (above.title !== null || above.style || above.get('style'))) {
       attributes.setFromHeader('authorcount', '0');
-      return { above, hasTitle: false };
+      return { above, hasTitle: false, title: [] };
     }
-    let text: string | null = null;
+    let read: DocumentTitle | null = null;
     if (isTitle) {
-      text = this.readDocumentTitle(reader, title, above);
+      read = this.readDocumentTitle(reader, title, above);
       above = new BlockAttributes();
     } else {
       this.nameAuthorsWithoutTitle();
     }
     if (attributes.doctype === 'manpage') this.readNameSection(reader, above);
     // The render writes the title last, when a counter in it has counted already.
-    if (text !== null) this.context.recorder.showDocumentTitle(this.linesAbove.titlesFor(text));
-    return { above, hasTitle: isTitle || hasTitle };
+    if (read !== null) {
+      recorder.showDocumentTitle(this.linesAbove.titlesFor(read.shown));
+      const found = recorder.usesIn(read.written, attributes, NORMAL_SUBSTITUTIONS);
+      const inTab = read.usesInTab.filter(({ place }) => found.uses?.some((use) => use.place.from === place.from) !== true);
+      if (read.noted !== null) noteUses(read.noted, inTab.length === 0 ? found : { ...found, uses: [...(found.uses ?? []), ...inTab] });
+    }
+    return { above, hasTitle: isTitle || hasTitle, title: read?.isAsWritten === true ? read.written : [] };
   }
 
-  /** Reads the title and the lines right below it, and gives the text the render has for the title then. */
-  private readDocumentTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes): string {
+  /** Reads the title and the lines right below it. */
+  private readDocumentTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes): DocumentTitle {
     const { attributes, recorder, isNested } = this.context;
     if (above.id?.place) recorder.add({ type: 'anchor', id: above.id.id, reference: above.get('reftext') ?? null, place: above.id.place, isTarget: !isNested, isNested });
-    const text = this.linesAbove.readTitle(reader, title, above, 'document', 0);
-    const shown = attributes.get('doctitle') || attributes.substitute(withEntities(text), 'keep');
+    const read = this.linesAbove.readTitle(reader, title, above, 'document', 0);
+    const { uses: usesInTab = [] } = recorder.usesIn(read.written, attributes);
+    const isGiven = Boolean(attributes.get('doctitle'));
+    const shown = attributes.get('doctitle') || attributes.substitute(withEntities(read.text), 'keep');
     attributes.setFromHeader('doctitle', shown);
     if (title.isUnderlined && !attributes.isLocked('compat-mode')) attributes.setFromHeader('compat-mode', '');
     const separator = above.get('separator');
@@ -95,7 +118,9 @@ export class HeaderReader {
     // An entry can change the title as attributes show it, but not take it away.
     if (!attributes.get('doctitle')) attributes.setFromHeader('doctitle', shown);
     const last = attributes.get('doctitle') ?? shown;
-    return last === shown ? text : last;
+    const isAsWritten = last === shown && !isGiven;
+    if (read.id !== null) attributes.takeId(read.id, isAsWritten && !isNested && !attributes.has('title') && !above.get('reftext') ? read.text : null, recorder.noteId());
+    return { ...read, shown: last === shown ? read.text : last, isAsWritten, usesInTab };
   }
 
   /** Reads the author line, the revision line and the entries around them (`Parser.parseHeaderMetadata`). */
@@ -107,18 +132,28 @@ export class HeaderReader {
     if (author?.text) {
       recorder.mark(reader.take(), 'author');
       const written = authorAttributes(splitAuthors(author.text), 'line');
+      this.linesAbove.noteValue([author], { isRead: this.setsAny(written) });
       line = { written, set: this.setUnlessSet(written) };
       this.linesAbove.readHeaderEntries(reader);
-      const below = reader.peek()?.text;
-      const revision = below ? revisionAttributes(below) : null;
-      if (revision !== null) {
+      const below = reader.peek();
+      const revision = below?.text ? revisionAttributes(below.text) : null;
+      if (below !== undefined && revision !== null) {
         recorder.mark(reader.take(), 'revision');
+        for (const [name, value] of revision) {
+          const start = below.text.indexOf(value);
+          this.linesAbove.noteValue([partOf(below, start, start + value.length)], { isRead: !this.context.attributes.has(name) });
+        }
         this.setUnlessSet(revision);
       }
       this.linesAbove.readHeaderEntries(reader);
       reader.skipBlankLines();
     }
     this.nameAuthors(line);
+  }
+
+  /** Whether any of these names is not set yet. */
+  private setsAny(found: ReadonlyMap<string, string>): boolean {
+    return [...found.keys()].some((name) => name !== 'authorcount' && !this.context.attributes.has(name));
   }
 
   /** Sets what the document or the host has not set yet, and returns the values these names have now. */
@@ -175,7 +210,7 @@ export class HeaderReader {
     const { attributes } = this.context;
     const author = attributes.get('author');
     const found = new Map(authorAttributes(author ? [author] : splitAuthors(attributes.get('authors') ?? ''), 'attribute'));
-    if (author && attributes.get('authorinitials')) found.delete('authorinitials');
+    if (author && attributes.has('authorinitials')) found.delete('authorinitials');
     for (const [name, value] of found) attributes.setFromHeader(name, value);
   }
 
@@ -188,8 +223,8 @@ export class HeaderReader {
     const written = attributes.get('doctitle');
     const title = written ?? '';
     const open = title.endsWith(')') ? title.indexOf('(', 1) : -1;
-    const fallback = attributes.get('docname') ?? DEFAULT_COMMAND;
-    attributes.setFromHeader('mantitle', open === -1 ? written ?? fallback : attributes.substitute(title.slice(0, open).trimEnd()).toLowerCase());
+    const fallback = (): string => attributes.get('docname') ?? DEFAULT_COMMAND;
+    attributes.setFromHeader('mantitle', open === -1 ? written ?? fallback() : attributes.substitute(title.slice(0, open).trimEnd()).toLowerCase());
     attributes.setFromHeader('manvolnum', open === -1 ? '1' : title.slice(open + 1, -1).trim());
     const name = attributes.get('manname');
     if (name !== undefined && attributes.has('manpurpose')) {
@@ -205,16 +240,16 @@ export class HeaderReader {
     if (heading?.level === 1 && this.readsNameAndPurpose(reader, heading)) return;
     // The first try has taken the id of its title.
     const taken = heading?.level === 1 ? recorder.lastHeadingId : null;
-    recorder.goBackTo(point);
+    recorder.goBackTo(point, true);
     if (heading !== null && taken !== null) recorder.addTaken(taken, heading.line);
     goBack();
-    if (heading === null || heading.level === 1) for (const kept of ['manname', 'mannames']) attributes.setFromHeader(kept, fallback);
+    if (heading === null || heading.level === 1) for (const kept of ['manname', 'mannames']) attributes.setFromHeader(kept, fallback());
   }
 
   private readsNameAndPurpose(reader: LineReader, heading: TitleAhead): boolean {
     const { attributes, recorder, isNested } = this.context;
     const before = attributes.copy();
-    const title = this.linesAbove.readTitle(reader, heading, new BlockAttributes(), 'name', Math.max(0, 1 + attributes.levelOffset));
+    const { text: title } = this.linesAbove.readTitle(reader, heading, new BlockAttributes(), 'name', Math.max(0, 1 + attributes.levelOffset));
     reader.skipBlankLines();
     const { lines, comments } = reader.takeUntil({ takesBlank: true });
     const found = namesAndPurpose(lines.map((line) => line.text.trimStart()).join(' '));
@@ -222,7 +257,7 @@ export class HeaderReader {
     const [names, purpose] = found;
     recorder.markAll(lines, 'text');
     recorder.markAll(comments, 'comment');
-    recorder.addMarkup(lines, ['attributes'], isNested, attributes);
+    recorder.addMarkup({ substitutions: ['attributes'], isNested, written: lines, ...recorder.usesIn(lines, attributes), lines });
     const commands = attributes.substitute(names).split(',').map((name) => name.trimStart());
     // A title that gets an id has been read with its line, and counts only once.
     const isRead = before.has('sectids') || anchorAtEndOf(heading.text) !== null;

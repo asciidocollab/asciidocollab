@@ -1,11 +1,12 @@
 import type { BodyState } from './block-reader';
+import type { ValuesAhead } from './document-attributes';
 import type { DocumentPart } from './document-parts';
 import type { DocumentText } from './document-text';
 import type { Mark } from './mark';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { ReadOptions } from './read-options';
 import { ReadingRun, type RunPlace } from './reading-run';
-import { differenceOf, type Spent } from './spent';
+import { ASKED_FOR_ID, differenceOf, keepsValues, type Spent } from './spent';
 import { Pace } from './steps';
 
 /** How many lines a piece has at least. */
@@ -33,6 +34,8 @@ export interface Piece {
   readonly looked: ReadonlySet<string>;
   /** What it uses of the limits. */
   readonly spent: Spent;
+  /** Which of its places keep their values: those above the line from which on the document has grown too long. */
+  readonly keepsValues: 'all' | 'some' | 'none';
   /** What stands in it. */
   readonly found: DocumentPart;
 }
@@ -45,6 +48,8 @@ export interface PieceRunOptions<Reason> {
   readonly spent: Spent;
   /** Counts what is read, along with others where they share it. */
   readonly pace?: Pace;
+  /** What the render carries out before the text, where an earlier reading has found it. */
+  readonly ahead: ValuesAhead | null;
   /** Whether to make one piece of all that is left. */
   readonly isWhole: boolean;
   /**
@@ -92,7 +97,7 @@ export interface EndOfRun<Reason> {
  * @param run - Where to start and to stop.
  * @returns Why and where it has stopped. Between two steps of some thousand lines something else may run.
  */
-export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start, spent, pace = new Pace(), isWhole, keep, stopAt, add }: PieceRunOptions<Reason>): Generator<void, EndOfRun<Reason>> {
+export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start, spent, pace = new Pace(), ahead, isWhole, keep, stopAt, add }: PieceRunOptions<Reason>): Generator<void, EndOfRun<Reason>> {
   let above = start;
   let asked: AskedInclude[] = [];
   let looked = new Set<string>();
@@ -104,10 +109,12 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
     asked.push({ question, answer });
     return answer;
   };
-  const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, look: (name) => looked.add(name) });
+  const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look: (name) => looked.add(name) });
   const cut = (next: Mark | null): void => {
     const found = keep(run.recorder.takePart(next?.files ?? []));
-    add({ start: above, from: above?.from ?? 0, to: next === null ? Infinity : Math.max(run.source.linesSeen, next.from + 1), asked, looked, spent: differenceOf(spent, spentAbove), found }, next);
+    // The first id stands in this very piece.
+    if (spentAbove.ids === 0) looked.delete(ASKED_FOR_ID.later);
+    add({ start: above, from: above?.from ?? 0, to: next === null ? Infinity : Math.max(run.source.linesSeen, next.from + 1), asked, looked, spent: differenceOf(spent, spentAbove), keepsValues: keepsValues(spent) ? 'all' : (keepsValues(spentAbove) ? 'some' : 'none'), found }, next);
     above = next;
     asked = [];
     looked = new Set();

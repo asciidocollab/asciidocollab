@@ -32,6 +32,8 @@ export interface SourceLine {
    * line stands for all of them.
    */
   readonly span?: number;
+  /** For such a line, the end of it that stands in the file as it is: the index it starts at, and its offset in the file. */
+  readonly kept?: { readonly index: number; readonly from: number };
 }
 
 /** What a file can start with to say how it is encoded. */
@@ -53,8 +55,15 @@ export function withoutTrailingBlanks(text: string): string {
   return end === text.length ? text : text.slice(0, end);
 }
 
-/** Where a mark stands next, or the end of the text where there is no more of it. */
-function indexOrEnd(text: string, mark: string, from: number): number {
+/**
+ * Where a mark stands next.
+ *
+ * @param text - Where to look.
+ * @param mark - What to look for.
+ * @param from - The index to start at.
+ * @returns Its index, or that of the end of the text where there is no more of it.
+ */
+export function indexOrEnd(text: string, mark: string, from: number): number {
   const at = text.indexOf(mark, from);
   return at === -1 ? text.length : at;
 }
@@ -189,7 +198,7 @@ export function partOf(line: SourceLine, start: number, end = line.text.length):
   const { file, number, repeat, span } = line;
   const text = line.text.slice(start, end);
   const own = { text, file, number, ...(repeat !== undefined && { repeat }) };
-  if (span !== undefined) return { ...own, from: line.from, span };
+  if (span !== undefined) return { ...own, from: line.from, span, ...(line.kept && { kept: { index: Math.max(0, line.kept.index - start), from: line.kept.from + Math.max(0, start - line.kept.index) } }) };
   const part = { ...own, from: offsetIn(line, start) };
   const added = Math.min(part.text.length, Math.max(0, (line.added ?? 0) - start));
   const gaps = line.gaps?.slice(gapsUpTo(line.gaps, start), gapsUpTo(line.gaps, end - 1)).map((gap) => gap - start) ?? [];
@@ -201,11 +210,25 @@ export function partOf(line: SourceLine, start: number, end = line.text.length):
  *
  * @param line - Where it is read.
  * @param text - What is read in its place.
+ * @param end - The index in the line from which on that has the same characters up to its end; none by default.
  * @returns A line of which every part stands for the whole one.
  */
-export function withText(line: SourceLine, text: string): SourceLine {
+export function withText(line: SourceLine, text: string, end = line.text.length): SourceLine {
   const { file, number, from, repeat } = line;
-  return { text, file, number, from, span: line.text.length, ...(repeat !== undefined && { repeat }) };
+  const { length } = line.text;
+  return { text, file, number, from, span: length, ...(repeat !== undefined && { repeat }), ...(end < length && { kept: { index: text.length - (length - end), from: offsetIn(line, end) } }) };
+}
+
+/** The end of some parts of a line that stands in the file as it is, and in one piece. */
+function keptIn(parts: readonly SourceLine[]): SourceLine['kept'] {
+  let found: SourceLine['kept'];
+  let length = 0;
+  for (const { text, kept } of parts) {
+    const goesOn = found !== undefined && kept?.index === 0 && kept.from === found.from + length - found.index;
+    if (text !== '' && !goesOn) found = kept && { index: length + kept.index, from: kept.from };
+    length += text.length;
+  }
+  return found;
 }
 
 /**
@@ -217,7 +240,7 @@ export function withText(line: SourceLine, text: string): SourceLine {
 export function joinParts(parts: readonly SourceLine[]): SourceLine {
   const [first, ...others] = parts.filter((part) => part.text !== '');
   if (first === undefined) return parts[0];
-  if (first.span !== undefined) return { ...first, text: parts.map((part) => part.text).join('') };
+  if (first.span !== undefined) return { ...first, text: parts.map((part) => part.text).join(''), kept: keptIn(parts) };
   const gaps = [...(first.gaps ?? [])];
   let { text } = first;
   // Where the file goes on behind the parts so far. Blanks the reader put in stand for none of its characters.

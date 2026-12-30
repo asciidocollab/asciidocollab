@@ -46,7 +46,11 @@ describe('a list of attributes', () => {
 
   it('gives a block macro the id and the title its references stand for', () => {
     const { events, markup } = read('image::a.png[id={y},title={t}]', { attributes: { y: 'k', t: 'T' } });
-    expect(events).toMatchObject([{ type: 'anchor', id: 'k', place: { line: 1, from: 0 } }]);
+    expect(events).toMatchObject([
+      { type: 'use', place: { line: 1, from: 0 }, uses: [{ kind: 'reference', name: 'y', value: 'k' }, { kind: 'reference', name: 't', value: 'T' }] },
+      { type: 'anchor', id: 'k', place: { line: 1, from: 0 } },
+      { type: 'image', target: 'a.png', place: { line: 1, from: 0 } },
+    ]);
     expect(markup.map(({ lines }) => lines[0]?.text)).toEqual(['T']);
   });
 

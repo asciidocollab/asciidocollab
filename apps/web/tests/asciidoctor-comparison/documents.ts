@@ -4,14 +4,20 @@
  * the index of a document decide it, so one document of a run can be made again by itself.
  */
 
+import { withMarks } from './marked-references';
+
 /**
  * What a document is made of: plain blocks, or those with conditional regions, includes, the parts of a book, or what is
- * written less often. One of chapters is a book that does nothing but include a document of another kind.
+ * written less often. One of chapters is a book that does nothing but include a document of another kind, and one of values
+ * is one of these with references and images whose values are measured.
  */
-export type DocumentKind = 'plain' | 'regions' | 'includes' | 'books' | 'rare' | 'chapters';
+export type DocumentKind = 'plain' | 'regions' | 'includes' | 'books' | 'rare' | 'chapters' | 'values';
 
 /** The file a document of chapters includes. */
 export const CHAPTER = 'chapter.adoc';
+
+/** The book that includes nothing else. */
+export const BOOK_OF_ONE = `= Book\n\ninclude::${CHAPTER}[]\n`;
 
 /** A word no other in the same document is like, so that it can be looked up what became of it. */
 export const WORD = /[A-Za-z]q\d+/;
@@ -25,7 +31,7 @@ export interface ComparisonDocument {
 }
 
 /** Random whole numbers below a limit. */
-type Dice = (limit: number) => number;
+export type Dice = (limit: number) => number;
 
 /** The attributes `k0`, `k1`, … a document may set, each named after the piece that sets it. */
 export const ENTRY_NAMES: readonly string[] = [...Array.from({ length: 11 }, (_, index) => `k${index}`), 'ky', 'kz'];
@@ -290,8 +296,9 @@ const SHOWN_ENTRIES = `[normal]\nQQ${ENTRY_NAMES.map((name) => `${name}={${name}
 export function makeDocument(kind: DocumentKind, seed: number, index: number): ComparisonDocument {
   if (kind === 'chapters') {
     const { text, attributes, files } = makeDocument((['plain', 'regions', 'includes', 'books', 'rare'] as const)[index % 5] ?? 'plain', seed, index);
-    return { text: `= Book\n\ninclude::${CHAPTER}[]\n`, attributes, files: { ...files, [CHAPTER]: text } };
+    return { text: BOOK_OF_ONE, attributes, files: { ...files, [CHAPTER]: text } };
   }
+  if (kind === 'values') return withMarks(makeDocument((['rare', 'includes', 'rare', 'chapters'] as const)[index % 4] ?? 'rare', seed, index), diceFor(~seed, index));
   const dice = diceFor(seed, index);
   const pieces = Array.from({ length: 2 + dice(9) }, (_, place) => numbered(piece(dice, kind), place));
   if (dice(3) === 0) wrap(dice, pieces);

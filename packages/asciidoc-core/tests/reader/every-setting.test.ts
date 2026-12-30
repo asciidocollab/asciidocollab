@@ -1,6 +1,7 @@
-import { DocumentReadings, readIds, readIdsInSteps, type DocumentIds } from '../../src/reader';
+import { DocumentReadings, readIds, readIdsInSteps, readStructure, type DocumentIds } from '../../src/reader';
 import type { ConditionAnswers } from '../../src/reader/conditions';
 import { FileTexts, IdCollector } from '../../src/reader/ids-of-reading';
+import { takeEverySetting } from '../../src/reader/every-setting';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';
 
@@ -167,5 +168,57 @@ describe('the settings a document is read in', () => {
       const all = answersFor(['x', 'y', 'z']).flatMap((answers) => namesWith(text, answers, { files }));
       expect({ text, missing: [...new Set(all)].filter((name) => !found.has(name)) }).toEqual({ text, missing: [] });
     }
+  });
+});
+
+/** Conditions that all matter to each other, above so many lines of the same text. */
+const withConditions = (line: string, count = 200): string => `${many(6, (index) => region(`x${index}`, '== T\n'))}\n${`${line}\n\n`.repeat(count)}`;
+
+const workOf = (text: string): number => readStructure(text, optionsFor()).work;
+
+/** In how many settings all uses of a document are looked for. */
+function readingsFor(text: string): number {
+  const readings = readingsOf(text);
+  const reading = jest.spyOn(readings, 'readInSteps');
+  inOneGo(readings.usesInEverySettingInSteps());
+  return reading.mock.calls.length;
+}
+
+describe('what the reading of a document costs', () => {
+  it('is counted in lines, and in uses of attributes or characters where there are more of these', () => {
+    expect([workOf('word\n'.repeat(99)), workOf('{x} '.repeat(3000)), workOf(`:x: ${'{y}'.repeat(3000)}`), workOf('x'.repeat(400_000))]).toEqual([100, 3000, 3000, 1000]);
+  });
+
+  it('counts a cell that is a document as several lines, in which another setting reads it again', () => {
+    expect(workOf(`|===\n${'a|x\n'.repeat(100)}|===`)).toBe(602);
+    const settings = [`|===\n${'|x\n'.repeat(1000)}|===\n`, `|===\n${'a|x\n'.repeat(1000)}|===\n`].map((table) => readingsFor(`${withConditions('{b}')}${table}`));
+    expect(settings[1]).toBeLessThan(settings[0]);
+  });
+
+  it('decides in how many settings it is read', () => {
+    const short = readingsFor(withConditions('{b}'));
+    expect(short).toBeGreaterThan(60);
+    expect(readingsFor(withConditions('{b}'.repeat(400)))).toBeLessThan(short / 10);
+    // Read once more for what a title further down sets, it costs twice as much.
+    const [once, twice] = ['', '{set:x:A}'].map((text) => readingsFor(`${withConditions('{b}'.repeat(200))}[id=]\n== S ${text}`));
+    expect(twice).toBeLessThan(once);
+  });
+
+  it('is not kept: each reading is handed over before the next one is made', () => {
+    const readings = readingsOf(withConditions('{b}', 1));
+    const order: string[] = [];
+    const settings = takeEverySetting({
+      *read(answers, near) {
+        order.push('read');
+        return yield* readings.readInSteps(answers, true, null, near);
+      },
+      piecesOf: (reading) => readings.piecesOf(reading),
+    }, new Map(), MAIN, (_, isDocument) => {
+      order.push(isDocument ? 'take the document' : 'take');
+      return [];
+    });
+    inOneGo(settings);
+    expect(order.slice(0, 4)).toEqual(['read', 'take the document', 'read', 'take']);
+    expect(order.join(' ')).not.toContain('take take');
   });
 });

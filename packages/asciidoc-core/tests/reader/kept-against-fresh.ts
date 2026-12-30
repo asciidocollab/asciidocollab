@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { DocumentReadings, KeptSections, readStructure, type ConditionAnswers, type DocumentStructure, type Reading, type ReadOptions, type Until } from '../../src/reader';
+import type { ValuesAhead } from '../../src/reader/document-attributes';
 import { DocumentText } from '../../src/reader/document-text';
-import { readPiecesInSteps } from '../../src/reader/pieces';
+import { readPiecesInSteps, structureOf, type PiecesOptions, type ReadPieces } from '../../src/reader/pieces';
 import { skipsFrontMatter } from '../../src/reader/reading-run';
 import { inOneGo } from '../../src/reader/steps';
 import { BOOK, diceFor, edited, randomBook, SETTINGS, type Files, type RandomBook } from './random-books';
@@ -44,8 +45,12 @@ function sorted({ lines, firstTimes, levelOffsets, doubtfulLines, attributes, sh
 /** All a structure says about one file. */
 const partOf = ({ events, lines, blocks, markup, firstTimes }: DocumentStructure, file: string): Record<string, unknown> => ({
   events: events.filter(({ type, place }) => type !== 'include' && place.file === file), lines: lines.get(file), blocks: blocks.filter(({ opening }) => opening.file === file),
-  markup: markup.flatMap((text) => text.lines.filter(({ place }) => place.file === file).map(({ text: shown, place }) => ({ shown, place }))), firstTimes: firstTimes.get(file),
+  markup: markup.flatMap((text) => text.lines.filter(({ place }) => place.file === file).map(({ text: shown, place }) => ({ shown, place }))), uses: markup.flatMap(({ uses = [] }) => uses.filter(({ place }) => place.file === file)),
+  folders: markup.flatMap(({ lines: [first], folders, foldersInPassed }) => (first?.place.file === file ? [{ folders, foldersInPassed }] : [])), firstTimes: firstTimes.get(file),
 });
+
+/** What a document defines and uses in every setting, by its files. */
+const usesIn = (readings: DocumentReadings): unknown => inOrder(inOneGo(readings.usesInEverySettingInSteps()));
 
 /** How often a reading includes a file, up to the last time it was read. */
 const timesOf = ({ events }: DocumentStructure, file: string): number => 1 + Math.max(-1, ...events.flatMap((event) => (event.type === 'include' && event.file === file ? [event.repeat] : [])));
@@ -68,6 +73,8 @@ class BookCheck {
   linesFresh = 0;
   difference: Difference | null = null;
   readonly steps: Files[] = [];
+  /** For each text, by setting, the step of the last complete reading and what it has left for one that stops. */
+  private readonly left = new WeakMap<DocumentReadings, ReadonlyMap<string, { readonly step: number; readonly ahead: ValuesAhead | null }>>();
 
   /** Notes the first difference. */
   compare(what: string, kept: Record<string, unknown>, fresh: Record<string, unknown>): void {
@@ -75,16 +82,36 @@ class BookCheck {
     if (!isDeepStrictEqual(kept, fresh)) this.difference ??= { ...narrowed(what, kept, fresh), steps: [...this.steps] };
   }
 
-  /** Compares all of a reading, or what it says about the file it stops behind. */
+  /** Goes on with what the readings of the text before have left. */
+  follow(next: DocumentReadings, before: DocumentReadings | null): DocumentReadings {
+    this.left.set(next, new Map(before && this.left.get(before)));
+    return next;
+  }
+
+  /**
+   * Compares all of a reading, or what it says about the file it stops behind. A reading that stops takes what late
+   * titles and cells further down leave for the text from the last complete one, and knows nothing of it without one.
+   */
   compareReading(readings: DocumentReadings, options: ReadOptions, text: string, answers: ConditionAnswers, areAttributes: boolean, file: string | null): void {
-    const fresh = readStructure(text, { ...options, answers, answersAreAttributes: areAttributes });
+    const told = { ...options, answers, answersAreAttributes: areAttributes };
+    const freshWith = (piecesOptions: PiecesOptions): ReadPieces => inOneGo(readPiecesInSteps(new DocumentText(BOOK, text, skipsFrontMatter(options)), told, null, piecesOptions));
+    const fresh = readStructure(text, told);
     const times = file === null ? 0 : timesOf(fresh, file);
     if (file !== null && times === 0) return;
     const until: Until | null = file === null ? null : { file, times };
     const kept = readings.read(answers, areAttributes, until);
-    const what = JSON.stringify({ answers: [...answers], areAttributes, until });
+    const setting = JSON.stringify(answers.size === 0 ? [] : [areAttributes, ...answers]);
+    const what = JSON.stringify({ setting, until });
+    const left = this.left.get(readings);
     this.linesFresh += fresh.lineCount;
-    this.compare(what, until === null ? sorted(kept) : partOf(kept, until.file), until === null ? sorted({ ...fresh, answers }) : partOf(fresh, until.file));
+    if (until === null) {
+      this.compare(what, sorted(kept), sorted({ ...fresh, answers }));
+      this.left.set(readings, new Map([...(left ?? []), [setting, { step: this.steps.length, ahead: freshWith({}).ahead }]]));
+    } else {
+      // The complete reading of the same text stands for one that stops.
+      const last = left?.get(setting);
+      this.compare(what, partOf(kept, until.file), partOf(last?.step === this.steps.length ? fresh : structureOf(freshWith({ until, ahead: last?.ahead })), until.file));
+    }
   }
 }
 
@@ -118,18 +145,22 @@ export function compareKeptWithFresh(seed: number, index: number): Comparison {
     check.steps.push(files);
     const options = book.optionsFor(files);
     const text = files[BOOK];
-    whole = new DocumentReadings(text, options, whole);
-    open = new DocumentReadings(text, options, open);
+    whole = check.follow(new DocumentReadings(text, options, whole), whole);
+    open = check.follow(new DocumentReadings(text, options, open), open);
     for (let count = 1 + dice(4); count > 0; count--) {
       const answers = SETTINGS[dice(SETTINGS.length)];
       const areAttributes = dice(3) !== 0;
       check.compareReading(whole, options, text, answers, areAttributes, null);
       check.compareReading(open, options, text, answers, areAttributes, chapter);
+      // As when its dead links are looked for.
+      if (dice(4) === 0) check.compareReading(open, options, text, answers, areAttributes, null);
     }
     const fresh = new KeptSections();
     check.compare('sections', { sections: sections.read(text, options) }, { sections: fresh.read(text, options) });
     check.linesKept += whole.linesRead + open.linesRead + sections.linesRead;
     check.linesFresh += fresh.linesRead;
+    // Every setting is read far more often than an editor asks for, so that these lines are not counted.
+    if (dice(4) === 0) check.compare('uses', { uses: usesIn(whole) }, { uses: usesIn(new DocumentReadings(text, options)) });
   }
   const { checks, linesKept, linesFresh, difference } = check;
   return { checks, linesKept, linesFresh, difference };

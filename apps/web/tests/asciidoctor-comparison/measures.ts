@@ -6,7 +6,8 @@
 import * as core from '@asciidocollab/asciidoc-core';
 import { computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
 import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import { CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument } from './documents';
+import { CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument, type DocumentKind } from './documents';
+import { MARKED_IMAGE, REFERENCE_MARK } from './marked-references';
 import { answerFaults, chapterFaults, MAIN, optionsFor, unsureFaults, wrongPlaces } from './reader-checks';
 
 /** What a reader found, each a list that is compared as a whole. */
@@ -46,9 +47,15 @@ export interface StructureReading {
   /** The numbers of the lines of the main file that conditions leave out, without those of directives. */
   readonly skipped: readonly number[];
   readonly includes: readonly IncludeRead[];
+  /** By the number of its mark, what stands for a reference each time it is read, and whether the render shows the text around it. */
+  readonly replaced: Readonly<Record<string, ReadonlyArray<{ readonly value: string | null; readonly isShown: boolean }>>>;
+  /** By the number in its name, where the page looks for an image. */
+  readonly images: Readonly<Record<string, string>>;
   /** The attribute entries in the order they are read, as `NAME=VALUE` or `NAME!`, without those of level offsets. */
   readonly stored: readonly string[];
-  /** What is wrong with the places it names, and with its ways to read a part of the document. */
+  /** What it says stands at a place where it does not. */
+  readonly places: readonly string[];
+  /** What is wrong with its ways to read a part of the document. */
   readonly faults: readonly string[];
 }
 
@@ -65,7 +72,18 @@ interface IncludeRead {
 
 export type Measure = keyof Reading;
 
-export const MEASURES: readonly Measure[] = ['headings', 'parts', 'discrete', 'anchors', 'references', 'entries', 'values', 'unclosed', 'unclosedInAnyFile', 'nested', 'words', 'skipped', 'includes', 'stored', 'faults'];
+export const MEASURES: readonly Measure[] = ['headings', 'parts', 'discrete', 'anchors', 'references', 'entries', 'values', 'unclosed', 'unclosedInAnyFile', 'nested', 'words', 'skipped', 'includes', 'stored', 'replaced', 'images', 'places', 'faults'];
+
+/**
+ * What is compared in documents of a kind. The marks in those of values stand in the way of other measures.
+ *
+ * @param kind - A kind of invented documents, or `files` for those of the repository.
+ * @returns The measures.
+ */
+export function measuresOf(kind: DocumentKind | 'files'): readonly Measure[] {
+  if (kind === 'files') return ['headings', 'parts', 'discrete', 'unclosed', 'unclosedInAnyFile'];
+  return kind === 'values' ? ['replaced', 'images', 'places', 'faults'] : MEASURES;
+}
 
 const sorted = (names: Iterable<string>): string[] => [...new Set(names)].toSorted();
 
@@ -151,6 +169,46 @@ function kindsOfWords(document: ComparisonDocument, structure: core.DocumentStru
   return Object.fromEntries(Object.entries(kinds).filter(([word]) => !twice.has(word)));
 }
 
+/** The number of the mark in front of a place. */
+const markBefore = (text: string, { from }: core.Place): string | undefined => REFERENCE_MARK.exec(text.slice(Math.max(0, from - 12), from))?.[1];
+
+/** The target of an image in a line. */
+const IMAGE_TARGET = /(?<=image:)[^:\s[]+(?=\[)/g;
+
+/** What stands above a place in a passthrough. */
+const IN_PASSED = /pass:[a-z,]*\[(?:[^\]\\]|\\.)*$/;
+
+/** What stands for each marked reference, and where each marked image is looked for. */
+function valuesOf({ text, files }: ComparisonDocument, { events, markup }: core.DocumentStructure): Pick<StructureReading, 'replaced' | 'images'> {
+  const replaced: Record<string, Array<{ value: string | null; isShown: boolean }>> = {};
+  const images: Record<string, string> = {};
+  const textIn = (file: string): string => (file === MAIN ? text : files[file] ?? '');
+  // The texts first: what the second copy of a cell has instead of the first stands among the events.
+  const uses = [...markup, ...events.flatMap((event) => (event.type === 'use' ? [event] : []))].flatMap((found) => (found.uses ?? []).map((use) => ({ ...use, isShown: ('isShown' in found ? found.isShown : found.isRead) && use.isLeftOut !== true })));
+  for (const { kind, place, value = null, isShown } of uses) {
+    const mark = kind === 'reference' ? markBefore(textIn(place.file), place) : undefined;
+    if (mark !== undefined) (replaced[mark] ??= []).push({ value, isShown });
+  }
+  const addImage = (target: string, place: core.Place, { html }: core.ImageFolders): void => {
+    const mark = MARKED_IMAGE.exec(target)?.[1];
+    if (mark === undefined) return;
+    const valueAt = (at: number): string | null | undefined => uses.find(({ kind, place: { file, from } }) => kind === 'reference' && file === place.file && from === place.from + at)?.value;
+    images[mark] ??= (html === '' ? '' : `${html}/`) + target.replaceAll(/\{[\w-]+\}/g, (reference, at: number) => valueAt(at) ?? reference);
+  };
+  for (const { lines, folders, foldersInPassed = folders } of markup) {
+    if (folders === undefined || foldersInPassed === undefined) continue;
+    for (const line of lines) for (const { index, 0: target } of line.text.matchAll(IMAGE_TARGET)) addImage(target, core.placeIn(line, index, index + target.length), IN_PASSED.test(line.text.slice(0, index)) ? foldersInPassed : folders);
+  }
+  for (const event of events) {
+    if (event.type === 'image') addImage(event.target, event.targetPlace, event.folders);
+    // An entry can have an image in its value, on any of its lines.
+    if (event.type !== 'use' || event.folders === undefined) continue;
+    const { place: { file, line, from: start }, end: { to } } = event;
+    for (const { index, 0: target } of textIn(file).slice(start, to).matchAll(IMAGE_TARGET)) addImage(target, { file, line, from: start + index, to: start + index + target.length }, event.folders);
+  }
+  return { replaced, images };
+}
+
 /** Measures what only the block reader is asked. */
 function structureOf(document: ComparisonDocument, structure: core.DocumentStructure): StructureReading {
   const lines = document.text.split(/\r\n|\n|\r/);
@@ -160,7 +218,9 @@ function structureOf(document: ComparisonDocument, structure: core.DocumentStruc
     skipped: (structure.lines.get(MAIN) ?? []).flatMap((kind, index) => (kind === 'skipped' && !CONDITION.test(lines[index] ?? '') ? [index + 1] : [])),
     includes: structure.events.flatMap((event) => (event.type === 'include' ? [{ from: event.place.file === MAIN ? null : event.place.file, line: event.place.line, target: event.target, file: event.file }] : [])),
     stored: structure.events.flatMap((event) => (event.type === 'entry' && event.name !== 'leveloffset' ? [event.value === null ? `${event.name}!` : `${event.name}=${event.value}`] : [])),
-    faults: [...wrongPlaces(document, structure), ...chapterFaults(document, structure), ...unsureFaults(document, structure), ...answerFaults(document, structure)],
+    ...valuesOf(document, structure),
+    places: wrongPlaces(document, structure),
+    faults: [...chapterFaults(document, structure), ...unsureFaults(document, structure), ...answerFaults(document, structure)],
   };
 }
 
@@ -248,14 +308,26 @@ function wrongWords(found: Readonly<Record<string, string>>, contexts: Readonly<
   }).map(([word]) => word);
 }
 
+/** The marks of references that stand for something else, or that the render never comes to although it is said to. */
+function wrongReferences(found: StructureReading['replaced'], replaced: Readonly<Record<string, ReadonlyArray<string | null>>>): string[] {
+  const isRight = (mark: string): boolean => {
+    const values = replaced[mark];
+    const ours = found[mark] ?? [];
+    return values === undefined ? ours.every(({ isShown }) => !isShown) : ours.some(({ value }) => values.includes(value));
+  };
+  return [...new Set([...Object.keys(found), ...Object.keys(replaced)])].filter((mark) => !isRight(mark));
+}
+
 /** What Asciidoctor answers: the same measures, no entries and values where the document hides them, or why it has none. */
-export type Answer = (Omit<Required<Reading>, 'entries' | 'unclosed' | 'unclosedInAnyFile' | 'words' | 'faults'> & {
+export type Answer = (Omit<Required<Reading>, 'entries' | 'unclosed' | 'unclosedInAnyFile' | 'words' | 'replaced' | 'places' | 'faults'> & {
   readonly entries: readonly string[] | null;
   readonly unclosed: readonly string[];
   readonly unclosedInAnyFile: readonly string[];
   readonly unclosedOnConsole: readonly string[];
   /** The kinds of the blocks each word ends up in. */
   readonly words: Readonly<Record<string, readonly string[]>>;
+  /** By the number of its mark, the values a reference was replaced by. */
+  readonly replaced: Readonly<Record<string, ReadonlyArray<string | null>>>;
 }) | { readonly crash: string };
 
 const isSame = (found: unknown, expected: unknown): boolean => JSON.stringify(found) === JSON.stringify(expected);
@@ -265,13 +337,17 @@ const isSame = (found: unknown, expected: unknown): boolean => JSON.stringify(fo
  *
  * @param reading - What our reader found.
  * @param answer - What Asciidoctor found; without an answer nothing differs.
+ * @param measures - What to compare.
  * @returns The names of the measures.
  */
-export function differences(reading: Reading, answer: Answer): Measure[] {
+export function differences(reading: Reading, answer: Answer, measures = MEASURES): Measure[] {
   if ('crash' in answer) return [];
-  return MEASURES.filter((measure) => {
-    if (measure === 'faults') return (reading.faults ?? []).length > 0;
+  return measures.filter((measure) => {
+    if (measure === 'places' || measure === 'faults') return (reading[measure] ?? []).length > 0;
     if (measure === 'words') return wrongWords(reading.words ?? {}, answer.words).length > 0;
+    if (measure === 'replaced') return reading.replaced !== undefined && wrongReferences(reading.replaced, answer.replaced).length > 0;
+    // An image that is not on the page is not looked for.
+    if (measure === 'images') return Object.entries(answer.images).some(([mark, source]) => reading.images !== undefined && reading.images[mark] !== source);
     if (measure === 'includes') return reading.includes !== undefined && !isSame(reading.includes.map((include, index) => (answer.includes[index]?.line === null ? { ...include, line: null } : include)), answer.includes);
     const found = reading[measure] ?? null;
     if (found === null || answer[measure] === null) return false;

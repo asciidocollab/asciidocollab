@@ -146,7 +146,7 @@ describe('an AsciiDoc cell', () => {
   it.each([
     ['* t {counter:k}', true], ['* t {set:k:1}', false], ['t {counter:k}', false], ['.t {counter:k}\nx', true], ['a:: t {counter:k}', true], ['a {counter:k}:: t', true], ['!===\n! t {counter:k}\n!===', true],
     ['!===\na! t {counter:k}\n!===', false], ['!===\na! * t {counter:k}\n!===', true], ['== t {counter:k}', true], ['* pass:a[{counter:k}]', true], [':k!:\n\n* t {counter:k}', true], ['====\n* t {counter:k}\n====', true],
-    ['* t {counter2:k}', true], ['<1> t {counter:k}', true],
+    ['* t {counter2:k}', true], ['<1> t {counter:k}', true], ['.t {counter:k}\nimage::a.png[]', true], ['[#i]\n.t {counter:k}\nimage::a.png[]', true], ['[id=]\n.t {counter:k}\nimage::a.png[]', true], ['[id=]\n== t {counter:k}', false],
   ])('counts or not for the conditions below its table: %j', (cell, expected) => {
     expect(titlesOf(`= D\n\n${table(`a|${cell}`)}\n\nifdef::k[]\n== Below\nendif::[]`).includes('section 1 Below')).toBe(expected);
   });
@@ -169,6 +169,44 @@ describe('an AsciiDoc cell', () => {
     const structure = read(table('3*a|[[id]]\n.T {counter:n}\n----\nx'));
     expect(structure.events.map(({ type }) => type)).toEqual(['unclosed', 'anchor']);
     expect(structure.markup).toHaveLength(1);
+  });
+
+  it.each([
+    [`[#i]\n.T {counter:n}\nimage::a.png[]\n\n${table('a|b')}`, '2'], [`[#i]\n.T {counter:n}\nimage::a.png[]\n\n${table('a|b\na|c')}`, '2'], [table('a|.T {counter:n}\nimage::a.png[]'), '1'], [table('a|[id=]\n.T {counter:n}\nimage::a.png[]'), '2'],
+  ])('leaves for the entries below it what the titles of images have counted: %j', (above, expected) => {
+    expect(read(`${above}\n\n:x: {n}`).attributes.get('x')).toBe(expected);
+  });
+
+  it.each([
+    ['below the title of a section', '== S\n\n#', '1'], ['below an anchor in a text', 'a [[q]]\n\n#', '1'], ['below an anchor with a line of its own', '[[q]]\na\n\n#', '1'], ['below an anchor in a term', '[[q]]a:: b\n\n#', '1'],
+    ['below the entry of a bibliography', '[bibliography]\n* [[[q]]] b\n\n#', '1'], ['below another cell', '|===\na|a\n|===\n\n#', '1'], ['below a title of no section', '[discrete]\n== D\n\n#', '1'],
+    ['below a title without an id', ':sectids!:\n\n== S\n\n#', '2'], ['below a title with an empty id', '[id=]\n== S\n\n#', '2'], ['twice', '#\n\n#', '3'], ['twice, and below a title', '== S\n\n#\n\n#', '2'], ['within a block that has an id', '[#q]\n====\n#\n====', '2'],
+  ])('looks up the title of an image twice only for the first id of the document: %s', (_, text, expected) => {
+    let count = 0;
+    const above = text.replaceAll('#', (mark, at: number) => (text[at - 1] === '[' ? mark : `[#i${count++}]\n.T {counter:n}\nimage::a.png[]`));
+    expect(read(`${above}\n\n${table('a|b')}\n\n:x: {n}`).attributes.get('x')).toBe(expected);
+  });
+
+  it.each([
+    ['3*a|{counter:n} [[a]] <<b>> {n}', 0], ['a|{counter:n} [[a]] <<b>> {n}', 0], ['3*a|{n} [[a]] <<b>>\n{counter:n}', 0], ['3*a|{n} [[a]] <<b>>\n\n{set:n:1}', 0], ['3*a|{set:n:1} [[a]] <<b>> {n}', 1],
+    // The title of a block, a title and an item see what the copy above them has counted.
+    ['3*a|.{counter:n} [[a]] <<b>> {n}\nc', 1], ['3*a|== {counter:n} [[a]] <<b>> {n}', 1], ['3*a|* {counter:n} [[a]] <<b>> {n}', 1], ['3*a|* {n} [[a]] <<b>>\n* {counter:n}', 1], ['a|* {n} [[a]] <<b>>\n* {counter:n}', 0],
+    ['3*|{n} [[a]] <<b>>\n\n{set:n:1}', 1], ['3*|{n} [[a]] <<b>>\n\n{counter:n}', 1], ['|{n} [[a]] <<b>>\n\n{set:n:1}', 0],
+  ])('drops a line with an anchor and a link unless one of its copies shows it: %j', (rows, count) => {
+    const { markup } = read(`:attribute-missing: drop-line\n\n${table(rows)}`);
+    expect(markup.filter(({ isShown, lines }) => isShown && lines.some(({ text }) => text.includes('[[a]] <<b>>')))).toHaveLength(count);
+  });
+
+  it.each(['{set:imagesdir:d}', '++{set:imagesdir:d}++', '+{set:imagesdir:d}+', '$${set:imagesdir:d}$$'])('looks for its images where the title of one that has an empty id says: %s', (title) => {
+    const { events } = read(table(`a|[id=]\n.T ${title}\nimage::a.png[]`));
+    expect(events.flatMap((event) => (event.type === 'image' ? [event.folders.html] : []))).toEqual(['d']);
+  });
+
+  it('is read at most twice for the values its copies find', () => {
+    const structure = read(`[#i]\n.T {set:imagesdir:d}\nimage::a.png[]\n\n${table('500*a|{imagesdir}\n\nimage::b.png[]')}`);
+    const images = structure.events.flatMap((event) => (event.type === 'image' && event.target === 'b.png' ? [event.folders.html] : []));
+    expect(images).toEqual(['', 'd']);
+    expect(structure.markup.filter(({ isNested }) => isNested)).toHaveLength(1);
   });
 
   it('is none in what is dropped above the row of titles, nor in that row', () => {

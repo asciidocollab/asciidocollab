@@ -1,9 +1,27 @@
-import { readStructure, unsureLines } from '../../src/reader';
-import { eventsOf, idsOf, kindsOf, read, shownTextsOf, titlesOf } from './reading';
+import { AttributeValues } from '../../src/reader/attribute-values';
+import { DocumentReadings, readStructure, unsureLines } from '../../src/reader';
+import { TAG_MARKER_RE } from '../../src/reader/include-selection';
+import { imagesWritten } from '../../src/reader/inline-images';
+import { eventsOf, idsOf, kindsOf, optionsFor, read, shownTextsOf, titlesOf } from './reading';
 
 /** By file, the lines an include whose text is not known makes doubtful. */
 const doubtful = (text: string, files: Readonly<Record<string, string>> = {}) =>
   [...readStructure(text, { file: 'main.adoc', resolveInclude: (target) => (files[target] === undefined ? 'unavailable' : { file: target, content: files[target] }) }).doubtfulLines].map(([file, lines]) => [file, [...lines]]);
+
+/** Images with an id whose titles set an attribute. */
+const titled = (count: number): string => Array.from({ length: count }, (_, index) => `[#i${index}]\n.T {set:x:${index}}\nimage::a.png[]\n`).join('\n');
+
+/** What the last title a table has looked up sets. */
+const setBelow = (count: number): string | undefined => read(`${titled(count)}\n|===\na|a\n|===`).attributes.get('x');
+
+/** How many names are looked up for so many titles that each set another one, which come before the text. */
+function namesLookedUp(titles: number): number {
+  const looking = jest.spyOn(AttributeValues.prototype, 'get');
+  new DocumentReadings(Array.from({ length: titles }, (_, index) => `[id=]\n== S {set:a${index}:b}\n`).join('\n'), optionsFor()).read(new Map(), true);
+  const { length } = looking.mock.calls;
+  looking.mockRestore();
+  return length;
+}
 
 describe('text no author would write', () => {
   it.each([
@@ -86,6 +104,49 @@ describe('text no author would write', () => {
   it('does not let entries that double each other fill the memory', () => {
     const entries = Array.from({ length: 60 }, (_, index) => `:a${index + 1}: {a${index}}{a${index}}`).join('\n');
     expect(read(`:a0: xx\n${entries}`).attributes.get('a60')?.length).toBeLessThan(100_000);
+  });
+
+  it('has the values of all places up to a sum of their lengths, and all places behind that', () => {
+    const { events, markup } = read(`:a: b\n${':a: {a}b\n'.repeat(3000)}\n{a}`);
+    const uses = [...events.flatMap((event) => (event.type === 'use' ? event.uses : [])), ...markup.flatMap((text) => text.uses ?? [])];
+    expect(uses).toHaveLength(3001);
+    expect(uses[0].value).toBe('b');
+    const known = uses.findIndex((use) => !('value' in use));
+    expect(known).toBeGreaterThan(2500);
+    expect(uses.slice(known).every((use) => !('value' in use))).toBe(true);
+  });
+
+  it('looks at the lines of a file once for all regions that are taken from it', () => {
+    const regions = Array.from({ length: 50 }, (_, index) => `// tag::r${index}[]\nword\n// end::r${index}[]\n`).join('');
+    const looking = jest.spyOn(TAG_MARKER_RE, 'exec');
+    const includes = Array.from({ length: 50 }, (_, index) => `include::a.txt[tag=r${index}]\n`).join('\n');
+    const { markup } = read(includes, { files: { 'a.txt': regions } });
+    const looked = looking.mock.calls.length;
+    looking.mockRestore();
+    expect(markup).toHaveLength(50);
+    expect(looked).toBe(100);
+  });
+
+  it('looks up a fixed number of titles for a table', () => {
+    expect([setBelow(3), setBelow(100), setBelow(150)]).toEqual(['2', '99', '99']);
+  });
+
+  it('goes through the names of two places only where these may be the same', () => {
+    expect(namesLookedUp(8000) / namesLookedUp(2000)).toBeLessThan(4.5);
+  });
+
+  it('goes over a text once for all images in it', () => {
+    const text = 'image:a '.repeat(2000) + '\n' + 'image:b[ '.repeat(2000);
+    const searching = jest.spyOn(String.prototype, 'indexOf');
+    const images = [...imagesWritten(text)];
+    let looked = 0;
+    for (const [index, [, from = 0]] of searching.mock.calls.entries()) {
+      const found = searching.mock.results[index].value;
+      looked += (found === -1 ? text.length : found) - from;
+    }
+    searching.mockRestore();
+    expect(images).toEqual([]);
+    expect(looked).toBeLessThan(5 * text.length);
   });
 
   it('counts huge numbers in tables and indents as large ones', () => {

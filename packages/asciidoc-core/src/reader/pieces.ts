@@ -1,5 +1,5 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import { withAnswers } from './document-attributes';
+import { isSameAhead, withAnswers, type ValuesAhead } from './document-attributes';
 import { joinDocument, movedPart, type DocumentPart } from './document-parts';
 import type { DocumentText, TextChange } from './document-text';
 import { isBehind, isSameMark, movedMark, placeKeyOf, timesIncluded, withNewerLines, type Mark, type Until } from './mark';
@@ -7,7 +7,7 @@ import { runOn, type AskedInclude, type EndOfRun, type Piece } from './piece-run
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { ReadOptions } from './read-options';
 import type { SourceLine } from './source-line';
-import { addSpent, isAtLimit, nothingSpent } from './spent';
+import { addSpent, isAtLimit, keepsValues, nothingSpent, otherIdBelow } from './spent';
 import type { DocumentStructure } from './structure';
 
 /** Pieces of one reading. */
@@ -20,6 +20,8 @@ export interface KnownPieces {
   readonly answers: ConditionAnswers;
   /** Whether more than conditions found the answers. */
   readonly answersAreAttributes: boolean;
+  /** What the render has carried out before the text, as far as the reading knew. */
+  readonly ahead: ValuesAhead | null;
 }
 
 /** A document that was read in pieces. */
@@ -28,8 +30,8 @@ export interface ReadPieces extends KnownPieces {
   readonly until: Until | null;
   /** Whether something was left out because the document is too large. */
   readonly isLimited: boolean;
-  /** The attributes behind the last piece, without what was found in their place. */
-  readonly end: Pick<DocumentStructure, 'attributes' | 'shownAttributes'>;
+  /** The attributes behind the last piece, without what was found in their place, and what the text has to start with for them. */
+  readonly end: Pick<DocumentStructure, 'attributes' | 'shownAttributes'> & { readonly ahead: ValuesAhead | null };
   /** How many lines were read for it, and not taken from an older reading. */
   readonly linesRead: number;
 }
@@ -38,6 +40,8 @@ export interface ReadPieces extends KnownPieces {
 export interface PiecesOptions {
   /** The file behind which nothing more is needed. */
   readonly until?: Until | null;
+  /** What a complete reading has found that the render carries out before the text, for one that stops and can not find it. */
+  readonly ahead?: ValuesAhead | null;
   /**
    * Takes out of a part of the document what nobody needs; nothing by default.
    *
@@ -80,6 +84,7 @@ function movedPiece(piece: Piece, start: Mark, file: string, change: TextChange)
 /** The pieces of another reading, as far as they are right in this one. */
 export class KeptPieces {
   private readonly otherNames: readonly string[];
+  private readonly startsAlike: boolean;
   private readonly resolveInclude: IncludeResolver;
   private readonly known = new Map<number, Piece | null>();
   private byPlace: ReadonlyMap<string, number> | null = null;
@@ -91,8 +96,10 @@ export class KeptPieces {
    * @param text - The text that is read now.
    * @param change - What is different between the two texts.
    * @param options - What it is read with.
+   * @param ahead - What the render carries out before the text.
    */
-  constructor(readonly before: KnownPieces, private readonly text: DocumentText, private readonly change: TextChange, options: ReadOptions) {
+  constructor(readonly before: KnownPieces, private readonly text: DocumentText, private readonly change: TextChange, options: ReadOptions, ahead: ValuesAhead | null) {
+    this.startsAlike = isSameAhead(before.ahead, ahead);
     this.otherNames = namesAnsweredOtherwise(before, options);
     this.resolveInclude = options.resolveInclude ?? (() => 'unavailable');
   }
@@ -107,7 +114,7 @@ export class KeptPieces {
     const known = this.known.get(index);
     if (known !== undefined || !this.has(index)) return known ?? null;
     const piece = this.placed(index);
-    const isRight = piece !== null && this.otherNames.every((name) => !piece.looked.has(name)) && piece.asked.every((asked) => isAnsweredAgain(asked, this.resolveInclude));
+    const isRight = piece !== null && (piece.start !== null || this.startsAlike) && this.otherNames.every((name) => !piece.looked.has(name)) && piece.asked.every((asked) => isAnsweredAgain(asked, this.resolveInclude));
     const found = isRight ? piece : null;
     this.known.set(index, found);
     return found;
@@ -153,6 +160,7 @@ interface PieceReading {
   /** What that one has left. */
   readonly kept: KeptPieces | null;
   readonly until: Until | null;
+  readonly ahead: ValuesAhead | null;
   readonly keep: (part: DocumentPart) => DocumentPart;
   /** Whether to make one piece of it. */
   readonly isWhole: boolean;
@@ -170,7 +178,7 @@ class PieceReader {
   private includesItself = false;
 
   constructor(private readonly text: DocumentText, private readonly options: ReadOptions, private readonly reading: PieceReading) {
-    this.end = reading.before?.end ?? { attributes: new Map(), shownAttributes: new Map() };
+    this.end = reading.before?.end ?? { attributes: new Map(), shownAttributes: new Map(), ahead: null };
     this.stoppedAt = reading.before?.until ?? null;
   }
 
@@ -179,7 +187,7 @@ class PieceReader {
     const { kept, until } = this.reading;
     for (let index: number | null = 0; index !== null && (index === 0 || kept?.has(index) === true); ) {
       const piece: Piece | null = kept?.at(index) ?? null;
-      if (piece !== null) {
+      if (piece !== null && this.keepsSameValues(piece)) {
         this.take(piece);
         index += 1;
         continue;
@@ -190,7 +198,14 @@ class PieceReader {
     // What the lines of a document are that includes itself is known at its end only.
     if (this.includesItself) return yield* new PieceReader(this.text, this.options, { ...this.reading, before: null, kept: null, isWhole: true }).read();
     const { answers = NO_ANSWERS, answersAreAttributes = false } = this.options;
-    return { text: this.text, pieces: this.pieces, answers, answersAreAttributes, until: this.stoppedAt, isLimited: isAtLimit(this.spent), end: this.end, linesRead: this.linesRead };
+    return { text: this.text, pieces: this.pieces, answers, answersAreAttributes, ahead: this.reading.ahead, until: this.stoppedAt, isLimited: isAtLimit(this.spent), end: this.end, linesRead: this.linesRead };
+  }
+
+  /** Whether the places in a piece would keep their values below what was read so far, and its ids what they are, as where it was read. */
+  private keepsSameValues({ keepsValues: before, spent, looked }: Piece): boolean {
+    if (looked.has(otherIdBelow(this.spent))) return false;
+    if (before === 'none') return !keepsValues(this.spent);
+    return before === 'all' && keepsValues({ grownCharacters: this.spent.grownCharacters + spent.grownCharacters });
   }
 
   private withNewerLines(mark: Mark | null): Mark | null {
@@ -204,7 +219,7 @@ class PieceReader {
   }
 
   private stopAt({ attributes, shown }: Mark): null {
-    this.end = { attributes: attributes.all, shownAttributes: shown.all };
+    this.end = { attributes: attributes.all, shownAttributes: shown.all, ahead: null };
     this.stoppedAt = this.reading.until;
     return null;
   }
@@ -222,14 +237,14 @@ class PieceReader {
     this.includesItself = reason === 'itself';
     if (typeof reason === 'number') return reason;
     this.stoppedAt = reason === 'behind' ? this.reading.until : null;
-    this.end = { attributes: attributes.all, shownAttributes: shown.all };
+    this.end = { attributes: attributes.all, shownAttributes: shown.all, ahead: shown.ahead };
     return null;
   }
 
   private run(start: Mark | null, index: number): Generator<void, EndOfRun<number | 'behind'>> {
-    const { until, keep, isWhole } = this.reading;
+    const { until, ahead, keep, isWhole } = this.reading;
     return runOn<number | 'behind'>(this.text, this.options, {
-      start, spent: this.spent, isWhole, keep,
+      start, spent: this.spent, ahead, isWhole, keep,
       add: (piece) => {
         this.pieces.push(piece);
       },
@@ -259,13 +274,21 @@ class PieceReader {
  * @param pieces - How to read it.
  * @returns The pieces. Between two steps something else may run, as long as `options` finds the same files.
  */
-export function* readPiecesInSteps(text: DocumentText, options: ReadOptions, before: ReadPieces | null, { until = null, keep = (part) => part }: PiecesOptions = {}): Generator<void, ReadPieces> {
-  const isUsable = before !== null && canServe(before, until);
-  const change = isUsable ? text.changeSince(before.text) : null;
-  const kept = isUsable && change !== null ? new KeptPieces(before, text, change, options) : null;
-  const read = yield* new PieceReader(text, options, { before, kept, until, keep, isWhole: false }).read();
-  // What a limit leaves out depends on all that stands above it.
-  return kept !== null && read.isLimited ? yield* new PieceReader(text, options, { before: null, kept: null, until, keep, isWhole: false }).read() : read;
+export function* readPiecesInSteps(text: DocumentText, options: ReadOptions, before: ReadPieces | null, { until = null, ahead: found = null, keep = (part) => part }: PiecesOptions = {}): Generator<void, ReadPieces> {
+  function* startWith(ahead: ValuesAhead | null, older: ReadPieces | null): Generator<void, ReadPieces> {
+    const isUsable = older !== null && canServe(older, until);
+    const change = isUsable ? text.changeSince(older.text) : null;
+    const kept = isUsable && change !== null ? new KeptPieces(older, text, change, options, ahead) : null;
+    const reading = { until, ahead, keep, isWhole: false };
+    const read = yield* new PieceReader(text, options, { ...reading, before: older, kept }).read();
+    // What a limit leaves out depends on all that stands above it.
+    return kept !== null && read.isLimited ? yield* new PieceReader(text, options, { ...reading, before: null, kept: null }).read() : read;
+  }
+  // What comes ahead of the text does not depend on it. So it is mostly what it was, and one more reading is enough where it is not.
+  const read = yield* startWith(until === null ? (before?.ahead ?? null) : found, before);
+  if (until !== null || isSameAhead(read.ahead, read.end.ahead)) return read;
+  const again = yield* startWith(read.end.ahead, read);
+  return { ...again, linesRead: read.linesRead + again.linesRead };
 }
 
 /**

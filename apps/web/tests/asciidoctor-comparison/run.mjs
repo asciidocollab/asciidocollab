@@ -3,7 +3,8 @@
  *
  *   pnpm --filter @asciidocollab/web tool:compare-asciidoctor --kind=regions --seed=7 --seconds=60 --before=origin/main
  *
- *   --kind       plain, regions, includes, books, rare, chapters, or files: the repository's own documents with random edits
+ *   --kind       plain, regions, includes, books, rare, chapters, values, or files: the repository's own documents with
+ *                random edits
  *   --seed       decides the documents; a run with the same seed makes the same ones in the same order
  *   --seconds    how long to go on
  *   --before     a git revision: every document its code reads right and this code reads wrong is printed
@@ -29,7 +30,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.join(HERE, '..', '..');
 const ROOT = path.join(WEB, '..', '..');
 
-const KINDS = ['plain', 'regions', 'includes', 'books', 'rare', 'chapters', 'files'];
+const KINDS = ['plain', 'regions', 'includes', 'books', 'rare', 'chapters', 'values', 'files'];
 
 /** Ends the run because it cannot compare anything. */
 function refuse(reason) {
@@ -119,7 +120,7 @@ async function writeKnownDifferences() {
       const document = now.makeDocument(run.kind, run.seed, index);
       const expected = await answer(document, folder);
       for (const [name, read] of Object.entries(now.READERS)) {
-        for (const measure of now.differences(read(document), expected)) {
+        for (const measure of now.differences(read(document), expected, now.measuresOf(run.kind))) {
           (known[name][run.kind][measure] ??= []).push(index);
           if (!listed[name]?.[run.kind]?.[measure]?.includes(index)) added.push(`${name} --kind=${run.kind} --seed=${run.seed} --only=${index} (${measure})`);
         }
@@ -146,7 +147,7 @@ function documentMaker() {
   return (index) => ({ text: index < texts.length ? texts[index] : now.editedText(texts, seed, index), attributes: {}, files: {} });
 }
 
-const measured = options.kind === 'files' ? ['headings', 'parts', 'discrete', 'unclosed', 'unclosedInAnyFile'] : now.MEASURES;
+const measured = now.measuresOf(options.kind);
 const make = documentMaker();
 const totals = { documents: 0, crashes: 0 };
 const readers = Object.keys(now.READERS);
@@ -175,14 +176,14 @@ async function compare(index) {
   const rightBefore = Object.fromEntries(
     Object.entries(before?.READERS ?? {}).map(([name, read]) => {
       const reading = read(document);
-      const differs = now.differences(reading, expected).filter((measure) => measured.includes(measure));
+      const differs = now.differences(reading, expected, measured);
       if (name === 'scanners') count('before', differs);
       return [name, new Set(measured.filter((measure) => (reading[measure] ?? null) !== null && !differs.includes(measure)))];
     }),
   );
   for (const name of readers) {
     const reading = now.READERS[name](document);
-    const differs = now.differences(reading, expected).filter((measure) => measured.includes(measure));
+    const differs = now.differences(reading, expected, measured);
     count(name, differs);
     if (options.only) console.log(name, JSON.stringify(reading, null, 1));
     for (const measure of differs) {

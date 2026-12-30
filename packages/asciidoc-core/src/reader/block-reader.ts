@@ -1,8 +1,10 @@
 import { anchorsIn, bibliographyIdOf, leadingAnchorOf } from './anchor-labels';
 import { BlockAttributes } from './block-attributes';
 import { ADMONITIONS, isParagraphStyle, VERBATIM_STYLES } from './block-styles';
-import { asShown, type DocumentAttributes } from './document-attributes';
+import { IMAGE_FOLDER } from './attribute-uses';
+import { asShown, setsSomething, type DocumentAttributes, type ValuesAhead } from './document-attributes';
 import { HeaderReader } from './header-reader';
+import { LINES_AS_CELL } from './document-parts';
 import { Introductions } from './introductions';
 import { ALL_LISTS, blockMacroOf, fenceOf, isAnyItem, isAttributeLine, isBreak, isIndented, itemOf, siblingItem, titleOf, type BlockMacro, type Fence, type ItemLine, type ListType } from './line-grammar';
 import { LineList, LineReader, type LineLimit, type TakenLines } from './line-reader';
@@ -12,9 +14,9 @@ import { Preamble } from './preamble';
 import { Preprocessor, type PreprocessorContext } from './preprocessor';
 import { countFootnotes } from './section-id';
 import { isBlank, partOf, type SourceLine } from './source-line';
-import { MAX_COPIED_LINES } from './spent';
-import { inParts } from './steps';
-import type { LineKind, NotedText } from './structure';
+import { ASKED_FOR_ID, MAX_COPIED_LINES } from './spent';
+import { inOneGo, inParts, Pace } from './steps';
+import { noteUses, placeOf, type LineKind, type TextToNote } from './structure';
 import { BASIC_SUBSTITUTIONS, NORMAL_SUBSTITUTIONS, resolveSubstitutions, VERBATIM_SUBSTITUTIONS, type Substitution } from './substitutions';
 import { readTableCells, type TableCell } from './table-cells';
 
@@ -30,6 +32,8 @@ interface BlockStart {
   readonly title?: 'shown' | 'hidden' | 'hidden-with-id' | 'below';
   /** Whether it is part of the item above it, so that nothing above it counts. */
   readonly isFolded?: boolean;
+  /** What its title sees; what conditions see by default. */
+  readonly seenByTitle?: DocumentAttributes;
 }
 
 /** Where a block stands, as far as it changes how it is read. */
@@ -38,11 +42,11 @@ interface BlockPosition {
   readonly isTextOnly: boolean;
   /** The kind of the list whose item the block stands in. */
   readonly list: ListType | null;
-  /** The text of the list item, of which a paragraph becomes part, or null where it stays a paragraph. */
-  readonly foldsInto: { readonly text: NotedText | null } | null;
+  /** Whether a paragraph becomes part of the text of the list item. */
+  readonly isFolded: boolean;
 }
 
-const ANYWHERE: BlockPosition = { isTextOnly: false, list: null, foldsInto: null };
+const ANYWHERE: BlockPosition = { isTextOnly: false, list: null, isFolded: false };
 
 const ADMONITION_START = /^(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+/;
 
@@ -64,6 +68,8 @@ export interface BlockReaderContext extends PreprocessorContext, DocumentContext
   readonly depth: number;
   /** For a cell of a table, the attributes the text around it sees, where counters in the text of the cell count. */
   readonly shownAround?: DocumentAttributes;
+  /** What the render carries out before the text of the document, where an earlier reading has found it. */
+  readonly ahead?: ValuesAhead | null;
 }
 
 /** What the blocks read so far leave for those below them, besides the attributes conditions see. */
@@ -81,6 +87,9 @@ export type StopCheck = (state: BodyState) => boolean;
 
 const NEVER: StopCheck = () => false;
 
+/** Finds the attribute lists that can give a block an empty id. */
+const EMPTY_ID = /^\[.*\bid\s*=/;
+
 /**
  * Reads the blocks of a document in the order and with the steps of Asciidoctor (`Parser`). It keeps no tree: what it
  * finds goes to the recorder.
@@ -94,6 +103,8 @@ export class BlockReader {
   private preamble = new Preamble(false, false);
   /** What decides whether a cell has a table of contents of its own. */
   private readonly found = { section: false, preamble: false, macro: false };
+  /** The first line of an item, until it is known whether its text goes on below. */
+  private readonly itemStart: SourceLine[] = [];
   /** In a cell, the text whose counters count when the cell ends (`Document.resolveAllTexts`). */
   private readonly countedLater: Array<readonly SourceLine[]> = [];
 
@@ -118,10 +129,15 @@ export class BlockReader {
    */
   *readDocument(reader: LineReader, hasHeader: boolean, isEnd: StopCheck = NEVER): Generator<void, DocumentAttributes> {
     const { attributes, recorder, isNested } = this.context;
-    const { above, hasTitle } = hasHeader ? new HeaderReader(this.context, this.linesAbove).read(reader) : { above: new BlockAttributes(), hasTitle: true };
+    const header = hasHeader ? new HeaderReader(this.context, this.linesAbove).read(reader) : { above: new BlockAttributes(), hasTitle: true, title: [] };
+    const { above, hasTitle } = header;
     above.entries.length = 0;
-    attributes.endHeader();
-    this.shown = attributes.forText(this.context.shownAround ?? null);
+    const { shownAround = null, ahead = null } = this.context;
+    attributes.endHeader(ahead);
+    this.shown = attributes.forText(shownAround, ahead);
+    this.shown.inImageTitles.carryOut(header.title);
+    if (isNested && header.title.length > 0) this.countedLater.push(header.title);
+    this.linesAbove.placeImages(this.shown);
     const isBook = attributes.doctype === 'book';
     this.introductions = new Introductions(isBook, hasTitle);
     this.preamble = new Preamble(isBook, hasTitle);
@@ -157,6 +173,8 @@ export class BlockReader {
     let above = start;
     for (;;) {
       const isReady = reader.skipsBlankLines();
+      // No line above this place waits for the text below it.
+      if (above.isEmpty) this.linesAbove.placeImages(this.shown);
       if (above.isEmpty && isEnd({ shown: this.shown, introductions: this.introductions, preamble: this.preamble })) return;
       if (this.context.pace.isDue()) yield;
       if (!isReady) continue;
@@ -194,7 +212,13 @@ export class BlockReader {
   /** Notes what stands above no block, because the text ends. In an include that is not known there is one to it. */
   private keepWaiting(above: BlockAttributes): void {
     if (this.context.recorder.hasUnknown) this.startBlock(above);
-    else for (const entry of above.entries) this.shown.replay(entry);
+    else this.replayEntries(above);
+  }
+
+  /** Lets the text see the entries above a block. */
+  private replayEntries(above: BlockAttributes): void {
+    for (const entry of above.entries.splice(0)) this.shown.replay(entry);
+    this.linesAbove.placeImages(this.shown);
   }
 
   /** Reads the title of a section (`Parser.initializeSection`). A block title above it goes to the block below it. */
@@ -207,7 +231,8 @@ export class BlockReader {
     const level = isChapter ? 1 : Math.max(isSpecial ? 1 : 0, shifted);
     this.introductions.startSection(level, style);
     this.startBlock(above, { title: 'below' });
-    this.linesAbove.readTitle(reader, title, above, 'section', level);
+    const { written: [text] } = this.linesAbove.readTitle(reader, title, above, 'section', level, this.shown.inImageTitles);
+    if (above.id?.id === '') attributes.carryOutLate(text, this.shown, false);
     const below = new BlockAttributes();
     below.title = above.title;
     return below;
@@ -244,9 +269,16 @@ export class BlockReader {
     this.context.pace.count();
     if (this.context.pace.isDue()) yield;
     const read = yield* this.readUntitled(reader, above, position, next);
+    // The blocks in it get their ids before it does.
+    if (read !== null && above.id !== null) {
+      this.context.attributes.takeId(above.id.id);
+      this.context.recorder.noteId();
+    }
     if (read !== null && above.title !== null) {
-      countFootnotes(above.title.text, this.context.attributes);
-      this.context.attributes.carryOut([above.title]);
+      const { attributes, recorder } = this.context;
+      if (above.notedTitle !== null) noteUses(above.notedTitle, recorder.usesIn([above.title], attributes, NORMAL_SUBSTITUTIONS));
+      countFootnotes(above.title.text, attributes);
+      attributes.carryOut([above.title]);
     }
     return read;
   }
@@ -298,6 +330,8 @@ export class BlockReader {
   private readMacro(line: SourceLine, macro: BlockMacro, above: BlockAttributes): ReadBlock {
     const { attributes, recorder } = this.context;
     recorder.mark(line, 'macro');
+    // What its list sets and counts, its target sees.
+    recorder.addUses(line, attributes, [partOf(line, macro.start), partOf(line, 0, macro.start)]);
     above.addMacroList(line, macro.start, line.text.slice(macro.start, -1), attributes);
     if (macro.name === 'toc' && above.id === null) {
       this.found.macro = true;
@@ -308,10 +342,36 @@ export class BlockReader {
       return null;
     }
     const isLeftOut = macro.name === 'toc' && !(attributes.has('toc') && attributes.get('toc-placement') === 'macro');
-    this.startBlock(above, { title: isLeftOut ? 'hidden-with-id' : 'shown' });
-    // The title of an image is not replaced before the whole document is read.
-    if (macro.name === 'image') above.title = null;
+    if (macro.name === 'image') this.readImage(line, macro, above);
+    else this.startBlock(above, { title: isLeftOut ? 'hidden-with-id' : 'shown' });
     return 'other';
+  }
+
+  private readImage(line: SourceLine, { target, start }: BlockMacro, above: BlockAttributes): void {
+    const { attributes, recorder, isNested } = this.context;
+    const parsed = above.get(IMAGE_FOLDER) ?? attributes.get(IMAGE_FOLDER);
+    const { inImageTitles } = this.shown;
+    const isLate = above.id?.id === '';
+    const title = above.get('reftext') ? null : above.title?.text;
+    let timesCalled = 0;
+    if (above.id !== null) {
+      const times = recorder.noteId();
+      if (attributes.takeId(above.id.id, title, times) && !above.get('reftext')) timesCalled = times;
+      if (title && setsSomething(title)) this.context.answers.get(times === 1 ? ASKED_FOR_ID.later : ASKED_FOR_ID.first);
+    }
+    this.startBlock(above, { seenByTitle: isLate ? attributes.inLateTitles : inImageTitles });
+    const place = placeOf(line);
+    const targetPlace = placeOf(line, start - 1 - target.length, start - 1);
+    const inText = this.shown.get(IMAGE_FOLDER) ?? '';
+    const inPdf = this.shown.getInPdf(IMAGE_FOLDER) ?? '';
+    // The PDF looks for the folder when it is written, and in no attribute of the macro.
+    if (place !== null && targetPlace !== null) recorder.add({ type: 'image', place, target, targetPlace, folders: { html: parsed ?? inText, pdf: inPdf } });
+    // Its title is not replaced before the whole document is read.
+    if (above.title !== null && isLate) attributes.carryOutLate(above.title, this.shown, timesCalled > 0);
+    else if (above.title !== null) inImageTitles.carryOut([above.title]);
+    // Asciidoctor reads the title each time it asks what the block is called.
+    if (above.title !== null && isNested) for (let time = isLate ? timesCalled : 1; time > 0; time--) this.countedLater.push([above.title]);
+    above.title = null;
   }
 
   private readsDiscreteTitle(reader: LineReader, line: SourceLine, above: BlockAttributes): boolean {
@@ -333,13 +393,18 @@ export class BlockReader {
   }
 
   /** Notes what the lines above a block give it, now that it is known to be one. */
-  private startBlock(above: BlockAttributes, { title = 'shown', isFolded = false }: BlockStart = {}): void {
+  private startBlock(above: BlockAttributes, { title = 'shown', isFolded = false, seenByTitle = this.context.attributes }: BlockStart = {}): void {
     const { recorder, isNested } = this.context;
-    if (!isFolded) for (const entry of above.entries) this.shown.replay(entry);
+    if (!isFolded) {
+      this.endItemText();
+      this.replayEntries(above);
+    }
     if (above.id?.place) recorder.add({ type: 'anchor', id: above.id.id, reference: title === 'below' || title === 'hidden' ? null : this.referenceTo(above), place: above.id.place, isTarget: !isFolded && title !== 'hidden-with-id', isNested });
-    if (above.title === null || title === 'below' || isFolded) return;
-    const noted = this.noteEarlyMarkup([above.title], NORMAL_SUBSTITUTIONS);
+    if (above.title === null || title === 'below') return;
+    const written = [above.title];
+    const noted = recorder.addMarkup({ substitutions: NORMAL_SUBSTITUTIONS, isNested, written, ...recorder.usesIn(written, seenByTitle, NORMAL_SUBSTITUTIONS, this.shown), ...(isFolded && { lines: [] }) });
     if (noted !== null) noted.isShown = title === 'shown';
+    above.notedTitle = noted;
   }
 
   /** What a cross reference can name a block by besides its id (`AbstractBlock.xreftext`). */
@@ -350,33 +415,40 @@ export class BlockReader {
 
   // ── Text ──────────────────────────────────────────────────────────────────
 
-  private addMarkup(lines: readonly SourceLine[], substitutions: readonly Substitution[]): NotedText | null {
-    return this.context.recorder.addMarkup(this.shown.linesShown(lines, substitutions), substitutions, this.context.isNested, this.shown, lines);
+  /** Adds a line that says who a quotation is from, with what it uses unless that was noted with the list it stands in. */
+  private addSource(line: SourceLine, isNoted: boolean): void {
+    const { recorder, isNested, attributes } = this.context;
+    const { lines, ...uses } = recorder.usesIn([line], attributes, NORMAL_SUBSTITUTIONS);
+    recorder.addMarkup({ lines, substitutions: NORMAL_SUBSTITUTIONS, isNested, written: [line], ...(!isNoted && uses) });
   }
 
   /** Adds the text of an item, a term or a cell, whose references are replaced ahead of those in paragraphs. */
-  private addEarlyMarkup(lines: readonly SourceLine[]): NotedText | null {
-    this.countLater(lines);
-    return this.noteEarlyMarkup(lines, NORMAL_SUBSTITUTIONS);
-  }
-
-  private countLater(lines: readonly SourceLine[]): void {
+  private *addEarlyMarkup(lines: readonly SourceLine[], pace = this.context.pace): Generator<void, void> {
     if (this.context.isNested) this.countedLater.push(lines);
+    yield* this.context.recorder.addMarkupInSteps(yield* this.readText(lines, NORMAL_SUBSTITUTIONS, this.shown.early, pace), pace);
   }
 
-  /** Notes such a text, or a block title, which has counted with its block already. */
-  private noteEarlyMarkup(lines: readonly SourceLine[], substitutions: readonly Substitution[]): NotedText | null {
-    return this.context.recorder.addMarkup(this.shown.linesOfEarlyText(lines, substitutions), substitutions, this.context.isNested, this.shown, lines);
+  /** Adds the text of an item that ends with its first line. One line takes no pause. */
+  private endItemText(): void {
+    if (this.itemStart.length === 0) return;
+    this.context.pace.count();
+    inOneGo(this.addEarlyMarkup(this.itemStart.splice(0), new Pace()));
+  }
+
+  /** Finds what is shown of a text and what it uses, and carries out what it sets and counts for those who see the same. */
+  private *readText(lines: readonly SourceLine[], substitutions: readonly Substitution[], seen: DocumentAttributes, pace: Pace): Generator<void, TextToNote> {
+    const { recorder, isNested } = this.context;
+    const noted = recorder.usesToNote(this.shown);
+    const shown = yield* seen.carryOutInSteps(lines, substitutions, pace, noted);
+    return { lines: shown, substitutions, isNested, written: lines, ...noted.in(lines, seen) };
   }
 
   private *addText(lines: readonly SourceLine[], [kind, usual]: TextContent, subs: string | undefined): Generator<void, void> {
-    const { recorder, isNested, pace } = this.context;
+    const { recorder, pace } = this.context;
     yield* inParts(lines, pace, (part) => { this.markText(part, kind); });
-    const substitutions = resolveSubstitutions(subs, usual);
-    yield* recorder.addMarkupInSteps({ lines: this.shown.linesShown(lines, substitutions), substitutions, isNested, written: lines }, this.shown, pace);
     // A `{set:}` or a counter in a block counts for the text of the blocks below it, and not for conditions. In a title,
     // a list item or the cell of a table it does not, as Asciidoctor replaces their references ahead of all others.
-    this.shown.carryOut(lines, substitutions);
+    yield* recorder.addMarkupInSteps(yield* this.readText(lines, resolveSubstitutions(subs, usual), this.shown, pace), pace);
   }
 
   private markText(lines: readonly SourceLine[], kind: LineKind): void {
@@ -392,25 +464,35 @@ export class BlockReader {
     return taken;
   }
 
-  private *readParagraph(reader: LineReader, first: SourceLine, above: BlockAttributes, { isTextOnly, list, foldsInto }: BlockPosition): Generator<void, ReadBlock> {
+  private *readParagraph(reader: LineReader, first: SourceLine, above: BlockAttributes, { isTextOnly, list, isFolded }: BlockPosition): Generator<void, ReadBlock> {
     if (isIndented(first.text) && above.style !== 'normal') {
       const { lines } = yield* this.takeParagraph(reader, list, { keepsComments: !isTextOnly });
       const isText = isTextOnly || list === 'dlist';
-      yield* this.finishParagraph(lines, above, isText ? TEXT : CODE, isText ? foldsInto : null);
+      yield* this.finishParagraph(lines, above, isText ? TEXT : CODE, isText && isFolded);
       return isText ? 'paragraph' : 'other';
     }
     const { lines } = yield* this.takeParagraph(reader, list);
     if (!isTextOnly && (yield* this.readsSpecialParagraph(lines, above))) return 'other';
-    yield* this.finishParagraph(lines, above, TEXT, foldsInto);
-    yield* this.noteAnchors(lines);
+    yield* this.finishParagraph(lines, above, TEXT, isFolded);
+    yield* this.noteAnchors(lines, above);
     return 'paragraph';
   }
 
-  /** Notes the ids of the anchors in a paragraph, and carries out what their labels set and count (`Parser.catalogInlineAnchors`). */
-  private *noteAnchors(lines: readonly SourceLine[]): Generator<void, void> {
+  /**
+   * Notes the ids of the anchors in a paragraph, and carries out what their labels set and count
+   * (`Parser.catalogInlineAnchors`). References in a label are replaced even where those in the text are not, or come later.
+   */
+  private *noteAnchors(lines: readonly SourceLine[], above: BlockAttributes): Generator<void, void> {
     const { recorder, attributes, pace } = this.context;
+    const steps = resolveSubstitutions(above.get('subs'), NORMAL_SUBSTITUTIONS);
+    const isReplaced = steps.includes('attributes') && !(steps.includes('macros') && steps.indexOf('macros') < steps.indexOf('attributes'));
     yield* inParts(lines, pace, (part) => {
-      for (const line of part) for (const { id, label } of anchorsIn(line.text)) recorder.addTaken(id, line, asShown(attributes.substitute(label)) || null);
+      for (const line of part) {
+        for (const { id, label, written: [start, end] } of anchorsIn(line.text)) {
+          if (!isReplaced && label.includes('{')) recorder.addUses(partOf(line, start, end), attributes);
+          recorder.addTaken(id, line, asShown(attributes.substitute(label)) || null);
+        }
+      }
     });
   }
 
@@ -418,23 +500,19 @@ export class BlockReader {
   private noteLeadingAnchor(line: SourceLine | undefined, text = line?.text ?? '', isTerm = false): void {
     const anchor = leadingAnchorOf(text);
     if (line === undefined || anchor === null) return;
-    const label = this.context.attributes.substitute(isTerm && anchor.label === '' ? anchor.behind.trimStart() : anchor.label);
-    this.context.recorder.addTaken(anchor.id, line, asShown(label) || null);
+    const { attributes, recorder } = this.context;
+    const label = attributes.substitute(isTerm && anchor.label === '' ? anchor.behind.trimStart() : anchor.label);
+    recorder.addTaken(anchor.id, line, asShown(label) || null);
   }
 
-  private *finishParagraph(lines: readonly SourceLine[], above: BlockAttributes, content: TextContent, foldsInto: BlockPosition['foldsInto'] = null): Generator<void, void> {
-    this.startBlock(above, { isFolded: foldsInto !== null });
-    if (foldsInto === null) {
+  private *finishParagraph(lines: readonly SourceLine[], above: BlockAttributes, content: TextContent, isFolded = false): Generator<void, void> {
+    this.startBlock(above, { isFolded });
+    if (!isFolded) {
       yield* this.addText(lines, content, above.get('subs'));
       return;
     }
-    const { recorder, isNested, pace } = this.context;
-    yield* inParts(lines, pace, (part) => { this.markText(part, 'text'); });
-    this.countLater(lines);
-    const shown = this.shown.linesOfEarlyText(lines);
-    yield* foldsInto.text === null
-      ? recorder.addMarkupInSteps({ lines: shown, substitutions: NORMAL_SUBSTITUTIONS, isNested, written: lines }, this.shown, pace)
-      : recorder.extendMarkup(foldsInto.text, shown, this.shown, lines, pace);
+    yield* inParts(lines, this.context.pace, (part) => { this.markText(part, 'text'); });
+    yield* this.addEarlyMarkup([...this.itemStart.splice(0), ...lines]);
   }
 
   /** Reads a paragraph that is a block of another kind by how it starts: an admonition, or a quote as in Markdown or in `"`. */
@@ -444,12 +522,12 @@ export class BlockReader {
     if (label !== undefined) {
       this.context.recorder.mark(first, 'text');
       yield* this.finishParagraph([partOf(first, label.length), ...others], above, TEXT);
-      yield* this.noteAnchors(lines);
+      yield* this.noteAnchors(lines, above);
       return true;
     }
     if (first.text.startsWith('> ')) {
       yield* this.readMarkdownQuote(lines, above);
-      yield* this.noteAnchors(lines);
+      yield* this.noteAnchors(lines, above);
       return true;
     }
     return first.text.startsWith('"') && (yield* this.readsQuotedParagraph(lines, above));
@@ -471,13 +549,13 @@ export class BlockReader {
 
   /** Adds who said it and where, as the list above a quotation has it, whose references are replaced already. */
   private addAttribution(above: BlockAttributes, hasPlaces = true): void {
-    for (const line of above.attribution(hasPlaces)) this.addMarkup([line], NORMAL_SUBSTITUTIONS);
+    for (const line of above.attribution(hasPlaces)) this.addSource(line, true);
   }
 
   /** Adds who said it, behind the `-- `, whose references the render replaces at once. */
   private addCredit(line: SourceLine): void {
     const credit = partOf(line, 3);
-    this.addMarkup([credit], NORMAL_SUBSTITUTIONS);
+    this.addSource(credit, false);
     this.context.attributes.carryOut([credit]);
   }
 
@@ -489,7 +567,7 @@ export class BlockReader {
     const withoutEnd = [...lines.slice(0, -2), partOf(last, 0, last.text.length - 1)];
     yield* this.finishParagraph(withoutEnd.map((line, index) => (index === 0 ? partOf(line, 1) : line)), above, TEXT);
     this.addCredit(credit);
-    yield* this.noteAnchors(lines.slice(0, -1));
+    yield* this.noteAnchors(lines.slice(0, -1), above);
     return true;
   }
 
@@ -547,6 +625,8 @@ export class BlockReader {
   /** Reads what stands in a block that may be left out as a whole. Entries above such a block still count. */
   private *readContent(kind: string, above: BlockAttributes, read: () => Generator<void, void>): Generator<void, void> {
     const { recorder, depth } = this.context;
+    // The first line of the item it stands in is not part of it.
+    this.endItemText();
     const point = recorder.checkpoint();
     this.startBlock(above, { title: kind === 'pass' ? 'hidden-with-id' : 'shown' });
     const isLeftOut = this.introductions.leavesOut(kind, this.depth > depth);
@@ -555,7 +635,6 @@ export class BlockReader {
     yield* read();
     if (!isLeftOut) return;
     this.shown = around;
-    above.title = null;
     recorder.hideMarkupSince(point);
     recorder.hideAnchorsSince(point);
   }
@@ -563,57 +642,104 @@ export class BlockReader {
   private *readTable(lines: readonly SourceLine[], fence: Fence, above: BlockAttributes): Generator<void, void> {
     const { recorder, isNested, pace } = this.context;
     this.markText(lines, 'table');
+    // The anchors in the row of titles come behind those of all other rows.
+    const titles: Array<SourceLine | undefined> = [];
     for (const cell of yield* readTableCells(lines, { attributes: above.values, fence: fence.terminator, isNested, spent: this.context.spent }, pace)) {
       pace.count();
       if (pace.isDue()) yield;
       const point = recorder.checkpoint();
       if (cell.content === 'asciidoc') yield* this.readCopies(cell);
-      else if (cell.content !== 'literal') this.addEarlyMarkup(cell.lines);
-      if (cell.content === 'text') this.noteLeadingAnchor(cell.lines[0]);
+      else if (cell.content !== 'literal') yield* this.readPlainCell(cell);
+      if (cell.content === 'text' && (cell.shown > 0 || !cell.isTitle)) {
+        const start = cell.lines.find((line) => !isBlank(line));
+        if (cell.isTitle) titles.push(start);
+        else this.noteLeadingAnchor(start);
+      }
       if (cell.shown > 0) continue;
       recorder.hideMarkupSince(point);
       recorder.hideAnchorsSince(point);
     }
+    for (const start of titles) this.noteLeadingAnchor(start);
+  }
+
+  /** Reads the text of a cell. What one says that the render drops counts for no other. */
+  private *readPlainCell({ lines, shown }: TableCell): Generator<void, void> {
+    const { recorder } = this.context;
+    const around = this.shown;
+    if (shown === 0) this.shown = around.copy();
+    const first = recorder.checkpoint();
+    yield* this.addEarlyMarkup(lines);
+    // Each copy that is shown counts, and shows the same but for that and for what the first one has set.
+    const copies = lines.some(({ text }) => text.includes('{counter')) ? shown : Math.min(shown, lines.some(({ text }) => text.includes('{set:')) ? 2 : 1);
+    for (let copy = 1; copy < copies && this.context.spent.copiedLines <= MAX_COPIED_LINES; copy++) {
+      this.context.spent.copiedLines += lines.length;
+      const shownHere = this.shown.early.carryOut(lines);
+      if (copy === 1) recorder.showDropped(first, shownHere);
+      if (this.context.isNested) this.countedLater.push(lines);
+    }
+    this.shown = around;
   }
 
   /**
-   * Reads an AsciiDoc cell once, and again for each copy as far as one counts on from the other. What a copy that the
-   * render drops says in its text does not count. Asciidoctor.js shows nothing of a cell in a description list, as it
-   * forgets to render it; such a cell is read like any other, as Asciidoctor itself shows it.
+   * Reads an AsciiDoc cell once, and again for each copy as far as one counts on from the other. The second is also read
+   * where it finds other attributes than the first. What a copy that the render drops says in its text does not count.
+   * Asciidoctor.js shows nothing of a cell in a description list, as it forgets to render it; such a cell is read like
+   * any other, as Asciidoctor itself shows it.
    */
   private *readCopies({ lines, shown, dropped }: TableCell): Generator<void, void> {
     const { recorder, spent } = this.context;
     const counts = lines.some((line) => line.text.includes('{counter')) || lines[0]?.text.startsWith('include::') === true;
-    const copies = counts ? shown + dropped : 1;
+    let copies = counts ? shown + dropped : 1;
     const copiesAround = recorder.copies;
+    const first = recorder.checkpoint();
     for (let copy = 0; copy < copies; copy++) {
-      if (copy > 0 && spent.copiedLines > MAX_COPIED_LINES) return;
-      if (copy > 0) spent.copiedLines += lines.length;
+      if (copy > 0) {
+        if (spent.copiedLines > MAX_COPIED_LINES) return;
+        spent.copiedLines += lines.length;
+      }
       const point = recorder.checkpoint();
       const around = this.shown;
       if (copy >= shown) this.shown = around.copy();
       // Copies that are all read the same way are read once here.
       recorder.copies = copiesAround * (copies === 1 ? shown + dropped : 1);
-      yield* this.readCell(lines);
+      const leavesOthers = yield* this.readCell(lines);
       recorder.copies = copiesAround;
       this.shown = around;
-      if (copy > 0) recorder.goBackTo(point);
+      if (copies === 1 && shown > 1 && leavesOthers) copies = 2;
+      if (copy === 1 && shown > 1) recorder.forgetCopy(point, first);
+      else if (copy > 0) recorder.goBackTo(point);
     }
   }
 
-  /** Reads an AsciiDoc cell, which is a document of its own (`Table.Cell`). */
-  private *readCell(lines: readonly SourceLine[]): Generator<void, void> {
+  /** Reads an AsciiDoc cell, which is a document of its own (`Table.Cell`), and says whether the next one finds other attributes. */
+  private *readCell(lines: readonly SourceLine[]): Generator<void, boolean> {
     const [first, ...others] = lines;
-    if (this.startNested(lines) === null) return;
+    if (this.startNested(lines) === null) return false;
+    const { recorder, spent, isNested, pace } = this.context;
+    let { attributes } = this.context;
+    recorder.noteCell();
+    pace.count(LINES_AS_CELL);
     if (first !== undefined) {
       // Only the first line of a cell is asked for a directive again, as all lines were when the table was read.
       const start = first.text.includes('::') ? new Preprocessor([first], this.context) : new LineList([first]);
       const read: SourceLine[] = [];
       for (let line = start.next(); line !== undefined; line = start.next()) read.push(line);
-      const cell = new BlockReader({ ...this.context, attributes: this.context.attributes.forCell(), isNested: true, depth: this.depth, shownAround: this.shown });
-      yield* cell.readDocument(new LineReader(new LineList([...read, ...others])), true);
+      const written = [...read, ...others];
+      // Its late titles come before its text as well. What it counts was counted by then, so that the second time is for
+      // the values alone.
+      const again = !isNested && written.some(({ text }) => EMPTY_ID.test(text)) ? { point: recorder.checkpoint(), around: attributes.copy(), shownAround: this.shown.copy(), spent: { ...spent } } : null;
+      attributes = attributes.forCell();
+      const readWith = (own: DocumentAttributes, shownAround: DocumentAttributes, ahead: ValuesAhead | null) => new BlockReader({ ...this.context, attributes: own, isNested: true, depth: this.depth, shownAround, ahead }).readDocument(new LineReader(new LineList(written)), true);
+      const { ahead } = yield* readWith(attributes, this.shown, null);
+      if (again !== null && ahead !== null) {
+        recorder.goBackTo(again.point);
+        Object.assign(spent, again.spent);
+        yield* readWith(again.around.forCell(), again.shownAround, ahead);
+      }
     }
     this.depth--;
+    recorder.noteId();
+    return this.context.attributes.leaveCell(attributes);
   }
 
   // ── Lists ─────────────────────────────────────────────────────────────────
@@ -647,17 +773,19 @@ export class BlockReader {
         if (id !== null) recorder.addTaken(id, line);
       } else this.noteLeadingAnchor(line, start);
     } else {
-      this.addEarlyMarkup([partOf(line, item.term.start, item.term.end)]);
+      yield* this.addEarlyMarkup([partOf(line, item.term.start, item.term.end)]);
       this.noteLeadingAnchor(line, line.text.slice(item.term.start, item.term.end), true);
     }
-    const text = item.start === -1 ? null : this.addEarlyMarkup([partOf(line, item.start)]);
+    if (item.start !== -1) this.itemStart.push(partOf(line, item.start));
     const below = this.startNested(yield* takeItemLines(reader, item, recorder, pace));
-    if (below === null) return;
-    yield* this.readItemBlocks(below, item, text);
-    this.depth--;
+    if (below !== null) {
+      yield* this.readItemBlocks(below, item);
+      this.depth--;
+    }
+    this.endItemText();
   }
 
-  private *readItemBlocks(reader: LineReader, item: ItemLine, text: NotedText | null): Generator<void, void> {
+  private *readItemBlocks(reader: LineReader, item: ItemLine): Generator<void, void> {
     const comments = reader.takeLineComments();
     const next = reader.peek();
     if (next === undefined) {
@@ -668,7 +796,7 @@ export class BlockReader {
     const isAdjacent = next.text !== '';
     let isTextOnly = item.type === 'dlist' ? item.start === -1 : isAdjacent;
     for (let hasBlock = false; reader.peek() !== undefined; isTextOnly = false) {
-      const read: ReadBlock = yield* this.readBlock(reader, new BlockAttributes(), { isTextOnly, list: item.type, foldsInto: isAdjacent && !hasBlock ? { text } : null });
+      const read: ReadBlock = yield* this.readBlock(reader, new BlockAttributes(), { isTextOnly, list: item.type, isFolded: isAdjacent && !hasBlock });
       hasBlock ||= read !== null;
     }
   }

@@ -1,9 +1,12 @@
 import { ANCHOR_RE, anchorId, XREF_RE } from '../extraction/grammar';
+import { builtInCharacterAttribute } from '../attribute-substitution';
 import { readAttributeList } from './attribute-list';
+import type { AttributeUse } from './attribute-uses';
+import { asShown } from './document-attributes';
 import type { Reading } from './read-options';
 import { passthroughsIn, rangeAt } from './passthroughs';
-import { nextOf, type Range } from './stretches';
-import { placeIn, type MarkupText, type Place } from './structure';
+import { nextOf } from './stretches';
+import { placeIn, rangesOf, type MarkupText, type Place, type TextLine } from './structure';
 import { readsCrossReferences, type Substitution } from './substitutions';
 
 /** An anchor or a cross reference in a text. */
@@ -18,7 +21,7 @@ export interface InlineId {
   readonly isMade: boolean;
   /** Whether it stands in the list of an image or a link, which no pattern for anchors knows. */
   readonly isListed: boolean;
-  /** What the attributes in its line stand for. */
+  /** For one with references in its name, what they stand for. Missing where the document has not kept that. */
   readonly values?: ReadonlyMap<string, string>;
 }
 
@@ -126,17 +129,39 @@ const idsInLists = (text: string, isCompatible: boolean): Named[] => [...text.ma
 /** The step that makes an id of what is written as an anchor. */
 const stepOf = (anchor: string): Substitution => (/^(?:\[\[|anchor:)/.test(anchor) ? 'macros' : 'quotes');
 
+const keyOf = ({ file, from }: Place): string => `${from} ${file}`;
+
+/**
+ * Gets ready to look up what the references in a part of a text stand for.
+ *
+ * @param text - Holds the uses that were noted.
+ * @returns A function that finds it for what is written at an index of a line, or null where a value was not kept.
+ */
+function valuesOf({ uses = [] }: MarkupText): (line: TextLine, from: number, written: string) => ReadonlyMap<string, string> | null {
+  let byPlace: ReadonlyMap<string, AttributeUse> | null = null;
+  return (line, from, written) => {
+    byPlace ??= new Map(uses.map((use) => [keyOf(use.place), use]));
+    const values = new Map<string, string>();
+    for (const { index, 0: reference, 1: name } of written.matchAll(REFERENCE)) {
+      const use = byPlace.get(keyOf(placeIn(line, from + index, from + index + reference.length)));
+      if (use !== undefined && use.value === undefined) return null;
+      if (use?.value) values.set(name.toLowerCase(), asShown(use.value));
+    }
+    return values;
+  };
+}
+
 function findInlineIds(text: MarkupText, isCompatible: boolean, isParagraph: boolean): InlineId[] {
   const whole = text.lines.map((line) => line.text).join('\n');
   if (!MAY_HOLD.test(whole)) return [];
   const { all, read } = passthroughsIn(whole, isCompatible);
-  let start = 0;
-  const ranges = text.lines.map((line): Range => [start, (start += line.text.length + 1)]);
+  const ranges = rangesOf(text.lines);
+  const valuesIn = valuesOf(text);
   // Neither an anchor nor a reference goes over the end of a line.
   const found = (kind: InlineId['kind'], { index, text: written, name }: Named): InlineId => {
     const line = rangeAt(ranges, index);
     const from = index - ranges[line][0];
-    const { values } = text.lines[line];
+    const values = name.includes('{') ? valuesIn(text.lines[line], from, written) : null;
     return { kind, name, ...(values && { values }), place: placeIn(text.lines[line], from, from + written.length), isMade: kind === 'xref' || text.substitutions.includes(stepOf(written)), isListed: false };
   };
   const readRanges = read.map(({ range }) => range);
@@ -218,8 +243,12 @@ export function idsWithValues(written: ReadonlySet<string>, { events, shownAttri
   let length = 0;
   const values = new Map<string, Set<string>>();
   for (const event of events) if (event.type === 'entry' && event.value !== null) values.set(event.name, (values.get(event.name) ?? new Set()).add(event.value));
+  const valueAtEnd = (name: string): string | undefined => {
+    const value = shownAttributes.get(name);
+    return value === undefined ? builtInCharacterAttribute(name) : asShown(value);
+  };
   for (const id of written) {
-    const filled = (name?: string, value?: string): string => id.replaceAll(REFERENCE, (reference, one: string) => (one.toLowerCase() === name ? value : shownAttributes.get(one.toLowerCase())) ?? reference);
+    const filled = (name?: string, value?: string): string => id.replaceAll(REFERENCE, (reference, one: string) => (one.toLowerCase() === name ? value : valueAtEnd(one.toLowerCase())) ?? reference);
     const shown = filled();
     length += shown.length;
     ids.add(shown);

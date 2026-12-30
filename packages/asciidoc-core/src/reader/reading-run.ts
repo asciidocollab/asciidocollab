@@ -1,6 +1,6 @@
 import { BlockReader, type BlockReaderContext, type BodyState, type StopCheck } from './block-reader';
 import { NO_ANSWERS } from './conditions';
-import { DocumentAttributes, type AnswerSource } from './document-attributes';
+import { DocumentAttributes, type AnswerSource, type ValuesAhead } from './document-attributes';
 import type { DocumentText } from './document-text';
 import { LineReader } from './line-reader';
 import type { Mark } from './mark';
@@ -19,6 +19,8 @@ export interface RunStart {
   readonly spent: Spent;
   /** Counts what is read. */
   readonly pace: Pace;
+  /** What the render carries out before the text, where an earlier reading has found it. */
+  readonly ahead: ValuesAhead | null;
   /**
    * Learns of each attribute and comparison that is looked for.
    *
@@ -58,7 +60,7 @@ export class ReadingRun {
    * @param options - What it is read with.
    * @param start - Where to start.
    */
-  constructor(private readonly text: DocumentText, private readonly options: ReadOptions, { mark, spent, pace, look }: RunStart) {
+  constructor(private readonly text: DocumentText, private readonly options: ReadOptions, { mark, spent, pace, ahead, look }: RunStart) {
     const { answers: given = NO_ANSWERS, answersAreAttributes = false, resolveInclude = () => 'unavailable' } = options;
     const find = (name: string, isFound: boolean): boolean | string | undefined => {
       look(name);
@@ -66,10 +68,10 @@ export class ReadingRun {
     };
     const inText: AnswerSource = { get: (name) => find(name, answersAreAttributes) };
     this.mark = mark && { ...mark, shown: mark.shown.copy(inText) };
-    this.recorder = new StructureRecorder(text.file);
+    this.recorder = new StructureRecorder(text.file, spent);
     this.context = {
       attributes: mark === null ? attributesOf(options, inText) : mark.attributes.copy(inText),
-      recorder: this.recorder, resolveInclude, files: text.files, spent, pace, included: new IncludedFiles(mark?.included), answers: { get: (name) => find(name, true) }, isNested: false, depth: 0,
+      recorder: this.recorder, resolveInclude, files: text.files, spent, pace, included: new IncludedFiles(mark?.included), answers: { get: (name) => find(name, true) }, isNested: false, depth: 0, ahead,
     };
     this.source = new Preprocessor(text.lines, this.context);
     this.reader = new LineReader(this.source);

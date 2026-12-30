@@ -2,7 +2,7 @@ import { readAttributeList, textOf, type ListedAttributes, type ListedValue } fr
 import type { DocumentAttributes, StoredAttribute } from './document-attributes';
 import type { BlockAnchor } from './line-grammar';
 import { partOf, withText, type SourceLine } from './source-line';
-import { placeOf, type Place } from './structure';
+import { placeOf, type NotedText, type Place } from './structure';
 
 /** An id and where it stands, which is null for a line the reader made up. */
 export interface PlacedId {
@@ -25,6 +25,8 @@ export class BlockAttributes {
   id: PlacedId | null = null;
   /** The line of the title, from the title on. */
   title: SourceLine | null = null;
+  /** What was noted of the title. What it uses is known once the block is read. */
+  notedTitle: NotedText | null = null;
   /** The entries among the lines, which count for shown text from this block on. */
   readonly entries: StoredAttribute[] = [];
   private readonly listed: ListedAttributes = new Map();

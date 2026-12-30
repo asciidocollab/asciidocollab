@@ -5,7 +5,7 @@
  */
 
 import * as core from '@asciidocollab/asciidoc-core';
-import { CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument } from './documents';
+import { BOOK_OF_ONE, CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument } from './documents';
 
 /** The name the main file is read under. */
 export const MAIN = 'main.adoc';
@@ -31,7 +31,13 @@ export function optionsFor({ attributes, files }: ComparisonDocument): core.Read
 class ReadFile {
   private readonly starts: readonly number[];
 
-  constructor(private readonly text: string) {
+  /**
+   * Takes the text apart.
+   *
+   * @param text - All of it.
+   * @param isInParts - Whether an include brings some of its lines only, below which others can stand than here.
+   */
+  constructor(private readonly text: string, readonly isInParts = false) {
     this.starts = [0, ...[...text.matchAll(/\r\n|\n|\r/g)].map((lineBreak) => lineBreak.index + lineBreak[0].length)];
   }
 
@@ -60,7 +66,8 @@ const FENCE = /^(?:--|-{4,}|\.{4,}|={4,}|\*{4,}|_{4,}|\+{4,}|\/{4,}|~{4,}|```.*|
 /** The level the source gives a title: null where that cannot be told, and -1 where it stands on no line of its own, as in a cell. */
 function levelWritten(file: ReadFile, { isUnderlined, place }: core.HeadingEvent): number | null {
   if (!isUnderlined) return (TITLE_MARK.exec(file.line(place.line))?.[1]?.length ?? 0) - 1;
-  // It stands in another file where the title is the last line of an included one.
+  // It stands in another file where the title is the last line that is included.
+  if (file.isInParts) return null;
   const underline = /^([=\-~^+])\1+\s*$/.exec(file.line(place.line + 1))?.[1];
   return underline === undefined ? null : UNDERLINES.indexOf(underline);
 }
@@ -70,7 +77,8 @@ function faultOf(event: core.StructureEvent, file: ReadFile): string | null {
   if (!file.holds(event.place)) return 'is on another line';
   switch (event.type) {
     case 'heading': {
-      if (text !== event.title && !text.includes('{')) return `stands at ${JSON.stringify(text)}`;
+      // An include can put blanks in front of it.
+      if (text !== event.title && text !== event.title.trimStart() && !text.includes('{')) return `stands at ${JSON.stringify(text)}`;
       const level = levelWritten(file, event);
       return level === null || level === -1 || level === event.writtenLevel ? null : `is written with level ${level}`;
     }
@@ -83,7 +91,7 @@ function faultOf(event: core.StructureEvent, file: ReadFile): string | null {
     }
     case 'entry': {
       const name = file.at(event.namePlace);
-      if (!text.startsWith(':') || (event.end.file === event.place.file && (!file.holds(event.end) || event.end.line < event.place.line))) return `stands at ${JSON.stringify(text)}`;
+      if (!text.startsWith(':') || (event.end.file === event.place.file && event.end.repeat === event.place.repeat && (!file.holds(event.end) || event.end.line < event.place.line))) return `stands at ${JSON.stringify(text)}`;
       return name.toLowerCase().replaceAll(/[^\w-]/g, '') === event.name && file.holds(event.namePlace) ? null : `is named ${JSON.stringify(name)}`;
     }
     case 'include': {
@@ -92,8 +100,21 @@ function faultOf(event: core.StructureEvent, file: ReadFile): string | null {
     case 'unclosed': {
       return FENCE.test(text.trimEnd()) ? null : `stands at ${JSON.stringify(text)}`;
     }
+    case 'image': {
+      return file.holds(event.targetPlace) && file.at(event.targetPlace) === event.target ? null : `is of ${JSON.stringify(file.at(event.targetPlace))}`;
+    }
+    // Each attribute in it is checked by itself.
+    case 'use': {
+      return text === '' ? 'stands at nothing' : null;
+    }
   }
 }
+
+/** What each use of an attribute covers in the file. */
+const USES: Readonly<Record<core.AttributeUse['kind'], RegExp>> = { reference: /^\{[^{}]+\}$/, set: /^\{set:[^}]*\}$/, counter: /^\{counter2?:[^}]*\}$/, condition: /^\u{FEFF}?(?:ifn?def|endif)::.*\]\s*$/u };
+
+const isUseInPlace = ({ kind, name, place, namePlace }: core.AttributeUse, file: ReadFile | undefined): boolean =>
+  file?.holds(place) === true && file.holds(namePlace) && file.at(namePlace) === name && USES[kind].test(file.at(place));
 
 /** What of the text of a line is looked for in the file: what the documents have only once, and what shows it is exact. */
 const EXACT = new RegExp(String.raw`${WORD.source}|<<r[\dZ]+>>|\[\[a[\dZ]+\]\]`, 'g');
@@ -106,13 +127,18 @@ const EXACT = new RegExp(String.raw`${WORD.source}|<<r[\dZ]+>>|\[\[a[\dZ]+\]\]`,
  * @returns The events, texts and files whose places are wrong.
  */
 export function wrongPlaces(document: ComparisonDocument, structure: core.DocumentStructure): string[] {
-  const files = new Map([[MAIN, new ReadFile(document.text)], ...Object.entries(document.files).map(([name, text]) => [name, new ReadFile(text)] as const)]);
+  const texts = [document.text, ...Object.values(document.files)];
+  const isInParts = (name: string): boolean => texts.some((text) => new RegExp(String.raw`include::${name}\[[^\n]*(?:lines|tags?)=`).test(text));
+  const files = new Map([[MAIN, new ReadFile(document.text)], ...Object.entries(document.files).map(([name, text]) => [name, new ReadFile(text, isInParts(name))] as const)]);
   const wrong: string[] = [];
   for (const [name, kinds] of structure.lines) if (files.get(name)?.lineCount !== kinds.length) wrong.push(`${name} has ${kinds.length} lines`);
   for (const event of structure.events) {
     const file = files.get(event.place.file);
     const fault = file === undefined ? 'is in no file' : faultOf(event, file);
     if (fault !== null) wrong.push(`${event.type} ${event.place.file}:${event.place.line} ${fault}`);
+  }
+  for (const use of [...structure.events.flatMap((event) => (event.type === 'use' ? event.uses : [])), ...structure.markup.flatMap(({ uses = [] }) => uses)]) {
+    if (!isUseInPlace(use, files.get(use.place.file))) wrong.push(`${use.kind} ${use.name} is said to be at ${use.place.file}:${use.place.line}`);
   }
   for (const line of structure.markup.flatMap((text) => text.lines)) {
     for (const match of line.text.matchAll(EXACT)) {
@@ -146,13 +172,13 @@ function differencesOf(what: string, found: readonly string[], expected: readonl
 /**
  * Checks that a chapter read by itself is what it is in its book.
  *
- * @param document - A book that includes a chapter; for any other nothing is checked.
+ * @param document - A book that includes a chapter and has no other text; for any other nothing is checked.
  * @param book - The reading of all of it.
  * @returns What differs.
  */
 export function chapterFaults(document: ComparisonDocument, book: core.DocumentStructure): string[] {
   const chapter = document.files[CHAPTER];
-  if (chapter === undefined) return [];
+  if (chapter === undefined || document.text !== BOOK_OF_ONE) return [];
   const alone = core.readStructure(chapter, { ...optionsFor(document), file: CHAPTER, start: 'chapter' });
   return differencesOf('alone', saysOf(alone, CHAPTER), saysOf(book, CHAPTER));
 }

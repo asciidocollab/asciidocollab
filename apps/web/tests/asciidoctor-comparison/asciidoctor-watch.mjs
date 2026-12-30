@@ -1,7 +1,8 @@
 /**
  * Tells what Asciidoctor does while it reads a document and keeps to itself: the lines its conditions leave out, the
- * include directives it follows and the attribute entries it stores. Its source has no place to ask for any of them, so
- * calls are put into it as it is loaded. Import this module first, and then load `asciidoctor` with `await import()`.
+ * include directives it follows, the attribute entries it stores and what it puts in the place of a reference. Its
+ * source has no place to ask for any of them, so calls are put into it as it is loaded. Import this module first, and
+ * then load `asciidoctor` with `await import()`.
  *
  * One mistake is set right as well: Asciidoctor counts the lines below a condition with its text on the same line, such as
  * `ifdef::x[text]`, one too high.
@@ -19,14 +20,24 @@ export const seen = {
   includes: [],
   /** The attribute entries as `NAME=VALUE`, or the bare name with its `!` for one that unsets the attribute. */
   entries: [],
+  /** By the number in the mark in front of it, the values a reference was replaced by, or null where it had none. */
+  replaced: {},
+  /** Whether includes are read. Without it they become links, as in the mode `secure`, which changes attributes besides. */
+  readsIncludes: true,
   clear() {
     this.skipped = [];
     this.includes = [];
     this.entries = [];
+    this.replaced = {};
   },
 };
 
 globalThis.asciidoctorWatch = {
+  readsIncludes: () => seen.readsIncludes,
+  replaces(text, at, name, attributes) {
+    const mark = markBefore(text, at);
+    if (mark !== undefined) (seen.replaced[mark] ??= []).push(Object.hasOwn(attributes, name) ? String(attributes[name]) : null);
+  },
   skips(reader) {
     seen.skipped.push(`${reader.path}:${reader.lineno}`);
   },
@@ -44,13 +55,21 @@ globalThis.asciidoctorWatch = {
   },
 };
 
+/** The number in the mark right in front of a place, as `marked-references.ts` writes it. */
+const markBefore = (text, at) => /Uv(\d+)v$/.exec(text.slice(Math.max(0, at - 12), at))?.[1];
+
 /** The calls for each file: the text they are put behind or in front of, how often it stands there, and what it becomes. */
 const CALLS = {
   'reader.js': [
+    [/doc\.safe >= SafeMode\.SECURE/g, 1, () => '!globalThis.asciidoctorWatch.readsIncludes()'],
     [/if \(this\.#skipping\) \{\n(?=\s+super\._shift\(\))/g, 3, (text) => `${text}globalThis.asciidoctorWatch.skips(this)\n`],
     [/if \(await this\.#preprocessIncludeDirective\(target, /g, 1, (text) => `globalThis.asciidoctorWatch.includes(this, target)\n${text}`],
     [/\bfsp\.readFile\(incPath, 'utf8'\)/g, 3, (text) => `globalThis.asciidoctorWatch.reads(${text}, relpath)`],
     [/ {8}this\._lines\.push\(''\)\n/g, 1, (text) => `${text}this.lineno--\n`],
+  ],
+  'substitutors.js': [
+    [/\(match, p1, p2, p3, p4\) => \{(?=\n\s+\/\/ escaped attribute → return unescaped)/g, 1, () => '(match, p1, p2, p3, p4, at) => {'],
+    [/const key = p2\.toLowerCase\(\)\n(?=\s+if \(Object\.hasOwn\(docAttrs, key\)\))/g, 1, (text) => `${text}globalThis.asciidoctorWatch.replaces(text, at, key, docAttrs)\n`],
   ],
   'parser.js': [[/ {4}\/\/ Pre-process pass macros with full async subs/g, 1, (text) => `globalThis.asciidoctorWatch.stores(match[1], value)\n${text}`]],
 };

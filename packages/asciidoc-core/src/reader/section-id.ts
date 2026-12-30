@@ -2,12 +2,10 @@ import { readAttributeList } from './attribute-list';
 import { asShown, withEntities, type DocumentAttributes } from './document-attributes';
 import { holdsDirectives } from './include-selection';
 import { withoutPassthroughs } from './passthroughs';
+import { MAX_QUOTED_LENGTH, withQuotes } from './quotes';
 import { nextOf, replaceStretches } from './stretches';
 import type { MadeId } from './structure';
 import { NORMAL_SUBSTITUTIONS, type Substitution } from './substitutions';
-
-/** The markup of a longer text is not read. */
-const MAX_LENGTH = 1000;
 
 /**
  * Stand for any tag of the render. Which one it is does not matter, only that it ends with `>`, has a blank in it if
@@ -17,42 +15,14 @@ const TAG = '<t>';
 const TAG_WITH_ATTRIBUTES = '<t a>';
 const END_TAG = '</t>';
 
+const tagOf = (_: string, list?: string): readonly [string, string] => [list === undefined ? TAG : TAG_WITH_ATTRIBUTES, END_TAG];
+
 /** Without one of these the letters are shown as they are written. */
 const MARKUP = /[&'"*_`#^~+$\\[({<>]|--|\.{3}|:\/\//;
 
 /** What a passthrough leaves behind until the end (`PASS_START` and `PASS_END`). */
 const HOLE = /\u{96}(\d+)\u{97}/gu;
 const HOLE_MARK = /[\u{96}\u{97}]/gu;
-
-/** What opens a quote, with the character in front, what closes it, and what the render puts in their place. */
-type Quote = readonly [opener: RegExp, closer: RegExp, open: string, close: string];
-
-/** The marks around a text, in the order they are looked for (`QUOTE_SUBS`). */
-const QUOTES: readonly Quote[] = [
-  [/()\\?(?:\[([^[\]]+)\])?\*\*/g, /\*\*/g, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?\*(?=\S)/gu, /(?<=\S)\*(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?"`(?=\S)/gu, /(?<=\S)`"(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, '&#8220;', '&#8221;'],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:`}])(?:\[([^[\]]+)\])?'`(?=\S)/gu, /(?<=\S)`'(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, '&#8216;', '&#8217;'],
-  [/()\\?(?:\[([^[\]]+)\])?``/g, /``/g, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:"'`}])(?:\[([^[\]]+)\])?`(?=\S)/gu, /(?<=\S)`(?![\p{Alphabetic}\p{N}\p{Pc}"'`])/gu, TAG, END_TAG],
-  [/()\\?(?:\[([^[\]]+)\])?__/g, /__/g, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?_(?=\S)/gu, /(?<=\S)_(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, TAG, END_TAG],
-  [/()\\?(?:\[([^[\]]+)\])?##/g, /##/g, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc}&;:}])(?:\[([^[\]]+)\])?#(?=\S)/gu, /(?<=\S)#(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, TAG, END_TAG],
-  [/()\\?(?:\[([^[\]]+)\])?\^(?=\S[^\s^]*\^)/g, /\^/g, TAG, END_TAG],
-  [/()\\?(?:\[([^[\]]+)\])?~(?=\S[^\s~]*~)/g, /~/g, TAG, END_TAG],
-];
-
-/** The same in the compatibility mode, where other marks stand for quotes and code. */
-const COMPATIBLE_QUOTES: readonly Quote[] = [
-  ...QUOTES.slice(0, 2),
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?``(?=\S)/gu, /(?<=\S)''(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, '&#8220;', '&#8221;'],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?'(?=\S)/gu, /(?<=\S)'(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?`(?=\S)/gu, /(?<=\S)'(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, '&#8216;', '&#8217;'],
-  [/()\\?(?:\[([^[\]]+)\])?\+\+/g, /\+\+/g, TAG, END_TAG],
-  [/(^|[^\p{Alphabetic}\p{N}\p{Pc};:}])(?:\[([^[\]]+)\])?\+(?=\S)/gu, /(?<=\S)\+(?![\p{Alphabetic}\p{N}\p{Pc}])/gu, TAG, END_TAG],
-  ...QUOTES.slice(6),
-];
 
 /** Characters that are written with others (`REPLACEMENTS`), with a group for what stays in front of them. */
 const REPLACED: ReadonlyArray<readonly [pattern: RegExp, by: string]> = [
@@ -217,7 +187,7 @@ class TitleText {
 
   private after(text: string, steps: readonly Substitution[]): string {
     let shown = text;
-    for (const step of steps) if (shown.length <= MAX_LENGTH) shown = this.afterStep(shown, step);
+    for (const step of steps) if (shown.length <= MAX_QUOTED_LENGTH) shown = this.afterStep(shown, step);
     return shown;
   }
 
@@ -227,7 +197,7 @@ class TitleText {
         return withEntities(text);
       }
       case 'quotes': {
-        return this.withQuotes(text);
+        return withQuotes(text, this.isCompatible, tagOf);
       }
       case 'attributes': {
         return this.attributes.substitute(text);
@@ -255,23 +225,6 @@ class TitleText {
       if (!passed.isUsed) this.passed.set(Number(index), { ...passed, isUsed: true });
       return shown;
     });
-  }
-
-  private withQuotes(text: string): string {
-    let shown = text;
-    for (const [opener, closer, open, close] of this.isCompatible ? COMPATIBLE_QUOTES : QUOTES) {
-      const searched = shown;
-      const closing = nextOf(searched, closer);
-      shown = replaceStretches(searched, opener, ({ index, 0: opened, 1: before, 2: list }, end) => {
-        const closed = closing(end + 1);
-        if (closed === undefined) return null;
-        const [to, behind] = closed;
-        const quoted = (list !== undefined && open === TAG ? TAG_WITH_ATTRIBUTES : open) + searched.slice(end, to) + close;
-        if (!opened.startsWith('\\')) return { to: behind, by: before + quoted };
-        return { to: behind, by: before !== '' && list !== undefined ? `[${list}]${quoted}` : searched.slice(index + 1, behind) };
-      });
-    }
-    return shown;
   }
 
   private withReplacements(text: string): string {
@@ -396,7 +349,7 @@ function separated(text: string, separator: string): string {
 }
 
 const withTags = (title: string, attributes: DocumentAttributes, notes: DocumentAttributes | null): string =>
-  title.length <= MAX_LENGTH && MARKUP.test(title) ? new TitleText(attributes, notes).shown(title) : title;
+  title.length <= MAX_QUOTED_LENGTH && MARKUP.test(title) ? new TitleText(attributes, notes).shown(title) : title;
 
 /**
  * Gives the letters of a title that the page shows, as its contents list has them, but no numbers of footnotes.

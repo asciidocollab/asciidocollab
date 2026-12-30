@@ -10,7 +10,10 @@ import { MAX_LINES_READ, MAX_READINGS_TOGETHER, MAX_TRIES, keyOf, needsTogether 
 import { asLeftOut, SettingReadings, type KeepOfPart, type KnownSteps, type SettingReading, type Step } from './setting-readings';
 import type { SourceLine } from './source-line';
 import { Pace } from './steps';
-import { HAS_REFERENCE, isFirstTime, isSamePlace, type LineKind, type MarkupText, type Place, type SkippedRegion } from './structure';
+import { isFirstTime, isSamePlace, type LineKind, type MarkupText, type Place, type SkippedRegion, type StructureEvent } from './structure';
+
+/** Tells a line with a cross reference. */
+const HAS_REFERENCE = /<<|xref:/;
 
 /** After how many readings that show no other line of a region none is tried any more: what shows a line can take any time to find out. */
 const MAX_IN_VAIN = 256;
@@ -26,6 +29,9 @@ const MAX_LINES_APART_AT_LIMIT = 40_000;
 
 /** What a line is in which a cross reference is none. */
 const NOT_READ_AS_TEXT: ReadonlySet<LineKind | undefined> = new Set(['verbatim', 'passthrough', 'comment']);
+
+/** What a reading has to say only of lines that it is the first to show. */
+const ONLY_FOR_OWN_LINES: ReadonlySet<StructureEvent['type']> = new Set(['unclosed', 'use', 'image']);
 
 /** Some lines of a file, and the one reading that says what they are. */
 export interface OwnReading {
@@ -135,7 +141,7 @@ export const withoutShared: KeepOfPart = (part, beside) => {
   const isNew = (region: SkippedRegion): boolean => shared.get(region.place.from)?.some((one) => isSamePlace(one.place, region.place) && isMetAlike(one, region) && areSameLines(one, region)) !== true;
   const isKept = ({ lines }: MarkupText): boolean => lines.some(({ place, text }) => isOwn(place) || mayHoldIds(text));
   return {
-    ...part, events: part.events.filter(({ type, place }) => type !== 'unclosed' || isOwn(place)), markup: part.markup.filter((text) => isKept(text)),
+    ...part, events: part.events.filter(({ type, place }) => !ONLY_FOR_OWN_LINES.has(type) || isOwn(place)), markup: part.markup.filter((text) => isKept(text)),
     blocks: part.blocks.filter(({ opening }) => isOwn(opening)), readRegions: part.readRegions.filter(({ place }) => isOwn(place)),
     skippedRegions: part.skippedRegions.filter((region) => isNew(region)), forgotten: part.forgotten.filter((region) => isNew(region)),
   };

@@ -107,11 +107,15 @@ class ItemLines {
       held.push(next);
       this.reader.take();
     }
-    if (next === undefined) {
+    const { hasUnknown } = this.recorder;
+    // What they belong to can stand in an include that is not known.
+    if (hasUnknown) this.recorder.addDoubtful(held);
+    if (next === undefined && !hasUnknown) {
       // At the end of the text they belong to nothing.
       this.recorder.markAll(held.filter((line) => !isBlank(line)), 'attributes');
       return true;
     }
+    if (next === undefined) return this.endBefore(held);
     if (fenceOf(next.text) !== null || !isAnyItem(next.text) || this.isSibling(next)) {
       this.reader.putBackAbove(held, next);
       return false;

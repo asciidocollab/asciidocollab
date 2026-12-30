@@ -10,6 +10,10 @@ export interface Passthroughs {
   readonly replaced: readonly Range[];
   /** Those among them whose macros are read, each with its own steps. */
   readonly read: readonly SteppedRange[];
+  /** The lists in brackets in front of the marks, whose references are replaced before all others. */
+  readonly lists: readonly Range[];
+  /** The text with other characters in the place of all that, as many as there were. */
+  readonly around: string;
 }
 
 /** A stretch of a text with steps of its own. */
@@ -61,7 +65,7 @@ const INKED = /\S/;
 
 /** Without any of these there is no passthrough. */
 const MARK = /[+`$[]/;
-const NO_PASSTHROUGHS: Passthroughs = { all: [], replaced: [], read: [] };
+const NO_PASSTHROUGHS: Omit<Passthroughs, 'around'> = { all: [], replaced: [], read: [], lists: [] };
 
 /** Whether the list in front of the marks asks for their old meaning, in which the text goes through the usual steps. */
 const isOldForm = (list: string | undefined): boolean => list === 'x-' || list?.endsWith(' x-') === true;
@@ -241,6 +245,7 @@ class PassthroughSearch {
   private readonly all: Range[] = [];
   private readonly replaced: Range[] = [];
   private readonly withMacros: SteppedRange[] = [];
+  private readonly lists: Range[] = [];
   /** What the searches so far took, with the marks, from left to right. */
   private taken: Range[] = [];
 
@@ -248,7 +253,7 @@ class PassthroughSearch {
 
   read(): Passthroughs {
     this.takeAll();
-    return { all: this.all.toSorted(inOrder), replaced: this.replaced.toSorted(inOrder), read: this.withMacros.toSorted((one, other) => inOrder(one.range, other.range)) };
+    return { all: this.all.toSorted(inOrder), replaced: this.replaced.toSorted(inOrder), read: this.withMacros.toSorted((one, other) => inOrder(one.range, other.range)), lists: this.lists.toSorted(inOrder), around: this.text };
   }
 
   private takeAll(): void {
@@ -264,7 +269,7 @@ class PassthroughSearch {
       apart: ([start, end]) => {
         const inside = new PassthroughSearch(text.slice(start, end), this.isCompatible);
         inside.takeAll();
-        for (const [ranges, found] of [[this.all, inside.all], [this.replaced, inside.replaced], [now, inside.taken]] as const) for (const range of found) ranges.push(moved(range, start));
+        for (const [ranges, found] of [[this.all, inside.all], [this.replaced, inside.replaced], [this.lists, inside.lists], [now, inside.taken]] as const) for (const range of found) ranges.push(moved(range, start));
         for (const { range, steps } of inside.withMacros) this.withMacros.push({ range: moved(range, start), steps });
         return inside.text;
       },
@@ -273,6 +278,7 @@ class PassthroughSearch {
         const start = next;
         while ((taken[next]?.[0] ?? Infinity) < inner[1]) next++;
         this.keep(inner, taken.slice(start, next), steps);
+        if (text[whole[0]] === '[') this.lists.push([whole[0] + 1, text.indexOf(']', whole[0])]);
         now.push(whole);
         return TAKEN.repeat(whole[1] - whole[0]);
       },
@@ -303,7 +309,7 @@ class PassthroughSearch {
  * @returns What they keep from the steps of the text.
  */
 export function passthroughsIn(text: string, isCompatible: boolean): Passthroughs {
-  return MARK.test(text) ? new PassthroughSearch(text, isCompatible).read() : NO_PASSTHROUGHS;
+  return MARK.test(text) ? new PassthroughSearch(text, isCompatible).read() : { ...NO_PASSTHROUGHS, around: text };
 }
 
 /**

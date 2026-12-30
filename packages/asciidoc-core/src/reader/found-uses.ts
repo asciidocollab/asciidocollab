@@ -1,0 +1,325 @@
+import type { TextRange } from '../types';
+import type { AttributeUse, ImageFolders } from './attribute-uses';
+import { NO_ANSWERS, type ConditionAnswers } from './conditions';
+import { takeEverySetting, type SettingSource } from './every-setting';
+import { imagesWritten } from './inline-images';
+import { blockMacroOf, directiveOf, entryOf } from './line-grammar';
+import { passthroughsIn, rangeAt } from './passthroughs';
+import { ownPlaceOf } from './place';
+import type { Reading } from './read-options';
+import { kindsIn } from './read-structure';
+import { linesOf, type SourceLine } from './source-line';
+import { inParts, LINES_IN_STEP, Pace } from './steps';
+import { nextOf } from './stretches';
+import { rangesOf, type LineKind, type MarkupText, type Place, type UseEvent } from './structure';
+
+/** A place that defines or uses an attribute, shows an image or includes a file. */
+export interface FoundUse {
+  /** `definition` for an entry, a `{set:}` and a counter, `condition` for a name an `ifdef`, `ifndef` or `endif` asks for. */
+  readonly kind: 'definition' | 'reference' | 'condition' | 'image' | 'include';
+  /** The attribute, or the target of an image or include, as it is written. */
+  readonly name: string;
+  /** The file it stands in. */
+  readonly file: string;
+  /** The number of its line, or of the first one. */
+  readonly line: number;
+  /** All of it: `{name}`, the entry with its value, the directive, the macro up to the end of its line. */
+  readonly whole: TextRange;
+  /** The name or target alone. */
+  readonly place: TextRange;
+  /**
+   * Of a reference what stands there, and of a definition what it gives the attribute; null for a reference without a
+   * value and a definition that unsets it. Missing for all else, where no reading shows the line, and where the values of
+   * the document have grown too long to keep them.
+   */
+  readonly value?: string | null;
+  /** Set where the page has no value and the PDF has one. */
+  readonly isSetInPdf?: true;
+  /** False where the render drops the text it stands in. */
+  readonly isShown: boolean;
+  /** False where only a reading with other attributes has it, or none. */
+  readonly isInDocument: boolean;
+  /** Of an image, the folders it is looked for in, in each reading that shows it. */
+  readonly folders?: { readonly html: ReadonlySet<string>; readonly pdf: ReadonlySet<string> };
+}
+
+/** The uses of a document by the file they stand in. */
+export type UsesByFile = ReadonlyMap<string, readonly FoundUse[]>;
+
+/** What opens a use of an attribute, up to the end of its name. */
+const OPENER = /(\\)?\{(?:(set|counter2?):!?)?([\p{Alphabetic}\p{N}\p{Pc}][\p{Alphabetic}\p{N}\p{Pc}-]*)/gu;
+const BRACE = /\}/g;
+
+const INCLUDE = 'include::';
+
+/** The names a render sets for its format. */
+const FORMAT = /^(?:backend|basebackend|filetype)-/;
+
+type Placed = Pick<FoundUse, 'file' | 'line' | 'whole' | 'place'>;
+
+const rangeOf = ({ from, to }: TextRange): TextRange => ({ from, to });
+
+/** Behind what goes on from one place to another, of which nothing counts that stands in another file or copy. */
+const endOf = (first: Place, last: Place): number => (last.file === first.file && last.repeat === first.repeat ? last.to : first.to);
+
+const placedAt = (whole: Place, place: TextRange): Placed => ({ file: whole.file, line: whole.line, whole: rangeOf(whole), place: rangeOf(place) });
+
+/** Names a use among all of a document. */
+const nameOfUse = ({ kind, place, file }: Pick<FoundUse, 'kind' | 'place' | 'file'>): string => `${kind} ${place.from} ${file}`;
+
+type Folders = NonNullable<FoundUse['folders']>;
+
+const union = (one: ReadonlySet<string>, other: ReadonlySet<string>): ReadonlySet<string> => ([...other].every((item) => one.has(item)) ? one : new Set([...one, ...other]));
+
+const asSets = ({ html, pdf }: ImageFolders): { readonly folders: Folders } => ({ folders: { html: new Set([html]), pdf: new Set([pdf]) } });
+
+const NO_FOLDERS: Folders = { html: new Set(), pdf: new Set() };
+
+const textIn = (texts: ReadonlyMap<string, string>, file: string): string => texts.get(file) ?? '';
+
+/** Collects uses, each place once. */
+class UseCollector {
+  private readonly found = new Map<string, FoundUse>();
+
+  /**
+   * Adds a use.
+   *
+   * @param use - The next one.
+   */
+  add(use: FoundUse): void {
+    const key = nameOfUse(use);
+    const before = this.found.get(key);
+    if (before === undefined) {
+      this.found.set(key, use);
+      return;
+    }
+    // The document as it is comes before other settings, and what is shown before what is not. A text that is replaced
+    // twice, as the title of a section for its id and for the page, needs one value.
+    const isBetter = before.isInDocument === use.isInDocument && (use.isShown || !before.isShown) && typeof before.value !== 'string' && typeof use.value === 'string';
+    if (isBetter) this.found.set(key, use);
+    else if (before.folders !== undefined && use.folders !== undefined) this.found.set(key, { ...before, folders: { html: union(before.folders.html, use.folders.html), pdf: union(before.folders.pdf, use.folders.pdf) } });
+  }
+
+  /** All of them, by file and in the order they stand there. */
+  get byFile(): UsesByFile {
+    const files = new Map<string, FoundUse[]>();
+    for (const use of this.found.values()) {
+      const uses = files.get(use.file);
+      if (uses === undefined) files.set(use.file, [use]);
+      else uses.push(use);
+    }
+    return new Map([...files].map(([file, uses]) => [file, uses.toSorted((one, other) => one.place.from - other.place.from)]));
+  }
+}
+
+const KINDS: Readonly<Record<AttributeUse['kind'], FoundUse['kind']>> = { reference: 'reference', set: 'definition', counter: 'definition', condition: 'condition' };
+
+/** The images in a stretch of a file as it is written, which starts at an offset. */
+function* imagesIn(text: string, start: number): Generator<Pick<FoundUse, 'kind' | 'name' | 'whole' | 'place'>> {
+  for (const { whole: [from, to], target } of imagesWritten(text)) yield { kind: 'image', name: text.slice(...target), whole: { from: start + from, to: start + to }, place: { from: start + target[0], to: start + target[1] } };
+}
+
+/** Takes the uses of one reading out of it. */
+class ReadingUses {
+  private readonly isCompatible: boolean;
+
+  constructor(private readonly reading: Reading, private readonly texts: ReadonlyMap<string, string>, private readonly take: (use: Omit<FoundUse, 'isInDocument'>) => void) {
+    this.isCompatible = reading.attributes.has('compat-mode');
+  }
+
+  *read(pace: Pace): Generator<void, void> {
+    for (const event of this.reading.events) {
+      pace.count();
+      if (pace.isDue()) yield;
+      switch (event.type) {
+        case 'use': {
+          this.addAll(event.uses, event.isRead);
+          if (event.folders !== undefined) this.addWritten(event, event.folders);
+          break;
+        }
+        case 'entry': {
+          const { from } = event.place;
+          this.add({ kind: 'definition', name: event.name, ...placedAt(event.place, event.namePlace), whole: { from, to: endOf(event.place, event.end) }, value: event.value }, true);
+          break;
+        }
+        case 'image': {
+          this.add({ kind: 'image', name: event.target, ...placedAt(event.place, event.targetPlace), ...asSets(event.folders) }, true);
+          break;
+        }
+        case 'include': {
+          this.addInclude(event.place);
+          break;
+        }
+        default:
+      }
+    }
+    for (const text of this.reading.markup) {
+      pace.count((text.uses?.length ?? 0) % LINES_IN_STEP);
+      if (pace.isDue()) yield;
+      yield* inParts(text.uses ?? [], pace, (uses) => { this.addAll(uses, text.isShown); });
+      yield* this.addImages(text, pace);
+    }
+  }
+
+  private add(use: Omit<FoundUse, 'isShown' | 'isInDocument'>, isShown: boolean): void {
+    this.take({ ...use, isShown });
+  }
+
+  private addAll(uses: readonly AttributeUse[], isShown: boolean): void {
+    for (const { kind, name, place, namePlace, value, isSetInPdf, isLeftOut } of uses) {
+      this.add({ kind: KINDS[kind], name, ...placedAt(place, namePlace), ...(value !== undefined && { value }), ...(isSetInPdf && { isSetInPdf }) }, isShown && isLeftOut === undefined);
+    }
+  }
+
+  private textBetween({ file, from }: Place, { to }: Pick<TextRange, 'to'>): string {
+    return textIn(this.texts, file).slice(from, to);
+  }
+
+  private addInclude(place: Place): void {
+    const written = this.textBetween(place, place);
+    const target = written.slice(INCLUDE.length, written.indexOf('['));
+    const from = place.from + INCLUDE.length;
+    this.add({ kind: 'include', name: target, ...placedAt(place, { from, to: from + target.length }) }, true);
+  }
+
+  /** Adds the images in lines that give an attribute its value. */
+  private addWritten({ place: first, end: last, isRead }: UseEvent, folders: ImageFolders): void {
+    for (const image of imagesIn(this.textBetween(first, { to: endOf(first, last) }), first.from)) this.add({ ...image, file: first.file, line: first.line, ...asSets(folders) }, isRead);
+  }
+
+  private *addImages({ folders, foldersInPassed = folders, lines, substitutions, isShown }: MarkupText, pace: Pace): Generator<void, void> {
+    if (folders === undefined || foldersInPassed === undefined || !substitutions.includes('macros')) return;
+    const whole = lines.map(({ text }) => text).join('\n');
+    const { around, read } = passthroughsIn(whole, this.isCompatible);
+    const images = [...imagesWritten(around)].map((image) => ({ ...image, places: folders }));
+    for (const { range: [from, to] } of read) for (const image of imagesWritten(whole.slice(0, to + 1), from)) images.push({ ...image, places: foldersInPassed });
+    const ranges = rangesOf(lines);
+    for (const { whole: [at, end], target: [from, to], places } of images) {
+      pace.count();
+      if (pace.isDue()) yield;
+      const line = rangeAt(ranges, at);
+      const { source } = lines[line];
+      const [start, behind] = ranges[line];
+      // A list can go on in the lines below, but what is changed stands in front of it.
+      const place = ownPlaceOf(source, at - start, Math.min(end, behind - 1) - start);
+      const targetPlace = ownPlaceOf(source, from - start, to - start);
+      if (place !== null && targetPlace !== null) this.add({ kind: 'image', name: whole.slice(from, to), ...placedAt(place, targetPlace), ...asSets(places) }, isShown);
+    }
+  }
+}
+
+/** What the uses of a line have in common that no reading shows. */
+const UNREAD = { isShown: false, isInDocument: false } as const;
+
+/** The attributes in a line by its text alone, outside its passthroughs. */
+function* attributesWritten({ text, from: start }: SourceLine): Generator<Pick<FoundUse, 'kind' | 'name' | 'whole' | 'place' | 'value'>> {
+  if (!text.includes('{')) return;
+  const { all } = passthroughsIn(text, false);
+  const closing = nextOf(text, BRACE);
+  for (const { index, 0: opener, 1: backslash, 2: directive, 3: name } of text.matchAll(OPENER)) {
+    const behind = index + opener.length;
+    const end = closing(behind);
+    if (end === undefined) return;
+    if (backslash !== undefined || rangeAt(all, index) !== -1 || !(directive === undefined ? end[0] === behind : ':!}'.includes(text.charAt(behind)))) continue;
+    const ranges = { whole: { from: start + index, to: start + end[1] }, place: { from: start + behind - name.length, to: start + behind } };
+    yield { kind: directive === undefined ? 'reference' : 'definition', name, ...ranges };
+  }
+}
+
+/** What a line uses that no reading shows, by its text alone: an author can show it. */
+function* usesWritten(line: SourceLine, file: string): Generator<FoundUse> {
+  const { text, number, from: start } = line;
+  const all = { file, line: number, ...UNREAD };
+  const whole = { from: start, to: start + text.length };
+  const directive = directiveOf(text);
+  if (directive?.isEscaped === false && directive.target !== '') {
+    let from = start + directive.name.length + 2;
+    const isInclude = directive.name === 'include';
+    for (const name of isInclude ? [directive.target] : directive.target.split(/[+,]/)) {
+      if (name !== '') yield { ...all, kind: isInclude ? 'include' : 'condition', name, whole, place: { from, to: from + name.length } };
+      from += name.length + 1;
+    }
+  }
+  const entry = entryOf(text);
+  if (entry !== null) {
+    const isUnset = /^!|!$/.test(entry.name);
+    const from = start + (entry.name.startsWith('!') ? 2 : 1);
+    const name = entry.name.replace(/^!|!$/, '');
+    yield { ...all, kind: 'definition', name: name.toLowerCase(), whole, place: { from, to: from + name.length }, value: isUnset ? null : entry.value };
+  }
+  for (const use of attributesWritten(line)) yield { ...all, ...use };
+  const macro = blockMacroOf(text);
+  if (macro?.name === 'image') yield { ...all, kind: 'image', name: macro.target, whole, place: { from: start + macro.start - 1 - macro.target.length, to: start + macro.start - 1 } };
+  for (const image of imagesIn(text, start)) yield { ...all, ...image };
+}
+
+/** Adds what lines of a file use that no reading shows. */
+function addWritten(collector: UseCollector, lines: readonly SourceLine[], file: string): void {
+  for (const line of lines) for (const use of usesWritten(line, file)) collector.add(use);
+}
+
+/**
+ * What to tell a document for one render alone, where some answers name the format of another one than the attributes it
+ * starts with: no page is written for both, so that no image is looked for in the folder it would have then.
+ */
+function answersOfOneRender({ answers, attributes }: Reading): ConditionAnswers | null {
+  if (![...answers].some(([name, answer]) => answer === true && FORMAT.test(name))) return null;
+  const others = [...attributes.keys()].filter((name) => FORMAT.test(name) && answers.get(name) !== true);
+  return others.length === 0 ? null : new Map([...answers, ...others.map((name) => [name, false] as const)]);
+}
+
+/** The readings of a document in every setting, and the texts of its files. */
+export interface UseSource extends SettingSource {
+  /** The name of the document. */
+  readonly file: string;
+  /** What its conditions are told as it is. */
+  readonly answers?: ConditionAnswers;
+  /** The text of every file that was read, by its name. */
+  readonly texts: ReadonlyMap<string, string>;
+}
+
+/** How many lines are looked up in the time it takes to read one. */
+const LINES_LOOKED_UP_AS_ONE = 20;
+
+const isUnread = (kind: LineKind | undefined): boolean => kind === undefined || kind === 'skipped' || kind === 'unread';
+
+/**
+ * Finds what all files of a document define and use, in every setting of its conditions.
+ *
+ * @param source - Reads the document.
+ * @returns Each place once, by its file. A value is that of the first reading with the place, which is the document as it
+ *   is where that has it. Between two steps something else may run.
+ */
+export function* usesInEverySetting(source: UseSource): Generator<void, UsesByFile> {
+  const { file, answers = NO_ANSWERS, texts } = source;
+  const pace = new Pace();
+  const collector = new UseCollector();
+  /** By the files of the document, the lines that no reading has shown so far. */
+  const unread = new Map<string, readonly SourceLine[]>();
+  const add = (reading: Reading, isInDocument: boolean, asTaken: (use: FoundUse) => FoundUse | null = (use) => use): Generator<void, void> => new ReadingUses(reading, texts, (use) => {
+    const taken = asTaken({ ...use, isInDocument });
+    if (taken !== null) collector.add(taken);
+  }).read(pace);
+  // What is needed of a reading is taken before the next one is made, as each can be large.
+  yield* takeEverySetting(source, answers, file, function* (reading, isDocument) {
+    const ofOneRender = answersOfOneRender(reading);
+    if (ofOneRender === null) yield* add(reading, isDocument);
+    else {
+      yield* add(reading, isDocument, (use) => (use.folders === undefined ? use : { ...use, folders: NO_FOLDERS }));
+      yield* add(yield* source.read(ofOneRender, reading), false, (use) => (use.folders === undefined ? null : { ...use, folders: { html: NO_FOLDERS.html, pdf: use.folders.pdf } }));
+    }
+    if (isDocument) for (const name of reading.lines.keys()) unread.set(name, linesOf(textIn(texts, name), name));
+    for (const [name, lines] of unread) {
+      const kinds = kindsIn(reading, name);
+      pace.count(1 + lines.length / LINES_LOOKED_UP_AS_ONE);
+      if (pace.isDue()) yield;
+      unread.set(name, lines.filter(({ number }) => isUnread(kinds[number - 1])));
+    }
+  });
+  for (const [name, lines] of unread) {
+    pace.count(lines.length % LINES_IN_STEP);
+    if (pace.isDue()) yield;
+    yield* inParts(lines, pace, (part) => { addWritten(collector, part, name); });
+  }
+  return collector.byFile;
+}
