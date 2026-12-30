@@ -120,7 +120,7 @@ let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
 const defaultRenderMermaid: DiagramRenderer = async (source) => {
-  const mermaid = await loadMermaid();
+  const mermaid = await loadMermaid(source);
   mermaid.initialize(buildPreviewMermaidConfig());
   mermaidRenderSequence += 1;
   const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source);

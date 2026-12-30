@@ -3,7 +3,7 @@ import { loadMermaid } from '@/workers/shims/mermaid-engine';
 
 /** What the real engine draws: the texts of the diagram, and how wide it is. */
 async function draw(source: string): Promise<{ texts: string[]; width: number; markup: string }> {
-  const mermaid = await loadMermaid();
+  const mermaid = await loadMermaid(source);
   mermaid.initialize(buildPreviewMermaidConfig());
   const { svg, width } = await mermaid.render('test', source);
   const texts = [...svg.matchAll(/<text\b[^>]*>([\S\s]*?)<\/text>/g)].map(([, text]) =>
@@ -44,7 +44,7 @@ describe('loadMermaid', () => {
   it('leaves the icons out of the first diagram of a page, whichever it is', async () => {
     jest.resetModules();
     const fresh = await import('@/workers/shims/mermaid-engine');
-    const engines = await Promise.all([fresh.loadMermaid(), fresh.loadMermaid()]);
+    const engines = await Promise.all([fresh.loadMermaid('mindmap'), fresh.loadMermaid('mindmap')]);
 
     for (const mermaid of engines) {
       const { svg } = await mermaid.render('first', 'kanban\n  todo[To do]\n    a[Card]@{ icon: mdi-check }');
@@ -58,8 +58,8 @@ describe('loadMermaid', () => {
     jest.doMock('mermaid', () => ({ __esModule: true, default: { registerPlugins } }));
     const fresh = await import('@/workers/shims/mermaid-engine');
 
-    await expect(fresh.loadMermaid()).rejects.toThrow('offline');
-    await expect(fresh.loadMermaid()).resolves.toEqual({ registerPlugins });
+    await expect(fresh.loadMermaid('mindmap')).rejects.toThrow('offline');
+    await expect(fresh.loadMermaid('mindmap')).resolves.toEqual({ registerPlugins });
     jest.dontMock('mermaid');
   });
 
@@ -91,7 +91,9 @@ describe('loadMermaid', () => {
     ['class type', 'classDiagram\n  class Map~K*, V*~', 'Map&lt;K*, V*&gt;'],
     ['class annotation', 'classDiagram\n  class A {\n    <<f *a, *b>>\n  }', '«f *a, *b»'],
     ['class note', String.raw`classDiagram
-  note "f(*a, *b)\nx* y*"`, 'f(*a, *b) x* y*'],
+  note "f(*a, *b)\nx * y"`, 'f(*a, *b) x * y'],
+    ['state that begins with a minus', 'stateDiagram-v2\n  s1: - 5 V', '- 5 V'],
+    ['relation that begins with a dash', 'erDiagram\n  A ||--o{ B : "- has"', '- has'],
     ['entity attribute', 'erDiagram\n  A {\n    string _user_id\n  }', '_user_id'],
     ['group of entities', 'erDiagram\n  subgraph s["f(*a, *b)"]\n    A\n  end', 'f(*a, *b)'],
     ['swimlane', 'swimlane-beta\n  subgraph s[Lane]\n    A["f(*a, *b)"]\n  end', 'f(*a, *b)'],
@@ -150,7 +152,20 @@ describe('loadMermaid', () => {
     expect(sketched.length).toBeGreaterThan(2 * markup.length);
   });
 
+  it('draws a Markdown label without marks', async () => {
+    const { texts } = await draw('flowchart LR\n  A["`plain words`"]');
+
+    expect(texts).toEqual(['plain words']);
+  });
+
+  it('draws emphasis over a line end', async () => {
+    const { markup } = await draw('flowchart LR\n  A["`**one\ntwo** three`"]');
+
+    expect(markup).not.toContain('*');
+    expect(markup.match(/font-weight="bold">(?:one|two)</g)).toHaveLength(2);
+  });
+
   it('hands out the same engine every time', async () => {
-    expect(await loadMermaid()).toBe(await loadMermaid());
+    expect(await loadMermaid('mindmap')).toBe(await loadMermaid('mindmap'));
   });
 });

@@ -6,9 +6,8 @@ describe('writeEmphasis', () => {
     String.raw`already \*args, \_kwargs`,
     '`f(*args, **kwargs)`',
     '<a href="https://x.test/*a*?_b_">site</a>',
-    '- one',
-    '* one',
-    '  * nested',
+    '- one\n- two',
+    '* one\n  * nested',
   ])('leaves %s as it is', (text) => {
     expect(writeEmphasis(text)).toBe(text);
   });
@@ -20,6 +19,8 @@ describe('writeEmphasis', () => {
     ['**a *b* c**', '<b>a <i>b</i> c</b>'],
     ['**a _b_ c**', '<b>a <i>b</i> c</b>'],
     ['x*y*z', 'x<i>y</i>z'],
+    ['x***y***z', 'x<i><b>y</b></i>z'],
+    ['*a _b*', String.raw`<i>a \_b</i>`],
     ['foo **b**bar', 'foo <b>b</b>bar'],
     ['("**quoted**")', '("<b>quoted</b>")'],
     ['*a, *b c*', String.raw`\*a, <i>b c</i>`],
@@ -27,7 +28,8 @@ describe('writeEmphasis', () => {
     ['*bold** x', String.raw`<i>bold</i>\* x`],
     ['*a **b*', String.raw`\*a \*<i>b</i>`],
     ['**a** *b', String.raw`<b>a</b> \*b`],
-    ['* *a* b', '* <i>a</i> b'],
+    ['* *a* b\n* c', '* <i>a</i> b\n* c'],
+    ['**one\ntwo** three', '<b>one\ntwo</b> three'],
     ['`*` *a*', '`*` <i>a</i>'],
     ['[a *b*](https://x.test/*c*) *d*', '[a <i>b</i>](https://x.test/*c*) <i>d</i>'],
     ['*a [b* c](x)', String.raw`\*a [b\* c](x)`],
@@ -52,9 +54,19 @@ describe('writeEmphasis', () => {
     expect(writeEmphasis(text)).toBe(expected);
   });
 
-  it.each(['<br>', '<br/>', '\n', '\r\n', String.raw`\n`])('reads each line on its own when they are separated by %j', (end) => {
-    expect(writeEmphasis(`f(*a, *b)${end}x* **(bold)** y*${end}* item`)).toBe(
-      String.raw`f(\*a, \*b)` + end + String.raw`x\* <b>(bold)</b> y\*` + end + '* item',
-    );
+  it.each(['<br>', '<br/>', '\n', '\r\n'])('reads emphasis over a line that ends with %j', (end) => {
+    expect(writeEmphasis(`a **b${end}c** d${end}**(e)**`)).toBe('a <b>b\nc</b> d\n<b>(e)</b>');
+  });
+
+  it.each(['\n\n', '\n \n', '\n* ', '<br>- '])('ends emphasis where %j begins something new', (end) => {
+    expect(writeEmphasis(`*a${end}b*`)).toBe(String.raw`\*a` + end.replace('<br>', '\n') + String.raw`b\*`);
+  });
+
+  it.each([
+    ['- 5 V', String.raw`\- 5 V`],
+    ['* 2', String.raw`\* 2`],
+    ['- _a: *b*', String.raw`\- \_a: <i>b</i>`],
+  ])('keeps the mark before the single line %s', (text, expected) => {
+    expect(writeEmphasis(text)).toBe(expected);
   });
 });

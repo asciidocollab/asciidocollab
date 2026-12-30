@@ -67,7 +67,7 @@ export function buildPreviewMermaidConfig(): InitializeConfig {
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
 const defaultMermaidRenderer: MermaidRenderer = async (config, source) => {
-  const mermaid = await loadMermaid();
+  const mermaid = await loadMermaid(source);
   mermaid.initialize(config);
   const { svg } = await mermaid.render(RENDER_TARGET_ID, source);
   return svg;
