@@ -1,10 +1,46 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { UserId, ChangePasswordUseCase } from '@asciidocollab/domain';
 import { buildPasswordPolicy } from '../../../services/password-policy';
 import { requestContextFrom } from '../../../lib/request-context';
 import { requestLogger } from '../../../lib/request-logger';
 import '../../../types/session';
 import type { ChangePasswordDto, AuthSuccessResponseDto, AuthErrorResponseDto } from '@asciidocollab/shared';
+
+/** How long the answer to a password change waits for the mail about it. */
+const MAIL_WAIT_MS = 5000;
+
+/**
+ * Mails the user that their password was changed. The change is already stored, so a mail server that
+ * fails is only logged, and one that does not respond is waited for only briefly: answering with an
+ * error, or not at all, would make the user try again with a password that no longer works. It is waited
+ * for at all because the server stops only once every request is answered, so the mail still goes out.
+ *
+ * @param request - The request that changed the password.
+ * @param userId - Whose password was changed.
+ */
+async function announcePasswordChange(request: FastifyRequest, userId: UserId): Promise<void> {
+  const { repos, services, config } = request.server;
+  const logFailure = (error: unknown) => {
+    request.log.error(
+      { err: error, userId: userId.value },
+      'The password was changed, but the mail that says so could not be sent.',
+    );
+  };
+  try {
+    const user = await repos.user.findById(userId);
+    if (!user) return;
+    const { subject, html } = config.auth.email.templates.passwordChanged;
+    const sent = services.emailSender.send(user.email.value, subject, html).catch(logFailure);
+    let timer: NodeJS.Timeout | undefined;
+    const waitedLongEnough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, MAIL_WAIT_MS);
+    });
+    await Promise.race([sent, waitedLongEnough]);
+    clearTimeout(timer);
+  } catch (error) {
+    logFailure(error);
+  }
+}
 
 /**
  * Registers the password change route.
@@ -36,6 +72,7 @@ export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
       } satisfies AuthErrorResponseDto);
     }
 
+    const userId = UserId.create(request.session.userId);
     const { currentPassword, newPassword } = request.body;
 
     const historyDepth = app.config.auth.password.historyDepth;
@@ -52,7 +89,7 @@ export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
     );
 
     const result = await useCase.execute(
-      UserId.create(request.session.userId),
+      userId,
       currentPassword,
       newPassword,
       historyDepth,
@@ -85,14 +122,7 @@ export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
       } satisfies AuthErrorResponseDto);
     }
 
-    const user = await request.server.repos.user.findById(UserId.create(request.session.userId));
-    if (user) {
-      await request.server.services.emailSender.send(
-        user.email.value,
-        request.server.config.auth.email.templates.passwordChanged.subject,
-        request.server.config.auth.email.templates.passwordChanged.html,
-      );
-    }
+    await announcePasswordChange(request, userId);
 
     return reply.status(200).send({ message: 'Password changed' } satisfies AuthSuccessResponseDto);
   });

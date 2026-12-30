@@ -20,10 +20,15 @@ export function useTouchedFields<T extends string>(allFields: readonly T[]) {
     setTouched(all);
   }
 
+  /** Forgets every interaction, for a form that was sent and emptied. */
+  function untouchAll() {
+    setTouched({});
+  }
+
   /** Returns true if the given field has been touched. */
   function isTouched(field: T): boolean {
     return touched[field] === true;
   }
 
-  return { touch, touchAll, isTouched };
+  return { touch, touchAll, untouchAll, isTouched };
 }

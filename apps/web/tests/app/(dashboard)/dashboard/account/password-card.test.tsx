@@ -75,6 +75,7 @@ describe('PasswordCard', () => {
     });
     expect(await screen.findByRole('status')).toHaveTextContent(/password updated/i);
     expect(screen.getByLabelText('New password')).toHaveValue('');
+    expect(screen.queryAllByRole('alert')).toEqual([]);
   });
 
   test('marks all fields touched on an invalid submit without calling the API', async () => {

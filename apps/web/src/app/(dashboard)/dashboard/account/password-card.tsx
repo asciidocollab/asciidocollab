@@ -33,7 +33,7 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const successTimerReference = useRef<ReturnType<typeof setTimeout>>(null);
-  const { touch, touchAll, isTouched } = useTouchedFields(FIELDS);
+  const { touch, touchAll, untouchAll, isTouched } = useTouchedFields(FIELDS);
 
   const schema = useMemo(
     () =>
@@ -74,6 +74,7 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
+        untouchAll();
         if (successTimerReference.current) clearTimeout(successTimerReference.current);
         setSuccessMessage("Password updated");
         successTimerReference.current = setTimeout(() => setSuccessMessage(null), 3000);

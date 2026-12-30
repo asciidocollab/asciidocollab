@@ -26,6 +26,15 @@ describe('useTouchedFields', () => {
     }
   });
 
+  test('untouchAll forgets the fields that were touched', () => {
+    const { result } = renderHook(() => useTouchedFields(ALL_FIELDS));
+    act(() => { result.current.touchAll(); });
+    act(() => { result.current.untouchAll(); });
+    for (const field of ALL_FIELDS) {
+      expect(result.current.isTouched(field)).toBe(false);
+    }
+  });
+
   test('touch is idempotent', () => {
     const { result } = renderHook(() => useTouchedFields(ALL_FIELDS));
     act(() => {
