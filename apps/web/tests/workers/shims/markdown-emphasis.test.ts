@@ -52,7 +52,7 @@ describe('writeEmphasis', () => {
     expect(writeEmphasis(text)).toBe(expected);
   });
 
-  it.each(['<br>', '<br/>', '\n', '\r\n'])('reads each line on its own when they are separated by %j', (end) => {
+  it.each(['<br>', '<br/>', '\n', '\r\n', String.raw`\n`])('reads each line on its own when they are separated by %j', (end) => {
     expect(writeEmphasis(`f(*a, *b)${end}x* **(bold)** y*${end}* item`)).toBe(
       String.raw`f(\*a, \*b)` + end + String.raw`x\* <b>(bold)</b> y\*` + end + '* item',
     );

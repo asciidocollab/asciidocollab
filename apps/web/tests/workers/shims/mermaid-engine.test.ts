@@ -96,6 +96,11 @@ describe('loadMermaid', () => {
     ['swimlane', 'swimlane-beta\n  subgraph s[Lane]\n    A["f(*a, *b)"]\n  end', 'f(*a, *b)'],
     ['flowchart label in Markdown', 'flowchart LR\n  A["`f(*a, *b)`"]', 'f(*a, *b)'],
     ['architecture service', 'architecture-beta\n  service a(server)["f(*a, *b)"]', 'f(*a, *b)'],
+    ['block', 'block-beta\n  a["`f(*a, *b)`"]', 'f(*a, *b)'],
+    ['sequence message', 'sequenceDiagram\n  A->>B: "`f(*a, *b)`"', 'f(*a, *b)'],
+    ['timeline', 'timeline\n  2026 : "`f(*a, *b)`"', 'f(*a, *b)'],
+    ['title', '---\ntitle: "\\"`f(*a, *b)`\\""\n---\nflowchart LR\n  A', 'f(*a, *b)'],
+    ['ZenUML comment', 'zenuml\n  // f(*a, *b)\n  A.run()', 'f(*a, *b)'],
     ['label with inline code', 'stateDiagram-v2\n  s1: call `f(*args, **kwargs)`', 'call  f(*args, **kwargs)'],
     ['label that is no Markdown', '---\nconfig:\n  class:\n    markdownAlwaysOn: false\n---\nclassDiagram\n  class A{\n    +f(*args)\n  }', '+f(*args)'],
   ])('keeps the marks that are no emphasis in a %s', async (_name, source, expected) => {

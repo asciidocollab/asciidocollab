@@ -88,6 +88,8 @@ describe('solidifyMermaidColors', () => {
     ['a negative hue', 'fill:hsl(-120, 100%, 50%)', 'fill:#0000ff'],
     ['a translucent hue, keeping its transparency', 'fill:hsla(-120, 100%, 50%, 0.5)', 'fill:#0000ff;fill-opacity:0.5'],
     ['an alpha in percent', 'stroke:rgba(0, 0, 0, 25%)', 'stroke:#000000;stroke-opacity:0.25'],
+    ['a colour with two digits of alpha', 'fill:#ff000080', 'fill:#ff0000;fill-opacity:0.502'],
+    ['a colour with one digit of alpha', 'stroke: #F008 !important', 'stroke: #ff0000 !important;stroke-opacity:0.533 !important'],
   ])('writes %s in hexadecimal', (_label, declaration, written) => {
     expect(solidifyMermaidColors(svg(`<style>.edgeLabel rect{${declaration};}</style>`))).toBe(
       svg(`<style>.edgeLabel rect{${written};}</style>`),
@@ -100,13 +102,25 @@ describe('solidifyMermaidColors', () => {
     );
   });
 
+  it('writes a paint that is transparent as none, which is all prawn-svg knows', () => {
+    expect(
+      solidifyMermaidColors(svg('<style>.a{stroke:transparent;}</style><circle fill="transparent" stroke="transparent"/><text>fill:transparent #ff000080</text>')),
+    ).toBe(svg('<style>.a{stroke:none;}</style><circle fill="none" stroke="none"/><text>fill:transparent #ff000080</text>'));
+  });
+
+  it('writes an attribute colour with digits of alpha', () => {
+    expect(solidifyMermaidColors(svg('<path stroke="#00f8" fill="#ff000000"/>'))).toBe(
+      svg('<path stroke="#0000ff" stroke-opacity="0.533" fill="#ff0000" fill-opacity="0"/>'),
+    );
+  });
+
   it('multiplies an attribute colour\'s alpha into the opacity the tag already has', () => {
     expect(solidifyMermaidColors(svg('<rect fill="rgba(1, 2, 3, 0.5)" fill-opacity="0.8" stroke="hsla(0, 100%, 50%, 1)"/>'))).toBe(
       svg('<rect fill="#010203" fill-opacity="0.4" stroke="#ff0000" stroke-opacity="1"/>'),
     );
   });
 
-  it.each(['#e8e8e8', 'rgb(1, 2, 3)', 'transparent', 'rgba(var(--ink), 0.5)', 'hsl(var(--ink))'])('leaves %s as it is', (color) => {
+  it.each(['#e8e8e8', 'rgb(1, 2, 3)', '#abc', 'url(#abcd)', 'rgba(var(--ink), 0.5)', 'hsl(var(--ink))'])('leaves %s as it is', (color) => {
     const markup = svg(`<rect fill="${color}"/>`);
     expect(solidifyMermaidColors(markup)).toBe(markup);
   });

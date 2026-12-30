@@ -57,6 +57,12 @@ const STROKE_OPACITY_ATTRIBUTE_RE = /(?<=\s)stroke-opacity="([^"]*)"/;
 /** Any other colour written with such a function. */
 const COLOR_FUNCTION_RE = /\b(rgba|hsla?)\(([^()]*)\)/g;
 
+/** A fill or stroke that paints nothing, which prawn-svg knows only as `none`. */
+const TRANSPARENT_PAINT_RE = /(?<![\w-])(fill|stroke)(="|:[ \t]*)transparent\b/g;
+
+/** A colour in hexadecimal digits that has an alpha of its own, in one or two digits. */
+const HEX_ALPHA_RE = /(?<=\b(?:fill|stroke|color)(?:="|:[ \t]*))#([\da-f]{8}|[\da-f]{4})\b/gi;
+
 /** A colour as `#rrggbb` and the alpha it was written with (1 when none). */
 interface ReadColor {
   readonly hex: string;
@@ -100,7 +106,8 @@ function readColor(name: string, list: string): ReadColor | null {
 }
 
 /**
- * Write mermaid's `rgba(…)`, `hsl(…)` and `hsla(…)` colours as `#rrggbb` for the exported PDF.
+ * Write mermaid's `rgba(…)`, `hsl(…)`, `hsla(…)` and `#rrggbbaa` colours as `#rrggbb` for the exported PDF, and
+ * `transparent` as `none`.
  *
  * Prawn-svg reads none of these forms and paints a colour it cannot read black, so the pale box behind
  * the text on an arrow came out black with the text hidden in it. A translucent fill or stroke keeps its
@@ -130,8 +137,18 @@ function solidifyPaintAttribute(tag: string, property: string, paint: RegExp, op
   return tag.replace(paint, `${property}="${color.hex}"`).replace(opacity, `${property}-opacity="${combined}"`);
 }
 
+/** Writes the digits of a colour such as `#ff000080` as `rgba(…)`. */
+function spellOut(digits: string): string {
+  const pairs = digits.length === 4 ? [...digits].map((digit) => digit + digit) : (digits.match(/../g) ?? []);
+  const [red, green, blue, alpha] = pairs.map((pair) => Number.parseInt(pair, 16));
+  return `rgba(${red}, ${green}, ${blue}, ${Number((alpha / 255).toFixed(3))})`;
+}
+
 /** Writes the colours of one `<style>` element or tag as `#rrggbb`. */
-function solidifyColorsIn(markup: string): string {
+function solidifyColorsIn(written: string): string {
+  const markup = written
+    .replaceAll(TRANSPARENT_PAINT_RE, '$1$2none')
+    .replaceAll(HEX_ALPHA_RE, (_color, digits: string) => spellOut(digits));
   const css = markup.replaceAll(CSS_PAINT_RE, (paint, property: string, separator: string, name: string, list: string, important: string | undefined) => {
     const color = readColor(name, list);
     if (color === null) return paint;
@@ -147,9 +164,9 @@ function solidifyColorsIn(markup: string): string {
       STROKE_ATTRIBUTE_RE,
       STROKE_OPACITY_ATTRIBUTE_RE,
     );
-  return painted.replaceAll(COLOR_FUNCTION_RE, (written, name: string, list: string) => {
+  return painted.replaceAll(COLOR_FUNCTION_RE, (paint, name: string, list: string) => {
     const color = readColor(name, list);
-    if (color === null) return written;
+    if (color === null) return paint;
     if (color.alpha === 1) return color.hex;
     const channels = [1, 3, 5].map((start) => Number.parseInt(color.hex.slice(start, start + 2), 16));
     return toHex(channels.map((channel) => channel * color.alpha + 255 * (1 - color.alpha)));

@@ -6,8 +6,8 @@
 /** Letters, digits and everything else that is neither blank nor punctuation. */
 const WORD_RE = /[^\s\p{P}\p{S}]/u;
 
-/** What separates the lines of a label; emphasis stays within its line. */
-const LINE_END_RE = /(<br\s*\/?>|\r\n?|\n)/i;
+/** What separates the lines of a label, a written `\n` too; emphasis stays within its line. */
+const LINE_END_RE = /(<br\s*\/?>|\r\n?|\n|\\n)/i;
 
 /** The start of a list item, whose mark is no emphasis. */
 const BULLET_RE = /^[\t ]*[*-] +(?=\S)/;
@@ -102,10 +102,11 @@ function writeLine(line: string): string {
  * @returns The same label, which every Markdown reader now reads alike.
  */
 export function writeEmphasis(label: string): string {
+  // Every other part is what separates two lines.
   return label
     .split(LINE_END_RE)
-    .map((line) => {
-      if (/^(?:<br|[\n\r])/i.test(line)) return line;
+    .map((line, index) => {
+      if (index % 2 === 1) return line;
       const bullet = BULLET_RE.exec(line)?.[0] ?? '';
       return bullet + writeLine(line.slice(bullet.length));
     })
