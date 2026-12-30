@@ -16,7 +16,7 @@ import { writeEmphasis } from './markdown-emphasis';
 type InlineSpans = NonNullable<Parameters<DiagramPlugin['render']>[2]['inline']>;
 
 /** The dash of a private member of a class, where Markdown would begin a list; a list has more lines. */
-const PRIVATE_MEMBER_RE = /^(\s*)-(?= [^\n]*$)/;
+const PRIVATE_MEMBER_RE = /^(\s*)-(?= )(?![\S\s]*(?:<br|\n))/i;
 
 /** Has mermaid lay out each Markdown label with its emphasis worked out. */
 function readingEmphasis({ label }: InlineSpans, diagram: string): Pick<InlineSpans, 'label'> {

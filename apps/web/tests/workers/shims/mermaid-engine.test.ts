@@ -119,6 +119,12 @@ describe('loadMermaid', () => {
     expect(texts.join(' ')).toBe('• one ◦ two');
   });
 
+  it.each([String.raw`\n`, '<br>'])('draws a list in a class note when its lines are separated by %s', async (end) => {
+    const { texts } = await draw(`classDiagram\n  note "- one${end}- two"`);
+
+    expect(texts.join(' ')).toBe('• one • two');
+  });
+
   it('keeps an entity with an asterisk in its name inside its group', async () => {
     const { markup } = await draw('erDiagram\n  subgraph s[Shop]\n    "Order *"\n  end');
     const { markup: plain } = await draw('erDiagram\n  subgraph s[Shop]\n    "Order +"\n  end');
