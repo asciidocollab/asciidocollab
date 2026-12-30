@@ -23,11 +23,17 @@ export const STROKE_WIDTH_ELEMENT_RE = /<(rect|line|path|ellipse|circle|polyline
 // an attacker-controlled stream, so the `[^>]*` run cannot be driven into pathological backtracking.
 export const SVG_ROOT_OPEN_RE = /(<svg\b[^>]*>)/;
 
-/** Matches one `<text>` element. The text of a label is escaped, so the first `</text>` closes it. */
-export const TEXT_ELEMENT_RE = /<text\b[^>]*>[\S\s]*?<\/text>/g;
+/**
+ * Matches one `<text>` element with something in it. The text of a label is escaped, so the first
+ * `</text>` closes it; an empty label is a `<text/>`, which has none.
+ */
+export const TEXT_ELEMENT_RE = /<text\b[^>]*(?<!\/)>[\S\s]*?<\/text>/g;
 
 /** Matches the opening tag of a text that is centred on its position, or ends there. */
 export const ANCHORED_TEXT_OPEN_RE = /^<text\b[^>]*\btext-anchor="(?:middle|end)"/;
+
+/** Matches a text that has its position itself, and only tspans without one: a line in several parts. */
+export const POSITIONED_LINE_RE = /^(<text\b[^>]* x="[^>]*>)((?:[^<]|<tspan(?! x=)[^<>]*>|<\/tspan>)*)(<\/text>)$/;
 
 /** Matches what a link adds around the words of a label: its tags, and a title with the tip it shows. */
 export const LABEL_LINK_RE = /<\/?a\b[^<>]*>|<title>[^<]*<\/title>/g;

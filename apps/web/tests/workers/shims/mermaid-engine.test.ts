@@ -78,6 +78,30 @@ describe('loadMermaid', () => {
     expect(texts.join(' ')).not.toContain('*');
   });
 
+  it.each([
+    ['class member', 'classDiagram\n  class A{\n    +f(*args, **kwargs)\n  }', '+f(*args, **kwargs)'],
+    ['class label', 'classDiagram\n  class A["f(int *p, int *q)"]', 'f(int *p, int *q)'],
+    ['class relation', 'classDiagram\n  A "*" --> "1..*" B : f(*a, *b)', 'f(*a, *b)'],
+    ['state', 'stateDiagram-v2\n  s1: f(*a, *b)', 'f(*a, *b)'],
+    ['entity', 'erDiagram\n  A["f(*a, *b)"]', 'f(*a, *b)'],
+    ['requirement', 'requirementDiagram\n  requirement r {\n    id: 1\n    text: "f(*a, *b)"\n  }', 'Text: f(*a, *b)'],
+    ['mind map', 'mindmap\n  A["f(*a, *b)"]', 'f(*a, *b)'],
+    ['kanban', 'kanban\n  todo[To do]\n    a["f(*a, *b)"]', 'f(*a, *b)'],
+  ])('keeps the asterisks that are no emphasis in a %s', async (_name, source, expected) => {
+    const { texts } = await draw(source);
+
+    expect(texts).toContain(expected);
+  });
+
+  it('still draws a relation between names with asterisks', async () => {
+    const { markup } = await draw(
+      'requirementDiagram\n  requirement "a *b, *c" {\n    id: 1\n  }\n  element e {\n    type: x\n  }\n  e - satisfies -> "a *b, *c"',
+    );
+
+    expect(markup).toContain('satisfies');
+    expect(markup).toContain('a *b, *c');
+  });
+
   it('hands out the same engine every time', async () => {
     expect(await loadMermaid()).toBe(await loadMermaid());
   });

@@ -7,15 +7,21 @@
  * (the shim); the on-screen preview keeps mermaid's native output untouched.
  */
 
-import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
+import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, POSITIONED_LINE_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
+
+/** The text of a part of a line, with a blank where the parts are moved apart. */
+function textOf(parts: string): string {
+  return parts.replaceAll(/<tspan dx=[^<>]*>/g, ' ').replaceAll(/<[^<>]*>/g, '');
+}
 
 /** Writes each line of a label as one run of text, without the styles inside it. */
 function joinRuns(element: string): string {
-  return element.replaceAll(
-    STYLED_LINE_RE,
-    (_line, position: string, first: string, rest: string) =>
-      `<tspan${position}>${first}${rest.replaceAll(/<[^<>]*>/g, '')}</tspan>`,
-  );
+  return element
+    .replace(POSITIONED_LINE_RE, (_element, open: string, parts: string, close: string) => open + textOf(parts) + close)
+    .replaceAll(
+      STYLED_LINE_RE,
+      (_line, position: string, first: string, rest: string) => `<tspan${position}>${first}${textOf(rest)}</tspan>`,
+    );
 }
 
 /**

@@ -24,6 +24,20 @@ describe('plainLabels', () => {
     expect(parsed.querySelector('a')).toBeNull();
   });
 
+  it('writes the parts of a line as one run when the text itself has the position', () => {
+    const quoted = svg('<text x="147" y="1" text-anchor="middle"><tspan>«</tspan><tspan dx="4">"arg"</tspan><tspan dx="4">»</tspan></text>');
+    const typed = svg('<text x="147" y="1" text-anchor="middle">a<tspan dx="4">:</tspan><tspan dx="4">int</tspan></text>');
+
+    expect(plainLabels(quoted)).toContain('text-anchor="middle">« "arg" »</text>');
+    expect(plainLabels(typed)).toContain('text-anchor="middle">a : int</text>');
+  });
+
+  it('does not take an empty label for the start of the next one', () => {
+    const nodes = svg('<text x="0" text-anchor="middle"/><a href="https://example.com"><rect/><text x="0">Go</text></a>');
+
+    expect(plainLabels(nodes)).toBe(nodes);
+  });
+
   it('leaves the link around a whole node', () => {
     const node = svg('<a href="https://example.com"><rect/><text x="0">Go</text></a>');
 
