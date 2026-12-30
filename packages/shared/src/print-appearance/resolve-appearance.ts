@@ -932,6 +932,8 @@ export function buildAppearance(input: AppearanceReaderInput): {
     4: readHeading(reader, 4, sharedHeading, atBodySize),
     5: readHeading(reader, 5, sharedHeading, atBodySize),
     6: readHeading(reader, 6, sharedHeading, atBodySize),
+    // The theme of the renderer has no size for these, so that of the text counts.
+    7: readHeading(reader, 7, { fontSizePt: baseFontSizePt, ...sharedHeading }, atBodySize),
   };
 
   const codespan: CodespanAppearance = compact({

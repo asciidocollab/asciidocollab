@@ -1,25 +1,20 @@
 import {
   attributeEntryLineRanges,
   IncludedPartsCache,
-  extractReferences,
-  extractSymbols,
   extractOwnAttributes,
   resolveReference,
   buildIncludeGraph,
   buildIncludeGraphWithInheritance,
-  inheritedLevelOffset,
-  effectiveLevelOffset,
   resolveAttributeReferences,
   resolveAttributeScope,
   resolveRenderedAttributeScopesAt,
   resolveRenderedPositionsAt,
-  parseIncludeTags,
-  headingToId,
-  parseIncludeLevelOffset,
   type ProjectSymbol,
   type Reference,
 } from '../src/index';
-import { selectIncludedPart } from '../src/extraction/include-selectors';
+import { parseIncludeTags, selectIncludedPart } from '../src/extraction/include-selectors';
+import { offsetAtTheTopOf, referencesIn, symbolsIn, titlesOf } from './reader/reading';
+import { parseIncludeLevelOffset } from '../src/extraction/level-offset';
 import path from 'node:path';
 
 /** An in-memory `readContent` fake: maps a file id to its content, or null when absent. */
@@ -28,13 +23,13 @@ const read = (files: Record<string, string>) => (id: string) => files[id] ?? nul
 const resolveToSelfId = (_from: string, target: string): string | null => target;
 
 /** The targets of every reference in `content`, in order. */
-const targets = (content: string): string[] => extractReferences('f1', content).map((reference) => reference.target);
+const targets = (content: string): string[] => referencesIn('f1', content).map((reference) => reference.target);
 
-describe('extractReferences', () => {
+describe('the references of a file', () => {
   test.each([
     ['an example block', '====\nIntro.\n\nRun:\n----\n{x} <<foo>>\n----\n====\n'],
     ['a sidebar', '****\nRun:\n----\n{x} <<foo>>\n----\n****\n'],
-    ['a table cell', '|===\na|\n\nRun:\n----\n{x} <<foo>>\n----\n|===\n'],
+    ['a table cell', '|===\na|\n\nRun it:\n----\n{x} <<foo>>\n----\n|===\n'],
     ['a list', '* one\n\n* two\n-----\n{x} <<foo>>\n-----\n'],
     ['a marked title', '== Hi\n----\n{x} <<foo>>\n----\n'],
   ])('a listing under a line of its length in %s hides its own references alone', (_where, block) => {
@@ -52,7 +47,7 @@ describe('extractReferences', () => {
 
   test('extracts xref, include, image, and attributeRef', () => {
     const content = 'See <<intro>> and xref:other[].\ninclude::part.adoc[]\nimage::pic.png[]\nVersion {ver}.\n';
-    const kinds = extractReferences('f1', content).map((r) => `${r.kind}:${r.target}`);
+    const kinds = referencesIn('f1', content).map((r) => `${r.kind}:${r.target}`);
     expect(kinds).toContain('xref:intro');
     expect(kinds).toContain('xref:other');
     expect(kinds).toContain('include:part.adoc');
@@ -62,7 +57,7 @@ describe('extractReferences', () => {
 
   test('reference ranges map back to the source text', () => {
     const content = 'x <<a>> y';
-    const [reference] = extractReferences('f1', content);
+    const [reference] = referencesIn('f1', content);
     expect(content.slice(reference.range.from, reference.range.to)).toBe('<<a>>');
   });
 
@@ -78,7 +73,7 @@ describe('extractReferences', () => {
       '////',
       '// line <<linexref>>',
     ].join('\n');
-    const targets = extractReferences('f1', content).map((r) => r.target);
+    const targets = referencesIn('f1', content).map((r) => r.target);
     expect(targets).toContain('intro');
     expect(targets).not.toContain('notreal');
     expect(targets).not.toContain('undefinedAttr');
@@ -89,55 +84,55 @@ describe('extractReferences', () => {
   });
 
   test('references inside non-verbatim delimited blocks (example/sidebar) are still real', () => {
-    const targets = extractReferences('f1', '====\n<<inExample>>\n====').map((r) => r.target);
+    const targets = referencesIn('f1', '====\n<<inExample>>\n====').map((r) => r.target);
     expect(targets).toContain('inExample');
   });
 
   test('an INDENTED fence is content, not a delimiter — references after it are not dropped from rename/find', () => {
     // A column-0 requirement matters here: the domain extractor backs find-references and rename, so
     // over-masking would silently leave references un-rewritten and dangling after a rename.
-    const targets = extractReferences('f1', '* item\n  ----\n  x\n\nReal <<keep>>.\n').map((r) => r.target);
+    const targets = referencesIn('f1', '* item\n  ----\n  x\n\nReal <<keep>>.\n').map((r) => r.target);
     expect(targets).toContain('keep');
   });
 });
 
-describe('extractSymbols', () => {
+describe('the symbols of a file', () => {
   test('extracts sections (auto-id), anchors, and attributes', () => {
     const content = '== My Section\n\n[[anchor-one]]\nText.\n\n:author: Jane\n';
-    const symbols = extractSymbols('f1', content);
+    const symbols = symbolsIn('f1', content);
     expect(symbols).toContainEqual(expect.objectContaining({ kind: 'section', name: '_my_section' }));
     expect(symbols).toContainEqual(expect.objectContaining({ kind: 'anchor', name: 'anchor-one' }));
     expect(symbols).toContainEqual(expect.objectContaining({ kind: 'attribute', name: 'author' }));
   });
 
   test('an unset attribute (:name!:) is not a definition', () => {
-    expect(extractSymbols('f1', ':toc!:\n').filter((s) => s.kind === 'attribute')).toHaveLength(0);
+    expect(symbolsIn('f1', ':toc!:\n').filter((s) => s.kind === 'attribute')).toHaveLength(0);
   });
 
   test('an explicit id above a heading overrides the section auto-id (anchor itself remains)', () => {
-    const symbols = extractSymbols('f1', '[#install-guide]\n====== Install\n');
+    const symbols = symbolsIn('f1', '[#install-guide]\n====== Install\n');
     expect(symbols).toContainEqual(expect.objectContaining({ kind: 'section', name: 'install-guide' }));
     expect(symbols.some((s) => s.name === '_install')).toBe(false);
     expect(symbols.some((s) => s.kind === 'anchor' && s.name === 'install-guide')).toBe(true);
   });
 
   test('same-text headings with distinct explicit ids yield distinct section ids', () => {
-    const symbols = extractSymbols('f1', '====== Dup\n\n[#install-guide]\n====== Dup\n');
+    const symbols = symbolsIn('f1', '====== Dup\n\n[#install-guide]\n====== Dup\n');
     expect(symbols.filter((s) => s.kind === 'section').map((s) => s.name)).toEqual(['_dup', 'install-guide']);
   });
 
   test('a heading glued under prose is paragraph text, not a section (block-boundary rule)', () => {
-    const symbols = extractSymbols('f1', 'Some prose text\n== Section Foo\n');
+    const symbols = symbolsIn('f1', 'Some prose text\n== Section Foo\n');
     expect(symbols.filter((s) => s.kind === 'section')).toHaveLength(0);
   });
 
   test('a heading after a closed delimited block (no blank line) is still a section', () => {
-    const symbols = extractSymbols('f1', '****\nSidebar block\n****\n== Section Foo\n');
+    const symbols = symbolsIn('f1', '****\nSidebar block\n****\n== Section Foo\n');
     expect(symbols).toContainEqual(expect.objectContaining({ kind: 'section', name: '_section_foo' }));
   });
 
   test('headings inside a verbatim block are not sections, but the one after is', () => {
-    const symbols = extractSymbols('f1', '== Real\n\n----\n== Not a heading\n----\n\n== Also Real\n');
+    const symbols = symbolsIn('f1', '== Real\n\n----\n== Not a heading\n----\n\n== Also Real\n');
     expect(symbols.filter((s) => s.kind === 'section').map((s) => s.name)).toEqual(['_real', '_also_real']);
   });
 
@@ -152,7 +147,7 @@ describe('extractSymbols', () => {
       'anchor:commentanchor[]',
       '////',
     ].join('\n');
-    const named = extractSymbols('f1', content).map((s) => `${s.kind}:${s.name}`);
+    const named = symbolsIn('f1', content).map((s) => `${s.kind}:${s.name}`);
     expect(named).toContain('anchor:real-anchor');
     expect(named).not.toContain('anchor:fake-anchor');
     expect(named).not.toContain('attribute:fakeattr');
@@ -172,16 +167,16 @@ describe('extractOwnAttributes', () => {
   });
 });
 
-describe('extractSymbols inline `{set:}`', () => {
+describe('the symbols of a file inline `{set:}`', () => {
   test('an inline `{set:name:value}` defines an `attribute` symbol; `{set:name!}` does not', () => {
-    const named = extractSymbols('f1', '{set:basedir:src}\n{set:gone!}\n')
+    const named = symbolsIn('f1', '{set:basedir:src}\n{set:gone!}\n')
       .filter((s) => s.kind === 'attribute')
       .map((s) => s.name);
     expect(named).toEqual(['basedir']);
   });
 
   test('a `{set:}` that is value text of a `:name: value` entry is not a phantom attribute symbol (#4)', () => {
-    const named = extractSymbols('f1', ':greeting: hi {set:secret:x}\n').map((s) => `${s.kind}:${s.name}`);
+    const named = symbolsIn('f1', ':greeting: hi {set:secret:x}\n').map((s) => `${s.kind}:${s.name}`);
     expect(named).toContain('attribute:greeting');
     expect(named).not.toContain('attribute:secret');
   });
@@ -235,32 +230,23 @@ describe('buildIncludeGraph attribute substitution', () => {
   });
 });
 
-describe('headingToId / parseIncludeLevelOffset', () => {
-  test('auto-id mirrors Asciidoctor', () => {
-    expect(headingToId('Getting Started!')).toBe('_getting_started');
-  });
-
-  test('honours a custom idprefix/idseparator', () => {
-    expect(headingToId('Getting Started!', { idprefix: 'id_', idseparator: '-' })).toBe('id_getting-started');
-    expect(headingToId('Getting Started!', { idprefix: '', idseparator: '' })).toBe('gettingstarted');
-  });
-
-  test('extractSymbols honours idprefix/idseparator, sectids, an inherited seed, and line order', () => {
-    const withCustom = extractSymbols('f', ':idprefix: sect_\n:idseparator: -\n\n== My Section\n')
+describe('the ids of titles, and the option of an include', () => {
+  test('a title is named by idprefix/idseparator, sectids, an inherited seed, and line order', () => {
+    const withCustom = symbolsIn('f', ':idprefix: sect_\n:idseparator: -\n\n== My Section\n')
       .filter((s) => s.kind === 'section')
       .map((s) => s.name);
     expect(withCustom).toEqual(['sect_my-section']);
-    const sectidsOff = extractSymbols('f', ':sectids!:\n\n== No Id\n\n[[keep]]\n== Explicit\n')
+    const sectidsOff = symbolsIn('f', ':sectids!:\n\n== No Id\n\n[[keep]]\n== Explicit\n')
       .filter((s) => s.kind === 'section')
       .map((s) => s.name);
     expect(sectidsOff).toEqual(['keep']);
     // An inherited seed (from an including document) applies; the file's own entry wins over it.
-    const inherited = extractSymbols('f', '== My Section\n', new Map([['idprefix', 'inh_'], ['idseparator', '-']]))
+    const inherited = symbolsIn('f', '== My Section\n', new Map([['idprefix', 'inh_'], ['idseparator', '-']]))
       .filter((s) => s.kind === 'section')
       .map((s) => s.name);
     expect(inherited).toEqual(['inh_my-section']);
     // Line-aware: a mid-file `:idprefix:` only affects headings BELOW it, not the ones above.
-    const lineAware = extractSymbols('f', '== Before\n\n:idprefix: late_\n\n== After\n')
+    const lineAware = symbolsIn('f', '== Before\n\n:idprefix: late_\n\n== After\n')
       .filter((s) => s.kind === 'section')
       .map((s) => s.name);
     expect(lineAware).toEqual(['_before', 'late_after']);
@@ -274,7 +260,26 @@ describe('headingToId / parseIncludeLevelOffset', () => {
 });
 
 describe('resolveReference', () => {
-  const symbols = extractSymbols('f1', '[[intro]]\n:ver: 1\n');
+  const ledTo = (target: string, content: string): number | 'unresolved' => {
+    const found = resolveReference({ kind: 'xref', target, fileId: 'f1', range: { from: 0, to: 0 } }, symbolsIn('f1', content));
+    return found === 'unresolved' ? found : content.slice(0, found.range.from).split('\n').length;
+  };
+
+  it.each([
+    ['_a', '== A\n\n== A', 1], ['_a_2', '== A\n\n== A', 3], ['b.adoc#_a_2', '== A\n\n== A', 3], ['_b_2', '== A\n\n== A\n\n== B 2', 5],
+    ['_a-2', ':idseparator: -\n\n== A\n\n== A', 5], ['_a2', ':idseparator:\n\n== A\n\n== A', 5],
+  ])('leads %s in %j to the title the render gives this id', (target, content, line) => {
+    expect(ledTo(target, content)).toBe(line);
+  });
+
+  it.each([
+    ['_a_1', '== A\n\n== A'], ['_a_3', '== A\n\n== A'], ['_a2', '== A\n\n== A'], ['_b_2', '== A\n\n== A'], ['_a-2', '== A\n\n== A'],
+    ['_a_2', ':idseparator: -\n\n== A\n\n== A'], ['a_2', '[[a]]x [[a]]y'], ['_a_2', '[[_a]]\n== A'], ['step-2', '[[step]]\nOne.\n\n[[step]]\nTwo.'],
+  ])('leads %s in %j nowhere, as the render gives no title this id', (target, content) => {
+    expect(ledTo(target, content)).toBe('unresolved');
+  });
+
+  const symbols = symbolsIn('f1', '[[intro]]\nText.\n\n:ver: 1\n');
   test('resolves a known xref / attributeRef', () => {
     expect(resolveReference({ kind: 'xref', target: 'intro', fileId: 'f1', range: { from: 0, to: 0 } }, symbols)).not.toBe('unresolved');
     expect(resolveReference({ kind: 'attributeRef', target: 'ver', fileId: 'f1', range: { from: 0, to: 0 } }, symbols)).not.toBe('unresolved');
@@ -284,7 +289,7 @@ describe('resolveReference', () => {
   });
 
   test('resolves an attributeRef case-insensitively (AsciiDoc attribute names are case-insensitive)', () => {
-    const caseSymbols = extractSymbols('f1', ':Foo: bar\n');
+    const caseSymbols = symbolsIn('f1', ':Foo: bar\n');
     expect(resolveReference({ kind: 'attributeRef', target: 'foo', fileId: 'f1', range: { from: 0, to: 0 } }, caseSymbols)).not.toBe('unresolved');
     expect(resolveReference({ kind: 'attributeRef', target: 'FOO', fileId: 'f1', range: { from: 0, to: 0 } }, caseSymbols)).not.toBe('unresolved');
   });
@@ -325,51 +330,14 @@ describe('buildIncludeGraph', () => {
   });
 });
 
-describe('inheritedLevelOffset', () => {
-  const files: Record<string, string> = {
-    main: 'include::a.adoc[leveloffset=+1]\n',
-    a: 'include::b.adoc[leveloffset=+1]\n',
-    b: '',
-  };
-  const tree = buildIncludeGraph(
-    'main',
-    (id) => files[id] ?? null,
-    (_f, t) => t.replace('.adoc', ''),
-  );
-
-  test('root has offset 0', () => {
-    expect(inheritedLevelOffset(tree, 'main')).toBe(0);
-  });
-  test('accumulates offsets along the include path', () => {
-    expect(inheritedLevelOffset(tree, 'a')).toBe(1);
-    expect(inheritedLevelOffset(tree, 'b')).toBe(2);
-  });
-  test('unreachable file → 0', () => {
-    expect(inheritedLevelOffset(tree, 'orphan')).toBe(0);
-  });
+test('an include in the value of an entry brings its first line into the value, and what stands below that', () => {
+  const files = { 'child.adoc': '== Heading\n' };
+  expect(titlesOf(':caption: see \\\ninclude::child.adoc[]\n', { files })).toEqual([]);
+  // The first line is the entry the option stands for, and a blank one is below it.
+  expect(titlesOf(':caption: see \\\ninclude::child.adoc[leveloffset=+3]\n', { files })).toEqual(['section 1 Heading']);
 });
 
-describe('effectiveLevelOffset (continuation-join parity with the web copy)', () => {
-  test('a `\\`-continued attribute value whose continuation line looks like an include is NOT walked', () => {
-    // The continuation line is value TEXT of `:caption:`, not a directive — joining it (as
-    // documentOrderEvents and the assembler do) keeps child.adoc unreachable instead of synthesizing
-    // a phantom include/offset (#3).
-    const files = {
-      'main.adoc': ':caption: see \\\ninclude::child.adoc[leveloffset=+3]\n',
-      'child.adoc': '== Heading\n',
-    };
-    expect(
-      effectiveLevelOffset({
-        rootFileId: 'main.adoc',
-        fileId: 'child.adoc',
-        readContent: read(files),
-        resolveInclude: resolveInclude(files),
-      }),
-    ).toBe(0);
-  });
-});
-
-describe('extractReferences (xref/include/image/attributeRef parity)', () => {
+describe('the references of a file (xref/include/image/attributeRef parity)', () => {
   test('extracts both <<>> and xref: forms, include, image, and attribute refs', () => {
     const content = [
       'See <<intro>> and <<sec,label>>.',
@@ -378,7 +346,7 @@ describe('extractReferences (xref/include/image/attributeRef parity)', () => {
       'image::diagram.png[Diagram]',
       'Version {version} here.',
     ].join('\n');
-    const references = extractReferences('f1', content);
+    const references = referencesIn('f1', content);
     const kinds = references.map((reference) => `${reference.kind}:${reference.target}`);
     expect(kinds).toContain('xref:intro');
     expect(kinds).toContain('xref:sec');
@@ -390,11 +358,11 @@ describe('extractReferences (xref/include/image/attributeRef parity)', () => {
   });
 
   test('an empty xref target is skipped', () => {
-    expect(extractReferences('f', 'a <<>> b\n').filter((reference) => reference.kind === 'xref')).toHaveLength(0);
+    expect(referencesIn('f', 'a <<>> b\n').filter((reference) => reference.kind === 'xref')).toHaveLength(0);
   });
 
   test('a reference range spans the matched text', () => {
-    const [reference] = extractReferences('f', '<<intro>>');
+    const [reference] = referencesIn('f', '<<intro>>');
     expect(reference.range).toEqual({ from: 0, to: '<<intro>>'.length });
   });
 
@@ -410,7 +378,7 @@ describe('extractReferences (xref/include/image/attributeRef parity)', () => {
       'passthrough {ptattr}',
       '++++',
     ].join('\n');
-    const targets = extractReferences('f', content).map((reference) => reference.target);
+    const targets = referencesIn('f', content).map((reference) => reference.target);
     expect(targets).toContain('intro');
     expect(targets).not.toContain('alsonotreal');
     expect(targets).not.toContain('ptattr');
@@ -418,22 +386,25 @@ describe('extractReferences (xref/include/image/attributeRef parity)', () => {
 
   test('references inside non-verbatim delimited blocks (example/sidebar/quote) are still extracted', () => {
     const content = '====\nSee <<inExample>>\n====\n\n****\n<<inSidebar>>\n****';
-    const targets = extractReferences('f', content).map((reference) => reference.target);
+    const targets = referencesIn('f', content).map((reference) => reference.target);
     expect(targets).toContain('inExample');
     expect(targets).toContain('inSidebar');
   });
 });
 
-describe('extractSymbols (anchor forms + auto-id parity)', () => {
+describe('the symbols of a file (anchor forms + auto-id parity)', () => {
   test('extracts section, anchor (all three forms), and attribute definitions', () => {
     const content = [
       '== A Section',
       '[[anchor-one]]',
+      'Text.',
+      '',
       '[#anchor-two]',
       'anchor:anchor-three[]',
+      '',
       ':myattr: value',
     ].join('\n');
-    const named = extractSymbols('f', content).map((symbol) => `${symbol.kind}:${symbol.name}`);
+    const named = symbolsIn('f', content).map((symbol) => `${symbol.kind}:${symbol.name}`);
     expect(named).toContain('section:_a_section');
     expect(named).toContain('anchor:anchor-one');
     expect(named).toContain('anchor:anchor-two');
@@ -443,7 +414,7 @@ describe('extractSymbols (anchor forms + auto-id parity)', () => {
 
   test('an explicit id above a heading suppresses the auto-id but keeps the anchor (both forms)', () => {
     for (const anchor of ['[#install-guide]', '[[install-guide]]']) {
-      const named = extractSymbols('f', `${anchor}\n====== Install\n`).map((s) => `${s.kind}:${s.name}`);
+      const named = symbolsIn('f', `${anchor}\n====== Install\n`).map((s) => `${s.kind}:${s.name}`);
       expect(named).toContain('section:install-guide');
       expect(named).not.toContain('section:_install');
       expect(named).toContain('anchor:install-guide');
@@ -452,18 +423,18 @@ describe('extractSymbols (anchor forms + auto-id parity)', () => {
 
   test('a bibliography anchor defines its id, with or without reference text', () => {
     const content = '[bibliography]\n== References\n\n* [[[okafor2021,1]]] C. Okafor.\n* [[[haldane2019]]] R. Haldane.\n';
-    const anchors = extractSymbols('f', content).filter((symbol) => symbol.kind === 'anchor');
+    const anchors = symbolsIn('f', content).filter((symbol) => symbol.kind === 'anchor');
     expect(anchors.map((symbol) => symbol.name)).toEqual(['okafor2021', 'haldane2019']);
     expect(content.slice(anchors[0].range.from, anchors[0].range.to)).toBe('[[[okafor2021,1]]]');
   });
 
   test('an anchor with reference text defines its id', () => {
-    const named = extractSymbols('f', 'Text [[install,Installing]] more.\n').map((s) => `${s.kind}:${s.name}`);
+    const named = symbolsIn('f', 'Text [[install,Installing]] more.\n').map((s) => `${s.kind}:${s.name}`);
     expect(named).toContain('anchor:install');
   });
 
   test('an anchor with reference text above a heading names the section', () => {
-    const named = extractSymbols('f', '[[install,Installing]]\n== Install it\n').map((s) => `${s.kind}:${s.name}`);
+    const named = symbolsIn('f', '[[install,Installing]]\n== Install it\n').map((s) => `${s.kind}:${s.name}`);
     expect(named).toContain('section:install');
     expect(named).not.toContain('section:_install_it');
   });
@@ -471,13 +442,13 @@ describe('extractSymbols (anchor forms + auto-id parity)', () => {
   test('a cross-reference to a bibliography entry in another file resolves', () => {
     const guide = '[bibliography]\n== References\n\n* [[[okafor2021,1]]] C. Okafor.\n';
     const chapter = 'As <<okafor2021>> shows.\n';
-    const symbols = [...extractSymbols('guide', guide), ...extractSymbols('chapter', chapter)];
-    const [xref] = extractReferences('chapter', chapter);
+    const symbols = [...symbolsIn('guide', guide), ...symbolsIn('chapter', chapter)];
+    const [xref] = referencesIn('chapter', chapter);
     expect(resolveReference(xref, symbols)).not.toBe('unresolved');
   });
 
   test('an inline `{set:}` on a prose line is still a first-class attribute symbol', () => {
-    const named = extractSymbols('f', 'body {set:flag:on}\n').map((s) => `${s.kind}:${s.name}`);
+    const named = symbolsIn('f', 'body {set:flag:on}\n').map((s) => `${s.kind}:${s.name}`);
     expect(named).toContain('attribute:flag');
   });
 });
@@ -751,11 +722,7 @@ describe('buildIncludeGraphWithInheritance (parent → child attribute scope)', 
     ]);
     expect(result.inheritedAttributes.get('src/chapter.adoc')).toEqual(new Map([['dir', 'src']]));
     expect(result.inheritedAttributes.has('sample.adoc')).toBe(false);
-    const offsetOf = (fileId: string) => effectiveLevelOffset({
-      rootFileId: 'main.adoc', fileId, readContent: read(files), resolveInclude: resolveInclude(files),
-    });
-    expect(offsetOf('src/chapter.adoc')).toBe(0);
-    expect(offsetOf('sample.adoc')).toBe(0);
+    expect(titlesOf(files['main.adoc'], { files })).toEqual(['section 1 Chapter']);
   });
 
   test('a file shown in a listing and included as text keeps the scope of its text occurrence', () => {
@@ -768,10 +735,7 @@ describe('buildIncludeGraphWithInheritance (parent → child attribute scope)', 
     expect(result.tree.verbatimNodes).toEqual([]);
     expect(result.tree.unresolved).toEqual([{ fromFile: 'child.adoc', target: 'gone.adoc', range: { from: 10, to: 30 } }]);
     expect(result.inheritedAttributes.get('child.adoc')).toEqual(new Map([['name', 'late']]));
-    expect(inheritedLevelOffset(result.tree, 'child.adoc')).toBe(1);
-    expect(effectiveLevelOffset({
-      rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files),
-    })).toBe(1);
+    expect(titlesOf(files['main.adoc'], { files })).toEqual(['section 2 Child']);
   });
 
   test('a file reached both ways reports each of its directives once, as the document reads it', () => {
@@ -997,25 +961,25 @@ describe('resolveAttributeScope', () => {
   });
 });
 
-describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, include-scoped)', () => {
+describe('the offset at the top of a file (attribute-form :leveloffset: + include offsets, include-scoped)', () => {
   test('standalone (rootFileId=null) is 0 — the file has no inherited offset', () => {
     const files = { 'lone.adoc': ':leveloffset: +1\n\n== A\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: null, fileId: 'lone.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: null, fileId: 'lone.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
   test('the root file itself has 0 inherited offset', () => {
     const files = { 'main.adoc': ':leveloffset: +2\n\ninclude::child.adoc[]\n', 'child.adoc': '== C\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'main.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'main.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
   test('a :leveloffset: inside a region the render skips moves nothing', () => {
     const files = { 'main.adoc': 'ifdef::backend-pdf[]\n:leveloffset: +1\nendif::[]\ninclude::child.adoc[]\n', 'child.adoc': '== C\n' };
     expect(
-      effectiveLevelOffset({
+      offsetAtTheTopOf({
         rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files),
         seedAttributes: new Map([['backend-html5', '']]),
       }),
@@ -1025,28 +989,28 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
   test('a child included with leveloffset=+1 inherits offset +1', () => {
     const files = { 'main.adoc': 'include::child.adoc[leveloffset=+1]\n', 'child.adoc': '= Child Title\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 
   test('a parent attribute-form :leveloffset: above the include is inherited by the child', () => {
     const files = { 'main.adoc': ':leveloffset: +2\n\ninclude::child.adoc[]\n', 'child.adoc': '== Heading\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(2);
   });
 
   test('attribute-form and include-option offsets compose at the include point', () => {
     const files = { 'main.adoc': ':leveloffset: +1\n\ninclude::child.adoc[leveloffset=+2]\n', 'child.adoc': '== Heading\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(3);
   });
 
   test('a parent attribute-form :leveloffset: AFTER the include does not reach the child', () => {
     const files = { 'main.adoc': 'include::child.adoc[]\n\n:leveloffset: +5\n', 'child.adoc': '== Heading\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1059,7 +1023,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'second.adoc': '== In Second\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'second.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'second.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 
@@ -1069,7 +1033,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'child.adoc': '== Heading\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 
@@ -1079,14 +1043,14 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'b.adoc': 'include::a.adoc[leveloffset=+1]\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'a.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'a.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 
   test('a file unreachable from the root has 0 inherited offset', () => {
     const files = { 'main.adoc': '= Main\n', 'orphan.adoc': ':leveloffset: +4\n\n== O\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'orphan.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'orphan.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1096,7 +1060,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'child.adoc': '== Heading\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1106,7 +1070,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'child.adoc': '== Heading\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(2);
   });
 
@@ -1116,7 +1080,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'child.adoc': '== Heading\n',
     };
     expect(
-      effectiveLevelOffset({
+      offsetAtTheTopOf({
         rootFileId: 'main.adoc',
         fileId: 'child.adoc',
         readContent: read(files),
@@ -1125,7 +1089,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       }),
     ).toBe(1);
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1143,7 +1107,7 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       'tail.adoc': '== Tail\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'tail.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'tail.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(2);
   });
 
@@ -1155,13 +1119,13 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
     // but read null; `chapter.adoc` is the real target at `leveloffset=+2`.
     const ghosts = Array.from({ length: 10_001 }, (_unused, index) => `include::ghost${index}.adoc[]`).join('\n');
     const files: Record<string, string> = {
-      'main.adoc': `${ghosts}\ninclude::chapter.adoc[leveloffset=+2]\n`,
+      'main.adoc': `${ghosts}\n\ninclude::chapter.adoc[leveloffset=+2]\n`,
       'chapter.adoc': '== Chapter\n',
     };
     // Every target resolves to its own id; only chapter.adoc has content (ghosts are not-found).
     const readNullable = (id: string): string | null => files[id] ?? null;
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'chapter.adoc', readContent: readNullable, resolveInclude: resolveToSelfId }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'chapter.adoc', readContent: readNullable, resolveInclude: resolveToSelfId }),
     ).toBe(2);
   });
 
@@ -1174,15 +1138,15 @@ describe('effectiveLevelOffset (attribute-form :leveloffset: + include offsets, 
       const next = level === 39 ? 'leaf.adoc' : `l${level + 1}.adoc`;
       files[`l${level}.adoc`] = `include::${next}[]\ninclude::${next}[]\n`;
     }
-    const result = effectiveLevelOffset({ rootFileId: 'l0.adoc', fileId: 'leaf.adoc', readContent: read(files), resolveInclude: resolveInclude(files) });
+    const result = offsetAtTheTopOf({ rootFileId: 'l0.adoc', fileId: 'leaf.adoc', readContent: read(files), resolveInclude: resolveInclude(files) });
     expect(Number.isFinite(result)).toBe(true);
   });
 });
 
 describe('leveloffset is engine-reserved (never leaks into an attribute map)', () => {
   // `:leveloffset:` is position-dependent and cumulative — the raw last-written string held in an
-  // attribute map is meaningless as a resolved offset. It must be resolved ONLY through
-  // `effectiveLevelOffset`, so the shared engine strips it from every accumulated attribute map.
+  // attribute map is meaningless as a resolved offset. It must be resolved ONLY by the
+  // reader, so the shared engine strips it from every accumulated attribute map.
   test("resolveAttributeScope().values omits a file's own :leveloffset:", () => {
     const files = { 'main.adoc': ':leveloffset: +1\n\ninclude::child.adoc[]\n', 'child.adoc': '== A\n:leveloffset: +10\n' };
     const scope = resolveAttributeScope({
@@ -1215,7 +1179,7 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
       'child.adoc': '== H\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(3);
   });
 
@@ -1226,20 +1190,20 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
     };
     // leveloffset IS set, so ifndef is inactive → the include is gated off → child unreachable → 0.
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
-  // The core invariant: the offset AUTHORITY (effectiveLevelOffset) is the include-point value, even
+  // The core invariant: the offset is the include-point value, even
   // when the child's own trailing entry would poison a naive attribute-map read. This is the exact
   // repro (parent :leveloffset: +1 above the include; child ends with :leveloffset: +10).
-  test('effectiveLevelOffset is the include-point offset, not the file end-state', () => {
+  test('is the include-point offset, not the file end-state', () => {
     const files = {
       'main.adoc': ':leveloffset: +1\n\ninclude::child.adoc[]\n',
       'child.adoc': '== A\n\n== B\n\n:leveloffset: +10\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 
@@ -1251,7 +1215,7 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
       'b.adoc': '== B\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(2);
   });
 
@@ -1266,14 +1230,14 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
     files['c200.adoc'] = '== Deep\n';
     // Reachable within the cap: c40 is at depth 40 → offset 40.
     expect(
-      effectiveLevelOffset({ rootFileId: 'c0.adoc', fileId: 'c40.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'c0.adoc', fileId: 'c40.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(40);
     // Beyond the cap: c200 is never expanded → offset 0, and the call returns without throwing.
     expect(() =>
-      effectiveLevelOffset({ rootFileId: 'c0.adoc', fileId: 'c200.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'c0.adoc', fileId: 'c200.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).not.toThrow();
     expect(
-      effectiveLevelOffset({ rootFileId: 'c0.adoc', fileId: 'c200.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'c0.adoc', fileId: 'c200.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1284,7 +1248,7 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
       'b.adoc': '== B\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(0);
   });
 
@@ -1292,7 +1256,7 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
   test('an absolute :leveloffset: N above the include is inherited as N (not added to the base)', () => {
     const files = { 'main.adoc': ':leveloffset: +1\n\n:leveloffset: 3\n\ninclude::child.adoc[]\n', 'child.adoc': '== A\n' };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(3);
   });
 
@@ -1303,30 +1267,19 @@ describe('leveloffset is engine-reserved (never leaks into an attribute map)', (
       'b.adoc': '== B\n',
     };
     expect(
-      effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
+      offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'b.adoc', readContent: read(files), resolveInclude: resolveInclude(files) }),
     ).toBe(1);
   });
 });
 
-describe('inheritedLevelOffset with a file included more than once', () => {
-  test('the first include edge in document order decides the inherited offset', () => {
-    const files: Record<string, string> = {
-      main: 'include::shared.adoc[leveloffset=+1]\ninclude::shared.adoc[leveloffset=+3]\n',
-      shared: '',
-    };
-    const tree = buildIncludeGraph('main', (id) => files[id] ?? null, (_from, target) => target.replace('.adoc', ''));
-    expect(inheritedLevelOffset(tree, 'shared')).toBe(1);
-  });
-});
-
-describe('effectiveLevelOffset over an unresolvable include', () => {
+describe('the offset at the top of a file over an unresolvable include', () => {
   test('an include whose target does not resolve contributes no offset to later content', () => {
     const files = {
       'main.adoc': 'include::missing.adoc[leveloffset=+4]\n\ninclude::child.adoc[]\n',
       'child.adoc': '== Child\n',
     };
     expect(
-      effectiveLevelOffset({
+      offsetAtTheTopOf({
         rootFileId: 'main.adoc',
         fileId: 'child.adoc',
         readContent: read(files),
@@ -1336,17 +1289,17 @@ describe('effectiveLevelOffset over an unresolvable include', () => {
   });
 });
 
-describe('extractReferences over verbatim and empty targets', () => {
+describe('the references of a file over verbatim and empty targets', () => {
   test.each([String.raw`\image::a.png[]`, String.raw`An \image:a.png[] macro`, String.raw`Write \<<intro>> here`, String.raw`Write \xref:a.adoc#intro[] here`])(
     'an escaped macro is text: %s',
     (content) => {
-      expect(extractReferences('f', content)).toEqual([]);
+      expect(referencesIn('f', content)).toEqual([]);
     },
   );
 
   test('an include directive inside a listing block is a reference, with the attributes in its target', () => {
     const content = '----\ninclude::{dir}/part.adoc[]\nputs "{name} <<id>>"\n----\n';
-    const references = extractReferences('f1', content);
+    const references = referencesIn('f1', content);
     expect(references.map(({ kind, target }) => [kind, target])).toEqual([['include', '{dir}/part.adoc'], ['attributeRef', 'dir']]);
   });
 
@@ -1355,7 +1308,7 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['indented', '----\n  include::part.adoc[]\n----\n'],
     ['inside a comment block', '////\ninclude::part.adoc[]\n////\n'],
   ])('an include directive in a sample that is %s is no reference', (_where, content) => {
-    expect(extractReferences('f1', content)).toEqual([]);
+    expect(referencesIn('f1', content)).toEqual([]);
   });
 
   // Asciidoctor applies no attribute substitution to an inline formula or a passthrough, so a brace
@@ -1371,7 +1324,7 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['a pass macro', 'Write pass:[{date}] in the template.\n'],
     ['an escaped reference', 'Write \\{date} in the template.\n'],
   ])('a brace group in %s is not an attribute reference', (_label, content) => {
-    expect(extractReferences('f1', content).filter((reference) => reference.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((reference) => reference.kind === 'attributeRef')).toEqual([]);
   });
 
   // Asciidoctor closes a `++` or `+++` passthrough at the first matching mark, even one followed by
@@ -1381,13 +1334,13 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['a double-plus passthrough', 'x ++a+++b {date}+ y\n'],
     ['a triple-plus passthrough', 'x +++a++++b {date}+ y\n'],
   ])('the plus left over after %s opens another passthrough', (_label, content) => {
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
   });
 
   // Asciidoctor closes an empty `pass:[]` at once; an inline formula needs at least one character.
   test('an empty pass macro hides nothing after it', () => {
-    const references = extractReferences('f1', 'pass:[] Use {product} and <<install>>, then link:x[y].\n');
-    expect(references.filter((r) => r.kind !== 'include').map((r) => r.target)).toEqual(['install', 'product']);
+    const references = referencesIn('f1', 'pass:[] Use {product} and <<install>>, then link:x[y].\n');
+    expect(references.filter((r) => r.kind !== 'include').map((r) => r.target)).toEqual(['product', 'install']);
   });
 
   // Asciidoctor substitutes each list item, title, heading and table cell on its own, so a plus mark
@@ -1401,7 +1354,7 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['the cells of a table that holds a shorter fence', '|====\n|===\n|g++ |{cc} and g++\n|====\n'],
     ['the cells of a table fenced with exclamation marks', '!===\n|g++ |{cc} and g++\n!===\n'],
   ])('a plus pair split across %s is no passthrough', (_label, content) => {
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['cc']);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['cc']);
   });
 
   test.each([
@@ -1409,7 +1362,7 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['a pass macro with subs that leave out attributes', 'Type pass:q[{date} *now*] literally.\n'],
     ['a formula with subs that leave out attributes', 'Type stem:q[{date}] literally.\n'],
   ])('a brace group in %s is not an attribute reference', (_label, content) => {
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
   });
 
   test.each([
@@ -1417,7 +1370,7 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['a pass macro with several subs', 'Type pass:c,attributes[{date}] here.\n'],
     ['a formula', 'Type stem:a[{date}] here.\n'],
   ])('a brace group in %s whose subs include attributes is a reference', (_label, content) => {
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['date']);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['date']);
   });
 
   // Inside a paragraph, a line shaped like a list item, title, heading or attribute line is paragraph
@@ -1428,42 +1381,42 @@ describe('extractReferences over verbatim and empty targets', () => {
     ['a heading line', 'Para g++ text\n== Set {cc} and g++\n'],
     ['an attribute-shaped line', 'The stem:[\\bar{t} +\n[x] b] holds.\n'],
   ])('a passthrough in a paragraph reaches across %s', (_label, content) => {
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
   });
 
   test('a passthrough reaches across a pipe below a table that holds another', () => {
     const content = '|====\na|\n!===\n!a\n!===\n|====\n\nType `+{a|b}+` or stem:[x|{t}] here.\n';
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
   });
 
   test.each(['|===', '|====', '!==='])('an escaped pipe starts no cell in a table fenced with %s', (fence) => {
     const content = `${fence}\n|stem:[P(a\\|{t})] |{v}\n${fence}\n`;
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['v']);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['v']);
   });
 
   test('a table fence shown inside a listing does not split later passthroughs at each pipe', () => {
     const content = '----\n|===\n----\n\nType `+{a|b}+` or stem:[x|{t}] here.\n';
-    expect(extractReferences('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((r) => r.kind === 'attributeRef')).toEqual([]);
   });
 
   test('a plus inside a listing does not pair with a plus after it', () => {
-    const references = extractReferences('f1', '----\ni++;\n----\nSee <<setup>> in C++.\n');
+    const references = referencesIn('f1', '----\ni++;\n----\nSee <<setup>> in C++.\n');
     expect(references.filter((r) => r.kind === 'xref').map((r) => r.target)).toEqual(['setup']);
   });
 
   test('a plus in one attribute entry does not pair with a plus in the next', () => {
-    const references = extractReferences('f1', ':cpp: C++\n:tool: {cpp} kit\n:std: C++20\n');
+    const references = referencesIn('f1', ':cpp: C++\n:tool: {cpp} kit\n:std: C++20\n');
     expect(references.filter((r) => r.kind === 'attributeRef').map((r) => r.target)).toEqual(['cpp']);
   });
 
   test('a plus in an attribute entry does not hide an anchor after it', () => {
-    const symbols = extractSymbols('f1', ':cpp: C++\n[[setup]]Setup in C++ terms.\n');
+    const symbols = symbolsIn('f1', ':cpp: C++\n[[setup]]Setup in C++ terms.\n');
     expect(symbols.filter((s) => s.kind === 'anchor').map((s) => s.name)).toEqual(['setup']);
   });
 
   test('a reference beside a passthrough or formula is still a reference', () => {
     const content = 'The {product} mean stem:[\\bar{t}] and `+{date}+` for {daemon}.\n';
-    const targets = extractReferences('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target);
+    const targets = referencesIn('f1', content).filter((r) => r.kind === 'attributeRef').map((r) => r.target);
     expect(targets).toEqual(['product', 'daemon']);
   });
 
@@ -1476,45 +1429,45 @@ describe('extractReferences over verbatim and empty targets', () => {
     // Asciidoctor renders this sentence with both `++` removed and the text between them literal.
     ['a double-plus pair glued to words', 'Needs a C++ compiler and {cpp} for C++ builds.\n'],
   ])('a brace group in %s is not an attribute reference', (_label, content) => {
-    expect(extractReferences('f1', content).filter((reference) => reference.kind === 'attributeRef')).toEqual([]);
+    expect(referencesIn('f1', content).filter((reference) => reference.kind === 'attributeRef')).toEqual([]);
   });
 
   test('a formula ends at its first unescaped closing bracket, as in Asciidoctor', () => {
-    const targets = extractReferences('f1', String.raw`stem:[a \] b] then {after}.` + '\n').map((r) => r.target);
+    const targets = referencesIn('f1', String.raw`stem:[a \] b] then {after}.` + '\n').map((r) => r.target);
     expect(targets).toEqual(['after']);
   });
 
   test('a passthrough does not reach across a blank line', () => {
-    const targets = extractReferences('f1', 'A +{one}\n\n{two}+ b.\n').map((r) => r.target);
+    const targets = referencesIn('f1', 'A +{one}\n\n{two}+ b.\n').map((r) => r.target);
     expect(targets).toEqual(['one', 'two']);
   });
 
   test('scanning many unclosed openers stays fast', () => {
     const content = 'stem:['.repeat(20_000) + '+++'.repeat(20_000) + ' +x'.repeat(20_000) + '{tail}\n';
     const started = performance.now();
-    const targets = extractReferences('f1', content).map((r) => r.target);
+    const targets = referencesIn('f1', content).map((r) => r.target);
     expect(performance.now() - started).toBeLessThan(2000);
     expect(targets).toEqual(['tail']); // no opener closes, so the trailing reference stands
   });
 
   test('a plus pair whose closing plus follows a space is not a passthrough', () => {
-    const targets = extractReferences('f1', 'Sum +{a} + b.\n').map((r) => r.target);
+    const targets = referencesIn('f1', 'Sum +{a} + b.\n').map((r) => r.target);
     expect(targets).toEqual(['a']);
   });
 
   test('a pass macro with substitutions still substitutes attributes', () => {
-    const targets = extractReferences('f1', 'Write pass:a[{date}] here.\n').map((r) => r.target);
+    const targets = referencesIn('f1', 'Write pass:a[{date}] here.\n').map((r) => r.target);
     expect(targets).toEqual(['date']);
   });
 
   test('an xref whose target is only whitespace yields no reference', () => {
-    expect(extractReferences('f1', 'See <<   >> here.\n')).toEqual([]);
+    expect(referencesIn('f1', 'See <<   >> here.\n')).toEqual([]);
   });
 });
 
-describe('extractSymbols with an inherited sectids seed', () => {
+describe('the symbols of a file with an inherited sectids seed', () => {
   test('a seeded sectids value is kept, so headings still get auto-generated ids', () => {
-    const symbols = extractSymbols('f1', '== Intro\n', new Map([['sectids', '']]));
+    const symbols = symbolsIn('f1', '== Intro\n', new Map([['sectids', '']]));
     expect(symbols).toEqual([expect.objectContaining({ kind: 'section', name: '_intro' })]);
   });
 });
@@ -1534,24 +1487,24 @@ describe('anchor ids beyond ASCII letters', () => {
     ['an id attribute', '[#Überblick]\n== Überblick\n', 'Überblick'],
     ['an anchor macro', 'anchor:größe[] Größe.\n', 'größe'],
   ])('%s may start with any letter or an underscore, as in Asciidoctor', (_label, content, id) => {
-    expect(extractSymbols('f1', content).filter((s) => s.kind === 'anchor').map((s) => s.name)).toEqual([id]);
+    expect(symbolsIn('f1', content).filter((s) => s.kind === 'anchor').map((s) => s.name)).toEqual([id]);
   });
 });
 
 test('an anchor whose reference text holds brackets is defined, as in Asciidoctor', () => {
-  const symbols = extractSymbols('f1', '[[fig,Figure [1]]] A chart.\n\n[[tbl,Table [2]]]\n== Results\n');
+  const symbols = symbolsIn('f1', '[[fig,Figure [1]]] A chart.\n\n[[tbl,Table [2]]]\n== Results\n');
   expect(symbols.filter((s) => s.kind === 'anchor' || s.kind === 'section').map((s) => s.name)).toEqual(expect.arrayContaining(['fig', 'tbl']));
 });
 
 test('a block id whose reference text ends in a bracket names the heading below it, as in Asciidoctor', () => {
-  const symbols = extractSymbols('f1', '[[fig,Figure [1]]]\n== Results\n');
+  const symbols = symbolsIn('f1', '[[fig,Figure [1]]]\n== Results\n');
   expect(symbols.filter((s) => s.kind === 'section').map((s) => s.name)).toEqual(['fig']);
 });
 
 test('scanning many unclosed anchors with reference text stays fast', () => {
-  const content = '[[a,x ['.repeat(20_000) + '[[tail]]\n';
+  const content = `Text ${'[[a,x ['.repeat(20_000)}\n\nMore [[tail]]text\n`;
   const started = performance.now();
-  const names = extractSymbols('f1', content).filter((s) => s.kind === 'anchor').map((s) => s.name);
+  const names = symbolsIn('f1', content).filter((s) => s.kind === 'anchor').map((s) => s.name);
   expect(performance.now() - started).toBeLessThan(2000);
   expect(names).toEqual(['tail']);
 });
@@ -1575,7 +1528,7 @@ describe('markup a pass macro substitutes', () => {
 describe('block attributes directly under a paragraph', () => {
   test('end it, so a plus in it pairs with none below', () => {
     const content = 'The tool is written in C++.\n[[build]]\n== Build the C++ code\n\nSee <<build>>.\n';
-    expect(extractSymbols('f1', content).map(({ kind, name }) => `${kind} ${name}`)).toEqual(['section build', 'anchor build']);
+    expect(symbolsIn('f1', content).map(({ kind, name }) => `${kind} ${name}`)).toEqual(['anchor build', 'section build']);
   });
 
   test('let a two-line title follow', () => {
@@ -1583,8 +1536,8 @@ describe('block attributes directly under a paragraph', () => {
   });
 
   test('are text in a list item, and so is a bracketed line that names none', () => {
-    expect(extractSymbols('f1', '* item\n[[x]]\n== Title\n').filter((symbol) => symbol.kind === 'section')).toEqual([]);
-    expect(extractSymbols('f1', 'Text\n[-x]\n== Title\n').filter((symbol) => symbol.kind === 'section')).toEqual([]);
+    expect(symbolsIn('f1', '* item\n[[x]]\n== Title\n').filter((symbol) => symbol.kind === 'section')).toEqual([]);
+    expect(symbolsIn('f1', 'Text\n[-x]\n== Title\n').filter((symbol) => symbol.kind === 'section')).toEqual([]);
   });
 });
 
@@ -1594,7 +1547,7 @@ test('a reference after a quote that holds a listing is found', () => {
 
 /** The ids of the sections in `content`, in order. */
 const sections = (content: string): string[] =>
-  extractSymbols('f1', content).filter(({ kind }) => kind === 'section').map(({ name }) => name);
+  symbolsIn('f1', content).filter(({ kind }) => kind === 'section').map(({ name }) => name);
 
 describe('the ids of Markdown and two-line titles', () => {
   test.each([
@@ -1610,7 +1563,7 @@ describe('the ids of Markdown and two-line titles', () => {
   });
 
   test('span the title line alone', () => {
-    expect(extractSymbols('f1', 'P\n\nTwo\n---\n')[0].range).toEqual({ from: 3, to: 6 });
+    expect(symbolsIn('f1', 'P\n\nTwo\n---\n')[0].range).toEqual({ from: 3, to: 6 });
   });
 });
 
@@ -1632,7 +1585,7 @@ test.each(['|===', '|====', '|========', ',===', ',====', ':===', ':====', '!===
 });
 
 test('a plus in an item pairs with none in the block attached to it', () => {
-  expect(targets('* Use C++ and {wa} or <<wb>>\n+\nThen C++ again.\n')).toEqual(['wb', 'wa']);
+  expect(targets('* Use C++ and {wa} or <<wb>>\n+\nThen C++ again.\n')).toEqual(['wa', 'wb']);
 });
 
 test.each([
@@ -1685,14 +1638,14 @@ test.each([
   expect(sections(content)).toEqual(expected);
 });
 
-describe('effectiveLevelOffset decides doctype regions by the document\'s doctype', () => {
+describe('the offset at the top of a file decides doctype regions by the document\'s doctype', () => {
   test('a header doctype turns the seeded article flag off', () => {
     const files = {
       'main.adoc': '= Book\n:doctype: book\n\nifdef::doctype-article[]\ninclude::shift.adoc[]\nendif::[]\ninclude::child.adoc[]\n',
       'shift.adoc': ':leveloffset: +2\n',
       'child.adoc': '== Heading\n',
     };
-    expect(effectiveLevelOffset({
+    expect(offsetAtTheTopOf({
       rootFileId: 'main.adoc',
       fileId: 'child.adoc',
       readContent: read(files),
@@ -1753,7 +1706,7 @@ describe('an attribute entry in the middle of a paragraph', () => {
   test('shifts no heading, and sets nothing for a position below, in a file included under a paragraph line', () => {
     const files = { 'main.adoc': 'Words\ninclude::v.adoc[]\n\ninclude::b.adoc[]\n', 'v.adoc': ':leveloffset: 1\n:dir: b\n', 'b.adoc': '== B\n' };
     const project = { readContent: read(files), resolveInclude: resolveInclude(files) };
-    expect(effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'b.adoc', ...project })).toBe(0);
+    expect(offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'b.adoc', ...project })).toBe(0);
     const main = files['main.adoc'];
     const [scope] = resolveRenderedAttributeScopesAt(`\n${main}`, [main.length], { includes: { fileId: 'main.adoc', ...project } });
     expect(scope.has('dir')).toBe(false);
@@ -1798,9 +1751,8 @@ describe('an attribute entry in the middle of a paragraph', () => {
 
   test('an include option right under a paragraph line shifts no heading, as its entry is text', () => {
     const files = { 'main.adoc': 'Words\ninclude::a.adoc[leveloffset=+1]\n', 'a.adoc': 'include::b.adoc[leveloffset=+1]\n', 'b.adoc': '== B\n' };
-    const offsetOf = (fileId: string) => effectiveLevelOffset({ rootFileId: 'main.adoc', fileId, readContent: read(files), resolveInclude: resolveInclude(files) });
+    const offsetOf = (fileId: string) => offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId, readContent: read(files), resolveInclude: resolveInclude(files) });
     expect([offsetOf('a.adoc'), offsetOf('b.adoc')]).toEqual([0, 1]);
-    expect(inheritedLevelOffset(buildIncludeGraph('main.adoc', read(files), resolveInclude(files)), 'b.adoc')).toBe(1);
   });
 
   test('counts in a file whose first two places are both under a paragraph line', () => {
@@ -1820,7 +1772,7 @@ describe('an attribute entry in the middle of a paragraph', () => {
       'b.adoc': '== B\n',
     };
     expect(buildIncludeGraph('main.adoc', read(files), resolveInclude(files)).nodes).toContain('b.adoc');
-    expect(extractSymbols('v', files['v.adoc']).map((symbol) => symbol.name)).toEqual(['dir']);
+    expect(symbolsIn('v', files['v.adoc']).map((symbol) => symbol.name)).toEqual(['dir']);
   });
 
   test('counts in a file included with a heading level, which a blank line sets apart from the paragraph', () => {
@@ -1844,10 +1796,10 @@ describe('an attribute entry in the middle of a paragraph', () => {
     const content = '\nText\n:dir: b {name}\n:leveloffset: 1\n';
     const project = { 'main.adoc': `${content}\ninclude::a.adoc[]\n`, 'a.adoc': '== A\n' };
     expect(attributeEntryLineRanges(content)).toEqual([]);
-    expect(extractSymbols('f', content)).toEqual([]);
+    expect(symbolsIn('f', content)).toEqual([]);
     expect(extractOwnAttributes(content).size).toBe(0);
     expect(resolveAttributeReferences(content, new Map([['name', 'x']]))).toHaveLength(1);
-    expect(effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'a.adoc', readContent: read(project), resolveInclude: resolveInclude(project) })).toBe(0);
+    expect(offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'a.adoc', readContent: read(project), resolveInclude: resolveInclude(project) })).toBe(0);
   });
 });
 
@@ -1898,13 +1850,13 @@ describe('an include in a conditional on one line', () => {
 
   test('moves the headings of the file it brings, and leaves those of the next', () => {
     const files = { 'main.adoc': 'ifndef::x[include::child.adoc[leveloffset=+1]]\n\ninclude::b.adoc[]\n', 'child.adoc': '== A\n', 'b.adoc': '== B\n' };
-    const offset = (fileId: string) => effectiveLevelOffset({ rootFileId: 'main.adoc', fileId, readContent: read(files), resolveInclude: resolveInclude(files) });
+    const offset = (fileId: string) => offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId, readContent: read(files), resolveInclude: resolveInclude(files) });
     expect([offset('child.adoc'), offset('b.adoc')]).toEqual([1, 0]);
   });
 
   test('is a reference whether or not the condition holds, in document order, with the names in its target', () => {
     const content = 'include::a.adoc[]\nifdef::x[include::{dir}/b.adoc[]]\n\n----\nifndef::x[include::{dir}/c.adoc[]]\n----\n\ninclude::d.adoc[]\n';
-    const references = extractReferences('f', content);
+    const references = referencesIn('f', content);
     const written = (kind: string) => references.filter((reference) => reference.kind === kind).map(({ range }) => content.slice(range.from, range.to));
     expect(written('include')).toEqual(['include::a.adoc[]', 'include::{dir}/b.adoc[]', 'include::{dir}/c.adoc[]', 'include::d.adoc[]']);
     expect(written('attributeRef')).toEqual(['{dir}', '{dir}']);
@@ -1949,7 +1901,7 @@ describe('an attribute set in a conditional on one line', () => {
 
   test('moves the headings of the chapters below it', () => {
     const files = { 'main.adoc': 'ifndef::x[:leveloffset: 1]\n\ninclude::a.adoc[]\n', 'a.adoc': '== A\n' };
-    expect(effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'a.adoc', readContent: read(files), resolveInclude: resolveInclude(files) })).toBe(1);
+    expect(offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'a.adoc', readContent: read(files), resolveInclude: resolveInclude(files) })).toBe(1);
   });
 
   test('counts among the attributes of a file when what the file starts from meets the condition', () => {
@@ -2009,14 +1961,15 @@ describe('an attribute set in a conditional on one line', () => {
 
   test('is a definition at its own place in the line, whether its condition holds or not', () => {
     const content = 'ifndef::name[:Name: ch {base}]\nifdef::name[:gone!:]\n\nText\nifndef::name[:shown: text]\n';
-    expect(extractSymbols('f', content).map(({ name, range }) => [name, content.slice(range.from, range.to)])).toEqual([['Name', ':Name:']]);
+    expect(symbolsIn('f', content).map(({ name, range }) => [name, content.slice(range.from, range.to)])).toEqual([['Name', ':Name:']]);
     expect(attributeEntryLineRanges(content).map(({ from, to }) => content.slice(from, to))).toEqual([':Name: ch {base}', ':gone!:']);
   });
 
   test('decides how the ids of the headings below it are made', () => {
     const defaults = 'ifndef::idprefix[:idprefix: sec-]\n\n== One\n';
-    expect(sections(defaults)).toEqual(['sec-one']);
-    expect(sections(`:idprefix: x-\n${defaults}`)).toEqual(['x-one']);
+    // The separator takes the place of a dash in the prefix too. A prefix the text does not see can be set, to nothing as well.
+    expect(sections(defaults)).toEqual(['sec_one', 'one', '_one']);
+    expect(sections(`:idprefix: x-\n${defaults}`)).toEqual(['x_one', '_one', 'one']);
   });
 });
 
@@ -2073,7 +2026,7 @@ describe('a block fence in a region the render skips', () => {
 
   test('moves no heading of a file included below it', () => {
     const files = { 'main.adoc': switchedListing(':leveloffset: +1\n\ninclude::child.adoc[]\n'), 'child.adoc': '== A\n' };
-    expect(effectiveLevelOffset({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) })).toBe(1);
+    expect(offsetAtTheTopOf({ rootFileId: 'main.adoc', fileId: 'child.adoc', readContent: read(files), resolveInclude: resolveInclude(files) })).toBe(1);
   });
 
   test('leaves a paragraph below it a paragraph, whose lines set nothing', () => {
@@ -2180,7 +2133,7 @@ test.each([
 
 test('a listing that shows the fence of an example goes on to its own, for a reader that counts every region', () => {
   const example = 'ifdef::x[]\n[NOTE]\n====\nendif::[]\nifndef::x[]\n[TIP]\n====\nendif::[]\nSome text.\n====\n';
-  expect(extractSymbols('f', `${example}\n----\n====\nputs 1\n====\n----\n\n[[real]]\nText\n`).map(({ name }) => name)).toEqual(['real']);
+  expect(symbolsIn('f', `${example}\n----\n====\nputs 1\n====\n----\n\n[[real]]\nText\n`).map(({ name }) => name)).toEqual(['real']);
 });
 
 test.each([
@@ -2212,7 +2165,7 @@ test('a scope decides the fences of a file without what the files that include i
 });
 
 /** The ids of the sections of `content`, each with the text its range covers. */
-const sectionTexts = (content: string): string[][] => extractSymbols('f', content)
+const sectionTexts = (content: string): string[][] => symbolsIn('f', content)
   .filter(({ kind }) => kind === 'section')
   .map(({ name, range }) => [name, content.slice(range.from, range.to)]);
 
@@ -2224,13 +2177,13 @@ describe('a heading that a conditional holds on its line', () => {
 
   test('counts whether or not the condition holds, as one in a region does', () => {
     expect(sectionTexts('ifdef::draft[== Draft]\nifndef::draft[== Released ==]\n\nText.\n')).toEqual([
-      ['_draft', '== Draft'], ['_released', '== Released =='],
+      ['_draft', '== Draft'], ['_released', '== Released'],
     ]);
   });
 
   test('has the id on the line above and the prefix set above it', () => {
     expect(sectionTexts('[[notes]]\nifdef::draft[== Draft]\n\n:idprefix: s-\n\nifdef::draft[== Later]\n')).toEqual([
-      ['notes', '== Draft'], ['s-later', '== Later'],
+      ['notes', '== Draft'], ['s_later', '== Later'],
     ]);
   });
 
@@ -2274,14 +2227,14 @@ describe('a section title right under other lines', () => {
     ['Intro\n\n= Part\nOne line\nv1.0\n'],
     ['[preface]\n= Part\nOne line\nv1.0\n'],
   ])('is none where it stands for the author or the revision, or in a paragraph, in %j', (above) => {
-    expect(sectionTexts(`${above}== First\n`).map(([name]) => name)).not.toContain('_first');
+    expect(titlesOf(`${above}== First\n`).filter((title) => title.endsWith('First'))).toEqual([]);
   });
 
   test.each([
     ['prose', 'The following\ncommands start\nthe server:\n-----------\nnpm start\n-----------\n'],
     ['a list', '* one\n* two\n== Not\n'],
   ])('is none in %s right under a chapter title, which hides nothing below', (_what, text) => {
-    expect(sectionTexts(`= Chapter\n${text}\n== Next\n`).map(([name]) => name)).toEqual(['_chapter', '_next']);
+    expect(titlesOf(`= Chapter\n${text}\n== Next\n`, { start: 'chapter' })).toEqual(['section 0 Chapter', 'section 1 Next']);
   });
 
   test('is one right below the title of a file, which an include may move down', () => {

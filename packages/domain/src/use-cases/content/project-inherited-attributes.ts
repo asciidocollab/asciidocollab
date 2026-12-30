@@ -13,45 +13,13 @@ export interface ScannedDocument {
   fileId: string;
   /** The project-relative path, with no leading slash (the include-resolution base). */
   path: string;
-  /** The document's full text (the same snapshot the scan reads). */
-  content: string;
-}
-
-/**
- * The attributes each document inherits from the documents that include it, rooted at the project
- * main file. This is what lets a heading's auto-generated id reflect an `idprefix`/`idseparator`
- * (or `sectids`) a PARENT set above the include — matching what the preview renders and what the
- * editor's symbol index resolves, so find-usages and rename derive the same section ids the author
- * actually references. Passing these into `extractSymbols(fileId, content, seed)` is the single
- * reason the domain scan agrees with the editor on cross-file id generation.
- *
- * Returns an empty map when no main file is configured: with no root there is no include tree, so
- * every document is standalone and inherits nothing (the pre-existing per-file behaviour, which is
- * already correct for that case). Files unreachable from the root also inherit nothing.
- *
- * The include walk resolves each `{attr}`-substituted target through {@link resolveSandboxedPath}
- * (Constitution IX: include targets are user-controlled and must be confined to the project). The
- * attributes the preview's renderer sets itself decide `ifdef::backend-…[]` regions, as they do in the
- * editor's index.
- *
- * @param documents - Every AsciiDoc document in the project, with its resolved content.
- * @param mainFileId - The configured main file id, or null when none is set.
- * @param renderOptions - The attributes the project's render options set, which decide conditional
- *   regions as they do in the render (an `ifeval` on `{doctype}`); none by default.
- * @returns File id → inherited attributes (lowercase name → value); empty for the root and
- *   unreachable files.
- */
-export function projectInheritedAttributes(
-  documents: readonly ScannedDocument[],
-  mainFileId: string | null,
-  renderOptions: ReadonlyMap<string, string> = new Map(),
-): Map<string, ReadonlyMap<string, string>> {
-  return projectInheritedScopes(documents, mainFileId, renderOptions).attributes;
+  /** The document's full text (the same snapshot the scan reads); null for a file nobody has read. */
+  content: string | null;
 }
 
 /** What each document starts from because of the documents that include it. */
 export interface InheritedScopes {
-  /** File id → the attributes it inherits (lowercase name → value), as {@link projectInheritedAttributes}. */
+  /** File id → the attributes it inherits (lowercase name → value). The root and files it does not reach inherit nothing. */
   readonly attributes: Map<string, ReadonlyMap<string, string>>;
   /** File id → the names its includers unset above its include point, which also unset a render option. */
   readonly unsets: Map<string, ReadonlySet<string>>;
@@ -66,8 +34,11 @@ export interface InheritedScopes {
 }
 
 /**
- * The attributes each document inherits, and the names its includers unset, in one walk of the
- * include tree; see {@link projectInheritedAttributes} for the rules.
+ * The attributes each document inherits, and the names its includers unset, in one walk of the include tree from the
+ * main file. So a title below an include has the id that the `idprefix` above it makes, as in the preview and the editor.
+ *
+ * Each include target is resolved through {@link resolveSandboxedPath}: these are written by users and must stay within
+ * the project.
  *
  * @param documents - Every AsciiDoc document in the project, with its resolved content.
  * @param mainFileId - The configured main file id, or null when none is set.

@@ -28,6 +28,8 @@ export { KEYED_PAGE_CURSOR_MAX_LENGTH, KEYED_PAGE_CURSOR_PATTERN } from './keyed
 export * from './list-granted-files';
 export * from './read-agent-file';
 export * from './get-file-outline';
+export { KEPT_OUTLINES_BYTES, KeptOutlines, type GivenOutline, type KeptOutline, type OutlineRights, type SectionLines, type WantedOutline } from './kept-outlines';
+export * from './agent-outlines';
 export * from './search-granted-project';
 export * from './list-consentable-projects';
 export * from './manage-own-agent-grants';

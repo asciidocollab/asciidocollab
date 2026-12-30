@@ -83,6 +83,7 @@ export async function liveServer(text: string) {
     },
     save: async () => undefined,
     delete: async () => undefined,
+    stamp: unused,
     deleteAllForProject: async () => undefined,
   };
   const document = new Document(
@@ -114,6 +115,7 @@ export async function liveServer(text: string) {
       updatePresence,
       readChanges,
       reportSessions: new ReportAgentSessionsUseCase({ updatePresence, readChanges, clock }),
+      texts: { read: unused },
       readFilePresence: new ReadFilePresenceUseCase(deps),
     },
     host: '127.0.0.1',

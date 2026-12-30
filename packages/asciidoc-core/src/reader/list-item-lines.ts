@@ -1,6 +1,7 @@
 import { blockTitleOf, entryOf, fenceOf, isAnyItem, isAttributeLine, isLiteralInItem, itemOf, NESTABLE_LISTS, siblingItem, type Fence, type ItemLine, type ListType } from './line-grammar';
 import type { LineReader } from './line-reader';
 import { isBlank, type SourceLine } from './source-line';
+import type { Pace } from './steps';
 import type { StructureRecorder } from './structure';
 
 /** What the `+` above a line does: nothing, join the next block, or nothing any more because there was a second one. */
@@ -26,8 +27,8 @@ class ItemLines {
     this.hasText = item.start !== -1;
   }
 
-  read(): readonly SourceLine[] {
-    for (let line = this.reader.take(); line !== undefined && this.takes(line); line = this.reader.take());
+  *read(pace: Pace): Generator<void, readonly SourceLine[]> {
+    for (let line = this.reader.take(); line !== undefined && this.takes(line); line = this.reader.take()) if (pace.isDue()) yield;
     if (this.detachedJoint !== null) this.lines[this.detachedJoint] = { ...this.lines[this.detachedJoint], text: '' };
     for (let last = this.lines.at(-1); last !== undefined && (last.isJoint || last.text === ''); last = this.lines.at(-1)) {
       this.lines.pop();
@@ -181,8 +182,7 @@ class ItemLines {
  * @param reader - Stands below the line that starts the item.
  * @param item - What starts the item.
  * @param recorder - Learns which lines join blocks to items.
+ * @param pace - Says when it is time for a pause.
  * @returns The lines, with the `+` of the item itself emptied.
  */
-export function takeItemLines(reader: LineReader, item: ItemLine, recorder: StructureRecorder): readonly SourceLine[] {
-  return new ItemLines(reader, item, recorder).read();
-}
+export const takeItemLines = (reader: LineReader, item: ItemLine, recorder: StructureRecorder, pace: Pace): Generator<void, readonly SourceLine[]> => new ItemLines(reader, item, recorder).read(pace);

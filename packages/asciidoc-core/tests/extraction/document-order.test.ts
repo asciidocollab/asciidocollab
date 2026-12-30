@@ -5,7 +5,7 @@
  * `stripReservedAttributes` is the boundary every VALUE consumer (attribute scope, inherited
  * attributes, `{ref}` resolution) passes through. What its callers hand it is derived from the include
  * walk's running accumulator, and that accumulator must KEEP `leveloffset` — the engine resolves the
- * offset through `effectiveLevelOffset`, but `ifdef::leveloffset[]` still has to see the attribute the
+ * offset in the block reader, but `ifdef::leveloffset[]` still has to see the attribute the
  * way real Asciidoctor does. So "strips the reserved name from what it returns, and touches nothing
  * the caller still holds" is the contract, and it is pinned here rather than left to the call sites'
  * habit of passing a throwaway map.

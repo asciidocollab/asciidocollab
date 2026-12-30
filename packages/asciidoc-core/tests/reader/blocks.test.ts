@@ -103,8 +103,18 @@ describe('what stands alone on a line', () => {
   });
 
   it('can have an id and a title', () => {
-    expect(idsOf('image::a.png[id=a]\n\n[[b]]\n<<<')).toEqual(['a', 'b']);
+    expect(idsOf('image::a.png[id=a]\n\n[[b]]\nimage::a.png[]')).toEqual(['a', 'b']);
     expect(shownTextsOf('.One\nimage::a.png[]\n\nimage::a.png[title="Two"]')).toEqual(['One', 'Two']);
+  });
+
+  it.each([
+    "[[x]]\n'''", '[[x]]\n---', '[[x]]\n<<<', '[[x]]\n++++\na\n++++', '[pass#x]\na', '[pass,id=x]\n--\na\n--', '[[x]]\ntoc::[]', '[[x]]\n[partintro]\na', '[[x]]\n[partintro]\n--\n[[y]]\nb\n\n[discrete]\n== C\n--',
+  ])('has no id in the render where that writes none: %j', (text) => {
+    expect(idsOf(text)).toEqual([]);
+  });
+
+  it('has its id where the render writes it, whatever becomes of the title', () => {
+    expect(['[stem#x]\n++++\na\n++++', '[discrete#x]\n== A', ':toc: macro\n\n== B\n\n[#x]\ntoc::[]'].map((text) => idsOf(text))).toEqual([['x'], ['x'], ['x']]);
   });
 
   it('is dropped with a target that cannot be told', () => {
@@ -137,7 +147,7 @@ describe('the lines above a block', () => {
   });
 
   it('can refer to attributes, whose id then stands on the whole line', () => {
-    expect(eventsOf('anchor', ':name: a\n\n[#{name}]\ntext')).toEqual([{ type: 'anchor', id: 'a', place: { file: 'main.adoc', line: 3, from: 10, to: 19 }, isTarget: true, isNested: false }]);
+    expect(eventsOf('anchor', ':name: a\n\n[#{name}]\ntext')).toEqual([{ type: 'anchor', id: 'a', reference: null, place: { file: 'main.adoc', line: 3, from: 10, to: 19 }, isTarget: true, isNested: false }]);
   });
 
   it('show who is quoted, with its markup where it stands in single quotes', () => {

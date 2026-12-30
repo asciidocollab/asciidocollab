@@ -1,3 +1,4 @@
+import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import React from 'react';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -129,7 +130,7 @@ jest.mock('@/components/file-tree/file-tree', () => ({
 }));
 
 jest.mock('@/components/asciidoc-preview', () => ({
-  AsciiDocPreview: ({ onPreviewModeChange, onNavigateToSource, onSelectDiagnosticLocation, onShowIncludedFilesChange, onCollapse, onToggleScrollSync, mainPath, rootFilePath, outsideMainTree }: {
+  AsciiDocPreview: ({ onPreviewModeChange, onNavigateToSource, onSelectDiagnosticLocation, onShowIncludedFilesChange, onCollapse, onToggleScrollSync, mainPath, place, outsideMainTree }: {
     onPreviewModeChange: (mode: 'html' | 'pdf') => void;
     onNavigateToSource: (line: number, path: string | undefined) => void;
     onSelectDiagnosticLocation: (location: { path: string; line?: number }) => void;
@@ -137,13 +138,13 @@ jest.mock('@/components/asciidoc-preview', () => ({
     onCollapse: () => void;
     onToggleScrollSync: () => void;
     mainPath?: string;
-    rootFilePath?: string | null;
+    place?: object;
     outsideMainTree?: boolean;
   }) => (
     <div
       data-testid="asciidoc-preview"
       data-main-path={mainPath ?? ''}
-      data-root-path={rootFilePath ?? ''}
+      data-placed={place !== undefined}
       data-outside={String(outsideMainTree ?? false)}
     >
       <button onClick={() => onPreviewModeChange('pdf')}>switch to pdf</button>
@@ -259,15 +260,26 @@ const projectIndex = {
   pathOf: (id: string) => (id === 'main' ? 'main.adoc' : `${id}.adoc`),
   lineOf: (_fileId: string, offset: number) => offset + 1,
   inheritedOffset: () => 0,
-  gatingAttributes: () => new Map(),
   regionStart: () => new Map(),
   verbatimPaths: () => [],
   inheritedAttributes: () => new Map<string, string>(),
+  unsetAbove: () => new Set<string>(),
 };
+// The outline is that of a real index, which is another one as soon as something it is made of changes.
+let mockIndexed = { key: '', index: projectIndex };
+function mockIndexOf(rootFileId: string, projectAttributes: ReadonlyMap<string, string>): typeof projectIndex | null {
+  const key = JSON.stringify([rootFileId, mockFiles, [...projectAttributes]]);
+  if (key !== mockIndexed.key) {
+    const contentOf = (id: string) => mockFiles[`${id}.adoc`] ?? null;
+    const { book, getContent } = buildProjectSymbolIndex(rootFileId, contentOf, (_from, target) => target.replace('.adoc', ''), rootFileId, projectIndex.pathOf, () => projectAttributes);
+    mockIndexed = { key, index: Object.assign({ book, getContent }, projectIndex) };
+  }
+  return mockIndexPresent ? mockIndexed.index : null;
+}
 jest.mock('@/hooks/use-project-symbol-index', () => ({
-  useProjectSymbolIndex: () => ({
-    index: mockIndexPresent ? projectIndex : null,
-    getIndex: () => (mockIndexPresent ? projectIndex : null),
+  useProjectSymbolIndex: ({ rootFileId, projectAttributes }: { rootFileId: string; projectAttributes: ReadonlyMap<string, string> }) => ({
+    index: mockIndexOf(rootFileId, projectAttributes),
+    getIndex: () => mockIndexOf(rootFileId, projectAttributes),
     getFiles: mockGetFiles,
     refresh: mockRefreshIndex,
     loadDocument: mockLoadDocument,
@@ -281,7 +293,7 @@ let mockSelectedFile: { nodeId: string; nodeName: string; path: string; nodeType
 jest.mock('@/hooks/use-file-selection', () => ({
   useFileSelection: () => ({
     selectedFile: mockSelectedFile,
-    contentState: { content: MAIN, isLoading: false, error: null, isBinary: false, notFound: false },
+    contentState: { content: mockSelectedFile?.nodeId === 'other' ? OTHER : MAIN, isLoading: false, error: null, isBinary: false, notFound: false },
     selectFile: jest.fn(),
     clearSelection: jest.fn(),
   }),
@@ -547,7 +559,7 @@ describe('ProjectEditorLayout — whether the open file belongs to the main docu
     mockFiles = { 'main.adoc': included('ifdef::backend-html5[]'), 'other.adoc': OTHER };
     render(<ProjectEditorLayout {...defaultProps} />);
     expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-outside', 'false');
-    expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-root-path', 'main.adoc');
+    expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-placed', 'true');
     switchToPdfPreview();
     expect(screen.getByTestId('pdf-preview-panel')).toHaveAttribute('data-outside', 'true');
     expect(captureRootPath()).toBe('other.adoc');
@@ -557,7 +569,7 @@ describe('ProjectEditorLayout — whether the open file belongs to the main docu
     mockFiles = { 'main.adoc': included('ifdef::backend-pdf[]'), 'other.adoc': OTHER };
     render(<ProjectEditorLayout {...defaultProps} />);
     expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-outside', 'true');
-    expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-root-path', '');
+    expect(screen.getByTestId('asciidoc-preview')).toHaveAttribute('data-placed', 'false');
     switchToPdfPreview();
     expect(screen.getByTestId('pdf-preview-panel')).toHaveAttribute('data-outside', 'false');
     expect(captureRootPath()).toBe('main.adoc');

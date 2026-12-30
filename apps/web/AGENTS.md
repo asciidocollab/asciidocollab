@@ -97,22 +97,47 @@ to `'move'` and give folders an `onDragEnter` that `preventDefault()`s, or Firef
 and discard the drop. Note: Playwright (and synthetic event tests) paper over (2), so an e2e move test can pass while
 real users see nothing — cover the icon-grab case explicitly.
 
+**What the page knows of the files** (`useProjectSymbolIndex`): `lib/codemirror/fetched.ts` holds the texts and the file
+tree. An old text stays until the new one is here, a load ends after 20 seconds, and what failed is asked for again after
+30, or as soon as a notice names it, the stream is back or somebody waits (an export, `refresh()`). Six
+load at once; one that has taken 10 seconds makes room for another, up to twelve in all. When a load runs out of time and
+no other was answered meanwhile, the server is silent and the rest of that round fails with it. After a 401 (`Access`)
+one request goes out as a trial, by itself every 30 seconds while the page is visible: the event stream outlives the
+session, so nothing else tells that somebody has signed in again. A 403 or 404 counts for that file or the tree alone.
+Both waits return what could not be read. Mark things with `changed`/`allChanged`; never drop them. The last text of an
+editor goes in with `put` when another file is opened: it is newer than what the server has. It is read again only when a
+notice came that nothing the editor had shown accounts for. `lib/codemirror/index-runs.ts` decides when the index is made, one run at a time; whoever needs the present state
+awaits `fresh()`. A lost stream (`reconnect`, which comes with each failed try) only marks everything as old; the texts
+are read once it is back (`sse-connected`). So are all that
+were read before it opened for the first time; no load waits for the opening, as the preview shows what the first ones bring.
+
 **SSE real-time file tree:** The API broadcasts `FileTreeEventDto` over a per-project in-memory `EventTarget` bus (
 `FileTreeEventBus` plugin). The frontend connects via a `SharedWorker` that holds one `EventSource` per project and fans
 events to all tabs. `applyEvent()` handles `created/deleted/renamed/moved` events locally; `onUpdate` (called after any
 mutation) triggers `fetchTree()` as a reliable fallback. `applyEvent` is idempotent for `created` events to prevent
-duplicates when refetch beats SSE delivery.
+duplicates when refetch beats SSE delivery. The browser never opens again a stream the server refused, so the worker
+does, after 30 seconds and then up to 5 minutes. It asks first whether one still has access, and stops after 401, 403 or
+404 until another tab subscribes.
 
+
+**What a line is, only the reader of `asciidoc-core` says.** Colors, folds, the dimming of left-out lines, both outlines,
+completion, links and warnings never look for titles or anchors in the text themselves. They take them from
+`BookReadings` (`lib/codemirror/book-readings.ts`): a file is read as the whole book shows it, the open one with its
+present text (`documentReading(state)`). A line that a condition leaves out is judged by the reading in which it is
+shown. A level can be greater than 5. All of it is read in steps (`lib/steps.ts`), which `workOn` runs with pauses, so a
+long book never blocks typing; until the first reading is done, the editor shows the file by itself.
+`placeOf` (`lib/asciidoc/render-start-attributes.ts`) gives the preview of a chapter what holds where it is included.
 
 **Comparison with Asciidoctor** (`tests/asciidoctor-comparison`): whatever reads the structure of AsciiDoc, here or in
 `packages/asciidoc-core`, is compared with the installed Asciidoctor on invented documents. The short run is part of the
-suite; `known-differences.json` lists what each reader still gets wrong: `scanners` is what most features ask today,
-`reader` the block reader in `packages/asciidoc-core/src/reader`, which the warnings of unclosed blocks ask. A change to a reader, or an
-upgrade of Asciidoctor, also gets a long run by hand, whose options `run.mjs` explains. What Asciidoctor keeps to itself,
-such as the lines its conditions leave out, is learned through calls `asciidoctor-watch.mjs` puts into its source, which
-an upgrade can move:
+suite; `known-differences.json` lists what each reader still gets wrong: `scanners` is what reads
+attribute entries and unclosed blocks today, `reader` the block reader in `packages/asciidoc-core/src/reader`, which
+knows titles, anchors, links and what conditions leave out. A change to a reader, or an upgrade of Asciidoctor, also
+gets a long run by hand, whose options `run.mjs` explains. What Asciidoctor keeps to itself, such as the lines its
+conditions leave out, is learned through calls `asciidoctor-watch.mjs` puts into its source, which an upgrade can move:
 `pnpm --filter @asciidocollab/web tool:compare-asciidoctor --kind=regions --seed=7 --seconds=60 --before=origin/main`. It
-prints every document that was right before and is wrong now.
+prints every document that was right before and is wrong now. `tool:compare-kept` checks the readings that are kept
+while a document is edited (`DocumentReadings`) against fresh ones; run it after a change to how the reader goes on.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

@@ -4,6 +4,7 @@ import { NAMES_REFRESH_DELAY_MS, useEditorMount } from '@/hooks/use-editor-mount
 import { refreshGrammarLints } from '@/lib/codemirror/editor-grammar-linter';
 import { getDocumentScopeSnapshot, resetDocumentScope } from '@/lib/codemirror/harper/document-scope-store';
 import type { PositionedGrammarDiagnostic } from '@/lib/codemirror/harper/grammar-diagnostics';
+import { BookReadings } from '@/lib/codemirror/book-readings';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
 import type { SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
@@ -91,7 +92,7 @@ function fakeIndex(
   verbatimNodes: string[] = [],
 ): ProjectSymbolIndex {
   const empty: ReadonlyMap<string, string> = new Map();
-  return {
+  const index = {
     tree: { rootFileId: nodes[0], nodes, verbatimNodes, edges: [], unresolved: [] },
     activeFileId: activePath,
     symbols: [],
@@ -100,18 +101,18 @@ function fakeIndex(
     inheritedAttributes: () => empty,
     effectiveAttributes: () => empty,
     attributeScopesAt: (_fileId: string, positions: readonly number[]) => positions.map(() => empty),
-    resolveXref: () => 'unresolved',
-    resolveAttribute: () => 'unresolved',
-    gatingAttributes: () => empty,
+    resolveXref: () => 'unresolved' as const,
+    resolveAttribute: () => 'unresolved' as const,
     regionStart: () => empty,
-    unsetAbove: () => new Set(),
-    inheritedOffset: () => 0,
+    unsetAbove: () => new Set<string>(),
+    inheritedOffset: () => null,
     verbatimPaths: () => [],
     pathOf: (fileId: string) => fileId,
     lineOf: () => 1,
     getContent: (fileId: string) => content[fileId] ?? null,
     resolveInclude: () => null,
   };
+  return { ...index, book: new BookReadings(index, nodes[0]) };
 }
 
 type MountOptions = Parameters<typeof useEditorMount>[0];
@@ -220,7 +221,6 @@ describe('useEditorMount check-scope wiring', () => {
     const options = (): MountOptions => grammarOptions({
       lintScope: 'whole-document',
       getProjectIndex: () => index,
-      resolvedScope: new Map(),
     });
     let utilities!: ReturnType<typeof render>;
     act(() => {

@@ -4,6 +4,7 @@ import { ProjectId } from '../../value-objects/ids/project-id';
 import { FilePath } from '../../value-objects/files/file-path';
 import { FileConflictError } from '../../errors/file-tree/file-conflict';
 import { Result } from '../../types/result';
+import type { FileStamp } from './file-stamp';
 
 /**
  * New bytes for one file, written beside it but not yet in its place, so that a writer can decide whether
@@ -81,6 +82,16 @@ export interface ProjectFileStore {
    * @returns The file contents, or null if not found.
    */
   read(projectId: ProjectId, filePath: FilePath): Promise<Buffer | null>;
+
+  /**
+   * Tells which bytes the file holds, without reading them.
+   *
+   * @param projectId - The project that owns the file.
+   * @param filePath - The absolute path of the file within the project.
+   * @returns Its stamp, or null if there is no file.
+   * @throws {Error} On a storage failure.
+   */
+  stamp(projectId: ProjectId, filePath: FilePath): Promise<FileStamp | null>;
 
   /**
    * Atomically overwrites the file at filePath. Creates intermediate directories.

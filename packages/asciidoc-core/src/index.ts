@@ -33,18 +33,7 @@ export { readsAsUri, startsLikeUriScheme } from './uri-target';
 export { mermaidSettings, renderedLines, type MermaidBlock, type MermaidSettings } from './mermaid-settings';
 export { readMermaidConfig } from './mermaid-config';
 export { isThemeFilePath, resolveThemePath, themeFilePaths, THEME_FILENAME_CONVENTION } from './theme-file';
-export {
-  ENDIF_LINE_RE,
-  CONDITIONAL_REGION_OPENER_RE,
-  INCLUDE_LINE_RE,
-  parseConditional,
-  evaluateConditional,
-  conditionalLineKind,
-  ConditionalRegionStack,
-  singleLineConditional,
-  lineAsRead,
-  includeAsRead,
-} from './conditional-regions';
+export { singleLineConditional } from './conditional-regions';
 // The reference/symbol/include-graph extraction engine (its own barrel + concern sub-modules).
 export * from './extraction';
 // The reader that walks a document block by block as Asciidoctor does.

@@ -1,7 +1,8 @@
 import { EditorView, ViewPlugin, type Command, type ViewUpdate } from '@codemirror/view';
 import { foldAll, unfoldAll, foldEffect, foldedRanges } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
-import { computeHeadingLevels, type HeadingLevelInfo } from './asciidoc-heading-levels';
+import { readingWithOwnLevels } from './document-reading';
+import type { FileTitle } from './file-reading';
 import { foldRangeForSection } from './asciidoc-fold';
 
 /**
@@ -27,9 +28,9 @@ export function foldStorageKey(projectId: string, fileId: string): string {
   return `${STORAGE_PREFIX}${projectId}:${fileId}`;
 }
 
-/** Headings whose section should be folded for "fold to level N" (effective level ≥ N). */
-export function headingsToFoldForLevel(headings: HeadingLevelInfo[], level: number): HeadingLevelInfo[] {
-  return headings.filter((heading) => !heading.discrete && !heading.beyondMax && heading.effectiveLevel >= level);
+/** Headings whose section is folded for "fold to level N": those at that level or deeper. */
+export function headingsToFoldForLevel(headings: readonly FileTitle[], level: number): FileTitle[] {
+  return headings.filter((heading) => !heading.isDiscrete && !heading.isInCell && heading.level >= level);
 }
 
 function isSerializedFold(entry: unknown): entry is SerializedFold {
@@ -58,13 +59,13 @@ export function parseFoldState(raw: string | null, documentLength: number): Seri
     .filter((fold) => fold.from >= 0 && fold.to <= documentLength && fold.from < fold.to);
 }
 
-/** Command: fold every section whose heading effective level is ≥ `level`. */
+/** Command: fold every section whose heading is written at `level` or deeper, wherever the file is included. */
 export function foldToLevel(level: number): Command {
   return (view: EditorView) => {
-    const headings = computeHeadingLevels(view.state.doc.toString());
+    const { titles } = readingWithOwnLevels(view.state);
     const effects = [];
-    for (const heading of headingsToFoldForLevel(headings, level)) {
-      const range = foldRangeForSection(view.state, heading.from);
+    for (const heading of headingsToFoldForLevel(titles, level)) {
+      const range = foldRangeForSection(view.state, view.state.doc.line(heading.line).from);
       if (range) effects.push(foldEffect.of(range));
     }
     if (effects.length === 0) return false;

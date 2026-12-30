@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import type { SymbolUsage, RenameSymbolKind, RenameSymbolResult } from '@/lib/api/projects';
 import { Replace } from 'lucide-react';
 import { AppDialog } from '@/components/ui/app-dialog';
@@ -27,10 +28,17 @@ interface EditorSymbolRefactorProperties {
   ) => Promise<RenameSymbolResult>;
   // Navigates to a usage (file + offset range).
   onNavigate: (usage: SymbolUsage) => void;
-  // Called after a successful rename so the parent can refresh the index/open file.
-  onRenamed: (result: RenameSymbolResult, kind: RenameSymbolKind, oldName: string, newName: string) => void;
+  // Called after a successful rename so the parent can read the files again; resolves with what it could not read.
+  onRenamed: (result: RenameSymbolResult, kind: RenameSymbolKind, oldName: string, newName: string) => Promise<DocumentLoad>;
   // Called when the dialog should close (Escape / backdrop / Done).
   onClose: () => void;
+}
+
+/** Says which files the page could not read again after a rename, or null when it has them all. */
+function describeUnread({ unreadable, fileListRead, incomplete }: DocumentLoad): string | null {
+  if (incomplete || !fileListRead) return "Could not read the project's files again after the rename: older text is shown until the server sends the new one.";
+  if (unreadable.length === 0) return null;
+  return `Could not read ${unreadable.join(', ')} again after the rename: the older text is shown until the server sends the new one.`;
 }
 
 /**
@@ -107,7 +115,11 @@ export function EditorSymbolRefactor({
     try {
       const renameResult = await renameSymbol(projectId, { symbolKind: kind, oldName, newName: target });
       setResult(renameResult);
-      onRenamed(renameResult, kind, oldName, target);
+      void onRenamed(renameResult, kind, oldName, target).then((load) => {
+        const unread = describeUnread(load);
+        // Another rename has its own answer, and one that changed nothing left nothing to read.
+        if (unread !== null && renameResult.rewrittenFiles > 0) setResult((shown) => (shown === renameResult ? { ...shown, warnings: [...shown.warnings, unread] } : shown));
+      });
     } catch (error_) {
       setError(error_ instanceof Error ? error_.message : 'Rename failed');
     } finally {

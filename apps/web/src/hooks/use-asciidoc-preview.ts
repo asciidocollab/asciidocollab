@@ -7,7 +7,7 @@ import { createMaxWaitDebounce, type MaxWaitDebounce } from '@/lib/max-wait-debo
 import { adaptiveDelayMs } from '@/lib/preview/adaptive-delay';
 import { showCurrentImages, type ImageRevisionOf } from '@/lib/preview/image-revisions';
 import { morphPreview } from '@/lib/preview/morph-preview';
-import type { RenderRequest, RenderResult, RenderTimings } from '@/workers/render-protocol';
+import type { RenderPlace, RenderRequest, RenderResult, RenderTimings } from '@/workers/render-protocol';
 
 /** Lifecycle state of the preview panel. */
 export type PreviewState = 'idle' | 'pending' | 'rendering' | 'up-to-date' | 'error';
@@ -56,13 +56,9 @@ export interface UseAsciidocPreviewOptions {
   mainPath?: string;
   /** Returns the path→content snapshot the include assembler needs; read lazily at render time. */
   getFiles?: () => Record<string, string>;
-  /**
-   * Project main-file path (root) for cross-document attribute resolution: the open
-   * file's `{name}` references resolve to the value in effect at its first include-point under this
-   * root. `null`/unset ⇒ standalone resolution (the file's own attributes only).
-   */
-  rootFileId?: string | null;
-  /** The previewed open file's path, whose inherited attribute scope the worker seeds. */
+  /** Where the open file stands in the main file. Unset for the main file, and for one it does not have. */
+  place?: RenderPlace;
+  /** The previewed open file's path, from which its includes are found. */
   openFileId?: string;
   /** When false (default), the assembler hides included bodies and emits placeholders. */
   showIncludes?: boolean;
@@ -186,7 +182,7 @@ export function useAsciidocPreview({
   imageRevision,
   mainPath,
   getFiles,
-  rootFileId,
+  place,
   openFileId,
   showIncludes,
   filesVersion,
@@ -227,8 +223,8 @@ export function useAsciidocPreview({
   getFilesReference.current = getFiles;
   // Cross-document attribute-scope inputs, read lazily at render time so editing a
   // parent's attribute re-resolves on the next debounced render without re-running the debounce effect.
-  const rootFileIdReference = useRef(rootFileId);
-  rootFileIdReference.current = rootFileId;
+  const placeReference = useRef(place);
+  placeReference.current = place;
   const openFileIdReference = useRef(openFileId);
   openFileIdReference.current = openFileId;
   const showIncludesReference = useRef(showIncludes);
@@ -454,19 +450,13 @@ export function useAsciidocPreview({
       // the root file's content is actually available — otherwise fall back to rendering `content`
       // (the open file = the main file here), so the preview never blanks while the tree loads.
       const mainFilePath = mainPathReference.current;
-      const rootId = rootFileIdReference.current;
       const openId = openFileIdReference.current;
-      // Always fetch files when any open file has an id (for assembly + scope), not only for main file.
-      const needsFiles = openId !== undefined || mainFilePath !== undefined || (rootId != null);
+      // Always fetch files when any open file has an id (for assembly), not only for main file.
+      const needsFiles = openId !== undefined || mainFilePath !== undefined;
       const files = needsFiles ? getFilesReference.current?.() : undefined;
       // Assemble rooted at the OPEN file for any file: the worker takes openFileId as the
       // root. Assembly runs when the open file's content is in the snapshot (even if it's not main).
       const canAssemble = openId !== undefined && files !== undefined && files[openId] !== undefined;
-      // Resolve the inherited scope only when the open file is reachable in the snapshot AND is not
-      // itself the root (the root's own attributes Asciidoctor parses from the source). The worker
-      // still revalidates and falls back to standalone if these inputs are incomplete.
-      const canResolveScope =
-        rootId != null && openId !== undefined && openId !== rootId && files !== undefined && files[rootId] !== undefined;
       const handle = handleReference.current;
       // Whether a result is actually coming. An engine supervision has given up on will never answer,
       // and a hook that has not been given its share of one yet cannot have asked — in both cases
@@ -487,7 +477,7 @@ export function useAsciidocPreview({
         sourceLineHints: true,
         ...(projectAttributesReference.current ? { projectAttributes: projectAttributesReference.current } : {}),
         ...(canAssemble ? { files, openFileId: openId } : {}),
-        ...(canResolveScope ? { rootFileId: rootId, openFileId: openId, files } : {}),
+        ...(placeReference.current ? { place: placeReference.current } : {}),
       } satisfies RenderRequest);
       // A render is now in flight, so the cap holds its next run back instead of stacking a second
       // render on this one. Only when an engine actually took the request: with none — before the
@@ -665,15 +655,15 @@ export function useAsciidocPreview({
 
   // Re-render when the assembled-main view is toggled on/off (the open file became, or stopped
   // being, the configured main file) so the preview switches between assembled and open-file modes,
-  // and when the project main-file setting changes the resolution root (rootFileId) so an open CHILD
-  // file re-resolves its inherited cross-document attribute scope under the new root with no document
-  // edit — live re-resolution on main-file change for every open file. `filesVersion` bumps when a
+  // and when what holds at the open file's place changes, such as an attribute set above its include or
+  // the main file of the project. The index makes a new object each time, so what it says is compared.
+  // `filesVersion` bumps when a
   // reachable INCLUDED file changed (collaborator edit/save) with no open-file edit, so the assembled
   // preview picks up the fresh snapshot — the counterpart to the outline recomputing on that signal.
   useEffect(() => {
     if (!isEnabled || !isWorthRendering(content)) return;
     scheduleRender(content);
-  }, [mainPath, rootFileId, showIncludes, filesVersion, projectAttributes]);
+  }, [mainPath, JSON.stringify(place), showIncludes, filesVersion, projectAttributes]);
 
   // An image file changed without any text changing: no render is due, only another look at the images.
   useEffect(() => {

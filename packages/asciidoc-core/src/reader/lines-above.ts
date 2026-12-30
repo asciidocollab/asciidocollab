@@ -1,10 +1,11 @@
 import { BlockAttributes } from './block-attributes';
-import { readEntryName, type DocumentAttributes } from './document-attributes';
+import { asShown, readEntryName, type DocumentAttributes } from './document-attributes';
 import { anchorAtEndOf, attributeListOf, blockAnchorOf, blockTitleOf, entryOf, isCommentFence, isLineComment, titleOf, type EntryLine, type TitleLine } from './line-grammar';
 import type { LineReader } from './line-reader';
 import { partOf, type SourceLine } from './source-line';
 import { placeOf, type HeadingEvent, type StructureRecorder } from './structure';
-import { TITLE_SUBSTITUTIONS } from './substitutions';
+import { plainTitle, sectionId } from './section-id';
+import { NORMAL_SUBSTITUTIONS } from './substitutions';
 
 /** What the header and the body of a document share. */
 export interface DocumentContext {
@@ -21,6 +22,9 @@ export interface TitleAhead extends TitleLine {
   /** The line it stands on. */
   readonly line: SourceLine;
 }
+
+/** What in a title can change an attribute. */
+const CAN_SET = /\{|footnote/;
 
 /** Reads what stands above blocks and titles: entries, attribute lists, anchors, block titles and comments. */
 export class LinesAboveReader {
@@ -40,19 +44,26 @@ export class LinesAboveReader {
    * @returns The line below them, which is the next one; undefined when the text ends with them.
    */
   read(reader: LineReader, above: BlockAttributes, isTextOnly = false): SourceLine | undefined {
-    let line = reader.peek();
+    let line = this.reach(reader);
     while (line !== undefined && this.takes(reader, line, above, isTextOnly)) {
       reader.take();
       reader.skipBlankLines();
-      line = reader.peek();
+      line = this.reach(reader);
     }
+    return line;
+  }
+
+  /** The next line, at which a block or something above it starts. */
+  private reach(reader: LineReader): SourceLine | undefined {
+    const line = reader.peek();
+    if (line !== undefined) this.context.recorder.reach(line, this.context.attributes.levelOffset);
     return line;
   }
 
   /** Reads the entries in the header and the comments around them (`Parser.processAttributeEntries`). */
   readHeaderEntries(reader: LineReader): void {
     for (this.takeComments(reader); ; this.takeComments(reader)) {
-      const line = reader.peek();
+      const line = this.reach(reader);
       const entry = line === undefined ? null : entryOf(line.text);
       if (line === undefined || entry === null) return;
       this.readEntry(reader, line, entry, null);
@@ -69,10 +80,29 @@ export class LinesAboveReader {
    */
   titleAhead(reader: LineReader, above: BlockAttributes): TitleAhead | null {
     if (above.style === 'discrete' || above.style === 'float') return null;
-    const below = reader.peekBelow(above.style === 'comment');
     const line = reader.peek();
-    const title = line === undefined ? null : titleOf(line.text, below?.text);
-    return line === undefined || title === null ? null : { ...title, line };
+    if (line === undefined) return null;
+    // Asciidoctor looks at the line below each time. For a title with a marker that only counts where the title sets
+    // something, as the conditions between the two are decided before it does.
+    const marked = CAN_SET.test(line.text) ? null : titleOf(line.text, undefined);
+    const title = marked ?? titleOf(line.text, reader.peekBelow(above.style === 'comment')?.text);
+    return title && { ...title, line };
+  }
+
+  /** What the references in a text are replaced with. Only a `{set:}` or a counter changes any of it. */
+  private attributesFor(text: string): DocumentAttributes {
+    const { attributes } = this.context;
+    return text.includes('{') && text.includes(':') ? attributes.copy() : attributes;
+  }
+
+  /**
+   * Replaces the attribute references in a title, and counts nothing by that.
+   *
+   * @param text - As it is written.
+   * @returns What the page has for it here, with its markup and without.
+   */
+  titlesFor(text: string): Pick<HeadingEvent, 'shownTitle' | 'namedTitle'> {
+    return { namedTitle: asShown(text.includes('{') ? this.attributesFor(text).substitute(text) : text), shownTitle: plainTitle(text, this.attributesFor(text)) };
   }
 
   /**
@@ -96,14 +126,18 @@ export class LinesAboveReader {
     const place = placeOf(line, title.start, title.start + text.length);
     if (place === null) return text;
     const id = above.id?.id ?? anchor?.id ?? null;
-    recorder.add({ type: 'heading', role, level, writtenLevel: title.level, title: text, place, isUnderlined: title.isUnderlined, id, isNested });
+    // The render replaces the references of a title at once, so that a `{set:}` in it counts for the lines below, and so
+    // does a footnote. One of a section waits when nobody needs an id made of it.
+    const isIdMade = role !== 'document' && id === null && attributes.has('sectids');
+    const isReadAtOnce = role !== 'document' && (role === 'discrete' || isIdMade || Boolean(id));
+    const made = isIdMade || (isReadAtOnce && text.includes('{')) ? sectionId(text, this.attributesFor(text), attributes) : null;
+    recorder.add({
+      type: 'heading', role, level, writtenLevel: title.level, title: text, ...this.titlesFor(text), place, isUnderlined: title.isUnderlined, id, reference: anchor?.reference || above.get('reftext') || null, madeId: isIdMade ? made : null, copies: recorder.copies, isTarget: true, isNested,
+    });
     const written = [partOf(line, title.start, title.start + text.length)];
-    recorder.addMarkup(role === 'document' ? written : attributes.linesShown(written), TITLE_SUBSTITUTIONS, isNested);
+    recorder.addMarkup(role === 'document' ? written : attributes.linesShown(written), NORMAL_SUBSTITUTIONS, isNested, attributes, written);
     const idPlace = anchor === null ? null : placeOf(line, title.start + anchor.start, title.start + anchor.start + anchor.id.length);
-    if (anchor !== null && idPlace !== null) recorder.add({ type: 'anchor', id: anchor.id, place: idPlace, isTarget: role !== 'document' || above.id === null, isNested });
-    // The render replaces the references of a title at once, so that a `{set:}` in it counts for the lines below.
-    // One of a section waits when nobody needs an id made of it.
-    const isReadAtOnce = role === 'discrete' || (role === 'section' && (id === null ? attributes.has('sectids') : id !== ''));
+    if (anchor !== null && idPlace !== null) recorder.add({ type: 'anchor', id: anchor.id, reference: null, place: idPlace, isTarget: role !== 'document' || (above.id === null && !isNested), isNested });
     if (isReadAtOnce) attributes.carryOut(written);
     return text;
   }

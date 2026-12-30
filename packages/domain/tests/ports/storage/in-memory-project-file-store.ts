@@ -1,5 +1,6 @@
 import { Readable } from 'stream';
 import { FilesSetAside, ProjectFileStore, StagedFile } from '../../../src/ports/storage/project-file-store';
+import type { FileStamp } from '../../../src/ports/storage/file-stamp';
 import { FileNodeId } from '../../../src/value-objects/ids/file-node-id';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { FilePath } from '../../../src/value-objects/files/file-path';
@@ -9,6 +10,8 @@ import { Result } from '../../../src/types/result';
 /** In-memory implementation of ProjectFileStore for domain unit tests. */
 export class InMemoryProjectFileStore implements ProjectFileStore {
   private readonly storage = new Map<string, Buffer>();
+  private readonly stamps = new WeakMap<Buffer, FileStamp>();
+  private writes = 0;
 
   private key(projectId: ProjectId, filePath: FilePath): string {
     return `${projectId.value}:${filePath.value}`;
@@ -22,6 +25,15 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
 
   async read(projectId: ProjectId, filePath: FilePath): Promise<Buffer | null> {
     return this.storage.get(this.key(projectId, filePath)) ?? null;
+  }
+
+  /** One for each time bytes were put in, and long settled. */
+  async stamp(projectId: ProjectId, filePath: FilePath): Promise<FileStamp | null> {
+    const bytes = this.storage.get(this.key(projectId, filePath));
+    if (bytes === undefined) return null;
+    const stamp = this.stamps.get(bytes) ?? { value: `${(this.writes += 1)}`, changedAt: 0, size: bytes.length };
+    this.stamps.set(bytes, stamp);
+    return stamp;
   }
 
   async write(projectId: ProjectId, filePath: FilePath, content: Buffer): Promise<void> {

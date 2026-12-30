@@ -6,6 +6,7 @@ import {
   EditAgentFile,
   EditConflictError,
   FileNodeId,
+  GetFileOutlineUseCase,
   GitOperationInProgressError,
   ProjectMember,
   Role,
@@ -16,7 +17,7 @@ import {
   ValidationError,
 } from '../../../src';
 import type { AgentEditInput, ApplyAnchoredEditsRequest, ProjectAgentPolicyChange } from '../../../src';
-import { AUDIT_AGENT_EDITED, AUDIT_AGENT_PENDING_ACTION_REQUESTED, AUDIT_AGENT_READ } from '../../../src/audit-actions';
+import { AUDIT_AGENT_EDITED, AUDIT_AGENT_PENDING_ACTION_REQUESTED, AUDIT_AGENT_READ, AUDIT_AUTHZ_DENIED } from '../../../src/audit-actions';
 import { DEFAULTS, GRANT, NOW, OTHER_PROJECT, PROJECT, USER, uuid } from './agent-read-world';
 import { DIRECT_EDITS, editWorld, type EditWorld } from './agent-edit-world';
 
@@ -59,6 +60,7 @@ const line = (number: number, expected: string, replacement: string): Change => 
   expected,
   replacement,
 });
+const section = (id: string, expected: string, replacement: string): Change => ({ anchor: { kind: 'section', id }, expected, replacement });
 const OLD = line(5, 'The old text.', 'The new text.');
 const LAST = line(9, 'The last line.', 'The final line.');
 
@@ -538,6 +540,172 @@ describe('EditAgentFile', () => {
       expect(await errorOf(world.edit([OLD]))).toBeInstanceOf(ApplyOutcomeUnknownError);
       const entry = await editRecord(world);
       expect(entry?.metadata).toMatchObject({ outcome: 'unknown', path: 'chapters/one.adoc' });
+    });
+  });
+
+  describe('changes to a section', () => {
+    const BOOK = 'include::set.adoc[]\n\n== Setup\n\nold\n\n== Use\n\nold\n\n== Setup\n\nlast\n';
+
+    /** A book whose ids depend on a file it includes. */
+    async function bookWorld(setup: Parameters<typeof editWorld>[0] = {}, set = '== Setup\n') {
+      const world = await chapterWorld(setup);
+      const book = await world.textFile(PROJECT, 'book.adoc', BOOK, 520);
+      const included = await world.textFile(PROJECT, 'set.adoc', set, 530);
+      return {
+        ...world,
+        book,
+        outline: async () => new GetFileOutlineUseCase(world.dependencies).execute(REQUEST, PROJECT, book),
+        editBook: (edits: readonly Change[], overrides: Partial<AgentEditInput> = {}) => world.edit(edits, { fileNodeId: book, ...overrides }),
+        rewriteSet: async (insert: string) => {
+          const document = await world.documents.findByFileNodeId(included);
+          if (document === null) throw new Error('no document');
+          world.collaboration.type({ projectId: PROJECT, yjsStateId: document.yjsStateId }, HUMAN, [{ from: 0, to: set.length, insert }]);
+        },
+        typeInBook: async (insert: string) => {
+          const document = await world.documents.findByFileNodeId(book);
+          if (document === null) throw new Error('no document');
+          world.clock.advance(1000);
+          world.collaboration.type({ projectId: PROJECT, yjsStateId: document.yjsStateId }, HUMAN, [{ from: 0, to: 0, insert }]);
+        },
+      };
+    }
+    const USE = section('_use', '== Use\n\nold\n', '== Use\n\nnew\n');
+
+    it('finds the section by the id the outline gives it, and follows it to where it is now', async () => {
+      const world = await bookWorld();
+      await world.typeInBook('// a line above\n');
+      expect(await world.editBook([section('_setup_2', '== Setup\n\nold\n', '== Setup\n\nnew\n'), USE])).toMatchObject({ success: true, value: { kind: 'applied', applied: [0, 1] } });
+      expect(await world.text(world.book)).toBe(`// a line above\n${BOOK.replaceAll('old', 'new')}`);
+    });
+
+    it('means the section the agent was shown, also when an included file gives its id to another one since', async () => {
+      const world = await bookWorld();
+      await world.outline();
+      await world.rewriteSet('');
+      expect(await world.editBook([section('_setup_2', '== Setup\n\nold\n', '== Setup\n\nnew\n')])).toMatchObject({ success: true });
+      expect(await world.text(world.book)).toBe(BOOK.replace('old', 'new'));
+    });
+
+    it('refuses a section whose id another one has by now, when what the agent was shown is forgotten', async () => {
+      const world = await bookWorld();
+      await world.rewriteSet('');
+      const error = await errorOf(world.editBook([section('_setup_2', '== Setup\n\nold\n', 'x')]));
+      if (!(error instanceof EditConflictError)) throw error;
+      expect(error.conflicts).toEqual([{ index: 0, reason: 'changed', current: '== Setup\n\nlast\n', heldBy: null }]);
+      expect(await world.text(world.book)).toBe(BOOK);
+    });
+
+    it('refuses a section that is the same as another one and was not shown, and tells what helps', async () => {
+      const world = await bookWorld({}, '');
+      const twins = '== Note\n\nsame\n\n== Note\n\nsame\n\n== End\n';
+      const file = await world.textFile(PROJECT, 'twins.adoc', twins, 540);
+      const change = section('_note_2', '== Note\n\nsame\n', '== Note\n\nother\n');
+      const error = await errorOf(world.edit([change], { fileNodeId: file }));
+      if (!(error instanceof EditConflictError)) throw error;
+      expect(error.conflicts).toEqual([{ index: 0, reason: 'changed', current: null, heldBy: null, hint: expect.stringContaining('Ask for the outline again') }]);
+
+      await new GetFileOutlineUseCase(world.dependencies).execute(REQUEST, PROJECT, file);
+      expect(await world.edit([change], { fileNodeId: file })).toMatchObject({ success: true });
+      expect(await world.text(file)).toBe('== Note\n\nsame\n\n== Note\n\nother\n\n== End\n');
+    });
+
+    it.each([
+      ['their bodies are not', '== Note\n\none\n\n== Note\n\ntwo\n', '== Note\n\none\n'],
+      ['one is longer', '== Note\n\nsame\n\n== Note\n\nsame\n\nmore\n', '== Note\n\nsame\n'],
+      ['their titles are not', '== Note\n\nsame\n\n== Notes\n\nsame\n', '== Note\n\nsame\n'],
+    ])('changes a section that is not the same as another one, as %s', async (_what, text, written) => {
+      const world = await bookWorld({}, '');
+      const file = await world.textFile(PROJECT, 'alike.adoc', text, 540);
+      expect(await world.edit([section('_note', written, written.replace('Note', 'Remark'))], { fileNodeId: file })).toMatchObject({ success: true });
+      expect(await world.text(file)).toBe(text.replace('Note', 'Remark'));
+    });
+
+    it('refuses the change to an id when any section with it is the same as another one, and makes the others', async () => {
+      const world = await bookWorld({}, '');
+      const text = '[#a]\n== One\n\nfirst\n\n[#a]\n== Two\n\nsame\n\n[#b]\n== Two\n\nsame\n\n[#b]\n== End\n\nlast\n\n[#c]\n== Else\n';
+      const file = await world.textFile(PROJECT, 'ids.adoc', text, 540);
+      const edits = [section('a', '== One\n\nfirst\n\n[#a]', 'x'), section('c', '== Else\n', '== More\n')];
+      expect(await world.edit(edits, { fileNodeId: file, mode: 'partial' })).toMatchObject({ success: true, value: { applied: [1], conflicts: [{ index: 0, hint: expect.stringContaining('Another section') }] } });
+      expect(await world.text(file)).toBe(text.replace('Else', 'More'));
+    });
+
+    it('takes no two sections for the same only because their numbers are', async () => {
+      const world = await bookWorld({}, '');
+      const text = '== Note\n\none\n\n== Note\n\ntwo\n';
+      const file = await world.textFile(PROJECT, 'numbers.adoc', text, 540);
+      const spy = jest.spyOn(Math, 'random').mockReturnValue(0);
+      const result = await world.edit([section('_note', '== Note\n\none\n', '== Remark\n\none\n')], { fileNodeId: file });
+      spy.mockRestore();
+      expect(result).toMatchObject({ success: true });
+      expect(await world.text(file)).toBe('== Remark\n\none\n\n== Note\n\ntwo\n');
+    });
+
+    it('compares sections without a text for each of them, however deep they are', async () => {
+      const world = await bookWorld({}, '');
+      const deep = Array.from({ length: 1500 }, (_, index) => `:leveloffset: +1\n\n== a${index}\n`).join('\n');
+      const file = await world.textFile(PROJECT, 'deep.adoc', deep, 540);
+      let grouped = 0;
+      const { groupBy } = Map;
+      const spy = jest.spyOn(Map, 'groupBy').mockImplementation((items, keyOf) => groupBy.call(Map, items, (item, index) => {
+        const key = keyOf(item, index);
+        if (typeof key === 'string') grouped += key.length;
+        return key;
+      }));
+      const result = await world.edit([section('_a1499', '== a1499\n', '== b\n')], { fileNodeId: file });
+      spy.mockRestore();
+      expect(result).toMatchObject({ success: true });
+      expect(await world.text(file)).toBe(deep.replace('== a1499', '== b'));
+      expect(grouped).toBeLessThan(10 * deep.length);
+    });
+
+    it('refuses a section there is none of, and makes the changes that fit when asked for those', async () => {
+      const world = await bookWorld();
+      const gone = section('_gone', '== Gone\n', 'x');
+      const error = await errorOf(world.editBook([gone, USE]));
+      if (!(error instanceof EditConflictError)) throw error;
+      expect(error.conflicts).toEqual([{ index: 0, reason: 'changed', current: null, heldBy: null }]);
+      expect(await world.editBook([gone, USE], { mode: 'partial' })).toMatchObject({ success: true, value: { applied: [1], conflicts: [{ index: 0 }] } });
+    });
+
+    it('changes the first of the sections that share an id', async () => {
+      const world = await bookWorld();
+      const text = '[#a]\n== One\n\nx\n\n[#a]\n== Two\n\nx\n';
+      const file = await world.textFile(PROJECT, 'same.adoc', text, 540);
+      expect(await world.edit([section('a', '== One\n\nx\n\n[#a]', '== One\n\ny\n\n[#a]')], { fileNodeId: file })).toMatchObject({ success: true });
+      expect(await world.text(file)).toBe(text.replace('x', 'y'));
+    });
+
+    it('asks for a newer version when the one the agent read is not known any more', async () => {
+      const world = await bookWorld();
+      expect(await errorOf(world.editBook([USE], { baseVersion: world.version - 5 }))).toBeInstanceOf(StaleVersionError);
+      expect(world.sent).toEqual([]);
+    });
+
+    it('changes nothing when the texts can not be read, and leaves nothing to be swept', async () => {
+      const world = await bookWorld();
+      world.breakTexts();
+      expect(await errorOf(world.editBook([USE]))).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+      world.collaboration.readVersioned = async () => ({ success: false, error: new CollaborativeDocumentUnavailableError() });
+      expect(await errorOf(world.editBook([USE]))).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+      expect(world.sent).toEqual([]);
+      expect(await used(world)).toBe(0);
+      expect(await sweep(world)).toBe(0);
+    });
+
+    it('is refused when the access ends while the included files are read', async () => {
+      const world = await bookWorld();
+      world.whileReadingTexts(async () => {
+        await world.grants.change(GRANT, (stored) => stored.changeAccess({ scopes: ['files:read'] }, world.clock.now()));
+      });
+      expect(await reasonOf(world.editBook([USE]))).toBe('scope');
+      expect(await world.text(world.book)).toBe(BOOK);
+    });
+
+    it('reads no included file for an agent that may write but not read, and records no refusal for that', async () => {
+      const world = await bookWorld({ grant: { scopes: ['projects:read', 'files:write'] } });
+      expect(await world.editBook([USE])).toMatchObject({ success: true });
+      expect(world.asked).toEqual([]);
+      expect(await actions(world)).not.toContain(AUDIT_AUTHZ_DENIED);
     });
   });
 });

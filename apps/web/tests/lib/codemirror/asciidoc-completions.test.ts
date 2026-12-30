@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildParser } from '@lezer/generator';
-import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { LRLanguage, LanguageSupport } from '@codemirror/language';
 import {
   attributeCompletionSource,
   xrefCompletionSource,
-  createXrefCompletionSource,
   createAttributeCompletionSource,
   createIncludeCompletionSource,
   tableSnippetCompletionSource,
@@ -17,6 +16,8 @@ import {
   sourceLanguageCompletionSource,
 } from '@/lib/codemirror/asciidoc-completions';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { projectIndexFacet } from '@/lib/codemirror/document-reading';
+import { projectOf } from './helpers/project-of';
 import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
@@ -631,17 +632,11 @@ describe('completion source guard and tree-path branches', () => {
 
   test('xref anchor capture mirrors the index grammar: no junk ids from role/option shorthand', async () => {
     // `[#multi,role1,role2]` / `[#withopt%opt]` carry roles/options after the id with separators
-    // (`,`, `%`) that are not valid id chars. The symbol index's anchor grammar (`[A-Za-z][\w:.-]*`
-    // with a closing `]` right after) does not recognize these forms, so completion must not offer
-    // the raw bracket contents as an id — that would suggest an xref the index can never resolve. A
-    // plain `[#clean]` and a dotted `[[dotted.id]]` (legal id chars) are still offered.
-    const documentContent = '[#multi,role1,role2]\n[#withopt%opt]\n[#clean]\n[[dotted.id]]\n\nSee <<';
+    // (`,`, `%`), which do not belong to it.
+    const documentContent = '[#multi,role1,role2]\nA\n\n[#withopt%opt]\nB\n\n[#clean]\nC\n\n[[dotted.id]]\nD\n\nSee <<';
     const result = await getCompletions(xrefCompletionSource, documentContent, documentContent.length);
     const labels = result?.options.map((o) => o.label) ?? [];
-    expect(labels).toContain('clean');
-    expect(labels).toContain('dotted.id');
-    expect(labels).not.toContain('multi,role1,role2');
-    expect(labels).not.toContain('withopt%opt');
+    expect(labels).toEqual(['multi', 'withopt', 'clean', 'dotted.id']);
   });
 
   test('include source returns null when the cursor is not after include::', async () => {
@@ -739,18 +734,29 @@ describe('completion apply callbacks dispatch editor changes', () => {
   describe('cross-file completion via the symbol index', () => {
     const fakeIndex = {
       symbols: [
-        { kind: 'anchor', name: 'shared-anchor', fileId: 'other', range: { from: 0, to: 0 } },
-        { kind: 'section', name: '_other_section', fileId: 'other', range: { from: 0, to: 0 } },
         { kind: 'attribute', name: 'product-name', fileId: 'other', range: { from: 0, to: 0 } },
       ],
     } as unknown as ProjectSymbolIndex;
 
-    test('xref completion offers anchors/sections defined in other files', async () => {
-      const source = createXrefCompletionSource(() => fakeIndex);
-      const result = await getCompletions(source, '<<', 2);
-      const labels = result?.options.map((option) => option.label) ?? [];
-      expect(labels).toContain('shared-anchor');
-      expect(labels).toContain('_other_section');
+    /** What a text offers behind its end, in a project. */
+    const offered = async (text: string, index: ProjectSymbolIndex | null): Promise<string[]> => {
+      const state = EditorState.create({ doc: text, extensions: projectIndexFacet.of(() => index) });
+      const result = await xrefCompletionSource(new CompletionContext(state, text.length, false));
+      return result?.options.map((option) => option.label) ?? [];
+    };
+
+    test('xref completion offers the anchors and titles of the other files, each by its id on the page', async () => {
+      const open = '== Use\n\nSee <<';
+      const index = projectOf({ 'book.adoc': ':idprefix: x_\n\n== Use\n\n[[shared]]\nText.\n\ninclude::open.adoc[]\n\n== After\n', 'open.adoc': open }, { open: 'open.adoc' });
+      expect(await offered(open, index)).toEqual(['x_use', 'x_use_2', 'x_after', 'shared']);
+      expect(await offered(open.replace('See', '[[new]]\nSee'), index)).toEqual(['x_use', 'x_use_2', 'x_after', 'shared', 'new']);
+    });
+
+    test('xref completion offers what a reader of the line has on the page', async () => {
+      const text = 'ifdef::draft[]\n[[draft]]\nA\n\nSee <<';
+      expect(await offered(text, projectOf({ 'open.adoc': text }))).toEqual(['draft']);
+      const outside = `ifndef::draft[]\n[[only-released]]\nB\nendif::[]\n\n[[always]]\nC\n\n${text}`;
+      expect(await offered(outside, projectOf({ 'open.adoc': outside }))).toEqual(['always', 'draft']);
     });
 
     test('attribute completion offers attributes defined in other files', async () => {
@@ -760,11 +766,8 @@ describe('completion apply callbacks dispatch editor changes', () => {
       expect(labels).toContain('product-name');
     });
 
-    test('with no index, the factory behaves like the current-file source', async () => {
-      const source = createXrefCompletionSource(() => null);
-      const result = await getCompletions(source, '<<', 2);
-      const labels = result?.options.map((option) => option.label) ?? [];
-      expect(labels).not.toContain('shared-anchor');
+    test('before there is an index, xref completion offers those of the text', async () => {
+      expect(await offered('== Use\n\nSee <<', null)).toEqual(['_use']);
     });
   });
 });

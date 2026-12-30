@@ -1,5 +1,5 @@
 import { Readable } from 'stream';
-import type { FileConflictError, FilePath, FilesSetAside, ProjectFileStore, ProjectId, Result, StagedFile } from '@asciidocollab/domain';
+import type { FileConflictError, FilePath, FileStamp, FilesSetAside, ProjectFileStore, ProjectId, Result, StagedFile } from '@asciidocollab/domain';
 
 /**
  * A local, minimal in-memory `ProjectFileStore` fake for this app's tests. See
@@ -8,6 +8,8 @@ import type { FileConflictError, FilePath, FilesSetAside, ProjectFileStore, Proj
  */
 export class InMemoryProjectFileStore implements ProjectFileStore {
   private readonly storage = new Map<string, Buffer>();
+  private readonly stamps = new WeakMap<Buffer, FileStamp>();
+  private writes = 0;
 
   private key(projectId: ProjectId, filePath: FilePath): string {
     return `${projectId.value}:${filePath.value}`;
@@ -15,6 +17,15 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
 
   async read(projectId: ProjectId, filePath: FilePath): Promise<Buffer | null> {
     return this.storage.get(this.key(projectId, filePath)) ?? null;
+  }
+
+  /** One for each time bytes were put in, and long settled. */
+  async stamp(projectId: ProjectId, filePath: FilePath): Promise<FileStamp | null> {
+    const bytes = this.storage.get(this.key(projectId, filePath));
+    if (bytes === undefined) return null;
+    const stamp = this.stamps.get(bytes) ?? { value: `${(this.writes += 1)}`, changedAt: 0, size: bytes.length };
+    this.stamps.set(bytes, stamp);
+    return stamp;
   }
 
   async write(projectId: ProjectId, filePath: FilePath, content: Buffer): Promise<void> {

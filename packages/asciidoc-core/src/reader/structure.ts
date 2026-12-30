@@ -1,7 +1,10 @@
 import type { ConditionAnswers } from './conditions';
-import type { DocumentAttributes } from './document-attributes';
+import type { DocumentPart, UnknownInclude } from './document-parts';
+import { FileOffsets, type FileOffset, type OpenPlace } from './file-offsets';
+import { FilePlaces } from './file-places';
 import type { Fence, FenceContext } from './line-grammar';
 import { offsetIn, type SourceLine } from './source-line';
+import { inParts, type Pace } from './steps';
 import { readsMarkup, type Substitution } from './substitutions';
 
 /** A stretch of one line of a file. */
@@ -17,6 +20,9 @@ export interface Place {
   /** How often the file was included before, where it was. */
   readonly repeat?: number;
 }
+
+/** Whether two places are the same one. */
+export const isSamePlace = (one: Place | null, other: Place): boolean => one?.file === other.file && one.from === other.from && one.repeat === other.repeat;
 
 /** What a line of a file is to the reader. A line that is several things is the last of them it was read as. */
 export type LineKind =
@@ -65,10 +71,45 @@ export interface HeadingEvent {
   readonly place: Place;
   /** Whether the line below makes it a title. */
   readonly isUnderlined: boolean;
+  /** As a list of contents shows it, without its markup. */
+  readonly shownTitle: string;
+  /** As a cross reference can name it: with its markup, but its attribute references replaced. */
+  readonly namedTitle: string;
   /** The id written for it, or null where the render makes one up. */
   readonly id: string | null;
+  /** The text a cross reference can name it by in place of its title, or null where nothing gives it one. */
+  readonly reference: string | null;
+  /** The one the render makes up, or null where it does not. */
+  readonly madeId: MadeId | null;
+  /** How often the render reads it: each copy of a cell takes an id of its own. */
+  readonly copies: number;
+  /** False where no cross reference can lead to it, as it stands in the title row of a table. */
+  readonly isTarget: boolean;
   /** In an AsciiDoc cell of a table, which is a document of its own. */
   readonly isNested: boolean;
+}
+
+/** An id made of a title. */
+export interface MadeId {
+  /** The id, before a number goes behind one that is taken. */
+  readonly id: string;
+  /** What stands between the two then. */
+  readonly separator: string;
+}
+
+/**
+ * An id that is taken from here on for the titles below, as that of an anchor in a text or of a title that is read once
+ * more. Whether anything on the page has it is said elsewhere.
+ */
+export interface TakenEvent {
+  /** Tells it from the other events. */
+  readonly type: 'taken';
+  /** The id. */
+  readonly id: string;
+  /** The text a cross reference can name it by as well, or null where it has none. */
+  readonly reference: string | null;
+  /** The line. */
+  readonly place: Place;
 }
 
 /** An id given to a block by the lines above it, or to a title by the anchor at its end. */
@@ -77,6 +118,8 @@ export interface AnchorEvent {
   readonly type: 'anchor';
   /** What a cross reference names. */
   readonly id: string;
+  /** The text a cross reference can name it by as well: the one given with the id, or the title of the block. */
+  readonly reference: string | null;
   /** The id itself, or the whole line where an attribute reference made it. */
   readonly place: Place;
   /** False where no cross reference can lead to it, as the render makes the text it stands above part of a list item. */
@@ -117,6 +160,8 @@ export interface IncludeEvent {
   readonly place: Place;
   /** `unavailable`: its lines are not known, so that nothing below it is certain. `text`: it stays in the text. */
   readonly outcome: 'read' | 'missing' | 'unavailable' | 'text';
+  /** Whether the directive asks for some lines of the file only. */
+  readonly isPartial: boolean;
   /** The line that was read right before it, be it in another file. Null where no line below could make a title of it. */
   readonly above: Place | null;
 }
@@ -142,7 +187,7 @@ export interface FencedBlock {
 }
 
 /** Something found in a document. */
-export type StructureEvent = HeadingEvent | AnchorEvent | EntryEvent | IncludeEvent | UnclosedEvent;
+export type StructureEvent = HeadingEvent | AnchorEvent | TakenEvent | EntryEvent | IncludeEvent | UnclosedEvent;
 
 /** What a line has of a text: the whole of it, or what is left without a marker or label. */
 export interface TextLine {
@@ -152,6 +197,8 @@ export interface TextLine {
   readonly place: Place;
   /** The line it was read from, by which {@link placeIn} finds a part of the text. */
   readonly source: SourceLine;
+  /** What the attributes in the targets of its cross references stand for there, if it has any. */
+  readonly values?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -175,8 +222,15 @@ export interface SkippedRegion {
   readonly place: Place;
   /** What conditions have to find for the lines to be read. */
   readonly needs: ConditionAnswers;
-  /** The files it leaves lines out of. One that an included file opens and does not close goes on behind the include. */
-  readonly files: ReadonlySet<string>;
+  /**
+   * The least changes of attributes that are enough for it, in the order the names are written: `ifdef::a,b[]` needs one
+   * of two, and `ifdef::a+b[]` both.
+   */
+  readonly ways: readonly ConditionAnswers[];
+  /**
+   * The lines it leaves out, by file. One that an included file opens and does not close goes on behind the include.
+   */
+  readonly lines: ReadonlyMap<string, ReadonlySet<number>>;
   /** The line of the directive that ends it, or null where it goes on to the end or into another file. */
   readonly end: Place | null;
 }
@@ -193,8 +247,22 @@ export interface ReadRegion {
 
 /** What the lines of a document are, and what stands in them, in the order the render reads them. */
 export interface DocumentStructure {
-  /** For each file that was read, the kind of each of its lines. */
+  /** For each file that was read, the kind of each of its lines, at the place of {@link firstTimes} where it is included again. */
   readonly lines: ReadonlyMap<string, readonly LineKind[]>;
+  /**
+   * For each file that is included more than once, how often it was included before the place that says what each of its
+   * lines is: the first one where it is a title, as a block around another can show it as text, or else the first that reads it.
+   */
+  readonly firstTimes: ReadonlyMap<string, readonly number[]>;
+  /**
+   * By how much the levels of titles are shifted at the top of each included file, where it is included first. One that
+   * is only shown as it is written has none.
+   */
+  readonly levelOffsets: ReadonlyMap<string, number>;
+  /** Whether the page has a part before its first section, which has an id of its own. */
+  readonly hasPreamble: boolean;
+  /** Whether the page has a table of contents with the id the render gives it. */
+  readonly hasContents: boolean;
   /** Titles, ids, entries, includes and blocks that are never closed. */
   readonly events: readonly StructureEvent[];
   /** The delimited blocks. */
@@ -213,25 +281,78 @@ export interface DocumentStructure {
   readonly shownAttributes: ReadonlyMap<string, string>;
   /** How many lines all files have that were read, each counted as often as it was included. */
   readonly lineCount: number;
+  /** Whether some of the document may be missing because it is larger than what is read of one. */
+  readonly isLimited: boolean;
 }
 
-type Changeable<Item> = { -readonly [Key in keyof Item]: Item[Key] };
+/**
+ * Whether a place says what its line is: that of {@link DocumentStructure.firstTimes}, where a file is included more than once.
+ *
+ * @param structure - The reading the place is from.
+ * @param place - Where something was found.
+ */
+export const isFirstTime = ({ firstTimes }: DocumentStructure, { file, line, repeat = 0 }: Place): boolean => (firstTimes.get(file)?.[line - 1] ?? 0) === repeat;
+
+/** What the reader may still change of what it has noted. */
+export type Changeable<Item> = { -readonly [Key in keyof Item]: Item[Key] };
 
 /** A text that was noted and may go on. */
 export type NotedText = Changeable<MarkupText>;
 
+/** What the text sees at a place. */
+type ShownAttributes = Pick<ReadonlyMap<string, string>, 'get'>;
+
+/** Tells a line with a cross reference, and finds the attributes in it. */
+export const HAS_REFERENCE = /<<|xref:/;
+const ATTRIBUTE = /\{([\w-]+)\}/g;
+
 /** The lines of a text that have something in them and stand in a file. */
-function textLines(lines: readonly SourceLine[]): readonly TextLine[] {
+function textLines(lines: readonly SourceLine[], attributes: ShownAttributes): readonly TextLine[] {
   return lines.flatMap((line) => {
-    const place = line.text.trim() === '' ? null : placeOf(line);
-    return place === null ? [] : [{ text: line.text, place, source: line }];
+    const { text } = line;
+    const place = text.trim() === '' ? null : placeOf(line);
+    if (place === null) return [];
+    const names = text.includes('{') && HAS_REFERENCE.test(text) ? [...text.matchAll(ATTRIBUTE)].map(([, name]) => name.toLowerCase()) : [];
+    const values = new Map(names.flatMap((name) => {
+      const value = attributes.get(name);
+      return value === undefined ? [] : [[name, value] as const];
+    }));
+    return [{ text, place, source: line, ...(names.length > 0 && { values }) }];
   });
+}
+
+function* textLinesInSteps(lines: readonly SourceLine[], attributes: ShownAttributes, pace: Pace): Generator<void, readonly TextLine[]> {
+  const found: TextLine[] = [];
+  yield* inParts(lines, pace, (part) => {
+    for (const line of textLines(part, attributes)) found.push(line);
+  });
+  return found;
+}
+
+/** What parts of a document have to know of those above them. */
+export interface RecordedState {
+  /** The included files whose first block has not come yet. */
+  readonly waiting: readonly FileOffset[];
+  /** The last include in an included file whose text is not known. */
+  readonly unknown: UnknownInclude | null;
+  /** Whether there is any such include. */
+  readonly hasUnknown: boolean;
 }
 
 /** Points in what is recorded, to go back to. */
 export interface Checkpoint {
   /** How many there were. */
   readonly events: number;
+  /** How many files had been opened. */
+  readonly opened: number;
+  /** How many changes the level offsets of files had had. */
+  readonly offsets: number;
+  /** Whether the page had one by then. */
+  readonly hasPreamble: boolean;
+  /** Whether one had been read. */
+  readonly hasContentsMacro: boolean;
+  /** Whether a cell had one of its own. */
+  readonly hasContentsInCell: boolean;
   /** How many delimited blocks there were. */
   readonly blocks: number;
   /** How many texts there were. */
@@ -244,28 +365,79 @@ export interface Checkpoint {
 
 /** Collects what the reader finds. Lines the reader made up itself have no file and leave no trace. */
 export class StructureRecorder {
-  private readonly kinds = new Map<string, LineKind[]>();
-  private readonly events: Array<Changeable<AnchorEvent> | Exclude<StructureEvent, AnchorEvent>> = [];
+  private readonly places = new FilePlaces();
+  private readonly offsets = new FileOffsets();
+  private hasPreamble = false;
+  private hasContentsMacro = false;
+  private hasContentsInCell = false;
+  /** Where the header puts the table of contents. */
+  contentsPlacement: DocumentPart['contentsPlacement'] = null;
+  /** How often the render reads the lines that are read now. */
+  copies = 1;
+  private readonly events: Array<Changeable<AnchorEvent> | Changeable<HeadingEvent> | Exclude<StructureEvent, AnchorEvent | HeadingEvent>> = [];
   private readonly markup: Array<Changeable<MarkupText>> = [];
   private readonly skippedRegions: Array<Changeable<SkippedRegion>> = [];
+  /** Regions in lines that were read once more. */
+  private readonly forgotten: SkippedRegion[] = [];
   private readonly readRegions: Array<Changeable<ReadRegion>> = [];
   private readonly doubtfulLines = new Map<string, Set<number>>();
   private lineCount = 0;
-  /** Where the includes stand whose text is not known. */
+  /** Where the includes stand whose text is not known, as far as a table that is still to come can hold them. */
   private readonly unknown: Place[] = [];
+  /** Those of them that stand in included files. */
+  private unknownInFiles: UnknownInclude | null = null;
+  private hadUnknown = false;
   private readonly blocks: FencedBlock[] = [];
   /** The first fences of the blocks, each with the number of its block. */
   private readonly fences = new Map<SourceLine, number>();
 
   /**
-   * Makes room for the lines of a file, which stay as they are when it is read once more.
+   * Starts with nothing noted.
+   *
+   * @param document - The name of the document itself.
+   */
+  constructor(private readonly document: string) {
+    this.places.goOnIn(document, 0);
+  }
+
+  /**
+   * Notes that a file is included.
    *
    * @param file - The name its lines carry.
    * @param lines - All of them.
+   * @param repeat - How often it was included before.
+   * @param include - The line of the directive.
+   * @param offset - The level offset there.
    */
-  open(file: string, lines: readonly SourceLine[]): void {
+  open(file: string, lines: readonly SourceLine[], repeat: number, include: SourceLine, offset: number): void {
     this.lineCount += lines.length;
-    if (!this.kinds.has(file)) this.kinds.set(file, lines.map((line) => (line.text === '' ? 'blank' : 'unread')));
+    this.places.open(file, lines, repeat);
+    this.offsets.open(file, repeat, offset, include);
+  }
+
+  /**
+   * Notes that a block starts, which can be the first one of its file.
+   *
+   * @param line - Its first line, or one above it.
+   * @param offset - The level offset there.
+   */
+  reach(line: SourceLine, offset: number): void {
+    this.offsets.reach(line, offset);
+  }
+
+  /** Notes that the page has a part before its first section. */
+  notePreamble(): void {
+    this.hasPreamble = true;
+  }
+
+  /** Notes that a cell has a table of contents. */
+  noteContentsInCell(): void {
+    this.hasContentsInCell = true;
+  }
+
+  /** Notes a macro that asks for the table of contents. */
+  noteContentsMacro(): void {
+    this.hasContentsMacro = true;
   }
 
   /**
@@ -275,8 +447,7 @@ export class StructureRecorder {
    * @param kind - What it is.
    */
   mark(line: SourceLine | undefined, kind: LineKind): void {
-    const kinds = line === undefined || line.file === null ? undefined : this.kinds.get(line.file);
-    if (line !== undefined && kinds !== undefined) kinds[line.number - 1] = kind;
+    if (line !== undefined) this.places.mark(line, kind);
   }
 
   /**
@@ -296,12 +467,42 @@ export class StructureRecorder {
    */
   add(event: StructureEvent): void {
     this.events.push(event);
-    if (event.type === 'include' && event.outcome === 'unavailable') this.unknown.push(event.place);
+    if (event.type !== 'include' || event.outcome !== 'unavailable') return;
+    this.unknown.push(event.place);
+    if (event.place.file !== this.document) this.unknownInFiles = { place: event.place, before: this.unknownInFiles, count: (this.unknownInFiles?.count ?? 0) + 1 };
+  }
+
+  /**
+   * Notes an id no title below can have.
+   *
+   * @param id - What is taken.
+   * @param line - Where it stands.
+   * @param reference - What a cross reference can name it by as well.
+   */
+  addTaken(id: string, line: SourceLine, reference: string | null = null): void {
+    const place = placeOf(line);
+    if (place !== null) this.events.push({ type: 'taken', id, reference, place });
+  }
+
+  /**
+   * Changes how the title of the document is shown, which the whole header decides.
+   *
+   * @param shown - What the page has for it.
+   */
+  showDocumentTitle(shown: Pick<HeadingEvent, 'shownTitle' | 'namedTitle'>): void {
+    const title = this.events.findLast((event) => event.type === 'heading' && event.role === 'document');
+    if (title !== undefined) Object.assign(title, shown);
+  }
+
+  /** The id of the last title that was found, or null where it has none. */
+  get lastHeadingId(): string | null {
+    const heading = this.events.findLast((event) => event.type === 'heading');
+    return heading?.id ?? heading?.madeId?.id ?? null;
   }
 
   /** Whether an include has come up whose text is not known. */
   get hasUnknown(): boolean {
-    return this.unknown.length > 0;
+    return this.hadUnknown || this.unknown.length > 0;
   }
 
   /**
@@ -354,19 +555,49 @@ export class StructureRecorder {
    * @param lines - The lines of the text.
    * @param substitutions - The steps it goes through.
    * @param isNested - Whether it stands in an AsciiDoc cell.
+   * @param written - The same with those that are dropped for an attribute that is not set, whose markup counts once it is.
    * @returns What {@link extendMarkup} can add lines to, or null when nothing is noted.
    */
-  addMarkup(lines: readonly SourceLine[], substitutions: readonly Substitution[], isNested: boolean): NotedText | null {
+  addMarkup(lines: readonly SourceLine[], substitutions: readonly Substitution[], isNested: boolean, attributes: ShownAttributes, written = lines): NotedText | null {
     if (!readsMarkup(substitutions)) return null;
-    const text: NotedText = { lines: textLines(lines), substitutions, isShown: true, isNested };
+    this.addDropped(lines, substitutions, isNested, attributes, written);
+    return this.noteMarkup({ lines: textLines(lines, attributes), substitutions, isShown: true, isNested });
+  }
+
+  /**
+   * Does the same with a pause after some thousand lines each.
+   *
+   * @param text - What {@link addMarkup} is given.
+   * @param text.lines - The lines of the text.
+   * @param text.substitutions - The steps it goes through.
+   * @param text.isNested - Whether it stands in an AsciiDoc cell.
+   * @param text.written - The lines with those that are dropped.
+   * @param attributes - What the text sees.
+   * @param pace - Counts the lines.
+   */
+  *addMarkupInSteps({ lines, substitutions, isNested, written }: { readonly lines: readonly SourceLine[]; readonly substitutions: readonly Substitution[]; readonly isNested: boolean; readonly written: readonly SourceLine[] }, attributes: ShownAttributes, pace: Pace): Generator<void, void> {
+    if (!readsMarkup(substitutions)) return;
+    this.addDropped(lines, substitutions, isNested, attributes, written);
+    this.noteMarkup({ lines: yield* textLinesInSteps(lines, attributes, pace), substitutions, isShown: true, isNested });
+  }
+
+  private noteMarkup(text: NotedText): NotedText | null {
     if (text.lines.length === 0) return null;
     this.markup.push(text);
     return text;
   }
 
-  /** Adds lines to a text that goes on after something else was read. */
-  extendMarkup(text: NotedText, lines: readonly SourceLine[]): void {
-    text.lines = [...text.lines, ...textLines(lines)];
+  /** Adds lines to a text that goes on after something else was read, with a pause after some thousand of them each. */
+  *extendMarkup(text: NotedText, lines: readonly SourceLine[], attributes: ShownAttributes, written: readonly SourceLine[], pace: Pace): Generator<void, void> {
+    this.addDropped(lines, text.substitutions, text.isNested, attributes, written);
+    text.lines = [...text.lines, ...(yield* textLinesInSteps(lines, attributes, pace))];
+  }
+
+  private addDropped(lines: readonly SourceLine[], substitutions: readonly Substitution[], isNested: boolean, attributes: ShownAttributes, written: readonly SourceLine[]): void {
+    if (written.length === lines.length) return;
+    const kept = new Set(lines);
+    const dropped = textLines([...new Set(written)].filter((line) => !kept.has(line)), attributes);
+    if (dropped.length > 0) this.markup.push({ lines: dropped, substitutions, isShown: false, isNested });
   }
 
   /**
@@ -399,14 +630,19 @@ export class StructureRecorder {
    * @returns The point to go back to or to hide from.
    */
   checkpoint(): Checkpoint {
-    return { events: this.events.length, blocks: this.blocks.length, markup: this.markup.length, skippedRegions: this.skippedRegions.length, readRegions: this.readRegions.length };
+    return { events: this.events.length, opened: this.places.openedCount, offsets: this.offsets.changeCount, hasPreamble: this.hasPreamble, hasContentsMacro: this.hasContentsMacro, hasContentsInCell: this.hasContentsInCell, blocks: this.blocks.length, markup: this.markup.length, skippedRegions: this.skippedRegions.length, readRegions: this.readRegions.length };
   }
 
   /** Forgets what was found since a point, because the lines are read again. */
   goBackTo(point: Checkpoint): void {
     this.events.length = point.events;
+    this.places.goBackTo(point.opened);
+    this.offsets.goBackTo(point.offsets);
+    this.hasPreamble = point.hasPreamble;
+    this.hasContentsMacro = point.hasContentsMacro;
+    this.hasContentsInCell = point.hasContentsInCell;
     this.markup.length = point.markup;
-    this.skippedRegions.length = point.skippedRegions;
+    this.forgotten.push(...this.skippedRegions.splice(point.skippedRegions));
     this.readRegions.length = point.readRegions;
     this.blocks.length = point.blocks;
     for (const [line, block] of this.fences) if (block >= point.blocks) this.fences.delete(line);
@@ -414,24 +650,63 @@ export class StructureRecorder {
 
   /** Notes that the render shows nothing of the text found since a point. */
   hideMarkupSince(point: Checkpoint): void {
+    this.hasPreamble = point.hasPreamble;
+    this.hasContentsMacro = point.hasContentsMacro;
+    this.hasContentsInCell = point.hasContentsInCell;
     for (const text of this.markup.slice(point.markup)) text.isShown = false;
   }
 
   /** Notes that the render does not know the ids found since a point. */
   hideAnchorsSince(point: Checkpoint): void {
-    for (const event of this.events.slice(point.events)) if (event.type === 'anchor') event.isTarget = false;
+    for (const event of this.events.slice(point.events)) if (event.type === 'anchor' || event.type === 'heading') event.isTarget = false;
   }
 
   /**
-   * Hands over all that was noted.
+   * Tells the parts below what they have to know of the includes and files above.
    *
-   * @param attributes - Those conditions see at the end.
-   * @param shownAttributes - Those the text sees there.
-   * @returns The structure of the document.
+   * @param open - The files whose lines may still come.
+   * @returns What to go on from.
    */
-  finish(attributes: DocumentAttributes, shownAttributes: DocumentAttributes): DocumentStructure {
-    const { kinds, events, blocks, markup, skippedRegions, readRegions, doubtfulLines, lineCount } = this;
-    return { lines: kinds, events, blocks, markup, doubtfulLines, skippedRegions, readRegions, attributes: attributes.all, shownAttributes: shownAttributes.all, lineCount };
+  stateWith(open: readonly OpenPlace[]): RecordedState {
+    return { waiting: this.offsets.waitingIn(open), unknown: this.unknownInFiles, hasUnknown: this.hasUnknown };
+  }
+
+  /**
+   * Goes on below parts that another recorder has handed over.
+   *
+   * @param state - What that one has said at the end of the last of them.
+   * @param open - The files whose lines may still come.
+   */
+  goOnFrom({ waiting, unknown, hasUnknown }: RecordedState, open: readonly OpenPlace[]): void {
+    this.offsets.waitFor(waiting);
+    this.unknownInFiles = unknown;
+    this.hadUnknown = hasUnknown;
+    for (let include = unknown; include !== null; include = include.before) this.unknown.push(include.place);
+    for (const { name, repeat } of open) this.places.goOnIn(name, repeat);
+  }
+
+  /**
+   * Hands over what was noted since the last time, and forgets it.
+   *
+   * @param open - The files whose lines may still come.
+   * @returns What was found in this part of the document.
+   */
+  takePart(open: readonly OpenPlace[]): DocumentPart {
+    const { hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount } = this;
+    this.hasPreamble = false;
+    this.hasContentsMacro = false;
+    this.hasContentsInCell = false;
+    this.contentsPlacement = null;
+    this.lineCount = 0;
+    this.fences.clear();
+    const doubtfulLines = new Map(this.doubtfulLines);
+    this.doubtfulLines.clear();
+    return {
+      hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, doubtfulLines,
+      events: this.events.splice(0), markup: this.markup.splice(0), blocks: this.blocks.splice(0),
+      skippedRegions: this.skippedRegions.splice(0), forgotten: this.forgotten.splice(0), readRegions: this.readRegions.splice(0),
+      places: this.places.take((file, repeat) => (file === this.document && repeat === 0) || open.some((one) => one.name === file && one.repeat === repeat)), offsets: this.offsets.take(this.offsets.waitingIn(open)),
+    };
   }
 }
 

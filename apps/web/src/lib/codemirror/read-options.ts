@@ -1,6 +1,9 @@
 import type { ReadOptions } from '@asciidocollab/asciidoc-core';
 import type { ProjectSymbolIndex } from './asciidoc-symbol-index';
 
+/** What the options are made of. */
+type Project = Pick<ProjectSymbolIndex, 'getContent' | 'resolveInclude' | 'regionStart' | 'unsetAbove' | 'inheritedOffset'>;
+
 /** What no entry of a document changes in the preview. */
 const LOCKED: ReadonlySet<string> = new Set(['showtitle']);
 
@@ -12,7 +15,7 @@ const LOCKED: ReadonlySet<string> = new Set(['showtitle']);
  * @param fileId - The file to read.
  * @returns The options for `readStructure` and `readEveryRegion`.
  */
-export function readOptionsFor(index: ProjectSymbolIndex, fileId: string): ReadOptions {
+export function readOptionsFor(index: Project, fileId: string): ReadOptions & Required<Pick<ReadOptions, 'attributes' | 'resolveInclude'>> {
   const offset = index.inheritedOffset(fileId);
   return {
     file: fileId,
@@ -20,7 +23,8 @@ export function readOptionsFor(index: ProjectSymbolIndex, fileId: string): ReadO
     // no page around it and shows its title, whatever the project or the document says.
     attributes: new Map([
       ...index.regionStart(fileId),
-      ...(offset === 0 ? [] : [['leveloffset', String(offset)] as const]),
+      // An offset of 0 counts as well: in an included file the level the project sets does not hold.
+      ...(offset === null ? [] : [['leveloffset', String(offset)] as const]),
       ['embedded', ''],
       ['showtitle', ''],
     ]),

@@ -11,6 +11,7 @@ export class Introductions {
   /** Whether the book starts with an abstract, which then belongs to nothing. */
   private hasLooseStart = false;
   private isAtStart = true;
+  private isBibliography = false;
 
   /**
    * Starts at the body of a document.
@@ -20,15 +21,37 @@ export class Introductions {
    */
   constructor(private readonly isBook: boolean, private readonly hasTitle: boolean) {}
 
+  /** The same once more, to go back to. */
+  copy(): Introductions {
+    const copy = new Introductions(this.isBook, this.hasTitle);
+    copy.part = this.part;
+    copy.hasLooseStart = this.hasLooseStart;
+    copy.isAtStart = this.isAtStart;
+    copy.isBibliography = this.isBibliography;
+    return copy;
+  }
+
+  /** Whether both go on in the same way. */
+  isSameAs(other: Introductions): boolean {
+    return this.isBook === other.isBook && this.hasTitle === other.hasTitle && this.part === other.part && this.hasLooseStart === other.hasLooseStart && this.isAtStart === other.isAtStart && this.isBibliography === other.isBibliography;
+  }
+
   /**
    * Notes the title of a section or part.
    *
    * @param level - Its level in the render, 0 for a part.
+   * @param style - The one above it, or null.
    */
-  startSection(level: number): void {
+  startSection(level: number, style: string | null): void {
+    this.isBibliography = style === 'bibliography';
     this.part = this.isBook && level === 0 ? 'empty' : null;
     this.isAtStart = false;
     this.hasLooseStart = false;
+  }
+
+  /** Whether the blocks that stand in no other one are those of a bibliography. */
+  get isInBibliography(): boolean {
+    return this.isBibliography;
   }
 
   /** Notes that a block of the document or a section, and not one in another block, is about to be read. */

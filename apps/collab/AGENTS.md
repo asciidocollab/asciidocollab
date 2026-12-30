@@ -35,8 +35,22 @@ its author, read off the transaction origin: a WebSocket connection's `userId`, 
 `YjsLiveDocumentGateway` write carries in its direct connection's context. A change with no author (a reference
 rewrite, a git landing) drops the document's journal, so agents re-read instead of carrying edits over a change the
 journal does not hold; give a new server-side writer an attribution if agents should keep their versions across it.
-A gateway read of a dormant room decodes its saved state without loading the room. Agent endpoints serve the
+An anchor of an edit names lines or text; a section has become lines before it gets here, so collab reads no
+outline. A gateway read of a dormant room decodes its saved state without loading the room. Agent endpoints serve the
 `\n`-only `Y.Text`, never the file's line endings, because versions and edits are in its coordinates.
+
+**Many texts at once:** `POST /internal/collab/read-texts` (`src/read-texts.ts`) tells the API which texts are still the
+ones it has, by their tokens, and sends only the others. The token of an open room is a random id and a count
+(`src/text-token.ts`). **A key adds 1 to it and nothing else:** never read, hash or copy a text for each key. A room that
+is not open is not opened: its token is made of the stamps of its state and its file, and its text of both with the
+same take-in as a load (`takeInAsOnLoad`), so a rule added to one belongs in the other. A stamp younger than two seconds
+names no text, since two writes can share one. Between two texts others run, as this is the process everybody types in.
+The answer may leave documents out, for its size or because a file has moved meanwhile or a rename still holds it; the
+client asks for them again, after a pause when an answer was empty.
+
+**Notices of changes:** `extensions/change-notifier.ts` tells the API of a change once typing pauses, and after two
+seconds at the latest when it never does. A notice says that there is something new, not what; nothing may take a text
+for the present one because no notice came.
 
 **Sessions and git:** while git holds the write lock a connection is refused with the shared reason
 `git_operation_in_progress`; the web shows the saved text read-only and asks again by itself. Plain-text write-backs

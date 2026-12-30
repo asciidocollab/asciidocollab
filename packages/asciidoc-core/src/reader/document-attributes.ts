@@ -1,6 +1,7 @@
 import { builtInCharacterAttribute, MAX_VALUE_LENGTH } from '../attribute-substitution';
 import { MAX_INCLUDE_DEPTH } from './include-selection';
-import { AttributeValues } from './attribute-values';
+import { AttributeValues, type ValueLayer } from './attribute-values';
+import { isComparison, type ConditionAnswers } from './conditions';
 import { changeBackend, changeDoctype, DEFAULT_DOCTYPE, defaultsBeside, MAN_PAGE } from './output-attributes';
 import { passthroughsIn, rangeAt } from './passthroughs';
 import type { SourceLine } from './source-line';
@@ -17,7 +18,7 @@ interface Trial {
   /** What the text itself would set and unset. */
   readonly changes: Map<string, boolean>;
   /** Attributes that may have a value when the text is rendered, although they have none now. */
-  readonly mayBeSet: ReadonlySet<string>;
+  readonly mayBeSet: Pick<ReadonlySet<string>, 'has'>;
 }
 
 /** How the references in a line are replaced. */
@@ -25,6 +26,11 @@ interface Replacing {
   readonly partAt?: PartFinder;
   readonly trial?: Trial;
 }
+
+/** Looks up what is set or unset whatever the document says. */
+export type AnswerSource = Pick<ConditionAnswers, 'get'>;
+
+const NOTHING_ANSWERED: AnswerSource = new Map();
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
@@ -39,10 +45,9 @@ export interface StoredAttribute {
   readonly value: string | null;
 }
 
-const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
-const REFERENCE = new RegExp(String.raw`(\\)?\{([${WORD}][${WORD}\-]*)(\\)?\}`, 'uy');
+const REFERENCE = /(\\)?\{([\p{Alphabetic}\p{N}\p{Pc}][\p{Alphabetic}\p{N}\p{Pc}-]*)(\\)?\}/uy;
 const INLINE_DIRECTIVE = /(\\)?\{(set|counter2?):/y;
-const NOT_IN_A_NAME = new RegExp(String.raw`[^${WORD}\-]`, 'gu');
+const NOT_IN_A_NAME = /[^\p{Alphabetic}\p{N}\p{Pc}-]/gu;
 const PASSED_VALUE = /^pass:([a-z]+(?:,[a-z-]+)*)?\[/;
 
 /** Drops the lines as well that a passthrough joins to one that is dropped, by going over the break between them. */
@@ -77,7 +82,7 @@ const DEFAULTS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** What says how the document is rendered, which no entry changes. */
-const ALWAYS_LOCKED = ['asciidoctor', 'asciidoctor-version', 'docdir', 'max-include-depth', 'user-home'] as const;
+const ALWAYS_LOCKED: ReadonlySet<string> = new Set(['asciidoctor', 'asciidoctor-version', 'docdir', 'max-include-depth', 'user-home']);
 
 /** What Asciidoctor sets when it is missing, although the render has unset it. */
 const SET_ANYWAY: ReadonlySet<string> = new Set([
@@ -137,6 +142,14 @@ const ENTITIES: ReadonlyMap<string, string> = new Map([
  */
 export const withCharacters = (text: string): string => text.replaceAll(/&#(\d{2,4});/g, (_, code: string) => String.fromCodePoint(Number(code)));
 
+/**
+ * Gives a text as the page shows it.
+ *
+ * @param text - One with the entities of {@link withEntities} or of attributes in it.
+ * @returns It with the characters they stand for.
+ */
+export const asShown = (text: string): string => withCharacters(text).replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
 /** The last letters and digit of their kind, after which a count starts over and moves on the character before. */
 const LAST_OF_KIND: ReadonlyMap<string, string> = new Map([['z', 'a'], ['Z', 'A'], ['9', '0']]);
 
@@ -168,23 +181,42 @@ function nextCount(value: string): string {
 }
 
 /**
+ * Puts what conditions were told in the place of some attributes.
+ *
+ * @param attributes - The attributes as the document leaves them.
+ * @param answers - What was told, comparisons among it.
+ * @returns The attributes as the document finds them.
+ */
+export function withAnswers(attributes: ReadonlyMap<string, string>, answers: ConditionAnswers): ReadonlyMap<string, string> {
+  const all = new Map(attributes);
+  for (const [name, answer] of answers) {
+    if (ALWAYS_LOCKED.has(name) || isComparison(name)) continue;
+    if (answer === false) all.delete(name);
+    else all.set(name, answer === true ? '' : answer);
+  }
+  return all;
+}
+
+/**
  * The attributes of a document at the line that is being read, with the rules for setting them. What the render sets
  * from outside is locked, a relative level offset counts on from the one in force, and the doctype has flags of its own.
  */
 export class DocumentAttributes {
   /** The counts of locked attributes, which go on although the attributes stay as they are. */
-  private readonly lockedCounts = new Map<string, string>();
+  private lockedCounts = new AttributeValues();
   private isInHeader = true;
   /**
    * For the attributes the text sees: those at the end of the header with what cells have counted since, and the names
-   * the body has set. Asciidoctor.js renders all AsciiDoc cells of a document before anything else in its body.
+   * the body has set, without a value. Asciidoctor.js renders all AsciiDoc cells of a document before anything else in its body.
    */
-  private body: { readonly cells: AttributeValues; readonly set: Set<string> } | null = null;
+  private body: { readonly cells: AttributeValues; readonly set: AttributeValues } | null = null;
   private currentDoctype: string;
   /** Whether the header has set `title`, which the render forgets, though not for the text of items and cells. */
   private hadTitle = false;
-  /** The names a `{set:}` or a counter in a text has changed. */
-  private changedInText = new Set<string>();
+  /** The names a `{set:}` or a counter in a text has changed, without a value. */
+  private changedInText = new AttributeValues();
+  /** By id, the numbers of the footnotes in titles so far. A cell keeps its own. */
+  private footnotes = new AttributeValues();
 
   /**
    * Takes the attributes as they are to start with.
@@ -192,8 +224,9 @@ export class DocumentAttributes {
    * @param values - The attributes and their values.
    * @param locked - The names no entry of the document changes.
    * @param counters - The attributes that keep the counters: for a cell of a table, those of the document around it.
+   * @param answers - What is found in place of some attributes. Entries still set these, but nobody sees it.
    */
-  private constructor(private readonly values: AttributeValues, private locked: Pick<ReadonlySet<string>, 'has'>, private readonly counters: DocumentAttributes | null) {
+  private constructor(private readonly values: AttributeValues, private locked: Pick<ReadonlySet<string>, 'has'>, private readonly counters: DocumentAttributes | null, private readonly answers: AnswerSource) {
     this.currentDoctype = values.get('doctype') || DEFAULT_DOCTYPE;
   }
 
@@ -203,9 +236,10 @@ export class DocumentAttributes {
    * @param given - What the render sets before the document. What Asciidoctor itself sets in every document is added.
    * @param locked - The names no entry of the document changes.
    * @param unset - The names of what is added that the file around this one has unset.
+   * @param answers - What is found in place of some attributes, as if the render had set or unset them for good.
    * @returns The attributes at the first line.
    */
-  static ofDocument(given: ReadonlyMap<string, string>, locked: ReadonlySet<string>, unset: ReadonlySet<string>): DocumentAttributes {
+  static ofDocument(given: ReadonlyMap<string, string>, locked: ReadonlySet<string>, unset: ReadonlySet<string>, answers = NOTHING_ANSWERED): DocumentAttributes {
     const renamed = new Map([...given].map(([name, value]) => [CURRENT_NAMES.get(name) ?? name, value]));
     const isManPage = given.get('backend') === MAN_PAGE;
     if (isManPage) renamed.set('doctype', MAN_PAGE);
@@ -224,17 +258,28 @@ export class DocumentAttributes {
       else allLocked.delete(other);
       if (!given.has(said)) values.set(other, '');
     } else if (given.has('embedded')) values.set('notitle', '');
-    return new DocumentAttributes(new AttributeValues(values), allLocked, null);
+    return new DocumentAttributes(new AttributeValues(values), allLocked, null, answers);
   }
 
-  /** The attributes and their values as they are now. */
+  /** The attributes and their values as the document leaves them, without what is found in their place. */
   get all(): ReadonlyMap<string, string> {
     return this.values.toMap();
   }
 
+  /** What these share with their copies, to find out how much memory they take together. */
+  get shared(): readonly ValueLayer[] {
+    return [this.values, this.lockedCounts, this.changedInText, this.footnotes, ...(this.body === null ? [] : [this.body.cells, this.body.set])].flatMap((values) => values.shared);
+  }
+
   /** What kind of document this is. Only the header decides it; an entry further down sets no more than the name. */
   get doctype(): string {
-    return this.currentDoctype;
+    const answer = this.answerTo('doctype');
+    return typeof answer === 'string' ? answer : this.currentDoctype;
+  }
+
+  /** What is found in place of an attribute, or undefined where the document decides. A cell may set some again. */
+  private answerTo(name: string): boolean | string | undefined {
+    return ALWAYS_LOCKED.has(name) || (this.counters !== null && FREE_IN_A_CELL.has(name)) ? undefined : this.answers.get(name);
   }
 
   /** How many levels a title moves down. */
@@ -249,7 +294,7 @@ export class DocumentAttributes {
    * @returns 0 without a number or a value.
    */
   numberIn(name: string): number {
-    return wholeNumber(this.values.get(name) ?? '');
+    return wholeNumber(this.get(name) ?? '');
   }
 
   /**
@@ -259,7 +304,7 @@ export class DocumentAttributes {
    * @returns False for one that was never set or is unset.
    */
   has(name: string): boolean {
-    return this.values.has(name);
+    return this.get(name) !== undefined;
   }
 
   /**
@@ -269,7 +314,9 @@ export class DocumentAttributes {
    * @returns Undefined for one that is not set.
    */
   get(name: string): string | undefined {
-    return this.values.get(name);
+    const answer = this.answerTo(name);
+    if (answer === undefined) return this.values.get(name);
+    return answer === true ? '' : answer || undefined;
   }
 
   /**
@@ -290,27 +337,34 @@ export class DocumentAttributes {
     this.isInHeader = false;
     const { values, locked } = this;
     // The body may number its sections or not, whatever the render says, unless that forbids the numbers.
-    if (this.counters === null && values.has('sectnums')) this.locked = { has: (name) => name !== 'sectnums' && locked.has(name) };
-    const title = values.get('title');
-    if (title && !values.has('doctitle')) values.set('doctitle', title);
+    if (this.counters === null && this.has('sectnums')) this.locked = { has: (name) => name !== 'sectnums' && locked.has(name) };
+    const title = this.get('title');
+    if (title && !this.has('doctitle')) values.set('doctitle', title);
     this.placeContents();
-    const icons = values.get('icons');
-    if (icons && icons !== 'font' && !values.has('icontype')) {
+    const icons = this.get('icons');
+    if (icons && icons !== 'font' && !this.has('icontype')) {
       values.set('icons', '');
       if (icons !== 'image') values.set('icontype', icons);
     }
-    const language = values.get('language');
-    if (language !== undefined && values.has('compat-mode')) values.set('source-language', language);
+    const language = this.get('language');
+    if (language !== undefined && this.has('compat-mode')) values.set('source-language', language);
+  }
+
+  /** Where the render puts the table of contents, or null where nothing asks for one; as the header leaves it. */
+  get contentsPlacement(): 'auto' | 'preamble' | 'macro' | null {
+    const placement = this.get('toc-placement');
+    if (!this.has('toc')) return null;
+    return placement === 'preamble' || placement === 'macro' ? placement : 'auto';
   }
 
   /** Splits what `toc` or `toc2` asks for into where the table of contents stands and on which side. */
   private placeContents(): void {
     const { values } = this;
-    const asked = values.has('toc2') ? 'left' : values.get('toc');
+    const asked = this.has('toc2') ? 'left' : this.get('toc');
     if (asked === undefined) return;
     values.delete('toc2');
-    const placement = values.get('toc-placement') ?? 'macro';
-    const position = (placement === 'auto' ? values.get('toc-position') : placement) || asked;
+    const placement = this.get('toc-placement') ?? 'macro';
+    const position = (placement === 'auto' ? this.get('toc-position') : placement) || asked;
     values.set('toc', '');
     if (position === '') return;
     const side = CONTENTS_SIDES.get(position);
@@ -319,7 +373,7 @@ export class DocumentAttributes {
     if (isInText) values.set('toc-position', 'content');
     else if (side === undefined) values.delete('toc-position');
     else values.set('toc-position', side);
-    if (side !== undefined && !values.has('toc-class')) values.set('toc-class', 'toc2');
+    if (side !== undefined && !this.has('toc-class')) values.set('toc-class', 'toc2');
   }
 
   /**
@@ -329,22 +383,63 @@ export class DocumentAttributes {
    * @returns The copy, on which nothing done to these has an effect.
    */
   forText(counters: DocumentAttributes | null): DocumentAttributes {
-    const text = new DocumentAttributes(this.values.copy(), this.locked, counters);
+    const text = new DocumentAttributes(this.values.copy(), this.locked, counters, this.answers);
     text.isInHeader = false;
-    text.hadTitle = this.values.has('title');
+    text.hadTitle = this.has('title');
     text.values.delete('title');
-    text.body = { cells: text.values.copy(), set: new Set() };
+    text.body = { cells: text.values.copy(), set: new AttributeValues() };
     return text;
   }
 
-  /** The same attributes once more, to go on with for a while without an effect on these or on their counters. */
-  copy(): DocumentAttributes {
-    const copy = new DocumentAttributes(this.values.copy(), this.locked, this.counters?.copy() ?? null);
+  /**
+   * The same attributes once more, to go on with for a while without an effect on these or on their counters.
+   *
+   * @param answers - What is found in place of some of them; what is found here by default.
+   * @returns New ones, which start where these are.
+   */
+  copy(answers = this.answers): DocumentAttributes {
+    const copy = new DocumentAttributes(this.values.copy(), this.locked, this.counters?.copy() ?? null, answers);
+    copy.currentDoctype = this.currentDoctype;
+    copy.lockedCounts = this.lockedCounts.copy();
     copy.isInHeader = this.isInHeader;
     copy.hadTitle = this.hadTitle;
-    copy.changedInText = new Set(this.changedInText);
-    copy.body = this.body && { cells: this.body.cells.copy(), set: new Set(this.body.set) };
+    copy.changedInText = this.changedInText.copy();
+    copy.footnotes = this.footnotes.copy();
+    copy.body = this.body && { cells: this.body.cells.copy(), set: this.body.set.copy() };
     return copy;
+  }
+
+  /**
+   * A copy that finds something else in place of one attribute.
+   *
+   * @param name - Its name, in small letters.
+   * @param answer - What is found there.
+   * @returns The copy, which has all other answers these have.
+   */
+  copyWith(name: string, answer: boolean | string): DocumentAttributes {
+    return this.copy({ get: (key) => (key === name ? answer : this.answers.get(key)) });
+  }
+
+  /** The same without what is found in place of some attributes, to keep and to go on from with other such answers. */
+  snapshot(): DocumentAttributes {
+    return this.copy(NOTHING_ANSWERED);
+  }
+
+  /**
+   * Whether all that is read from here on finds the same, be it asked for the same attributes in place of these or not.
+   *
+   * @param other - The attributes of a document, and not of a cell in it, as these are.
+   * @returns False as soon as one thing differs, and be it one that a value hides.
+   */
+  isSameAs(other: DocumentAttributes): boolean {
+    if (this === other) return true;
+    if (this.currentDoctype !== other.currentDoctype || this.hadTitle !== other.hadTitle || this.isLocked('sectnums') !== other.isLocked('sectnums') || !this.values.isSameAs(other.values)) return false;
+    return this.lockedCounts.isSameAs(other.lockedCounts) && this.changedInText.isSameAs(other.changedInText) && this.footnotes.isSameAs(other.footnotes) && this.isSameBodyAs(other);
+  }
+
+  private isSameBodyAs({ body }: DocumentAttributes): boolean {
+    if (this.body === null || body === null) return this.body === body;
+    return this.body.set.isSameAs(body.set) && this.body.cells.isSameAs(body.cells);
   }
 
   /** The attributes an AsciiDoc cell of a table starts with: those of the document, nearly all of them locked. */
@@ -352,10 +447,15 @@ export class DocumentAttributes {
     const { locked } = this;
     const around = this.values.copy();
     const values = this.values.copy();
+    const isCompatible = this.has('compat-mode');
+    const isSetAround = (name: string): boolean => (this.answerTo(name) ?? around.has(name)) !== false;
     for (const name of [...FREE_IN_A_CELL, 'doctitle']) if (name !== 'compat-mode' && name !== 'doctype') values.delete(name);
     values.set('toc-placement', 'auto');
     values.set('notitle', '');
-    const cell = new DocumentAttributes(values, { has: (name) => !FREE_IN_A_CELL.has(name) && (locked.has(name) || around.has(name)) }, this);
+    // It may set that mode itself, and starts with what is found around it.
+    if (!isCompatible) values.delete('compat-mode');
+    else if (!values.has('compat-mode')) values.set('compat-mode', '');
+    const cell = new DocumentAttributes(values, { has: (name) => !FREE_IN_A_CELL.has(name) && (locked.has(name) || isSetAround(name)) }, this, this.answers);
     cell.setDoctype(DEFAULT_DOCTYPE);
     return cell;
   }
@@ -368,7 +468,7 @@ export class DocumentAttributes {
   /** Sets or unsets an attribute as an entry further up left it, for the text below that entry. */
   replay({ name, value }: StoredAttribute): void {
     if (name === 'showtitle' && !this.locked.has('notitle')) this.replay({ name: 'notitle', value: value === null ? '' : null });
-    this.body?.set.add(name);
+    this.body?.set.set(name, '');
     this.changedInText.delete(name);
     if (value === null) this.values.delete(name);
     else this.values.set(name, value);
@@ -385,7 +485,7 @@ export class DocumentAttributes {
     const { name, isUnset } = readKeptName(written);
     if (name === 'showtitle') this.store(isUnset ? 'notitle' : 'notitle!', '');
     if (this.locked.has(name) || (name === 'compat-mode' && !this.isInHeader)) return null;
-    this.body?.set.add(name);
+    this.body?.set.set(name, '');
     if (isUnset) {
       this.values.delete(name);
       return { name, value: null };
@@ -455,7 +555,7 @@ export class DocumentAttributes {
     return this.linesLeft(lines, steps, this.changedInText);
   }
 
-  private linesLeft(lines: readonly SourceLine[], steps: readonly Substitution[], mayBeSet: ReadonlySet<string>): readonly SourceLine[] {
+  private linesLeft(lines: readonly SourceLine[], steps: readonly Substitution[], mayBeSet: Trial['mayBeSet']): readonly SourceLine[] {
     const dropped = this.replaceInLines(lines, steps, { changes: new Map(this.hadTitle ? [['title', true]] : []), mayBeSet });
     return dropped.size === 0 ? lines : lines.filter((line) => !dropped.has(line));
   }
@@ -473,7 +573,7 @@ export class DocumentAttributes {
   /** Replaces the references in a text, outside its passthroughs, and says which lines are dropped for it. */
   private replaceInLines(lines: readonly SourceLine[], steps: readonly Substitution[], trial?: Trial): ReadonlySet<SourceLine> {
     if (lines.every((line) => !line.text.includes('{'))) return new Set();
-    const passthroughs = steps.includes('macros') ? passthroughsIn(lines.map((line) => line.text).join('\n'), this.values.has('compat-mode')) : { all: [], replaced: [] };
+    const passthroughs = steps.includes('macros') ? passthroughsIn(lines.map((line) => line.text).join('\n'), this.has('compat-mode')) : { all: [], replaced: [] };
     // Gives the lines that are dropped, by where they start and end in the text.
     const replace = (partAt: PartFinder): Map<SourceLine, readonly [number, number]> => {
       const found = new Map<SourceLine, readonly [number, number]>();
@@ -546,7 +646,7 @@ export class DocumentAttributes {
       const [name, value] = content.split(':', 2);
       if (directive[2] === 'set') {
         const isUnset = this.setInText(name, value ?? '', trial);
-        isDropped ||= isUnset && (this.values.get('attribute-undefined') ?? 'drop-line') === 'drop-line';
+        isDropped ||= isUnset && (this.get('attribute-undefined') ?? 'drop-line') === 'drop-line';
       }
       const count = directive[2] === 'set' ? '' : this.count(name, value, trial);
       replace(start, close + 1, directive[2] === 'counter' ? count : '');
@@ -559,24 +659,24 @@ export class DocumentAttributes {
     const key = name.toLowerCase();
     const tried = trial?.changes.get(key) ?? (trial?.mayBeSet.has(key) === true ? true : undefined);
     if (tried === true) return '';
-    return (tried === false ? undefined : this.values.get(key)) ?? ENTITIES.get(key) ?? builtInCharacterAttribute(name);
+    return (tried === false ? undefined : this.get(key)) ?? ENTITIES.get(key) ?? builtInCharacterAttribute(name);
   }
 
   /** Carries out a `{set:}`, or tries it, and says whether it is to take an attribute away, be it a locked one. */
   private setInText(written: string, value: string, trial?: Trial): boolean {
     const { name, isUnset } = readKeptName(written);
-    if (!isUnset || this.values.has(name)) this.noteChange(name);
+    if (!isUnset || this.has(name)) this.noteChange(name);
     if (trial === undefined) this.store(written, value);
     else if (!this.locked.has(name)) trial.changes.set(name, !isUnset);
     return isUnset;
   }
 
   private noteChange(name: string): void {
-    if (!this.locked.has(name)) this.changedInText.add(name);
+    if (!this.locked.has(name)) this.changedInText.set(name, '');
   }
 
   private get missingPolicy(): MissingPolicy {
-    const policy = this.values.get('attribute-missing');
+    const policy = this.get('attribute-missing');
     return policy === 'drop' || policy === 'drop-line' ? policy : 'keep';
   }
 
@@ -607,8 +707,8 @@ export class DocumentAttributes {
       return '';
     }
     if (this.counters !== null) return this.counters.countInCell(name, seed);
-    const isLocked = this.locked.has(name);
-    const current = this.lockedCounts.get(name) ?? this.values.get(name);
+    const isLocked = this.locked.has(name) || this.answerTo(name) !== undefined;
+    const current = this.lockedCounts.get(name) ?? this.get(name);
     const next = current ? nextCount(current) : (seed ?? '1');
     (isLocked ? this.lockedCounts : this.values).set(name, next);
     return next;
@@ -624,6 +724,21 @@ export class DocumentAttributes {
     const next = current ? nextCount(current) : (seed ?? '1');
     cells.set(name, next);
     return next;
+  }
+
+  /**
+   * Counts a footnote, or finds the one that has its id already (`Substitutors.subMacros`).
+   *
+   * @param id - The id, or undefined for one without.
+   * @param hasText - Whether it says anything. One that does not only names another.
+   * @returns Its number, or undefined where it names none.
+   */
+  footnote(id: string | undefined, hasText: boolean): string | undefined {
+    const known = id === undefined ? undefined : this.footnotes.get(id);
+    if (known !== undefined || !hasText) return known;
+    const number = this.count('footnote-number', undefined);
+    if (id !== undefined) this.footnotes.set(id, number);
+    return number;
   }
 
   private setDoctype(doctype: string): void {

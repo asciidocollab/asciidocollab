@@ -1,7 +1,4 @@
 import {
-  hasIncludeLevelOffsetOption,
-  applyLevelOffsetEntry,
-  applyLineAttributes,
   attributeEntryLineRanges,
   resolveAttributeReferences,
   resolveAttributeScope,
@@ -13,12 +10,14 @@ import {
   resolveRenderedAttributeScopesAt,
   resolveRenderedPositionsAt,
   buildIncludeGraphWithInheritance,
-  extractSymbols,
   definitionSymbols,
-  tracePersistedLevelOffset,
   verbatimRanges,
+  markedTitleAt,
   setextTitleLevel,
 } from '../src/index';
+import { applyLineAttributes } from '../src/extraction/document-order';
+import { applyLevelOffsetEntry, hasIncludeLevelOffsetOption } from '../src/extraction/level-offset';
+import { symbolsIn } from './reader/reading';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS } from '../src/reader/include-selection';
 
 // Direct coverage for the public helpers the domain/editor callers use but the higher-level extraction
@@ -62,71 +61,6 @@ describe('applyLevelOffsetEntry', () => {
     expect(applyLevelOffsetEntry(':leveloffset: +x', 3, 1)).toBe(3);
     expect(applyLevelOffsetEntry(':leveloffset: +', 3, 1)).toBe(3);
     expect(applyLevelOffsetEntry(':leveloffset: two', 3, 1)).toBe(0);
-  });
-});
-
-/** The shared per-walk state a caller threads across sibling traces, fresh for one trace. */
-const walkState = () => ({
-  attributes: new Map<string, string>(),
-  stack: new Set<string>(),
-  budget: { expansions: 0 },
-});
-
-describe('tracePersistedLevelOffset', () => {
-  test('an attribute-form `:leveloffset:` inside the traced file persists into the result', () => {
-    const { offset } = tracePersistedLevelOffset({
-      fileId: 'child.adoc',
-      baseOffset: 1,
-      readContent: (id) => (id === 'child.adoc' ? ':leveloffset: +2\n== Section\n' : null),
-      resolveInclude: () => null,
-      ...walkState(),
-    });
-    expect(offset).toBe(3);
-  });
-
-  test('a nested include whose target does not resolve leaves the offset at the include point', () => {
-    const { offset } = tracePersistedLevelOffset({
-      fileId: 'child.adoc',
-      baseOffset: 2,
-      readContent: (id) => (id === 'child.adoc' ? 'include::missing.adoc[leveloffset=+5]\n' : null),
-      resolveInclude: () => null,
-      ...walkState(),
-    });
-    expect(offset).toBe(2);
-  });
-
-  test.each([
-    ['prose', 'more\n', '', 'text'],
-    ['no line at all', '', '', 'text'],
-    ['a blank line', 'more\n\n', '', 'start'],
-    ['an entry past a blank line', '\n:x: y', '', 'start'],
-    ['the entry Asciidoctor adds for an option', 'more\n', 'leveloffset=+1', 'start'],
-    ['a line of the part it takes', 'more\n\n== A\n', 'lines=1', 'text'],
-    ['no line of the part it takes', 'more\n', 'lines=7', 'text'],
-    ['a file that ends in a blank line', 'more\ninclude::nested.adoc[]\n', '', 'start'],
-    ['a file that does not exist', 'more\ninclude::missing.adoc[]\n', '', 'unknown'],
-  ])('an include in a paragraph that ends in %s tells where the line below it stands', (_label, child, attributeList, place) => {
-    const files: Record<string, string> = { 'child.adoc': child, 'nested.adoc': 'x\n\n' };
-    const end = tracePersistedLevelOffset({
-      fileId: 'child.adoc',
-      baseOffset: 0,
-      readContent: (id) => files[id] ?? null,
-      resolveInclude: (_from, target) => target,
-      ...walkState(),
-      start: { place: 'text', isBelowHeader: true },
-      attributeList,
-    });
-    expect(end.place).toBe(place);
-  });
-
-  test.each([
-    ['no line of the part it takes', 'more\n', 'lines=7', true],
-    ['no line, but the entry Asciidoctor adds for an option', 'more\n', 'lines=7,leveloffset=+1', false],
-    ['a line', 'more\n', '', false],
-    ['a file that does not exist', null, '', false],
-  ])('an include tells whether anything stands in its place, with %s', (_label, child, attributeList, isEmpty) => {
-    const end = tracePersistedLevelOffset({ fileId: 'child.adoc', baseOffset: 0, readContent: () => child, resolveInclude: () => null, ...walkState(), attributeList });
-    expect(end.isEmpty).toBe(isEmpty);
   });
 });
 
@@ -263,7 +197,7 @@ describe('definitionSymbols', () => {
   const content = '[[intro]]\n== Introduction\n\n== Auto Heading\n\n:attr: val\n';
 
   test('anchor family keeps anchors + auto sections but drops a section an explicit anchor declares', () => {
-    const result = definitionSymbols(extractSymbols('', content), 'anchor');
+    const result = definitionSymbols(symbolsIn('', content), 'anchor');
     const names = result.map((symbol) => `${symbol.kind}:${symbol.name}`).toSorted();
     expect(names).toEqual(['anchor:intro', 'section:_auto_heading']);
     // The section named `intro` is the double-report that must be dropped.
@@ -271,12 +205,12 @@ describe('definitionSymbols', () => {
   });
 
   test('attribute family returns only attribute definitions', () => {
-    const result = definitionSymbols(extractSymbols('', content), 'attribute');
+    const result = definitionSymbols(symbolsIn('', content), 'attribute');
     expect(result).toEqual([expect.objectContaining({ kind: 'attribute', name: 'attr' })]);
   });
 
   test('omitting the family returns both families, de-duped', () => {
-    const names = definitionSymbols(extractSymbols('', content)).map((symbol) => `${symbol.kind}:${symbol.name}`).toSorted();
+    const names = definitionSymbols(symbolsIn('', content)).map((symbol) => `${symbol.kind}:${symbol.name}`).toSorted();
     expect(names).toEqual(['anchor:intro', 'attribute:attr', 'section:_auto_heading']);
   });
 });
@@ -558,6 +492,13 @@ describe('resolveRenderedAttributeScopesAt', () => {
   });
 });
 
+test.each([
+  ['== One', 'One'], ['##  Two ', 'Two'], ['== Three ==', 'Three'], ['== Four ===', 'Four ==='], ['== ==', '=='], ['== Five==', 'Five=='],
+  ['==', null], ['== ', null], ['==One', null], ['Text', null], ['======= Seven', null],
+])('the title behind the marker of %j is %j', (line, title) => {
+  expect(markedTitleAt(line)).toBe(title);
+});
+
 describe('setextTitleLevel', () => {
   test.each([
     ['Title', '=====', 0], ['Title', '-----', 1], ['Title', '~~~~', 2], ['Title', '^^^^^^', 3], ['Title', '+++++', 4],
@@ -604,7 +545,7 @@ describe('renderGatingAttributes', () => {
     expect(gating.get('doctype')).toBe('article');
     expect(gating.has('doctype-article')).toBe(true);
     expect(gating.has('backend-pdf-doctype-article')).toBe(true);
-    expect(gating.has('basebackend-pdf-doctype-article')).toBe(true);
+    expect(gating.has('basebackend-html-doctype-article')).toBe(true);
     expect(gating.get('print')).toBe('');
   });
 });

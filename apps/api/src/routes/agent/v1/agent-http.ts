@@ -54,6 +54,7 @@ export const CONFLICTS_SCHEMA = {
         anyOf: [UNTRUSTED_TEXT_SCHEMA, { type: 'null' }],
         description: 'The text now there; null when the place is gone, without `files:read`, or past the read limit.',
       },
+      hint: { type: 'string', description: 'What helps, where reading and trying again does not.' },
       holder: HOLDER_SCHEMA,
       until: { ...DATE_TIME, description: 'When the claim of a claimed region lapses unless its agent goes on.' },
     },

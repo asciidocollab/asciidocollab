@@ -1,4 +1,5 @@
-import { readsLine, type Reading } from './read-structure';
+import type { Reading } from './read-options';
+import { readsLine } from './read-structure';
 import type { FencedBlock, Place } from './structure';
 
 /** A fence with the block it opens or closes. */

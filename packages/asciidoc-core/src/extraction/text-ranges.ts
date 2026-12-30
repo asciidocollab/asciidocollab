@@ -4,9 +4,8 @@
  * inside a verbatim range so code samples documenting AsciiDoc do not produce false references,
  * anchors, or attribute definitions. The single copy shared by the server (@asciidocollab/domain) and the editor (apps/web).
  */
-import { VERBATIM_FENCE_RE, COMPOUND_FENCE_RE, DELIMITER_LINE_RE, isBoundaryBlockConstruct, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, VALUE_CONTINUATION_RE, INLINE_SET_RE, isListItemLine, isTermLine } from './grammar';
+import { VERBATIM_FENCE_RE, COMPOUND_FENCE_RE, DELIMITER_LINE_RE, isBoundaryBlockConstruct, BLOCK_ATTRIBUTES_RE, FENCED_CODE_RE, VALUE_CONTINUATION_RE, INLINE_SET_RE, isListItemLine, isTermLine, cutStyle, keepsBlockAttributes, STYLE_RE } from './grammar';
 import { withoutByteOrderMark, setextTitleLevel } from './headings';
-import { cutStyle, keepsBlockAttributes, STYLE_RE } from './list-scope';
 import { StyleAbove } from './style-above';
 import { VERBATIM_STYLES } from '../reader/block-styles';
 import { isBreak, isIndented } from '../reader/line-grammar';
@@ -147,16 +146,6 @@ export class VerbatimScope {
    */
   standing(): string {
     return JSON.stringify([this.openBlocks(), this.blockStartLine, this.atBlockStart, this.inList, this.style, this.inHeader, this.isShown, this.above, this.hidesMarkup, this.isUnderItem, this.isValueNext]);
-  }
-
-  /**
-   * Takes in the closing fence of a block around the open one, which ends that one too.
-   *
-   * @param around - The fence.
-   */
-  endBlock(around: string): void {
-    this.closing = null;
-    this.enclosing = this.enclosing.slice(0, Math.max(0, this.enclosing.lastIndexOf(around)));
   }
 
   /**

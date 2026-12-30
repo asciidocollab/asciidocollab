@@ -4,7 +4,9 @@ import {
   htmlIncludeSeed,
   htmlRenderAttributes,
   pdfIncludeSeed,
+  placeOf,
 } from '@/lib/asciidoc/render-start-attributes';
+import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { buildProjectSnapshot } from '@/lib/pdf/build-project-snapshot';
 
 describe('htmlRenderAttributes', () => {
@@ -39,11 +41,43 @@ describe('what the walks of the include tree gate on', () => {
 });
 
 describe('pdfIncludeSeed', () => {
-  it('is what the PDF render reads from the snapshot of the same document', () => {
+  it('is what the PDF render reads from the snapshot of the same document, and the backend it is based on', () => {
     const attributes = new Map([['doctype', 'book@'], ['edition', 'second']]);
     const { snapshot } = buildProjectSnapshot({ files: [], mainPath: 'main.adoc', openPath: 'main.adoc', attributes });
-    expect(pdfIncludeSeed(attributes)).toEqual(apiAttributeSeed(snapshot.attributes));
+    expect(pdfIncludeSeed(attributes)).toEqual(new Map([...apiAttributeSeed(snapshot.attributes), ['basebackend', 'html'], ['basebackend-html', '']]));
+    expect(Object.keys(snapshot.attributes).filter((name) => name.startsWith('basebackend'))).toEqual([]);
     expect(pdfIncludeSeed(attributes).get('doctype')).toBe('book');
     expect(pdfIncludeSeed(attributes).get('backend')).toBe('pdf');
+  });
+});
+
+/** The place of a file in `main.adoc`. */
+const placeIn = (files: Record<string, string>, file: string, options: Record<string, string> = {}) =>
+  placeOf(buildProjectSymbolIndex('main.adoc', (id) => files[id] ?? null, (_from, target) => target, file, (id) => id, () => new Map(Object.entries(options))), file, options);
+
+describe('placeOf', () => {
+  it('has what is set and unset above the include, and the level offset there', () => {
+    const files = {
+      'main.adoc': '= Book\n:product: Lamp\n:empty:\n:figure-caption!:\n:showtitle!:\n:leveloffset: 1\n\ninclude::chapter.adoc[leveloffset=+1]\n\n:late: x\n',
+      'chapter.adoc': '== Chapter\n\n:own: x\n',
+    };
+    expect(placeIn(files, 'chapter.adoc')).toEqual({
+      attributes: { product: 'Lamp@', empty: '@', 'figure-caption!': '@', leveloffset: '2@' },
+    });
+  });
+
+  it('says that the level is not moved where the project moves it and the main file does not', () => {
+    const files = { 'main.adoc': 'include::chapter.adoc[leveloffset=-1]\n', 'chapter.adoc': '== Chapter\n' };
+    expect(placeIn(files, 'chapter.adoc', { leveloffset: '1' })).toEqual({ attributes: { leveloffset: '0@' } });
+    expect(placeIn({ ...files, 'main.adoc': 'include::chapter.adoc[]\n' }, 'chapter.adoc')).toEqual({ attributes: {} });
+  });
+
+  it('is nothing for the main file, one shown as an example and one that is left out', () => {
+    const files = {
+      'main.adoc': ':a: x\n\n----\ninclude::example.adoc[]\n----\n\nifdef::unknown[]\ninclude::left-out.adoc[]\nendif::[]\n',
+      'example.adoc': '== Example\n',
+      'left-out.adoc': '== Left out\n',
+    };
+    for (const file of ['main.adoc', 'example.adoc', 'left-out.adoc']) expect(placeIn(files, file)).toBeUndefined();
   });
 });

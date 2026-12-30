@@ -19,7 +19,7 @@ import { PdfDiagnostics } from '@/components/pdf-diagnostics';
 import type { RenderDiagnostic, DiagnosticCode } from '@asciidocollab/asciidoc-pdf';
 import type { DiagramWarning } from '@/components/diagrams/render-diagrams';
 import { RenderStatsOverlay, type RenderStatRow } from '@/components/preview/render-stats-overlay';
-import type { RenderTimings } from '@/workers/render-protocol';
+import type { RenderPlace, RenderTimings } from '@/workers/render-protocol';
 import { PreviewStyleControl, type PreviewStyleValue } from '@/components/preview-style-control';
 import { PreviewModeToggle, type PreviewMode } from '@/components/preview-mode-toggle';
 import { PreviewZoomControl, usePreviewZoom } from '@/components/preview-zoom-control';
@@ -162,13 +162,9 @@ interface AsciiDocPreviewProperties {
   filesVersion?: number;
   /** Project-level render-config attributes (soft-defaulted), applied beneath the document's own. */
   projectAttributes?: Record<string, string>;
-  /**
-   * Project main-file path (root) for cross-document attribute resolution. When set
-   * with {@link openFilePath} and {@link getFiles}, the open file's `{name}` references resolve to the
-   * value in effect at its include-point under this root. Null/unset ⇒ standalone resolution.
-   */
-  rootFilePath?: string | null;
-  /** Project-relative path of the previewed open file, whose inherited attribute scope is seeded. */
+  /** Where the open file stands in the main file. Unset for the main file, and for one it does not have. */
+  place?: RenderPlace;
+  /** Project-relative path of the previewed open file, from which its includes are found. */
   openFilePath?: string;
   /**
    * True when the open file is NOT part of the configured main document's include tree, so it is being
@@ -281,7 +277,7 @@ export function AsciiDocPreview({
   getFiles,
   filesVersion,
   projectAttributes,
-  rootFilePath,
+  place,
   openFilePath,
   outsideMainTree = false,
   scrollToLine = null,
@@ -335,7 +331,7 @@ export function AsciiDocPreview({
     getFiles,
     filesVersion,
     projectAttributes,
-    rootFileId: rootFilePath,
+    place,
     openFileId: openFilePath,
     showIncludes: showIncludedFiles,
   });

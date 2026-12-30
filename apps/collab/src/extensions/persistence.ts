@@ -350,6 +350,21 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     return (await this.gitIsAtWorkIn(projectId)) ? null : inFile;
   }
 
+  /**
+   * Brings a copy of a saved document to the text its room would have once somebody opens it: takes in a file that
+   * was saved some other way since. The room, what waits for it and its saved state stay as they are.
+   *
+   * @param documentName - The room.
+   * @param copy - The document as it was saved.
+   * @param inFile - What its file holds, or null when there is none or git is at work.
+   */
+  takeInAsOnLoad(documentName: string, copy: Y.Doc, inFile: Buffer | null): void {
+    if (inFile === null || this.held.has(documentName)) return;
+    const written = this.writtenFromSavedState.get(documentName);
+    if (written !== undefined) rememberFileBytes(copy, written);
+    if (fileMovedOn(copy, inFile)) takeInFile(copy, inFile);
+  }
+
   /** Saves a document's state. Returns false when the document is gone. */
   private async saveState(projectId: ProjectId, yjsStateId: YjsStateId, document: Y.Doc): Promise<boolean> {
     return this.writeUnlessGone({ projectId, yjsStateId, isState: true }, () =>
@@ -723,7 +738,13 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     }
   }
 
-  private async gitIsAtWorkIn(projectId: ProjectId): Promise<boolean> {
+  /**
+   * Tells whether git is at work in a project's files, which then lag behind the documents.
+   *
+   * @param projectId - Whose files are meant.
+   * @returns False also when that can not be told.
+   */
+  async gitIsAtWorkIn(projectId: ProjectId): Promise<boolean> {
     try {
       return (await this.gitActivity?.isChangingContent(projectId)) === true;
     } catch (error) {

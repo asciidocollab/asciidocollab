@@ -31,9 +31,10 @@ import {
   type StructuredApplyRequest,
 } from './apply-edits.js';
 import { answerApplyAnchoredEdits, APPLY_ANCHORED_EDITS_PATH, type AnchoredEditUseCases } from './anchored-edit-endpoint.js';
-import type { EndpointAnswer } from './endpoint-body.js';
+import { isCount, type EndpointAnswer } from './endpoint-body.js';
 import { PRESENCE_ENDPOINTS, type PresenceUseCases } from './presence-endpoints.js';
 import { SUGGESTION_ENDPOINTS, type SuggestionUseCases } from './suggestion-endpoints.js';
+import { answerReadTexts, READ_TEXTS_PATH, type TextReading } from './read-texts.js';
 import type { ProjectRooms } from './extensions/deleted-projects.js';
 import { flushProjectWritebacks, type FlushWritebacksRequest } from './flush-writebacks.js';
 
@@ -64,8 +65,8 @@ export const READ_VERSIONED_PATH = '/internal/collab/read-versioned';
 /** Path of the internal endpoint the API calls to list the agents active in a project now. */
 export const AGENT_ACTIVITY_PATH = '/internal/collab/agent-activity';
 
-/** The use cases behind the endpoints of agents' work on live text and of accepted suggestions. */
-type LiveEditUseCases = SuggestionUseCases & AnchoredEditUseCases & PresenceUseCases;
+/** What is behind the endpoints of agents' work on live text and of accepted suggestions. */
+type LiveEditUseCases = SuggestionUseCases & AnchoredEditUseCases & PresenceUseCases & TextReading;
 
 /** One of those endpoints: reads the raw body and answers. */
 type LiveEditEndpoint = (raw: string, useCases: LiveEditUseCases) => Promise<EndpointAnswer>;
@@ -75,6 +76,7 @@ const LIVE_EDIT_ENDPOINTS: ReadonlyMap<string, LiveEditEndpoint> = new Map<strin
   ...SUGGESTION_ENDPOINTS,
   ...PRESENCE_ENDPOINTS,
   [APPLY_ANCHORED_EDITS_PATH, answerApplyAnchoredEdits],
+  [READ_TEXTS_PATH, answerReadTexts],
 ]);
 
 /** Every path the internal server answers. */
@@ -240,10 +242,11 @@ export function parseReadContentBody(raw: string): ReadContentRequest | null {
     return null;
   }
   if (!isRecord(json)) return null;
-  const { projectId, yjsStateId } = json;
+  const { projectId, yjsStateId, at } = json;
   if (typeof projectId !== 'string' || !UUID_REGEX.test(projectId)) return null;
   if (typeof yjsStateId !== 'string' || !UUID_REGEX.test(yjsStateId)) return null;
-  return { projectId, yjsStateId };
+  if (at !== undefined && !isCount(at)) return null;
+  return { projectId, yjsStateId, ...(at !== undefined && { at }) };
 }
 
 /**
@@ -645,7 +648,7 @@ export function startInternalEditServer(options: InternalEditServerOptions): Pro
     flushWritebacks: (request) => flushProjectWritebacks(options.hocuspocus, request, options.heldWritebacks),
     closeProject: (projectId) => options.projectRooms.closeProject(projectId),
     readVersioned: (request) =>
-      options.live.readVersioned.execute({ projectId: ProjectId.create(request.projectId), yjsStateId: YjsStateId.create(request.yjsStateId) }),
+      options.live.readVersioned.execute({ projectId: ProjectId.create(request.projectId), yjsStateId: YjsStateId.create(request.yjsStateId) }, request.at),
     listActiveAgents: async (request) => {
       const agents = await options.live.listActiveAgents.execute(ProjectId.create(request.projectId));
       return agents.map((agent) => ({

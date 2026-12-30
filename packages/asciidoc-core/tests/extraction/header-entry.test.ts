@@ -1,5 +1,6 @@
 /** Asciidoctor obeys `:compat-mode:` in the header of a document and ignores it everywhere below. */
-import { attributeEntryLineRanges, buildIncludeGraphWithInheritance, effectiveLevelOffset, extractOwnAttributes, resolveRenderedAttributeScopesAt } from '../../src';
+import { titlesOf } from '../reader/reading';
+import { attributeEntryLineRanges, buildIncludeGraphWithInheritance, extractOwnAttributes, resolveRenderedAttributeScopesAt } from '../../src';
 
 const isSetBy = (text: string): boolean => extractOwnAttributes(text).has('compat-mode');
 
@@ -56,7 +57,7 @@ describe('an entry for compat-mode', () => {
       ['below another include does not', '= Doc\n\ninclude::none.adoc[]\ninclude::part.adoc[]\n\n', false],
     ])('%s', (_where, above, isSet) => {
       const main = above + IF_SET;
-      expect(effectiveLevelOffset({ ...walkOf(main), fileId: 'last.adoc' })).toBe(isSet ? 1 : 0);
+      expect(titlesOf(main, { files: files(main) })).toContain(`section ${isSet ? 2 : 1} Last`);
       const { inheritedAttributes } = buildIncludeGraphWithInheritance('main.adoc', walkOf(main).readContent, walkOf(main).resolveInclude);
       expect(inheritedAttributes.get('last.adoc')?.has('compat-mode')).toBe(isSet);
       const [scope] = resolveRenderedAttributeScopesAt(main, [main.length], { includes: { fileId: 'main.adoc', ...walkOf(main) } });

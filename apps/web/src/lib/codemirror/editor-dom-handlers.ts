@@ -126,7 +126,7 @@ export function createCtrlClickTooltip(
     // index and show its definition location (or an "unknown reference" notice).
     const index = projectIndexAccessor();
     if (index) {
-      const preview = xrefHoverPreview(line.text, pos - line.from, index);
+      const preview = xrefHoverPreview(line.text, pos - line.from, index, { content: view.state.doc.toString(), line: line.number });
       if (preview) {
         return {
           pos: line.from + preview.from,

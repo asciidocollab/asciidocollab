@@ -30,6 +30,8 @@ export interface RenameCandidate {
   newName: string;
   /** Location of the definition token in the current document. */
   definitionRange: DocumentRange;
+  /** The file it stands in, which another one may have replaced on screen when the rename is applied. */
+  definitionFileNodeId: string;
 }
 
 /**

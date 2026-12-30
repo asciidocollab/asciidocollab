@@ -65,7 +65,6 @@ interface StoredDocument {
   journalFrom: number;
   baseContent: Map<number, string>;
   revisions: JournaledRevision[];
-  sections: Map<string, { from: number; to: number }>;
 }
 
 interface HeldClaim {
@@ -172,21 +171,8 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
       journalFrom: version,
       baseContent: new Map([[version, content ?? '']]),
       revisions: [],
-      sections: new Map(),
     });
     return version;
-  }
-
-  /**
-   * Declares a section's line range, as the live side would find it from the headings.
-   *
-   * @param document - The document.
-   * @param id - The section id.
-   * @param fromLine - First line, 1-based.
-   * @param toLine - Last line, inclusive.
-   */
-  defineSection(document: LiveDocumentKey, id: string, fromLine: number, toLine: number): void {
-    this.require(document).sections.set(id, { from: fromLine, to: toLine });
   }
 
   /**
@@ -234,13 +220,15 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
   }
 
   /** @inheritdoc */
-  async readVersioned(document: LiveDocumentKey): Promise<Result<VersionedContent, CollaborativeReadError>> {
+  async readVersioned(document: LiveDocumentKey, at?: number): Promise<Result<VersionedContent, CollaborativeReadError>> {
     if (this.failures.length > 0) {
       this.failures.shift();
       return { success: false, error: new CollaborativeDocumentUnavailableError() };
     }
     const live = this.documents.get(keyOf(document));
     if (live === undefined) return { success: true, value: { content: null, version: 0 } };
+    const then = at === undefined || at < live.journalFrom ? undefined : live.baseContent.get(at);
+    if (at !== undefined && then !== undefined) return { success: true, value: { content: then, version: at } };
     return { success: true, value: { content: live.content, version: live.version } };
   }
 
@@ -270,7 +258,7 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
     if (from < live.journalFrom || base === undefined) {
       return { success: true, value: { kind: 'too_old', version: live.version } };
     }
-    const ranges = request.edits.map((edit) => this.resolve(live, base, request.baseVersion, edit.anchor));
+    const ranges = request.edits.map((edit) => this.resolve(base, request.baseVersion, edit.anchor));
     for (const [second, range] of ranges.entries()) {
       const first = ranges.slice(0, second).findIndex((other) => other !== null && range !== null && overlaps(other, range));
       if (first !== -1) return { success: true, value: { kind: 'overlapping', indexes: [first, second] } };
@@ -279,7 +267,7 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
     const outcomes: AnchoredEditOutcome[] = [];
     const clean: { index: number; edit: TextEdit }[] = [];
     for (const [index, edit] of request.edits.entries()) {
-      const anchored = this.resolve(live, base, request.baseVersion, edit.anchor);
+      const anchored = this.resolve(base, request.baseVersion, edit.anchor);
       if (anchored === null) {
         outcomes.push({ index, status: 'changed', current: null });
         continue;
@@ -506,7 +494,7 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
     const isOther = ({ grantId }: RevisionAuthor): boolean => excludeGrantId === null || grantId?.equals(excludeGrantId) !== true;
     const places = changedPlaces(revisions, isOther) ?? [];
     const claimed = linesClaimed(text, own.map(({ range }) => range));
-    const lines = new TextPlaces(text, () => []);
+    const lines = new TextPlaces(text);
     const changes = places.map(({ author, at, range }) => {
       const [span] = linesChanged(text, [range]);
       const whole = withText ? lines.resolve({ kind: 'lines', ...span }) : null;
@@ -550,14 +538,12 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
     return held === undefined ? null : { ...held.holder, until: held.until };
   }
 
-  private resolve(live: StoredDocument, base: string, baseVersion: number | null, anchor: LiveEditAnchor): { from: number; to: number } | null {
+  private resolve(base: string, baseVersion: number | null, anchor: LiveEditAnchor): { from: number; to: number } | null {
     // Only an anchor that follows the text stands without a version, and only without one.
     if ((anchor.kind === 'followed') !== (baseVersion === null)) return null;
     if (anchor.kind === 'followed') return readFollowingRange(anchor.anchor);
     if (anchor.kind === 'lines') return lineRange(base, anchor.from, anchor.to);
-    if (anchor.kind === 'occurrence') return occurrenceRange(base, anchor.text, anchor.n);
-    const section = live.sections.get(anchor.id);
-    return section === undefined ? null : lineRange(base, section.from, section.to);
+    return occurrenceRange(base, anchor.text, anchor.n);
   }
 
   private record(live: StoredDocument, by: RevisionAuthor, edits: readonly TextEdit[]): number {

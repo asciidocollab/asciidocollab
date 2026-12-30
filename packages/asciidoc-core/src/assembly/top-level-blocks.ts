@@ -1,6 +1,5 @@
-import { BLOCK_ATTRIBUTES_RE, COMPOUND_FENCE_RE, isListItemLine, VALUE_CONTINUATION_RE } from '../extraction/grammar';
+import { BLOCK_ATTRIBUTES_RE, COMPOUND_FENCE_RE, isListItemLine, STYLE_RE, VALUE_CONTINUATION_RE } from '../extraction/grammar';
 import { setextTitleLevel } from '../extraction/headings';
-import { STYLE_RE } from '../extraction/list-scope';
 import { isPlainText, ParagraphScope, type LinePlace } from '../extraction/paragraph-scope';
 import { VERBATIM_STYLES } from '../reader/block-styles';
 import { ALL_LISTS, blockMacroOf, isBreak, itemOf } from '../reader/line-grammar';

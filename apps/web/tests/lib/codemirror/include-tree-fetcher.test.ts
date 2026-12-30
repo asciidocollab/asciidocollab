@@ -7,6 +7,16 @@ const resolveInclude = (files: Record<string, string>) => (from: string, target:
   return resolved.ok && files[resolved.path] !== undefined ? resolved.path : null;
 };
 
+/** Reads from `sources` what is not in the cache, and notes what was asked for. */
+const loadingInto = (cache: Map<string, string | null>, sources: Record<string, string>, fetched: string[] = []) => ({
+  needs: (id: string) => !cache.has(id),
+  fetchContents: async (ids: readonly string[]) => {
+    fetched.push(...ids);
+    for (const id of ids) cache.set(id, sources[id] ?? '');
+  },
+  signal: new AbortController().signal,
+});
+
 describe('fetchReachableContent', () => {
   test.each(['backend-html5', 'stem', 'showtitle'])('fetches an include gated only by %s, which the HTML preview sets itself', async (name) => {
     // The render assembler, symbol index, and effective-offset walk all seed the render intrinsics, so
@@ -24,13 +34,7 @@ describe('fetchReachableContent', () => {
       rootFileId: 'main.adoc',
       readContent: (id) => cache.get(id) ?? null,
       resolveInclude: resolveInclude(sources),
-      fetchContent: async (id) => {
-        fetched.push(id);
-        return sources[id] ?? '';
-      },
-      cache,
-      overlayFileId: 'main.adoc',
-      isCancelled: () => false,
+      ...loadingInto(cache, sources, fetched),
     });
 
     expect(completed).toBe(true);
@@ -51,10 +55,7 @@ describe('fetchReachableContent', () => {
       rootFileId: 'main.adoc',
       readContent: (id) => cache.get(id) ?? null,
       resolveInclude: resolveInclude(sources),
-      fetchContent: async (id) => sources[id] ?? '',
-      cache,
-      overlayFileId: 'main.adoc',
-      isCancelled: () => false,
+      ...loadingInto(cache, sources),
     });
 
     expect([...cache.keys()]).toEqual(['main.adoc', 'app.rb', 'sample.adoc', 'lib.rb']);
@@ -73,16 +74,30 @@ describe('fetchReachableContent', () => {
       rootFileId: 'main.adoc',
       readContent: (id) => cache.get(id) ?? null,
       resolveInclude: resolveInclude(sources),
-      fetchContent: async (id) => {
-        fetched.push(id);
-        return sources[id] ?? '';
-      },
-      cache,
-      overlayFileId: 'main.adoc',
-      isCancelled: () => false,
+      ...loadingInto(cache, sources, fetched),
       gatingSeeds: [new Map([['backend-html5', ''], ['doctype', 'book']]), new Map([['backend-pdf', '']])],
     });
 
     expect(fetched.toSorted()).toEqual(['book.adoc', 'print.adoc']);
+  });
+
+  test('asks once for a file that does not come, and stops when it is given up', async () => {
+    const asked: string[] = [];
+    const given = new AbortController();
+    const walk = (signal: AbortSignal) => fetchReachableContent({
+      rootFileId: 'main.adoc',
+      readContent: (id) => (id === 'main.adoc' ? 'include::a.adoc[]\n' : null),
+      resolveInclude: (_from, target) => target,
+      needs: (id) => id !== 'main.adoc',
+      fetchContents: async (ids) => {
+        asked.push(...ids);
+      },
+      signal,
+    });
+    expect(await walk(given.signal)).toBe(true);
+    expect(asked).toEqual(['a.adoc']);
+    given.abort();
+    expect(await walk(given.signal)).toBe(false);
+    expect(asked).toEqual(['a.adoc']);
   });
 });

@@ -1,15 +1,14 @@
 import { isAsciiDocument } from './include-selection';
 import type { ConditionAnswers } from './conditions';
 import { directiveOf } from './line-grammar';
-import { keyOf, kindsIn, MAX_LINES_READ, readEveryRegion, readsLine, readWith, unsureLines, type Reading, type ReadOptions } from './read-structure';
+import type { Reading, ReadOptions } from './read-options';
+import { keyOf, kindsIn, MAX_LINES_READ, readEveryRegion, readsLine, readWith, unsureLines } from './read-structure';
 import { linesOf } from './source-line';
 import { MatchedFences, type Culprit } from './matched-fences';
-import type { FencedBlock, LineKind, Place, ReadRegion } from './structure';
+import { isSamePlace, type FencedBlock, type LineKind, type Place, type ReadRegion } from './structure';
 
 /** The blocks a reading leaves open, in all files. */
 const openIn = ({ blocks }: Reading): readonly FencedBlock[] => blocks.filter(({ closing }) => closing === null);
-
-const isSamePlace = (one: Place | null, other: Place): boolean => one?.file === other.file && one.from === other.from && one.repeat === other.repeat;
 
 /** Whether one of the fences of a reading closes a block that another one leaves open, or is closed itself. */
 const closesOneOf = ({ blocks }: Reading, open: readonly FencedBlock[]): boolean =>
@@ -216,7 +215,8 @@ class OtherReadings {
  * @returns The places of the fences that open them, in order.
  */
 export function unclosedBlocks(content: string, options: ReadOptions): readonly Place[] {
-  const { file, resolveInclude = () => 'unavailable' as const } = options;
+  const { file, known, resolveInclude = () => 'unavailable' as const } = options;
+  // Readings that are there already look for no include again.
   const included = new Map<string, string>();
   const watched: ReadOptions = {
     ...options,
@@ -230,7 +230,7 @@ export function unclosedBlocks(content: string, options: ReadOptions): readonly 
   const [render] = readings;
   const unsure = new Set(unsureLines(render, file));
   const certain = openIn(render).filter(({ opening }) => opening.file !== file || !unsure.has(opening.line));
-  const others = new OtherReadings(watched, content, included, readings);
+  const others = new OtherReadings(watched, content, known?.isOf(content, options) === true ? known.texts : included, readings);
   const inRender = new MatchedFences(render);
   const found = new Map<number, Place>();
   for (const block of certain) {

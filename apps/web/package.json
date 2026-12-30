@@ -40,6 +40,7 @@
     "tool:capture-previous-engine": "E2E_TOOL=capture-previous-engine playwright test --config playwright.tools.config.ts",
     "tool:delete-all-projects": "E2E_TOOL=delete-all-projects playwright test --config playwright.tools.config.ts",
     "tool:compare-asciidoctor": "node tests/asciidoctor-comparison/run.mjs",
+    "tool:compare-kept": "node tests/asciidoctor-comparison/kept-against-fresh.mjs",
     "render-equivalence:reference": "playwright test web-format-reference --config playwright.render-equivalence.config.ts",
     "render-equivalence:regression": "playwright test web-format-equivalence --config playwright.render-equivalence.config.ts",
     "render-equivalence:cross-format": "playwright test cross-format-agreement --config playwright.render-equivalence.config.ts",

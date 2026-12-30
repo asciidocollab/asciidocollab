@@ -66,24 +66,6 @@ export class LineScope {
   }
 
   /**
-   * Where the next line stands to the text above it.
-   *
-   * @returns `text` when it goes on with a paragraph.
-   */
-  nextPlace(): LinePlace {
-    return this.standing.paragraph.nextPlace();
-  }
-
-  /**
-   * Takes in where the lines of the include just read end, for a caller that follows them.
-   *
-   * @param end - Where the line below the include stands.
-   */
-  readIncluded(end: LinePlace): void {
-    this.standing.paragraph.readIncluded(end);
-  }
-
-  /**
    * The blocks open at the next line.
    *
    * @returns A follower of its own, which reading on here leaves as it is.
@@ -106,16 +88,6 @@ export class LineScope {
       this.above = this.standing;
       this.standing = { blocks: this.above.blocks.copy(), paragraph: this.above.paragraph.copy() };
     }
-  }
-
-  /**
-   * Takes in the closing fence of a block around the open one, which ends that one too.
-   *
-   * @param around - The fence.
-   */
-  endBlock(around: string): void {
-    this.standing.blocks.endBlock(around);
-    this.standing.paragraph.endBlock();
   }
 
   /**

@@ -4,15 +4,14 @@ import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
 import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { EditorState, Compartment, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { refreshHeadingLevelsEffect } from '@/lib/codemirror/asciidoc-heading-levels';
+import { refreshDocumentReadingEffect } from '@/lib/codemirror/document-reading';
 import { refreshDiagnosticsEffect } from '@/lib/codemirror/asciidoc-diagnostics';
 import { refreshAttributeFoldEffect } from '@/lib/codemirror/asciidoc-attribute-fold';
-import { setInheritedAttributesEffect } from '@/lib/codemirror/inherited-attributes-field';
 import { contentChangedRefreshEffect } from '@/lib/codemirror/rename-suggestion/rename-suggestion-effects';
 import { refreshCrossDocumentAttributesEffect } from '@/lib/codemirror/cross-document-attributes';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { createLinkHandler, type XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
-import { outlineField } from '@/lib/codemirror/asciidoc-outline';
+import { outlineOfOpenFile } from '@/lib/codemirror/asciidoc-outline';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { buildEditorExtensions, minimapExtension } from '@/lib/codemirror/editor-extensions';
 import { blameExtension } from '@/lib/codemirror/blame-gutter';
@@ -199,23 +198,11 @@ interface UseEditorMountOptions {
   // Navigate to a cross-reference definition resolved via the project symbol index.
   onNavigateToXref?: (target: XrefTarget) => void;
   /**
-   * Include-path level offset inherited by the open file from its ancestors. A change
-   * to it after a main-file reconfiguration re-evaluates heading levels without a document edit.
-   */
-  inheritedOffset?: number;
-  /**
    * Attributes the open file inherits from the documents that include it. They seed
    * the `{attr}` collapse-to-value display so cross-document references resolve; a change after the
    * symbol index rebuilds re-evaluates the display without a document edit.
    */
   inheritedAttributes?: ReadonlyMap<string, string>;
-  /**
-   * The open file's RESOLVED cross-document attribute scope (its inherited attributes merged with
-   * its own definitions) — used to highlight `{name}` references that resolve anywhere in the
-   * include tree as known. A change after the symbol index rebuilds re-evaluates the
-   * highlighting without a document edit.
-   */
-  resolvedScope?: ReadonlyMap<string, string>;
   onLineClick?: (line: number) => void;
   /**
    * Called with the 1-based line at the top of the editor viewport as the user scrolls.
@@ -351,9 +338,7 @@ export function useEditorMount({
   onNavigateToFile,
   onOpenUrl,
   onNavigateToXref,
-  inheritedOffset = 0,
   inheritedAttributes = EMPTY_INHERITED_ATTRIBUTES,
-  resolvedScope = EMPTY_INHERITED_ATTRIBUTES,
   onLineClick,
   onScrollLine,
   onSelectionLine,
@@ -462,8 +447,6 @@ export function useEditorMount({
     const index = projectIndexAccessor();
     return (index ? index.attributeScopesAt(index.activeFileId, [position], content)[0] : undefined) ?? new Map();
   };
-  const inheritedOffsetReference = useRef(inheritedOffset);
-  useEffect(() => { inheritedOffsetReference.current = inheritedOffset; }, [inheritedOffset]);
   // Attributes inherited from including documents, seeding the `{attr}` collapse-to-value display.
   const inheritedAttributesReference = useRef(inheritedAttributes);
   useEffect(() => { inheritedAttributesReference.current = inheritedAttributes; }, [inheritedAttributes]);
@@ -471,11 +454,12 @@ export function useEditorMount({
   // A reference is "known" when the attribute is defined ANYWHERE in the tree — in a
   // parent/including file OR in an included file — so this uses the index's
   // project-wide `attributes` view, not the position-aware resolved scope (which omits a descendant's
-  // definitions). Recomputed when the index rebuilds (the resolvedScope prop changes identity then).
+  // definitions). Recomputed when the index rebuilds.
   const knownAttributeNames = (): ReadonlySet<string> => {
     const index = projectIndexAccessor();
     return index?.attributes ? toLowercaseNames(index.attributes) : new Set<string>();
   };
+  const projectIndex = projectIndexAccessor();
   const crossDocumentNamesReference = useRef<ReadonlySet<string>>(knownAttributeNames());
   // The spell and grammar checkers read these names too (a redefined built-in is not its built-in
   // value), but lint only on an edit, so a change of names re-runs them.
@@ -493,18 +477,10 @@ export function useEditorMount({
       setNamesVersion((version) => version + 1);
       if (viewReference.current) refreshGrammarLints(viewReference.current);
     }, NAMES_REFRESH_DELAY_MS);
-  }, [resolvedScope]);
+  }, [projectIndex]);
   useEffect(() => () => {
     if (namesRefreshTimerReference.current !== null) clearTimeout(namesRefreshTimerReference.current);
   }, []);
-  // The full resolved cross-document scope (name → value), read by the section outline to resolve
-  // `{attr}` titles and exclude inactive conditional-branch headings.
-  const resolvedScopeReference = useRef<ReadonlyMap<string, string>>(resolvedScope);
-  useEffect(() => { resolvedScopeReference.current = resolvedScope; }, [resolvedScope]);
-  // Keep onOutlineChange in a ref so the refresh effects below can re-publish the outline without
-  // listing the callback in their deps (it is captured once at mount for the update listener).
-  const onOutlineChangeReference = useRef(onOutlineChange);
-  useEffect(() => { onOutlineChangeReference.current = onOutlineChange; }, [onOutlineChange]);
   // Tracks whether the collab cursor-line restore has fired for the current (re)mount.
   const collabLineRestoredReference = useRef(false);
 
@@ -529,9 +505,10 @@ export function useEditorMount({
     let selectionSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
     const updateListener = EditorView.updateListener.of((update) => {
+      const outline = outlineOfOpenFile(update.state);
+      if (outline !== undefined && outline !== outlineOfOpenFile(update.startState)) onOutlineChange(outline);
       if (update.docChanged) {
         onDocChange(update.state.doc.toString());
-        try { onOutlineChange(update.state.field(outlineField)); } catch { /* field not installed */ }
         // Collab path: the editor mounts empty and is populated by Yjs sync, so the remembered
         // cursor line is restored when content FIRST arrives (not merely on `synced`,
         // which can precede the populating transaction), clamped to the populated document.
@@ -616,30 +593,11 @@ export function useEditorMount({
         getCurrentAttributes: currentAttributes,
         getInheritedAttributes: () => inheritedAttributesReference.current,
         getCrossDocumentAttributeNames: () => crossDocumentNamesReference.current,
-        // The renderer's attributes and the project's render options under the file's scope, so the
-        // dimming and the outline decide `ifdef::backend-html5[]` and option regions as the preview does.
-        getOutlineResolvedScope: () => withRenderGating(resolvedScopeReference.current, projectIndexAccessor()?.gatingAttributes()),
         getRegionStartScope: () => {
           const index = projectIndexAccessor();
           return index ? index.regionStart(index.activeFileId) : withRenderGating(inheritedAttributesReference.current);
         },
         projectIndexAccessor,
-        getInheritedOffset: () => inheritedOffsetReference.current,
-        getIncludeContext: () => {
-          const index = projectIndexAccessor();
-          if (!index) return null;
-          return {
-            fileId: index.activeFileId,
-            getContent: (id) => index.getContent(id),
-            resolveInclude: (fromId, target) => index.resolveInclude(fromId, target),
-            // Gating seed for conditional includes: the render intrinsics (e.g. `backend-html5`) and the
-            // project's render options, less what the includers unset, plus the open file's inherited
-            // attributes, so an `ifdef`/`ifeval`-guarded include is gated in the editor exactly as the
-            // preview renders it — keeping their effective heading levels in lockstep. The same start
-            // the dimming and the outline decide regions from.
-            seedAttributes: index.regionStart(index.activeFileId),
-          };
-        },
         collabActive,
         collabExtension,
         hookExtensions: [
@@ -680,18 +638,13 @@ export function useEditorMount({
         if (viewReference.current === view) view.dispatch({ effects: languageCompartment.current.reconfigure(language) });
       });
     }
-    try { onOutlineChange(view.state.field(outlineField)); } catch { /* field not installed */ }
+    const outline = outlineOfOpenFile(view.state);
+    if (outline !== undefined) onOutlineChange(outline);
     // A seeded collab view starts with its content already in place, so the update listener's
     // `docChanged` branch never runs for it and the host would keep the stale/empty text it last saw.
     // Publish it explicitly; the parent bails when the value is unchanged, so a first mount (seed is
     // '') costs nothing.
     if (collabActive && view.state.doc.length > 0) onDocChange(view.state.doc.toString());
-    // Seed the shared inherited-attributes field so heading-id derivation (rename detection, xref
-    // completion) reflects a parent-set idprefix/idseparator/sectids, matching the server + preview.
-    // Needed on (re)mount because the [inheritedAttributes] effect below does not re-run on a remount
-    // whose inheritedAttributes identity is unchanged. Kept fresh afterward by that effect.
-    view.dispatch({ effects: setInheritedAttributesEffect.of(inheritedAttributesReference.current) });
-
     // Restore the cursor to a remembered line on mount, clamped to the current document
     // ("closest valid line"), and scroll it into view. Only runs when initialLine is
     // provided — ordinary in-session mounts are unaffected. Skipped on the collab path: the
@@ -752,45 +705,21 @@ export function useEditorMount({
     view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
   }, [revealRequest]);
 
-  // Re-evaluate heading levels when the inherited include-path offset changes (e.g. the project
-  // main file was reconfigured) — no document edit occurs, so the plugin needs an explicit nudge.
-  // The refresh effect recomputes the outline StateField (effective levels), so re-publish it: the
-  // mount update listener only fires onOutlineChange on a doc edit, not on an out-of-band refresh.
-  useEffect(() => {
-    const view = viewReference.current;
-    if (!view) return;
-    view.dispatch({ effects: refreshHeadingLevelsEffect.of() });
-    try { onOutlineChangeReference.current(view.state.field(outlineField)); } catch { /* field not installed */ }
-  }, [inheritedOffset]);
-
   // Re-evaluate the `{attr}` collapse-to-value display when the inherited attributes change (e.g. a
   // parent file's content loaded into the index) — no document edit occurs, so nudge the plugin.
   useEffect(() => {
     viewReference.current?.dispatch({
-      effects: [refreshAttributeFoldEffect.of(), setInheritedAttributesEffect.of(inheritedAttributes)],
+      effects: refreshAttributeFoldEffect.of(),
     });
   }, [inheritedAttributes]);
 
-  // Re-evaluate the cross-document `{name}` known-vs-unknown highlighting when the resolved scope
-  // changes (e.g. a parent/included file's content loaded into the index, or the main file was
-  // reconfigured) — no document edit occurs, so nudge the plugin explicitly. The
-  // section outline also derives from the resolved scope (it resolves `{attr}` titles), so route the
-  // shared refreshHeadingLevelsEffect through it and re-publish the recomputed outline — keeping
-  // computeHeadingLevels the single recompute trigger for the outline field. The dimming and the
-  // outline decide regions from the inherited attributes, so a change to those nudges both as well.
+  // What the headings, the outline, the dimming, the diagnostics and the known `{name}`s say depends on the
+  // other files as well, so it can change without an edit when the index is there or was built anew.
   useEffect(() => {
-    const view = viewReference.current;
-    if (!view) return;
-    view.dispatch({
-      effects: [refreshCrossDocumentAttributesEffect.of(), refreshHeadingLevelsEffect.of()],
+    if (projectIndex === null) return;
+    viewReference.current?.dispatch({
+      effects: [refreshDocumentReadingEffect.of(null), refreshCrossDocumentAttributesEffect.of(), refreshDiagnosticsEffect.of(null)],
     });
-    try { onOutlineChangeReference.current(view.state.field(outlineField)); } catch { /* field not installed */ }
-  }, [resolvedScope, inheritedAttributes]);
-
-  // The diagnostics depend on the other files as well, so they can change when the index is there or was built anew.
-  const projectIndex = projectIndexAccessor();
-  useEffect(() => {
-    if (projectIndex !== null) viewReference.current?.dispatch({ effects: refreshDiagnosticsEffect.of(null) });
   }, [projectIndex]);
 
   // A collaborator changed some project file: nudge the rename-suggestion plugin to re-query its

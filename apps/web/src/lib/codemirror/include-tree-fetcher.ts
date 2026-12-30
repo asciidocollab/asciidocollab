@@ -1,8 +1,7 @@
 import { buildIncludeGraph } from '@asciidocollab/asciidoc-core';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../asciidoc/render-intrinsics';
+import { pause } from '../steps';
 
-/** Cap on concurrent content fetches while assembling the include tree. */
-export const MAX_CONCURRENT_FETCHES = 6;
 /** Hard bound on fixpoint passes; each pass fetches ≥1 new file, so this can never be hit in practice. */
 const MAX_PASSES = 1000;
 
@@ -24,17 +23,19 @@ export interface FetchReachableContentOptions {
    */
   resolveInclude: (fromFileId: string, target: string) => string | null;
   /**
-   * Fetches a file's persisted content from the server.
+   * Whether a file has to be asked for.
    *
-   * @param fileId - The file to fetch.
+   * @param fileId - One the root reaches.
    */
-  fetchContent: (fileId: string) => Promise<string>;
-  /** Mutable content cache; populated in place (null is stored for failed/absent fetches). */
-  cache: Map<string, string | null>;
-  /** Id of the file served from the live overlay, which must never be fetched. */
-  overlayFileId: string | null;
-  /** Returns true once this build has been superseded; the walk then aborts early. */
-  isCancelled: () => boolean;
+  needs: (fileId: string) => boolean;
+  /**
+   * Asks the server for files. Resolves once each is known, or has failed.
+   *
+   * @param fileIds - Those that are needed.
+   */
+  fetchContents: (fileIds: readonly string[]) => Promise<void>;
+  /** Says that the build is given up; the walk then ends early. */
+  signal: AbortSignal;
   /**
    * What decides conditional regions in each render the files are read for (the HTML preview's, the
    * PDF's), with the project's render options over the renderer's own attributes: a file any of them
@@ -44,47 +45,37 @@ export interface FetchReachableContentOptions {
 }
 
 /**
- * Fetch into `cache` every file reachable from the root through the cycle-guarded
- * include walk, exactly once and with capped concurrency.
+ * Fetches every file reachable from the root through the cycle-guarded include walk, each at most once.
  *
- * Runs a fixpoint: each pass rebuilds the include graph from currently-known
- * content and fetches any reachable-but-uncached file. The cache stores null for
- * failed/absent fetches too, so a file is read at most once and the loop converges
- * in ≤ include-depth passes. The live-overlay file is never fetched.
+ * Runs a fixpoint: each pass builds the include graph from the content known by now, and asks for what it reaches and
+ * needs. It ends after as many passes as includes are deep.
  *
  * @param options - {@link FetchReachableContentOptions}.
- * @returns Resolves true when the walk completed, false when it was cancelled mid-flight.
+ * @returns Resolves true when the walk completed, false when it was given up.
  */
 export async function fetchReachableContent({
   rootFileId,
   readContent,
   resolveInclude,
-  fetchContent,
-  cache,
-  overlayFileId,
-  isCancelled,
+  needs,
+  fetchContents,
+  signal,
   gatingSeeds = [RENDER_INTRINSIC_ATTRIBUTES],
 }: FetchReachableContentOptions): Promise<boolean> {
-  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+  const asked = new Set<string>();
+  for (let pass = 0; pass < MAX_PASSES && !signal.aborted; pass += 1) {
     // Gate each render's walk as the symbol index, effective-offset walk, and preview assembler gate it
     // (an `ifdef::backend-html5[]` include is reachable) — otherwise a file a render reaches is never
     // fetched yet wanted by every consumer of that render.
-    const reached = new Set(gatingSeeds.flatMap((seed) => buildIncludeGraph(rootFileId, readContent, resolveInclude, seed).nodes));
-    const missing = [...reached].filter((id) => id !== overlayFileId && !cache.has(id));
-    if (missing.length === 0) break;
-    for (let start = 0; start < missing.length; start += MAX_CONCURRENT_FETCHES) {
-      const batch = missing.slice(start, start + MAX_CONCURRENT_FETCHES);
-      const fetched = await Promise.all(
-        batch.map((id) =>
-          fetchContent(id).then(
-            (text) => ({ id, text }),
-            () => ({ id, text: null }),
-          ),
-        ),
-      );
-      if (isCancelled()) return false;
-      for (const entry of fetched) cache.set(entry.id, entry.text);
+    const reached = new Set<string>();
+    for (const seed of gatingSeeds) {
+      for (const id of buildIncludeGraph(rootFileId, readContent, resolveInclude, seed).nodes) reached.add(id);
+      await pause();
     }
+    const wanted = [...reached].filter((id) => !asked.has(id) && needs(id));
+    if (wanted.length === 0) break;
+    for (const id of wanted) asked.add(id);
+    await fetchContents(wanted);
   }
-  return !isCancelled();
+  return !signal.aborted;
 }

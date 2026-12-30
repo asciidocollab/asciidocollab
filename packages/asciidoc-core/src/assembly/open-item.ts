@@ -4,8 +4,7 @@ import { ALL_LISTS, blockMacroOf, blockTitleOf, entryOf, isAnyItem, isAttributeL
 /**
  * Follows the outermost item of a list line by line, for as long as Asciidoctor reads lines for it before it parses any
  * of them (`Parser.readLinesForListItem`). The block reader takes an item whole (`reader/list-item-lines.ts`); here the
- * lines come one at a time, as an include is put in its place only when the walk gets to it. The heading scanners have
- * rules of their own (`extraction/list-scope.ts`), by which a line stands in a list, not in an item that is read whole.
+ * lines come one at a time, as an include is put in its place only when the walk gets to it.
  */
 export class OpenItem {
   /** What the last line of the item is, or that two or more blank ones stand above. */

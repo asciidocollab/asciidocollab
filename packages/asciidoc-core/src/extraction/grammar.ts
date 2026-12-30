@@ -48,14 +48,6 @@ export const VALUE_CONTINUATION_RE = / \\[ \t]*$/;
 export const INCLUDE_TAGS_RE = /\btags?\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\]]+))/;
 export const INCLUDE_LINES_RE = /\blines\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\]]+))/;
 export const SELECTOR_SEPARATOR_RE = /[;,]/;
-// An explicit block id (`[#id]` or `[[id]]`) on its own line. When it sits
-// immediately above a heading it overrides the auto-generated section id. As in Asciidoctor, the
-// reference text of `[[id,text]]` runs to the last `]]` on the line, so it may end in a bracket.
-export const SECTION_ID_ATTR_RE = /^[ \t]*(?:\[#([\p{L}_:][\p{L}\p{N}_:.-]*)\]|\[\[([\p{L}_:][\p{L}\p{N}_:.-]*)(?:,.*)?\]\])[ \t]*$/u;
-// A `==`-line is only a section title at a block boundary. Plain prose opens a paragraph that
-// absorbs every following non-blank line until a blank line, so `prose\n== Foo` is paragraph text,
-// not a heading. A blank line, a closing delimited block, or a single-line block construct keeps the
-// next line at a boundary.
 // A table fence is one of `|`, `,`, `:` and `!` and three or more `=`; like every fence, only the same line closes it.
 export const DELIMITER_LINE_RE = /^(?:-{4,}|\.{4,}|\+{4,}|\/{4,}|={4,}|\*{4,}|_{4,}|--|[|,:!]={3,})[ \t]*$/;
 // The fence of a block that holds other blocks, or of a table. Group 1 is the fence without trailing whitespace.
@@ -106,16 +98,6 @@ export function isListItemLine(line: string): boolean {
 // A Markdown code fence line: three backticks and an optional language. A bare one closes the block.
 export const FENCED_CODE_RE = /^```[^`]*$/;
 
-/**
- * What stands between a term and its text. A term with another separator than the one above it opens a list in that list.
- *
- * @param line - A line for which {@link isTermLine} holds.
- * @returns Two to four colons, or two semicolons.
- */
-export function termSeparator(line: string): string {
-  return TERM_SEPARATOR_RE.exec(line)?.[1] ?? ';;';
-}
-
 /** Whether a list item line is a description list's, which a block attribute line right under it ends. */
 export function isTermLine(line: string): boolean {
   return !LIST_MARKER_RE.test(line) && TERM_SEPARATOR_RE.test(line);
@@ -126,3 +108,33 @@ export const UNSTYLED_ATTRIBUTES_RE = /^\[(?:[[.#%]|""|[\w-]+=)/;
 
 /** A line that may stand in the header of a document and above its title: an entry, a comment or a directive. */
 export const IN_ANY_HEADER_RE = /^(?::!?[\p{L}\p{N}_][^:]*:|\/\/|(?:ifn?def|ifeval|endif|include)::)/u;
+
+/** A block's title, attribute line or anchor, or an attribute entry: it leads up to the block a `+` attaches. */
+const LEADS_BLOCK_RE = /^(?:\.[^\s.[]|:!?[\p{L}\p{N}_][\p{L}\p{N}_-]*!?:(?:[ \t]|$))/u;
+
+const DIRECTIVE_RE = /^(?:ifn?def|ifeval|endif)::.*\][ \t]*$/;
+
+/**
+ * Whether the block attributes above a line still wait for their block below it: at another metadata line,
+ * a comment, an attribute entry or a conditional directive.
+ *
+ * @param line - The line, without its newline.
+ * @returns `false` when the line is the block they describe.
+ */
+export function keepsBlockAttributes(line: string): boolean {
+  return BLOCK_ATTRIBUTES_RE.test(line) || LEADS_BLOCK_RE.test(line) || line.startsWith('//') || DIRECTIVE_RE.test(line);
+}
+
+/** The style an attribute line names; a later line's replaces it. */
+export const STYLE_RE = /^\[([A-Za-z][\w-]*)(?=[\],.#%])/;
+
+/** Longer than every style that means something. */
+const MAX_STYLE_LENGTH = 40;
+
+/**
+ * A style as a follower keeps it. A long one means nothing, and would be compared again for every line below.
+ *
+ * @param style - The style as written.
+ * @returns What tells it from every style that means something.
+ */
+export const cutStyle = (style: string): string => style.slice(0, MAX_STYLE_LENGTH);

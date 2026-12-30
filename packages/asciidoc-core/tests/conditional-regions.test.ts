@@ -1,4 +1,5 @@
 import {
+  INCLUDE_LINE_RE,
   parseConditional,
   evaluateConditional,
   conditionalLineKind,
@@ -8,6 +9,11 @@ import {
 } from '../src/conditional-regions';
 
 const scope = (entries: Record<string, string>) => new Map(Object.entries(entries));
+
+test('an include directive has a line of its own, and names its file', () => {
+  expect(INCLUDE_LINE_RE.exec('include::chapters/one.adoc[]')?.[1]).toBe('chapters/one.adoc');
+  expect(INCLUDE_LINE_RE.test('see include::one.adoc[]')).toBe(false);
+});
 
 describe('parseConditional', () => {
   test('parses a single-attribute ifdef', () => {

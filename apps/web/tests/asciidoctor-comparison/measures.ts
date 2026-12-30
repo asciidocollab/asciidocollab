@@ -1,26 +1,16 @@
 /**
  * What our own readers make of a document, measured as `asciidoctor-answers.mjs` measures Asciidoctor. Everything is
- * imported by name of package or alias, so that `run.mjs` can also build this file against an older revision.
+ * imported by name of package or alias, so that `run.mjs` can also build this file as it is in an older revision.
  */
 
 import * as core from '@asciidocollab/asciidoc-core';
-import { computeHeadingLevels, headingTitle } from '@/lib/codemirror/asciidoc-effective-levels';
 import { computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
 import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import { regionLines } from '@/lib/asciidoc/region-scope';
 import { CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument } from './documents';
 import { answerFaults, chapterFaults, MAIN, optionsFor, unsureFaults, wrongPlaces } from './reader-checks';
 
 /** What a reader found, each a list that is compared as a whole. */
-export interface Reading extends Partial<StructureReading> {
-  /** `LEVEL TITLE` of every section below a part, in order. */
-  readonly headings: readonly string[];
-  /** The titles of the document and of its parts, in order. */
-  readonly parts: readonly string[];
-  /** `LEVEL TITLE` of those that belong to no section, in order. */
-  readonly discrete: readonly string[];
-  readonly anchors: readonly string[];
-  readonly references: readonly string[];
+export interface Reading extends Partial<TextReading>, Partial<StructureReading> {
   /** The attributes the document has set where it ends. */
   readonly entries: readonly string[];
   /** The same as `NAME=VALUE`, or null for a reader that is asked for the names alone. */
@@ -32,6 +22,19 @@ export interface Reading extends Partial<StructureReading> {
    * fence next to an include, so that only all of them together can be compared.
    */
   readonly unclosedInAnyFile: readonly string[] | null;
+}
+
+/** The titles, and what links lead to and come from. */
+interface TextReading {
+  /** `LEVEL TITLE` of every section below a part, in order. */
+  readonly headings: readonly string[];
+  /** The titles of the document and of its parts, in order. */
+  readonly parts: readonly string[];
+  /** `LEVEL TITLE` of those that belong to no section, in order. */
+  readonly discrete: readonly string[];
+  /** The ids that are on the page, so that a link can lead there: a page break and the content of a pass block have none. */
+  readonly anchors: readonly string[];
+  readonly references: readonly string[];
 }
 
 /** What only the block reader is asked, of lines, words and places. */
@@ -62,9 +65,6 @@ interface IncludeRead {
 
 export type Measure = keyof Reading;
 
-/** Whether the sources this file is built against have the block reader. */
-export const HAS_BLOCK_READER = typeof core.readStructure === 'function';
-
 export const MEASURES: readonly Measure[] = ['headings', 'parts', 'discrete', 'anchors', 'references', 'entries', 'values', 'unclosed', 'unclosedInAnyFile', 'nested', 'words', 'skipped', 'includes', 'stored', 'faults'];
 
 const sorted = (names: Iterable<string>): string[] => [...new Set(names)].toSorted();
@@ -86,57 +86,27 @@ const INCLUDED_TITLE = /^Child/;
 const lineNumber = (text: string, position: number): number => text.slice(0, position).split(/\r\n|\n|\r/).length;
 
 /**
- * Reads a document with the scanners the features of the application ask today.
+ * Reads a document with the scanners some features of the application ask today: those of attribute entries, and the
+ * warnings of blocks that are never closed.
  *
  * @param document - The document.
  * @returns What they find.
  */
 export function readWithScanners(document: ComparisonDocument): Reading {
   const { text, files } = document;
-  const hasFiles = Object.keys(files).length > 0;
   const inherited = new Map(Object.entries(document.attributes));
-  const seedAttributes = core.renderGatingAttributes(core.RENDER_INTRINSIC_ATTRIBUTES, inherited);
   const resolveInclude = (_from: string, target: string): string | null => (files[target] === undefined ? null : target);
   const readContent = (file: string): string | null => (file === MAIN ? text : (files[file] ?? null));
   const start = { inherited, includes: { fileId: MAIN, readContent, resolveInclude, seedAttributes: core.RENDER_INTRINSIC_ATTRIBUTES } };
-
-  const lines = text.split('\n');
-  const regions = regionLines(text, seedAttributes);
-  const context = hasFiles ? { fileId: MAIN, getContent: readContent, resolveInclude, seedAttributes } : undefined;
-  const headings: string[] = [];
-  const parts: string[] = [];
-  const discrete: string[] = [];
-  for (const heading of computeHeadingLevels(text, 0, context, seedAttributes)) {
-    if (regions.inactive[heading.line] || heading.effectiveLevel < 0 || heading.effectiveLevel > 5) continue;
-    const title = headingTitle(lines[heading.line - 1] ?? '', heading).trim();
-    if (heading.discrete) discrete.push(`${heading.effectiveLevel} ${title}`);
-    else if (heading.effectiveLevel === 0) parts.push(title);
-    else headings.push(`${heading.effectiveLevel} ${title}`);
-  }
-
-  const isPlain = Object.keys(document.attributes).length === 0 && !hasFiles && !/^(?:if|endif)/m.test(text);
-  const read = isPlain ? text : core.withoutSkippedBlocks?.(text, start) ?? text;
-  const linesRead = core.readStructure === undefined ? undefined : readMain(document).lines.get(MAIN);
-  const isRead = (line: number): boolean => (linesRead === undefined ? !regions.inactive[line] : linesRead[line - 1] !== 'skipped');
-  const isLive = (position: number): boolean => isPlain || !regions.inactive[lineNumber(text, position)];
-  const anchors = core.extractSymbols(MAIN, read)
-    .filter((symbol) => isMeasuredAnchor(symbol.name) && isLive(symbol.range.from))
-    .map((symbol) => symbol.name);
-  const references = core.extractReferences(MAIN, read)
-    .filter((reference) => isLive(reference.range.from))
-    .flatMap((reference) => /^<<(r[\dZ]+)/.exec(text.slice(reference.range.from, reference.range.to))?.[1] ?? []);
+  const isPlain = inherited.size === 0 && Object.keys(files).length === 0 && !/^(?:if|endif)/m.test(text);
+  const linesRead = readMain(document).lines.get(MAIN);
   const index = buildProjectSymbolIndex(MAIN, readContent, resolveInclude, MAIN, (fileId) => fileId, () => inherited);
   const entries = core.extractOwnAttributes(text, null, isPlain ? undefined : start);
   return {
-    headings,
-    parts,
-    discrete,
-    anchors: sorted(anchors),
-    references: sorted(references),
     entries: sorted([...entries.keys()].filter((name) => ENTRY_NAMES.includes(name))),
     values: null,
     unclosed: computeDiagnostics(index, MAIN, text)
-      .filter((found) => found.code === 'unterminated-block' && isRead(lineNumber(text, found.range.from)))
+      .filter((found) => found.code === 'unterminated-block' && linesRead?.[lineNumber(text, found.range.from) - 1] !== 'skipped')
       .map((found) => fenceContext(text.slice(found.range.from, found.range.to))),
     unclosedInAnyFile: null,
   };

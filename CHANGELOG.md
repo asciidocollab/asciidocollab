@@ -48,3 +48,17 @@ The preview differs from that of an older source build:
   project settings counts as well.
 - `indent=` on an include works. An include directive behind a space is text, as in Asciidoctor.
 - A missing file included with `opts=optional` leaves no message.
+- Colors, folds, the outline, link checks and completion in the editor show titles, anchors and links as Asciidoctor
+  renders them, also where an include or a condition decides about them. A chapter is previewed with the attributes and
+  the level offset that hold where it is included.
+- A heading that a level offset makes deeper than level 6 is a heading in the editor, the preview and the exports.
+- Find usages, renaming a symbol and moving a file read titles, anchors and links as Asciidoctor does: in attribute
+  values, in both branches of a condition, with the level offset and the attributes of the book. What only looks like a
+  link, as in a listing, stays as it is. Of two titles with the same text, links follow the first.
+- AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every
+  level. An edit that names a section means the section they were shown.
+- The preview, the outline and the link checks of others show what somebody types after two seconds, also while that
+  person never pauses.
+- After a lost connection the editor loads changed files by itself and keeps showing the older ones until then. A file
+  that does not arrive within 20 seconds no longer holds up the export, nor do many of them one after another; the
+  export names them. So does the dialog that renames a symbol.

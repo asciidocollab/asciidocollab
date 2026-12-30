@@ -19,8 +19,7 @@ import { DocumentId } from '../../../src/value-objects/ids/document-id';
 import { ContentId } from '../../../src/value-objects/ids/content-id';
 import { YjsStateId } from '../../../src/value-objects/ids/yjs-state-id';
 import { MimeType } from '../../../src/value-objects/files/mime-type';
-import type { CollaborativeContentReader } from '../../../src/ports/storage/collaborative-content-reader';
-import type { Result } from '../../../src/types/result';
+import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
 import { InMemoryProjectRenderConfigRepository } from '../../ports/project/in-memory-project-render-config.repository';
 import { ProjectRenderConfig } from '../../../src/entities/project-render-config';
 import { ProjectRenderConfigId } from '../../../src/value-objects/ids/project-render-config-id';
@@ -72,6 +71,12 @@ describe('FindReferencesUseCase', () => {
     expect(xrefs.every((usage) => usage.path === 'chapter.adoc')).toBe(true);
     // distinct offsets, ascending within the file
     expect(xrefs[0].range.from).toBeLessThan(xrefs[1].range.from);
+  });
+
+  it('finds no usage in a macro that leads to a file with that name', async () => {
+    await fileStore.write(projectId, FilePath.create('/chapter.adoc'), Buffer.from('[[c.2]]\nText <<c.2>> xref:c.2[file]\n'));
+    const result = await useCase.execute(actorId, projectId, 'c.2');
+    expect(result.success && result.value.map(({ kind }) => kind)).toEqual(['definition', 'xref']);
   });
 
   it('tags each definition with its kind: a derived section id vs an explicit anchor', async () => {
@@ -236,13 +241,8 @@ describe('FindReferencesUseCase', () => {
     );
     // File store is STALE — it has no `folder2` at all.
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\nstale, no attribute here.\n'));
-    const liveReader: CollaborativeContentReader = {
-      async readContent(_p, id): Promise<Result<string, Error>> {
-        return id.value === yjsStateId.value
-          ? { success: true, value: '= Book\n\n:folder2: value\n\nUses {folder2}.\n' }
-          : { success: false, error: new Error('unknown room') };
-      },
-    };
+    const liveReader = new InMemoryCollaborativeContentEditor();
+    liveReader.texts.set(yjsStateId.value, '= Book\n\n:folder2: value\n\nUses {folder2}.\n');
     const liveUseCase = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, liveReader);
 
     const result = await liveUseCase.execute(actorId, projectId, 'folder2');
@@ -269,11 +269,8 @@ describe('FindReferencesUseCase', () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\n[[fromdisk]]\n== Heading\n'));
     const warnings: string[] = [];
     const logger = { warn: (m: string) => warnings.push(m), info: () => {}, error: () => {}, debug: () => {} } as never;
-    const failingReader: CollaborativeContentReader = {
-      async readContent(): Promise<Result<string, Error>> {
-        return { success: false, error: new Error('collab unreachable') };
-      },
-    };
+    const failingReader = new InMemoryCollaborativeContentEditor();
+    failingReader.isUnreadable = true;
     const useCaseWithFallback = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, failingReader, logger);
 
     const result = await useCaseWithFallback.execute(actorId, projectId, 'fromdisk');
@@ -290,7 +287,7 @@ describe('FindReferencesUseCase', () => {
     expect(result.success && result.value[0].range.from).toBe('= Book\n\nSee '.length);
   });
 
-  it('uses the file store WITHOUT warning when there is no live source (reader returns null)', async () => {
+  it('uses the file store WITHOUT warning when there is no live source (the reader knows none)', async () => {
     const documentRepo = new InMemoryDocumentRepository();
     await documentRepo.save(
       new Document(
@@ -304,12 +301,8 @@ describe('FindReferencesUseCase', () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\n[[ondisk]]\n== H\n'));
     const warnings: string[] = [];
     const logger = { warn: (m: string) => warnings.push(m), info: () => {}, error: () => {}, debug: () => {} } as never;
-    // null = no live source (a record with no live room/persisted state); this is normal, not an error.
-    const nullReader: CollaborativeContentReader = {
-      async readContent(): Promise<Result<string | null, Error>> {
-        return { success: true, value: null };
-      },
-    };
+    // No live source (a record with no live room/persisted state); this is normal, not an error.
+    const nullReader = new InMemoryCollaborativeContentEditor();
     const useCaseNull = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, nullReader, logger);
 
     const result = await useCaseNull.execute(actorId, projectId, 'ondisk');

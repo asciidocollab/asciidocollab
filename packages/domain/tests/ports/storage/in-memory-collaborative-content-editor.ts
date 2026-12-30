@@ -7,6 +7,9 @@ import type {
   VersionedTextEdits,
 } from '../../../src/ports/storage/collaborative-content-editor';
 import type { CollaborativeContentReader } from '../../../src/ports/storage/collaborative-content-reader';
+import type { CollaborativeTextReader, CurrentText } from '../../../src/ports/storage/collaborative-text-reader';
+import { CollaborativeDocumentUnavailableError } from '../../../src/errors/content/collaborative-document-unavailable';
+import type { CollaborativeReadError } from '../../../src/ports/storage/collaborative-document-service';
 import { moveEdits } from '../../../src/text/carry-over';
 import { textVersion } from '../../../src/text/text-version';
 
@@ -14,11 +17,15 @@ import { textVersion } from '../../../src/text/text-version';
  * Live documents in memory, keyed by Yjs state id: edits land only in the text they were made for, as on
  * the collaboration server. `whileSending` stands in for the people typing between a scan and its write.
  */
-export class InMemoryCollaborativeContentEditor implements CollaborativeContentEditor, CollaborativeContentReader {
+export class InMemoryCollaborativeContentEditor implements CollaborativeContentEditor, CollaborativeContentReader, CollaborativeTextReader {
   /** The text of each live document. */
   readonly texts = new Map<string, string>();
   /** The document of each delivered request, in order. */
   readonly calls: Array<{ yjsStateId: string; edits: VersionedTextEdits }> = [];
+  /** The documents whose texts were asked for, one list for each question. */
+  readonly asked: string[][] = [];
+  /** Set to have every question for texts fail. */
+  isUnreadable = false;
   /** Set to have every request fail on its way. */
   deliveryError: Error | null = null;
   /** Changes a document's text just before a request reaches it; gets the number of requests so far. */
@@ -42,5 +49,14 @@ export class InMemoryCollaborativeContentEditor implements CollaborativeContentE
 
   async readContent(_projectId: ProjectId, yjsStateId: YjsStateId): Promise<Result<string | null, Error>> {
     return { success: true, value: this.texts.get(yjsStateId.value) ?? null };
+  }
+
+  async readTexts(_projectId: ProjectId, asked: ReadonlyMap<string, string | null>): Promise<Result<ReadonlyMap<string, CurrentText>, CollaborativeReadError>> {
+    this.asked.push([...asked.keys()]);
+    if (this.isUnreadable) return { success: false, error: new CollaborativeDocumentUnavailableError() };
+    return { success: true, value: new Map([...asked.keys()].map((id): [string, CurrentText] => {
+      const content = this.texts.get(id);
+      return [id, content === undefined ? { kind: 'none' } : { kind: 'text', token: textVersion(content), content }];
+    })) };
   }
 }

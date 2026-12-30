@@ -1,6 +1,6 @@
 import type { EditorState, Text } from '@codemirror/state';
-import { extractSymbols, lineForTitles, sectionTitleAt, type ProjectSymbol } from '@asciidocollab/asciidoc-core';
-import { inheritedAttributesSeed } from '@/lib/codemirror/inherited-attributes-field';
+import { documentReading, projectIndexFacet } from '@/lib/codemirror/document-reading';
+import type { FileReading } from '@/lib/codemirror/file-reading';
 import { ANCHOR_RE, anchorId } from '@asciidocollab/asciidoc-core';
 import { ATTR_DEF_RE, covering } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
 import { INLINE_SET_RE } from '@/lib/codemirror/asciidoc-attribute-fold';
@@ -31,22 +31,6 @@ export interface DefinitionMatch {
 // step across every symbol detector; `ANCHOR_RE` comes from the extraction engine itself.
 // The `{set:` prefix length, used to locate the name span within an inline-set token.
 const SET_PREFIX_LENGTH = 5;
-// An explicit id set on the line before a heading (`[#id]` / `[[id]]`) overrides the derived id.
-const EXPLICIT_ID_LINE_RE = /^\[(?:#|\[)[\p{L}_:][\p{L}\p{N}_:.-]*/u;
-
-// Recognising a heading definition needs the WHOLE document's symbols (the block-boundary rule plus
-// the `idprefix`/`idseparator`/`sectids` in scope), but `definitionAtCursor` is called repeatedly on
-// the SAME immutable document — the state machine re-validates on settle, after the usage lookup, and
-// again before Apply. Memoise per (`Text`, seed) so those repeated calls collapse to a single scan; a
-// keystroke produces a new `Text` (and a seed change a new map identity), so either re-extracts once.
-const symbolCache = new WeakMap<Text, { seed: ReadonlyMap<string, string> | undefined; symbols: ProjectSymbol[] }>();
-function documentSymbols(text: Text, seed?: ReadonlyMap<string, string>): ProjectSymbol[] {
-  const cached = symbolCache.get(text);
-  if (cached && cached.seed === seed) return cached.symbols;
-  const symbols = extractSymbols('', text.toString(), seed);
-  symbolCache.set(text, { seed, symbols });
-  return symbols;
-}
 
 /**
  * The symbol definition token under the cursor, or null when the cursor is not on one.
@@ -82,9 +66,48 @@ export function definesInRange(state: EditorState, range: DocumentRange, kind: S
   return false;
 }
 
-/** The symbol definition token that covers a position, or null when none does. */
-function definitionAt(state: EditorState, head: number): DefinitionMatch | null {
-  const line = state.doc.lineAt(head);
+/** The symbol definition that covers a position, or null when none does. */
+const definitionAt = (state: EditorState, head: number): DefinitionMatch | null => writtenDefinitionAt(state.doc, head) ?? titleAt(state.doc, documentReading(state), head);
+
+/**
+ * Finds the first definition of a kind at or behind a place in its line.
+ *
+ * @param content - A text of the open file.
+ * @param reading - What its lines are; needed for a title only.
+ * @param from - Where to start.
+ * @param kind - The kind of symbol.
+ * @returns Its name, or null where the line has none.
+ */
+export function nameInLine(content: Text, reading: FileReading | null, from: number, kind: SymbolKind): string | null {
+  if (kind === 'heading') return reading && (titleAt(content, reading, from)?.name ?? null);
+  for (let at = from; at <= content.lineAt(from).to; at++) {
+    const definition = writtenDefinitionAt(content, at);
+    if (definition?.kind === kind) return definition.name;
+  }
+  return null;
+}
+
+/**
+ * Finds the name a title would have were it the only one with its text: `_intro` for `_intro_2`.
+ *
+ * @param state - The current editor state.
+ * @param definition - The definition with its name.
+ * @returns Its own name where no other title is the reason for a number in it.
+ */
+export function nameWithoutNumber(state: EditorState, { kind, name }: DefinitionMatch): string {
+  let end = name.length;
+  while (/\d/.test(name.charAt(end - 1))) end--;
+  if (kind !== 'heading' || end === name.length) return name;
+  const start = name.slice(0, end);
+  const symbols = state.facet(projectIndexFacet)()?.symbols ?? [];
+  const isTaken = (id: string): boolean => documentReading(state).titles.some(({ madeId }) => madeId === id) || symbols.some((symbol) => symbol.kind !== 'attribute' && symbol.name === id);
+  // The separator can be empty.
+  return [start.slice(0, -1), start].find((id) => id !== '' && isTaken(id)) ?? name;
+}
+
+/** The definition token that covers a position. */
+function writtenDefinitionAt(content: Text, head: number): DefinitionMatch | null {
+  const line = content.lineAt(head);
   const text = line.text;
   const pos = head - line.from;
 
@@ -127,24 +150,15 @@ function definitionAt(state: EditorState, head: number): DefinitionMatch | null 
     }
   }
 
-  // Section heading: the "symbol" is the heading's AUTO-GENERATED id. Delegate detection and id
-  // derivation to extractSymbols — the single authority for the block-boundary rule (prose like
-  // `text\n== Foo` absorbs the line and defines no id), the `idprefix`/`idseparator`/`sectids`
-  // attributes, and the explicit-id override. Only an AUTO id is offered: an explicit `[#id]`/`[[id]]`
-  // on the preceding line means editing the title does not change the reference target, and
-  // `:sectids!:` means there is no id at all (extractSymbols then emits no section here). The cursor
-  // may be anywhere on the heading line (the whole line is the definition).
-  // `sectionTitleAt` is a cheap gate on the cursor line; the document title (level 0) is no such symbol.
-  const title = sectionTitleAt(lineForTitles(text).text, line.number < state.doc.lines ? state.doc.line(line.number + 1).text : undefined);
-  if (title !== null && title.level > 0) {
-    const previous = line.number > 1 ? state.doc.line(line.number - 1).text : '';
-    if (EXPLICIT_ID_LINE_RE.test(previous)) return null;
-    const seed = inheritedAttributesSeed(state);
-    const section = documentSymbols(state.doc, seed).find(
-      (symbol) => symbol.kind === 'section' && symbol.range.from >= line.from && symbol.range.from <= line.to,
-    );
-    if (section) return { kind: 'heading', name: section.name, range: { from: line.from, to: line.to } };
-  }
-
   return null;
+}
+
+/** The title that a position stands in, if it has an id made for it. */
+function titleAt(content: Text, { titles }: FileReading, head: number): DefinitionMatch | null {
+  const line = content.lineAt(head);
+  // The "symbol" of a title is the id the render makes for it. Where the title has another one, or none, editing it
+  // changes no target. The whole line is the definition. The title of the document is no target.
+  const title = titles.find((one) => one.line === line.number);
+  if (title?.madeId == null || title.isInCell) return null;
+  return { kind: 'heading', name: title.madeId, range: { from: line.from, to: line.to } };
 }

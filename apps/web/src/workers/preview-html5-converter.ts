@@ -1,5 +1,6 @@
 import { Block, Document, Html5Converter, Inline } from 'asciidoctor';
 import { unambiguousImageTarget } from '../lib/asciidoc/image-source';
+import { withDeepHeading } from './deep-heading';
 
 /** The attribute that holds a block image's target. */
 const TARGET = 'target';
@@ -89,6 +90,26 @@ export class PreviewHtml5Converter extends Html5Converter {
         node.target = target;
       }
     });
+  }
+
+  /**
+   * Converts a section, whose title is a heading at each level.
+   *
+   * @param node - The section.
+   * @returns Its HTML.
+   */
+  override async convert_section(node: unknown): Promise<string> {
+    return withDeepHeading(await super.convert_section(node));
+  }
+
+  /**
+   * Converts a title that opens no section, which is a heading at each level too.
+   *
+   * @param node - The title.
+   * @returns Its HTML.
+   */
+  override async convert_floating_title(node: unknown): Promise<string> {
+    return withDeepHeading(await super.convert_floating_title(node));
   }
 
   /**

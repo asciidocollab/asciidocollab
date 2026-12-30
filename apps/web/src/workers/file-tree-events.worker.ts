@@ -34,6 +34,12 @@ interface Channel {
   ports: MessagePort[];
   source: EventSource | null;
   reopening: ReturnType<typeof setTimeout> | undefined;
+  /** How often it was tried to open the stream again since it was open. */
+  tries: number;
+  /** What the tabs were told last of the connection; null before it is known. */
+  state: object | null;
+  /** The server does not let this person listen, so nothing is tried until another tab asks. */
+  isStopped: boolean;
 }
 
 /** Where a channel's events come from and what its tabs are told. */
@@ -49,12 +55,21 @@ interface ChannelKind {
   connected: object;
   /** The message when the connection drops, and on each failed retry; null tells the tabs nothing. */
   lost: object | null;
-  /** Whether to open the stream again after the server refused it. */
-  reopens: boolean;
+  /** How long to wait before each try to open a stream again that the server refused; the last one stays. */
+  waits: readonly number[];
+  /** What to ask before that, since an `EventSource` does not say why it was refused; null for nothing. */
+  access: string | null;
 }
 
-/** A browser retries a dropped stream by itself but never one the server refused, such as over a rate limit. */
-const REOPEN_AFTER_MS = 30_000;
+/**
+ * A browser retries a dropped stream by itself but never one the server refused, such as over a rate limit. The waits
+ * grow, as the question before each try counts towards a limit as well.
+ */
+const PROJECT_WAITS = [30_000, 60_000, 120_000, 300_000];
+const PROJECT_AGENTS_WAITS = [30_000];
+
+/** How long the answer to that question may take. */
+const ACCESS_LIMIT_MS = 20_000;
 
 /** Never a project id, so the channel cannot be taken for a project's. */
 const PROJECT_AGENTS = 'project-agents';
@@ -71,7 +86,8 @@ function projectKind(projectId: string, apiBase: string): ChannelKind {
     // resync signal, so consumers refetch once the stream is back.
     connected: { type: 'sse-connected', projectId },
     lost: { type: 'reconnect', projectId },
-    reopens: false,
+    waits: PROJECT_WAITS,
+    access: `${apiBase}/api/projects/${projectId}/render-config`,
   };
 }
 
@@ -81,8 +97,39 @@ function projectAgentsKind(apiBase: string): ChannelKind {
     event: (data) => ({ type: 'project-agents-event', event: data }),
     connected: { type: 'project-agents-connected' },
     lost: null,
-    reopens: true,
+    waits: PROJECT_AGENTS_WAITS,
+    access: null,
   };
+}
+
+/** Whether the server lets this person listen: `later` when it can not say so now. */
+async function askForAccess(url: string): Promise<'yes' | 'no' | 'later'> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), ACCESS_LIMIT_MS);
+  try {
+    const { ok, status } = await fetch(url, { credentials: 'include', signal: limit.signal });
+    if (ok) return 'yes';
+    return [401, 403, 404].includes(status) ? 'no' : 'later';
+  } catch {
+    return 'later';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function openLater(channel: Channel, kind: ChannelKind): void {
+  const wait = kind.waits[Math.min(channel.tries, kind.waits.length - 1)];
+  channel.tries += 1;
+  channel.reopening = setTimeout(() => void openAgain(channel, kind), wait);
+}
+
+async function openAgain(channel: Channel, kind: ChannelKind): Promise<void> {
+  const access = kind.access === null ? 'yes' : await askForAccess(kind.access);
+  // The last tab can have left while the question was on its way.
+  if (channel.ports.length === 0) return;
+  if (access === 'yes') openSource(channel, kind);
+  else if (access === 'later') openLater(channel, kind);
+  else channel.isStopped = true;
 }
 
 function openSource(channel: Channel, kind: ChannelKind): void {
@@ -92,12 +139,15 @@ function openSource(channel: Channel, kind: ChannelKind): void {
   const source = new EventSource(kind.url, { withCredentials: true });
   source.addEventListener('message', (event) => tell(kind.event(JSON.parse(event.data))));
   // 'open' fires when the SSE connection is (re)established; 'error' when it drops (and on each failed retry).
-  source.addEventListener('open', () => tell(kind.connected));
+  source.addEventListener('open', () => {
+    channel.tries = 0;
+    channel.state = kind.connected;
+    tell(kind.connected);
+  });
   source.addEventListener('error', () => {
+    channel.state = kind.lost;
     if (kind.lost !== null) tell(kind.lost);
-    if (kind.reopens && source.readyState === EventSource.CLOSED) {
-      channel.reopening = setTimeout(() => openSource(channel, kind), REOPEN_AFTER_MS);
-    }
+    if (source.readyState === EventSource.CLOSED) openLater(channel, kind);
   });
   channel.source = source;
 }
@@ -106,10 +156,17 @@ function addPort(key: string, port: MessagePort, kind: ChannelKind): void {
   const existing = channels.get(key);
   if (existing) {
     // Guard against duplicate subscriptions (e.g. React Strict Mode double-invoke)
-    if (!existing.ports.includes(port)) existing.ports.push(port);
+    if (existing.ports.includes(port)) return;
+    existing.ports.push(port);
+    if (existing.state !== null) port.postMessage(existing.state);
+    if (!existing.isStopped) return;
+    // This tab may have been opened after signing in again.
+    existing.isStopped = false;
+    existing.tries = 0;
+    openSource(existing, kind);
     return;
   }
-  const channel: Channel = { ports: [port], source: null, reopening: undefined };
+  const channel: Channel = { ports: [port], source: null, reopening: undefined, tries: 0, state: null, isStopped: false };
   channels.set(key, channel);
   openSource(channel, kind);
 }

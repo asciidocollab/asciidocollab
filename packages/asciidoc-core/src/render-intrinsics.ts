@@ -60,15 +60,19 @@ export const RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map(
  * would override that again, which is the whole defect. The `doctype-*` and
  * `backend-…-doctype-…` flags are absent for the same reason.
  *
- * Verified against the canonical toolchain: rendering with exactly these attributes is BYTE-IDENTICAL
+ * The PDF backend is based on `html`, so `ifdef::basebackend-html[]` opens in a PDF as well. A render is not to be
+ * handed the names that start with `basebackend`: Asciidoctor then no longer derives the flags of the doctype from them.
+ * What expands includes and reads conditions by itself needs them.
+ *
+ * Verified against the canonical toolchain: rendering with these attributes, but for those, is BYTE-IDENTICAL
  * to rendering with no attributes at all, which is what an intrinsic set should be — visible to code
  * reasoning about the render, inert in the render itself.
  */
 export const PDF_RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
   ['backend', 'pdf'],
   ['backend-pdf', ''],
-  ['basebackend', 'pdf'],
-  ['basebackend-pdf', ''],
+  ['basebackend', 'html'],
+  ['basebackend-html', ''],
   ['filetype', 'pdf'],
   ['filetype-pdf', ''],
   ['safe-mode-name', 'safe'],

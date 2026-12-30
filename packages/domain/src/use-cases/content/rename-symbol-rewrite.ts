@@ -1,6 +1,7 @@
-import { extractReferences, definitionSymbols } from '@asciidocollab/asciidoc-core';
+import { definitionSymbols } from '@asciidocollab/asciidoc-core';
 import { ProjectSymbol } from '../../types/asciidoc';
 import { rangeOfName } from './name-range';
+import type { NamesInFile } from './project-ids';
 import { PlacedEdit } from './same-text-places';
 import { RenamableSymbolKind } from './rename-symbol-validation';
 
@@ -54,7 +55,7 @@ export function nameMatcher(kind: RenamableSymbolKind, name: string): NameMatche
  * @returns True when a conflicting definition of the new name exists.
  */
 export function hasConflictingDefinition(
-  symbols: ProjectSymbol[],
+  symbols: readonly ProjectSymbol[],
   symbolKind: RenamableSymbolKind,
   matchesNew: NameMatcher,
   matchesOld: NameMatcher,
@@ -62,7 +63,7 @@ export function hasConflictingDefinition(
   // An anchor rename also collides with a heading's auto-generated section id (it shares the xref
   // namespace), so consider the whole definition set for the family — not just same-kind symbols —
   // via the single `definitionSymbols` authority (which drops a section an explicit anchor declares).
-  return definitionSymbols(symbols, symbolKind).some(
+  return definitionSymbols([...symbols], symbolKind).some(
     (symbol) => matchesNew(symbol.name) && !matchesOld(symbol.name),
   );
 }
@@ -96,8 +97,9 @@ export function isDefaultDefinition(content: string, symbol: ProjectSymbol, matc
  * @param oldName - The current symbol name.
  * @param newName - The replacement name.
  * @param content - The file's full text.
- * @param symbols - The symbols defined in the file (from {@link extractSymbols}).
+ * @param names - The symbols defined in the file, and its references.
  * @param matchesOld - Predicate matching the current (old) name.
+ * @param isRetypedHere - Whether the definition was a title of this file, which has the new name by now.
  * @returns The edits, each of just the name (a default's with its condition), in no order.
  */
 export function computeEdits(
@@ -105,8 +107,9 @@ export function computeEdits(
   oldName: string,
   newName: string,
   content: string,
-  symbols: ProjectSymbol[],
+  { symbols, references: all }: NamesInFile,
   matchesOld: NameMatcher,
+  isRetypedHere = false,
 ): PlacedEdit[] {
   const edits: PlacedEdit[] = [];
 
@@ -115,7 +118,7 @@ export function computeEdits(
     if (symbol.kind !== symbolKind || !matchesOld(symbol.name)) continue;
     // With the condition on its line, or `ifndef::old[:old: x]` would no longer give way to a value.
     const condition = symbolKind === 'attribute' ? conditionBefore(content, symbol) : '';
-    const name = rangeOfName(content, symbol.range, symbol.name);
+    const name = symbol.nameRange ?? rangeOfName(content, symbol.range, symbol.name);
     if (name === null) continue;
     const place = { from: symbol.range.from - condition.length, to: symbol.range.to };
     const from = condition === '' ? name.from : place.from;
@@ -132,18 +135,21 @@ export function computeEdits(
   // no heading in this file carries). So a file that owns the id through its own section keeps its
   // references — unless an explicit `[[old]]`/`[#old]` anchor also declares it, in which case that
   // anchor is the symbol being renamed and its references do follow.
+  // Of two sections with one title the first has the id. When that is the one that was retyped, the references led to it.
+  const placeOf = (name: string): number => symbols.find(({ kind, name: own }) => kind === 'section' && own === name)?.range.from ?? Infinity;
   const ownsIdViaLocalSection =
     symbolKind === 'anchor' &&
+    !(isRetypedHere && placeOf(newName) < placeOf(oldName)) &&
     symbols.some((symbol) => symbol.kind === 'section' && matchesOld(symbol.name)) &&
     !symbols.some((symbol) => symbol.kind === 'anchor' && matchesOld(symbol.name));
 
   // References (the `<<old>>` / `{old}` usages).
-  const references = ownsIdViaLocalSection ? [] : extractReferences('', content);
+  const references = ownsIdViaLocalSection ? [] : all;
   // A name in an include's path has its place in the directive: its own text is no sign of a reference elsewhere.
   const includes = references.filter(({ kind }) => kind === 'include').map(({ range }) => range);
   for (const reference of references) {
     let insert: string;
-    if (symbolKind === 'anchor' && reference.kind === 'xref' && xrefAnchorId(reference.target) === oldName) {
+    if (symbolKind === 'anchor' && reference.kind === 'xref' && !reference.leadsToFile && xrefAnchorId(reference.target) === oldName) {
       insert = rewriteXrefTarget(reference.target, newName);
     } else if (symbolKind === 'attribute' && reference.kind === 'attributeRef' && matchesOld(reference.target)) {
       insert = newName;
@@ -158,6 +164,3 @@ export function computeEdits(
 
   return edits;
 }
-
-// Re-export so the use case's first-pass scan reads naturally alongside the rewrite helpers.
-export { extractSymbols } from '@asciidocollab/asciidoc-core';

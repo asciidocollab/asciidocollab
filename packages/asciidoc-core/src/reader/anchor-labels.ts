@@ -1,66 +1,88 @@
 /**
- * The labels of anchors in a text. Asciidoctor replaces their references while it reads the blocks, ahead of all others
- * in the text, so that a `{set:}` or a counter in one counts for the conditions below it.
+ * The anchors in a text that Asciidoctor finds while it reads the blocks. Their ids are taken for the titles below, and
+ * the references in their labels are replaced ahead of all others in the text, so that a `{set:}` or a counter in one
+ * counts for the conditions below it.
  */
 
 import { behindCharacter } from './source-line';
+import { nextOf, type Range } from './stretches';
 
-const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
-const ID = String.raw`[\p{Alphabetic}_:][${WORD}\-:.]*`;
+const LEADING_ANCHOR = /^\[\[([\p{Alphabetic}_:][\p{Alphabetic}\p{N}\p{Pc}\-:.]*)(?:(,)|(?=\]\]))/u;
+const ANCHOR_START = /(?<![\\[])\[\[([\p{Alphabetic}_:][\p{Alphabetic}\p{N}\p{Pc}\-:.]*)(,)?|(?<!\\)(anchor):(?=[\p{Alphabetic}_:])/gu;
+/** What the id of an anchor macro ends before. */
+const NOT_IN_AN_ID = /[^\p{Alphabetic}\p{N}\p{Pc}\-:.]/gu;
 
-const LEADING_ANCHOR = new RegExp(String.raw`^\[\[${ID}(?:(,) *|(?=\]\]))`, 'u');
-const ANCHOR_START = new RegExp(String.raw`(?<![\\[])\[\[${ID}(?:(,) *)?|(?<!\\)anchor:${ID}\[`, 'gu');
-
-/** Where the bracket stands that closes the label of an anchor macro, or -1. */
-function endOfMacro(text: string, start: number): number {
-  if (text[start] === ']') return start;
-  let end = text.indexOf(']', start + 1);
-  while (end !== -1 && text[end - 1] === '\\') end = text.indexOf(']', end + 1);
-  return end;
+/** An anchor in a text. */
+export interface TextAnchor {
+  /** What a cross reference names. */
+  readonly id: string;
+  /** The text in its place, empty without one. */
+  readonly label: string;
 }
+
+const BIBLIOGRAPHY_ANCHOR = /^\[{3}([\p{Alphabetic}_:][\p{Alphabetic}\p{N}\p{Pc}\-:.]*)(?:(,)|\]{3})/u;
+const CLOSING_PAIR = /\]\]/g;
+const CLOSING_BRACKET = /(?<!\\)\]/g;
+
+/** The label behind a comma. The blanks in front of it do not count, unless there is nothing else. */
+const labelOf = (written: string): string => written.replace(/^ +(?=.)/, '');
 
 /**
  * The label of the anchor a list item, a term or a cell starts with (`LeadingInlineAnchorRx`).
  *
  * @param text - The first line of it.
- * @returns The label, empty without one, and what stands behind the anchor; null where there is no anchor.
+ * @returns The anchor and what stands behind it; null where there is none.
  */
-export function leadingAnchorOf(text: string): { readonly label: string; readonly behind: string } | null {
+export function leadingAnchorOf(text: string): TextAnchor & { readonly behind: string } | null {
   const start = text.startsWith('[[') ? LEADING_ANCHOR.exec(text) : null;
   if (start === null) return null;
   const from = start[0].length;
-  const close = text.indexOf(']]', start[1] === undefined ? from : from + 1);
-  return close === -1 ? null : { label: text.slice(from, close), behind: text.slice(close + 2) };
+  const close = text.indexOf(']]', start[2] === undefined ? from : from + 1);
+  return close === -1 ? null : { id: start[1], label: labelOf(text.slice(from, close)), behind: text.slice(close + 2) };
 }
 
 /**
- * The labels of all anchors in a line of a paragraph (`InlineAnchorScanRx`).
+ * The id of an entry in a bibliography (`InlineBiblioAnchorRx`).
+ *
+ * @param text - The first line of the item.
+ * @returns The id between three brackets that it starts with, or null.
+ */
+export function bibliographyIdOf(text: string): string | null {
+  const [found, id, comma] = BIBLIOGRAPHY_ANCHOR.exec(text) ?? [];
+  return found === undefined || (comma !== undefined && !text.includes(']]]', found.length + 1)) ? null : id;
+}
+
+/**
+ * All anchors in a line of a paragraph (`InlineAnchorScanRx`).
  *
  * @param text - The line.
- * @returns Those that hold a reference or a directive in braces.
+ * @returns The anchors, from left to right.
  */
-export function anchorLabelsIn(text: string): string[] {
-  const labels: string[] = [];
-  if (!text.includes('{')) return labels;
+export function anchorsIn(text: string): TextAnchor[] {
+  const anchors: TextAnchor[] = [];
+  if (!text.includes('[[') && !text.includes('anchor:')) return anchors;
+  const closingPair = nextOf(text, CLOSING_PAIR);
+  const closingBracket = nextOf(text, CLOSING_BRACKET);
+  const endOfId = nextOf(text, NOT_IN_AN_ID);
   // An anchor right behind another one is not seen, as the pattern takes the character before it as well.
   let lastEnd = -1;
   ANCHOR_START.lastIndex = 0;
   for (let start = ANCHOR_START.exec(text); start !== null; start = ANCHOR_START.exec(text)) {
     if (start.index === lastEnd) continue;
     const from = start.index + start[0].length;
-    const isMacro = start[0].endsWith('[');
-    if (!isMacro && start[1] === undefined) {
-      const close = text.startsWith(' ', from) ? from + 1 : from;
-      if (text.startsWith(']]', close)) lastEnd = close + 2;
-      continue;
-    }
-    const close = isMacro ? endOfMacro(text, from) : text.indexOf(']]', from + 1);
-    // What closes no anchor here closes none further on.
-    if (close === -1) break;
-    lastEnd = close + (isMacro ? 1 : 2);
-    ANCHOR_START.lastIndex = Math.max(lastEnd, behindCharacter(text, start.index));
-    const label = text.slice(from, close);
-    if (label.includes('{')) labels.push(isMacro ? label.replaceAll(String.raw`\]`, ']') : label.replace(/(?<=.) $/, ''));
+    const [, inBrackets, comma, macro] = start;
+    const bracket = macro === undefined ? undefined : endOfId(from)?.[0];
+    let closed: Range | undefined;
+    if (macro === undefined) {
+      if (comma !== undefined) closed = closingPair(from + 1);
+      else if (/^ ?\]\]/.test(text.slice(from, from + 3))) closed = closingPair(from);
+    } else if (bracket !== undefined && text[bracket] === '[') closed = closingBracket(bracket + 1);
+    if (closed === undefined) continue;
+    const [close, end] = closed;
+    lastEnd = end;
+    ANCHOR_START.lastIndex = Math.max(end, behindCharacter(text, start.index));
+    if (bracket === undefined) anchors.push({ id: inBrackets, label: comma === undefined ? '' : labelOf(text.slice(from, close)).replace(/(?<=.) $/, '') });
+    else anchors.push({ id: text.slice(from, bracket), label: text.slice(bracket + 1, close).replaceAll(String.raw`\]`, ']') });
   }
-  return labels;
+  return anchors;
 }

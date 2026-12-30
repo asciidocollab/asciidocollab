@@ -276,7 +276,7 @@ describe('ProjectEditorLayout', () => {
 
   it('previews an out-of-tree file on its own and flags it as not part of the main document', async () => {
     // A main document is configured but the open file is NOT reachable from it, so the preview must
-    // root at the open file (rootFilePath null = standalone) and pass the "outside main tree" flag.
+    // root at the open file (without a place in the main file) and pass the "outside main tree" flag.
     const files = { 'main.adoc': '= Main\n\ninclude::chapter.adoc[]\n', 'chapter.adoc': '== Chapter\n', 'orphan.adoc': '= Orphan\n\nBody.\n' };
     const pathById: Record<string, string> = { 'id-main': 'main.adoc', 'id-orphan': 'orphan.adoc' };
     const idByPath: Record<string, string> = { 'main.adoc': 'id-main', 'orphan.adoc': 'id-orphan' };
@@ -284,11 +284,13 @@ describe('ProjectEditorLayout', () => {
       index: {
         pathOf: (id: string) => pathById[id] ?? null,
         inheritedOffset: () => 0,
-        gatingAttributes: () => new Map(),
         regionStart: () => new Map(),
         verbatimPaths: () => [],
         inheritedAttributes: () => new Map(),
+        unsetAbove: () => new Set<string>(),
         symbols: [],
+        getContent: () => null,
+        book: { outline: () => null },
       },
       getIndex: () => null,
       getFiles: () => files,
@@ -308,16 +310,16 @@ describe('ProjectEditorLayout', () => {
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="id-main" />);
 
     await waitFor(() => expect(AsciiDocPreview).toHaveBeenCalled());
-    // The HTML preview received the standalone-root signal: outsideMainTree true, rootFilePath null.
+    // The HTML preview received the signal to show the file on its own: outsideMainTree true, no place.
     const lastCall = AsciiDocPreview.mock.calls.at(-1)?.[0];
     expect(lastCall.outsideMainTree).toBe(true);
-    expect(lastCall.rootFilePath).toBeNull();
+    expect(lastCall.place).toBeUndefined();
   });
 
   it('does not flag the main document itself as outside its own tree', async () => {
     const files = { 'main.adoc': '= Main\n\nBody.\n' };
     mockUseProjectSymbolIndex.mockReturnValue({
-      index: { pathOf: (id: string) => (id === 'id-main' ? 'main.adoc' : null), inheritedOffset: () => 0, gatingAttributes: () => new Map(), regionStart: () => new Map(), verbatimPaths: () => [], inheritedAttributes: () => new Map(), symbols: [] },
+      index: { pathOf: (id: string) => (id === 'id-main' ? 'main.adoc' : null), inheritedOffset: () => 0, regionStart: () => new Map(), verbatimPaths: () => [], inheritedAttributes: () => new Map(), unsetAbove: () => new Set(), symbols: [], getContent: () => null, book: { outline: () => null } },
       getIndex: () => null,
       getFiles: () => files,
       resolvedScopeOf: () => new Map(),

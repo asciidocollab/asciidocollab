@@ -5,6 +5,9 @@ import { EditorState } from '@codemirror/state';
 import { LRLanguage, LanguageSupport, foldable, foldService } from '@codemirror/language';
 import { asciidocFold } from '@/lib/codemirror/asciidoc-fold';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
+import { workInOneGo } from '../../helpers/work-in-one-go';
+
+workInOneGo();
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
 const grammarSource = fs.readFileSync(grammarPath, 'utf8');

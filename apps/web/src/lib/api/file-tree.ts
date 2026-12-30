@@ -2,9 +2,16 @@ export { API_BASE_URL } from '@/lib/api/file-content';
 import { API_BASE_URL } from '@/lib/api/file-content';
 import type { FileTreeNode } from '@/components/file-tree/types';
 
-/** Fetch a project's file tree (the root node with its nested children). */
-export async function fetchProjectFileTree(projectId: string): Promise<FileTreeNode> {
-  const response = await fetch(`${API_BASE_URL}/projects/${projectId}/files`, { credentials: 'include' });
+/**
+ * Fetches a project's file tree.
+ *
+ * @param projectId - Whose files to list.
+ * @param signal - Ends the request when nobody waits for it any more.
+ * @returns The root node with its nested children.
+ * @throws {FileTreeApiError} When the server does not give it.
+ */
+export async function fetchProjectFileTree(projectId: string, signal?: AbortSignal): Promise<FileTreeNode> {
+  const response = await fetch(`${API_BASE_URL}/projects/${projectId}/files`, { credentials: 'include', ...(signal && { signal }) });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new FileTreeApiError(response.status, body?.error?.code ?? 'ERROR', body?.error?.message ?? 'Failed to load files');

@@ -148,7 +148,7 @@ describe('buildProjectSnapshot', () => {
         baseInput({ attributes: attributes({ author: 'Ada', version: '2' }) }),
       );
       for (const [name, value] of PDF_RENDER_INTRINSIC_ATTRIBUTES) {
-        expect(snapshot.attributes[name]).toBe(value);
+        expect(snapshot.attributes[name]).toBe(name.startsWith('basebackend') ? undefined : value);
       }
       expect(snapshot.attributes.author).toBe('Ada');
       expect(snapshot.attributes.version).toBe('2');

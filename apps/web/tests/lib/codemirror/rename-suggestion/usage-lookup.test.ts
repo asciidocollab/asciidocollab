@@ -20,18 +20,18 @@ describe('evaluateUsages (suppression)', () => {
       usage('B', 10),
       usage('B', 80),
     ];
-    const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result).toEqual({ usageCount: 3, fileCount: 2, suppressed: false });
   });
 
   test('suppresses when the only occurrence is the definition being edited', () => {
     const usages = [usage('A', 0, 'definition', 'attribute')];
-    const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result).toEqual({ usageCount: 0, fileCount: 0, suppressed: true });
   });
 
   test('suppresses when there are no occurrences at all', () => {
-    const result = evaluateUsages([], { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages([], { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result.suppressed).toBe(true);
   });
 
@@ -39,7 +39,7 @@ describe('evaluateUsages (suppression)', () => {
     for (const targetFamily of ['anchor', 'attribute'] as RenameSymbolKind[]) {
       const definitionKind = targetFamily === 'anchor' ? 'anchor' : 'attribute';
       const usages = [usage('A', 0, 'definition', definitionKind), usage('B', 0, 'definition', definitionKind)];
-      const result = evaluateUsages(usages, { targetFamily, definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+      const result = evaluateUsages(usages, { targetFamily, definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
       expect(result).toEqual({ usageCount: 1, fileCount: 1, suppressed: false });
     }
   });
@@ -49,13 +49,13 @@ describe('evaluateUsages (suppression)', () => {
     // but there is no xref to it. A section heading is never rewritten by the rename, so the other
     // definition must not offer a phantom refactor.
     const usages = [sectionAt(0, 'A'), sectionAt(0, 'B')];
-    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result).toEqual({ usageCount: 0, fileCount: 0, suppressed: true });
   });
 
   test('still offers the rename when a real xref reference to the id exists', () => {
     const usages = [sectionAt(0, 'A'), usage('B', 30, 'xref')];
-    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result).toEqual({ usageCount: 1, fileCount: 1, suppressed: false });
   });
 
@@ -65,7 +65,7 @@ describe('evaluateUsages (suppression)', () => {
     // that reference resolves to B's own section, which the rename never rewrites, so it must not be
     // counted (mirrors the server). Only A's reference is a real rewritable usage.
     const usages = [usage('A', 10, 'xref'), sectionAt(0, 'B'), usage('B', 40, 'xref')];
-    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 100, to: 118 } });
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 100, to: 118 }, isHeading: false });
     expect(result).toEqual({ usageCount: 1, fileCount: 1, suppressed: false });
   });
 
@@ -73,7 +73,23 @@ describe('evaluateUsages (suppression)', () => {
     // Renaming a heading whose derived id `_details` also exists as an explicit `[[_details]]` anchor
     // in another file: that anchor IS rewritten, so it is a real occurrence (unlike a section).
     const usages = [sectionAt(0, 'A'), anchorAt(20, 'B')];
-    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 } });
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
     expect(result).toEqual({ usageCount: 1, fileCount: 1, suppressed: false });
+  });
+
+  test.each([
+    ['counts the references where the heading that was retyped stood above another one with its text', 60, true, 2],
+    ['leaves them out where the other one stands above', 0, true, 0],
+    ['leaves them out where an anchor was retyped', 60, false, 0],
+  ])('%s', (_what, other, isHeading, usageCount) => {
+    const usages = [sectionAt(other, 'A'), usage('A', 80), usage('A', 90)];
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 20, to: 30 }, isHeading });
+    expect(result.usageCount).toBe(usageCount);
+  });
+
+  test('leaves out the references of another file with the same heading further down', () => {
+    const usages = [sectionAt(60, 'B'), usage('B', 80)];
+    const result = evaluateUsages(usages, { targetFamily: 'anchor', definitionFileNodeId: 'A', definitionRange: { from: 20, to: 30 }, isHeading: true });
+    expect(result.suppressed).toBe(true);
   });
 });

@@ -101,7 +101,7 @@ describe('RenameSymbolUseCase', () => {
   });
 
   it.each([
-    ['anchor', '[[taken]]\n', 'an anchor'],
+    ['anchor', 'Text\n\n[[taken]]\nMore\n', 'an anchor'],
     ['attribute', ':taken: 1\n', 'an attribute'],
   ] satisfies [RenamableSymbolKind, string, string][])('words the refusal of a taken %s name correctly', async (symbolKind, definition, named) => {
     const oldName = symbolKind === 'anchor' ? 'intro' : 'edition';
@@ -759,11 +759,11 @@ describe('RenameSymbolUseCase — collaborative source of truth', () => {
 
   it('goes through the live document of a file that is opened between the scan and the write', async () => {
     await fileStore.write(projectId, FilePath.create('/chapter.adoc'), Buffer.from('Nothing.\n'));
-    const findDocument = documentRepo.findByFileNodeId.bind(documentRepo);
+    const findDocuments = documentRepo.findByFileNodeIds.bind(documentRepo);
     let lookups = 0;
-    jest.spyOn(documentRepo, 'findByFileNodeId').mockImplementation(async (id) => {
-      if (id.equals(bookId) && ++lookups === 2) await giveBookACollaborativeDocument();
-      return findDocument(id);
+    jest.spyOn(documentRepo, 'findByFileNodeIds').mockImplementation(async (ids) => {
+      if (ids.some((id) => id.equals(bookId)) && ++lookups === 2) await giveBookACollaborativeDocument();
+      return findDocuments(ids);
     });
     await rename('edition', 'revision');
     expect(editor.texts.get(bookYjs.value)).toContain('the {revision} edition');

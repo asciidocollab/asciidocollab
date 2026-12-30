@@ -1,5 +1,7 @@
 import { textOf, type ListedAttributes } from './attribute-list';
 import { joinParts, partOf, type SourceLine } from './source-line';
+import { MAX_COPIED_CELLS, type Spent } from './spent';
+import type { Pace } from './steps';
 
 /** How the text of a cell is read: as a document of its own, as it stands, as any text, or as any text from a list of values. */
 export type CellContent = 'asciidoc' | 'literal' | 'text' | 'value';
@@ -25,21 +27,16 @@ export interface TableFormat {
   /** Whether it stands in a cell of another table, where cells begin with `!`. */
   readonly isNested: boolean;
   /** How many copies of cells the document has had so far, which is limited. */
-  readonly spent: { copiedCells: number };
+  readonly spent: Pick<Spent, 'copiedCells'>;
 }
 
 /** A longer span, a higher repeat or more columns than anybody writes would only take time and memory. */
 const MAX_COUNT = 1000;
 
-/** How many copies of cells one document can ask for. Behind that a cell stands once. */
-const MAX_COPIED_CELLS = 100_000;
-
 const SEPARATORS: ReadonlyMap<string, string> = new Map([['psv', '|'], ['csv', ','], ['dsv', ':'], ['tsv', '\t']]);
 
-const FACTOR = String.raw`(?:(\d+(?:\.\d*)?|\.\d+)([*+]))?`;
-const ALIGNMENT = String.raw`(?:[<^>](?:\.[<^>]?)?|\.[<^>])?`;
-const CELL_SPEC = new RegExp(`^${FACTOR}${ALIGNMENT}([a-z])?$`);
-const COLUMN_SPEC = new RegExp(String.raw`^(?:(\d+)\*)?${ALIGNMENT}(?:\d+%?|~)?([a-z])?$`);
+const CELL_SPEC = /^(?:(\d+(?:\.\d*)?|\.\d+)([*+]))?(?:[<^>](?:\.[<^>]?)?|\.[<^>])?([a-z])?$/;
+const COLUMN_SPEC = /^(?:(\d+)\*)?(?:[<^>](?:\.[<^>]?)?|\.[<^>])?(?:\d+%?|~)?([a-z])?$/;
 
 /** What stands in front of a separator: over how many columns and rows the cell reaches, or how often it is repeated. */
 interface CellSpec {
@@ -227,11 +224,13 @@ class TableScanner {
     else if (isFilledAtOnce && !attributes.has('noheader-option')) this.header = 'implicit';
   }
 
-  read(): TableCell[] {
+  *read(pace: Pace): Generator<void, TableCell[]> {
     // The line that, when it is no cell, shows that the first row goes on and is no header.
     let boundary: number | null = null;
     for (let count = 0; this.at < this.lines.length; count++) {
       const line = this.lines[this.at++];
+      pace.count();
+      if (pace.isDue()) yield;
       let rest: SourceLine | null = line;
       if (count > 0 && line.text === '') {
         rest = null;
@@ -259,16 +258,18 @@ class TableScanner {
       else if (this.at >= this.lines.length) this.closeCell(true);
     }
     this.closeRow(false);
-    return this.finish();
+    return yield* this.finish(pace);
   }
 
   /** The cells as they are shown. A row of titles has no styles, and copies of a cell that are read the same way are one. */
-  private finish(): TableCell[] {
+  private *finish(pace: Pace): Generator<void, TableCell[]> {
     const finished: TableCell[] = [];
     const copies = new Map<readonly SourceLine[], Array<{ -readonly [Key in keyof TableCell]: TableCell[Key] }>>();
     // The titles are the first row that is shown. What is dropped above them is read as they are.
     let isTitle = this.header !== 'none';
     for (const row of this.rows) {
+      pace.count();
+      if (pace.isDue()) yield;
       for (const cell of row) {
         const content = this.contentOf(cell, isTitle);
         const before = copies.get(cell.lines) ?? [];
@@ -400,8 +401,7 @@ class TableScanner {
  *
  * @param lines - The lines, without line comments.
  * @param table - What says how they are written.
+ * @param pace - Says when to pause.
  * @returns The cells, in order.
  */
-export function readTableCells(lines: readonly SourceLine[], table: TableFormat): TableCell[] {
-  return new TableScanner(lines, table).read();
-}
+export const readTableCells = (lines: readonly SourceLine[], table: TableFormat, pace: Pace): Generator<void, TableCell[]> => new TableScanner(lines, table).read(pace);

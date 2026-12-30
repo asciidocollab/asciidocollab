@@ -1,7 +1,7 @@
 import { eventsOf, kindsOf, read, shownTextsOf, titlesOf } from './reading';
 
 /** What each region the document leaves out needs, where `a` is set. */
-const needsOf = (directive: string): Array<ReadonlyArray<readonly [string, boolean]>> => read(`${directive}\nx\nendif::[]`, { attributes: { a: '' } }).skippedRegions.map(({ needs }) => [...needs]);
+const needsOf = (directive: string): Array<ReadonlyArray<readonly [string, boolean | string]>> => read(`${directive}\nx\nendif::[]`, { attributes: { a: '' } }).skippedRegions.map(({ needs }) => [...needs]);
 
 describe('conditional directives', () => {
   it('leave out the lines of a region whose condition is not met', () => {
@@ -64,8 +64,8 @@ describe('conditional directives', () => {
 
   it('are named with the regions they leave out', () => {
     expect(read('ifdef::a+b[]\nx\nendif::[]\nifeval::[1 == 2]\ny\nendif::[]').skippedRegions).toEqual([
-      { needs: new Map([['a', true], ['b', true]]), place: { file: 'main.adoc', line: 1, from: 0, to: 12 }, files: new Set(['main.adoc']), end: { file: 'main.adoc', line: 3, from: 15, to: 24 } },
-      { needs: new Map([['1 == 2', true]]), place: { file: 'main.adoc', line: 4, from: 25, to: 41 }, files: new Set(['main.adoc']), end: { file: 'main.adoc', line: 6, from: 44, to: 53 } },
+      { needs: new Map([['a', true], ['b', true]]), ways: [new Map([['a', true], ['b', true]])], place: { file: 'main.adoc', line: 1, from: 0, to: 12 }, lines: new Map([['main.adoc', new Set([2])]]), end: { file: 'main.adoc', line: 3, from: 15, to: 24 } },
+      { needs: new Map([['1 == 2', true]]), ways: [new Map([['1 == 2', true]])], place: { file: 'main.adoc', line: 4, from: 25, to: 41 }, lines: new Map([['main.adoc', new Set([5])]]), end: { file: 'main.adoc', line: 6, from: 44, to: 53 } },
     ]);
   });
 

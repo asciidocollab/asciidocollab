@@ -133,6 +133,8 @@ export interface ReadContentRequest {
   projectId: string;
   /** Yjs state identifier — identifies the document's collaboration room. */
   yjsStateId: string;
+  /** The version wanted, where one is asked for; the current one otherwise. */
+  at?: number;
 }
 
 /**

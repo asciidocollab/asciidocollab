@@ -35,6 +35,20 @@ describe('titles of sections', () => {
     expect(titlesOf('====\n== In a block\n====\n\n* item\n+\n== In an item\n\n|===\n|== In a cell\n|===')).toEqual([]);
   });
 
+  it.each([
+    [String.raw`\include::a.adoc[]`, 'discrete 1 T', String.raw`\include::a.adoc[]`], [String.raw`\ifdef::x[]`, 'discrete 1 T', String.raw`\ifdef::x[]`], [String.raw`\endif::[]`, 'discrete 1 T', String.raw`\endif::[]`],
+    ['\n\\endif::[]', 'discrete 2 T', 'endif::[]'], [String.raw`\\include::a.adoc[]`, 'discrete 2 T', String.raw`\\include::a.adoc[]`], ['text', 'discrete 2 T', 'text'],
+  ])('that are discrete lose a level right above an escaped directive: %j', (below, title, text) => {
+    expect(titlesOf(`[discrete]\n=== T\n${below}\n\ny`)).toEqual([title]);
+    expect(shownTextsOf(`[discrete]\n=== T\n${below}\n\ny`)).toEqual(['T', text, 'y']);
+  });
+
+  it('that are discrete lose nothing where the lines were read before', () => {
+    expect(titlesOf('====\n[discrete]\n=== T\n\\include::a.adoc[]\n====\n\n[discrete]\nTitle\n~~~~~\n\\endif::[]')).toEqual(['discrete 2 T', 'discrete 2 Title']);
+    expect(titlesOf('[discrete]\n=== T ===\n\\endif::[]')).toEqual(['discrete 1 T ===']);
+    expect(eventsOf('heading', '[discrete]\n=== T\n\\endif::[]')).toMatchObject([{ madeId: { id: '_t' }, place: { line: 2, from: 15, to: 16 } }]);
+  });
+
   it('that are discrete can stand in a block', () => {
     expect(titlesOf('====\n[discrete]\n== In a block\n====')).toEqual(['discrete 1 In a block']);
   });

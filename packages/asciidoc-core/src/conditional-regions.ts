@@ -7,12 +7,11 @@ const ANY_REFERENCE_RE = /\{[A-Za-z0-9][\w-]*\}/g;
 /**
  * The single authority for AsciiDoc conditional preprocessor regions
  * (`ifdef`/`ifndef`/`ifeval` … `endif`) shared by every consumer that must gate content the same
- * way: the preview include assembler, the editor's `effectiveLevelOffset`/attribute-inheritance
- * walks, the section outline, the conditional dimming, and the server-side domain extraction.
+ * way: the preview include assembler, the block reader, and the walks that follow the attributes and the
+ * includes of a project.
  * Keeping the region GRAMMAR (which lines open/close a region), the EVALUATION (no `eval`;
  * Constitution IX), and the region STACK in one place is what stops those consumers from drifting
- * apart — a heading shown in the preview but dropped from the outline, or an include the assembler
- * keeps but the offset walk gates off.
+ * apart, as with an include the assembler keeps but another walk leaves out.
  */
 
 // A conditional preprocessor directive line: `ifdef::names[…]`, `ifndef::names[…]`, or
@@ -28,12 +27,12 @@ const COND_AND_SEPARATOR = '+';
 const IFEVAL_COMPARISON_RE = /^((?:(?!==|!=|<=|>=|<|>).)*)(==|!=|<=|>=|<|>)(.*)$/;
 
 // A whole-line `endif::[]` (optionally `endif::name[]`) region closer.
-export const ENDIF_LINE_RE = /^[ \t]*endif::[^[\]]*\[\]\s*$/;
+const ENDIF_LINE_RE = /^[ \t]*endif::[^[\]]*\[\]\s*$/;
 // A conditional REGION opener: `ifeval::[expr]` (always a region), or `ifdef`/`ifndef` with EMPTY
 // brackets. The single-line content form `ifdef::name[text]` (non-empty brackets) is NOT a region —
 // it carries its conditional content inline and has no matching `endif`, so it must never open a
 // region that would silently gate off every later line/include.
-export const CONDITIONAL_REGION_OPENER_RE =
+const CONDITIONAL_REGION_OPENER_RE =
   /^[ \t]*(?:ifeval::\[.*\]|(?:ifdef|ifndef)::[^[\]\n]+\[\])\s*$/;
 // A whole-line include directive (anchored): optional leading whitespace, `include::target[attrs]`,
 // then only trailing whitespace — an `include::` must be the entire line to be a directive. Group 1 =

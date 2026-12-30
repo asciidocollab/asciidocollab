@@ -3,6 +3,7 @@ import {
   AgentRefusedError,
   CollaborativeDocumentUnavailableError,
   FileNodeId,
+  GetFileOutlineUseCase,
   RegionClaimedError,
   ValidationError,
 } from '../../../src';
@@ -14,7 +15,7 @@ import {
   AUDIT_AUTHZ_DENIED,
 } from '../../../src/audit-actions';
 import { GRANT, NOW, OTHER_PROJECT, PROJECT, UNGRANTED_PROJECT, USER } from './agent-read-world';
-import { OTHER_GRANT, OTHER_REQUEST, REQUEST, sessionWorld, type SessionWorld } from './agent-session-world';
+import { liveDocument, OTHER_GRANT, OTHER_REQUEST, REQUEST, sessionWorld, type SessionWorld } from './agent-session-world';
 
 const MINUTE = 60_000;
 const MISSING = FileNodeId.create('550e8400-e29b-41d4-a716-446655440999');
@@ -62,6 +63,33 @@ describe('OpenEditSession', () => {
     const recorded = await world.audit.findAll();
     expect(recorded.find(({ action }) => action === AUDIT_AGENT_EDIT_SESSION_OPENED)).toMatchObject({ userId: USER, projectId: PROJECT, metadata: { via: 'agent', agentName: 'Writer', paths: ['chapters/one.adoc'], regions: 2 } });
     expect(world.collaboration.touches).toEqual([{ grantId: GRANT.value, fileNodeId: world.chapter.value }]);
+  });
+
+  it('claims the section the agent was shown, also when an included file gives its id to another one since', async () => {
+    const world = await sessionWorld();
+    await world.textFile(PROJECT, 'set.adoc', '== Setup\n', 600);
+    const book = await world.textFile(PROJECT, 'book.adoc', 'include::set.adoc[]\n\n== Setup\n\n== Setup\n\nlast', 610);
+    const claimed = async (request: typeof REQUEST) => {
+      await opened(world, { fileNodeIds: [book], regions: [section(book, '_setup_2')] }, request);
+      const present = await world.collaboration.presence(PROJECT, book);
+      if (!present.success) throw present.error;
+      return present.value.agents.flatMap(({ claims }) => claims.map((claim) => claim.lines));
+    };
+    await new GetFileOutlineUseCase(world.dependencies).execute(REQUEST, PROJECT, book);
+    world.collaboration.type(liveDocument(PROJECT, 600), { kind: 'user', userId: USER, grantId: null }, [{ from: 0, to: 9, insert: '' }]);
+    expect(await claimed(REQUEST)).toEqual([{ from: 3, to: 4 }]);
+    expect(await claimed(OTHER_REQUEST)).toEqual([{ from: 3, to: 4 }, { from: 5, to: 7 }]);
+  });
+
+  it('opens nothing when the files a document includes can not be read', async () => {
+    const world = await sessionWorld();
+    await world.textFile(PROJECT, 'set.adoc', '== Setup\n', 600);
+    const book = await world.textFile(PROJECT, 'book.adoc', 'include::set.adoc[]\n\n== Use\n', 610);
+    world.breakTexts();
+    expect(errorOf(await world.open.execute(REQUEST, opening(world, { fileNodeIds: [book], regions: [section(book, '_use')] })))).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+    expect(world.collaboration.sessions()).toEqual([]);
+    // Without a section there is nothing to look for in them.
+    await opened(world, { fileNodeIds: [book], regions: [lines(book, 1, 1)] });
   });
 
   it('refuses a region another agent holds, naming its holder and until when, and leaves no session', async () => {

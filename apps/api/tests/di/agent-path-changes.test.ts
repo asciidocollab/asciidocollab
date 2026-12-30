@@ -16,6 +16,7 @@ import type {
   AuditLogRepository,
   CollaborativeContentEditor,
   CollaborativeContentReader,
+  CollaborativeTextReader,
   DocumentRepository,
   FileNodeRepository,
   ProjectFileStore,
@@ -92,6 +93,7 @@ function bookOnlyWorld() {
   };
   const fileStore: ProjectFileStore = {
     read: async (_project, path) => bytes.get(path.value) ?? null,
+    stamp: notReached,
     write: async (_project, path, content) => {
       bytes.set(path.value, content);
     },
@@ -145,8 +147,9 @@ function bookOnlyWorld() {
     findByProjectId: async (id) => (id.value === projectId.value ? renderConfig : null),
     save: notReached,
   };
-  const contentEditor: CollaborativeContentEditor & CollaborativeContentReader = {
+  const contentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader = {
     applyEdits: notReached,
+    readTexts: notReached,
     readContent: notReached,
   };
 

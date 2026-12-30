@@ -3,13 +3,10 @@ import { setextTitleLevel } from '../extraction/headings';
 import { flatGatingScope } from '../render-intrinsics';
 import { substitutePathAttributes } from '../attribute-substitution';
 import { readsAsUri } from '../uri-target';
-import {
-  applyLineAttributes,
-  applyLevelOffsetEntry,
-} from '../extraction';
+import { applyLevelOffsetEntry } from '../extraction/level-offset';
 import { TopLevelBlocks } from './top-level-blocks';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
-import { wrappedValue } from '../extraction/document-order';
+import { applyLineAttributes, wrappedValue } from '../extraction/document-order';
 import { readAttributeList, textOf } from '../reader/attribute-list';
 import { includedLines } from '../reader/included-lines';
 import { withoutTrailingBlanks, type SourceLine } from '../reader/source-line';

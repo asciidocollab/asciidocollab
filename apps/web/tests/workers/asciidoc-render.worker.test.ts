@@ -44,7 +44,9 @@ import {
   APP_RENDER_DEFAULT_ATTRIBUTES,
   withAppRenderDefaults,
 } from '@/lib/asciidoc/render-app-defaults';
-import { htmlIncludeSeed, htmlRenderAttributes } from '@/lib/asciidoc/render-start-attributes';
+import { htmlIncludeSeed, htmlRenderAttributes, placeOf } from '@/lib/asciidoc/render-start-attributes';
+import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
+import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
 import { isPathInAssembledTree } from '@/lib/pdf/scroll-sync-map';
 import type { RenderRequest } from '@/workers/render-protocol';
 // Type-only, so the import is erased and does not defeat the `jest.doMock` the security tests install
@@ -86,7 +88,17 @@ function makeBlock(options: {
  */
 // The request type comes from the protocol module rather than a hand-copied duplicate, which had
 // already fallen behind it (no `projectAttributes`, no `showIncludes`).
-async function sendMessage(data: RenderRequest): Promise<void> {
+/** Posts a request. With a main file, it has what the index says of the open file's place in that file, as in the editor. */
+async function sendMessage({ mainFile, ...request }: RenderRequest & { mainFile?: string }): Promise<void> {
+  const { files = {}, openFileId = '', projectAttributes = {} } = request;
+  const place = mainFile === undefined ? undefined : placeOf(
+    buildProjectSymbolIndex(
+      mainFile, (path) => files[path] ?? null, makeIncludeResolver((path) => path, (path) => (files[path] === undefined ? null : path)),
+      openFileId, (path) => path, () => renderOptionAttributes(projectAttributes),
+    ),
+    openFileId, projectAttributes,
+  );
+  const data: RenderRequest = place === undefined ? request : { ...request, place };
   if (onMessageHandler) {
     await onMessageHandler({ data } as MessageEvent);
   } else {
@@ -393,7 +405,7 @@ describe('asciidoc-render.worker', () => {
       content: files['child.adoc'],
       imagesDir: 'https://api/projects/p1/images',
       files,
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
     });
     const options = mockLoad.mock.calls[0][1] as { attributes: Record<string, string> };
@@ -1376,7 +1388,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 70,
       content: 'Product is {productName}.',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':productName: Acme\n\ninclude::child.adoc[]\n',
@@ -1397,7 +1409,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 71,
       content: ':productName: Acme\n\nProduct is {productName}.',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'main.adoc',
       files: { 'main.adoc': ':productName: Acme\n\nProduct is {productName}.' },
     });
@@ -1414,7 +1426,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 72,
       content: '{productName}',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':productName: Acme\n:productName!:\n\ninclude::child.adoc[]\n',
@@ -1432,7 +1444,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 73,
       content: '{flavour}',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': 'Intro {set:flavour:vanilla}\n\ninclude::child.adoc[]\n',
@@ -1450,7 +1462,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 74,
       content: '== Heading',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':leveloffset: 1\n\ninclude::child.adoc[]\n',
@@ -1462,7 +1474,7 @@ describe('asciidoc-render.worker', () => {
   });
 
   // (t5b) REGRESSION: a non-root file that defines its OWN attribute-form `:leveloffset:` must be
-  // seeded with the offset in effect at its INCLUDE POINT (effectiveLevelOffset), NOT its
+  // seeded with the offset in effect at its INCLUDE POINT, NOT its
   // end-of-document scope value. Here the parent has `:leveloffset: +1` above the include and the
   // child ends with `:leveloffset: +10`; seeding the end-state +10 as a GLOBAL attribute pushes every
   // `==` section past h6 and erases all headings (the reported bug). The correct seed is `1@`.
@@ -1472,7 +1484,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 76,
       content: '== A\n\n== B\n\n:leveloffset: +10\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':leveloffset: +1\n\ninclude::child.adoc[]\n',
@@ -1491,7 +1503,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 77,
       content: 'image::a.png[]\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       projectAttributes: { doctype: 'book@' },
       files: {
@@ -1504,14 +1516,13 @@ describe('asciidoc-render.worker', () => {
     expect(options.attributes.leveloffset).toBe('1@');
   });
 
-  // (t6) standalone (rootFileId null) seeds nothing — current behavior preserved
-  it('seeds no cross-document scope when rootFileId is null (standalone)', async () => {
+  // (t6) standalone (no main file) seeds nothing — current behavior preserved
+  it('seeds no cross-document scope without a main file', async () => {
     mockFindBy.mockReturnValueOnce([]);
     require('@/workers/asciidoc-render.worker');
     await sendMessage({
       requestId: 75,
       content: '{productName}',
-      rootFileId: null,
       openFileId: 'child.adoc',
       files: { 'child.adoc': '{productName}' },
     });
@@ -1582,7 +1593,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 82,
       content: '== Top\n\ninclude::grand.adoc[leveloffset=+1]\n\n== Bottom\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': '= Main\n\n:leveloffset: +1\n\ninclude::child.adoc[]\n',
@@ -1654,7 +1665,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 90,
       content: '== My Section\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':idprefix: sect_\n:idseparator: -\n\ninclude::child.adoc[]\n',
@@ -1667,7 +1678,7 @@ describe('asciidoc-render.worker', () => {
   });
 
   // (v2) a child redefining idprefix in-document overrides the seeded soft-default (precedence:
-  // own header wins). The seed still carries the inherited value; Asciidoctor applies the
+  // own header wins). The seed is what holds above the entry of the child; Asciidoctor applies the
   // in-document entry over the `@` soft-default for headings after it.
   it('still seeds the inherited idprefix even when the child redefines it (soft-default lets own def win)', async () => {
     mockFindBy.mockReturnValueOnce([]);
@@ -1675,17 +1686,15 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 91,
       content: ':idprefix: local_\n\n== My Section\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':idprefix: sect_\n\ninclude::child.adoc[]\n',
-        // The child's own definition is applied on top in the resolved scope (own wins),
-        // so the seeded value reflects the child's local_ value.
         'child.adoc': ':idprefix: local_\n\n== My Section\n',
       },
     });
     const options = mockLoad.mock.calls[0][1] as { attributes: Record<string, string> };
-    expect(options.attributes.idprefix).toBe('local_@');
+    expect(options.attributes.idprefix).toBe('sect_@');
   });
 
   it('leaves a default the child sets in a conditional on one line to the render, which would find it set', async () => {
@@ -1695,7 +1704,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 92,
       content,
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: { 'main.adoc': 'ifndef::edition[:edition: 2]\n\ninclude::child.adoc[]\n', 'child.adoc': content },
     });
@@ -1715,7 +1724,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 95,
       content: '<<_target>>\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':xrefstyle: full\n\ninclude::child.adoc[]\n',
@@ -1733,7 +1742,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 96,
       content: '<<_target>>\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': 'include::child.adoc[]\n',
@@ -1770,7 +1779,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 100,
       content: 'body',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': `${header}\n\ninclude::child.adoc[]\n`,
@@ -1793,7 +1802,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 101,
       content: 'body',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':table-caption:\n\ninclude::child.adoc[]\n',
@@ -1813,7 +1822,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 102,
       content: 'body',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':table-caption: Tabela\n:table-caption!:\n\ninclude::child.adoc[]\n',
@@ -1838,7 +1847,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 120,
       content: '== A Section\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':toc:\n:toclevels: 3\n\ninclude::child.adoc[]\n',
@@ -1858,7 +1867,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 121,
       content: '== A Section\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': ':sectnums:\n:sectnumlevels: 4\n\ninclude::child.adoc[]\n',
@@ -1877,7 +1886,7 @@ describe('asciidoc-render.worker', () => {
     await sendMessage({
       requestId: 122,
       content: '== A Section\n',
-      rootFileId: 'main.adoc',
+      mainFile: 'main.adoc',
       openFileId: 'child.adoc',
       files: {
         'main.adoc': 'include::child.adoc[]\n',
@@ -1971,7 +1980,7 @@ describe('asciidoc-render.worker', () => {
       sendMessage({
         requestId: 76,
         content: '{missing}',
-        rootFileId: 'main.adoc',
+        mainFile: 'main.adoc',
         openFileId: 'child.adoc',
         files: { 'main.adoc': 'include::child.adoc[]\n', 'child.adoc': '{missing}' },
       }),
@@ -2305,7 +2314,7 @@ describe('asciidoc-render.worker', () => {
       mockConvert.mockResolvedValueOnce('<p id="inside">Inside.</p><p id="target">Target.</p>');
       require('@/workers/asciidoc-render.worker');
       await sendMessage({
-        requestId: 303, content: files['ch.adoc'], rootFileId: 'main.adoc', openFileId: 'ch.adoc', files,
+        requestId: 303, content: files['ch.adoc'], mainFile: 'main.adoc', openFileId: 'ch.adoc', files,
         showIncludes: true, projectAttributes: { doctype: 'book@' },
       });
 
@@ -2343,7 +2352,7 @@ describe('asciidoc-render.worker', () => {
         'ch.adoc': '== Chapter\n',
       };
       require('@/workers/asciidoc-render.worker');
-      await sendMessage({ requestId: 305, content: files['ch.adoc'], rootFileId: 'main.adoc', openFileId: 'ch.adoc', files });
+      await sendMessage({ requestId: 305, content: files['ch.adoc'], mainFile: 'main.adoc', openFileId: 'ch.adoc', files });
 
       expect(mockLoad.mock.calls[0][1].attributes).toMatchObject({ edition: 'second@', leveloffset: '1@' });
     });

@@ -12,7 +12,7 @@
  * document header > project render config > app default.
  */
 
-import { SOFT_DEFAULT_SUFFIX } from '@asciidocollab/shared';
+import { resolveRenderAttributes, SOFT_DEFAULT_SUFFIX, type RenderConfig } from '@asciidocollab/shared';
 
 /**
  * `icons=font` by default, so an admonition (NOTE/TIP/WARNING/IMPORTANT/CAUTION) renders with an icon
@@ -63,4 +63,20 @@ export function withAppRenderDefaults(
   attributes: Readonly<Record<string, string>>,
 ): Record<string, string> {
   return { ...APP_RENDER_DEFAULT_ATTRIBUTES, ...attributes };
+}
+
+/**
+ * What every render of a project starts from, and with it every reading of its files in the editor.
+ *
+ * The project's own "Language" setting, which drives the spell checker, is ALSO the render `lang` here, so the PDF and
+ * HTML output localize to it: one language control, not two. A `:lang:` header of a document still overrides it, as it
+ * does with each value here.
+ *
+ * @param config - The project's saved render options.
+ * @param language - The project's language, null where none is chosen.
+ * @returns Attribute name → value, each with the `@` marker.
+ */
+export function projectAttributesOf(config: RenderConfig, language: string | null): Record<string, string> {
+  const { attributes } = resolveRenderAttributes(config);
+  return withAppRenderDefaults(language ? { lang: `${language}${SOFT_DEFAULT_SUFFIX}`, ...attributes } : attributes);
 }

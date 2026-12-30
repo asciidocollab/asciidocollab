@@ -35,6 +35,18 @@ describe('the header of a document', () => {
     expect(read('Guide\n=====\n').attributes.has('compat-mode')).toBe(true);
   });
 
+  it.each([
+    ['an entry below it', '= {name} {x}\n:name: Guide\n\n:x: 1', 'Guide {x}'],
+    ['the author line', '= A {author}\nAna Lima\n', 'A Ana Lima'],
+    ['another title in an entry', '= A\n:doctitle: B & C', 'B & C'],
+    ['a counter, which has counted before', '= A {counter:n}\n:v: {counter:n}', 'A 3'],
+    ['the volume of a man page', '= cmd {manvolnum}(1)\n:doctype: manpage\n\n== NAME\n\ncmd - x', 'cmd 1(1)'],
+    ['markup, which only the plain title is without', '= *A* {n}\n:n: B', '*A* B', 'A B'],
+    ['an underline', '{n}\n===\n:n: Under', 'Under'],
+  ])('shows its title with what the whole header says: %s', (_, text, title, plain = title) => {
+    expect(eventsOf('heading', text)[0]).toMatchObject({ role: 'document', namedTitle: title, shownTitle: plain });
+  });
+
   it('needs no title', () => {
     expect(titlesOf(':a: 1\n\n== First')).toEqual(['section 1 First']);
   });
@@ -62,6 +74,14 @@ describe('the header of a document', () => {
 
   it('keeps what the title and the list above it say in attributes', () => {
     expect(attributesOf('[separator=::,role=wide,reftext=The guide]\n= Guide & more', 'doctitle', 'title-separator', 'role', 'reftext')).toEqual({ doctitle: 'Guide &amp; more', 'title-separator': '::', role: 'wide', reftext: 'The guide' });
+  });
+
+  it('ends at the title of a section only after the condition right below that title is decided', () => {
+    // The end of the header moves what `toc` says to other attributes.
+    const text = ':toc: left\n== A\nifeval::["{toc}" == "left"]\n== B\nendif::[]\n\nifeval::["{toc}" == "left"]\n== C\nendif::[]';
+    expect(titlesOf(text)).toEqual(['section 1 A', 'section 1 B']);
+    expect(titlesOf(text.replace('== A', '[preface]\n= A'))).toEqual(['section 1 A', 'section 1 B']);
+    expect(titlesOf('= T\nifdef::doctitle[]\n:a: 1\nendif::[]\n\nifdef::a[]\n== A\nendif::[]')).toEqual(['document 0 T']);
   });
 });
 
@@ -165,8 +185,47 @@ describe('the header of a man page', () => {
     expect(attributesWith({ ...given, manname: 't', manpurpose: 'does' }, '= t(1)\n\n== Next', 'man')).toMatchObject({ mannames: 't', 'manname-title': 'NAAM' });
   });
 
+  it('counts what the title of that section sets for all below it, and its id', () => {
+    expect(titlesOf(page('== NAME {set:compat-mode:}\n\ncmd - does\n\nifdef::compat-mode[]\n:leveloffset: +1\nendif::[]'))).toEqual(['document 0 cmd(8)', 'name 1 NAME {set:compat-mode:}', 'section 2 Use']);
+    expect(idsOf(page('== NAME [[id]]\n\ncmd - does'))).toEqual(['id']);
+    expect(attributesOf(page('== NAME {counter:manx} [[id]]\n\ncmd - does'), 'man')).toMatchObject({ manx: '1', 'manname-title': 'NAME 1' });
+    expect(attributesOf(page(':sectids!:\n\n== NAME {counter:manx}\n\ncmd - does'), 'man')).toMatchObject({ manx: '1', 'manname-title': 'NAME 1' });
+  });
+
+  it.each(['\u{2028}', '\u{2029}'])('has no names in a paragraph with the character %j, which ends a line for a pattern', (character) => {
+    expect(titlesOf(page(`== NAME\n\ncmd - does${character}it`))).toEqual(['document 0 cmd(8)', 'section 1 NAME', 'section 1 Use']);
+  });
+
+  it('goes back in the file that is read alone when it finds no names, so that some lines around it are read twice or never', () => {
+    const top = '= cmd(1)\n:doctype: manpage\n\n';
+    expect(titlesOf(`${top}include::e.adoc[]\n\n== Below`, { files: { 'e.adoc': '====' } })).toEqual(['document 0 cmd(1)', 'section 1 Below']);
+    expect(titlesOf(`${top}====\n\n== Below`)).toEqual(['document 0 cmd(1)']);
+  });
+
+  it('knows the files it has looked for in vain once only', () => {
+    const structure = read('= cmd(1)\n:doctype: manpage\n\n== NAME\n\ninclude::a.adoc[leveloffset=+1]\n\n== Below', { files: { 'a.adoc': '[[id]]\n== A' } });
+    expect([structure.levelOffsets.get('a.adoc'), structure.firstTimes.size]).toEqual([1, 0]);
+    expect(structure.events.filter(({ type }) => type === 'include')).toHaveLength(1);
+  });
+
   it('is looked for through the files that are included, and read again as the body', () => {
     const files = { 'a.adoc': 'include::b.adoc[]\n\nmore', 'b.adoc': '* a\n* b' };
     expect(shownTextsOf('= t(1)\n:doctype: manpage\n\ninclude::a.adoc[]\n\nc', { files })).toEqual(['t(1)', 'a', 'b', 'more', 'c']);
+  });
+
+  it('has a first section below no title that is read twice, without the lines an include right below it has hidden', () => {
+    const files = { 'code.adoc': '----\ncode\n----', 'part.adoc': '== In\n\nw' };
+    expect(titlesOf(':doctype: manpage\n== A\ninclude::code.adoc[]\n====\n\n====\n====\n== B', { files })).toEqual(['section 1 A', 'section 1 B']);
+    expect(titlesOf(':doctype: manpage\ninclude::part.adoc[]\nx\n\n== A\n\n== B', { files })).toEqual(['section 1 In', 'section 1 B']);
+    expect(titlesOf(':doctype: manpage\n[discrete]\n== A\ninclude::code.adoc[]\n== B', { files })).toEqual(['discrete 1 A', 'section 1 B']);
+  });
+
+  it.each([
+    ['[[i]]\n=====\n\n== B', ['section 0 [[i]]', 'section 1 B'], []], [':abcd: x\n--------\n\n== B', ['section 1 :abcd: x', 'section 1 B'], []], ['// abc\n======\n\n== B', ['section 0 // abc', 'section 1 B'], []],
+    ['\n[[i]]\n=====\n\n== B', [], []], ['[[i]]\ntext\n\n== B', ['section 1 B'], ['section 1 B']], ['[abc]\n== B', ['section 1 B'], ['section 1 B']],
+  ])('has an underlined title right below its name before anchors and entries are read, but only where the page has no title: %j', (below, titles, titlesBelowTitle) => {
+    const name = '== NAME\n\ncmd - does\n\n';
+    expect(titlesOf(`:doctype: manpage\n${name}${below}`)).toEqual(['name 1 NAME', ...titles]);
+    expect(titlesOf(`= cmd(1)\n:doctype: manpage\n\n${name}${below}`)).toEqual(['document 0 cmd(1)', 'name 1 NAME', ...titlesBelowTitle]);
   });
 });

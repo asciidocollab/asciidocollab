@@ -170,7 +170,7 @@ export function buildIncludeGraphWithInheritance(
     const cutAt = new Set<string>();
 
     // Per-file region stack (the shared gating authority) — an include is walked only when every
-    // enclosing region is active, mirroring the assembler/effectiveLevelOffset so attribute
+    // enclosing region is active, mirroring the assembler so attribute
     // inheritance agrees with what the preview renders. File-local: an unbalanced if/endif in one
     // file cannot gate another.
     const regions = new ConditionalRegionStack();

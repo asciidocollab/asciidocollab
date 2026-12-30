@@ -143,6 +143,18 @@ describe('an AsciiDoc cell', () => {
     expect(read(`${table('a|{counter:n}')}\n\n{counter:n}`).shownAttributes.get('n')).toBe('2');
   });
 
+  it.each([
+    ['* t {counter:k}', true], ['* t {set:k:1}', false], ['t {counter:k}', false], ['.t {counter:k}\nx', true], ['a:: t {counter:k}', true], ['a {counter:k}:: t', true], ['!===\n! t {counter:k}\n!===', true],
+    ['!===\na! t {counter:k}\n!===', false], ['!===\na! * t {counter:k}\n!===', true], ['== t {counter:k}', true], ['* pass:a[{counter:k}]', true], [':k!:\n\n* t {counter:k}', true], ['====\n* t {counter:k}\n====', true],
+    ['* t {counter2:k}', true], ['<1> t {counter:k}', true],
+  ])('counts or not for the conditions below its table: %j', (cell, expected) => {
+    expect(titlesOf(`= D\n\n${table(`a|${cell}`)}\n\nifdef::k[]\n== Below\nendif::[]`).includes('section 1 Below')).toBe(expected);
+  });
+
+  it('counts for no condition where it is a plain one, as an item outside of a table', () => {
+    expect(titlesOf(`${table('|t {counter:k}')}\n\n* t {counter:k}\n\nifdef::k[]\n== Below\nendif::[]`)).toEqual([]);
+  });
+
   it('asks its first line alone for a directive again', () => {
     expect(shownTextsOf(table('a|ifdef::x[]\nb'))).toEqual(['b']);
   });

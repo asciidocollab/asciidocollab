@@ -41,6 +41,8 @@ export interface Reference {
   fileId: string;
   /** The reference's location within its file. */
   range: TextRange;
+  /** Whether it is a cross reference that names a file and no id, such as `xref:chapter.adoc[]`. */
+  leadsToFile?: boolean;
 }
 
 /** A definable, referenceable symbol within the project. */
@@ -53,6 +55,8 @@ export interface ProjectSymbol {
   fileId: string;
   /** The symbol definition's location. */
   range: TextRange;
+  /** Where the name itself stands, when it is not the first of its text in the range. */
+  nameRange?: TextRange;
 }
 
 /** An `include::` edge between two files in the include graph. */

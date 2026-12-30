@@ -1,7 +1,7 @@
 import { foldService, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common';
-import { computeHeadingLevels } from './asciidoc-heading-levels';
+import { documentReading } from './document-reading';
 
 /**
  * AsciiDoc folding. Beyond the original delimited-block folds
@@ -78,21 +78,15 @@ export function foldRangeForTable(node: SyntaxNode, state: EditorState): FoldRan
 /** Fold a section: a heading line down to the next same/higher-level (non-discrete) heading. */
 export function foldRangeForSection(state: EditorState, lineFrom: number): FoldRange | null {
   const lineNumber = state.doc.lineAt(lineFrom).number;
-  const headings = computeHeadingLevels(state.doc.toString());
-  const index = headings.findIndex((heading) => heading.line === lineNumber && !heading.discrete && !heading.beyondMax);
+  const headings = documentReading(state).titles.filter(({ isDiscrete, isInCell }) => !isDiscrete && !isInCell);
+  const index = headings.findIndex(({ line }) => line === lineNumber);
   if (index === -1) return null;
   const current = headings[index];
-
-  let endLine = state.doc.lines;
-  for (let next = index + 1; next < headings.length; next++) {
-    if (!headings[next].discrete && headings[next].effectiveLevel <= current.effectiveLevel) {
-      endLine = headings[next].line - 1;
-      break;
-    }
-  }
+  const next = headings.slice(index + 1).find(({ level }) => level <= current.level);
+  let endLine = next === undefined ? state.doc.lines : next.line - 1;
   while (endLine > lineNumber && state.doc.line(endLine).text.trim() === '') endLine -= 1;
   // The underline of a two-line title folds away with the body, but alone it is nothing to fold.
-  if (current.underlined && endLine <= lineNumber + 1) return null;
+  if (current.isUnderlined && endLine <= lineNumber + 1) return null;
   return rangeBetweenLines(state, lineNumber, endLine);
 }
 

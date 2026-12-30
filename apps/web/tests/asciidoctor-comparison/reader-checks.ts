@@ -77,6 +77,10 @@ function faultOf(event: core.StructureEvent, file: ReadFile): string | null {
     case 'anchor': {
       return text === event.id || text.includes('{') ? null : `stands at ${JSON.stringify(text)}`;
     }
+    // It has the place of its line, or of the part a cell has of it. The render can have made the id of a title there.
+    case 'taken': {
+      return text.trim() === '' ? 'stands at nothing' : null;
+    }
     case 'entry': {
       const name = file.at(event.namePlace);
       if (!text.startsWith(':') || (event.end.file === event.place.file && (!file.holds(event.end) || event.end.line < event.place.line))) return `stands at ${JSON.stringify(text)}`;

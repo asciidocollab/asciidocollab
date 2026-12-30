@@ -1,14 +1,8 @@
-import { attributeListOf, blockTitleOf, entryOf, fenceOf, isIndented } from '../reader/line-grammar';
+import { attributeListOf, isIndented } from '../reader/line-grammar';
 import { readAttributeList, textOf } from '../reader/attribute-list';
-import { cutStyle, keepsBlockAttributes } from './list-scope';
-import { isParagraphStyle, VERBATIM_STYLES } from '../reader/block-styles';
+import { cutStyle } from './grammar';
+import { isParagraphStyle } from '../reader/block-styles';
 import { NORMAL_SUBSTITUTIONS, resolveSubstitutions, VERBATIM_SUBSTITUTIONS, type Substitution } from '../reader/substitutions';
-
-/** The styles that make a title a heading outside the sections. */
-const DISCRETE_STYLES = new Set(['discrete', 'float']);
-
-/** The styles that leave a section what its marker says. */
-const LEVEL_STYLE_RE = /^sect\d$/;
 
 /** The style in `style#id.role%option`. */
 const styleIn = (shorthand: string): string => cutStyle(shorthand.split(/[.#%]/, 1)[0]);
@@ -68,39 +62,6 @@ export class StyleAbove {
    */
   isStyled(): boolean {
     return Boolean(this.style);
-  }
-
-  /**
-   * Whether a title below is a heading of its own, outside the sections.
-   *
-   * @returns `true` below `[discrete]`.
-   */
-  isDiscrete(): boolean {
-    return DISCRETE_STYLES.has(this.style ?? '');
-  }
-
-  /**
-   * The level of a title below. A style makes it a special section, which has at least level 1, and the abstract of a
-   * book is a chapter. An empty style is one too, but the title of a document may stand below it.
-   *
-   * @param level - What its marker and the level offset say.
-   * @param mayBeDocumentTitle - Whether no block stands above it.
-   * @param isBook - Says whether the document is a book.
-   * @returns The level the render gives it.
-   */
-  levelOf(level: number, mayBeDocumentTitle: boolean, isBook: () => boolean): number {
-    if (this.style === undefined || (this.style === '' && mayBeDocumentTitle) || this.isDiscrete() || LEVEL_STYLE_RE.test(this.style)) return level;
-    return this.style === 'abstract' && isBook() ? 1 : Math.max(1, level);
-  }
-
-  /**
-   * Whether a line below starts a paragraph that shows everything up to a blank line as it is, attribute lines too.
-   *
-   * @param line - The line, without its newline.
-   * @returns `true` below the style of a listing, literal text or a verse.
-   */
-  opensVerbatim(line: string): boolean {
-    return VERBATIM_STYLES.has(this.style ?? '') && fenceOf(line.trimEnd()) === null && blockTitleOf(line) === null && entryOf(line) === null && !keepsBlockAttributes(line) && !line.startsWith('include::');
   }
 
   /**

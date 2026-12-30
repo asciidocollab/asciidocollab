@@ -1,6 +1,6 @@
 import { partsOf, selectNumberedLines, selectTaggedLines } from './include-selection';
 import { textOf, type ListedAttributes } from './attribute-list';
-import { BYTE_ORDER_MARK, linesOf, offsetIn, partOf, withoutTrailingBlanks, type SourceLine } from './source-line';
+import { BYTE_ORDER_MARK, FileLines, offsetIn, partOf, withoutTrailingBlanks, type SourceLine } from './source-line';
 
 /** Wider indents than anybody writes are cut, so that one number cannot fill the memory. */
 const MAX_INDENT = 100;
@@ -9,10 +9,10 @@ const MAX_INDENT = 100;
  * The lines of a file as a selection counts them: with the blanks at their ends, by which a tag may be none, and with a
  * lone `\r` as a character like any other.
  */
-function countedLines(content: string, file: string): readonly SourceLine[] {
-  const all = linesOf(content, file, false);
-  const counted: SourceLine[] = content.includes('\r') ? [] : all;
-  for (const line of counted === all ? [] : all) {
+function countedLines(content: string, file: string, files: FileLines): readonly SourceLine[] {
+  const all = files.of(content, file, false);
+  const counted: SourceLine[] = [];
+  for (const line of all) {
     const above = counted.at(-1);
     if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: content.slice(above.from, line.from + line.text.length) };
     else counted.push(line);
@@ -21,15 +21,35 @@ function countedLines(content: string, file: string): readonly SourceLine[] {
   return counted;
 }
 
+/** The tags an include asks for or leaves out. */
+function namedTags(attributes: ListedAttributes): string[] {
+  const tag = textOf(attributes, 'tag');
+  return (tag === undefined ? partsOf(textOf(attributes, 'tags') ?? '') : [tag]).filter((name) => name !== '' && name !== '!');
+}
+
+/**
+ * Tells whether an include asks for some lines of a file only, by which the file is not on the page for the links to it.
+ * One that names the numbers of all lines asks for some all the same, and one for `**` does not.
+ *
+ * @param attributes - What stands between the brackets of the directive.
+ * @returns True where a part of the file is asked for.
+ */
+export function asksForPart(attributes: ListedAttributes): boolean {
+  if (attributes.has('partial-option')) return true;
+  const numbers = textOf(attributes, 'lines');
+  if (numbers !== undefined) return selectNumberedLines([], numbers) !== null;
+  const names = namedTags(attributes);
+  return names.length > 0 && !(names.includes('**') && names.every((name) => name === '**' || name === '*'));
+}
+
 /** The lines an include asks for by number or tag, or null where it asks for all of them. */
-function selectedLines(content: string, file: string, attributes: ListedAttributes): readonly SourceLine[] | null {
+function selectedLines(content: string, file: string, attributes: ListedAttributes, files: FileLines): readonly SourceLine[] | null {
   const numbers = textOf(attributes, 'lines');
   // A selection by number that names none still keeps one by tag from being asked for.
-  if (numbers !== undefined) return selectNumberedLines(countedLines(content, file), numbers);
-  const tag = textOf(attributes, 'tag');
-  const names = (tag === undefined ? partsOf(textOf(attributes, 'tags') ?? '') : [tag]).filter((name) => name !== '' && name !== '!');
+  if (numbers !== undefined) return files.once(JSON.stringify(['lines', numbers, file]), content, () => selectNumberedLines(countedLines(content, file, files), numbers));
+  const names = namedTags(attributes);
   if (names.length === 0) return null;
-  return selectTaggedLines(countedLines(content, file), names);
+  return files.once(JSON.stringify(['tags', names, file]), content, () => selectTaggedLines(countedLines(content, file, files), names));
 }
 
 /**
@@ -59,12 +79,13 @@ function withIndent(lines: readonly SourceLine[], indent: number): SourceLine[] 
  * @param file - The name its lines carry.
  * @param trims - Whether it is AsciiDoc, where the blanks at the end of a line mean nothing.
  * @param attributes - What stands between the brackets of the directive.
+ * @param files - Those whose lines are known already.
  * @returns The lines. The last is blank when a selection reaches the line break at the end of the file.
  */
-export function includedLines(content: string, file: string, trims: boolean, attributes: ListedAttributes): readonly SourceLine[] {
+export function includedLines(content: string, file: string, trims: boolean, attributes: ListedAttributes, files = new FileLines()): readonly SourceLine[] {
   // The line break at the end of a file starts no line. One that holds only blanks is a line all the same.
-  const selected = selectedLines(content, file, attributes);
-  const all = selected ?? linesOf(content, file, trims);
+  const selected = selectedLines(content, file, attributes, files);
+  const all = selected ?? files.of(content, file, trims);
   let lines = selected === null && (content === '' || /[\r\n]$/.test(content)) ? all.slice(0, -1) : all;
   if (selected !== null && trims) lines = lines.map((line) => ({ ...line, text: withoutTrailingBlanks(line.text) }));
   const [first] = lines;

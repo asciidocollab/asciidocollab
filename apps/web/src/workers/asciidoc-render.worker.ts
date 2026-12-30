@@ -3,94 +3,13 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidSettings, type MermaidSettings } from '@asciidocollab/asciidoc-core';
-import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
-import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
+import { mermaidSettings, readsAsUri, type MermaidSettings } from '@asciidocollab/asciidoc-core';
 import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
-import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
 import type { RenderRequest, RenderResult, RenderDocumentDetails, RenderTimings } from './render-protocol';
 import { SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
-
-// Asciidoctor convention: a value ending in `@` is an overridable "soft" default — an in-document
-// attribute entry of the same name may still override it. We mark every seeded inherited-scope value
-// this way so a file's own definitions win, matching the resolution model's precedence.
-const SOFT_DEFAULT_SUFFIX = '@';
-
-/**
- * Build the resolved inherited attribute scope for the open file, anchored to the project main file,
- * as Asciidoctor seed attributes. Each value is marked as an overridable soft-default (trailing `@`)
- * so an in-document entry can still override it. Returns an empty object when there is no root
- * (standalone) or the inputs are missing — in which case rendering falls back to current behavior.
- *
- * File ids here are project-relative paths: `readContent` reads from the `files` map and
- * `resolveInclude` confines every (user-controlled) target through {@link resolveSandboxedPath}
- * (Constitution IX) and only resolves to a path actually present in the snapshot.
- */
-function seedAttributesFromScope(
-  rootFileId: string | null | undefined,
-  openFileId: string | undefined,
-  files: Record<string, string> | undefined,
-  projectAttributes: Readonly<Record<string, string>> = {},
-): Record<string, string> {
-  if (rootFileId === undefined || rootFileId === null || openFileId === undefined || files === undefined) {
-    return {};
-  }
-  const readContent = (path: string): string | null => files[path] ?? null;
-  const resolveInclude = (from: string, target: string): string | null => {
-    if (readsAsUri(target)) return null;
-    const resolved = resolveSandboxedPath(from, target);
-    return resolved.ok && files[resolved.path] !== undefined ? resolved.path : null;
-  };
-  // Seed the render intrinsics and the project's render options into the GATING scope so a conditional
-  // region resolves the same way the assembler and the render decide it (`ifdef::backend-html5[]`
-  // active, an `ifeval` on a project `doctype`) — the inherited values themselves are unaffected by the
-  // seed (#4).
-  const gating = renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, renderOptionAttributes(projectAttributes));
-  const scope = resolveAttributeScope({ rootFileId, fileId: openFileId, readContent, resolveInclude, seedAttributes: gating });
-  // The root file's own header attributes are parsed by Asciidoctor from the rendered source, so only
-  // a genuinely inherited scope needs seeding. Seed nothing for the root (origin 'root') / standalone.
-  if (scope.origin !== 'inherited') return {};
-  const seeded: Record<string, string> = {};
-  // `leveloffset` is NOT part of `scope.values` (it is engine-reserved — stripped at the value
-  // boundary): the resolved scope holds a file's END-of-document attribute state, but `:leveloffset:`
-  // is position-dependent and cumulative, so its end value (e.g. a trailing `:leveloffset: +10`) is
-  // meaningless — and disastrous — as a GLOBAL document attribute (it would shift every section from
-  // the start of the render, pushing them past h6 so no headings render). Seed instead the offset in
-  // effect at the file's INCLUDE POINT, resolved by the single offset authority `effectiveLevelOffset`
-  // — combining include-EDGE `leveloffset=` options AND the attribute-form `:leveloffset:` (relative
-  // `+N`/`-N` OR absolute `N`) an ancestor declares above the include, with the same conditional
-  // gating the assembler uses. The result is an ABSOLUTE integer: the total offset already in effect at
-  // the include point. It is seeded as a global attribute, so the open file's OWN top-level sections
-  // render at that inherited depth, and the include assembler returns to it below an include with a level
-  // offset. The file's own in-document `:leveloffset:` entries then shift further, in document order.
-  // Marked overridable (`@`).
-  const inheritedOffset = effectiveLevelOffset({
-    rootFileId,
-    fileId: openFileId,
-    readContent,
-    resolveInclude,
-    seedAttributes: gating,
-  });
-  if (inheritedOffset !== 0) seeded.leveloffset = `${inheritedOffset}${SOFT_DEFAULT_SUFFIX}`;
-  // Seed the WHOLE resolved scope with no allow-list filtering, so the full inherited family flows
-  // through as native document attributes: `idprefix`/`idseparator` (auto-ID generation),
-  // `xrefstyle` (cross-reference text), and the caption/label/signifier family — `table-caption`,
-  // `figure-caption`, `example-caption`, admonition `*-caption`, `appendix-caption`, `toc-title`,
-  // `chapter-signifier`, `part-signifier`, `section-refsig`, `version-label`, `last-update-label`
-  // — plus `sectnums`/`toc` etc. The resolution model already enforces AsciiDoc
-  // unset/empty semantics: an unset attribute (`:name!:`) is deleted from `scope.values` and so is
-  // simply never seeded (label removed), while an EMPTY value (`:name:`) is a real entry kept as ''.
-  // The `@` soft-default suffix on an empty value yields the literal '@', which Asciidoctor treats
-  // exactly like an empty in-document caption (blank prefix, auto-number retained) — i.e. the suffix
-  // does NOT corrupt empty-value semantics.
-  for (const [name, value] of scope.values) {
-    seeded[name] = value + SOFT_DEFAULT_SUFFIX;
-  }
-  return seeded;
-}
 
 // Diagram block styles that render natively on-screen (main thread), mapped to the engine name the
 // preview dispatches on. `vega-lite` normalizes to `vegalite` so `data-diagram-engine` stays within the
@@ -1019,7 +938,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
   const stillWanted = (): boolean => ordinal === renderOrdinals.get(stream);
   // `renderId` is read out and echoed back untouched: it means nothing here, and everything to the
   // holder that has to say which consumer this reply belongs to. See its declaration.
-  const { requestId, renderId, content, imagesDir, mainPath, files, rootFileId, openFileId, showIncludes, projectAttributes, sourceLineHints } =
+  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints } =
     event.data;
   // Absent means on: the preview is the dominant caller and navigates by these, so a request that says
   // nothing gets the behaviour it has always had. An export opts out explicitly.
@@ -1030,8 +949,8 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // asset endpoint; absolute-URL targets are left untouched by Asciidoctor.
     //
     // Section numbering & TOC across includes: `sectnums`/`sectnumlevels`
-    // and `toc`/`toclevels` are NOT special-cased here — they ride through the full inherited-scope
-    // seeding below (`seedAttributesFromScope`, no allow-list filtering). Combined with the assembler's
+    // and `toc`/`toclevels` are NOT special-cased here — they are among the attributes
+    // of `place` as all others are. Combined with the assembler's
     // `:leveloffset:` set/restore entries, Asciidoctor natively numbers sections and builds the
     // TOC over the ASSEMBLED, offset-adjusted structure: two `leveloffset=+1` chapters number
     // continuously (1, 2) and the TOC lists them at their effective (offset) levels. Embedded output
@@ -1046,12 +965,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // or the inherited scope), so both engines share one image base. The resulting project-relative
     // `<img src>` targets are mapped onto the authenticated image endpoint after conversion (see
     // `rewriteImageSources`). Empty seed ⇒ current standalone/root behavior preserved.
-    // The open file's inherited scope, with the level offset of its include point as `:leveloffset:`, at
-    // which its content is rendered when previewed on its own. Empty for a root or standalone document.
-    const scopeSeed = seedAttributesFromScope(rootFileId, openFileId, files, projectAttributes);
-    // The project's render options sit at the base, so the inherited scope and the document's header both
+    // The project's render options sit at the base, so what holds at the open file's place and its own header both
     // override them. The checks that expand includes outside this worker build theirs the same way.
-    const attributes = htmlRenderAttributes(projectAttributes, scopeSeed);
+    const attributes = htmlRenderAttributes(projectAttributes, place?.attributes);
     // When a main file + its tree's contents are supplied, assemble the include tree (sandbox-
     // confined) and render that; otherwise render the open file's content unchanged so the
     // default preview keeps exact source-line mapping for scroll-sync (Constitution VIII). The

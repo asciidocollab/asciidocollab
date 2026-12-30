@@ -6,9 +6,6 @@ const BASIC: readonly Substitution[] = ['specialcharacters'];
 /** What Asciidoctor does to text that is no code: everything but callouts. */
 export const NORMAL_SUBSTITUTIONS: readonly Substitution[] = ['specialcharacters', 'quotes', 'attributes', 'replacements', 'macros', 'post_replacements'];
 
-/** What it does to titles, where attribute references are replaced later. */
-export const TITLE_SUBSTITUTIONS: readonly Substitution[] = ['specialcharacters', 'quotes', 'replacements', 'macros', 'attributes', 'post_replacements'];
-
 /** What it does to code. */
 export const VERBATIM_SUBSTITUTIONS: readonly Substitution[] = ['specialcharacters', 'callouts'];
 

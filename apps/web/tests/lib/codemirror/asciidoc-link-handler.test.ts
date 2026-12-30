@@ -1,6 +1,7 @@
 import { createLinkHandler, xrefHoverPreview, type LinkClick } from '@/lib/codemirror/asciidoc-link-handler';
 import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { EditorView } from '@codemirror/view';
+import { projectOf } from './helpers/project-of';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 
 type MockView = Pick<EditorView, 'state' | 'posAtCoords'>;
@@ -498,6 +499,8 @@ describe('createLinkHandler — xref go-to-definition', () => {
   const PATH_OF: Record<string, string> = { open: 'open.adoc', other: 'other.adoc' };
   const PATH_TO_ID: Record<string, string> = { 'open.adoc': 'open', 'other.adoc': 'other' };
 
+  const HERE = { content: FILES.open.content, line: 4 };
+
   function openIndex() {
     return buildProjectSymbolIndex(
       'open',
@@ -585,23 +588,36 @@ describe('createLinkHandler — xref go-to-definition', () => {
 
   test('xrefHoverPreview describes a cross-file definition location', () => {
     const line = 'xref:remote[]';
-    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, openIndex());
+    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, openIndex(), HERE);
     expect(preview).toEqual({ text: 'other.adoc · line 2', from: 0, to: line.length });
+  });
+
+  test('of two titles with one name, the one on the page of this line is the definition', () => {
+    const open = 'ifdef::draft[]\n[#use]\n== Use of the draft\nendif::[]\n\nifndef::draft[]\n[#use]\n== Use\n\nSee <<use>>.\nendif::[]\n';
+    const index = projectOf({ 'open.adoc': open });
+    expect(xrefHoverPreview('See <<use>>.', 7, index, { content: open, line: 10 })?.text).toBe('Definition in this file · line 8');
+    // A text that is newer than the index: its line numbers count.
+    expect(xrefHoverPreview('See <<use>>.', 7, index, { content: `\n\n${open}`, line: 12 })?.text).toBe('Definition in this file · line 10');
+  });
+
+  test('a name that is not on the page of this line, but in the project, still leads there', () => {
+    const index = projectOf({ 'main.adoc': '[[intro]]\nIntro.\n', 'open.adoc': 'See <<intro>>.\n' }, { open: 'open.adoc' });
+    expect(xrefHoverPreview('See <<intro>>.', 7, index, { content: 'See <<intro>>.\n', line: 1 })?.text).toBe('main.adoc · line 1');
   });
 
   test('xrefHoverPreview marks a same-file definition', () => {
     const line = 'See <<local>> here.';
-    const preview = xrefHoverPreview(line, line.indexOf('local') + 1, openIndex());
+    const preview = xrefHoverPreview(line, line.indexOf('local') + 1, openIndex(), HERE);
     expect(preview?.text).toBe('Definition in this file · line 3');
   });
 
   test('xrefHoverPreview reports an unknown cross-reference', () => {
     const line = '<<missing>>';
-    expect(xrefHoverPreview(line, 3, openIndex())?.text).toBe('Unknown cross-reference: missing');
+    expect(xrefHoverPreview(line, 3, openIndex(), HERE)?.text).toBe('Unknown cross-reference: missing');
   });
 
   test('xrefHoverPreview returns null when the cursor is not over an xref', () => {
-    expect(xrefHoverPreview('plain text', 2, openIndex())).toBeNull();
+    expect(xrefHoverPreview('plain text', 2, openIndex(), HERE)).toBeNull();
   });
 
   test('a malformed percent-encoded include path falls back to the raw path (decode catch)', () => {
@@ -626,7 +642,7 @@ describe('createLinkHandler — xref go-to-definition', () => {
       () => null,
     );
     const line = 'xref:remote[]';
-    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, index);
+    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, index, HERE);
     expect(preview?.text).toBe('Definition · line 2');
   });
 });

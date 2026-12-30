@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FilesystemYjsStateStore } from '../../../src/persistence/storage/filesystem-yjs-state-store';
@@ -43,6 +43,23 @@ describe('FilesystemYjsStateStore', () => {
     const error = outcome.error as NodeJS.ErrnoException;
     expect(error.code).toBe('EISDIR');
     expect(error.syscall).toBe('read');
+  });
+
+  it('stamps a state with another value after each save, and the time of the last', async () => {
+    expect(await store.stamp(projectId, yjsStateId)).toBeNull();
+    const start = Date.now();
+    await store.save(projectId, yjsStateId, state);
+    const first = await store.stamp(projectId, yjsStateId);
+    expect(await store.stamp(projectId, yjsStateId)).toEqual(first);
+    // The clock of a file system may tick every few milliseconds only.
+    expect(first!.changedAt).toBeGreaterThanOrEqual(start - 50);
+    await store.save(projectId, yjsStateId, Buffer.from([1, 2, 3, 4, 5, 6]));
+    expect(await store.stamp(projectId, yjsStateId)).not.toEqual(first);
+  });
+
+  it('does not take a state it can not look at for none', async () => {
+    await writeFile(path.join(storageRoot, projectId.value), 'in the way');
+    await expect(store.stamp(projectId, yjsStateId)).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 
   it('save then load roundtrip', async () => {

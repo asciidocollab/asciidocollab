@@ -4,7 +4,7 @@ import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index'
 import { usePrintTheme } from '@/hooks/use-print-theme';
 import { resolveProjectTheme } from '@/lib/print-preview/resolve-project-theme';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
-import { assembleOutline, mapOutlinePresence } from '@/lib/outline';
+import { mapOutlinePresence } from '@/lib/outline';
 import {
   buildAssembledLineToSource,
   buildAssembledScrollContext,
@@ -23,8 +23,8 @@ import type { SearchResultTarget } from '@/components/editor/search-view';
 import type { PreviewStyleValue, OutlineScope } from '@/hooks/use-editor-preferences';
 import { buildProjectSnapshot, type SnapshotFile } from '@/lib/pdf/build-project-snapshot';
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
-import { htmlIncludeSeed, htmlRenderAttributes, pdfIncludeSeed } from '@/lib/asciidoc/render-start-attributes';
-import { withAppRenderDefaults } from '@/lib/asciidoc/render-app-defaults';
+import { htmlIncludeSeed, htmlRenderAttributes, pdfIncludeSeed, placeOf } from '@/lib/asciidoc/render-start-attributes';
+import { projectAttributesOf } from '@/lib/asciidoc/render-app-defaults';
 import { collectReferencedAssetPaths, type ImageAttributesAt } from '@/lib/pdf/collect-referenced-assets';
 import { useProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import { useProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
@@ -38,7 +38,6 @@ import { projectFileReader } from '@/lib/asciidoc/diagram-config';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import {
   resolveRenderAttributes,
-  SOFT_DEFAULT_SUFFIX,
   stripSoftDefault,
   DEFAULT_HTML_EXPORT_PACKAGING,
   DEFAULT_HTML_EXPORT_THEME,
@@ -71,7 +70,7 @@ interface DocumentLoadFailure {
  * @returns The message, or null when every file arrived.
  */
 function documentLoadMessage(load: DocumentLoad): string | null {
-  if (load.overtaken) return "The project's files kept changing while the document was loaded. Nothing was exported; try again.";
+  if (load.incomplete) return "The project's files could not be loaded completely. Nothing was exported; try again.";
   if (!load.fileListRead) {
     return "The project's file list could not be loaded, so the files the document includes cannot be found. Nothing was exported; try again.";
   }
@@ -151,19 +150,11 @@ export function useEditorRenderPipeline({
   handleLineClick,
   pendingXrefLine,
 }: UseEditorRenderPipelineOptions) {
-  // Level offset the open file inherits from its include ancestors; 0 until the index
-  // resolves it or when the file is the tree root. Re-evaluates heading levels on main-file change.
-  const editorInheritedOffset = projectIndex && selectedFile ? projectIndex.inheritedOffset(selectedFile.nodeId) : 0;
   // Attributes the open file inherits from the documents that include it; empty until the
   // index resolves them or when the file is the tree root. Seeds the `{attr}` collapse-to-value
   // display so cross-document references render their value.
   const editorInheritedAttributes =
     projectIndex && selectedFile ? projectIndex.inheritedAttributes(selectedFile.nodeId) : undefined;
-  // The open file's RESOLVED cross-document scope (inherited + own definitions): drives the editor's
-  // known-vs-unknown `{name}` highlighting so a reference resolving in a parent/included file marks
-  // as known. Recomputed when the index rebuilds (live).
-  const editorResolvedScope =
-    projectIndex && selectedFile ? resolvedScopeOf(selectedFile.nodeId) : undefined;
   // Render the assembled main document (includes inlined) only while the open file IS the
   // configured main file. Editing an included child still previews that child standalone with exact
   // source-line scroll-sync. (When the main file itself has content after an include, scroll-sync to
@@ -227,22 +218,10 @@ export function useEditorRenderPipeline({
   // Project-level render configuration: the options a project applies to every render. Resolved to an
   // attribute map (soft-defaults, so a document header still wins) plus the extra project-relative font
   // directories to append to the PDF font search path.
-  const projectRenderAttributes = useMemo(() => {
-    const resolved = resolveRenderAttributes(renderConfig);
-    // The project's own "Language" setting (which drives the editor spell checker) is ALSO the render
-    // `lang` here, so the PDF/HTML output localizes to it — one language control, not two. Soft-
-    // defaulted (`@`) and seeded first so a document `:lang:` header still overrides it.
-    const configured =
-      projectLanguage === null || projectLanguage === ''
-        ? resolved.attributes
-        : { lang: `${projectLanguage}${SOFT_DEFAULT_SUFFIX}`, ...resolved.attributes };
-    // Then the app's own render defaults UNDERNEATH all of it (`icons=font`, so admonitions get icons
-    // in every project and not just in one whose header declares `:icons:`). This is the single seam
-    // every real render passes through — the HTML preview and export take this map as
-    // `projectAttributes`, the PDF preview and export take it as the snapshot's attribute seed — so
-    // the four of them cannot disagree about it. See render-app-defaults.ts for why it lives here.
-    return { ...resolved, attributes: withAppRenderDefaults(configured) };
-  }, [renderConfig, projectLanguage]);
+  const projectRenderAttributes = useMemo(() => ({
+    ...resolveRenderAttributes(renderConfig),
+    attributes: projectAttributesOf(renderConfig, projectLanguage),
+  }), [renderConfig, projectLanguage]);
 
   // The render root's own resolved attributes (it inherits none), layered OVER the project render-config
   // defaults so the exported PDF and the on-screen preview share one seed and a document header still
@@ -315,6 +294,12 @@ export function useEditorRenderPipeline({
     // liveOverlayContent + reachableDocVersion are the same edit/content signals that refresh the render,
     // so a newly-added (or removed) include that changes reachability re-evaluates this.
   }, [previewOpen, previewRootPath, previewOpenPath, getProjectFiles, mainDocumentSeed, liveOverlayContent, reachableDocVersion]);
+
+  // What holds at the open file's place in the main document, for a preview of that file alone.
+  const previewPlace = useMemo(
+    () => (previewOpen && projectIndex && selectedFile && !openFileOutsideMainTree ? placeOf(projectIndex, selectedFile.nodeId, projectRenderAttributes.attributes) : undefined),
+    [previewOpen, projectIndex, selectedFile, openFileOutsideMainTree, projectRenderAttributes],
+  );
 
   // The live PREVIEW's render root diverges from the export root ONLY when the open file is outside the
   // main document's tree: then it is previewed as its own main document (root + attribute scope = the open
@@ -728,40 +713,16 @@ export function useEditorRenderPipeline({
     [handleDiagnosticLocation],
   );
 
-  // Full-document outline (feature 032): assemble across include directives when a main file is
-  // configured and the open file is reachable. `getProjectFiles()` overlays the open file's live
-  // content (once its editor has produced it — see `liveOverlayContent`) so in-progress edits are
-  // reflected. Depends on liveOverlayContent (open-file edit), previewOpenPath (open-file change),
-  // and previewRootPath (main-file change).
-  const assembledOutlineResult = useMemo(() => {
-    if (!previewRootPath || !previewOpenPath || !selectedFile) return null;
-    if (outlineScope === 'current') return null; // skip assembly when user wants current-file only
-    // Skip assembly until the file tree is loaded enough to resolve file IDs. Without this guard,
-    // fileIdForPath falls back to the path string, making isOpenFile comparisons always false and
-    // routing every outline heading click through handleNavigateToFile instead of revealLine.
-    if (!fileIdForPath(previewOpenPath)) return null;
-    const files = getProjectFiles();
-    return assembleOutline({
-      rootPath: previewRootPath,
-      openFilePath: previewOpenPath,
-      openFileId: selectedFile.nodeId,
-      readFile: (path: string) => files[path] ?? null,
-      fileIdForPath: (path: string) => fileIdForPath(path) ?? path,
-      gatingAttributes: mainDocumentSeed,
-      scopePreference: 'full',
-    });
-    // `projectIndex` is included so a rebuild that asynchronously fetches a reachable file's content
-    // (e.g. The included file's text arrives after a reload, or a collaborator's live edit lands)
-    // re-runs this memo against the now-populated `getProjectFiles()` snapshot. Without it the memo
-    // would keep the stale assembly because `getProjectFiles` is referentially stable.
-  }, [previewRootPath, previewOpenPath, selectedFile, liveOverlayContent, getProjectFiles, fileIdForPath, projectIndex, mainDocumentSeed, reachableDocVersion, outlineScope]);
+  // Full-document outline (feature 032): that of the main file, with all it includes, as the render on screen shows
+  // it. There is none as long as the document does not have the open file.
+  const fullOutline = useMemo(() => {
+    if (outlineScope === 'current' || !mainFile || !selectedFile || !projectIndex) return null;
+    const content = liveOverlayContent ?? projectIndex.getContent(selectedFile.nodeId) ?? '';
+    return projectIndex.book.outline(selectedFile.nodeId, content, previewOpen && previewMode === 'pdf' ? mainDocumentSeed : null);
+  }, [outlineScope, mainFile, selectedFile, projectIndex, liveOverlayContent, previewOpen, previewMode, mainDocumentSeed]);
 
-  // Resolve outline entries and effective scope: prefer the assembled full outline when available
-  // (scope='full'), otherwise use the CM6 single-file entries (current scope).
-  const outlineEntriesRaw: SectionOutlineEntry[] =
-    assembledOutlineResult?.scope === 'full' ? assembledOutlineResult.entries : cmOutlineEntries;
-  const outlineEffectiveScope: 'full' | 'current' =
-    assembledOutlineResult?.scope === 'full' ? 'full' : 'current';
+  const outlineEntriesRaw: SectionOutlineEntry[] = fullOutline ?? cmOutlineEntries;
+  const outlineEffectiveScope: 'full' | 'current' = fullOutline === null ? 'current' : 'full';
 
   // Keep the outline array identity STABLE when a rebuild produces a value-equal result. The assembled
   // outline is recomputed on every symbol-index rebuild (keystrokes, reachable-doc changes, a file
@@ -821,13 +782,12 @@ export function useEditorRenderPipeline({
   const showPreview = openFilePreviewable;
 
   return {
-    editorInheritedOffset,
     editorInheritedAttributes,
-    editorResolvedScope,
     previewMainPath,
     previewRootPath,
     previewOpenPath,
     openFileOutsideMainTree,
+    previewPlace,
     assetCache,
     auxiliaryTextCache,
     readProjectFile,

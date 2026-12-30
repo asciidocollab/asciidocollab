@@ -1,5 +1,9 @@
 import { isCommentFence } from './line-grammar';
 import { isBlank, partOf, type SourceLine } from './source-line';
+import { LINES_IN_STEP } from './steps';
+
+/** How many directives are read before something else can happen. */
+const DIRECTIVES_AT_ONCE = 64;
 
 /** Where a reader takes its lines from: a list of them, or files with includes and conditions. */
 export interface LineSource {
@@ -9,6 +13,13 @@ export interface LineSource {
    * @returns The next one, or undefined at the end.
    */
   next(): SourceLine | undefined;
+  /**
+   * Hands out the next line if it is not too far away: any number of directives can stand before it.
+   *
+   * @param count - How many lines to look at.
+   * @returns The line, undefined at the end, or null where more have to be looked at.
+   */
+  nextWithin(count: number): SourceLine | null | undefined;
   /**
    * Looks ahead without deciding a directive.
    *
@@ -30,9 +41,9 @@ export interface LineSource {
   /**
    * Remembers the place.
    *
-   * @returns What goes back to it.
+   * @returns What goes back to it, given the lines that were handed out since and not used, in their order.
    */
-  save(): () => void;
+  save(): (held: readonly SourceLine[]) => void;
   /**
    * Undoes an escape.
    *
@@ -55,6 +66,10 @@ export class LineList implements LineSource {
 
   next(): SourceLine | undefined {
     return this.lines[this.at++];
+  }
+
+  nextWithin(): SourceLine | undefined {
+    return this.next();
   }
 
   peekAsWritten(): SourceLine | undefined {
@@ -114,7 +129,7 @@ export interface TakenLines {
 
 /** Hands out lines one at a time and takes back those that belong to someone else (`Reader` of Asciidoctor). */
 export class LineReader {
-  /** The lines handed back, the next one at the end. */
+  /** The lines handed back and those only looked at, the next one at the end. */
   private held: SourceLine[] = [];
 
   /**
@@ -147,6 +162,18 @@ export class LineReader {
   }
 
   /**
+   * Gets the next line ready, for {@link LineReader.peek} and all others.
+   *
+   * @returns False where that takes longer, to be asked again.
+   */
+  isReady(): boolean {
+    if (this.held.length > 0) return true;
+    const next = this.source.nextWithin(DIRECTIVES_AT_ONCE);
+    if (next) this.held.push(next);
+    return next !== null;
+  }
+
+  /**
    * Takes lines back, to hand them out again.
    *
    * @param lines - The next ones, in their order.
@@ -156,21 +183,19 @@ export class LineReader {
   }
 
   /**
-   * Takes back the attribute lines below a term once the line below them has been looked at. Where that is an escaped
-   * directive, Asciidoctor takes the first character off the first of them in place of the backslash.
+   * Takes back the attribute lines below a term, or a discrete title, once the line below them has been looked at. Where
+   * that is an escaped directive, Asciidoctor takes the first character off the first of them in place of the backslash.
    *
-   * @param lines - The attribute lines, in their order.
+   * @param lines - The lines, in their order.
    * @param next - The line below them, which is the next one.
+   * @returns The first of them, as it is now.
    */
-  putBackAbove(lines: readonly SourceLine[], next: SourceLine): void {
-    const [first, ...others] = lines;
+  putBackAbove(lines: readonly SourceLine[], next: SourceLine): SourceLine {
     const escaped = this.source.withEscape(next);
-    if (escaped === null) {
-      this.putBack(lines);
-      return;
-    }
-    this.held[this.held.length - 1] = escaped;
-    this.putBack([partOf(first, 1), ...others]);
+    const first = escaped === null ? lines[0] : partOf(lines[0], 1);
+    if (escaped !== null) this.held[this.held.length - 1] = escaped;
+    this.putBack([first, ...lines.slice(1)]);
+    return first;
   }
 
   /**
@@ -191,9 +216,19 @@ export class LineReader {
     const held = [...this.held];
     const goBack = this.source.save();
     return () => {
+      goBack(this.held.toReversed());
       this.held = held;
-      goBack();
     };
+  }
+
+  /** The next line, where it is the only one that was taken from the source and not handed out for good. */
+  get onlyHeld(): SourceLine | null {
+    return this.held.length === 1 ? this.held[0] : null;
+  }
+
+  /** Whether every line that was taken from the source is gone. */
+  get isEmpty(): boolean {
+    return this.held.length === 0;
   }
 
   /**
@@ -209,6 +244,20 @@ export class LineReader {
       skipped.push(line);
     }
     return null;
+  }
+
+  /**
+   * Goes to the next line that is not blank, some thousand lines at a time.
+   *
+   * @returns False where it has not come there yet.
+   */
+  skipsBlankLines(): boolean {
+    for (let count = 0; count < LINES_IN_STEP; count++) {
+      if (!this.isReady()) return false;
+      if (this.held.at(-1)?.text !== '') return true;
+      this.held.pop();
+    }
+    return false;
   }
 
   /** Takes the comment lines and blocks of comment that stand here, up to the first line that is something else. */
@@ -247,24 +296,62 @@ export class LineReader {
    * @returns The lines.
    */
   takeUntil(limit: LineLimit): TakenLines {
-    const lines: SourceLine[] = [];
-    const comments: SourceLine[] = [];
+    const taking = this.taking(limit);
+    while (!taking.goOn());
+    return taking;
+  }
+
+  /**
+   * Starts to do the same some thousand lines at a time.
+   *
+   * @param limit - Where to stop.
+   * @returns What takes them.
+   */
+  taking(limit: LineLimit): LineTaking {
     if (limit.isAsWritten) this.source.readAsWritten(true);
-    let last: SourceLine | undefined;
-    for (let line = this.take(); line !== undefined; line = this.take()) {
-      if (limit.terminator === undefined ? this.stopsAt(line, limit, lines.length > 0) : line.text === limit.terminator && !line.isJoint) {
-        last = line;
-        break;
+    return new LineTaking(this, limit, (last) => {
+      if (limit.isAsWritten) this.source.readAsWritten(false);
+      if (last === undefined || limit.terminator !== undefined || (limit.takesBlank && isBlank(last))) return;
+      if (limit.isAsWritten && this.held.length === 0) this.source.takeBack(last);
+      else this.held.push(last);
+    });
+  }
+}
+
+/** Takes the lines of one block. */
+export class LineTaking implements TakenLines {
+  readonly lines: SourceLine[] = [];
+  readonly comments: SourceLine[] = [];
+  last: SourceLine | undefined = undefined;
+
+  /**
+   * Starts without any.
+   *
+   * @param reader - Hands them out.
+   * @param limit - Where to stop.
+   * @param finish - Told of the line that has stopped it, once.
+   */
+  constructor(private readonly reader: LineReader, private readonly limit: LineLimit, private readonly finish: (last: SourceLine | undefined) => void) {}
+
+  /**
+   * Takes some thousand lines.
+   *
+   * @returns Whether these were the last ones.
+   */
+  goOn(): boolean {
+    const { reader, limit, lines, comments } = this;
+    for (let count = 0; count < LINES_IN_STEP; count++) {
+      if (!reader.isReady()) return false;
+      const line = reader.take();
+      if (line === undefined || (limit.terminator === undefined ? this.stopsAt(line, limit, lines.length > 0) : line.text === limit.terminator && !line.isJoint)) {
+        this.last = line;
+        this.finish(line);
+        return true;
       }
       const isComment = line.text.startsWith('//') && !line.text.startsWith('///') && !limit.keepsComments;
       (isComment ? comments : lines).push(line);
     }
-    if (limit.isAsWritten) this.source.readAsWritten(false);
-    if (last !== undefined && limit.terminator === undefined && !(limit.takesBlank && isBlank(last))) {
-      if (limit.isAsWritten && this.held.length === 0) this.source.takeBack(last);
-      else this.held.push(last);
-    }
-    return { lines, comments, last };
+    return false;
   }
 
   private stopsAt(line: SourceLine, limit: LineLimit, hasLines: boolean): boolean {

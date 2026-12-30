@@ -146,7 +146,7 @@ describe('one line taken by itself, compared with the patterns of Asciidoctor', 
 
   it('takes the anchor off the end of a title', () => {
     expect(disagreements([' [[', ']]', 'a', ',', ' ', '\\', String.raw` \[[`], 6, foundTitleAnchor, expectedTitleAnchor, 'T')).toEqual([]);
-    expect(anchorAtEndOf('Title [[id,Text]]')).toEqual({ id: 'id', start: 8, title: 'Title' });
+    expect(anchorAtEndOf('Title [[id,Text]]')).toEqual({ id: 'id', reference: 'Text', start: 8, title: 'Title' });
   });
 
   it('knows the items of all lists', () => {

@@ -28,6 +28,7 @@ import type {
   SessionToReport,
   SuggestionApplicationOutcome,
   VersionedContent,
+  CurrentText,
 } from '@asciidocollab/domain';
 
 /**
@@ -82,16 +83,13 @@ function rangeFromWire(value: unknown): Uint8Array | null {
 /**
  * Builds the wire shape of an edit anchor.
  *
- * @param anchor - Lines, section, occurrence, or an anchor that followed the text.
+ * @param anchor - Lines, occurrence, or an anchor that followed the text.
  * @returns The JSON anchor of the internal contract.
  */
 function anchorToWire(anchor: LiveEditAnchor): JsonRecord {
   switch (anchor.kind) {
     case 'lines': {
       return { lines: [anchor.from, anchor.to] };
-    }
-    case 'section': {
-      return { section: anchor.id };
     }
     case 'occurrence': {
       return { occurrence: { text: anchor.text, n: anchor.n } };
@@ -194,6 +192,30 @@ export function versionedContentFromWire(body: unknown): VersionedContent | null
   if (!isRecord(body) || !isCount(body.version)) return null;
   if (typeof body.content !== 'string' && body.content !== null) return null;
   return { content: body.content, version: body.version };
+}
+
+/**
+ * Reads the answer to a request for the texts of many documents.
+ *
+ * @param body - The parsed JSON body.
+ * @param asked - The documents asked for, each with the token of the text the caller has.
+ * @returns What it says of each document; one that is not in it is to be asked for again. Null when malformed.
+ */
+export function currentTextsFromWire(body: unknown, asked: ReadonlyMap<string, string | null>): Map<string, CurrentText> | null {
+  if (!isRecord(body) || !isRecord(body.texts)) return null;
+  const texts = new Map<string, CurrentText>();
+  for (const [id, text] of Object.entries(body.texts)) {
+    const have = asked.get(id);
+    if (have === undefined) return null;
+    if (text === null) texts.set(id, { kind: 'none' });
+    else if (text === 'unreadable') texts.set(id, { kind: 'unreadable' });
+    else if (!isRecord(text) || typeof text.token !== 'string') return null;
+    else if (typeof text.content === 'string') texts.set(id, { kind: 'text', token: text.token, content: text.content });
+    // Without a text it has to be the one the caller has.
+    else if (text.content === undefined && text.token === have) texts.set(id, { kind: 'known' });
+    else return null;
+  }
+  return texts;
 }
 
 /**

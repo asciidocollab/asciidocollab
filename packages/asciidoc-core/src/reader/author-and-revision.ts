@@ -1,7 +1,6 @@
-const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
 /** The characters JavaScript takes for the end of a line, which the `.` of a pattern does not match. */
 const INNER_BREAKS = ['\r', '\u{2028}', '\u{2029}'] as const;
-const NAME = new RegExp(String.raw`^[${WORD}][${WORD}\-'.]*$`, 'u');
+const NAME = /^[\p{Alphabetic}\p{N}\p{Pc}][\p{Alphabetic}\p{N}\p{Pc}\-'.]*$/u;
 
 /** The parts of a name: the first, and as far as there are any the middle and the last one. */
 interface AuthorName {

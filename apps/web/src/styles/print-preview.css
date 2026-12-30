@@ -282,6 +282,25 @@
   margin-bottom: var(--print-heading-6-margin-bottom, 14.4px);
 }
 
+/* `<h7>` and deeper, which the preview writes as an element that HTML has. */
+.asciidoc-preview-content[data-preview-style="print"] div[role="heading"] {
+  font-family: var(--print-heading-7-font-family, var(--print-base-font-family, "Noto Serif")), serif;
+  font-size: var(--print-heading-7-font-size, 14px);
+  color: var(--print-heading-7-font-color, var(--print-base-font-color, #333333));
+  font-weight: var(--print-heading-7-font-weight, 700);
+  font-style: var(--print-heading-7-font-style, normal);
+  line-height: var(--print-heading-7-line-height, 19.04px);
+  text-align: var(--print-heading-7-text-align, left);
+  --face-ascender: var(--print-heading-7-face-ascender, var(--print-base-face-ascender, 1.068));
+  --face-descender: var(--print-heading-7-face-descender, var(--print-base-face-descender, 0.292));
+  --line-top-gap: var(--print-heading-7-line-top-gap, 0px);
+  --line-bottom-gap: var(--print-heading-7-line-bottom-gap, 4.088px);
+  --metric-font-family: var(--print-heading-7-metric-font-family, "Noto Serif·print-metrics"),
+    var(--print-heading-7-font-family, var(--print-base-font-family, "Noto Serif")), serif;
+  margin-top: var(--print-heading-7-margin-top, 6.4px);
+  margin-bottom: var(--print-heading-7-margin-bottom, 14.4px);
+}
+
 
 /* A `h1` is TWO headings, and only one of them is the document title.
    Asciidoctor writes a level-0 section — a PART, in book doctype — as `<h1 class="sect0">`
@@ -958,7 +977,7 @@
 
    Not on `li`: its `::before` is the list marker. A list item's first baseline is therefore still
    the browser's, which is a known gap rather than an oversight — see the marker rules below. */
-.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6)::before,
+.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"]))::before,
 .asciidoc-preview-content[data-preview-style="print"] p::before,
 /* The two constructs Asciidoctor does NOT wrap in a `<p>` and that this model still covers. A
    description-list term is written `<dt class="hdlist1">term</dt>`, and the contents heading is
@@ -1079,12 +1098,12 @@
   font-weight: var(--print-kbd-font-weight, inherit);
 }
 
-.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6) code {
+.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])) code {
   font-weight: var(--print-codespan-font-weight, inherit);
   font-style: var(--print-codespan-font-style, inherit);
 }
 
-.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6) kbd {
+.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])) kbd {
   font-weight: var(--print-kbd-font-weight, inherit);
   font-style: var(--print-kbd-font-style, inherit);
 }
@@ -1198,7 +1217,7 @@
   font-weight: var(--print-button-font-weight, inherit);
 }
 
-.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6) b.button {
+.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])) b.button {
   font-weight: var(--print-button-font-weight, inherit);
   font-style: var(--print-button-font-style, inherit);
 }
@@ -1213,7 +1232,7 @@
   font-weight: var(--print-menu-font-weight, inherit);
 }
 
-.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6) :is(.menuseq, .menuseq b.menu, .menuseq b.submenu, .menuseq b.menuitem) {
+.asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])) :is(.menuseq, .menuseq b.menu, .menuseq b.submenu, .menuseq b.menuitem) {
   font-weight: var(--print-menu-font-weight, inherit);
   font-style: var(--print-menu-font-style, inherit);
 }
@@ -2745,7 +2764,7 @@
    above have already sized: `td.hdlist1` sets `padding: 0 10pt`, and a shorthand later in the file
    than this padding would reset the bottom edge to zero and take the trim's replacement with it. */
 @supports (text-box-trim: trim-end) and (text-box-edge: cap alphabetic) {
-  .asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6),
+  .asciidoc-preview-content[data-preview-style="print"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])),
   .asciidoc-preview-content[data-preview-style="print"] p,
   .asciidoc-preview-content[data-preview-style="print"] dt,
   .asciidoc-preview-content[data-preview-style="print"] #toctitle {

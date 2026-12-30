@@ -1061,6 +1061,16 @@ describe('resolveAppearance and the units the renderer resolves', () => {
 // Every number below was read out of a PDF this repository's own reference toolchain produced —
 // `generate-reference.mjs` over the pinned 2.3.24 image — rather than out of `converter.rb`. The
 // stroke operators are quoted where they decide a case.
+describe('headings below the last level a theme sets', () => {
+  it.each([
+    ['base:\n  font_size: 12\n', 12],
+    ['heading:\n  font_size: 8\n', 8],
+    ['heading:\n  font_size: 8\n  h7_font_size: 30\n', 30],
+  ])('have the size of their own, that of all headings or that of the text: %j', (theme, size) => {
+    expect(resolveOverDefault(theme).appearance.headings[7].fontSizePt).toBe(size);
+  });
+});
+
 describe('a quotation or a verse that asks for both a left rule and a frame', () => {
   const resolve = resolveOverDefault;
   const RULED = 'quote:\n  border_color: 1A4E8A\n  border_width: 1\n  border_left_width: 4\n';

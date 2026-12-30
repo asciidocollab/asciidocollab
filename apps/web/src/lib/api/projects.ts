@@ -248,6 +248,7 @@ export async function renameSymbol(
     newName: string;
     definitionAlreadyRenamed?: boolean;
     renamedDefinitionIsSection?: boolean;
+    renamedDefinitionFileId?: string;
     continuesRename?: boolean;
   },
 ): Promise<RenameSymbolResult> {

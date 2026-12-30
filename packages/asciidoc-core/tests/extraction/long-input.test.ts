@@ -2,7 +2,8 @@
  * The API reads whole project files with these functions, so what they do for a line may not grow with the file.
  * The tests count that work, as a time would depend on the machine.
  */
-import { extractOwnAttributes, realSectionTitles } from '../../src';
+import { extractOwnAttributes } from '../../src';
+import { titlesOf } from '../reader/reading';
 import { isInRanges, VerbatimScope } from '../../src/extraction/text-ranges';
 import { NORMAL_SUBSTITUTIONS, resolveSubstitutions } from '../../src/reader/substitutions';
 
@@ -60,7 +61,7 @@ test('a position is looked up in many ranges without a look at each', () => {
 test('the kind of the document is not looked for in the whole text at every abstract', () => {
   const text = `= Doc\n:doctype: book\n\n${'[abstract]\n=== Short\n\n'.repeat(50)}`;
   expect(textsTried(() => {
-    expect(realSectionTitles(text).size).toBe(51);
+    expect(titlesOf(text)).toHaveLength(51);
   }).filter((tried) => tried === text)).toHaveLength(0);
 });
 

@@ -3,11 +3,12 @@ import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, open, stat, link, u
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 import path from 'node:path';
-import type { FilesSetAside, PlacedFile, ProjectFileStore, StagedFile } from '@asciidocollab/domain';
+import type { FileStamp, FilesSetAside, PlacedFile, ProjectFileStore, StagedFile } from '@asciidocollab/domain';
 import { ProjectId, FileNodeId, FilePath, FileConflictError, hasReservedMetadataSegment } from '@asciidocollab/domain';
 import { Result } from '@asciidocollab/domain';
 import { COLLAB_DIRECTORY } from './filesystem-yjs-state-store';
 import { removeTree } from './remove-tree';
+import { stampOfFile } from './stamp-of-file';
 import { writeFileAtomically } from './write-file-atomically';
 
 /**
@@ -49,6 +50,16 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
     const absPath = this.resolveSafe(projectId, filePath);
     try {
       return await readFile(absPath);
+    } catch (error: unknown) {
+      if (isNoSuchFile(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Tells which bytes the file holds without reading them, or null if the file does not exist. */
+  async stamp(projectId: ProjectId, filePath: FilePath): Promise<FileStamp | null> {
+    try {
+      return await stampOfFile(this.resolveSafe(projectId, filePath));
     } catch (error: unknown) {
       if (isNoSuchFile(error)) return null;
       throw error;

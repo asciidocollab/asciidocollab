@@ -1,4 +1,6 @@
-import { readStructure, type DocumentStructure, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
+import { idsOfFile, readStructure, type DocumentStructure, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
+import { extractReferences, extractSymbols, resolveReference } from '../../src/extraction';
+import type { ProjectSymbol, Reference } from '../../src/types';
 
 /** What a test reads a document with. */
 export interface Surroundings {
@@ -48,3 +50,52 @@ export const idsOf = (text: string, surroundings?: Surroundings): string[] => ev
 
 /** The texts whose inline markup the render shows. */
 export const shownTextsOf = (text: string, surroundings?: Surroundings): string[] => read(text, surroundings).markup.filter((text) => text.isShown).flatMap((text) => text.lines.map((line) => line.text));
+
+/** Every title, anchor and attribute a file defines. */
+export const symbolsIn = (file: string, content: string, attributes?: ReadonlyMap<string, string>): ProjectSymbol[] =>
+  [...idsOfFile(content, { file, attributes }, null).symbols, ...extractSymbols(file, content)].toSorted((a, b) => a.range.from - b.range.from);
+
+/** Every reference in a file, in the order it stands there. */
+export const referencesIn = (file: string, content: string): Reference[] =>
+  [...idsOfFile(content, { file }, null).references, ...extractReferences(file, content)].toSorted((a, b) => a.range.from - b.range.from);
+
+/** The files of a project, and one of them, which its main file may include. */
+interface FileInProject {
+  /** The main file; none when a file is read by itself. */
+  readonly rootFileId: string | null;
+  readonly fileId: string;
+  readonly readContent: (file: string) => string | null;
+  readonly resolveInclude: (from: string, target: string) => string | null;
+  readonly seedAttributes?: ReadonlyMap<string, string>;
+}
+
+/** How far the titles at the top of a file are moved where the document has it first; 0 where it does not have it. */
+export function offsetAtTheTopOf({ rootFileId, fileId, readContent, resolveInclude, seedAttributes = new Map() }: FileInProject): number {
+  const contentOf = (file: string): string | null => {
+    const content = readContent(file);
+    return file === fileId && content !== null ? `[discrete]\n== Probe\n\n${content}` : content;
+  };
+  const file = rootFileId ?? fileId;
+  const { events } = readStructure(contentOf(file) ?? '', {
+    ...optionsFor(),
+    file,
+    attributes: seedAttributes,
+    resolveInclude: (target, from) => {
+      const included = resolveInclude(from, target);
+      const content = included === null ? null : contentOf(included);
+      return included === null || content === null ? 'missing' : { file: included, content };
+    },
+  });
+  const probe = events.find((event) => event.type === 'heading' && event.title === 'Probe');
+  return probe?.type === 'heading' ? probe.level - 1 : 0;
+}
+
+/**
+ * Says what the texts of a project have, whatever their conditions are.
+ *
+ * @param texts - Those of all its files.
+ */
+export function namedIn(texts: Iterable<string>): (target: string) => boolean {
+  const symbols = [...texts].flatMap((text) => symbolsIn('', text));
+  return (target) => resolveReference({ kind: 'xref', target, fileId: '', range: { from: 0, to: 0 } }, symbols) !== 'unresolved';
+}

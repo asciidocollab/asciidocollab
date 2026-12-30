@@ -1,6 +1,7 @@
 import { authorAttributes, revisionAttributes, splitAuthors } from './author-and-revision';
 import { BlockAttributes } from './block-attributes';
 import { withEntities } from './document-attributes';
+import { anchorAtEndOf, INNER_BREAK } from './line-grammar';
 import type { LineReader } from './line-reader';
 import type { DocumentContext, LinesAboveReader, TitleAhead } from './lines-above';
 
@@ -9,6 +10,8 @@ const DEFAULT_COMMAND = 'command';
 
 /** The names and the purpose in `name, name - purpose`, or null where one of them is missing (`ManpageNamePurposeRx`). */
 function namesAndPurpose(text: string): readonly [string, string] | null {
+  // No character of the pattern stands for a break within a line.
+  if (INNER_BREAK.test(text)) return null;
   const dash = text.indexOf(' - ', 1);
   const names = text.slice(0, dash).trimEnd();
   const purpose = text.slice(dash + 2).trimStart();
@@ -51,6 +54,9 @@ export class HeaderReader {
     let above = new BlockAttributes();
     if (reader.skipBlankLines() !== null) this.linesAbove.read(reader, above);
     const title = this.linesAbove.titleAhead(reader, above);
+    // A condition right below is decided before the title and the end of the header change what attributes say, and the
+    // first section of a man page can be read a second time from there.
+    if (title !== null) reader.peekBelow();
     // A title that the host or an entry above gives is one without a line of its own.
     const hasTitle = Boolean(attributes.get('doctitle'));
     const isTitle = title !== null && title.level + attributes.levelOffset === 0;
@@ -58,20 +64,23 @@ export class HeaderReader {
       attributes.setFromHeader('authorcount', '0');
       return { above, hasTitle: false };
     }
+    let text: string | null = null;
     if (isTitle) {
-      this.readDocumentTitle(reader, title, above);
+      text = this.readDocumentTitle(reader, title, above);
       above = new BlockAttributes();
     } else {
       this.nameAuthorsWithoutTitle();
     }
     if (attributes.doctype === 'manpage') this.readNameSection(reader, above);
+    // The render writes the title last, when a counter in it has counted already.
+    if (text !== null) this.context.recorder.showDocumentTitle(this.linesAbove.titlesFor(text));
     return { above, hasTitle: isTitle || hasTitle };
   }
 
-  /** Reads the title and the lines right below it. */
-  private readDocumentTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes): void {
+  /** Reads the title and the lines right below it, and gives the text the render has for the title then. */
+  private readDocumentTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes): string {
     const { attributes, recorder, isNested } = this.context;
-    if (above.id?.place) recorder.add({ type: 'anchor', id: above.id.id, place: above.id.place, isTarget: true, isNested });
+    if (above.id?.place) recorder.add({ type: 'anchor', id: above.id.id, reference: above.get('reftext') ?? null, place: above.id.place, isTarget: !isNested, isNested });
     const text = this.linesAbove.readTitle(reader, title, above, 'document', 0);
     const shown = attributes.get('doctitle') || attributes.substitute(withEntities(text), 'keep');
     attributes.setFromHeader('doctitle', shown);
@@ -85,6 +94,8 @@ export class HeaderReader {
     this.readLinesBelowTitle(reader);
     // An entry can change the title as attributes show it, but not take it away.
     if (!attributes.get('doctitle')) attributes.setFromHeader('doctitle', shown);
+    const last = attributes.get('doctitle') ?? shown;
+    return last === shown ? text : last;
   }
 
   /** Reads the author line, the revision line and the entries around them (`Parser.parseHeaderMetadata`). */
@@ -192,24 +203,30 @@ export class HeaderReader {
     this.linesAbove.read(reader, above);
     const heading = this.linesAbove.titleAhead(reader, new BlockAttributes());
     if (heading?.level === 1 && this.readsNameAndPurpose(reader, heading)) return;
+    // The first try has taken the id of its title.
+    const taken = heading?.level === 1 ? recorder.lastHeadingId : null;
     recorder.goBackTo(point);
+    if (heading !== null && taken !== null) recorder.addTaken(taken, heading.line);
     goBack();
     if (heading === null || heading.level === 1) for (const kept of ['manname', 'mannames']) attributes.setFromHeader(kept, fallback);
   }
 
   private readsNameAndPurpose(reader: LineReader, heading: TitleAhead): boolean {
     const { attributes, recorder, isNested } = this.context;
+    const before = attributes.copy();
     const title = this.linesAbove.readTitle(reader, heading, new BlockAttributes(), 'name', Math.max(0, 1 + attributes.levelOffset));
     reader.skipBlankLines();
-    const { lines, comments } = reader.takeUntil({});
+    const { lines, comments } = reader.takeUntil({ takesBlank: true });
     const found = namesAndPurpose(lines.map((line) => line.text.trimStart()).join(' '));
     if (found === null) return false;
     const [names, purpose] = found;
     recorder.markAll(lines, 'text');
     recorder.markAll(comments, 'comment');
-    recorder.addMarkup(lines, ['attributes'], isNested);
+    recorder.addMarkup(lines, ['attributes'], isNested, attributes);
     const commands = attributes.substitute(names).split(',').map((name) => name.trimStart());
-    if (!attributes.has('manname-title')) attributes.setFromHeader('manname-title', title);
+    // A title that gets an id has been read with its line, and counts only once.
+    const isRead = before.has('sectids') || anchorAtEndOf(heading.text) !== null;
+    if (!attributes.has('manname-title')) attributes.setFromHeader('manname-title', (isRead ? before : attributes).substitute(title));
     attributes.setFromHeader('manname', commands[0]);
     attributes.setFromHeader('mannames', commands.join(','));
     attributes.setFromHeader('manpurpose', attributes.substitute(purpose));

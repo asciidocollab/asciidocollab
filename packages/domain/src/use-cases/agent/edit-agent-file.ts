@@ -13,9 +13,10 @@ import type { AgentEditIntentRepository } from '../../ports/agent/agent-edit-int
 import type { AgentClientRepository } from '../../ports/agent/agent-client.repository';
 import type {
   AnchoredEditOutcome,
+  ApplyAnchoredEditsRequest,
   ApplyAnchoredEditsResult,
+  CollaborativeReadError,
   CollaborativeWriteError,
-  EditAnchor,
 } from '../../ports/storage/collaborative-document-service';
 import type { AgentAuthorizationAllowed } from '../../services/agent-authorizer';
 import type { GitWriteGuard } from '../../services/git-write-guard';
@@ -33,9 +34,12 @@ import {
   notFound,
   projectFile,
   reportActivity,
+  readLiveText,
   type AgentReadDependencies,
   type AgentReadRequest,
 } from './agent-read-support';
+import { withoutSections, type AgentAnchor } from './agent-outlines';
+import type { SectionLines } from './kept-outlines';
 import type { ConsumeAgentQuotaUseCase } from './consume-agent-quota';
 import type { CreatePendingAction } from './create-pending-action';
 import { editEffects } from './edit-effects';
@@ -60,7 +64,7 @@ export interface AgentEditDependencies extends AgentReadDependencies, Pick<Agent
 /** One change to a text file. */
 export interface AgentFileChange {
   /** Where, in the version the agent read. */
-  readonly anchor: EditAnchor;
+  readonly anchor: AgentAnchor;
   /** The text the agent read there. */
   readonly expected: string;
   /** The text to put there. */
@@ -118,8 +122,15 @@ interface TextFile {
   readonly document: Document;
 }
 
+/** The changes of a batch with their sections turned into lines. */
+interface PlacedChanges {
+  readonly edits: ApplyAnchoredEditsRequest['edits'];
+  /** The positions of those whose section can not be told from another one. */
+  readonly ambiguous: ReadonlySet<number>;
+}
+
 /** What the live side answered, and the access it was asked with. */
-interface Attempt {
+interface Attempt extends Pick<PlacedChanges, 'ambiguous'> {
   /** Names the edit until it is settled. */
   readonly intent: AuditLogId;
   readonly allowed: AgentAuthorizationAllowed;
@@ -149,6 +160,47 @@ function textBytes(edits: readonly AgentFileChange[]): number {
     if (anchor.kind === 'occurrence') bytes += Buffer.byteLength(anchor.text, 'utf8');
   }
   return bytes;
+}
+
+/** Told with a change to a section that may be another one than the agent means. */
+const AMBIGUOUS_HINT = 'Another section has the same title and text. Ask for the outline again and repeat the change, or name its lines.';
+
+/** A prime number: the product of two smaller ones is still exact. */
+const PRIME = 67_108_859;
+
+/** Gives stretches of some lines a number each, which is the same where the lines are, and nearly always another one where not. */
+function numberedStretches(lines: readonly string[]): (stretch: SectionLines['lines']) => number {
+  const base = Math.floor(Math.random() * PRIME);
+  const numbers = new Map<string, number>();
+  const sums = [0];
+  const powers = [1];
+  for (const [index, line] of lines.entries()) {
+    const number = numbers.get(line) ?? numbers.size + 1;
+    numbers.set(line, number);
+    sums.push((sums[index] * base + number) % PRIME);
+    powers.push((powers[index] * base) % PRIME);
+  }
+  return ({ from, to }) => (PRIME + sums[to] - ((sums[from - 1] * powers[to - from + 1]) % PRIME)) % PRIME;
+}
+
+/** Those of some ids whose section has the same lines as another one. */
+function idsWithTwin(ids: ReadonlySet<string | null>, sections: readonly SectionLines[], text: string): Set<string | null> {
+  const lines = text.split('\n');
+  const numberOf = numberedStretches(lines);
+  const isSame = (one: SectionLines, other: SectionLines): boolean => {
+    for (let at = 0; at <= one.lines.to - one.lines.from; at++) if (lines[one.lines.from - 1 + at] !== lines[other.lines.from - 1 + at]) return false;
+    return true;
+  };
+  const twins = new Set<string | null>();
+  const alike = Map.groupBy(sections, (section) => `${lines[section.lines.from - 1]}\n${section.lines.to - section.lines.from} ${numberOf(section.lines)}`);
+  for (const group of alike.values()) {
+    if (group.length === 1) continue;
+    for (const section of group) {
+      const { id } = section;
+      if (ids.has(id) && !twins.has(id) && group.some((other) => other !== section && isSame(section, other))) twins.add(id);
+    }
+  }
+  return twins;
 }
 
 /**
@@ -255,8 +307,11 @@ export class EditAgentFile {
     target: TextFile,
     charged: AgentGrant,
     heldForApproval: boolean,
-  ): Promise<Result<Attempt, AgentRefusedError>> {
+  ): Promise<Result<Attempt, AgentRefusedError | StaleVersionError | CollaborativeReadError>> {
     const { clients, collaboration, clock, collabDeadlineMs } = this.dependencies;
+    const placed = await this.place(input, target, charged);
+    if (!placed.success) return placed;
+    const { edits, ambiguous } = placed.value;
     const agentName = await agentNameOf(clients, charged);
     // Kept before the document changes, so that an edit is on record even when this process never hears its outcome.
     const kept = auditEntryOf(agentEditRecord({ ...target, grant: charged, agentName, landed: null, approval: null, context: request.context }), clock.now());
@@ -277,10 +332,40 @@ export class EditAgentFile {
       hold: forApproval,
       approved: false,
       attribution: { userId: grant.userId, grantId: grant.id, agentName },
-      edits: input.edits,
+      edits,
       deadline: new Date(clock.now().getTime() + collabDeadlineMs),
     });
-    return { success: true, value: { intent: kept.id, allowed: allowed.value, forApproval, agentName, answer } };
+    return { success: true, value: { intent: kept.id, allowed: allowed.value, forApproval, agentName, answer, ambiguous } };
+  }
+
+  /**
+   * Turns the sections the agent names into lines at the version it read: those of the outline it was shown. When that
+   * is not remembered any more, they are looked for with the files it includes as they are now. These can give an id to
+   * another section than before, which is noticed by its text, unless there are two of the same.
+   */
+  private async place({ projectId, baseVersion, edits }: AgentEditInput, { file, document }: TextFile, grant: AgentGrant): Promise<Result<PlacedChanges, StaleVersionError | CollaborativeReadError>> {
+    let sections: readonly SectionLines[] = [];
+    let twins = new Set<string | null>();
+    const named = new Set(edits.flatMap(({ anchor }) => (anchor.kind === 'section' ? [anchor.id] : [])));
+    if (baseVersion !== null && named.size > 0) {
+      const { outlines } = this.dependencies;
+      const shown = outlines.shownTo(grant, file, baseVersion);
+      if (shown === null) {
+        const read = await readLiveText(this.dependencies, projectId, document, baseVersion);
+        if (!read.success) return read;
+        const { text, version } = read.value;
+        if (version !== baseVersion) return { success: false, error: new StaleVersionError(version) };
+        const outline = await outlines.outlineOf(grant, file, text);
+        if (!outline.success) return outline;
+        sections = outline.value.sections;
+        twins = idsWithTwin(named, sections, text);
+      } else {
+        sections = shown;
+      }
+    }
+    const ambiguous = new Set(edits.flatMap(({ anchor }, index) => (anchor.kind === 'section' && twins.has(anchor.id) ? [index] : [])));
+    const toLines = withoutSections(sections.filter(({ id }) => !twins.has(id)));
+    return { success: true, value: { ambiguous, edits: edits.map((edit) => ({ ...edit, anchor: toLines(edit.anchor) })) } };
   }
 
   /** Drops what was kept of an edit that changed nothing. The answer stands when that fails; the sweep then says it may have been made. */
@@ -297,7 +382,7 @@ export class EditAgentFile {
     request: AgentReadRequest,
     input: AgentEditInput,
     { file, document }: TextFile,
-    { intent, allowed: { grant }, forApproval, agentName, answer }: Attempt,
+    { intent, allowed: { grant }, forApproval, agentName, answer, ambiguous }: Attempt,
   ): Promise<Result<AgentEditResult, AgentEditError>> {
     const landed = { grant, agentName, file, document, approval: null, context: request.context };
     // The record takes the place of what was kept, in one step; when that fails the sweep records the edit.
@@ -332,11 +417,11 @@ export class EditAgentFile {
           context: request.context,
         });
         if (!kept.success) return kept;
-        return { success: true, value: { kind: 'pending', pendingActionId: kept.value.id, conflicts: await this.conflictsOf(request, grant, file, result.refused) } };
+        return { success: true, value: { kind: 'pending', pendingActionId: kept.value.id, conflicts: await this.conflictsOf(request, grant, file, result.refused, ambiguous) } };
       }
       case 'evaluated': {
         const applied = result.outcomes.flatMap(({ index, status }) => (status === 'applied' ? [index] : []));
-        const conflicts = await this.conflictsOf(request, grant, file, result.outcomes);
+        const conflicts = await this.conflictsOf(request, grant, file, result.outcomes, ambiguous);
         if (applied.length === 0) return { success: false, error: new EditConflictError(conflicts) };
         const ranges = appliedRanges(result.outcomes);
         await settleAgentEdit(settlement, { ...landed, landed: { ranges, removedChars: result.removedChars } });
@@ -351,11 +436,12 @@ export class EditAgentFile {
     grant: AgentGrant,
     file: FileNode,
     outcomes: readonly AnchoredEditOutcome[],
+    ambiguous: ReadonlySet<number>,
   ): Promise<EditConflict[]> {
     const conflicts = outcomes.flatMap((outcome): EditConflict[] => {
       if (outcome.status === 'applied') return [];
       const { index, status: reason } = outcome;
-      return [{ index, reason, current: outcome.status === 'changed' ? outcome.current : null, heldBy: outcome.status === 'claimed' ? outcome.heldBy : null }];
+      return [{ index, reason, current: outcome.status === 'changed' ? outcome.current : null, heldBy: outcome.status === 'claimed' ? outcome.heldBy : null, ...(ambiguous.has(index) && { hint: AMBIGUOUS_HINT }) }];
     });
     const path = agentPath(file);
     const texts = await discloseConflicts(this.dependencies, request, grant, file.projectId, conflicts.map(({ current }) => ({ path, current })));

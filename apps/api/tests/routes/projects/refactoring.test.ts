@@ -199,6 +199,37 @@ function rename(app: FastifyInstance, body: InjectOptions['payload']) {
 }
 
 describe('POST /projects/:projectId/symbol-rename', () => {
+  describe('of two titles with one text, the first of which was retyped', () => {
+    const RETYPED = '== Setup\n\nSee <<_install>>.\n\n== Install\n';
+    const names = { symbolKind: 'anchor', oldName: '_install', newName: '_setup', definitionAlreadyRenamed: true, renamedDefinitionIsSection: true };
+    const twoFiles = () => new Map<string, string>([['/book.adoc', RETYPED], ['/chapter.adoc', RETYPED]]);
+
+    test('200 — the links follow it in the file that is named, and in no other', async () => {
+      const { app, store } = await buildServer({ store: twoFiles() });
+      const response = await rename(app, { ...names, renamedDefinitionFileId: BOOK_ID });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toMatchObject({ rewrittenFiles: 1, updatedReferences: 1 });
+      expect(store.get('/book.adoc')).toBe('== Setup\n\nSee <<_setup>>.\n\n== Install\n');
+      expect(store.get('/chapter.adoc')).toBe(RETYPED);
+      await app.close();
+    });
+
+    test('200 — without a file no link changes', async () => {
+      const { app, store } = await buildServer({ store: twoFiles() });
+      const response = await rename(app, names);
+      expect(response.statusCode).toBe(200);
+      expect(store.get('/book.adoc')).toBe(RETYPED);
+      await app.close();
+    });
+
+    test('400 — a file that is no id is refused', async () => {
+      const { app } = await buildServer();
+      const response = await rename(app, { ...names, renamedDefinitionFileId: 'book.adoc' });
+      expect(response.statusCode).toBe(400);
+      await app.close();
+    });
+  });
+
   test('200 — an editor renames an anchor and references across files', async () => {
     const { app, store } = await buildServer({ role: 'editor' });
     const response = await rename(app, { symbolKind: 'anchor', oldName: 'intro', newName: 'overview' });

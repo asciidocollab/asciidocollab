@@ -8,7 +8,7 @@ import { createAdocFile, setMainFile, openProject, openFile, expandPreview, type
 // titles as headings when previewed on its own, at the depth inherited at its include point — NOT lose
 // them. The bug: the preview seeded the file's END-of-document `:leveloffset:` (a large trailing `+10`)
 // as a GLOBAL document attribute, shifting every `==` section past h6 so Asciidoctor emitted no heading
-// at all. The fix seeds the include-POINT offset (effectiveLevelOffset) instead, and the editor resolves
+// at all. The fix seeds the include-POINT offset instead, and the editor resolves
 // the same offset through the shared engine — so the preview heading tag and the editor heading-line
 // class agree (R2).
 

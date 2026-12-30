@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { EditorSymbolRefactor } from '@/components/editor/editor-symbol-refactor';
+import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import type { SymbolUsage, RenameSymbolResult } from '@/lib/api/projects';
 import { pickOption } from '../../helpers/select';
 
@@ -15,7 +16,7 @@ function setup(overrides: Partial<React.ComponentProps<typeof EditorSymbolRefact
     async (): Promise<RenameSymbolResult> => ({ rewrittenFiles: 2, updatedReferences: 3, warnings: [] }),
   );
   const onNavigate = jest.fn();
-  const onRenamed = jest.fn();
+  const onRenamed = jest.fn(async (): Promise<DocumentLoad> => ({ unreadable: [], fileListRead: true, filePaths: new Map<string, string>() }));
   const onClose = jest.fn();
   render(
     <EditorSymbolRefactor
@@ -35,8 +36,8 @@ function setup(overrides: Partial<React.ComponentProps<typeof EditorSymbolRefact
 }
 
 /** Renames `intro` to `overview` in the dialog, with the given answer from the server. */
-async function renameWith(answer: RenameSymbolResult) {
-  setup({ renameSymbol: jest.fn(async () => answer) });
+async function renameWith(answer: RenameSymbolResult, onRenamed?: () => Promise<DocumentLoad>) {
+  setup({ renameSymbol: jest.fn(async () => answer), ...(onRenamed && { onRenamed }) });
   await screen.findByText('book.adoc');
   fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'overview' } });
   fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
@@ -180,6 +181,37 @@ describe('EditorSymbolRefactor', () => {
     const list = await screen.findByRole('list', { name: 'Places that need a look' });
     expect([...list.querySelectorAll('li')].map((item) => item.textContent)).toEqual(LEFT);
     expect(screen.getByRole('status')).toHaveTextContent('Renamed across 1 file (1 occurrence). Some places need a look:');
+  });
+
+  test('names the files that could not be read again after the rename, below the places left unchanged', async () => {
+    await renameWith({ rewrittenFiles: 1, updatedReferences: 1, warnings: LEFT }, async () => ({ unreadable: ['a.adoc', 'b.adoc'], fileListRead: true, filePaths: new Map<string, string>() }));
+    await screen.findByText(/older text is shown/);
+    const [first, ...others] = screen.getAllByRole('listitem').map(({ textContent }) => textContent).slice(-LEFT.length - 1);
+    expect(first).toBe(LEFT[0]);
+    expect(others.at(-1)).toBe('Could not read a.adoc, b.adoc again after the rename: the older text is shown until the server sends the new one.');
+    expect(screen.getByRole('status')).toHaveTextContent('Renamed across 1 file (1 occurrence). Some places need a look:');
+  });
+
+  test.each([{ unreadable: [], fileListRead: false, filePaths: new Map<string, string>() }, { unreadable: [], fileListRead: true, filePaths: new Map<string, string>(), incomplete: true as const }])('says so when the files could not be read again at all (%j)', async (load) => {
+    await renameWith({ rewrittenFiles: 1, updatedReferences: 1, warnings: [] }, async () => load);
+    expect(await screen.findByText("Could not read the project's files again after the rename: older text is shown until the server sends the new one.")).toBeInTheDocument();
+  });
+
+  test('says nothing about files that were read before another rename', async () => {
+    const tells: ((load: DocumentLoad) => void)[] = [];
+    const loads = [new Promise<DocumentLoad>((resolve) => { tells.push(resolve); }), Promise.resolve<DocumentLoad>({ unreadable: [], fileListRead: true, filePaths: new Map<string, string>() })];
+    const onRenamed = jest.fn(() => loads.shift()!);
+    const renameSymbol = jest.fn(async (): Promise<RenameSymbolResult> => ({ rewrittenFiles: 1, updatedReferences: 1, warnings: [] }));
+    setup({ renameSymbol, onRenamed });
+    await screen.findByText('book.adoc');
+    for (const [index, value] of ['one', 'two'].entries()) {
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      await waitFor(() => expect(onRenamed).toHaveBeenCalledTimes(index + 1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).not.toHaveAttribute('aria-busy', 'true'));
+    }
+    await act(async () => tells[0]({ unreadable: ['a.adoc'], fileListRead: true, filePaths: new Map<string, string>() }));
+    expect(screen.queryByText(/older text is shown/)).not.toBeInTheDocument();
   });
 
   test('does not say that a rename happened when nothing was changed', async () => {

@@ -98,12 +98,12 @@ describe('ApplyAnchoredEditsUseCase', () => {
     expect(world.gateway.changes).toEqual([expect.objectContaining({ attribution: ATTRIBUTION, replaces: 3 })]);
   });
 
-  it('finds lines, sections and occurrences in the text the agent read, and follows them to where they are now', async () => {
+  it('finds lines and occurrences in the text the agent read, and follows them to where they are now', async () => {
     const { type, apply, text } = await opened('= Doc\n\n== First\n\na a\n\n== Second\n\nb\n');
     await type(0, 0, '// a\n// a\n');
     const result = await apply([
       occurrence('a', 2, 'A'),
-      { anchor: { kind: 'section', id: '_second' }, expected: '== Second\n\nb\n', replacement: '== Second\n\nB\n' },
+      { anchor: { kind: 'lines', from: 7, to: 10 }, expected: '== Second\n\nb\n', replacement: '== Second\n\nB\n' },
       lines(3, 3, '== First', '== 1st'),
     ]);
     expect(statuses(result)).toEqual(['0 applied', '1 applied', '2 applied']);

@@ -26,6 +26,7 @@ import {
   type ApplyEditsHandlerDeps,
 } from '../src/internal-edit-server';
 import { AGENT_PRESENCE_PATH } from '../src/presence-endpoints';
+import { READ_TEXTS_PATH, type TextNow } from '../src/read-texts';
 import { ANCHOR_PLACES_PATH } from '../src/suggestion-endpoints';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
@@ -153,6 +154,7 @@ function idleLiveEdits() {
     readChanges: { execute: async () => ({ success: true as const, value: { kind: 'changes' as const, version: 1, changes: [] } }) },
     reportSessions: { execute: deadlineExceeded },
     readFilePresence: { execute: async () => ({ agents: [], people: [] }) },
+    texts: { read: jest.fn(async (): Promise<ReadonlyMap<string, TextNow>> => new Map([[YJS_STATE_ID, { token: 't', content: 'text' }]])) },
   };
 }
 
@@ -1208,6 +1210,16 @@ describe('agent endpoints', () => {
     expect(doubles.readVersioned).toHaveBeenCalledWith({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID });
   });
 
+  it('passes on which version is asked for, and refuses one that is no version', async () => {
+    const doubles = handlerDoubles();
+    const ask = (at: unknown) => handle(doubles, fakeRequest('POST', READ_VERSIONED_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, at }));
+    const answered = await ask(NOW);
+    expect(answered.statusCode).toBe(200);
+    expect(doubles.readVersioned).toHaveBeenCalledWith({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, at: NOW });
+    const refused = await ask('1');
+    expect(refused.statusCode).toBe(400);
+  });
+
   it('answers read-versioned with 503 when the text kept changing under the read', async () => {
     const doubles = handlerDoubles();
     doubles.readVersioned = jest.fn(async () => ({ success: false, error: new Error('unavailable') }));
@@ -1308,5 +1320,42 @@ describe('agent endpoints', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('the texts of many documents', () => {
+  const body = JSON.stringify({ projectId: PROJECT_ID, files: [{ yjsStateId: YJS_STATE_ID, have: null }] });
+
+  it('are sent to a caller with the secret', async () => {
+    const doubles = { ...handlerDoubles(), secret: 's3cret' };
+    const request = fakeRequest('POST', READ_TEXTS_PATH, { 'x-collab-internal-secret': 's3cret' });
+    const response = await handle(doubles, request, recordingResponse(), body);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual({ texts: { [YJS_STATE_ID]: { token: 't', content: 'text' } } });
+  });
+
+  it.each([
+    ['without the secret', {}, 'POST', 401],
+    ['with another secret', { 'x-collab-internal-secret': 'S3cret' }, 'POST', 401],
+    ['by another method', { 'x-collab-internal-secret': 's3cret' }, 'GET', 404],
+  ])('are refused %s, before anything is read', async (_, headers, method, status) => {
+    const doubles = { ...handlerDoubles(), secret: 's3cret' };
+    const response = await handle(doubles, fakeRequest(method, READ_TEXTS_PATH, headers), recordingResponse(), body);
+    expect([response.statusCode, response.body]).toEqual([status, undefined]);
+    expect(doubles.liveEdits.texts.read).not.toHaveBeenCalled();
+  });
+
+  it('are refused for a body that names no document', async () => {
+    const response = await handle(handlerDoubles(), fakeRequest('POST', READ_TEXTS_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID, files: [] }));
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('say nothing of what went wrong when they can not be read', async () => {
+    const doubles = handlerDoubles();
+    doubles.liveEdits.texts.read.mockRejectedValue(new Error('database at 10.0.0.1'));
+    const response = await handle(doubles, fakeRequest('POST', READ_TEXTS_PATH), recordingResponse(), body);
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('10.0.0.1');
+    expect(doubles.logger.error).toHaveBeenCalled();
   });
 });

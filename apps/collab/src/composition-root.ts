@@ -47,6 +47,7 @@ import { ChangeNotifierExtension } from './extensions/change-notifier.js';
 import { ReviewAnchorHintExtension } from './extensions/review-anchor-hints.js';
 import { createMtlsFetch } from './extensions/mtls-fetch.js';
 import { RevisionRecorderExtension } from './extensions/revision-recorder.js';
+import { CurrentTexts } from './read-texts.js';
 import { YjsLiveDocumentGateway } from './yjs-live-document-gateway.js';
 import { createCollabServer } from './server.js';
 import { createCollabConfig } from './config/collab-config.js';
@@ -197,6 +198,15 @@ export async function compositionRoot() {
     reportSessions: new ReportAgentSessionsUseCase({ updatePresence, readChanges, clock }),
     readFilePresence: new ReadFilePresenceUseCase(liveSide),
     releaseIdleJournals: new ReleaseIdleJournalsUseCase(liveSide),
+    texts: new CurrentTexts({
+      hocuspocus: server.hocuspocus,
+      states: yjsStateStore,
+      files: projectFileStore,
+      documents: documentRepository,
+      fileNodes: fileNodeRepository,
+      persistence: persistenceExtension,
+      logger,
+    }),
   };
 
   return {

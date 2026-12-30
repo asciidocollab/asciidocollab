@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Settings, Users } from 'lucide-react';
-import { resolveRenderAttributes, type CreateAnchorInput, type CreateSuggestionInput, type ReviewItemDto } from '@asciidocollab/shared';
+import { type CreateAnchorInput, type CreateSuggestionInput, type ReviewItemDto } from '@asciidocollab/shared';
 import { PanelGroup, Panel, PanelResizeHandle } from 'react-resizable-panels';
 import { Button, IconButton } from '@/components/ui/button';
 import { ResizeHandle } from '@/components/ui/resize-handle';
@@ -18,6 +18,7 @@ import { IgnoredIssuesBanner } from '@/components/editor/editor-banners';
 import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
+import { projectAttributesOf } from '@/lib/asciidoc/render-app-defaults';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
 import { AsciiDocPreview, isAsciiDocFile } from '@/components/asciidoc-preview';
 import { useFileSelection } from '@/hooks/use-file-selection';
@@ -162,8 +163,8 @@ export function ProjectEditorLayout({
   // preview. One shared request with the render pipeline below.
   const { config: projectRenderConfig } = useProjectRenderConfig(projectId);
   const projectAttributes = useMemo(
-    () => renderOptionAttributes(resolveRenderAttributes(projectRenderConfig).attributes),
-    [projectRenderConfig],
+    () => renderOptionAttributes(projectAttributesOf(projectRenderConfig, projectLanguage)),
+    [projectRenderConfig, projectLanguage],
   );
 
   const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
@@ -558,11 +559,10 @@ export function ProjectEditorLayout({
     pendingXrefLine,
   });
   const {
-    editorInheritedOffset,
     editorInheritedAttributes,
-    editorResolvedScope,
     previewMainPath,
     previewRootPath,
+    previewPlace,
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
@@ -806,9 +806,7 @@ export function ProjectEditorLayout({
               onLineClick={previewOpen ? handleLineClick : undefined}
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}
-              inheritedOffset={editorInheritedOffset}
               inheritedAttributes={editorInheritedAttributes}
-              resolvedScope={editorResolvedScope}
               renameRefreshNonce={renameRefreshNonce}
               revealRequest={revealRequest}
               onOpenUrl={handleOpenUrl}
@@ -882,9 +880,7 @@ export function ProjectEditorLayout({
                     getFiles={getProjectFiles}
                     filesVersion={reachableDocVersion}
                     projectAttributes={projectRenderAttributes.attributes}
-                    // Outside the main tree, resolve the open file standalone (its own attribute scope),
-                    // not against the unrelated main document's include-point.
-                    rootFilePath={openFileOutsideMainTree ? null : previewRootPath}
+                    place={previewPlace}
                     openFilePath={previewOpenPath}
                     outsideMainTree={openFileOutsideMainTree}
                     scrollToLine={scrollRequest}

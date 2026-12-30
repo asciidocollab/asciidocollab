@@ -1,5 +1,6 @@
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { YjsStateId } from '../../value-objects/ids/yjs-state-id';
+import type { FileStamp } from './file-stamp';
 
 /** Port for persisting Yjs CRDT binary states per project document. */
 export interface YjsStateStore {
@@ -11,6 +12,16 @@ export interface YjsStateStore {
    * @returns The serialized Yjs state, or null if not yet persisted.
    */
   load(projectId: ProjectId, yjsStateId: YjsStateId): Promise<Buffer | null>;
+
+  /**
+   * Tells which state is stored, without reading it.
+   *
+   * @param projectId - The project that owns the document.
+   * @param yjsStateId - The unique identifier for the Yjs state file.
+   * @returns Its stamp, or null if none is persisted yet.
+   * @throws {Error} On a storage failure.
+   */
+  stamp(projectId: ProjectId, yjsStateId: YjsStateId): Promise<FileStamp | null>;
 
   /**
    * Overwrites the stored Yjs state. Creates the storage directory on first use.

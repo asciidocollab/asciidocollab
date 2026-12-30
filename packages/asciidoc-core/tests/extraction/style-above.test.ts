@@ -1,13 +1,13 @@
 /**
  * What the attribute lines above a block make of it, as the rendering of these documents by Asciidoctor shows.
  */
-import { extractOwnAttributes, extractReferences, extractSymbols, realSectionTitles, verbatimRanges } from '../../src';
+import { extractOwnAttributes, extractReferences, verbatimRanges } from '../../src';
 import { StyleAbove } from '../../src/extraction/style-above';
+import { eventsOf, referencesIn, symbolsIn } from '../reader/reading';
 
-const isBook = (): boolean => false;
-const titlesOf = (text: string): string[] => [...realSectionTitles(text).values()].map((title) => `${title.level} ${title.text}`);
-const referencesOf = (text: string): string[] => extractReferences('f', text).filter(({ kind }) => kind === 'xref').map(({ target }) => target);
-const anchorsOf = (text: string): string[] => extractSymbols('f', text).filter(({ kind }) => kind === 'anchor').map(({ name }) => name);
+const levelsOf = (text: string): string[] => eventsOf('heading', text).map(({ level, title }) => `${level} ${title}`);
+const referencesOf = (text: string): string[] => referencesIn('f', text).filter(({ kind }) => kind === 'xref').map(({ target }) => target);
+const anchorsOf = (text: string): string[] => symbolsIn('f', text).filter(({ kind }) => kind === 'anchor').map(({ name }) => name);
 
 describe('the level of a title below attribute lines', () => {
   test.each([
@@ -55,7 +55,7 @@ describe('the level of a title below attribute lines', () => {
     ['= Doc\n\n[appendix]\n----\n----\n\n= Part', ['0 Doc', '0 Part']],
     ['= Doc\n\n[appendix]\n////\n////\n= Part', ['0 Doc', '1 Part']],
   ])('of %j is %j', (text, titles) => {
-    expect(titlesOf(text)).toEqual(titles);
+    expect(levelsOf(text)).toEqual(titles);
   });
 
   test.each([
@@ -82,16 +82,16 @@ describe('a paragraph that shows its lines as they are', () => {
     ['[source]\n:a: b\n[appendix]\n== Yes', ['1 Yes']],
     ['[source]\n.Title\n[appendix]\n== Yes', ['1 Yes']],
   ])('holds in %j the titles %j', (text, titles) => {
-    expect(titlesOf(text)).toEqual(titles);
+    expect(levelsOf(text)).toEqual(titles);
   });
 
   test('is one below the style that ended a description list, also when it looks like a term of it', () => {
-    expect(titlesOf('y::\n[source]\nusage::\n[dedication]\n== Not')).toEqual([]);
+    expect(levelsOf('y::\n[source]\nusage::\n[dedication]\n== Not')).toEqual([]);
   });
 
   test('is none below such a style when the line is a term of a list in the list', () => {
-    expect(titlesOf('y::::\n[source]\nusage::\n[dedication]\n== Yes')).toEqual(['1 Yes']);
-    expect(titlesOf('y::\n[source]\nusage;;\n[dedication]\n== Yes')).toEqual(['1 Yes']);
+    expect(levelsOf('y::::\n[source]\nusage::\n[dedication]\n== Yes')).toEqual(['1 Yes']);
+    expect(levelsOf('y::\n[source]\nusage;;\n[dedication]\n== Yes')).toEqual(['1 Yes']);
   });
 });
 
@@ -106,14 +106,17 @@ describe('references below attribute lines', () => {
     ['[subs=""]\na <<x>>', []],
     ['[subs=quotes]\na <<x>>', []],
     ['[subs=quotes]\na <<x>>\n[.red]\nb <<y>>', ['y']],
-    ['[subs=macros]\na <<x>>', ['x']],
+    // Without the step that escapes them, these are no angle brackets of a link.
+    ['[subs=macros]\na <<x>>', []],
+    ['[subs=macros]\na xref:x[]', ['x']],
     ['[subs=+macros]\n[foo]\n  a <<x>>', ['x']],
     ['[subs=-quotes]\na <<x>>', ['x']],
     ['[subs=-quotes]\n[foo]\n  a <<x>>', []],
-    // Only the render knows what an attribute stands for.
-    ['[subs="{steps}"]\nSee <<x>>', ['x']],
-    ['[subs="quotes,{steps}"]\nSee <<x>>', ['x']],
-    ['[{style}]\n  See <<x>>', ['x']],
+    // An attribute nobody has set is no step, and no style that makes a paragraph of indented lines.
+    [':steps: specialchars,macros\n\n[subs="{steps}"]\nSee <<x>>', ['x']],
+    ['[subs="{steps}"]\nSee <<x>>', []],
+    ['[subs="quotes,{steps}"]\nSee <<x>>', []],
+    ['[{style}]\n  See <<x>>', []],
     // A break is no item, below which the style would be text.
     ['- - -\n[foo]\n  a <<x>>', []],
     // In a list item an attribute line is text, unless a continuation leads to it.
@@ -137,8 +140,8 @@ describe('a paragraph whose steps read no markup', () => {
     expect(verbatimRanges('[subs=quotes]\nSome text.\n\n[foo]\n  more')).toEqual([]);
   });
 
-  test('defines nothing', () => {
-    expect(anchorsOf('[subs=quotes]\na [[x]]\n\nb [[y]]')).toEqual(['y']);
+  test('shows no anchor, but a cross reference still finds what it names', () => {
+    expect(anchorsOf('[subs=quotes]\na [[x]]\n\nb [[y]]')).toEqual(['x', 'y']);
   });
 
   test('has an include in it read, with the attributes it names', () => {
@@ -167,7 +170,7 @@ describe('a byte order mark', () => {
     ['\u{FEFF}[appendix]\n= Extra', ['1 Extra']],
     ['\u{FEFF}[source]\n$ q\n[appendix]\n== Not', []],
   ])('hides no attributes in %j', (text, titles) => {
-    expect(titlesOf(text)).toEqual(titles);
+    expect(levelsOf(text)).toEqual(titles);
   });
 });
 
@@ -177,14 +180,6 @@ describe('StyleAbove', () => {
     above.add('[discrete]');
     const copy = above.copy();
     copy.clear();
-    expect([above.isDiscrete(), above.isStyled(), copy.isDiscrete(), copy.isStyled()]).toEqual([true, true, false, false]);
-  });
-
-  test('keeps a discrete heading at its level, and a title moved above the first at least at 1', () => {
-    const above = new StyleAbove();
-    above.add('[preface]');
-    expect(above.levelOf(-1, false, isBook)).toBe(1);
-    above.add('[float]');
-    expect(above.levelOf(-1, false, isBook)).toBe(-1);
+    expect([above.isStyled(), copy.isStyled()]).toEqual([true, false]);
   });
 });

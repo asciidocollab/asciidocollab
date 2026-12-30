@@ -17,6 +17,9 @@ import {
   undoRequestEffect,
   contentChangedRefreshEffect,
 } from '@/lib/codemirror/rename-suggestion/rename-suggestion-effects';
+import { workInOneGo } from '../../../helpers/work-in-one-go';
+
+workInOneGo();
 
 const u = (
   fileNodeId: string,
@@ -361,7 +364,7 @@ describe('rename suggestion state machine', () => {
     expect(() =>
       view.dispatch({
         effects: setSuggestionEffect.of({
-          candidate: { kind: 'attribute', oldName: 'edition', newName: 'release', definitionRange: { from: 9999, to: 10_006 } },
+          candidate: { kind: 'attribute', oldName: 'edition', newName: 'release', definitionRange: { from: 9999, to: 10_006 }, definitionFileNodeId: 'F' },
           usageCount: 2,
           fileCount: 1,
           status: 'visible',
@@ -446,13 +449,15 @@ describe('rename suggestion state machine', () => {
     const findSymbolUsages = jest.fn(async (_p: string, name: string): Promise<SymbolUsage[]> =>
       name === '_section_title' ? [u('F', 'definition', 0, 'section'), u('B', 'xref', 50)] : [],
     );
-    const { config, renameSymbol } = makeConfig({ findSymbolUsages });
+    let openFile = 'F';
+    const { config, renameSymbol } = makeConfig({ findSymbolUsages, getFileNodeId: () => openFile });
     const view = mount('== Section title\n\nbody\n', config);
     view.dispatch({ selection: { anchor: 5 } });
     view.dispatch({ changes: { from: 16, to: 16, insert: 'x' }, selection: { anchor: 17 } });
     await jest.advanceTimersByTimeAsync(2000);
     expect(shown(view)?.status).toBe('visible');
 
+    openFile = 'G'; // the author is on the way to another file already
     view.dispatch({ effects: applyRequestEffect.of(null) });
     await flush();
     expect(renameSymbol).toHaveBeenCalledWith('p1', {
@@ -461,6 +466,7 @@ describe('rename suggestion state machine', () => {
       newName: '_section_titlex',
       definitionAlreadyRenamed: true,
       renamedDefinitionIsSection: true,
+      renamedDefinitionFileId: 'F',
     });
     expect(shown(view)?.status).toBe('applied');
 
@@ -468,6 +474,26 @@ describe('rename suggestion state machine', () => {
     view.dispatch({ effects: undoRequestEffect.of(null) });
     await flush();
     expect(renameSymbol).toHaveBeenCalledTimes(1); // no reverse rename issued
+    view.destroy();
+  });
+
+  test.each([
+    ['offers the links a heading had before an equal one below it took its id', '== Intro\n\n<<_intro>>\n\n== Intro\n', 1],
+    ['offers nothing where an equal heading above keeps the id', '== Intro\n\n<<_intro>>\n\n== Intro\n', 2],
+  ])('%s', async (_what, document_, retyped) => {
+    const [first, second] = [0, document_.lastIndexOf('==')];
+    // The one that still reads "Intro" has the id by now.
+    const other = retyped === 1 ? second + 1 : first;
+    const findSymbolUsages = jest.fn(async (_p: string, name: string): Promise<SymbolUsage[]> =>
+      name === '_intro' ? [u('F', 'definition', other, 'section'), u('F', 'xref', 10)] : [],
+    );
+    const { config } = makeConfig({ findSymbolUsages });
+    const view = mount(document_, config);
+    const at = (retyped === 1 ? first : second) + 8;
+    view.dispatch({ selection: { anchor: at } });
+    view.dispatch({ changes: { from: at, insert: 'x' }, selection: { anchor: at + 1 } });
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(shown(view)?.usageCount).toBe(retyped === 1 ? 1 : undefined);
     view.destroy();
   });
 
@@ -663,6 +689,7 @@ describe('applying an offer the editor has moved on from', () => {
       oldName: 'edition',
       newName: 'release',
       definitionRange: { from: 0, to: 9 },
+      definitionFileNodeId: 'F',
     },
     usageCount: 2,
     fileCount: 1,
@@ -1158,7 +1185,7 @@ describe('a rename that left some places unchanged', () => {
     await press('undo');
     view.dispatch({
       effects: setSuggestionEffect.of({
-        candidate: { kind: 'attribute', oldName: 'colour', newName: 'color', definitionRange: { from: 10, to: 18 } },
+        candidate: { kind: 'attribute', oldName: 'colour', newName: 'color', definitionRange: { from: 10, to: 18 }, definitionFileNodeId: 'F' },
         usageCount: 1, fileCount: 1, status: 'visible', collision: false, revalidating: false,
       }),
     });

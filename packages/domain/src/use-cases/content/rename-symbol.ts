@@ -2,14 +2,12 @@ import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
-import { resolveFileContent, liveContentDeps, type ResolvedFileContent } from './live-content';
-import { projectInheritedAttributes } from './project-inherited-attributes';
-import { projectRenderOptions, type RenderAttributesOf } from './project-render-options';
+import type { LiveContentDeps } from './live-content';
+import { scanProject, type ProjectScanDeps } from './project-ids';
+import type { RenderAttributesOf } from './project-render-options';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 import { stripLeadingSlash } from '../file-tree/reference-rewrite';
 import { definitionSymbols } from '@asciidocollab/asciidoc-core';
@@ -19,16 +17,13 @@ import { Logger } from '../../ports/observability/logger';
 import { RequestContext } from '../../types/request-context';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
 import { AUDIT_SYMBOL_RENAMED } from '../../audit-actions';
-import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { ValidationError } from '../../errors/common/validation-error';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
-import { FileNode } from '../../entities/file-node';
 import { RenamableSymbolKind, isValidNewName } from './rename-symbol-validation';
 import {
   computeEdits,
-  extractSymbols,
   hasConflictingDefinition,
   isDefaultDefinition,
   nameMatcher,
@@ -41,12 +36,6 @@ const SYMBOL_WITH_ARTICLE: Record<RenamableSymbolKind, string> = {
   anchor: 'an anchor',
   attribute: 'an attribute',
 };
-
-/** A file of the project as the scan read it. */
-interface ScannedFile extends ResolvedFileContent {
-  /** The file's node in the project tree. */
-  readonly node: FileNode;
-}
 
 /** Input for {@link RenameSymbolUseCase}. */
 export interface RenameSymbolInput {
@@ -74,6 +63,11 @@ export interface RenameSymbolInput {
    * of being off by one for headings. Defaults to false. Ignored outside `definitionAlreadyRenamed`.
    */
   renamedDefinitionIsSection?: boolean;
+  /**
+   * In `definitionAlreadyRenamed` mode, the id of the file whose title was retyped. Of two titles there with the old text
+   * the first had the id, so when that one was retyped the references in the file go along. Only compared.
+   */
+  renamedDefinitionFileId?: string;
   /**
    * Whether this repeats or takes back a rename that may have reached some files. A default
    * (`ifndef::name[:name: x]`) that has `newName` then belongs to the renamed attribute, because an earlier
@@ -123,9 +117,9 @@ export class RenameSymbolUseCase {
     // When `collaborativeContentReader` is also supplied, the SCAN reads that file's live Yjs
     // content (what the editor shows) instead of the possibly-stale file store, so a symbol the
     // user just typed but has not saved is found and renamed.
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the project repository, read only for the configured main file id. When supplied and
     // a main file is set, section ids are derived with the id-generation attributes each file
     // inherits from its ancestors (`idprefix`/`idseparator`/`sectids`), so the scan and its merge
@@ -166,7 +160,7 @@ export class RenameSymbolUseCase {
       return { success: false, error: new PermissionDeniedError() };
     }
 
-    const { symbolKind, oldName, newName, definitionAlreadyRenamed = false, renamedDefinitionIsSection = false, continuesRename = false } = input;
+    const { symbolKind, oldName, newName, definitionAlreadyRenamed = false, renamedDefinitionIsSection = false, renamedDefinitionFileId, continuesRename = false } = input;
     if (!isValidNewName(symbolKind, newName)) {
       return { success: false, error: new ValidationError(`Invalid ${symbolKind} name: "${newName}"`) };
     }
@@ -176,51 +170,36 @@ export class RenameSymbolUseCase {
     }
 
     const nodes = await this.fileNodeRepo.findByProjectId(projectId);
-    const documents = nodes
-      .filter((node) => node.type.value === 'file' && isAsciiDocumentFileName(node.name))
-      .toSorted((a, b) => a.path.value.localeCompare(b.path.value));
 
     const matchesNew = nameMatcher(symbolKind, newName);
     const matchesOld = nameMatcher(symbolKind, oldName);
 
     // First pass: scan every document, detect any conflicting definition of the
     // new name, and stage the edits for files that reference/define the old name.
-    // Content is read LIVE for files open in a collab room (see resolveFileContent),
+    // Content is read LIVE for files open in a collab room (see resolveFileContents),
     // so a symbol typed in the editor but not yet saved is still found.
     const staged: FileToRewrite[] = [];
     let conflictingNewDefinition = false;
     let oldStillDefined = false;
     let newNameDefinitions = 0;
 
-    // Preload every document's content once: the include-graph inheritance walk needs the whole
-    // project's content in hand, and the scan below reads the same snapshot — the same files this scan
-    // always read, gathered up front so the rewrite pass can reuse them.
-    const contentDeps = this.contentDeps(); // build once; reused for every file in the scan
-    const scanned: ScannedFile[] = [];
-    for (const node of documents) {
-      const resolved = await resolveFileContent(contentDeps, projectId, node);
-      if (!resolved) continue;
-      scanned.push({ node, ...resolved });
-    }
+    const contentDeps = this.contentDeps();
+    const { scanned, projectIds } = await scanProject(contentDeps, projectId, nodes.toSorted((a, b) => a.path.value.localeCompare(b.path.value)));
 
-    // Attributes each file inherits from the documents that include it, so a section id derived below
-    // reflects an `idprefix`/`idseparator`/`sectids` a parent set above the include — the scan and its
-    // merge guard then see the same ids the preview renders.
-    const inherited = projectInheritedAttributes(
-      scanned.map(({ node, content }) => ({ fileId: node.id.value, path: stripLeadingSlash(node.path.value), content })),
-      await this.mainFileId(projectId),
-      await projectRenderOptions(this.renderConfigRepo, this.renderAttributes, projectId),
-    );
-
+    const readText = async (fileId: string, text: string) => {
+      const ids = projectIds.with(fileId, text);
+      const names = await ids.namesIn(fileId, symbolKind);
+      const isRetypedHere = definitionAlreadyRenamed && fileId === renamedDefinitionFileId;
+      return { symbols: names.symbols, edits: await ids.withUnderlines(fileId, computeEdits(symbolKind, oldName, newName, text, names, matchesOld, isRetypedHere)) };
+    };
     for (const { node, ...file } of scanned) {
       const { content } = file;
-      const symbolsIn = (text: string) => extractSymbols(node.id.value, text, inherited.get(node.id.value));
-      const symbols = symbolsIn(content);
+      const { symbols, edits } = await readText(node.id.value, content);
       // `definitionSymbols` is the single authority for what defines a name in this family: for an
       // anchor rename it includes a heading's auto-generated section id (same xref namespace) but drops
       // a section whose id an explicit `[[id]]`/`[#id]` already declares, so one logical id is never
       // counted twice (which would falsely trip the merge guard below).
-      const definitions = definitionSymbols(symbols, symbolKind);
+      const definitions = definitionSymbols([...symbols], symbolKind);
       const ownDefaults = new Set(continuesRename ? symbols.filter((symbol) => isDefaultDefinition(content, symbol, matchesNew)) : []);
       if (hasConflictingDefinition(symbols.filter((symbol) => !ownDefaults.has(symbol)), symbolKind, matchesNew, matchesOld)) conflictingNewDefinition = true;
       // A section heading's auto-derived id is per-document: another file's independent `== Same Title`
@@ -239,13 +218,12 @@ export class RenameSymbolUseCase {
       // count (and the client blocks those as collisions), so a genuine anchor merge is still refused.
       newNameDefinitions += definitions.filter((symbol) => symbol.kind !== 'section' && matchesNew(symbol.name) && !ownDefaults.has(symbol)).length;
 
-      const edits = computeEdits(symbolKind, oldName, newName, content, symbols, matchesOld);
       if (edits.length === 0) continue;
       staged.push({
         node,
         scanned: file,
         places: { edits },
-        scan: (text) => ({ edits: computeEdits(symbolKind, oldName, newName, text, symbolsIn(text), matchesOld) }),
+        scan: (text) => readText(node.id.value, text),
       });
     }
 
@@ -306,24 +284,9 @@ export class RenameSymbolUseCase {
     return { success: true, value: { rewrittenFiles, updatedReferences, warnings } };
   }
 
-  /** The configured main file id, or null when none is set or the project repo was not supplied. */
-  private async mainFileId(projectId: ProjectId): Promise<string | null> {
-    if (!this.projectRepo) return null;
-    const project = await this.projectRepo.findById(projectId);
-    return project?.mainFileNodeId?.value ?? null;
-  }
-
-  /** Assembles the optional dependencies for {@link resolveFileContent} and {@link rewriteFile}. */
-  private contentDeps(): RewriteFileDeps {
-    return {
-      fileNodeRepo: this.fileNodeRepo,
-      ...liveContentDeps({
-        fileStore: this.fileStore,
-        ...(this.documentRepo && { documentRepo: this.documentRepo }),
-        ...(this.collaborativeContentReader && { collaborativeContentReader: this.collaborativeContentReader }),
-        ...(this.logger && { logger: this.logger }),
-      }),
-      ...(this.collaborativeContentEditor && { collaborativeContentEditor: this.collaborativeContentEditor }),
-    };
+  /** Assembles what {@link scanProject} and {@link rewriteFile} work with. */
+  private contentDeps(): RewriteFileDeps & ProjectScanDeps {
+    const { fileNodeRepo, fileStore, documentRepo, collaborativeContentReader, logger, collaborativeContentEditor, projectRepo, renderConfigRepo, renderAttributes } = this;
+    return { fileNodeRepo, fileStore, documentRepo, collaborativeContentReader, logger, collaborativeContentEditor, projectRepo, renderConfigRepo, renderAttributes };
   }
 }

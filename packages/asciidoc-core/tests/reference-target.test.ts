@@ -1,4 +1,4 @@
-import { extractReferences } from '../src/extraction';
+import { referencesIn } from './reader/reading';
 import {
   referenceFormOf,
   referenceTargetFor,
@@ -42,7 +42,7 @@ function readBack(target: string): string {
 function roundTrip(path: string, form: ReferenceForm): string | null {
   const written = referenceTargetFor(path, form);
   if (!written.ok) return null;
-  const references = extractReferences('file', documentWith(form, written.target))
+  const references = referencesIn('file', documentWith(form, written.target))
     .filter((reference) => reference.kind !== 'attributeRef');
   if (references.length !== 1) return null;
   const [reference] = references;

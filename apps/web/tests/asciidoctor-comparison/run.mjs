@@ -71,18 +71,16 @@ process.on('exit', () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Builds this folder's TypeScript against the sources below a root, and loads it. */
+/** Builds the TypeScript of this folder as it is below a root, with the sources there, and loads it. */
 async function loadAgainst(root, name) {
   const outfile = path.join(scratch, `${name}.mjs`);
   await build({
-    entryPoints: [path.join(HERE, 'run-entry.ts')],
+    entryPoints: [path.join(root, 'apps/web/tests/asciidoctor-comparison/run-entry.ts')],
     outfile,
     bundle: true,
     format: 'esm',
     platform: 'node',
     logLevel: 'error',
-    // A function an older revision does not have yet is undefined there, which the measures allow for.
-    logOverride: { 'import-is-undefined': 'silent' },
     alias: { '@': path.join(root, 'apps/web/src'), '@asciidocollab/asciidoc-core': path.join(root, 'packages/asciidoc-core/src/index.ts') },
     nodePaths: [path.join(WEB, 'node_modules')],
   });
@@ -93,7 +91,7 @@ async function loadAgainst(root, name) {
 function sourcesOf(revision) {
   const root = path.join(scratch, 'before');
   mkdirSync(root);
-  const archive = execFileSync('git', ['-C', ROOT, 'archive', revision, 'packages/asciidoc-core/src', 'apps/web/src/lib'], { maxBuffer: 2 ** 30 });
+  const archive = execFileSync('git', ['-C', ROOT, 'archive', revision, 'packages/asciidoc-core/src', 'apps/web/src/lib', 'apps/web/tests/asciidoctor-comparison'], { maxBuffer: 2 ** 30 });
   execFileSync('tar', ['-x', '-C', root], { input: archive });
   return root;
 }
@@ -102,7 +100,7 @@ async function loadRevision(revision) {
   try {
     return await loadAgainst(sourcesOf(revision), 'before');
   } catch (error) {
-    return refuse(`${revision} cannot be compared: it is no revision here, or too old to have what measures.ts imports.\n${error.message}`);
+    return refuse(`${revision} cannot be compared: it is no revision here, or older than this comparison.\n${error.message}`);
   }
 }
 

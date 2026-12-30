@@ -11,6 +11,8 @@ export interface SourceLine {
   readonly number: number;
   /** The offset in the file, in UTF-16 units, of the first character of `text` that stands there. */
   readonly from: number;
+  /** For a line the reader puts in itself at the top of an included file: the file of the directive, whose lines it belongs to. */
+  readonly within?: string;
   /** How often the file was included before, where it was. */
   readonly repeat?: number;
   /** How many blanks the reader put in front of that character, as the `indent` of an include asks. */
@@ -81,6 +83,61 @@ export function linesOf(content: string, file: string, trims = true): SourceLine
     if (end >= content.length) return lines;
     from = next;
   }
+}
+
+/** Knows the lines of files, so that each text is split only once however many includes bring it. */
+export class FileLines {
+  private readonly known = new Map<string, { readonly content: string; readonly lines: readonly SourceLine[] | null }>();
+
+  /** Does what {@link linesOf} does. */
+  of(content: string, file: string, trims = true): readonly SourceLine[] {
+    return this.once(`${trims}\t${file}`, content, () => linesOf(content, file, trims)) ?? [];
+  }
+
+  /**
+   * Finds some lines, unless they were found in the same text before.
+   *
+   * @param key - Names the file and what is looked for in it.
+   * @param content - The text of the file.
+   * @param find - Finds them, or null.
+   * @returns What it has found.
+   */
+  once(key: string, content: string, find: () => readonly SourceLine[] | null): readonly SourceLine[] | null {
+    let known = this.known.get(key);
+    if (known?.content !== content) this.known.set(key, (known = { content, lines: find() }));
+    return known.lines;
+  }
+
+  /** Lets go of all lines. */
+  clear(): void {
+    this.known.clear();
+  }
+}
+
+/**
+ * A copy of a text that was cut out of another one. What is cut out keeps all of the other in memory, so that one line
+ * that is kept would keep the whole file.
+ *
+ * @param text - A line of a file.
+ * @returns The same characters.
+ */
+export const ownText = (text: string): string => ` ${text}`.slice(1);
+
+const areSameGaps = (one: readonly number[] = [], other: readonly number[] = []): boolean => one.length === other.length && one.every((gap, index) => gap === other[index]);
+
+/**
+ * Whether two lines are the same in all that is read from them.
+ *
+ * @param one - A line, or null for none.
+ * @param other - Another one.
+ * @returns False as well where only their places differ.
+ */
+export function isSameLine(one: SourceLine | null, other: SourceLine | null): boolean {
+  if (one === other) return true;
+  if (one === null || other === null || one.text !== other.text || one.file !== other.file || one.repeat !== other.repeat || one.within !== other.within || one.isJoint !== other.isJoint) return false;
+  // One the reader put in itself stands nowhere.
+  if (one.file === null) return true;
+  return one.number === other.number && one.from === other.from && one.span === other.span && one.added === other.added && areSameGaps(one.gaps, other.gaps);
 }
 
 /**

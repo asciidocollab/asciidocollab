@@ -100,7 +100,7 @@ export function changedPlaces(revisions: readonly PlacedRevision[], reported: (a
  * @returns The first and last line of each, from 1.
  */
 export function linesChanged(text: string, ranges: readonly TextRange[]): TextRange[] {
-  const places = new TextPlaces(text, () => []);
+  const places = new TextPlaces(text);
   return ranges.map(({ from, to }) => {
     const last = to > from && text[to - 1] === '\n' ? to - 1 : to;
     return { from: places.lineAt(from), to: places.lineAt(last) };
@@ -116,6 +116,6 @@ export function linesChanged(text: string, ranges: readonly TextRange[]): TextRa
  * @returns The first and last line of each, from 1.
  */
 export function linesClaimed(text: string, ranges: readonly TextRange[]): TextRange[] {
-  const places = new TextPlaces(text, () => []);
+  const places = new TextPlaces(text);
   return ranges.map(({ from, to }) => ({ from: places.lineAt(from), to: places.lineAt(to) }));
 }

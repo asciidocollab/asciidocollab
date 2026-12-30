@@ -41,7 +41,8 @@
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) h3,
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) h4,
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) h5,
-.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) h6 {
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) h6,
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) div[role="heading"] {
   color: hsl(var(--foreground));
   font-weight: 700;
   line-height: 1.25;
@@ -450,10 +451,17 @@
 .asciidoc-preview-content[data-preview-style="asciidoctor"] {
   font-family: var(--font-asciidoctor-serif), "Noto Serif", "DejaVu Serif", serif;
 }
-.asciidoc-preview-content[data-preview-style="asciidoctor"] :is(h1, h2, h3, h4, h5, h6),
+.asciidoc-preview-content[data-preview-style="asciidoctor"] :is(h1, h2, h3, h4, h5, h6, :where(div[role="heading"])),
 .asciidoc-preview-content[data-preview-style="asciidoctor"] #toctitle,
 .asciidoc-preview-content[data-preview-style="asciidoctor"] .title {
   font-family: var(--font-asciidoctor-sans), "Open Sans", "DejaVu Sans", sans-serif;
+}
+/* `<h7>` and deeper, which the preview writes as an element that HTML has: bold in the size of the text, as in the PDF. */
+.asciidoc-preview-content[data-preview-style="asciidoctor"] div[role="heading"] {
+  margin: 1em 0 0.5em;
+  color: #ba3925;
+  font-weight: 700;
+  line-height: 1.2;
 }
 .asciidoc-preview-content[data-preview-style="asciidoctor"] :is(code, kbd, pre, samp) {
   font-family: var(--font-asciidoctor-mono), "Ubuntu Mono", "DejaVu Sans Mono", monospace;

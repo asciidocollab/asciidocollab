@@ -18,6 +18,8 @@ export interface ApplyRenameDeps {
   symbolKind: RenameSymbolKind;
   /** Whether the renamed definition is a section heading (its id is a derived section id). */
   renamedDefinitionIsSection: boolean;
+  /** The file the definition stands in. */
+  definitionFileNodeId: string;
   /** Whether an earlier try of this rename may have reached some files. */
   retry: boolean;
   /** The name to rewrite from. */
@@ -34,6 +36,7 @@ export interface ApplyRenameDeps {
    * @param input.newName - The name to rewrite to.
    * @param input.definitionAlreadyRenamed - Whether the definition already carries the new name.
    * @param input.renamedDefinitionIsSection - Whether the retyped definition is a section heading.
+   * @param input.renamedDefinitionFileId - The file whose section heading was retyped.
    * @param input.continuesRename - Whether this repeats or takes back a rename that may have reached some files.
    * @returns The rename outcome.
    */
@@ -45,6 +48,7 @@ export interface ApplyRenameDeps {
       newName: string;
       definitionAlreadyRenamed?: boolean;
       renamedDefinitionIsSection?: boolean;
+      renamedDefinitionFileId?: string;
       continuesRename?: boolean;
     },
   ) => Promise<RenameSymbolResult>;
@@ -72,7 +76,7 @@ function toRefactorResult(raw: RenameSymbolResult): RefactorResult {
  * @returns The forward result and a single-action undo.
  */
 export async function applyRename(deps: ApplyRenameDeps): Promise<AppliedRefactor> {
-  const { projectId, symbolKind, renamedDefinitionIsSection, retry, oldName, newName, renameSymbol } = deps;
+  const { projectId, symbolKind, renamedDefinitionIsSection, definitionFileNodeId, retry, oldName, newName, renameSymbol } = deps;
   // Forward: the author already retyped the definition, so only the old-name references remain to
   // rewrite (definitionAlreadyRenamed). `renamedDefinitionIsSection` lets the server independently
   // reach the same collision verdict for a heading (whose retyped definition it never counts). Undo is
@@ -86,6 +90,8 @@ export async function applyRename(deps: ApplyRenameDeps): Promise<AppliedRefacto
     newName,
     definitionAlreadyRenamed: true,
     renamedDefinitionIsSection,
+    // Of two headings with one text the first has the id, so the server has to know which file to look in.
+    ...(renamedDefinitionIsSection && { renamedDefinitionFileId: definitionFileNodeId }),
     ...(retry && { continuesRename: true }),
   });
   return {

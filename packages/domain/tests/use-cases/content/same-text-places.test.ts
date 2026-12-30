@@ -1,10 +1,12 @@
-import { computeEdits, extractSymbols, nameMatcher } from '../../../src/use-cases/content/rename-symbol-rewrite';
+import { extractReferences, extractSymbols, idsOfFile } from '@asciidocollab/asciidoc-core';
+import { computeEdits, nameMatcher } from '../../../src/use-cases/content/rename-symbol-rewrite';
 import { applyEdits } from '../../../src/use-cases/content/rewrite-file';
 import { editsOfSameText } from '../../../src/use-cases/content/same-text-places';
 
 /** Renames `old` to `new` in what the scan finds, and where the same text may be read as well. */
 function rename(kind: 'attribute' | 'anchor', content: string): string {
-  const edits = computeEdits(kind, 'old', 'new', content, extractSymbols('', content), nameMatcher(kind, 'old'));
+  const names = kind === 'anchor' ? idsOfFile(content, { file: '' }, null) : { symbols: extractSymbols('', content), references: extractReferences('', content) };
+  const edits = computeEdits(kind, 'old', 'new', content, names, nameMatcher(kind, 'old'));
   return applyEdits(content, [...edits, ...editsOfSameText(content, { edits })]);
 }
 

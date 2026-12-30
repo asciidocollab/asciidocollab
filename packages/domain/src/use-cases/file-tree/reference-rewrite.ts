@@ -1,16 +1,13 @@
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { Logger } from '../../ports/observability/logger';
 import { Reference } from '../../types/asciidoc';
 import {
-  extractReferences,
   readsAsUri,
   referenceFormOf,
   referenceTargetFor,
@@ -22,13 +19,13 @@ import {
 } from '@asciidocollab/asciidoc-core';
 import { imageTargetFor, resolveImageTarget } from '../../services/asciidoc-path';
 import { projectInheritedScopes } from '../content/project-inherited-attributes';
-import { projectRenderOptions, type RenderAttributesOf } from '../content/project-render-options';
-import { resolveFileContent, liveContentDeps } from '../content/live-content';
-import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
+import type { RenderAttributesOf } from '../content/project-render-options';
+import type { LiveContentDeps } from '../content/live-content';
+import { scanProject } from '../content/project-ids';
 import { resolveSandboxedPath, type SandboxedPathResult } from '../../value-objects/files/sandboxed-path';
 import { relativeProjectPath } from '../../value-objects/files/relative-project-path';
 import { rangeOfName } from '../content/name-range';
-import { rewriteFile, type RewriteFileDeps } from '../content/rewrite-file';
+import { rewriteFile } from '../content/rewrite-file';
 import { FoundPlaces, PlacedEdit } from '../content/same-text-places';
 
 /** What an include of a target Asciidoctor reads as a URL resolves to: no project file. */
@@ -50,16 +47,16 @@ export interface ReferenceRewriteDeps {
    * {@link collaborativeContentEditor}, a referencing file that has a Document is rewritten through
    * the Yjs source of truth instead of the file store (avoiding the live-clobber bug).
    */
-  documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>;
+  documentRepo?: LiveContentDeps['documentRepo'];
   /** Optional: applies the rewrite to a document's live Yjs content (source of truth). */
   collaborativeContentEditor?: CollaborativeContentEditor;
   /**
    * Optional: reads the live Yjs content of an open referencing file. When supplied (with
    * {@link documentRepo}), the SCAN reads that live content — exactly what the editor shows —
    * instead of the possibly-stale file store, so a reference the user just typed but has not saved
-   * is still found and rewritten. Mirrors the symbol-rename scan (see {@link resolveFileContent}).
+   * is still found and rewritten. Mirrors the symbol-rename scan (see {@link resolveFileContents}).
    */
-  collaborativeContentReader?: CollaborativeContentReader;
+  collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'];
   /** Optional logger for live-read fallbacks. */
   logger?: Logger;
   /**
@@ -173,7 +170,6 @@ export async function rewriteReferencesForPathChanges(
   if (pathChanges.size === 0) return { rewrittenFiles: 0, warnings: [] };
 
   const nodes = await deps.fileNodeRepo.findByProjectId(projectId);
-  const documents = nodes.filter((node) => node.type.value === 'file' && isAsciiDocumentFileName(node.name));
   let rewrittenFiles = 0;
   const warnings: ReferenceWarning[] = [];
   const previousPaths = new Map([...pathChanges].map(([before, after]) => [after, before]));
@@ -181,33 +177,16 @@ export async function rewriteReferencesForPathChanges(
 
   // Read each file's CURRENT content for the scan: live Yjs content for a file open in a collab
   // room (so an unsaved reference is still found), else the file store. Built once, reused per file.
-  const contentDeps: RewriteFileDeps = {
-    fileNodeRepo: deps.fileNodeRepo,
-    ...liveContentDeps({
-      fileStore: deps.fileStore,
-      ...(deps.documentRepo && { documentRepo: deps.documentRepo }),
-      ...(deps.collaborativeContentReader && { collaborativeContentReader: deps.collaborativeContentReader }),
-      ...(deps.logger && { logger: deps.logger }),
-    }),
-    ...(deps.collaborativeContentEditor && { collaborativeContentEditor: deps.collaborativeContentEditor }),
-  };
-
-  const scanned = [];
-  for (const node of documents) {
-    const resolved = await resolveFileContent(contentDeps, projectId, node);
-    if (resolved) scanned.push({ node, ...resolved });
-  }
+  // The includes in it lead to where the files were.
+  const { scanned, projectIds } = await scanProject(deps, projectId, nodes, previousPaths);
+  const { documents, mainFileId, renderOptions: projectSeed } = projectIds;
 
   // What each document inherits from the main file and its includers, so an `:imagesdir:` set above an
   // include applies to the images in the included file, as it does when the project is rendered. The
   // HTML and PDF renders take different `ifdef::backend-…[]` branches, and an image either of them shows
   // is kept up to date, so both are asked.
-  const project = await deps.projectRepo?.findById(projectId);
-  const projectSeed = await projectRenderOptions(deps.renderConfigRepo, deps.renderAttributes, projectId);
-  const documentsScanned = scanned.map(({ node, content }) => ({ fileId: node.id.value, path: stripLeadingSlash(node.path.value), content }));
-  const mainFileId = project?.mainFileNodeId?.value ?? null;
   const renders = [RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES]
-    .map((intrinsics) => projectInheritedScopes(documentsScanned, mainFileId, projectSeed, intrinsics));
+    .map((intrinsics) => projectInheritedScopes(documents, mainFileId, projectSeed, intrinsics));
   // Each included part is parsed once for the whole rewrite, and all the first walks share one work budget,
   // so a project that includes large parts many times cannot hold the request for long.
   const parsedParts = new IncludedPartsCache(REWRITE_INCLUDED_WORK);
@@ -217,10 +196,12 @@ export async function rewriteReferencesForPathChanges(
     const previousPath = previousPaths.get(fromPath) ?? fromPath;
 
     // The references to change in a text of this file, and those that can not be.
-    const scan = (content: string, includedParts: IncludedPartsCache): FoundPlaces & { left: ReferenceWarning[] } => {
+    const scan = async (content: string, includedParts: IncludedPartsCache): Promise<FoundPlaces & { left: ReferenceWarning[] }> => {
       const left: ReferenceWarning[] = [];
-      const references = extractReferences(node.id.value, content)
-        .filter((reference): reference is PathReference => reference.kind !== 'attributeRef');
+      const ids = projectIds.with(node.id.value, content);
+      // Only a file with a link has to be read as the documents it is part of.
+      const names = await ids.namesIn(node.id.value, /<<|xref:/.test(content) ? undefined : 'attribute');
+      const references = names.references.filter((reference): reference is PathReference => reference.kind !== 'attributeRef');
       // Only an image target resolves against the attributes in effect at it.
       const images = references.filter((reference) => reference.kind === 'image');
       const positionsPerRender = renders.map((inherited) =>
@@ -315,23 +296,23 @@ export async function rewriteReferencesForPathChanges(
       // The same target below another `:imagesdir:` names another image.
       const changed = new Set(edits.map(({ place }) => place.from));
       const others = images.map(({ range }) => range).filter(({ from }) => !changed.has(from));
-      return { edits, others, left };
+      return { edits: await ids.withUnderlines(node.id.value, edits), others, left };
     };
 
-    let latest = scan(file.content, parsedParts);
+    let latest = await scan(file.content, parsedParts);
     if (latest.edits.length === 0) {
       warnings.push(...latest.left);
       continue;
     }
     // A file that is a collaborative document is changed through its live text and saved by the
     // collaboration server; any other is written directly.
-    const outcome = await rewriteFile(contentDeps, projectId, {
+    const outcome = await rewriteFile(deps, projectId, {
       node,
       scanned: file,
       places: latest,
-      scan: (content) => {
+      scan: async (content) => {
         // Work of its own: someone typing in this file must not use up what the files below need.
-        latest = scan(content, new IncludedPartsCache(REWRITE_INCLUDED_WORK));
+        latest = await scan(content, new IncludedPartsCache(REWRITE_INCLUDED_WORK));
         return latest;
       },
     });

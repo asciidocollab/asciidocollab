@@ -1,6 +1,6 @@
-import type { EditorView } from '@codemirror/view';
 import { readStructure } from '@asciidocollab/asciidoc-core';
-import { asciidocDiagnosticsSource, computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
+import { inOneGo } from '@/lib/steps';
+import { openFileDiagnosticsInSteps, computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
 import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
 import { readOptionsFor } from '@/lib/codemirror/read-options';
 
@@ -79,12 +79,21 @@ describe('computeDiagnostics', () => {
     expect(computeDiagnostics(index, 'a', content).some((d) => d.code === 'duplicate-id')).toBe(true);
   });
 
-  test('does not flag a heading that a conditional on its line may leave out', () => {
-    const content = 'ifdef::book[== Install]\nifndef::book[=== Install]\n\nRun.\n\n== Use\n\n== Use\n';
+  test.each([
+    ['headings of which a conditional leaves out one', 'ifdef::book[== Install]\nifndef::book[=== Install]\n', []],
+    ['two titles with one text, as the second gets a number', '== Use\n\n== Use\n', []],
+    ['anchors of which a conditional leaves out one', 'ifdef::book[]\n[[use]]one\nendif::[]\nifndef::book[]\n[[use]]two\nendif::[]\n', []],
+    ['anchors that a setting shows together', 'ifdef::book[]\n[[use]]one [[use]]two\nendif::[]\n\n[[use]]three\n', ['Duplicate id: use', 'Duplicate id: use', 'Duplicate id: use']],
+  ])('flags an id only where a reader can meet it twice: %s', (_, content, messages) => {
     const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
-    expect(computeDiagnostics(index, 'a', content).filter((d) => d.code === 'duplicate-id').map((d) => d.message)).toEqual([
-      'Duplicate id: _use', 'Duplicate id: _use',
-    ]);
+    expect(computeDiagnostics(index, 'a', content).filter((d) => d.code === 'duplicate-id').map((d) => d.message)).toEqual(messages);
+  });
+
+  test('leaves a duplicate id in other files to those', () => {
+    const content = 'Text.\n\ninclude::b.adoc[]\n';
+    const index = indexFor({ a: { path: 'a.adoc', content }, b: { path: 'b.adoc', content: '[[x]]one [[x]]two\n' } }, 'a');
+    expect(computeDiagnostics(index, 'a', content)).toEqual([]);
+    expect(computeDiagnostics(index, 'b', '[[x]]one [[x]]two\n')).toHaveLength(2);
   });
 
   test('does not flag same-text headings when an explicit id disambiguates them', () => {
@@ -265,11 +274,9 @@ describe('buildProjectSymbolIndex activeFileId', () => {
   });
 });
 
-function fakeView(content: string): EditorView {
-  return { state: { doc: { toString: () => content } } } as unknown as EditorView;
-}
+const diagnosticsOf = (...file: Parameters<typeof openFileDiagnosticsInSteps>) => inOneGo(openFileDiagnosticsInSteps(...file));
 
-describe('asciidocDiagnosticsSource (open-file scope)', () => {
+describe('openFileDiagnosticsInSteps (open-file scope)', () => {
   test('lints the open file, not the configured main-file root', () => {
     // main.adoc (root) is valid; the open chapter.adoc has an unknown xref.
     const files = {
@@ -286,41 +293,36 @@ describe('asciidocDiagnosticsSource (open-file scope)', () => {
       ),
       'chapter',
     );
-    const source = asciidocDiagnosticsSource(() => index);
-    const messages = source(fakeView(files.chapter.content)).map((d) => d.message);
+    const messages = diagnosticsOf(files.chapter.content, () => index).map((d) => d.message);
     expect(messages).toContain('Unknown cross-reference: ghost');
   });
 });
 
-describe('asciidocDiagnosticsSource current-file fallback', () => {
+describe('openFileDiagnosticsInSteps current-file fallback', () => {
   test('with no cross-file index getter, lints the open document alone', () => {
     // The default getIndex returns null, so the source builds a current-file-only
     // index from the open buffer and still flags same-file issues.
-    const source = asciidocDiagnosticsSource();
     const content = 'See <<ghost>>.\nUse {undef}.\n----\nunterminated\n';
-    const messages = source(fakeView(content)).map((d) => d.message);
+    const messages = diagnosticsOf(content).map((d) => d.message);
     expect(messages).toContain('Unknown cross-reference: ghost');
     expect(messages).toContain('Undefined attribute: undef');
     expect(messages.some((m) => m.startsWith('Unterminated block:'))).toBe(true);
   });
 
   test('says of no block that it is not closed where an include nobody has read yet could decide that', () => {
-    const source = asciidocDiagnosticsSource();
-    expect(source(fakeView('include::attributes.adoc[]\n\n----\ncode\nifdef::print[]\n----\nendif::[]\n')).map((d) => d.message)).not.toContain('Unterminated block: ----');
-    expect(source(fakeView('include::attributes.adoc[]\n\n----\ncode\n')).map((d) => d.message)).toContain('Unterminated block: ----');
+    expect(diagnosticsOf('include::attributes.adoc[]\n\n----\ncode\nifdef::print[]\n----\nendif::[]\n').map((d) => d.message)).not.toContain('Unterminated block: ----');
+    expect(diagnosticsOf('include::attributes.adoc[]\n\n----\ncode\n').map((d) => d.message)).toContain('Unterminated block: ----');
   });
 
   test('an explicit null-returning getter also uses the current-file fallback', () => {
-    const source = asciidocDiagnosticsSource(() => null);
     const content = '[[a]]\nA\n\n[[a]]\nB\n';
-    const codes = source(fakeView(content)).map((d) => d.severity);
+    const codes = diagnosticsOf(content, () => null).map((d) => d.severity);
     // duplicate-id is an error severity in the mapped lint diagnostic.
     expect(codes).toContain('error');
   });
 
   test('current-file fallback produces no diagnostics for a clean document', () => {
-    const source = asciidocDiagnosticsSource();
     const content = '[[here]]\n== Here\n\nSee <<here>>.\n';
-    expect(source(fakeView(content))).toEqual([]);
+    expect(diagnosticsOf(content)).toEqual([]);
   });
 });

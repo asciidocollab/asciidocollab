@@ -135,20 +135,20 @@ describe('useEditorMount grammar refresh wiring', () => {
     const getProjectIndex = (): ProjectSymbolIndex => index;
     let utilities!: ReturnType<typeof render>;
     act(() => {
-      utilities = render(<Harness options={grammarOptions({ getProjectIndex, resolvedScope: new Map() })} />);
+      utilities = render(<Harness options={grammarOptions({ getProjectIndex })} />);
     });
     await settle();
     const afterActivation = refreshCalls.count;
 
     act(() => {
-      utilities.rerender(<Harness options={grammarOptions({ getProjectIndex, resolvedScope: new Map() })} />);
+      utilities.rerender(<Harness options={grammarOptions({ getProjectIndex })} />);
     });
     await settle();
     expect(refreshCalls.count).toBe(afterActivation);
 
     index = indexDefining(':apos: x\n');
     act(() => {
-      utilities.rerender(<Harness options={grammarOptions({ getProjectIndex, resolvedScope: new Map() })} />);
+      utilities.rerender(<Harness options={grammarOptions({ getProjectIndex })} />);
     });
     await waitOutNamesDelay();
     expect(refreshCalls.count).toBe(afterActivation + 1);
@@ -163,12 +163,12 @@ describe('useEditorMount grammar refresh wiring', () => {
     const getProjectIndex = (): ProjectSymbolIndex => index;
     const rerenderWith = (utilities: ReturnType<typeof render>): void => {
       act(() => {
-        utilities.rerender(<Harness options={grammarOptions({ getProjectIndex, resolvedScope: new Map() })} />);
+        utilities.rerender(<Harness options={grammarOptions({ getProjectIndex })} />);
       });
     };
     let utilities!: ReturnType<typeof render>;
     act(() => {
-      utilities = render(<Harness options={grammarOptions({ getProjectIndex, resolvedScope: new Map() })} />);
+      utilities = render(<Harness options={grammarOptions({ getProjectIndex })} />);
     });
     await settle();
     const afterActivation = refreshCalls.count;

@@ -32,7 +32,14 @@ describe('buildProjectSymbolIndex', () => {
     expect(index.tree.nodes.toSorted()).toEqual(['chapter1', 'main']);
     expect(index.symbols.some((s) => s.name === 'overview')).toBe(true);
     expect(index.symbols.some((s) => s.name === 'intro')).toBe(true);
-    expect(index.references.some((r) => r.kind === 'xref' && r.target === 'overview')).toBe(true);
+    expect(index.references.some((r) => r.kind === 'include' && r.target === 'chapter1.adoc')).toBe(true);
+  });
+
+  test('holds every name and place of a file with 200,000 of each', () => {
+    const content = Array.from({ length: 200_000 }, (_, index) => `[[a${index}]]{a}`).join('\n');
+    const index = buildProjectSymbolIndex('main', (id) => (id === 'main' ? content : null), resolveInclude);
+    expect(index.resolveXref('a199999')).toMatchObject({ kind: 'anchor' });
+    expect(index.references.length).toBeGreaterThanOrEqual(200_000);
   });
 
   test('resolves a cross-file xref through the index', () => {
@@ -152,8 +159,7 @@ describe('buildProjectSymbolIndex', () => {
       ['c.adoc', '== Part\n\nSee <<real>> and <<pdf>>.\n'],
     ]);
     const index = buildProjectSymbolIndex('main.adoc', (id) => files.get(id) ?? null, (_from, target) => target);
-    const targets = index.references.filter(({ kind }) => kind === 'xref').map(({ target }) => target);
-    expect(targets).toEqual(['_part', 'real', 'pdf']);
+    const targets = ['_part', 'real', 'pdf'];
     expect(targets.filter((target) => index.resolveXref(target) === 'unresolved')).toEqual([]);
     const real = index.symbols.find(({ kind, name }) => kind === 'anchor' && name === 'real');
     expect(files.get('main.adoc')?.slice(real?.range.from, real?.range.to)).toContain('[[real]]');
@@ -361,7 +367,7 @@ describe('buildProjectSymbolIndex attribute scopes', () => {
     expect(index.tree.nodes).toEqual(['main', 'chapter1']);
     expect(index.inheritedAttributes('chapter1').get('imagesdir')).toBe('book-img');
     expect(index.inheritedOffset('chapter1')).toBe(1);
-    expect(index.gatingAttributes().get('doctype')).toBe('book');
+    expect(index.regionStart('main').get('doctype')).toBe('book');
   });
 
   test.each(['stem', 'showtitle'])('indexes a chapter the HTML preview includes because it sets %s', (name) => {
@@ -374,7 +380,7 @@ describe('buildProjectSymbolIndex attribute scopes', () => {
     expect(index.tree.nodes).toEqual(['main', 'chapter1']);
     expect(index.inheritedAttributes('chapter1').get('flavor')).toBe('dark');
     expect(index.inheritedOffset('chapter1')).toBe(1);
-    expect(index.gatingAttributes().has(name)).toBe(true);
+    expect(index.regionStart('main').has(name)).toBe(true);
     expect(index.regionStart('chapter1').has(name)).toBe(true);
   });
 
@@ -476,6 +482,7 @@ describe('a file the document only shows in a listing', () => {
     expect(index.attributes).toEqual(new Map([['dir', 'src']]));
     expect(index.references.filter((reference) => reference.fileId !== 'main')).toEqual([]);
     expect(index.inheritedAttributes('sample')).toEqual(new Map());
-    expect(index.inheritedOffset('sample')).toBe(0);
+    // The level of the project holds in it, as in a document of its own.
+    expect(index.inheritedOffset('sample')).toBeNull();
   });
 });

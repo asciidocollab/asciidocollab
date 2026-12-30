@@ -1,16 +1,13 @@
 /**
  * What one line can be, taken by itself. Each function answers as the pattern of Asciidoctor it names (`rx.js`,
- * `parser.js`) does, for a line without blanks at its end, as lines are read. Those whose pattern takes ever longer on a long line look for the marks by hand instead, so that no
- * line can hold up the reader.
+ * `parser.js`) does, for a line without blanks at its end, as lines are read. Those whose pattern takes ever longer on a
+ * long line look for the marks by hand instead, so that no line can hold up the reader.
  */
-
-const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
-const ID = String.raw`[\p{Alphabetic}_:][${WORD}\-:.]*`;
 
 const isBlankCharacter = (character: string | undefined): boolean => character === ' ' || character === '\t';
 
 /** A character JavaScript takes for the end of a line, which the `.` of a pattern does not match. */
-const INNER_BREAK = /[\r\u{2028}\u{2029}]/u;
+export const INNER_BREAK = /[\r\u{2028}\u{2029}]/u;
 
 /** Where the first character of a text stands that is no space or tab. */
 function firstInked(text: string, from = 0): number {
@@ -154,12 +151,14 @@ export function titleOf(text: string, below: string | undefined): TitleLine | nu
   return canBeUnderlined(text) ? { level, text, start: 0, isUnderlined: true } : null;
 }
 
-const TITLE_ANCHOR_START = new RegExp(String.raw` (\\)?\[\[(${ID})(?=(,?))`, 'gu');
+const TITLE_ANCHOR_START = / (\\)?\[\[([\p{Alphabetic}_:][\p{Alphabetic}\p{N}\p{Pc}\-:.]*)(?=(,?))/gu;
 
 /** The id a title ends with, as in `== Title [[id]]`. */
 export interface TitleAnchor {
   /** What a cross reference names. */
   readonly id: string;
+  /** The text for the references to it, empty without one. */
+  readonly reference: string;
   /** Where the id starts in the title. */
   readonly start: number;
   /** The title without it. */
@@ -179,7 +178,7 @@ export function anchorAtEndOf(title: string): TitleAnchor | null {
     const end = match.index + match[0].length;
     if (match[3] === ',' ? end + 1 < close : end === close) {
       const id = match[2];
-      return match[1] === undefined ? { id, start: end - id.length, title: title.slice(0, match.index) } : null;
+      return match[1] === undefined ? { id, reference: title.slice(end + 1, close).trimStart(), start: end - id.length, title: title.slice(0, match.index) } : null;
     }
   }
   return null;
@@ -326,9 +325,9 @@ export function siblingItem(text: string, type: ListType, marker: string): ItemL
 
 // ── Lines between and above blocks ──────────────────────────────────────────
 
-const ENTRY = new RegExp(String.raw`^:(!?[${WORD}][^:]*):(?:[ \t]+(.*))?$`, 'u');
-const BLOCK_ANCHOR = new RegExp(String.raw`^\[\[(?:|(${ID})(?:, *(.+))?)\]\]$`, 'u');
-const ATTRIBUTE_LIST_START = new RegExp(String.raw`^\[[${WORD}.#%{,"']`, 'u');
+const ENTRY = /^:(!?[\p{Alphabetic}\p{N}\p{Pc}][^:]*):(?:[ \t](.*))?$/u;
+const BLOCK_ANCHOR = /^\[\[(?:|([\p{Alphabetic}_:][\p{Alphabetic}\p{N}\p{Pc}\-:.]*)(?:,(.+))?)\]\]$/u;
+const ATTRIBUTE_LIST_START = /^\[[\p{Alphabetic}\p{N}\p{Pc}.#%{,"']/u;
 
 /** An attribute entry as it is written, before its wrapped lines are joined. */
 export interface EntryLine {
@@ -346,7 +345,7 @@ export interface EntryLine {
  */
 export function entryOf(text: string): EntryLine | null {
   const match = text.startsWith(':') ? ENTRY.exec(text) : null;
-  return match === null ? null : { name: match[1], value: match[2] ?? '' };
+  return match === null ? null : { name: match[1], value: (match[2] ?? '').replace(/^[ \t]+/, '') };
 }
 
 /** What a line such as `[[id,text]]` says. */
@@ -365,7 +364,7 @@ export interface BlockAnchor {
  */
 export function blockAnchorOf(text: string): BlockAnchor | null {
   const match = text.startsWith('[[') ? BLOCK_ANCHOR.exec(text) : null;
-  return match === null ? null : { id: match[1] ?? '', reference: match[2] ?? '' };
+  return match === null ? null : { id: match[1] ?? '', reference: (match[2] ?? '').replace(/^ +(?=.)/, '') };
 }
 
 /**

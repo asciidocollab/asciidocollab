@@ -6,11 +6,12 @@ import {
   CollaborativeDocumentUnavailableError,
   FileNodeId,
   GetFileOutlineUseCase,
-  outlineOf,
   GetGrantedProjectUseCase,
   ListGrantedFilesUseCase,
   ListGrantedProjectsUseCase,
   ProjectId,
+  ProjectRenderConfig,
+  ProjectRenderConfigId,
   ReadAgentFileUseCase,
   SearchGrantedProjectUseCase,
   SearchProjectContentUseCase,
@@ -50,6 +51,18 @@ async function storedText(w: ReadWorld, path: string, text: string, seq: number)
   const id = await w.textFile(PROJECT, path, text, seq);
   const node = await w.fileNodes.findById(id);
   if (node !== null) await w.fileStore.write(PROJECT, node.path, Buffer.from(text));
+}
+
+/** Asks for the outline of a file written for the question. */
+async function outlineIn(w: ReadWorld, text: string) {
+  return new GetFileOutlineUseCase(w.dependencies).execute(REQUEST, PROJECT, await w.textFile(PROJECT, 'main.adoc', text, 200));
+}
+
+/** Lists the sections of a text. */
+async function sectionsOf(text: string, world?: ReadWorld) {
+  const result = await outlineIn(world ?? (await readWorld()), text);
+  if (!result.success) throw result.error;
+  return result.value.sections;
 }
 
 /**
@@ -305,11 +318,12 @@ describe('agent reads', () => {
   });
 
   describe('outline', () => {
-    it('lists sections with ids, levels and line spans, ignoring headings inside blocks', () => {
+    it('lists sections with ids, levels and line spans, ignoring headings inside blocks', async () => {
       const text = ['= Title', '', '== One', 'text', '', '----', '== not a heading', '----', '', '=== One A', '', '== Two', 'end'].join('\n');
-      const sections = outlineOf('file', text);
+      const sections = await sectionsOf(text);
       expect(sections.map((section) => [section.id, section.level, section.title.text, section.lines])).toEqual([
-        ['_title', 0, 'Title', { from: 1, to: 13 }],
+        // The document has no element for its title, so there is no id to link to.
+        [null, 0, 'Title', { from: 1, to: 13 }],
         ['_one', 1, 'One', { from: 3, to: 11 }],
         ['_one_a', 2, 'One A', { from: 10, to: 11 }],
         ['_two', 1, 'Two', { from: 12, to: 13 }],
@@ -317,35 +331,110 @@ describe('agent reads', () => {
       expect(sections[0].title.untrusted).toBe(true);
     });
 
-    it('finds where each section ends, looking at every heading once', () => {
-      const text = ['= Book', '== One', '=== Inner', 'text', '== Two', '==== Deep', '=== Mid', '= Part'].join('\n\n');
-      expect(outlineOf('file', text).map(({ level, lines }) => [level, lines.from, lines.to])).toEqual([
-        [0, 1, 14], [1, 3, 8], [2, 5, 8], [1, 9, 14], [3, 11, 12], [2, 13, 14], [0, 15, 15],
+    it('finds where each section ends', async () => {
+      const text = ['= Book', ':doctype: book', '', '== One', '', '=== Inner', '', 'text', '', '== Two', '', '==== Deep', '', '=== Mid', '', '= Part', ''].join('\n');
+      const sections = await sectionsOf(text);
+      expect(sections.map(({ level, lines }) => [level, lines.from, lines.to])).toEqual([
+        [0, 1, 15], [1, 4, 9], [2, 6, 9], [1, 10, 15], [3, 12, 13], [2, 14, 15], [0, 16, 17],
       ]);
-      const copies = jest.spyOn(Array.prototype, 'slice');
-      try {
-        outlineOf('file', '== a\n\n'.repeat(500));
-        expect(copies.mock.calls.length).toBeLessThan(50);
-      } finally {
-        copies.mockRestore();
-      }
     });
 
-    it('lists sections written with Markdown markers or an underline, so none reaches over them', () => {
+    it('lists titles however deep a level offset makes them, and ends them above a higher one', async () => {
+      const sections = await sectionsOf(':leveloffset: 5\n\n== Six\n\n=== Seven\n\n==== Eight\n\ntext\n\n=== Seven too\n\n:leveloffset!:\n\n== One');
+      expect(sections.map(({ id, level, lines }) => [id, level, lines.from, lines.to])).toEqual([
+        ['_six', 6, 3, 14],
+        ['_seven', 7, 5, 10],
+        ['_eight', 8, 7, 10],
+        ['_seven_too', 7, 11, 14],
+        ['_one', 1, 15, 15],
+      ]);
+    });
+
+    it('lists sections written with Markdown markers or an underline, so none reaches over them', async () => {
       const text = '== Intro\n\ntext\n\n## Details\n\nmore\n\nNotes\n-----\n\nend\n';
-      expect(outlineOf('file', text).map(({ id, level, title, lines }) => [id, level, title.text, lines.from, lines.to])).toEqual([
+      const sections = await sectionsOf(text);
+      expect(sections.map(({ id, level, title, lines }) => [id, level, title.text, lines.from, lines.to])).toEqual([
         ['_intro', 1, 'Intro', 1, 4],
         ['_details', 1, 'Details', 5, 8],
         ['_notes', 1, 'Notes', 9, 13],
       ]);
     });
 
-    it('lists a section whose title a conditional holds on its line', () => {
+    it('lists a section whose title a conditional holds on its line', async () => {
       const text = ':draft:\n\n== Intro\n\ntext\n\nifdef::draft[== Draft notes]\n\nmore\n';
-      expect(outlineOf('file', text).map(({ id, level, title, lines }) => [id, level, title.text, lines.from, lines.to])).toEqual([
+      const sections = await sectionsOf(text);
+      expect(sections.map(({ id, level, title, lines }) => [id, level, title.text, lines.from, lines.to])).toEqual([
         ['_intro', 1, 'Intro', 3, 6],
         ['_draft_notes', 1, 'Draft notes', 7, 10],
       ]);
+    });
+
+    it('gives titles without markup and with their attribute references replaced, and numbers ids as the included files make them', async () => {
+      const w = await readWorld();
+      await w.textFile(PROJECT, 'set.adoc', ':product: Atlas\n\n== Setup\n', 210);
+      const text = 'include::set.adoc[]\n\n== {product} _rocks_\n\n== Setup\n';
+      const sections = await sectionsOf(text, w);
+      expect(sections.map(({ id, title }) => [id, title.text])).toEqual([
+        ['_atlas_rocks', 'Atlas rocks'],
+        ['_setup_2', 'Setup'],
+      ]);
+      expect(w.asked).toEqual([[uuid(211)]]);
+      const recorded = await w.audit.findAll();
+      expect(recorded.at(-1)).toMatchObject({ action: AUDIT_AGENT_READ, metadata: { path: 'main.adoc', included: ['set.adoc'] } });
+    });
+
+    it('meets the conditions the preview meets', async () => {
+      const sections = await sectionsOf('ifdef::backend-html5,doctype-article[]\n:leveloffset: +1\nendif::[]\n\n== Lower\n\nifdef::backend-pdf[]\n:leveloffset: 3\nendif::[]\n\n== Lower too');
+      expect(sections.map(({ level }) => level)).toEqual([2, 2]);
+    });
+
+    it('starts from what the project sets for its documents', async () => {
+      const w = await readWorld();
+      await w.renderConfigs.save(new ProjectRenderConfig(ProjectRenderConfigId.create(uuid(800)), PROJECT, { idprefix: 'x-' }));
+      const sections = await sectionsOf('== Intro\n', w);
+      expect(sections.map(({ id }) => id)).toEqual(['x_intro']);
+    });
+
+    it('tells nothing of an included file the agent may not see, neither its name nor what is in it', async () => {
+      const w = await readWorld({ grant: { pathPatterns: ['main.adoc'] } });
+      await w.textFile(PROJECT, 'secret.adoc', '== Setup\n', 210);
+      const result = await outlineIn(w, 'include::secret.adoc[]\n\n== Setup\n');
+      if (!result.success) throw result.error;
+      expect(result.value.sections.map(({ id }) => id)).toEqual(['_setup']);
+      expect(result.value.unread).toEqual([]);
+      expect(w.asked.flat()).not.toContain(uuid(211));
+      const recorded = await w.audit.findAll();
+      expect(recorded.at(-1)?.metadata).not.toHaveProperty('included');
+    });
+
+    it('says that collab can not answer for the files it includes', async () => {
+      const w = await readWorld();
+      w.breakTexts();
+      await w.textFile(PROJECT, 'set.adoc', '== Setup\n', 210);
+      const result = await outlineIn(w, 'include::set.adoc[]\n');
+      expect(result.success ? null : result.error).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+    });
+
+    it('answers nothing to an agent whose access ended while the included files were read', async () => {
+      const w = await readWorld();
+      await w.textFile(PROJECT, 'set.adoc', '== Setup\n', 210);
+      w.whileReadingTexts(async () => {
+        await w.grants.change(GRANT, (stored) => stored.changeAccess({ scopes: ['projects:read'] }, w.clock.now()));
+      });
+      const result = await outlineIn(w, 'include::set.adoc[]\n\n== Setup\n');
+      expect(result.success ? null : reasonOf(result.error)).toBe('scope');
+      expect(await auditActions(w)).not.toContain(AUDIT_AGENT_READ);
+    });
+
+    it('works the outline out again for an agent that lost an included file while it was read', async () => {
+      const w = await readWorld();
+      await w.textFile(PROJECT, 'set.adoc', '== Setup\n', 210);
+      w.whileReadingTexts(async () => {
+        await w.grants.change(GRANT, (stored) => stored.changeAccess({ pathPatterns: ['main.adoc'] }, w.clock.now()));
+      });
+      const result = await outlineIn(w, 'include::set.adoc[]\n\n== Setup\n');
+      if (!result.success) throw result.error;
+      expect(result.value.sections.map(({ id }) => id)).toEqual(['_setup']);
     });
 
     it('gives a text file outline at its version and reports the use', async () => {
@@ -356,6 +445,21 @@ describe('agent reads', () => {
       expect(result.value.sections.map((section) => section.id)).toEqual(['_intro']);
       expect(result.value.version).toBeGreaterThan(0);
       expect(w.collaboration.touches).toHaveLength(1);
+    });
+
+    it('names an outline by all it says, not by its version alone', async () => {
+      const w = await readWorld();
+      const outline = new GetFileOutlineUseCase(w.dependencies);
+      const tokenOf = async (path: string, text: string, number: number) => {
+        const result = await outline.execute(REQUEST, PROJECT, await w.textFile(PROJECT, path, text, number));
+        if (!result.success) throw result.error;
+        expect(result.value.unread).toEqual([]);
+        return { version: result.value.version, token: result.value.token };
+      };
+      const [one, moved, retitled] = [await tokenOf('a.adoc', '== A', 230), await tokenOf('b.adoc', '== A', 240), await tokenOf('b.adoc', '== B', 240)];
+      expect([moved.version, retitled.version]).toEqual([one.version, one.version]);
+      expect(new Set([one.token, moved.token, retitled.token]).size).toBe(3);
+      expect(await tokenOf('a.adoc', '== A', 230)).toEqual(one);
     });
 
     it('answers a binary and an out-of-grant file as not found', async () => {

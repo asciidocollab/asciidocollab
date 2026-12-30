@@ -245,7 +245,6 @@ jest.mock('@/lib/codemirror/asciidoc-completions', () => {
   const noopSource = jest.fn();
   return {
     createAttributeCompletionSource: jest.fn(() => noopSource),
-    createXrefCompletionSource: jest.fn(() => noopSource),
     attributeCompletionSource: noopSource,
     xrefCompletionSource: noopSource,
     sourceLanguageCompletionSource: noopSource,
@@ -266,11 +265,7 @@ jest.mock('@/hooks/use-include-completions', () => ({
   useImagePaths: () => [],
 }));
 
-jest.mock('@/lib/codemirror/asciidoc-outline', () => ({
-  outlineField: { field: true },
-  outlineResolvedScopeFacet: { of: () => ({}) },
-  outlineRegionStartFacet: { of: () => ({}) },
-}));
+jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ asciidocOutline: [], outlineOfOpenFile: () => [] }));
 
 jest.mock('@replit/codemirror-minimap', () => ({
   showMinimap: { of: () => ({}) },

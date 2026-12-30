@@ -104,6 +104,7 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
       newName: string;
       definitionAlreadyRenamed?: boolean;
       renamedDefinitionIsSection?: boolean;
+      renamedDefinitionFileId?: string;
       continuesRename?: boolean;
     };
   }>(
@@ -121,6 +122,8 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
             newName: { type: 'string', minLength: 1, maxLength: 200 },
             definitionAlreadyRenamed: { type: 'boolean' },
             renamedDefinitionIsSection: { type: 'boolean' },
+            // The file whose title was retyped. Only compared with the files of the project.
+            renamedDefinitionFileId: { type: 'string', format: 'uuid' },
             continuesRename: { type: 'boolean' },
           },
         },
@@ -166,6 +169,7 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
             newName: request.body.newName,
             definitionAlreadyRenamed: request.body.definitionAlreadyRenamed ?? false,
             renamedDefinitionIsSection: request.body.renamedDefinitionIsSection ?? false,
+            renamedDefinitionFileId: request.body.renamedDefinitionFileId,
             continuesRename: request.body.continuesRename ?? false,
           },
           requestContextFrom(request),

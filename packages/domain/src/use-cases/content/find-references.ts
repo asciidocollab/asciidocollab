@@ -3,21 +3,18 @@ import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { Logger } from '../../ports/observability/logger';
 import { Reference, TextRange, ProjectSymbol } from '../../types/asciidoc';
-import { extractReferences, extractSymbols, definitionSymbols } from '@asciidocollab/asciidoc-core';
-import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
+import { definitionSymbols } from '@asciidocollab/asciidoc-core';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { stripLeadingSlash } from '../file-tree/reference-rewrite';
-import { resolveFileContent, liveContentDeps } from './live-content';
-import { projectInheritedAttributes } from './project-inherited-attributes';
-import { projectRenderOptions, type RenderAttributesOf } from './project-render-options';
+import type { LiveContentDeps } from './live-content';
+import { scanProject, type ProjectScanDeps } from './project-ids';
+import type { RenderAttributesOf } from './project-render-options';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 
 /** The kind of a usage: a reference macro, or the symbol's own definition site. */
@@ -72,8 +69,8 @@ export class FindReferencesUseCase {
     // Optional: when both are supplied, a file open in a live collab room is scanned using its
     // live Yjs content (what the editor shows) instead of the possibly-stale file store, so a
     // symbol the user just typed but has not saved is found.
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     private readonly logger?: Logger,
     // Optional: the project repository, read only for the configured main file id. When supplied and
     // a main file is set, section ids are derived with the id-generation attributes each file
@@ -110,9 +107,7 @@ export class FindReferencesUseCase {
     }
 
     const nodes = await this.fileNodeRepo.findByProjectId(projectId);
-    const documents = nodes
-      .filter((node) => node.type.value === 'file' && isAsciiDocumentFileName(node.name))
-      .toSorted((a, b) => a.path.value.localeCompare(b.path.value));
+    const { scanned, projectIds } = await scanProject(this.scanDeps(), projectId, nodes.toSorted((a, b) => a.path.value.localeCompare(b.path.value)));
 
     const target = symbolName.toLowerCase();
     const usages: ReferenceUsage[] = [];
@@ -121,27 +116,9 @@ export class FindReferencesUseCase {
     const wantAnchor = symbolKind === undefined || symbolKind === 'anchor';
     const wantAttribute = symbolKind === undefined || symbolKind === 'attribute';
 
-    // Preload every document's content once: the include-graph inheritance walk needs the whole
-    // project's content in hand, and the per-file scan below reads the same snapshot — the same files
-    // this scan always read, just gathered up front.
-    const contentDeps = this.contentDeps(); // build once; reused for every file in the scan
-    const scanned: Array<{ node: (typeof documents)[number]; path: string; content: string }> = [];
-    for (const node of documents) {
-      const resolved = await resolveFileContent(contentDeps, projectId, node);
-      if (!resolved) continue;
-      scanned.push({ node, path: stripLeadingSlash(node.path.value), content: resolved.content });
-    }
-
-    // Attributes each file inherits from the documents that include it, so a section id derived below
-    // reflects an `idprefix`/`idseparator`/`sectids` a parent set above the include — matching the
-    // preview and the editor's symbol index, so a parent-prefixed section id resolves.
-    const inherited = projectInheritedAttributes(
-      scanned.map(({ node, path, content }) => ({ fileId: node.id.value, path, content })),
-      await this.mainFileId(projectId),
-      await projectRenderOptions(this.renderConfigRepo, this.renderAttributes, projectId),
-    );
-
-    for (const { node, path, content } of scanned) {
+    for (const { node } of scanned) {
+      const path = stripLeadingSlash(node.path.value);
+      const { symbols, references } = await projectIds.namesIn(node.id.value, symbolKind);
       // Per-file matches, kept in document order so navigation lists read top-to-bottom.
       const inFile: ReferenceUsage[] = [];
 
@@ -150,17 +127,16 @@ export class FindReferencesUseCase {
       // `definitionSymbols` is the single authority for what counts as a definition: it collapses the
       // section/anchor namespace overlap (a heading's auto id is an anchor-family definition unless an
       // explicit `[[id]]`/`[#id]` already declares that id).
-      const symbols = extractSymbols(node.id.value, content, inherited.get(node.id.value));
-      for (const symbol of definitionSymbols(symbols, symbolKind)) {
+      for (const symbol of definitionSymbols([...symbols], symbolKind)) {
         const defines =
           (wantAnchor && (symbol.kind === 'anchor' || symbol.kind === 'section') && symbol.name === symbolName) ||
           (wantAttribute && symbol.kind === 'attribute' && symbol.name.toLowerCase() === target);
         if (defines) inFile.push({ fileNodeId: node.id, path, kind: 'definition', definitionKind: symbol.kind, range: symbol.range });
       }
 
-      for (const reference of extractReferences(node.id.value, content)) {
+      for (const reference of references) {
         const matches =
-          (wantAnchor && reference.kind === 'xref' && xrefAnchorId(reference.target) === symbolName) ||
+          (wantAnchor && reference.kind === 'xref' && !reference.leadsToFile && xrefAnchorId(reference.target) === symbolName) ||
           (wantAttribute && reference.kind === 'attributeRef' && reference.target.toLowerCase() === target);
         if (matches) {
           inFile.push({ fileNodeId: node.id, path, kind: reference.kind, range: reference.range });
@@ -168,26 +144,15 @@ export class FindReferencesUseCase {
       }
 
       inFile.sort((a, b) => a.range.from - b.range.from);
-      usages.push(...inFile);
+      for (const usage of inFile) usages.push(usage);
     }
 
     return { success: true, value: usages };
   }
 
-  /** The configured main file id, or null when none is set or the project repo was not supplied. */
-  private async mainFileId(projectId: ProjectId): Promise<string | null> {
-    if (!this.projectRepo) return null;
-    const project = await this.projectRepo.findById(projectId);
-    return project?.mainFileNodeId?.value ?? null;
-  }
-
-  /** Assembles the optional live-content dependencies for {@link resolveFileContent}. */
-  private contentDeps() {
-    return liveContentDeps({
-      fileStore: this.fileStore,
-      ...(this.documentRepo && { documentRepo: this.documentRepo }),
-      ...(this.collaborativeContentReader && { collaborativeContentReader: this.collaborativeContentReader }),
-      ...(this.logger && { logger: this.logger }),
-    });
+  /** Assembles what {@link scanProject} reads from. */
+  private scanDeps(): ProjectScanDeps {
+    const { fileStore, documentRepo, collaborativeContentReader, logger, projectRepo, renderConfigRepo, renderAttributes } = this;
+    return { fileStore, documentRepo, collaborativeContentReader, logger, projectRepo, renderConfigRepo, renderAttributes };
   }
 }

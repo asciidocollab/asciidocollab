@@ -64,7 +64,6 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
     canEdit: boolean;
     projectId?: string;
     fileNodeId?: string;
-    inheritedOffset?: number;
     onNavigateToFile?: (path: string) => void;
     onNavigateToXref?: (target: XrefTarget) => void;
     onOpenUrl?: (url: string) => void;
@@ -79,7 +78,6 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
       data-testid="asciidoc-editor"
       data-can-edit={String(properties.canEdit)}
       data-file-node-id={properties.fileNodeId ?? ''}
-      data-inherited-offset={String(properties.inheritedOffset ?? '')}
     >
       {properties.onGoToSymbol && <button onClick={() => properties.onGoToSymbol?.()}>Go to Symbol</button>}
       {properties.onRefactor && (
@@ -245,7 +243,6 @@ const mockLoadDocument = jest.fn();
 const mockGetFiles = jest.fn((): Record<string, string> => ({}));
 const mockLineOf = jest.fn((_fileId: string, offset: number) => offset + 100);
 const mockPathOf = jest.fn((id: string): string | null => `/path/${id}.adoc`);
-const mockInheritedOffset = jest.fn(() => 3);
 const SYMBOLS: ProjectSymbol[] = [
   { kind: 'section', name: 'overview', fileId: 'sym-file', range: { from: 5, to: 9 } },
 ];
@@ -255,11 +252,13 @@ function makeIndex(activeFileId = 'f1') {
     symbols: SYMBOLS,
     pathOf: mockPathOf,
     lineOf: mockLineOf,
-    inheritedOffset: mockInheritedOffset,
-    gatingAttributes: () => new Map(),
+    inheritedOffset: () => null,
     regionStart: () => new Map(),
     verbatimPaths: () => [],
     inheritedAttributes: () => new Map<string, string>(),
+    unsetAbove: () => new Set<string>(),
+    getContent: () => null,
+    book: { outline: () => null },
   };
 }
 let mockIndexValue: ReturnType<typeof makeIndex> | null = makeIndex();
@@ -740,11 +739,6 @@ describe('ProjectEditorLayout — editor navigation callbacks', () => {
     act(() => { lastEditorProperties().onOpenUrl('https://example.com'); });
     expect(openSpy).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
     openSpy.mockRestore();
-  });
-
-  test('the editor receives the inherited heading-level offset from the index', () => {
-    render(<ProjectEditorLayout {...defaultProps} />);
-    expect(screen.getByTestId('asciidoc-editor')).toHaveAttribute('data-inherited-offset', '3');
   });
 
   test('the file picked from the tree is selected (handleSelectFile)', () => {

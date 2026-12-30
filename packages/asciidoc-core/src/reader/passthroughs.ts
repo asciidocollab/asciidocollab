@@ -1,8 +1,6 @@
 import { behindCharacter } from './source-line';
-import { NORMAL_SUBSTITUTIONS, resolveSubstitutions, type Substitution } from './substitutions';
-
-/** A stretch of a text, from its first character to the one behind its last. */
-type Range = readonly [from: number, to: number];
+import { nextOf, type Range } from './stretches';
+import { BASIC_SUBSTITUTIONS, NORMAL_SUBSTITUTIONS, resolveSubstitutions, type Substitution } from './substitutions';
 
 /** The parts of a text that go through steps of their own, such as `+text+` or `pass:[text]`. */
 export interface Passthroughs {
@@ -10,6 +8,14 @@ export interface Passthroughs {
   readonly all: readonly Range[];
   /** Those among them whose attribute references are replaced, once those of the text around them are. */
   readonly replaced: readonly Range[];
+  /** Those among them whose macros are read, each with its own steps. */
+  readonly read: readonly SteppedRange[];
+}
+
+/** A stretch of a text with steps of its own. */
+interface SteppedRange {
+  readonly range: Range;
+  readonly steps: readonly Substitution[];
 }
 
 /** One that a search found, or marks that a backslash keeps from being one. */
@@ -27,20 +33,26 @@ interface Found {
 /** Decides what a match that opens a passthrough is, and says null where nothing closes it. */
 type Finder = (match: RegExpExecArray, end: number) => Found | null;
 
-const WORD = String.raw`\p{Alphabetic}\p{N}\p{Pc}`;
-const LIST = String.raw`\[([^\[\]]+)\]`;
-
 /** Stands for the characters of a passthrough once it is found: neither a blank, nor part of a word or a mark. */
 const TAKEN = '\u{96}';
 
 /** What opens a passthrough that can stand anywhere: two or three marks, or a macro (`InlinePassMacroRx`). */
-const ANYWHERE = new RegExp(String.raw`(?:(\\?)${LIST})?(\\{0,2})(\+\+\+?|\$\$)|(\\?)pass:([a-z]+(?:,[a-z-]+)*)?\[`, 'g');
+const ANYWHERE = /(?:(\\?)\[([^[\]]+)\])?(\\{0,2})(\+\+\+?|\$\$)|(\\?)pass:([a-z]+(?:,[a-z-]+)*)?\[/g;
 
 /** What opens one between single marks, which cannot start in a word (`InlinePassRx`). */
-const SINGLE = new RegExp(`(^|[^${WORD};:\\\\]|\\\\(?=\\[))(?:${LIST}(\\\\?))?\\+|()\\\\\\+|(?:^|[^${WORD};:\\\\])\\[((?:[^\\[\\]]+ )?x-)\\]\``, 'gmu');
+const SINGLE = /(?:^|[^\p{Alphabetic}\p{N}\p{Pc};:\\])\[((?:[^[\]]+ )?x-)\]`|(^|[^\p{Alphabetic}\p{N}\p{Pc};:\\]|\\(?=\[))(?:\[([^[\]]+)\](\\?))?\+|()\\\+/gmu;
 
 /** The same in the compatibility mode, which a document with an underlined title is read in. */
-const SINGLE_COMPATIBLE = new RegExp(`(^|[^${WORD}\`])(?:${LIST}(\\\\?))?\``, 'gmu');
+const SINGLE_COMPATIBLE = /()(^|[^\p{Alphabetic}\p{N}\p{Pc}`])(?:\[([^[\]]+)\](\\?))?`/gmu;
+
+/** What closes those that can stand anywhere. */
+const CLOSING_BRACKET = /(?<!\\)\]/g;
+const CLOSING_MARKS = { '++': /\+\+/g, '+++': /\+{3}/g, $$: /\$\$/g };
+
+/** What closes one between single marks. */
+const CLOSING_PLUS = /(?<=\S)\+(?![\p{Alphabetic}\p{N}\p{Pc}])/gu;
+const CLOSING_BACKTICK = /(?<=\S)`(?![\p{Alphabetic}\p{N}\p{Pc}])/gu;
+const CLOSING_BACKTICK_COMPATIBLE = /(?<=\S)`(?![\p{Alphabetic}\p{N}\p{Pc}`])/gu;
 
 /** What opens a formula (`InlineStemMacroRx`). */
 const FORMULA = /(\\?)(?:stem|latexmath|asciimath):([a-z]+(?:,[a-z-]+)*)?\[/g;
@@ -49,98 +61,69 @@ const INKED = /\S/;
 
 /** Without any of these there is no passthrough. */
 const MARK = /[+`$[]/;
-const NO_PASSTHROUGHS: Passthroughs = { all: [], replaced: [] };
+const NO_PASSTHROUGHS: Passthroughs = { all: [], replaced: [], read: [] };
 
 /** Whether the list in front of the marks asks for their old meaning, in which the text goes through the usual steps. */
 const isOldForm = (list: string | undefined): boolean => list === 'x-' || list?.endsWith(' x-') === true;
 
-/** The steps a list in front of a bracket names. Where they matter here, text without one is only escaped. */
-const stepsIn = (list: string | undefined, usual: readonly Substitution[]): readonly Substitution[] => resolveSubstitutions(list, usual, 'inline');
-
-/** The first bracket that closes a macro: one without a backslash before it. */
-function closingBracket(text: string, from: number, start: number): number {
-  let at = text.indexOf(']', start);
-  while (at > from && text[at - 1] === '\\') at = text.indexOf(']', at + 1);
-  return at;
-}
-
 /** Finds the passthroughs that can stand anywhere, and those of macros. */
 function markedIn(text: string, isCompatible: boolean): Finder {
-  // Where nothing closes a mark, nothing does further down either.
-  const unclosed = new Map<string, number>();
-  const closeOf = (mark: string, from: number): number => {
-    if ((unclosed.get(mark) ?? Infinity) <= from) return -1;
-    const to = mark === ']' ? closingBracket(text, from, from) : text.indexOf(mark, from);
-    if (to === -1) unclosed.set(mark, from);
-    return to;
-  };
+  const closingBracket = nextOf(text, CLOSING_BRACKET);
+  const closingMarks = new Map(Object.entries(CLOSING_MARKS).map(([mark, pattern]) => [mark, nextOf(text, pattern)]));
   return ({ index, 1: before, 2: list, 3: slashes, 4: marks, 5: slash, 6: steps }, end) => {
     if (marks === undefined) {
-      const to = closeOf(']', end);
-      if (to === -1) return null;
+      const to = closingBracket(end)?.[0];
+      if (to === undefined) return null;
       if (slash) return { end: to + 1, taken: null, backslash: { at: index, listFrom: index } };
-      return { end: to + 1, taken: { from: index, text: [end, to], steps: stepsIn(steps, []) }, backslash: null };
+      return { end: to + 1, taken: { from: index, text: [end, to], steps: resolveSubstitutions(steps, [], 'inline') }, backslash: null };
     }
     const start = end - marks.length;
     // Three marks that nothing closes are two and one that belongs to the text.
     for (const mark of marks === '+++' ? [marks, '++'] : [marks]) {
       const from = start + mark.length;
-      const to = closeOf(mark, from);
-      if (to === -1) continue;
+      const to = closingMarks.get(mark)?.(from)?.[0];
+      if (to === undefined) continue;
       if (isCompatible && mark === '++') return { end: to + 2, taken: null, backslash: null, apart: [from, to] };
       const listFrom = start - slashes.length - (list === undefined ? 0 : list.length + 2);
       if (slashes !== '') return { end: to + mark.length, taken: null, backslash: { at: start - 1, listFrom: list === undefined ? start - 1 : listFrom } };
-      const steps = mark === '++' && !before && isOldForm(list) ? NORMAL_SUBSTITUTIONS : [];
+      const usual = mark === '+++' ? [] : BASIC_SUBSTITUTIONS;
+      const steps = mark === '++' && !before && isOldForm(list) ? NORMAL_SUBSTITUTIONS : usual;
       return { end: to + mark.length, taken: { from: before ? start : listFrom, text: [from, to], steps }, backslash: before ? { at: index, listFrom: index } : null };
     }
     return null;
   };
 }
 
-/** Prepares to ask for the next mark that closes one, for places that mostly go from left to right. */
-function closingMarks(text: string, mark: string, notBehind: RegExp): (from: number) => number | undefined {
-  let at = -1;
-  let asked = 0;
-  const isClosing = (index: number): boolean => INKED.test(text[index - 1]) && !notBehind.test(text[index + 1] ?? '\n');
-  return (from) => {
-    if (at < from || from < asked) {
-      asked = from;
-      at = text.indexOf(mark, from);
-      while (at !== -1 && !isClosing(at)) at = text.indexOf(mark, at + 1);
-      if (at === -1) at = Infinity;
-    }
-    return at === Infinity ? undefined : at;
-  };
-}
-
 /** Finds the passthroughs between single marks. */
 function singleIn(text: string, isCompatible: boolean): Finder {
-  const notBehind = new RegExp(isCompatible ? `[${WORD}\`]` : `[${WORD}]`, 'u');
-  const closingPlus = closingMarks(text, '+', notBehind);
-  const closingBacktick = closingMarks(text, '`', notBehind);
-  return ({ index, 1: before, 2: list, 3: slash, 4: escaped, 5: oldList }, end) => {
+  const closingPlus = nextOf(text, CLOSING_PLUS);
+  const closingBacktick = nextOf(text, isCompatible ? CLOSING_BACKTICK_COMPATIBLE : CLOSING_BACKTICK);
+  return ({ index, 1: oldList, 2: before, 3: list, 4: slash, 5: escaped }, end) => {
+    if (oldList && text[index] === '+' && (text[index - 1] ?? '\n') === '\n') {
+      const to = closingPlus(index + 2)?.[0];
+      if (to !== undefined) return { end: to + 1, taken: { from: index, text: [index + 1, to], steps: BASIC_SUBSTITUTIONS }, backslash: null };
+    }
     const mark = text[end - 1];
     const first = text[end] ?? ' ';
-    const to = INKED.test(first) && !(isCompatible && first === '`') ? (mark === '+' ? closingPlus : closingBacktick)(end + 1) : undefined;
+    const to = INKED.test(first) && !(isCompatible && first === '`') ? (mark === '+' ? closingPlus : closingBacktick)(end + 1)?.[0] : undefined;
     if (to === undefined) return null;
-    const written = list ?? oldList;
+    const written = list ?? (oldList || undefined);
     const listFrom = end - 1 - (slash ? 1 : 0) - (written === undefined ? 0 : written.length + 2);
     if (slash) return { end: to + 1, taken: null, backslash: { at: end - 2, listFrom } };
     if (escaped !== undefined || (before === '\\' && !(isCompatible && list !== undefined))) return { end: to + 1, taken: null, backslash: { at: index, listFrom: index } };
-    if (before === '\\') return { end: to + 1, taken: { from: end - 1, text: [end, to], steps: [] }, backslash: { at: index, listFrom: index } };
-    return { end: to + 1, taken: { from: listFrom, text: [end, to], steps: mark === '+' && isOldForm(list) ? NORMAL_SUBSTITUTIONS : [] }, backslash: null };
+    if (before === '\\') return { end: to + 1, taken: { from: end - 1, text: [end, to], steps: BASIC_SUBSTITUTIONS }, backslash: { at: index, listFrom: index } };
+    return { end: to + 1, taken: { from: listFrom, text: [end, to], steps: mark === '+' && isOldForm(list) ? NORMAL_SUBSTITUTIONS : BASIC_SUBSTITUTIONS }, backslash: null };
   };
 }
 
 /** Finds formulas, whose text has at least one character. */
 function formulasIn(text: string): Finder {
-  let isClosed = true;
+  const closing = nextOf(text, CLOSING_BRACKET);
   return ({ index, 1: slash, 2: steps }, end) => {
-    const to = isClosed ? closingBracket(text, end, end + 1) : -1;
-    isClosed = to !== -1;
-    if (!isClosed) return null;
+    const to = closing(end + 1)?.[0];
+    if (to === undefined) return null;
     if (slash) return { end: to + 1, taken: null, backslash: { at: index, listFrom: index } };
-    return { end: to + 1, taken: { from: index, text: [end, to], steps: stepsIn(steps, []) }, backslash: null };
+    return { end: to + 1, taken: { from: index, text: [end, to], steps: resolveSubstitutions(steps, BASIC_SUBSTITUTIONS, 'inline') }, backslash: null };
   };
 }
 
@@ -166,6 +149,90 @@ function standIn(text: string, { at, listFrom }: { readonly at: number; readonly
   return listFrom === at && /[a-z]/.test(behind) ? behind : TAKEN;
 }
 
+/** Finds the passthroughs of one search, from left to right. */
+function* foundBy(text: string, pattern: RegExp, find: Finder): Generator<Found> {
+  if (text.search(pattern) === -1) return;
+  const opener = new RegExp(pattern);
+  for (let match = opener.exec(text); match !== null; match = opener.exec(text)) {
+    const found = find(match, opener.lastIndex);
+    opener.lastIndex = Math.max(found?.end ?? 0, behindCharacter(text, match.index));
+    if (found !== null) yield found;
+  }
+}
+
+/** What to put in the place of what a search found. */
+interface Replacements {
+  /**
+   * Gives the text up to a backslash that is left out.
+   *
+   * @param backslash - Where it stands.
+   * @param copied - The index of the first character that is not copied yet.
+   */
+  readonly upTo: (backslash: NonNullable<Found['backslash']>, copied: number) => string;
+  /**
+   * Gives a text between two pluses in the compatibility mode.
+   *
+   * @param range - Where that text stands.
+   */
+  readonly apart: (range: Range) => string;
+  /**
+   * Gives what stands for a passthrough.
+   *
+   * @param inner - Its text, without the marks.
+   * @param steps - What is done to that.
+   * @param whole - All of it.
+   */
+  readonly taken: (inner: Range, steps: readonly Substitution[], whole: Range) => string;
+}
+
+function replaceFound(text: string, found: Iterable<Found>, by: Replacements): string {
+  let left = '';
+  let copied = 0;
+  for (const { end, taken, backslash, apart } of found) {
+    if (backslash !== null) {
+      left += by.upTo(backslash, copied);
+      copied = backslash.at + 1;
+    }
+    if (apart !== undefined) {
+      left += text.slice(copied, apart[0]) + by.apart(apart);
+      copied = apart[1];
+    }
+    if (taken === null) continue;
+    left += text.slice(copied, taken.from) + by.taken(taken.text, taken.steps, [taken.from, end]);
+    copied = end;
+  }
+  return left + text.slice(copied);
+}
+
+/** The searches, each of which goes over what those before it left. */
+const searchesOf = (isCompatible: boolean): ReadonlyArray<readonly [pattern: RegExp, finderIn: (text: string) => Finder]> => [
+  [ANYWHERE, (text) => markedIn(text, isCompatible)],
+  [isCompatible ? SINGLE_COMPATIBLE : SINGLE, (text) => singleIn(text, isCompatible)],
+  [FORMULA, formulasIn],
+];
+
+/**
+ * Puts something else in the place of the passthroughs of a text, and leaves out the backslashes that keep others from
+ * being one.
+ *
+ * @param text - Where they stand.
+ * @param isCompatible - Whether the attribute `compat-mode` is set.
+ * @param standInFor - Gives what stands there, by the text between the marks and what is done to it.
+ * @returns All of it but for the marks and what they enclose.
+ */
+export function withoutPassthroughs(text: string, isCompatible: boolean, standInFor: (inner: string, steps: readonly Substitution[]) => string): string {
+  let left = text;
+  for (const [pattern, finderIn] of searchesOf(isCompatible)) {
+    const searched = left;
+    left = replaceFound(searched, foundBy(searched, pattern, finderIn(searched)), {
+      upTo: ({ at }, copied) => searched.slice(copied, at),
+      apart: (range) => withoutPassthroughs(searched.slice(...range), isCompatible, standInFor),
+      taken: (inner, steps) => standInFor(searched.slice(...inner), steps),
+    });
+  }
+  return left;
+}
+
 /**
  * Takes passthroughs out of a text with one search after the other, each of which sees what those before it left. The
  * text keeps its length, so that every character stays where it is but for a list that moves over a left out backslash.
@@ -173,6 +240,7 @@ function standIn(text: string, { at, listFrom }: { readonly at: number; readonly
 class PassthroughSearch {
   private readonly all: Range[] = [];
   private readonly replaced: Range[] = [];
+  private readonly withMacros: SteppedRange[] = [];
   /** What the searches so far took, with the marks, from left to right. */
   private taken: Range[] = [];
 
@@ -180,59 +248,48 @@ class PassthroughSearch {
 
   read(): Passthroughs {
     this.takeAll();
-    return { all: this.all.toSorted(inOrder), replaced: this.replaced.toSorted(inOrder) };
+    return { all: this.all.toSorted(inOrder), replaced: this.replaced.toSorted(inOrder), read: this.withMacros.toSorted((one, other) => inOrder(one.range, other.range)) };
   }
 
   private takeAll(): void {
-    this.search(ANYWHERE, markedIn(this.text, this.isCompatible));
-    this.search(this.isCompatible ? SINGLE_COMPATIBLE : SINGLE, singleIn(this.text, this.isCompatible));
-    this.search(FORMULA, formulasIn(this.text));
+    for (const [pattern, finderIn] of searchesOf(this.isCompatible)) this.search(pattern, finderIn(this.text));
   }
 
   private search(pattern: RegExp, find: Finder): void {
     const { text, taken } = this;
-    const opener = new RegExp(pattern);
     const now: Range[] = [];
-    let left = '';
-    let copied = 0;
     let next = 0;
-    for (let match = opener.exec(text); match !== null; match = opener.exec(text)) {
-      const passthrough = find(match, opener.lastIndex);
-      opener.lastIndex = Math.max(passthrough?.end ?? 0, behindCharacter(text, match.index));
-      if (passthrough === null) continue;
-      if (passthrough.backslash !== null) {
-        const { at, listFrom } = passthrough.backslash;
-        left += text.slice(copied, listFrom) + standIn(text, passthrough.backslash, copied) + text.slice(listFrom, at);
-        copied = at + 1;
-      }
-      if (passthrough.apart !== undefined) {
-        const [start, end] = passthrough.apart;
+    this.text = replaceFound(text, foundBy(text, pattern, find), {
+      upTo: (backslash, copied) => text.slice(copied, backslash.listFrom) + standIn(text, backslash, copied) + text.slice(backslash.listFrom, backslash.at),
+      apart: ([start, end]) => {
         const inside = new PassthroughSearch(text.slice(start, end), this.isCompatible);
         inside.takeAll();
         for (const [ranges, found] of [[this.all, inside.all], [this.replaced, inside.replaced], [now, inside.taken]] as const) for (const range of found) ranges.push(moved(range, start));
-        left += text.slice(copied, start) + inside.text;
-        copied = end;
-      }
-      if (passthrough.taken === null) continue;
-      const { from, text: inner, steps } = passthrough.taken;
-      for (let before = taken[next]; before !== undefined && before[1] <= inner[0]; before = taken[++next]) now.push(before);
-      const start = next;
-      while ((taken[next]?.[0] ?? Infinity) < inner[1]) next++;
-      this.keep(inner, taken.slice(start, next), steps);
-      left += text.slice(copied, from) + TAKEN.repeat(passthrough.end - from);
-      copied = passthrough.end;
-      now.push([from, passthrough.end]);
-    }
-    this.text = left + text.slice(copied);
+        for (const { range, steps } of inside.withMacros) this.withMacros.push({ range: moved(range, start), steps });
+        return inside.text;
+      },
+      taken: (inner, steps, whole) => {
+        for (let before = taken[next]; before !== undefined && before[1] <= inner[0]; before = taken[++next]) now.push(before);
+        const start = next;
+        while ((taken[next]?.[0] ?? Infinity) < inner[1]) next++;
+        this.keep(inner, taken.slice(start, next), steps);
+        now.push(whole);
+        return TAKEN.repeat(whole[1] - whole[0]);
+      },
+    });
     this.taken = [...now, ...taken.slice(next)];
   }
 
   /** Notes the text of a passthrough, without those in it that were found before or that its own steps find. */
   private keep(inner: Range, before: readonly Range[], steps: readonly Substitution[]): void {
     for (const range of outside(inner, before)) this.all.push(range);
-    if (!steps.includes('attributes')) return;
-    const own = steps.includes('macros') ? passthroughsIn(this.text.slice(...inner), this.isCompatible) : { all: [], replaced: [] };
+    const hasMacros = steps.includes('macros');
+    if (!hasMacros && !steps.includes('attributes')) return;
+    const own = hasMacros ? passthroughsIn(this.text.slice(...inner), this.isCompatible) : NO_PASSTHROUGHS;
     const others = [...before, ...own.all.map((range) => moved(range, inner[0]))].toSorted(inOrder);
+    if (hasMacros) for (const range of outside(inner, others)) this.withMacros.push({ range, steps });
+    for (const { range, steps: its } of own.read) this.withMacros.push({ range: moved(range, inner[0]), steps: its });
+    if (!steps.includes('attributes')) return;
     for (const range of outside(inner, others)) this.replaced.push(range);
     for (const range of own.replaced) this.replaced.push(moved(range, inner[0]));
   }

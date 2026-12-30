@@ -34,7 +34,7 @@ import { pathNamedInTheme } from '@/lib/pdf/theme-path';
 import { collectReferencedAssetPaths, isFontPath } from '@/lib/pdf/collect-referenced-assets';
 import { missingFiles } from '@/lib/theme-editing/project-fonts';
 import { missingThemePaths, parentThemeFiles, projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
+import { pdfRenderAttributes } from '@/lib/asciidoc/render-start-attributes';
 import {
   THEME_PREVIEW_FIGURE,
   THEME_PREVIEW_FIGURE_PATH,
@@ -160,7 +160,7 @@ function buildThemeSnapshot(
     // (`title-block-document-details`, `per-chapter-contents`) appeared to do nothing when switched
     // on. The parity fixture renders this same text from a manifest with `attributes: {}`, so it
     // rendered a book and passed while the app's own preview did not.
-    attributes: Object.fromEntries(PDF_RENDER_INTRINSIC_ATTRIBUTES),
+    attributes: Object.fromEntries(pdfRenderAttributes(new Map())),
     enabledExtensions,
   };
 }

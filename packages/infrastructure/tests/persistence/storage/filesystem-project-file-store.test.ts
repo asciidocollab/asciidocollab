@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -47,6 +47,51 @@ describe('FilesystemProjectFileStore', () => {
       await store.write(projectId, FilePath.create('/drafts'), content);
       expect(await store.read(projectId, FilePath.create('/drafts/old/a.adoc'))).toBeNull();
       expect(await store.readStream(projectId, FilePath.create('/drafts/old/a.adoc'))).toBeNull();
+    });
+  });
+
+  describe('stamp', () => {
+    it('stays the same while the file does, and is null where there is no file', async () => {
+      expect(await store.stamp(projectId, filePath)).toBeNull();
+      await store.write(projectId, filePath, content);
+      const stamp = await store.stamp(projectId, filePath);
+      expect(stamp).not.toBeNull();
+      await store.read(projectId, filePath);
+      expect(await store.stamp(projectId, filePath)).toEqual(stamp);
+      expect(await store.stamp(projectId, FilePath.create('/hello.txt/below'))).toBeNull();
+    });
+
+    it('is another one after a write in place that keeps the length and puts the old time back', async () => {
+      const absPath = path.join(storageRoot, projectId.value, 'hello.txt');
+      await store.write(projectId, filePath, Buffer.from('one'));
+      const old = new Date('2020-01-01T00:00:00Z');
+      await utimes(absPath, old, old);
+      const before = await store.stamp(projectId, filePath);
+      // Until the clock of the file system has moved on.
+      let after = before;
+      while (after!.changedAt === before!.changedAt) {
+        await writeFile(absPath, 'two');
+        await utimes(absPath, old, old);
+        after = await store.stamp(projectId, filePath);
+      }
+      expect(after!.value).not.toBe(before!.value);
+      expect(after!.changedAt).toBeGreaterThan(old.getTime());
+    });
+
+    it('takes a time that lies ahead for the last change', async () => {
+      await store.write(projectId, filePath, content);
+      // A whole second, as `utimes` does not set a part of one exactly.
+      const ahead = new Date(Math.ceil(Date.now() / 1000) * 1000 + 86_400_000);
+      await utimes(path.join(storageRoot, projectId.value, 'hello.txt'), ahead, ahead);
+      expect((await store.stamp(projectId, filePath))!.changedAt).toBe(ahead.getTime());
+    });
+
+    it('fails for a path outside the project, and for a file it can not look at', async () => {
+      await symlink('loop.adoc', path.join(storageRoot, 'loop.adoc'));
+      await mkdir(path.join(storageRoot, projectId.value), { recursive: true });
+      await symlink(path.join(storageRoot, 'loop.adoc'), path.join(storageRoot, projectId.value, 'loop.adoc'));
+      await expect(store.stamp(projectId, FilePath.create('/loop.adoc'))).rejects.toMatchObject({ code: 'ELOOP' });
+      await expect(store.stamp(projectId, FilePath.create('/.collab/x'))).rejects.toThrow('Path traversal detected');
     });
   });
 

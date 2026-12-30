@@ -30,7 +30,7 @@ export const RESERVED_LEVELOFFSET = 'leveloffset';
 /**
  * Return a COPY of `attributes` with the engine-reserved {@link RESERVED_LEVELOFFSET} removed — used
  * at every boundary that exposes an attribute map as resolved VALUES to a consumer. The offset itself
- * is resolved through `effectiveLevelOffset`, never read from a map.
+ * is for the block reader to say, never read from a map.
  *
  * The parameter is a {@link ReadonlyMap} and the result is a fresh map, so this can never reach back
  * into the caller's state. That is not ceremony: the map handed here is always derived from the
@@ -394,7 +394,7 @@ export function applyAttributeEvent(
   // the conditional-gating scope, and real Asciidoctor treats `leveloffset` as an ordinary settable
   // attribute — so `ifdef::leveloffset[]` must see it. Its meaningless raw string is instead removed by
   // {@link stripReservedAttributes} at every boundary that returns VALUES to a consumer; the offset is
-  // resolved through `effectiveLevelOffset` (reading the event value directly), never from this map.
+  // for the block reader to say, never read from this map.
   if (event.value === null) {
     attributes.delete(event.name);
     return;

@@ -884,7 +884,7 @@ views {
     '''
     include asciidocollab.domain.ucAgent
     include asciidocollab.domain.agentAuthorizer, asciidocollab.domain.gitWriteGuard, asciidocollab.domain.carryOver
-    include asciidocollab.domain.agentRepos, asciidocollab.domain.consentRequests, asciidocollab.domain.usageCounters, asciidocollab.domain.collabDocService, asciidocollab.domain.clientMetadata, asciidocollab.domain.eventPorts, asciidocollab.domain.contentChecks, asciidocollab.domain.stagedStore, asciidocollab.domain.projectGit
+    include asciidocollab.domain.agentRepos, asciidocollab.domain.consentRequests, asciidocollab.domain.usageCounters, asciidocollab.domain.collabDocService, asciidocollab.domain.collabContent, asciidocollab.domain.clientMetadata, asciidocollab.domain.eventPorts, asciidocollab.domain.contentChecks, asciidocollab.domain.stagedStore, asciidocollab.domain.projectGit
     autoLayout LeftRight 220 24
   }
 

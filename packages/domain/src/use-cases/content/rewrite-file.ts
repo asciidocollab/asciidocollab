@@ -5,7 +5,7 @@ import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
 import { TextEdit } from '../../text/carry-over';
 import { textVersion } from '../../text/text-version';
-import { LiveContentDeps, ResolvedFileContent, resolveFileContent } from './live-content';
+import { LiveContentDeps, ResolvedFileContent, resolveFileContents } from './live-content';
 import { FoundPlaces, editsOfSameText } from './same-text-places';
 
 /**
@@ -37,7 +37,7 @@ export interface FileToRewrite {
    * @param content - The text, with `\n` line breaks.
    * @returns The places to change in it.
    */
-  readonly scan: (content: string) => FoundPlaces;
+  readonly scan: (content: string) => Promise<FoundPlaces>;
 }
 
 /** What became of a file: rewritten in so many places, or left as it is. */
@@ -118,7 +118,7 @@ async function rewriteInRounds(deps: RewriteFileDeps, projectId: ProjectId, file
       ? { kind: 'left', reason: typedIn === 0 ? 'someone changed the text meanwhile, and no place to rewrite is left in it' : 'someone was typing in every place to rewrite' }
       : { kind: 'rewritten', places: edits.length - typedIn, gone: Math.max(typedIn, found - edits.length + typedIn), typedIn };
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
-    if (round > 1) edits = placesIn(current, file.scan(current.content));
+    if (round > 1) edits = placesIn(current, await file.scan(current.content));
     if (edits.length === 0) return rewritten();
 
     if (current.document && deps.collaborativeContentEditor) {
@@ -139,7 +139,7 @@ async function rewriteInRounds(deps: RewriteFileDeps, projectId: ProjectId, file
 
     // The file may have been saved, renamed, deleted, or opened for the first time since it was scanned.
     const node = await deps.fileNodeRepo.findById(file.node.id);
-    const now = node && (await resolveFileContent(deps, projectId, node));
+    const [now = null] = node ? await resolveFileContents(deps, projectId, [node]) : [];
     if (now === null) {
       const elsewhere = node && (await deps.fileNodeRepo.whileInPlace(node.id, async (path) => !path.equals(node.path)));
       if (elsewhere?.value) continue;

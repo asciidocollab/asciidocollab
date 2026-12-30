@@ -270,3 +270,12 @@ describe('include directives', () => {
     expect(titlesOf(`[cols="1,1a"]\n|===\ninclude::a|${directive}\n|===`, { files: { 'b.adoc': '== B' } })).toEqual(titles);
   });
 });
+
+describe('an include that brings a part of a file', () => {
+  it.each([
+    ['', false], ['tag=a', true], ['tags=**', false], ['lines=1..2', true], ['tags=**;*', false], ['tags=**;!a', true], ['tags=!a', true], ['tags=;!', false], ['lines=1..9', true], ['lines=3..1', false], ['lines=3..1,tag=a', false], ['opts=partial', true], ['leveloffset=1', false], ['tag=a,opts=optional', true],
+  ])('is told from one of all its lines: [%s]', (list, expected) => {
+    const content = '// tag::a[]\none\n// end::a[]\nfour';
+    expect(eventsOf('include', `include::a.adoc[${list}]`, { files: { 'a.adoc': content } }).map(({ isPartial }) => isPartial)).toEqual([expected]);
+  });
+});

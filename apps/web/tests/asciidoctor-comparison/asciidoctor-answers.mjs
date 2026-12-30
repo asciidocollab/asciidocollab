@@ -60,6 +60,9 @@ const INCLUDED_TITLE = /^Child/;
  */
 const isNamelessAuthor = (error) => /reading 'includes'[^]*?\bapplyHeaderSubs\b[^]*?\bparseHeaderMetadata\b|reading 'replace'[^]*?\bprocessAuthors\b[^]*?\bCell\.create\b/.test((error.cause ?? error).stack);
 
+/** Whether it stopped at a paragraph that is a quote with nothing in it: a quotation mark alone, and who is quoted below it. */
+const isEmptyQuote = (error) => /reading 'slice'[^]*?\bParser\.nextBlock\b/.test((error.cause ?? error).stack);
+
 /**
  * A title that belongs to no section with an escaped directive right below. Asciidoctor.js loses the backslash too early
  * there, and with it the level of the title or all of its text.
@@ -83,17 +86,6 @@ function* blocksBelow(block) {
     if (!child) continue;
     yield child;
     yield* blocksBelow(child);
-  }
-}
-
-/** The ids of the blocks in a document, with those in its tables. */
-function* idsIn(document) {
-  if (document.id) yield document.id;
-  for (const block of blocksBelow(document)) {
-    if (block.id) yield block.id;
-    for (const row of block.getContext() === 'table' ? [...block.rows.head, ...block.rows.body, ...block.rows.foot] : []) {
-      for (const cell of row) if (cell.innerDocument) yield* idsIn(cell.innerDocument);
-    }
   }
 }
 
@@ -215,7 +207,7 @@ export async function answer(document, folder) {
     });
     html = await parsed.convert();
   } catch (error) {
-    if (isNamelessAuthor(error)) return { crash: String(error) };
+    if (isNamelessAuthor(error) || isEmptyQuote(error)) return { crash: String(error) };
     throw error;
   }
   // By kind and not by line: inside a list item Asciidoctor names the wrong line.
@@ -243,7 +235,7 @@ export async function answer(document, folder) {
     headings: headings.filter(ownTitle),
     parts: parts.filter(ownTitle),
     discrete: discrete.filter(ownTitle),
-    anchors: sorted([...idsIn(parsed), ...[...html.matchAll(/<[a-z][^<>]* id="([^"]+)"/g)].map((match) => match[1])].filter((id) => /^a[\dZ]+$/.test(id))),
+    anchors: sorted([...html.matchAll(/<[a-z][^<>]* id="([^"]+)"/g)].map((match) => match[1]).filter((id) => /^a[\dZ]+$/.test(id))),
     references: sorted([...html.matchAll(/href="#(r[\dZ]+)"/g)].map((match) => match[1])),
     entries: entries && sorted(entries.map(([name]) => name)),
     values: entries && sorted(entries.map(([name, value]) => `${name}=${value}`)),

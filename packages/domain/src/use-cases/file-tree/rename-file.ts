@@ -1,3 +1,4 @@
+import type { LiveContentDeps } from '../content/live-content';
 import { isStillAt, pathForNewName } from './file-tree-helpers';
 import { relocateNode } from './relocate-node';
 import { UserId } from '../../value-objects/ids/user-id';
@@ -8,9 +9,7 @@ import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
@@ -45,11 +44,11 @@ export class RenameFileUseCase {
     private readonly projectRepo?: ProjectRepository,
     // Optional pair: when both are supplied, references in a file that is a collaborative Document
     // are rewritten through the Yjs source of truth instead of the file store (avoids live-clobber).
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
     // Optional: lets the reference-rewrite SCAN read a referencing file's live Yjs content so an
     // unsaved reference is still found and corrected (mirrors the symbol-rename scan).
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the project-wide `imagesdir` render option, so an image reference is found where it
     // is rendered from.
     private readonly renderConfigRepo?: Pick<ProjectRenderConfigRepository, 'findByProjectId'>,

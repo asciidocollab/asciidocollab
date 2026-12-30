@@ -1,3 +1,4 @@
+import type { LiveContentDeps } from '../content/live-content';
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
@@ -5,10 +6,8 @@ import { FilePath } from '../../value-objects/files/file-path';
 import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
@@ -52,11 +51,11 @@ export class MoveFileUseCase {
     private readonly logger?: Logger,
     // Optional pair: when both are supplied, references in a file that is a collaborative Document
     // are rewritten through the Yjs source of truth instead of the file store (avoids live-clobber).
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
     // Optional: lets the reference-rewrite SCAN read a referencing file's live Yjs content so an
     // unsaved reference is still found and corrected (mirrors the symbol-rename scan).
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the main file and the project-wide `imagesdir` render option, so an image reference
     // is found where it is rendered from (the main file's `:imagesdir:` reaches the files it includes).
     private readonly projectRepo?: Pick<ProjectRepository, 'findById' | 'save'>,

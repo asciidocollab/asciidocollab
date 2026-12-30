@@ -1,132 +1,68 @@
-import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { syntaxTree } from '@codemirror/language';
+import { RangeSet, type Extension, type Range } from '@codemirror/state';
+import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { singleLineConditional } from '@asciidocollab/asciidoc-core';
-import { RENDER_INTRINSIC_ATTRIBUTES } from '../asciidoc/render-intrinsics';
-import { Facet, RangeSetBuilder, StateEffect, type Extension } from '@codemirror/state';
-import { computeHeadingLevels, type HeadingLevelInfo, type IncludeResolutionContext } from './asciidoc-effective-levels';
+import { documentReading, documentReadingField } from './document-reading';
+import type { FileTitle } from './file-reading';
+
+/** The deepest level with a look of its own. Those below it look the same. */
+const DEEPEST_LOOK = 5;
 
 /**
- * CodeMirror projection of the effective-heading-level rule.
+ * Names the look of a title.
  *
- * The effective-level computation is editor presentation logic and lives next to this module
- * ({@link computeHeadingLevels} in `./asciidoc-effective-levels`). It is deliberately NOT in
- * `@asciidocollab/shared` (DTOs only) nor the domain (the frontend does not depend on the domain).
- * This module only maps that result to CSS line decorations and feeds in the include-path inherited
- * offset (from the symbol index), recomputing when that offset changes.
+ * @param title - Its level, and whether it belongs to a section.
+ * @returns The classes of its line.
  */
-
-// Re-exported for the in-editor fold/outline consumers that import them here.
-export { MAX_HEADING_LEVEL, computeHeadingLevels, headingTitle, parseLevelOffset } from './asciidoc-effective-levels';
-export type { HeadingLevelInfo, LevelOffsetOp, IncludeResolutionContext } from './asciidoc-effective-levels';
-
-/** CSS class applied to a heading line for its effective level (e.g. `cm-ad-h2`). */
-export function headingLevelClass(info: HeadingLevelInfo): string {
-  const classes = [`cm-ad-h${info.effectiveLevel}`];
-  if (info.discrete) classes.push('cm-ad-discrete');
-  return classes.join(' ');
+export function headingLevelClass({ level, isDiscrete }: Pick<FileTitle, 'level' | 'isDiscrete'>): string {
+  return `cm-ad-h${Math.min(level, DEEPEST_LOOK)}${isDiscrete ? ' cm-ad-discrete' : ''}`;
 }
 
-/**
- * Dispatch this effect to force heading levels to recompute when nothing in the document changed,
- * such as when the include-path inherited offset changes because the project main file was
- * reconfigured.
- */
-export const refreshHeadingLevelsEffect = StateEffect.define<void>();
+/** Marks a line that the grammar colors as a title, and that is text. */
+const SUPPRESSED = Decoration.line({ class: 'cm-ad-suppressed-heading' });
 
-/**
- * Facet carrying the include-path inherited heading-level offset accessor. It lets
- * consumers that cannot take the accessor as a constructor argument — such as the outline
- * StateField — read the same offset the heading-levels ViewPlugin uses, so they derive identical
- * effective levels. It defaults to `() => 0` (the file is the include root).
- */
-export const inheritedHeadingOffsetFacet = Facet.define<() => number, () => number>({
-  combine: (values) => (values.length > 0 ? values[0] : () => 0),
-});
+const MARKER = Decoration.mark({ class: 'cm-ad-heading-marker' });
+const MARKER_RE = /^[=#]+(?=[ \t])/;
 
-/**
- * Facet carrying an accessor for the open file's include-resolution context (or null when the project
- * index is unavailable). The outline StateField reads it to trace `include::` directives — folding an
- * included file's persisting `:leveloffset:` into the effective levels of the headings BELOW the include
- * — exactly as this module's decoration ViewPlugin does (it receives the same context directly). Defined
- * here, alongside {@link inheritedHeadingOffsetFacet} and next to `IncludeResolutionContext`, so both the
- * outline and `editor-extensions` import it from this lower-level module (avoiding the module-init cycle
- * that a higher-level definition site hits). Defaults to `() => null` (no include tracing).
- */
-export const outlineIncludeContextFacet = Facet.define<
-  () => IncludeResolutionContext | null,
-  () => IncludeResolutionContext | null
->({
-  combine: (values) => (values.length > 0 ? values[0] : () => null),
-});
-
-/** Line-decoration class flagging a section marker whose effective level exceeds the max. */
-const SUPPRESSED_HEADING_CLASS = 'cm-ad-suppressed-heading';
-
-/** Mark decoration applied to the leading `=` run of a heading line. */
-const HEADING_MARKER_DECO = Decoration.mark({ class: 'cm-ad-heading-marker' });
-
-function buildDecorations(
-  view: EditorView,
-  getInheritedOffset: () => number,
-  getIncludeContext?: () => IncludeResolutionContext | null,
-  getRegionStart?: () => ReadonlyMap<string, string>,
-): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
-  const includeContext = getIncludeContext?.() ?? undefined;
-  // Without an include context, regions are decided from the start the outline decides them from; with
-  // nothing to say what that is, as the HTML preview decides them.
-  const regionStart = getRegionStart?.() ?? RENDER_INTRINSIC_ATTRIBUTES;
-  for (const info of computeHeadingLevels(view.state.doc.toString(), getInheritedOffset(), includeContext, regionStart)) {
-    // A heading whose effective level exceeds the max is not a heading. The Lezer grammar
-    // still tokenises it as a Heading (it cannot know the active :leveloffset:), so tag the line to
-    // neutralise the grammar's heading colour and render it as body text — see asciidoc-theme.ts.
-    const cls = info.beyondMax ? SUPPRESSED_HEADING_CLASS : headingLevelClass(info);
-    builder.add(info.from, info.from, Decoration.line({ class: cls }));
-    // Recede the leading `=` marker run so structural punctuation fades behind the heading text
-    // RangeSetBuilder requires same-from entries in ascending-to order, so the
-    // zero-length line decoration (above) must always precede this positive-length mark.
-    // A two-line title has no marker; the grammar styles its underline.
-    if (!info.beyondMax && !info.underlined) {
-      // In the brackets of a conditional that holds the title on its line.
-      const from = info.from + (singleLineConditional(view.state.doc.lineAt(info.from).text)?.start ?? 0);
-      builder.add(from, from + info.rawLevel + 1, HEADING_MARKER_DECO);
-    }
+function decorationsOf({ state, visibleRanges }: EditorView): DecorationSet {
+  const { titles, unknown } = documentReading(state);
+  const decorations: Range<Decoration>[] = [];
+  const titleLines = new Set<number>();
+  for (const title of titles) {
+    titleLines.add(title.line);
+    const { from, text } = state.doc.line(title.line);
+    decorations.push(Decoration.line({ class: headingLevelClass(title) }).range(from));
+    // In the brackets of a conditional that holds the title on its line. The line below makes a title without a marker.
+    const start = singleLineConditional(text)?.start ?? 0;
+    const marker = title.isUnderlined ? null : MARKER_RE.exec(text.slice(start));
+    if (marker !== null) decorations.push(MARKER.range(from + start, from + start + marker[0].length));
   }
-  return builder.finish();
+  for (const { from, to } of visibleRanges) {
+    syntaxTree(state).iterate({ from, to, enter: ({ name, from: start }) => {
+      if (name !== 'DocumentTitle' && !/^Heading\d$/.test(name)) return;
+      const line = state.doc.lineAt(start);
+      if (!titleLines.has(line.number) && !unknown.has(line.number)) decorations.push(SUPPRESSED.range(line.from));
+      titleLines.add(line.number);
+    } });
+  }
+  return RangeSet.of(decorations, true);
 }
+
+const headingLevels = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+
+  constructor(view: EditorView) {
+    this.decorations = decorationsOf(view);
+  }
+
+  update({ view, startState, state, viewportChanged }: ViewUpdate): void {
+    if (viewportChanged || documentReading(startState) !== documentReading(state) || syntaxTree(startState) !== syntaxTree(state)) this.decorations = decorationsOf(view);
+  }
+}, { decorations: (plugin) => plugin.decorations });
 
 /**
- * CodeMirror extension that styles each heading line by its effective level, marks discrete
- * headings, and drops heading styling beyond the max level. `getInheritedOffset` supplies the
- * include-path offset (from the symbol index); it is read lazily so a {@link
- * refreshHeadingLevelsEffect} re-evaluates levels when the offset changes without a doc edit.
+ * Gives each title the look of the level it is shown at, and takes it from the lines that only look like one.
  *
- * @param getInheritedOffset - Returns the current include-path inherited offset (default 0).
- * @param getIncludeContext - Returns the context that follows the file's includes, or null without one.
- * @param getRegionStart - Returns the attributes in effect at the top of the file, which decide its
- *   conditional regions when there is no include context; the HTML renderer's alone when absent.
- * @returns The heading-levels view plugin.
+ * @returns The extension, with the reading it needs.
  */
-export function asciidocHeadingLevels(
-  getInheritedOffset: () => number = () => 0,
-  getIncludeContext?: () => IncludeResolutionContext | null,
-  getRegionStart?: () => ReadonlyMap<string, string>,
-): Extension {
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = buildDecorations(view, getInheritedOffset, getIncludeContext, getRegionStart);
-      }
-
-      update(update: ViewUpdate) {
-        const refreshed = update.transactions.some((tr) =>
-          tr.effects.some((effect) => effect.is(refreshHeadingLevelsEffect)),
-        );
-        if (update.docChanged || update.viewportChanged || refreshed) {
-          this.decorations = buildDecorations(update.view, getInheritedOffset, getIncludeContext, getRegionStart);
-        }
-      }
-    },
-    { decorations: (plugin) => plugin.decorations },
-  );
-}
+export const asciidocHeadingLevels = (): Extension => [documentReadingField, headingLevels];

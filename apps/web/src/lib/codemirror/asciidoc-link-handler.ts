@@ -74,8 +74,21 @@ function xrefAt(lineText: string, posInLine: number): { target: string; start: n
   return null;
 }
 
-/** Resolve a raw xref target (`id` or `path#id`) to its definition location via the index. */
-function resolveXrefTarget(rawTarget: string, index: ProjectSymbolIndex): XrefTarget | null {
+/** Where a cross reference stands: the text of the open file, and the number of its line. */
+export interface XrefPlace {
+  /** As it is now, which can be newer than what is indexed. */
+  readonly content: string;
+  /** Counted from 1. */
+  readonly line: number;
+}
+
+/**
+ * Resolve a raw xref target (`id` or `path#id`) to its definition location: the one the page has where the reference is
+ * read, or else any in the project.
+ */
+function resolveXrefTarget(rawTarget: string, index: ProjectSymbolIndex, place: XrefPlace): XrefTarget | null {
+  const own = index.book.definitionOf(rawTarget, { file: index.activeFileId, ...place });
+  if (own !== null) return { fileId: own.file, path: index.pathOf(own.file), line: own.line, sameFile: own.file === index.activeFileId };
   const id = rawTarget.includes('#') ? rawTarget.slice(rawTarget.lastIndexOf('#') + 1) : rawTarget;
   const symbol = index.resolveXref(id);
   if (symbol === 'unresolved') return null;
@@ -135,16 +148,18 @@ export interface XrefHoverPreview {
  * @param lineText - The hovered line's text.
  * @param posInLine - The hover offset within the line.
  * @param index - The project symbol index.
+ * @param place - Where the line stands.
  * @returns The preview, or null when the cursor is not over an xref.
  */
 export function xrefHoverPreview(
   lineText: string,
   posInLine: number,
   index: ProjectSymbolIndex,
+  place: XrefPlace,
 ): XrefHoverPreview | null {
   const at = xrefAt(lineText, posInLine);
   if (!at) return null;
-  const target = resolveXrefTarget(at.target, index);
+  const target = resolveXrefTarget(at.target, index, place);
   const text = target
     ? `${target.sameFile ? 'Definition in this file' : target.path ?? 'Definition'} · line ${target.line}`
     : `Unknown cross-reference: ${at.target}`;
@@ -190,7 +205,7 @@ export function createLinkHandler(
     if (index) {
       const at = xrefAt(lineText, pos - lineObject.from);
       if (at) {
-        const target = resolveXrefTarget(at.target, index);
+        const target = resolveXrefTarget(at.target, index, { content: view.state.doc.toString(), line: lineObject.number });
         if (target) {
           callbacks.onNavigateToXref?.(target);
           event.preventDefault?.();

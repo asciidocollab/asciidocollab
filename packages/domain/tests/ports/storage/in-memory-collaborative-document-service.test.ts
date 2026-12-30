@@ -93,7 +93,7 @@ describe('InMemoryCollaborativeDocumentService', () => {
       mode: 'partial',
       edits: [
         { anchor: { kind: 'lines', from: 1, to: 1 }, expected: 'alpha', replacement: 'ALPHA' },
-        { anchor: { kind: 'section', id: '_missing' }, expected: 'x', replacement: 'y' },
+        { anchor: { kind: 'lines', from: 9, to: 9 }, expected: 'x', replacement: 'y' },
       ],
     })));
     expect(result.outcomes.map((outcome) => outcome.status)).toEqual(['applied', 'changed']);
