@@ -1,9 +1,9 @@
 /**
- * Tests for the email-verification gate and cross-device verification UX.
+ * Tests for the email-verification gate and the page behind a confirmation link.
  *
- * Bug #1: authenticated but unverified users must be blocked from protected endpoints.
- * Bug #3+5: verifying from a different device (no session) must prompt to log in,
- *           not blindly redirect to /dashboard (which would loop through /verify-email-required).
+ * An unverified account cannot sign in, and the answer does not tell it from a wrong password.
+ * A confirmation link does nothing by itself: it takes the password of the account as well, and then signs
+ * the person in, on whatever device they opened it.
  */
 import { test, expect } from '@playwright/test';
 import {
@@ -11,18 +11,20 @@ import {
   loginAdminViaApi,
   adminSetOpenRegistration,
   adminDeleteUserByEmail,
+  TEST_USER,
 } from './helpers/test-user';
+import { confirmEmail } from './helpers/confirm-email';
 import { waitForEmail, extractVerificationToken } from './helpers/mailpit';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const TEST_PASSWORD = 'TestP@ssw0rd123!';
 
-test.describe('Email verification gate (Bug #1)', () => {
+test.describe('Email verification gate', () => {
   test.beforeAll(async () => {
     await ensureTestUser();
   });
 
-  test('authenticated unverified user is blocked (403) from protected API endpoints', async ({ page }) => {
+  test('an unverified account cannot sign in, with the answer of a wrong password', async ({ page }) => {
     const email = `unverf-gate-${Date.now()}@example.com`;
 
     await loginAdminViaApi(page);
@@ -35,23 +37,21 @@ test.describe('Email verification gate (Bug #1)', () => {
       });
       expect(regResp.status()).toBe(202);
 
-      // Log in as the unverified user
       await page.context().clearCookies();
-      const loginResp = await page.request.post(`${API_URL}/auth/login`, {
-        data: { email, password: TEST_PASSWORD },
+      const unverified = await page.request.post(`${API_URL}/auth/login`, { data: { email, password: TEST_PASSWORD } });
+      const wrongPassword = await page.request.post(`${API_URL}/auth/login`, {
+        data: { email: TEST_USER.email, password: `${TEST_USER.password}-wrong` },
       });
-      expect(loginResp.status()).toBe(200);
+      expect(unverified.status()).toBe(401);
+      expect(wrongPassword.status()).toBe(401);
+      expect(await unverified.text()).toBe(await wrongPassword.text());
 
-      // Attempt to call a protected mutation endpoint (profile update)
-      // Before fix: 200 (no email-verification gate)
-      // After fix:  403 EMAIL_NOT_VERIFIED
+      // No session came of it, so a protected endpoint stays closed.
+      expect(await page.context().cookies()).toEqual([]);
       const profileResp = await page.request.patch(`${API_URL}/auth/me/profile`, {
         data: { displayName: 'Should Not Work' },
       });
-      expect(profileResp.status()).toBe(403);
-
-      const body = await profileResp.json() as { error: { code: string } };
-      expect(body.error.code).toBe('EMAIL_NOT_VERIFIED');
+      expect(profileResp.status()).toBe(401);
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);
@@ -68,25 +68,25 @@ test.describe('Email verification gate (Bug #1)', () => {
     expect(resp.status()).toBe(200);
   });
 
-  test('unverified user can still call /auth/resend-verification (exempt route)', async ({ page }) => {
-    const email = `resend-exempt-${Date.now()}@example.com`;
+  test('anybody can ask for a new link, and the answer is the same for every address', async ({ page }) => {
+    const email = `resend-public-${Date.now()}@example.com`;
 
     await loginAdminViaApi(page);
     await adminSetOpenRegistration(page, true);
 
     try {
       await page.request.post(`${API_URL}/auth/register`, {
-        data: { email, displayName: 'Resend Exempt', password: TEST_PASSWORD },
+        data: { email, displayName: 'Resend Public', password: TEST_PASSWORD },
       });
 
       await page.context().clearCookies();
-      await page.request.post(`${API_URL}/auth/login`, { data: { email, password: TEST_PASSWORD } });
-
-      // /auth/resend-verification must be accessible even without email verification.
-      // 202 = sent successfully; 429 = rate-limited (also means the gate let them through).
-      // Both prove the endpoint was reached, not blocked with 403 EMAIL_NOT_VERIFIED.
-      const resp = await page.request.post(`${API_URL}/auth/resend-verification`);
-      expect([202, 429]).toContain(resp.status());
+      const answers: string[] = [];
+      for (const address of [email, TEST_USER.email, `nobody-${Date.now()}@example.com`]) {
+        const resp = await page.request.post(`${API_URL}/auth/resend-verification`, { data: { email: address } });
+        expect(resp.status()).toBe(202);
+        answers.push(await resp.text());
+      }
+      expect(new Set(answers).size).toBe(1);
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);
@@ -95,12 +95,12 @@ test.describe('Email verification gate (Bug #1)', () => {
   });
 });
 
-test.describe('Cross-device verify-email UX (Bug #3+5)', () => {
+test.describe('Verify-email page with and without a session', () => {
   test.beforeAll(async () => {
     await ensureTestUser();
   });
 
-  test('verify-email without a session shows log-in prompt instead of dashboard redirect', async ({ page }) => {
+  test('the link needs the password of the account, and then signs the person in without an earlier session', async ({ page }) => {
     const email = `crossdev-${Date.now()}@example.com`;
 
     await loginAdminViaApi(page);
@@ -120,12 +120,22 @@ test.describe('Cross-device verify-email UX (Bug #3+5)', () => {
       await page.context().clearCookies();
 
       await page.goto(`/verify-email?token=${token}`);
-      await expect(page.getByText(/email verified/i)).toBeVisible({ timeout: 5000 });
+      await page.getByLabel('Password').fill('Wrong-P@ssw0rd123!');
+      await page.getByRole('button', { name: 'Confirm and sign in' }).click();
+      await expect(page.getByText('This is not the password of the account.')).toBeVisible();
+      const tooEarly = await page.request.post(`${API_URL}/auth/login`, { data: { email, password: TEST_PASSWORD } });
+      expect(tooEarly.status()).toBe(401);
 
-      // After fix: page must offer a "Log in" action — NOT blindly redirect to /dashboard
-      // Before fix: shows "Redirecting to your dashboard…" then navigates (which loops to /verify-email-required)
-      await expect(page.getByRole('link', { name: /log in|sign in/i })).toBeVisible({ timeout: 3000 });
-      await expect(page.getByText(/redirecting to your dashboard/i)).not.toBeVisible();
+      // The wrong password did not use the link up.
+      await confirmEmail(page, token, TEST_PASSWORD);
+      const me = await page.request.get(`${API_URL}/auth/me`);
+      expect(await me.json()).toMatchObject({ email, emailVerified: true });
+
+      // Now it is used up.
+      await page.goto(`/verify-email?token=${token}`);
+      await page.getByLabel('Password').fill(TEST_PASSWORD);
+      await page.getByRole('button', { name: 'Confirm and sign in' }).click();
+      await expect(page.getByRole('link', { name: 'Get a new confirmation link' })).toBeVisible();
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);
@@ -133,7 +143,7 @@ test.describe('Cross-device verify-email UX (Bug #3+5)', () => {
     }
   });
 
-  test('verify-email WITH an active session upgrades the session and redirects to dashboard', async ({ page }) => {
+  test('in a browser where somebody else is signed in, the link signs in the person it was sent to', async ({ page }) => {
     const email = `samedev-${Date.now()}@example.com`;
 
     await loginAdminViaApi(page);
@@ -143,20 +153,14 @@ test.describe('Cross-device verify-email UX (Bug #3+5)', () => {
       await page.request.post(`${API_URL}/auth/register`, {
         data: { email, displayName: 'Same Device User', password: TEST_PASSWORD },
       });
-
-      // Log in as the new user (same device — session exists but emailVerified=false)
-      await page.context().clearCookies();
-      await page.request.post(`${API_URL}/auth/login`, { data: { email, password: TEST_PASSWORD } });
-
       const emailMessage = await waitForEmail(email);
       const token = extractVerificationToken(emailMessage.HTML);
 
-      // Visit verify-email with the active session
-      await page.goto(`/verify-email?token=${token}`);
-      await expect(page.getByText(/email verified/i)).toBeVisible({ timeout: 5000 });
+      // Nobody can be signed in to the unverified account, but somebody else can be in the same browser.
+      await confirmEmail(page, token, TEST_PASSWORD);
 
-      // Should redirect to /dashboard (session was upgraded)
-      await page.waitForURL(/\/dashboard/, { timeout: 6000 });
+      const me = await page.request.get(`${API_URL}/auth/me`);
+      expect(await me.json()).toMatchObject({ email, emailVerified: true });
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);

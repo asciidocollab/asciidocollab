@@ -11,6 +11,9 @@ function createEmailSender(): MockEmailSender {
 
 const SUBJECT = 'Confirm your new email address';
 
+const REQUESTED = { subject: 'A change was asked for', html: '<p>Asked</p>' };
+const CHANGED = { subject: 'It was changed', html: '<p>Changed</p>' };
+
 /** Two placeholders on purpose: the link and the plain-text fallback must both be filled. */
 const HTML_TEMPLATE =
   '<p>Confirm your new address.</p>'
@@ -27,7 +30,7 @@ describe('SmtpEmailChangeNotifier', () => {
   describe('sendConfirmationEmail', () => {
     test('sends to the exact recipient with the exact subject and rendered body', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123');
 
@@ -41,7 +44,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('passes the recipient through verbatim without normalising it', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('New.Address+tag@Example.COM', 'chg-tok-123');
 
@@ -50,7 +53,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('embeds the raw token in the confirm-email-change path', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123');
 
@@ -61,7 +64,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('replaces every token placeholder, not just the first', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123');
 
@@ -71,7 +74,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('leaves a template without a placeholder untouched', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, '<p>No link here.</p>');
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: '<p>No link here.</p>' }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123');
 
@@ -80,7 +83,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('does not consume the template, so a second send uses the second token only', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('first@example.com', 'first-token');
       await notifier.sendConfirmationEmail('second@example.com', 'second-token');
@@ -96,7 +99,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('inserts the token literally without escaping it', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await notifier.sendConfirmationEmail('new-address@example.com', 'a+b/c=d');
 
@@ -105,7 +108,7 @@ describe('SmtpEmailChangeNotifier', () => {
 
     test('resolves once the sender resolves', async () => {
       const emailSender = createEmailSender();
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await expect(
         notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123'),
@@ -115,11 +118,24 @@ describe('SmtpEmailChangeNotifier', () => {
     test('propagates sender failures to the caller', async () => {
       const emailSender = createEmailSender();
       emailSender.send.mockRejectedValue(new Error('SMTP connection failed'));
-      const notifier = new SmtpEmailChangeNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+      const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
 
       await expect(
         notifier.sendConfirmationEmail('new-address@example.com', 'chg-tok-123'),
       ).rejects.toThrow('SMTP connection failed');
     });
+  });
+
+  test('tells the old address of a request and of the change, each in its own words', async () => {
+    const emailSender = createEmailSender();
+    const notifier = new SmtpEmailChangeNotifier(emailSender, { subject: SUBJECT, html: HTML_TEMPLATE }, REQUESTED, CHANGED);
+
+    await notifier.sendChangeRequestedNotice('old@example.com');
+    await notifier.sendChangedNotice('old@example.com');
+
+    expect(emailSender.send.mock.calls).toEqual([
+      ['old@example.com', 'A change was asked for', '<p>Asked</p>'],
+      ['old@example.com', 'It was changed', '<p>Changed</p>'],
+    ]);
   });
 });

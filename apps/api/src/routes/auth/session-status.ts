@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { UserId } from '@asciidocollab/domain';
+import { countsAsVerified } from '../../plugins/require-email-verified';
 import '../../types/session';
 
 /** Registers the session status route on the Fastify instance. */
@@ -13,7 +14,7 @@ export async function sessionStatusRoute(app: FastifyInstance): Promise<void> {
 
     return reply.status(200).send({
       authenticated: true,
-      emailVerified: user.emailVerified,
+      emailVerified: countsAsVerified(request.server, user),
       isAdmin: user.isAdmin,
     });
   });

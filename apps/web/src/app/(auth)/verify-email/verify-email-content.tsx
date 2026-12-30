@@ -1,108 +1,58 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { adminApi, ApiError } from "@/lib/api";
+import { adminApi } from "@/lib/api";
+import { navigateTo } from "@/lib/navigate";
+import { isAgentAuthorizationPath } from "@/lib/redirect";
+import { LinkPasswordForm, UnusableLink } from "../link-password-form";
 
-/** Input for the email verification flow rendered after following a confirmation link. */
+/** Props of the form behind a confirmation link. */
 interface VerifyEmailContentProperties {
-  /** Verification token from the URL query string. */
+  /** Verification token from the URL query string; empty when the address has none. */
   token: string;
+  /** The address of an agent's request to go back to once the address is confirmed, or null. */
+  agentAuthorization: string | null;
 }
 
-/** Client component that processes the verification token and shows the result. */
-export function VerifyEmailContent({ token }: VerifyEmailContentProperties) {
+/**
+ * Confirms an address with the password of the account and signs the person in. The link alone is not enough,
+ * because somebody else may have registered the address. A used or expired link leads to the page for a new one.
+ */
+export function VerifyEmailContent({ token, agentAuthorization }: VerifyEmailContentProperties) {
   const router = useRouter();
+  const [linkUsable, setLinkUsable] = useState(token !== "");
 
-  const [state, setState] = useState<"verifying" | "success-redirect" | "success-login" | "error" | "expired">("verifying");
-  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  async function confirm(password: string) {
+    await adminApi.verifyEmail(token, password);
+    // An agent authorization continues on the API: load it in full, not through the app router.
+    if (agentAuthorization !== null && isAgentAuthorizationPath(agentAuthorization)) navigateTo(agentAuthorization);
+    else router.push(agentAuthorization ?? "/dashboard");
+  }
 
-  useEffect(() => {
-    if (!token) {
-      setState("error");
-      return;
-    }
-
-    adminApi.verifyEmail(token)
-      .then(async () => {
-        // Check whether the current session was upgraded by the verification.
-        // When a user clicks the link in a different browser / device (no session
-        // cookie present), the API marks the DB record as verified but cannot
-        // upgrade the original session. Blindly redirecting to /dashboard in that
-        // case would loop through /verify-email-required because the active session
-        // still has emailVerified=false. Instead, show a "Log in" prompt.
-        const sessionStatus = await adminApi
-          .getSessionStatus()
-          .catch(() => ({ authenticated: false, emailVerified: false, isAdmin: false }));
-
-        if (sessionStatus.authenticated && sessionStatus.emailVerified) {
-          setState("success-redirect");
-          setTimeout(() => router.push("/dashboard"), 2000);
-        } else {
-          setState("success-login");
-        }
-      })
-      .catch((error) => {
-        if (error instanceof ApiError && error.code === "INVALID_TOKEN") {
-          setState("expired");
-        } else {
-          setState("error");
-        }
-      });
-  }, [token, router]);
-
-  async function handleResend() {
-    try {
-      await adminApi.resendVerification();
-      setResendMessage("Verification email sent. Please check your inbox.");
-    } catch {
-      setResendMessage("Failed to resend. Please try again later.");
-    }
+  if (!linkUsable) {
+    return (
+      <UnusableLink
+        title="Verification failed"
+        description="This verification link has expired or already been used."
+        href={agentAuthorization === null ? "/verify-email-required" : `/verify-email-required?redirect=${encodeURIComponent(agentAuthorization)}`}
+        action="Get a new confirmation link"
+      />
+    );
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          {state === "verifying" && "Verifying your email…"}
-          {(state === "success-redirect" || state === "success-login") && "Email verified!"}
-          {(state === "error" || state === "expired") && "Verification failed"}
-        </CardTitle>
-        <CardDescription>
-          {state === "success-redirect" && "Redirecting to your dashboard…"}
-          {state === "success-login" && "Your email has been confirmed. Please log in to continue."}
-          {state === "expired" && "This verification link has expired or already been used."}
-          {state === "error" && "Something went wrong. Please try again."}
-        </CardDescription>
-      </CardHeader>
-
-      {state === "success-login" && (
-        <CardContent>
-          <Link href="/login">
-            <Button layout="fill">Log in</Button>
-          </Link>
-        </CardContent>
-      )}
-
-      {(state === "expired" || state === "error") && (
-        <CardContent className="space-y-2">
-          <Button onClick={handleResend} variant="outline">
-            Resend verification email
-          </Button>
-          {resendMessage && (
-            <p className="text-sm text-muted-foreground">{resendMessage}</p>
-          )}
-        </CardContent>
-      )}
-    </Card>
+    <LinkPasswordForm
+      title="Confirm your email"
+      description="Enter the password you chose when you registered."
+      action="Confirm and sign in"
+      confirm={confirm}
+      onUnusableLink={() => setLinkUsable(false)}
+    >
+      You did not register? Ignore the email, or{" "}
+      <Link href="/forgot-password" className="underline hover:text-foreground">reset the password</Link>{" "}
+      if you want the account.
+    </LinkPasswordForm>
   );
 }

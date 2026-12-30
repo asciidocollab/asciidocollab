@@ -10,6 +10,7 @@ import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { User } from '../../../src/entities/user';
 import { Email } from '../../../src/value-objects/identity/email';
+import { Timestamps } from '../../../src/value-objects/common/timestamps';
 import { InMemoryGitRepositoryRepository } from '../../ports/project/in-memory-git-repository.repository';
 import { InMemoryGitCommandRunner } from '../../ports/git/in-memory-git-command-runner';
 import { InMemoryUserRepository } from '../../ports/user/in-memory-user.repository';
@@ -121,7 +122,7 @@ describe('GetBlameUseCase', () => {
 
     const authorId = UserId.create('550e8400-e29b-41d4-a716-446655440004');
     await userRepo.save(
-      new User(authorId, Email.create('member@example.com'), 'Member Author', 'hash', [], null, null),
+      new User(authorId, Email.create('member@example.com'), 'Member Author', 'hash', [], null, null, false, new Timestamps(), true),
     );
     commandRunner.seedBlame(PROJECT_ID, [
       line({ lineNumber: 1, authorName: 'Member In Git', authorEmail: 'member@example.com' }),
@@ -145,7 +146,7 @@ describe('GetBlameUseCase', () => {
 
     const authorId = UserId.create('550e8400-e29b-41d4-a716-446655440002');
     await userRepo.save(
-      new User(authorId, Email.create('mapped@example.com'), 'Mapped Author', 'hash', [], null, null),
+      new User(authorId, Email.create('mapped@example.com'), 'Mapped Author', 'hash', [], null, null, false, new Timestamps(), true),
     );
 
     commandRunner.seedBlame(PROJECT_ID, [line({ authorEmail: 'mapped@example.com' })]);
@@ -181,7 +182,7 @@ describe('GetBlameUseCase', () => {
 
     const authorId = UserId.create('550e8400-e29b-41d4-a716-446655440003');
     await userRepo.save(
-      new User(authorId, Email.create('repeat@example.com'), 'Repeat Author', 'hash', [], null, null),
+      new User(authorId, Email.create('repeat@example.com'), 'Repeat Author', 'hash', [], null, null, false, new Timestamps(), true),
     );
 
     commandRunner.seedBlame(PROJECT_ID, [

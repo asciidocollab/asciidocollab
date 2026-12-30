@@ -13,7 +13,7 @@ export const COMMIT_AUTHOR = { name: 'Ada Editor', email: 'ada@example.com' };
 /** A user table in which every id belongs to {@link COMMIT_AUTHOR}. */
 class SingleUserRepository implements UserRepository {
   async findById(id: UserId): Promise<User | null> {
-    return new User(id, Email.create(COMMIT_AUTHOR.email), COMMIT_AUTHOR.name, 'argon2-hash', [], null, null);
+    return new User(id, Email.create(COMMIT_AUTHOR.email), COMMIT_AUTHOR.name, 'argon2-hash', [], null, null).with({ emailVerified: true });
   }
 
   async findByEmail(): Promise<User | null> {

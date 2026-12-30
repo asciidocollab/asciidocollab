@@ -1,48 +1,23 @@
 import type { FastifyInstance } from 'fastify';
 import { ConfirmEmailChangeUseCase } from '@asciidocollab/domain';
-import { requestContextFrom } from '../../../lib/request-context';
-import { requestLogger } from '../../../lib/request-logger';
-import type { AuthSuccessResponseDto, AuthErrorResponseDto } from '@asciidocollab/shared';
+import type { AuthSuccessResponseDto } from '@asciidocollab/shared';
+import { registerLinkConfirmation } from '../../../lib/link-confirmation';
 
-/** Registers the email confirm route on the Fastify instance. */
+/**
+ * Registers `POST /auth/email/confirm`: a person who has the link sent to their new address and enters the password
+ * of the account gives the account that address. Sessions stay as they are; nobody is signed in or out.
+ *
+ * @param app - The Fastify instance to register the route on.
+ */
 export async function emailConfirmRoute(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { token: string } }>('/auth/email/confirm', {
-    config: {
-      rateLimit: {
-        max: app.config.auth.emailConfirm.rateLimitMax,
-        timeWindow: app.config.auth.emailConfirm.rateLimitWindow,
-      },
-    },
-    schema: {
-      querystring: {
-        type: 'object',
-        required: ['token'],
-        properties: {
-          token: { type: 'string', minLength: 1 },
-        },
-      },
-    },
-  }, async (request, reply) => {
-    const { token } = request.query;
-
-    const useCase = new ConfirmEmailChangeUseCase(
-      request.server.repos.emailChangeToken,
-      request.server.repos.user,
-      request.server.services.tokenGenerator,
-      request.server.repos.auditLog,
-      requestLogger(request),
-    );
-
-    const result = await useCase.execute(token, requestContextFrom(request));
-
-    if (!result.success) {
-      return reply.status(400).send({
-        error: { code: 'INVALID_TOKEN', message: result.error.message },
-      } satisfies AuthErrorResponseDto);
-    }
-
-    return reply.status(200).send({
-      message: 'Email address updated successfully',
-    } satisfies AuthSuccessResponseDto);
+  registerLinkConfirmation(app, '/auth/email/confirm', {
+    limit: app.config.auth.emailConfirm,
+    confirm: (dependencies, input) => new ConfirmEmailChangeUseCase({
+      ...dependencies,
+      tokens: app.repos.emailChangeToken,
+      notifier: app.services.emailChangeNotifier,
+    }).execute(input),
+    answer: async (_confirmed, _request, reply) =>
+      reply.status(200).send({ message: 'Email address updated successfully' } satisfies AuthSuccessResponseDto),
   });
 }

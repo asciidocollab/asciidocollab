@@ -1,4 +1,5 @@
 import { PasswordResetToken } from '../../entities/password-reset-token';
+import { User } from '../../entities/user';
 import { UserId } from '../../value-objects/ids/user-id';
 
 /**
@@ -31,13 +32,27 @@ export interface PasswordResetTokenRepository {
   findByUserId(userId: UserId): Promise<PasswordResetToken[]>;
 
   /**
-   * Marks a token as used.
+   * Stores the new password of the user and ends their other tokens, both or neither.
    *
-   * @param id - The token record ID.
-   * @param usedAt - The timestamp when the token was consumed.
-   * @returns A promise that resolves when the operation completes.
+   * The token may have been deleted since it was read, for example by a password change that ran at the same time.
+   * Then nothing is stored. The token itself stays, so that what has to follow a new password can be repeated with
+   * the same link when it fails; delete it after that.
+   *
+   * @param token - The token as this request read it.
+   * @param loaded - The user as this request read it.
+   * @param updated - The same user with the new password, or with the one they have when a reset is repeated.
+   * @returns True when the password was stored; false when the token is gone, or the user was changed in between.
    */
-  markAsUsed(id: string, usedAt: Date): Promise<void>;
+  savePassword(token: PasswordResetToken, loaded: User, updated: User): Promise<boolean>;
+
+  /**
+   * Deletes all tokens belonging to the given user. One that is being used at the same moment has either stored its
+   * password before this returns, or stores nothing.
+   *
+   * @param userId - The user whose tokens should be removed.
+   * @returns A promise that resolves when the deletion is complete.
+   */
+  deleteByUserId(userId: UserId): Promise<void>;
 
   /**
    * Deletes all expired tokens for a given user.

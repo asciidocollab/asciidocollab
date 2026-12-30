@@ -1,57 +1,16 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { API_BASE_URL } from '@/lib/api/base-url';
-import { forwardedClientHeaders } from '@/lib/api/forwarded-client';
+import { EmailConfirmContent } from "./email-confirm-content";
 
+/** Properties for the EmailConfirmPage server component. */
 interface EmailConfirmPageProperties {
+  /** Next.js async search params with the token of the link. */
   searchParams: Promise<{ token?: string }>;
 }
 
-/** Server component that handles email confirmation tokens and redirects on success. */
+/**
+ * The page behind the link that is sent to a new email address. Opening it changes nothing: the person has to enter
+ * the password of the account.
+ */
 export default async function EmailConfirmPage({ searchParams }: EmailConfirmPageProperties) {
-  const parameters = await searchParams;
-  const token = parameters.token;
-
-  if (!token) {
-    return (
-      <div className="space-y-4 text-center">
-        <p className="text-sm text-destructive">
-          This confirmation link is invalid or has expired.
-        </p>
-        <Link href="/dashboard/account" className="text-sm underline">
-          Back to account
-        </Link>
-      </div>
-    );
-  }
-
-  let errorMessage: string | null = null;
-
-  try {
-    const response = await fetch(`${API_BASE_URL}/auth/email/confirm?token=${encodeURIComponent(token)}`, {
-      cache: 'no-store',
-      // The api limits confirmations per address: name the visitor, not this server.
-      headers: await forwardedClientHeaders(),
-    });
-
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      errorMessage = data.error?.message ?? 'This confirmation link is invalid or has expired.';
-    }
-  } catch {
-    errorMessage = 'Something went wrong. Please try again or request a new confirmation link.';
-  }
-
-  if (errorMessage) {
-    return (
-      <div className="space-y-4 text-center">
-        <p className="text-sm text-destructive">{errorMessage}</p>
-        <Link href="/dashboard/account" className="text-sm underline">
-          Back to account
-        </Link>
-      </div>
-    );
-  }
-
-  redirect('/dashboard/account?confirmed=email');
+  const { token } = await searchParams;
+  return <EmailConfirmContent token={token ?? ""} />;
 }

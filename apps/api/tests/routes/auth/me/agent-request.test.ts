@@ -32,6 +32,7 @@ async function buildTestServer(options: { session?: object; limits?: { agentRequ
     Reflect.set(request, 'session', options.session ?? CONFIRMED);
   });
   decorateApp(app, 'config', {
+    auth: { emailVerification: { required: true } },
     api: { frontendUrl: FRONTEND },
     agent: { browser: { agentRequestStatus: LIMIT, agentRequest: LIMIT, ...options.limits } },
   });

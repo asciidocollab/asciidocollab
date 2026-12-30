@@ -113,6 +113,7 @@ interface HarnessOptions {
   reader?: CollaborativeContentReader;
   withUser?: boolean;
   privateCommitEmail?: boolean;
+  addressVerified?: boolean;
 }
 
 async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -122,6 +123,7 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
     reader = makeReader({ success: true, value: LIVE_TEXT }),
     withUser = true,
     privateCommitEmail = false,
+    addressVerified = true,
   } = options;
 
   const memberRepo = await memberRepoWithRole(role);
@@ -148,7 +150,8 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
 
   if (withUser) {
     await userRepo.save(
-      new User(ACTOR_ID, Email.create('ada@example.com'), 'Ada Editor', 'argon2-hash', [], null, null),
+      new User(ACTOR_ID, Email.create('ada@example.com'), 'Ada Editor', 'argon2-hash', [], null, null)
+        .with({ emailVerified: addressVerified }),
     );
   }
 
@@ -609,6 +612,22 @@ describe('CommitChangesUseCase', () => {
     expect(call.input.author.name).toBe('Ada Editor');
     expect(call.input.author.email).not.toBe('ada@example.com');
     expect(call.input.author.email).toBe(`${ACTOR_ID.value}@users.noreply.asciidocollab.invalid`);
+  });
+
+  test('never records an address the author has not verified, keeping their display name', async () => {
+    const harness = await buildHarness({ addressVerified: false });
+    harness.commandRunner.seedStatus(PROJECT_ID, MIXED_STATUS);
+    harness.commandRunner.seedCommitResult(PROJECT_ID, {
+      hash: COMMIT_HASH,
+      message: MESSAGE,
+      authoredAt: new Date('2024-06-01T12:00:00.000Z'),
+    });
+
+    expect(await harness.useCase.execute({ actorId: ACTOR_ID, projectId: PROJECT_ID, message: MESSAGE }))
+      .toMatchObject({ success: true });
+
+    expect(harness.commandRunner.commitCalls[0].input.author)
+      .toEqual({ name: 'Ada Editor', email: `${ACTOR_ID.value}@users.noreply.asciidocollab.invalid` });
   });
 
   test('an empty (whitespace) message refuses with EmptyCommitMessageError before any git call', async () => {

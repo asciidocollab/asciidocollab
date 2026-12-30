@@ -18,6 +18,7 @@ import { PasswordResetTokenId } from '../../../src/value-objects/ids/password-re
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Email } from '../../../src/value-objects/identity/email';
 import { PasswordPolicy } from '../../../src/value-objects/identity/password-policy';
+import { InMemoryAuthAttemptTelemetryRepository } from '../../ports/admin/in-memory-auth-attempt-telemetry.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
 import { InMemoryEmailChangeTokenRepository } from '../../ports/auth-tokens/in-memory-email-change-token.repository';
 import { InMemoryEmailVerificationTokenRepository } from '../../ports/auth-tokens/in-memory-email-verification-token.repository';
@@ -55,6 +56,9 @@ const tokenGenerator: TokenGenerator = {
   hashToken: (raw) => `hash of ${raw}`,
 };
 
+/** What a person enters on the page behind a link. */
+const entry = { token: 'raw', password: 'old', context: {}, windowSizeMs: 3_600_000 };
+
 /** A user in whom no field holds the value a new user would get. */
 function customizedUser(): User {
   return new User(
@@ -67,11 +71,17 @@ describe('Changing one thing about an account', () => {
   let users: InMemoryUserRepository;
   let auditLog: InMemoryAuditLogRepository;
   let sessions: InMemorySessionRepository;
+  let emailChanges: InMemoryEmailChangeTokenRepository;
+  let passwordResets: InMemoryPasswordResetTokenRepository;
+  let failedSignIns: InMemoryAuthAttemptTelemetryRepository;
   let agents: Awaited<ReturnType<typeof agentRevocationWorld>>;
 
   beforeEach(async () => {
     agents = await agentRevocationWorld();
     users = new InMemoryUserRepository();
+    emailChanges = new InMemoryEmailChangeTokenRepository(users);
+    passwordResets = new InMemoryPasswordResetTokenRepository(users);
+    failedSignIns = new InMemoryAuthAttemptTelemetryRepository();
     auditLog = new InMemoryAuditLogRepository();
     sessions = new InMemorySessionRepository();
     await users.save(customizedUser());
@@ -82,21 +92,20 @@ describe('Changing one thing about an account', () => {
   const changes: Array<[string, () => Promise<{ success: boolean }>, object]> = [
     [
       'the password',
-      () => new ChangePasswordUseCase(users, hasher, policy, breachChecker, auditLog, sessions, agents.endAgentGrant)
+      () => new ChangePasswordUseCase(users, hasher, policy, breachChecker, auditLog, sessions, emailChanges, passwordResets, agents.endAgentGrant, failedSignIns, 3_600_000)
         .execute(USER_ID, 'old', NEW_PASSWORD, 5, 'session'),
       { passwordHash: `hash of ${NEW_PASSWORD}`, passwordHistory: ['hash of older', 'hash of old'] },
     ],
     [
       'a forgotten password',
       async () => {
-        const tokens = new InMemoryPasswordResetTokenRepository();
-        await tokens.save(
+        await passwordResets.save(
           new PasswordResetToken(PasswordResetTokenId.create(TOKEN_ID), USER_ID, 'hash of raw', IN_AN_HOUR, null, new Date()),
         );
-        return new ResetPasswordUseCase(users, tokens, hasher, tokenGenerator, policy, auditLog, sessions, agents.endAgentGrant)
+        return new ResetPasswordUseCase(users, passwordResets, hasher, tokenGenerator, policy, auditLog, sessions, emailChanges, agents.endAgentGrant)
           .execute('raw', NEW_PASSWORD, 5);
       },
-      { passwordHash: `hash of ${NEW_PASSWORD}`, passwordHistory: ['hash of older', 'hash of old'] },
+      { passwordHash: `hash of ${NEW_PASSWORD}`, passwordHistory: ['hash of older', 'hash of old'], emailVerified: true },
     ],
     [
       'the display name',
@@ -106,13 +115,15 @@ describe('Changing one thing about an account', () => {
     [
       'the email address',
       async () => {
-        const tokens = new InMemoryEmailChangeTokenRepository();
-        await tokens.save(
+        await emailChanges.save(
           new EmailChangeToken(EmailChangeTokenId.create(TOKEN_ID), USER_ID, 'hash of raw', 'new@example.com', IN_AN_HOUR, null),
         );
-        return new ConfirmEmailChangeUseCase(tokens, users, tokenGenerator, auditLog).execute('raw');
+        return new ConfirmEmailChangeUseCase({
+          users, tokens: emailChanges, auditLog, failedSignIns, tokenGenerator, passwordHasher: hasher,
+          notifier: { sendConfirmationEmail: jest.fn(), sendChangeRequestedNotice: jest.fn(), sendChangedNotice: jest.fn() },
+        }).execute(entry);
       },
-      { email: Email.create('new@example.com') },
+      { email: Email.create('new@example.com'), emailVerified: true },
     ],
     [
       'whether the email address is verified',
@@ -121,7 +132,8 @@ describe('Changing one thing about an account', () => {
         await tokens.save(
           new EmailVerificationToken(EmailVerificationTokenId.create(TOKEN_ID), USER_ID, 'hash of raw', IN_AN_HOUR, null, new Date()),
         );
-        return new VerifyEmailUseCase(users, tokens, auditLog, tokenGenerator).execute('raw');
+        return new VerifyEmailUseCase({ users, tokens, auditLog, failedSignIns, tokenGenerator, passwordHasher: hasher })
+          .execute(entry);
       },
       { emailVerified: true },
     ],

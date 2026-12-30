@@ -1,140 +1,69 @@
 import Fastify from 'fastify';
+import { InvalidPasswordError, InvalidTokenError, VerifyEmailUseCase } from '@asciidocollab/domain';
+import * as signInModule from '../../../src/lib/sign-in';
 import { verifyEmailRoute } from '../../../src/routes/auth/verify-email';
 import { decorateApp } from '../../helpers/decorate-app';
 
 const USER_ID = '550e8400-e29b-41d4-a716-446655440001';
-const OTHER_USER_ID = '550e8400-e29b-41d4-a716-446655440099';
+const EVIDENCE = { userId: USER_ID, emailVerified: true, isAdmin: false, passwordHash: 'hash' };
+const PAYLOAD = { token: 'mailed-token', password: 'ChosenP@ssw0rd1!' };
 
-const DEFAULT_CONFIG = {
-  auth: {
-    emailVerification: { rateLimitMax: 100, rateLimitWindow: 60_000 },
-  },
-};
+type Outcome = Awaited<ReturnType<VerifyEmailUseCase['execute']>>;
 
-type Session = {
-  userId?: string;
-  emailVerified?: boolean;
-};
-
-type BuildOptions = {
-  useCaseResult?: { success: boolean; value?: unknown; error?: Error };
-  sessionUserId?: string;
-};
-
-function buildTestServer(options: BuildOptions = {}) {
+/** Sends one attempt to a server whose use case answers `outcome` and whose sign-in works or not. */
+async function attempt(outcome: Outcome, options: { signedIn?: boolean; method?: 'GET' | 'POST' } = {}) {
   const app = Fastify();
-
-  const sessionState: Session = {
-    userId: options.sessionUserId,
-  };
-
-  app.addHook('preHandler', async (request) => {
-    (request as unknown as { session: Session }).session = sessionState;
+  const execute = jest.spyOn(VerifyEmailUseCase.prototype, 'execute').mockResolvedValue(outcome);
+  const signIn = jest.spyOn(signInModule, 'signIn').mockResolvedValue(options.signedIn ?? true);
+  decorateApp(app, 'repos', {});
+  decorateApp(app, 'services', { tokenGenerator: { hashToken: jest.fn((token: string) => `hash of ${token}`) } });
+  decorateApp(app, 'config', {
+    auth: { emailVerification: { rateLimitMax: 100, rateLimitWindow: 60_000 } },
+    failedSignIn: { coalesceWindowMinutes: 60 },
   });
-
-  const defaultUseCaseResult = {
-    success: true,
-    value: { userId: { value: USER_ID } },
-  };
-
-  const useCaseResult = options.useCaseResult ?? defaultUseCaseResult;
-
-  jest.spyOn(
-    require('@asciidocollab/domain'),
-    'VerifyEmailUseCase',
-  ).mockImplementation(() => ({
-    execute: jest.fn().mockResolvedValue(useCaseResult),
-  }));
-
-  decorateApp(app, 'repos', {
-    user: {
-      save: jest.fn().mockResolvedValue(undefined),
-    },
-    emailVerificationToken: {
-      findByTokenHash: jest.fn().mockResolvedValue(null),
-    },
-    auditLog: {
-      save: jest.fn().mockResolvedValue(undefined),
-    },
-  });
-
-  decorateApp(app, 'services', {
-    tokenGenerator: {
-      hashToken: jest.fn().mockReturnValue('hashed-token'),
-    },
-  });
-
-  decorateApp(app, 'config', DEFAULT_CONFIG);
-
-  app.register(verifyEmailRoute);
-  return { app, sessionState };
+  await app.register(verifyEmailRoute);
+  const { method = 'POST' } = options;
+  const response = await app.inject(method === 'POST'
+    ? { method, url: '/auth/verify-email', payload: PAYLOAD }
+    : { method, url: `/auth/verify-email?token=${PAYLOAD.token}` });
+  await app.close();
+  return { response, execute, signIn };
 }
 
-afterEach(() => {
-  jest.restoreAllMocks();
-});
+afterEach(() => jest.restoreAllMocks());
 
-describe('GET /auth/verify-email', () => {
-  test('returns 400 INVALID_TOKEN when token query param is missing', async () => {
-    const { app } = buildTestServer();
-    const response = await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email',
-    });
-    expect(response.statusCode).toBe(400);
-    const body = JSON.parse(response.body);
-    expect(body.error.code).toBe('INVALID_TOKEN');
-    expect(typeof body.error.message).toBe('string');
-  });
+describe('POST /auth/verify-email', () => {
+  test('signs the person in and answers 200 when link and password are right', async () => {
+    const { response, execute, signIn } = await attempt({ success: true, value: EVIDENCE });
 
-  test('returns 200 with { message: "Email verified" } when token is valid', async () => {
-    const { app } = buildTestServer();
-    const response = await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email?token=valid-token',
-    });
     expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body.message).toBe('Email verified');
+    expect(response.json()).toEqual({ message: 'Email verified' });
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ ...PAYLOAD, windowSizeMs: 3_600_000 }));
+    expect(signIn).toHaveBeenCalledWith(expect.anything(), EVIDENCE);
   });
 
-  test('returns 400 INVALID_TOKEN when use case fails', async () => {
-    const { app } = buildTestServer({
-      useCaseResult: { success: false, error: new Error('Token expired or invalid') },
-    });
-    const response = await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email?token=bad-token',
-    });
-    expect(response.statusCode).toBe(400);
-    const body = JSON.parse(response.body);
-    expect(body.error.code).toBe('INVALID_TOKEN');
+  test.each([
+    ['400 INVALID_TOKEN for a link that is not good', new InvalidTokenError('expired'), 400, 'INVALID_TOKEN'],
+    ['401 INVALID_PASSWORD for a wrong password', new InvalidPasswordError('not right'), 401, 'INVALID_PASSWORD'],
+  ])('answers %s, and signs nobody in', async (_what, error, status, code) => {
+    const { response, signIn } = await attempt({ success: false, error });
+
+    expect(response.statusCode).toBe(status);
+    expect(response.json().error).toEqual({ code, message: error.message });
+    expect(signIn).not.toHaveBeenCalled();
   });
 
-  test('upgrades session emailVerified when session userId matches verified userId', async () => {
-    const { app, sessionState } = buildTestServer({ sessionUserId: USER_ID });
-    await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email?token=valid-token',
-    });
-    expect(sessionState.emailVerified).toBe(true);
+  test('answers 401 UNAUTHORIZED when the account was changed before the sign-in finished', async () => {
+    const { response } = await attempt({ success: true, value: EVIDENCE }, { signedIn: false });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe('UNAUTHORIZED');
   });
 
-  test('does NOT upgrade session when session userId differs from verified userId', async () => {
-    const { app, sessionState } = buildTestServer({ sessionUserId: OTHER_USER_ID });
-    await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email?token=valid-token',
-    });
-    expect(sessionState.emailVerified).toBeUndefined();
-  });
+  test('a GET verifies nothing', async () => {
+    const { response, execute } = await attempt({ success: true, value: EVIDENCE }, { method: 'GET' });
 
-  test('does NOT upgrade session when no userId is present in session', async () => {
-    const { app, sessionState } = buildTestServer({ sessionUserId: undefined });
-    await app.inject({
-      method: 'GET',
-      url: '/auth/verify-email?token=valid-token',
-    });
-    expect(sessionState.emailVerified).toBeUndefined();
+    expect(response.statusCode).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
   });
 });

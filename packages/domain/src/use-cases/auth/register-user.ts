@@ -18,32 +18,36 @@ import { ValidationError } from '../../errors/common/validation-error';
 import { RegistrationClosedError } from '../../errors/auth/registration-closed';
 import { PasswordPolicy, validatePassword } from '../../value-objects/identity/password-policy';
 import { Result } from '../../types/result';
+import { ADDRESS_CHECK_DELAY_MS } from '../../constants';
 import { randomUUID } from 'crypto';
+import { waitOutDelay } from './answer-evenly';
 import { PasswordHasher } from '../../services/password-hasher';
 import { BreachChecker } from '../../services/breach-checker';
 import { CommonPasswordChecker } from '../../services/common-password-checker';
 import { TokenGenerator } from '../../services/token-generator';
 import { EmailVerificationNotifier } from '../../services/email-verification-notifier';
 
-/** Result returned on successful user registration. */
-export interface RegisterUserResult {
+/** The first person to register, who becomes the administrator and is signed in. */
+export interface FirstUserRegistered {
+  /** Tells this case from the other. */
+  isFirstUser: true;
   /** The newly created user's identifier. */
   userId: UserId;
-  /** True for first-user (auto-verified admin); false for self-registration or duplicate-email path. */
-  isFirstUser: boolean;
-  /**
-   * True only when a verification email was actually dispatched during this call.
-   * False for the first-user path (auto-verified) and for the anti-enumeration
-   * silent-success path (duplicate email — no email sent).
-   * Routes must use this flag to decide whether to tell the frontend to "check your email".
-   */
-  emailSent: boolean;
-  /**
-   * The stored hash of the new password, the evidence a session is created on. It never leaves the server.
-   * Null when no account was created.
-   */
-  passwordHash: string | null;
+  /** The stored hash of the new password, the evidence a session is created on. It never leaves the server. */
+  passwordHash: string;
 }
+
+/**
+ * An accepted self-registration. It says nothing else on purpose: whether an account was created or the
+ * address already had one is for the owner of the address to learn, not for the caller.
+ */
+export interface SelfRegistrationAccepted {
+  /** Tells this case from the other. */
+  isFirstUser: false;
+}
+
+/** What a caller learns about an accepted registration. */
+export type RegisterUserResult = FirstUserRegistered | SelfRegistrationAccepted;
 
 /**
  * Handles both initial admin setup (first user) and open self-registration.
@@ -62,6 +66,7 @@ export class RegisterUseCase {
     private readonly tokenGenerator: TokenGenerator,
     private readonly emailVerificationNotifier: EmailVerificationNotifier,
     private readonly auditLogRepo: AuditLogRepository,
+    private readonly emailVerificationRequired: boolean,
     private readonly logger?: Logger,
   ) {}
 
@@ -71,7 +76,8 @@ export class RegisterUseCase {
    * @param email - The user's email address.
    * @param displayName - The display name chosen by the user.
    * @param password - The plaintext password to hash and store.
-   * @returns Success with the new user id and first-user flag, or a domain error.
+   * @param context - Request origin, recorded with the new account.
+   * @returns Success, the same for a new address and one that has an account, or a domain error.
    */
   async execute(
     email: Email,
@@ -95,23 +101,13 @@ export class RegisterUseCase {
       return { success: false, error: new RegistrationClosedError() };
     }
 
-    // Check if email already registered (anti-enumeration: return success silently, no email sent)
-    const existing = await this.userRepo.findByEmail(email);
-    if (existing) {
-      return { success: true, value: { userId: existing.id, isFirstUser: false, emailSent: false, passwordHash: null } };
-    }
-
     return this.registerSelfUser(email, displayName, password, context);
   }
 
-  private async registerFirstUser(
-    email: Email,
-    displayName: string,
-    password: string,
-    context?: RequestContext,
-  ): Promise<Result<RegisterUserResult, DomainError>> {
-    const validationError = validatePassword(password, this.passwordPolicy);
-    if (validationError) return { success: false, error: new ValidationError(validationError) };
+  /** Hashes a password that may be used, or says why it may not. */
+  private async hashAllowedPassword(password: string): Promise<Result<string, ValidationError>> {
+    const problem = validatePassword(password, this.passwordPolicy);
+    if (problem) return { success: false, error: new ValidationError(problem) };
 
     if (this.commonPasswordChecker.isCommon(password)) {
       return { success: false, error: new ValidationError('Password is too common') };
@@ -121,7 +117,18 @@ export class RegisterUseCase {
     try { breached = await this.breachChecker.isBreached(password); } catch { /* non-blocking */ }
     if (breached) return { success: false, error: new ValidationError('Password has been found in a data breach') };
 
-    const passwordHash = await this.passwordHasher.hash(password);
+    return { success: true, value: await this.passwordHasher.hash(password) };
+  }
+
+  private async registerFirstUser(
+    email: Email,
+    displayName: string,
+    password: string,
+    context?: RequestContext,
+  ): Promise<Result<RegisterUserResult, DomainError>> {
+    const hashed = await this.hashAllowedPassword(password);
+    if (!hashed.success) return hashed;
+    const passwordHash = hashed.value;
     const userId = UserId.create(randomUUID());
     const user = new User(
       userId,
@@ -150,7 +157,7 @@ export class RegisterUseCase {
 
     await this.recordRegistered(userId, context);
 
-    return { success: true, value: { userId, isFirstUser: true, emailSent: false, passwordHash } };
+    return { success: true, value: { isFirstUser: true, userId, passwordHash } };
   }
 
   private async registerSelfUser(
@@ -159,18 +166,33 @@ export class RegisterUseCase {
     password: string,
     context?: RequestContext,
   ): Promise<Result<RegisterUserResult, DomainError>> {
-    const validationError = validatePassword(password, this.passwordPolicy);
-    if (validationError) return { success: false, error: new ValidationError(validationError) };
+    // Before the address is looked up, so that it happens in the same way for every address.
+    const hashed = await this.hashAllowedPassword(password);
+    if (!hashed.success) return hashed;
 
-    if (this.commonPasswordChecker.isCommon(password)) {
-      return { success: false, error: new ValidationError('Password is too common') };
+    const startedAt = Date.now();
+    try {
+      if (!(await this.userRepo.findByEmail(email))) {
+        await this.createSelfUser(email, displayName, hashed.value, context);
+      }
+    } finally {
+      await waitOutDelay(startedAt, ADDRESS_CHECK_DELAY_MS);
     }
 
-    let breached = false;
-    try { breached = await this.breachChecker.isBreached(password); } catch { /* non-blocking */ }
-    if (breached) return { success: false, error: new ValidationError('Password has been found in a data breach') };
+    return { success: true, value: { isFirstUser: false } };
+  }
 
-    const passwordHash = await this.passwordHasher.hash(password);
+  /**
+   * Stores an unverified user, unless the address was just taken, and sends the link that verifies it if
+   * that is required. An account that may be used without it is stored as unverified all the same, because
+   * nobody proved the address.
+   */
+  private async createSelfUser(
+    email: Email,
+    displayName: string,
+    passwordHash: string,
+    context?: RequestContext,
+  ): Promise<void> {
     const userId = UserId.create(randomUUID());
     const user = new User(
       userId,
@@ -186,33 +208,35 @@ export class RegisterUseCase {
       'SELF_REGISTERED',
     );
 
-    // Generate verification token
+    try {
+      await this.userRepo.save(user);
+    } catch (error) {
+      // Another registration for the address was faster, so this one is for a taken address.
+      if (await this.userRepo.findByEmail(email)) return;
+      throw error;
+    }
+    if (this.emailVerificationRequired) await this.sendVerificationLink(userId, email);
+
+    await this.recordRegistered(userId, context);
+  }
+
+  /** Stores a token for a user who is stored already, then sends it, so that every link that arrives works. */
+  private async sendVerificationLink(userId: UserId, email: Email): Promise<void> {
     const tokenData = this.tokenGenerator.generateEmailVerificationToken();
-    const tokenEntity = new EmailVerificationToken(
+    await this.emailVerificationTokenRepo.save(new EmailVerificationToken(
       EmailVerificationTokenId.create(randomUUID()),
       userId,
       tokenData.hashedToken,
       tokenData.expiresAt,
       null,
       new Date(),
-    );
-
-    // Persist user and token BEFORE sending the email.
-    // If the DB save fails, no orphaned email link is delivered.
-    // If the email send fails after a successful save, the user is in DB
-    // (unverified) and can request a resend via /auth/resend-verification.
-    await this.userRepo.save(user);
-    await this.emailVerificationTokenRepo.save(tokenEntity);
+    ));
 
     try {
       await this.emailVerificationNotifier.sendVerificationEmail(email, tokenData.token);
     } catch {
-      // Non-fatal: user is persisted and can trigger a resend from /verify-email-required.
+      // Non-fatal: the user is stored and can ask for another link on /verify-email-required.
     }
-
-    await this.recordRegistered(userId, context);
-
-    return { success: true, value: { userId, isFirstUser: false, emailSent: true, passwordHash } };
   }
 
   /**

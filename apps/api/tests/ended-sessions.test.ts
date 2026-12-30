@@ -10,6 +10,7 @@ import { usersRemoveRoute } from '../src/routes/admin/users-remove';
 import { loginRoute } from '../src/routes/auth/login';
 import { logoutRoute } from '../src/routes/auth/logout';
 import { meRoute } from '../src/routes/auth/me';
+import { emailConfirmRoute } from '../src/routes/auth/email/confirm';
 import { passwordChangeRoute } from '../src/routes/auth/password/change';
 import { passwordResetRoute } from '../src/routes/auth/password/reset';
 import { sessionStatusRoute } from '../src/routes/auth/session-status';
@@ -40,6 +41,7 @@ describe('Ending the sessions of a user', () => {
     await app.register(usersRemoveRoute);
     await app.register(usersAdminStatusRoute);
     await app.register(passwordChangeRoute);
+    await app.register(emailConfirmRoute);
     await app.register(passwordResetRoute);
     await app.register(auditLogsRoute);
     await app.register(adminSettingsRoute);
@@ -229,6 +231,74 @@ describe('Ending the sessions of a user', () => {
 
     expect(await statusOfMe(headers)).toBe(401);
     expect(await statusOfMe(await signIn(user, NEW_PASSWORD))).toBe(200);
+  });
+
+  /** Changes the password of a user from a new session and answers with the status code of that. */
+  async function changePassword(user: User): Promise<number> {
+    const payload = { currentPassword: PASSWORD, newPassword: NEW_PASSWORD };
+    const response = await app.inject({ method: 'POST', url: '/auth/password/change', headers: await signIn(user), payload });
+    return response.statusCode;
+  }
+
+  async function saveEmailChange(user: User): Promise<string> {
+    const token = randomUUID();
+    await app.prisma.emailChangeToken.create({
+      data: {
+        userId: user.id.value,
+        tokenHash: createHash('sha256').update(token).digest('hex'),
+        pendingEmail: `new-${user.id.value}@example.com`,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    return token;
+  }
+
+  /** Confirms a new address of a user and answers with the status code of that. */
+  async function changeEmail(user: User): Promise<number> {
+    const payload = { token: await saveEmailChange(user), password: PASSWORD };
+    const response = await app.inject({ method: 'POST', url: '/auth/email/confirm', payload });
+    return response.statusCode;
+  }
+
+  test.each<[string, (user: User) => Promise<number>]>([
+    ['resetting', resetPassword],
+    ['changing', changePassword],
+  ])('%s the password makes the link of a pending email change useless', async (_how, newPassword) => {
+    const user = await createUser(false);
+    const token = await saveEmailChange(user);
+
+    expect(await newPassword(user)).toBe(200);
+
+    const payload = { token, password: NEW_PASSWORD };
+    const confirmed = await app.inject({ method: 'POST', url: '/auth/email/confirm', payload });
+    expect(confirmed.statusCode).toBe(400);
+    expect(await app.repos.user.findById(user.id)).toMatchObject({ email: user.email });
+  });
+
+  test.each<[string, (user: User) => Promise<number>]>([
+    ['resetting the password', resetPassword],
+    ['changing the password', changePassword],
+    ['confirming a new email address', changeEmail],
+  ])('%s makes the other password-reset links useless', async (_how, change) => {
+    const user = await createUser(false);
+    const token = await saveResetToken(user);
+
+    expect(await change(user)).toBe(200);
+
+    const { passwordHash } = await app.prisma.user.findUniqueOrThrow({ where: { id: user.id.value } });
+    const payload = { token, newPassword: 'AnotherP@ssw0rd789!' };
+    const reset = await app.inject({ method: 'POST', url: '/auth/password/reset', payload });
+    expect(reset.statusCode).toBe(400);
+    expect(await app.repos.user.findById(user.id)).toMatchObject({ passwordHash });
+  });
+
+  test('confirming a new email address leaves the user signed in', async () => {
+    const user = await createUser(false);
+    const headers = await signIn(user);
+
+    expect(await changeEmail(user)).toBe(200);
+
+    expect(await statusOfMe(headers)).toBe(200);
   });
 
   describe('while that user is signing in', () => {
@@ -482,7 +552,10 @@ describe('Ending the sessions of a user', () => {
 
     test('an email address verified in another browser counts at once', async () => {
       const user = await createUser(false, false);
+      // Only a session from a time without verification can be one of an unverified user.
+      app.config.auth.emailVerification.required = false;
       const headers = await signIn(user);
+      app.config.auth.emailVerification.required = true;
       const before = await app.inject({ method: 'GET', url: '/test/verified', headers });
       await app.repos.user.save(user.with({ emailVerified: true }));
 

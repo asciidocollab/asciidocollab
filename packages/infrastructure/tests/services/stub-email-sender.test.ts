@@ -35,14 +35,14 @@ describe('StubEmailSender', () => {
   });
 
   describe('send', () => {
-    test('logs the recipient and subject with the stub marker message', async () => {
+    test('logs the subject with the stub marker message, and not the recipient', async () => {
       const sender = new StubEmailSender();
 
       await sender.send('recipient@example.com', 'Test Subject', '<p>Test Body</p>');
 
       expect(infoLog).toHaveBeenCalledTimes(1);
       expect(infoLog).toHaveBeenCalledWith(
-        { to: 'recipient@example.com', subject: 'Test Subject' },
+        { subject: 'Test Subject' },
         '[STUB] Email sent',
       );
     });
@@ -57,16 +57,6 @@ describe('StubEmailSender', () => {
       expect(JSON.stringify(infoLog.mock.calls[0])).not.toContain('secret-body-marker');
     });
 
-    test('keeps the recipient and subject in their own fields, unswapped', async () => {
-      const sender = new StubEmailSender();
-
-      await sender.send('to-field@example.com', 'subject-field', '<p>Body</p>');
-
-      const payload = infoLog.mock.calls[0][0] as { to: string; subject: string };
-      expect(payload.to).toBe('to-field@example.com');
-      expect(payload.subject).toBe('subject-field');
-    });
-
     test('logs once per send, with each message', async () => {
       const sender = new StubEmailSender();
 
@@ -75,11 +65,11 @@ describe('StubEmailSender', () => {
 
       expect(infoLog).toHaveBeenCalledTimes(2);
       expect(infoLog.mock.calls[0]).toEqual([
-        { to: 'first@example.com', subject: 'First' },
+        { subject: 'First' },
         '[STUB] Email sent',
       ]);
       expect(infoLog.mock.calls[1]).toEqual([
-        { to: 'second@example.com', subject: 'Second' },
+        { subject: 'Second' },
         '[STUB] Email sent',
       ]);
     });
@@ -96,7 +86,7 @@ describe('StubEmailSender', () => {
 
       await sender.send('', '', '');
 
-      expect(infoLog).toHaveBeenCalledWith({ to: '', subject: '' }, '[STUB] Email sent');
+      expect(infoLog).toHaveBeenCalledWith({ subject: '' }, '[STUB] Email sent');
     });
   });
 });

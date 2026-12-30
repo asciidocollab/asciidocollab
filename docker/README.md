@@ -27,7 +27,8 @@ compose files for development and tests.
   for certificate issuance as well as for the HTTPS redirect.
 - An SMTP account. Email is required: account verification, invitations
   and password resets all depend on it, and the api refuses to start without a
-  sender address.
+  sender address. You can turn account verification off, but not the rest: see
+  [Verifying email addresses](../CONFIGURATION.md#verifying-email-addresses).
 - Roughly 4 GB RAM and 15 GB disk to start. Most of the disk is for building the images, which a release
   doesn't need. Project storage grows with use.
 
@@ -163,9 +164,8 @@ a fixed address, `.2` of the `edge` network's `/24` (`172.16.103.0/24` unless yo
 api's `ASCIIDOCOLLAB_API_TRUST_PROXY` names that address. It names web's fixed address, `.4`, as well:
 web's server rendering calls the api directly, and passes on the one address Caddy wrote into the page
 request, so the api's per-address limits count each visitor rather than web. Without that, every visitor
-shared web's address: ten loads of the email-confirmation page in an hour, from anyone, refused every
-other confirmation, and sixty loads of the registration page in a minute showed everyone registration as
-closed. Web forwards the address only when the header holds exactly one address, which is what Caddy
+shared web's address: sixty loads of the registration page in a minute, from anyone, showed everyone
+registration as closed. Web forwards the address only when the header holds exactly one address, which is what Caddy
 writes; Caddy is the only way to web, and it replaces whatever the browser sent. Any other container that
 calls the api directly, such as the MCP server, is known by its own address whatever headers it sends.
 The one exception is narrow: the MCP server has a fixed address too, `.3`, named in

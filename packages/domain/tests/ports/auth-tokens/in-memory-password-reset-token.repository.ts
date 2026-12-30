@@ -1,4 +1,6 @@
 import { PasswordResetToken } from '../../../src/entities/password-reset-token';
+import { User } from '../../../src/entities/user';
+import { UserRepository } from '../../../src/ports/user/user.repository';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { PasswordResetTokenRepository } from '../../../src/ports/auth-tokens/password-reset-token.repository';
 
@@ -7,6 +9,11 @@ import { PasswordResetTokenRepository } from '../../../src/ports/auth-tokens/pas
  */
 export class InMemoryPasswordResetTokenRepository implements PasswordResetTokenRepository {
   private readonly storage = new Map<string, PasswordResetToken>();
+
+  /**
+   * @param users - Where a new password is stored.
+   */
+  constructor(private readonly users: Pick<UserRepository, 'saveChanges'>) {}
 
   /**
    * @param token - The token entity to save.
@@ -38,24 +45,20 @@ export class InMemoryPasswordResetTokenRepository implements PasswordResetTokenR
       .toSorted((a: PasswordResetToken, b: PasswordResetToken) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  /**
-   * @param id - The token record ID.
-   * @param usedAt - The timestamp when the token was consumed.
-   */
-  async markAsUsed(id: string, usedAt: Date): Promise<void> {
-    const token = this.storage.get(id);
-    if (token) {
-      this.storage.set(
-        id,
-        new PasswordResetToken(
-          token.id,
-          token.userId,
-          token.tokenHash,
-          token.expiresAt,
-          usedAt,
-          token.createdAt,
-        ),
-      );
+  /** Stores the password and ends the other links, or does neither. */
+  async savePassword(token: PasswordResetToken, loaded: User, updated: User): Promise<boolean> {
+    const current = this.storage.get(token.id.value);
+    if (!current || current.isUsed || !(await this.users.saveChanges(loaded, updated, { samePassword: true }))) return false;
+    for (const [id, other] of this.storage.entries()) {
+      if (other.userId.equals(token.userId) && !other.id.equals(token.id)) this.storage.delete(id);
+    }
+    return true;
+  }
+
+  /** Deletes all tokens of the given user. */
+  async deleteByUserId(userId: UserId): Promise<void> {
+    for (const [id, token] of this.storage.entries()) {
+      if (token.userId.equals(userId)) this.storage.delete(id);
     }
   }
 

@@ -10,12 +10,13 @@ import type { AgentTokenRepository } from '../../ports/agent/agent-token.reposit
 import type { Logger } from '../../ports/observability/logger';
 import type { Clock } from '../../ports/time/clock';
 import { hashCredential, newCredential } from '../../services/agent-credentials';
+import type { AgentOwnerVerification } from '../../services/agent-owner-verification';
 import type { InstanceAgentSettings } from '../../services/instance-agent-settings';
 import type { Result } from '../../types/result';
 import type { RequestContext } from '../../types/request-context';
 import type { UserId } from '../../value-objects/ids/user-id';
 import { recordAuditSuccess } from '../audit-recording';
-import { refuseWhileAgentsOff, refuseWhilePaused } from './oauth-request';
+import { refuseWhileAgentsOff, refuseWhilePaused, refuseWhileUnverified } from './oauth-request';
 import type { AgentServerAddresses } from './oauth-request';
 
 /** The MCP server's request for a token it can call the agent interface with. */
@@ -46,6 +47,8 @@ export interface ExchangeMcpTokenDependencies {
   readonly clients: AgentClientRepository;
   /** Instance mode. */
   readonly settings: InstanceAgentSettings;
+  /** Whether the person behind a grant still has to verify their address. */
+  readonly owners: AgentOwnerVerification;
   /** The audit log; every issue is recorded. */
   readonly auditLogs: AuditLogRepository;
   /** The time of the exchange. */
@@ -67,7 +70,7 @@ export interface ExchangeMcpTokenDependencies {
  */
 export class ExchangeMcpTokenUseCase {
   /**
-   * @param deps - Tokens, grants, clients, settings, audit, clock, addresses and lifetime.
+   * @param deps - Tokens, grants, clients, settings, the check of the person's address, audit, clock, addresses and lifetime.
    */
   constructor(private readonly deps: ExchangeMcpTokenDependencies) {}
 
@@ -76,7 +79,8 @@ export class ExchangeMcpTokenUseCase {
    *
    * @param command - What the agent presented, and where the request came from.
    * @returns The agent-interface token; "invalid token" for one that is unknown, expired, for the other interface, or
-   *   whose grant ended or client is unusable; `temporarily_unavailable` for a paused grant; or the instance refusal.
+   *   whose grant ended or client is unusable; `temporarily_unavailable` for a paused grant or a
+   *   person who has to verify their address; or the instance refusal.
    * @throws {Error} Only on a storage failure.
    */
   async execute(command: ExchangeMcpTokenCommand): Promise<
@@ -91,6 +95,7 @@ export class ExchangeMcpTokenUseCase {
     const grant = await this.deps.grants.findById(subject.grantId);
     if (grant?.isPausedAt(now) === true) return refuseWhilePaused();
     if (grant === null || !grant.isUsableAt(now)) return invalid;
+    if (await this.deps.owners.isMissing(grant.userId)) return refuseWhileUnverified();
     const client = await this.deps.clients.findById(grant.agentClientId);
     if (client === null || !client.isUsable()) return invalid;
     const expiry = Math.min(

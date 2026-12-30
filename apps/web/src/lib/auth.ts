@@ -19,7 +19,7 @@ export interface ProfileData {
   email: string;
   /** Whether the user has administrator privileges. */
   isAdmin: boolean;
-  /** Whether the user has verified their email address. */
+  /** Whether the user has verified their email address, or does not need to. */
   emailVerified: boolean;
   /** DiceBear avatar style key, or null for the default. */
   avatarKey: string | null;

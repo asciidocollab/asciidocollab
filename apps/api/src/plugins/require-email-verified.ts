@@ -1,21 +1,33 @@
-import type { FastifyRequest, FastifyReply } from 'fastify';
-import { UserId } from '@asciidocollab/domain';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { UserId, type User } from '@asciidocollab/domain';
 import '../types/session';
 
 /**
- * Tells whether the signed-in user has confirmed their email address.
+ * Tells whether an account may be used as far as its email address goes: the address is verified, or this
+ * instance does not require that.
+ *
+ * @param app - Carries the configuration.
+ * @param user - What is known about the address.
+ * @returns True when nothing about the address is in the way.
+ */
+export function countsAsVerified(app: Pick<FastifyInstance, 'config'>, user: Pick<User, 'emailVerified'>): boolean {
+  return user.emailVerified || !app.config.auth.emailVerification.required;
+}
+
+/**
+ * Tells whether the signed-in user has confirmed their email address, or does not need to.
  *
  * A verified address stays verified, so a session that says so is believed. One that does not may be older
  * than the verification, which can happen in another browser: then the stored user decides, and the session
- * remembers it.
+ * remembers it. It never remembers that no verification was required, because that can change.
  *
  * @param request - The request of a signed-in user.
- * @returns True when the address is confirmed; false when it is not, or when nobody is signed in.
+ * @returns True when the address is confirmed or need not be; false otherwise, or when nobody is signed in.
  */
 export async function hasVerifiedEmail(request: FastifyRequest): Promise<boolean> {
   const { userId, emailVerified } = request.session;
   if (!userId) return false;
-  if (emailVerified) return true;
+  if (countsAsVerified(request.server, { emailVerified: emailVerified === true })) return true;
   const user = await request.server.repos.user.findById(UserId.create(userId));
   if (!user?.emailVerified) return false;
   request.session.emailVerified = true;

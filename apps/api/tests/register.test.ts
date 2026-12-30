@@ -3,8 +3,14 @@ import { registerRoute } from '../src/routes/auth/register';
 import { startTestContainer, stopTestContainer } from '@asciidocollab/testing';
 import { setupTestEnvironment } from './helpers/test-environment';
 
+type Server = Awaited<ReturnType<typeof buildServer>>;
+
+function register(app: Server, email: string, password: string) {
+  return app.inject({ method: 'POST', url: '/auth/register', payload: { email, password, displayName: 'Test User' } });
+}
+
 describe('Registration', () => {
-  let app: Awaited<ReturnType<typeof buildServer>>;
+  let app: Server;
   let testContext: Awaited<ReturnType<typeof startTestContainer>>;
 
   beforeAll(async () => {
@@ -62,5 +68,32 @@ describe('Registration', () => {
     });
     expect(second.statusCode).toBe(403);
     expect(second.json().error.code).toBe('REGISTRATION_CLOSED');
+  });
+
+  describe('with open registration', () => {
+    beforeAll(async () => {
+      await app.repos.systemSetting.set('openRegistration', 'true');
+      await register(app, 'taken@example.com', 'ValidP@ssw0rd123!');
+    });
+
+    test.each([['ValidP@ssw0rd123!', 202], ['short', 400]])(
+      'gives the same answer for a taken and a new address with the password %s',
+      async (password, status) => {
+        const taken = await register(app, 'taken@example.com', password);
+        const fresh = await register(app, `fresh-${status}@example.com`, password);
+
+        expect(taken.statusCode).toBe(status);
+        expect(fresh.statusCode).toBe(status);
+        expect(taken.body).toBe(fresh.body);
+        expect(Object.keys(taken.headers).toSorted()).toEqual(Object.keys(fresh.headers).toSorted());
+      },
+    );
+
+    test('gives the same answer to two registrations of a new address at once', async () => {
+      const answers = await Promise.all([1, 2].map(() => register(app, 'twice@example.com', 'ValidP@ssw0rd123!')));
+
+      expect(answers.map(({ statusCode }) => statusCode)).toEqual([202, 202]);
+      expect(answers[0].body).toBe(answers[1].body);
+    });
   });
 });

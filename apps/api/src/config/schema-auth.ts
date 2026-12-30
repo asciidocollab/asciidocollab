@@ -1,4 +1,5 @@
 import type convict from 'convict';
+import { DEFAULT_MAILS } from './mail-defaults';
 
 /** Authentication, session, password, rate-limit, email, and breach-check configuration. */
 export interface AuthConfig {
@@ -49,7 +50,10 @@ export interface AuthConfig {
   };
   /** Login rate limiting configuration. */
   login: {
-    /** Maximum failed login attempts before lockout. */
+    /**
+     * Maximum login attempts per IP per window. A signed-in session may enter as many wrong passwords per window before it
+     * ends, and confirm the password as often.
+     */
     rateLimitMax: number;
     /** Login rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -71,6 +75,8 @@ export interface AuthConfig {
     tokenByteLength: number;
     /** Maximum reset requests per IP per window. */
     rateLimitMax: number;
+    /** Maximum reset mails to one address per window, whoever asks. */
+    addressRateLimitMax: number;
     /** Password reset rate limit window in milliseconds. */
     rateLimitWindow: number;
   };
@@ -83,21 +89,21 @@ export interface AuthConfig {
   };
   /** Password change rate limiting configuration. */
   passwordChange: {
-    /** Maximum password change requests per user per window. */
+    /** Maximum password change requests per IP per window. */
     rateLimitMax: number;
     /** Password change rate limit window in milliseconds. */
     rateLimitWindow: number;
   };
   /** Email confirmation rate limiting configuration. */
   emailConfirm: {
-    /** Maximum email confirmation attempts per IP per window. */
+    /** Maximum email confirmation attempts per window, for each IP and for each link. */
     rateLimitMax: number;
     /** Email confirmation rate limit window in milliseconds. */
     rateLimitWindow: number;
   };
   /** Email change request rate limiting configuration. */
   emailChangeRequest: {
-    /** Maximum email change requests per IP per window. */
+    /** Maximum email change requests per window: all of them for each IP, and those that send mail for each account. */
     rateLimitMax: number;
     /** Email change request rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -142,6 +148,10 @@ export interface AuthConfig {
       passwordChanged: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
       /** Email change request confirmation email template. */
       emailChangeRequest: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
+      /** Template for the notice to the old address when a change is asked for. */
+      emailChangeNotice: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
+      /** Template for the notice to the old address once the change is confirmed. */
+      emailChangedNotice: { /** Email subject. */ subject: string; /** Email HTML body. */ html: string };
     };
   };
   /** Invitation email and rate limiting configuration. */
@@ -157,6 +167,8 @@ export interface AuthConfig {
   };
   /** Email verification configuration. */
   emailVerification: {
+    /** Whether an account can be used only once its email address is verified. */
+    required: boolean;
     /** Email subject for initial verification messages. */
     subject: string;
     /** HTML template for initial verification emails. */
@@ -165,6 +177,8 @@ export interface AuthConfig {
     resendSubject: string;
     /** HTML template for resend verification emails. */
     resendHtmlTemplate: string;
+    /** Maximum resent verification mails to one address per window, whoever asks. */
+    addressRateLimitMax: number;
     /** Maximum email verification requests per IP per window. */
     rateLimitMax: number;
     /** Email verification rate limit window in milliseconds. */
@@ -289,14 +303,14 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   login: {
     rateLimitMax: {
-      doc: 'Maximum failed login attempts before lockout.',
-      format: 'integer',
+      doc: 'Maximum login attempts per IP per window. Also the wrong passwords per window with which a signed-in session ends, and how often it may confirm the password.',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Login rate limit window in milliseconds.',
-      format: 'integer',
+      format: 'positive-int',
       default: 900_000,
       env: 'ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_WINDOW',
     },
@@ -339,6 +353,12 @@ export const authSchema: convict.Schema<AuthConfig> = {
       default: 3,
       env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_RATE_LIMIT_MAX',
     },
+    addressRateLimitMax: {
+      doc: 'Maximum password reset mails to one address per window, whoever asks for them.',
+      format: 'positive-int',
+      default: 5,
+      env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_ADDRESS_RATE_LIMIT_MAX',
+    },
     rateLimitWindow: {
       doc: 'Password reset rate limit window in milliseconds.',
       format: 'integer',
@@ -362,7 +382,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   passwordChange: {
     rateLimitMax: {
-      doc: 'Maximum password change requests per user per window.',
+      doc: 'Maximum password change requests per IP per window.',
       format: 'integer',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_CHANGE_RATE_LIMIT_MAX',
@@ -376,7 +396,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   emailConfirm: {
     rateLimitMax: {
-      doc: 'Maximum email confirmation attempts per IP per window.',
+      doc: 'Maximum email confirmation attempts per window, for each IP and for each link.',
       format: 'integer',
       default: 10,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_MAX',
@@ -390,14 +410,14 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   emailChangeRequest: {
     rateLimitMax: {
-      doc: 'Maximum email change requests per IP per window.',
-      format: 'integer',
+      doc: 'Maximum email change requests per window: all of them for each IP, and those that send mail for each account.',
+      format: 'positive-int',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Email change request rate limit window in milliseconds.',
-      format: 'integer',
+      format: 'positive-int',
       default: 3_600_000,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_WINDOW',
     },
@@ -427,13 +447,13 @@ export const authSchema: convict.Schema<AuthConfig> = {
     subject: {
       doc: 'Subject line for user invitation emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] You have been invited',
+      default: 'You are invited to AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_INVITATION_SUBJECT',
     },
     htmlTemplate: {
       doc: 'HTML body for invitation email. Use {token} and {invitedBy} placeholders.',
       format: String,
-      default: '<p>You have been invited by {invitedBy}. <a href="{frontendUrl}/accept-invite?token={token}">Click here to accept.</a></p>',
+      default: DEFAULT_MAILS.invitation,
       env: 'ASCIIDOCOLLAB_AUTH_INVITATION_HTML_TEMPLATE',
     },
     rateLimitMax: {
@@ -450,28 +470,34 @@ export const authSchema: convict.Schema<AuthConfig> = {
     },
   },
   emailVerification: {
+    required: {
+      doc: 'Require a verified email address to use an account. When off, anybody can register with an address that is not theirs.',
+      format: Boolean,
+      default: true,
+      env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED',
+    },
     subject: {
       doc: 'Subject line for email verification emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] Verify your email address',
+      default: 'Confirm your email address for AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_SUBJECT',
     },
     htmlTemplate: {
-      doc: 'HTML body for email verification. Use {token} placeholder.',
+      doc: 'HTML body for email verification. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Click here to verify your email.</a></p>',
+      default: DEFAULT_MAILS.confirmAddress,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_HTML_TEMPLATE',
     },
     resendSubject: {
       doc: 'Subject line for resend verification emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] Resend: Verify your email address',
+      default: 'Confirm your email address for AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_SUBJECT',
     },
     resendHtmlTemplate: {
-      doc: 'HTML body for resend verification email. Use {token} placeholder.',
+      doc: 'HTML body for resend verification email. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Click here to verify your email.</a></p>',
+      default: DEFAULT_MAILS.confirmAddress,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_HTML_TEMPLATE',
     },
     rateLimitMax: {
@@ -479,6 +505,12 @@ export const authSchema: convict.Schema<AuthConfig> = {
       format: 'integer',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RATE_LIMIT_MAX',
+    },
+    addressRateLimitMax: {
+      doc: 'Maximum resent verification mails to one address per window, whoever asks for them.',
+      format: 'positive-int',
+      default: 5,
+      env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_ADDRESS_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Resend verification rate limit window in milliseconds.',
@@ -550,36 +582,64 @@ export const authSchema: convict.Schema<AuthConfig> = {
         subject: {
           doc: 'Subject line for password reset request email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Password Reset Request',
+          default: 'Reset your AsciiDoCollab password',
         },
         html: {
           doc: 'HTML body for password reset request email. Use {token} and {frontendUrl} placeholders.',
           format: String,
-          default: '<p>Click <a href="{frontendUrl}/reset-password?token={token}">here</a> to reset your password.</p>',
+          default: DEFAULT_MAILS.resetPassword,
         },
       },
       passwordChanged: {
         subject: {
           doc: 'Subject line for password changed notification email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Password Changed',
+          default: 'Your AsciiDoCollab password was changed',
         },
         html: {
-          doc: 'HTML body for password changed notification email.',
+          doc: 'HTML body for password changed notification email. Use {frontendUrl} placeholder.',
           format: String,
-          default: '<p>Your password has been changed. If you did not make this change, please contact support immediately.</p>',
+          default: DEFAULT_MAILS.passwordChanged,
         },
       },
       emailChangeRequest: {
         subject: {
           doc: 'Subject line for email change confirmation email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Confirm your email address change',
+          default: 'Confirm your new email address for AsciiDoCollab',
         },
         html: {
-          doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders.',
+          doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders. The page behind the link asks for the password.',
           format: String,
-          default: '<p>Click <a href="{frontendUrl}/email-confirm?token={token}">here</a> to confirm your new email address.</p>',
+          default: DEFAULT_MAILS.confirmNewAddress,
+        },
+      },
+      emailChangeNotice: {
+        subject: {
+          doc: 'Subject line for the notice to the old address when an email change is asked for.',
+          format: String,
+          default: 'Somebody asked to change your AsciiDoCollab email address',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_SUBJECT',
+        },
+        html: {
+          doc: 'HTML body for the notice to the old address when an email change is asked for. Use {frontendUrl} placeholder. It cannot name the new address.',
+          format: String,
+          default: DEFAULT_MAILS.addressChangeRequested,
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_HTML_TEMPLATE',
+        },
+      },
+      emailChangedNotice: {
+        subject: {
+          doc: 'Subject line for the notice to the old address once an email change is confirmed.',
+          format: String,
+          default: 'Your AsciiDoCollab email address was changed',
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_SUBJECT',
+        },
+        html: {
+          doc: 'HTML body for the notice to the old address once an email change is confirmed. Use {frontendUrl} placeholder.',
+          format: String,
+          default: DEFAULT_MAILS.addressChanged,
+          env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_HTML_TEMPLATE',
         },
       },
     },

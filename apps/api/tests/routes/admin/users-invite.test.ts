@@ -55,6 +55,17 @@ describe('POST /admin/users/invite', () => {
     expect(JSON.parse(response.body).message).toBe('Invitation sent');
   });
 
+  it('returns 400 for an address that is too long to be one', async () => {
+    const execute = jest.spyOn(SendUserInvitationUseCase.prototype, 'execute').mockResolvedValue({ success: true, value: undefined });
+
+    const app = buildTestServer();
+    const payload = { email: `${'a'.repeat(243)}@example.com` };
+    const response = await app.inject({ method: 'POST', url: '/admin/users/invite', payload });
+
+    expect(response.statusCode).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('returns 409 DUPLICATE_EMAIL when email is already registered', async () => {
     jest.spyOn(SendUserInvitationUseCase.prototype, 'execute').mockResolvedValue({
       success: false,

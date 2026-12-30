@@ -201,27 +201,15 @@ for check in edge-address-check direct-address-check; do
     || die "The api did not see the caller's own address ($mcp_address) for the $check: $line"
 done
 
-# Web's server rendering calls the api directly, so it passes on the client address Caddy wrote for the page
-# request; otherwise every visitor would share web's address and its per-address limits. The api believes it
-# from web's fixed address, and what web passes on is Caddy's, never what the browser sent.
-step "Checking that the api sees, through web's server rendering, the client Caddy saw …"
-web_address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q web)")"
-trusted="$(compose exec -T api printenv ASCIIDOCOLLAB_API_TRUST_PROXY 2>/dev/null | tr -d '\r' || true)"
-grep -qE "(^|,)$web_address(,|$)" <<<"$trusted" \
-  || die "The api does not trust web's address ($web_address) for forwarded headers: $trusted"
+# The links in our mails carry a token, and an address with one can reach the api. It must never reach the log.
+step "Checking that the api does not log the token of a mailed link …"
 compose exec -T -e NODE_TLS_REJECT_UNAUTHORIZED=0 mcp node -e "
-  fetch('https://stack-check.internal/email-confirm?token=web-forwarded-check', { headers: { 'x-forwarded-for': '$spoofed' } })
-    .then(() => {}, () => {});
+  fetch('https://stack-check.internal/auth/email/confirm?token=mailed-token-marker').then(() => {}, () => {});
 " >/dev/null 2>&1 || true
 sleep 1
-# The api blanks the token in the logged address, so the request is found by its path; this fresh stack
-# makes no other email confirmation. The token must never reach the log.
 api_log="$(compose logs --no-log-prefix api)"
-! grep -q "web-forwarded-check" <<<"$api_log" || die "The api logged an email-confirmation token in clear."
-line="$(grep "incoming request" <<<"$api_log" | grep '"url":"/auth/email/confirm?token=' | head -1 || true)"
-[ -n "$line" ] || die "The email-confirmation page never called the api."
-grep -q "\"remoteAddress\":\"$mcp_address\"" <<<"$line" \
-  || die "The api did not see the visitor's address ($mcp_address) through web's server rendering: $line"
+grep -q '"url":"/auth/email/confirm?token=' <<<"$api_log" || die "The request for the mailed token check never reached the api."
+if grep -q "mailed-token-marker" <<<"$api_log"; then die "The api logged the token of a mailed link in clear."; fi
 
 # The MCP server counts failed authentications per client address, and believes X-Forwarded-For from Caddy's
 # fixed address alone: a neighbour calling it directly is counted under its own address whatever it forwards,
@@ -264,6 +252,25 @@ done
 step "Checking that the first user can export a PDF …"
 PRODUCTION_STACK_HOST=stack-check.internal PRODUCTION_STACK_ADDRESS="$(compose port caddy 443)" \
   pnpm --filter @asciidocollab/web run production-images
+
+# Web's server rendering calls the api directly, so it passes on the client address Caddy wrote for the page
+# request; otherwise every visitor would share web's address and its per-address limits. The api believes it
+# from web's fixed address, and what web passes on is Caddy's, never what the browser sent.
+step "Checking that the api sees, through web's server rendering, the client Caddy saw …"
+web_address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q web)")"
+trusted="$(compose exec -T api printenv ASCIIDOCOLLAB_API_TRUST_PROXY 2>/dev/null | tr -d '\r' || true)"
+grep -qE "(^|,)$web_address(,|$)" <<<"$trusted" \
+  || die "The api does not trust web's address ($web_address) for forwarded headers: $trusted"
+compose exec -T -e NODE_TLS_REJECT_UNAUTHORIZED=0 mcp node -e "
+  fetch('https://stack-check.internal/register', { headers: { 'x-forwarded-for': '$spoofed' } }).then(() => {}, () => {});
+" >/dev/null 2>&1 || true
+sleep 1
+# Once there is a user, the registration page asks the api whether people may register. The browser of the step
+# before may have loaded it too, from its own address.
+page_requests="$(grep "incoming request" <<<"$(compose logs --no-log-prefix api)" | grep '"url":"/auth/open-registration-status"' || true)"
+[ -n "$page_requests" ] || die "The registration page never called the api."
+grep -q "\"remoteAddress\":\"$mcp_address\"" <<<"$page_requests" \
+  || die "The api did not see the visitor's address ($mcp_address) through web's server rendering: $page_requests"
 
 step "Checking that a backup restores the stack …"
 COMPOSE_PROJECT_NAME="$IMAGE_PREFIX" COMPOSE_FILE="$STACK/docker-compose.prod.yml:$OVERRIDE" \

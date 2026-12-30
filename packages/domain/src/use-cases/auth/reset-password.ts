@@ -1,6 +1,8 @@
 import type { EndAgentGrant } from '../../services/end-agent-grant';
+import type { User } from '../../entities/user';
 import { UserId } from '../../value-objects/ids/user-id';
 import { UserRepository } from '../../ports/user/user.repository';
+import { EmailChangeTokenRepository } from '../../ports/auth-tokens/email-change-token.repository';
 import { SessionRepository } from '../../ports/user/session.repository';
 import { PasswordResetTokenRepository } from '../../ports/auth-tokens/password-reset-token.repository';
 import { DomainError } from '../../errors/domain-error';
@@ -28,7 +30,9 @@ export interface ResetPasswordResult {
  *
  * Validates the token, validates the new password against policy,
  * checks password history, updates the password, ends every session of the
- * user, and marks the token as used.
+ * user, and drops their pending email changes and every reset link. The link was sent to the user's address, so
+ * the address counts as verified from then on: its owner gets the account even
+ * when somebody else registered it.
  */
 export class ResetPasswordUseCase {
   /**
@@ -39,6 +43,7 @@ export class ResetPasswordUseCase {
    * @param passwordPolicy - Password policy to validate the new password against.
    * @param auditLogRepo - Repository the reset is recorded in.
    * @param sessionRepo - Repository used to end the user's sessions.
+   * @param emailChanges - Repository the user's pending email changes are dropped from.
    * @param endAgentGrant - Revokes every agent grant of the user, closing streams and notifying them.
    * @param logger - Reports an audit entry that could not be written.
    */
@@ -50,6 +55,7 @@ export class ResetPasswordUseCase {
     private readonly passwordPolicy: PasswordPolicy,
     private readonly auditLogRepo: AuditLogRepository,
     private readonly sessionRepo: SessionRepository,
+    private readonly emailChanges: EmailChangeTokenRepository,
     private readonly endAgentGrant: EndAgentGrant,
     private readonly logger?: Logger,
   ) {}
@@ -92,33 +98,32 @@ export class ResetPasswordUseCase {
       };
     }
 
-    const newPasswordHash = await this.passwordHasher.hash(newPassword);
-
-    const isReused = await Promise.all(
-      user.passwordHistory.map((hash) => this.passwordHasher.verify(hash, newPassword)),
-    );
-    if (isReused.some(Boolean)) {
+    // The account has this password already when a reset whose clean-up failed is repeated. Password and history then
+    // stay as they are, so that it can be repeated until the clean-up is done.
+    const isRepeat = await this.passwordHasher.verify(user.passwordHash, newPassword);
+    if (!isRepeat && (await this.isInHistory(user, newPassword))) {
       return {
         success: false,
         error: new PasswordReuseError('Cannot reuse recent passwords'),
       };
     }
 
-    const updatedHistory = [...user.passwordHistory, user.passwordHash].slice(-historyDepth);
-
-    const updatedUser = user.with({ passwordHash: newPasswordHash, passwordHistory: updatedHistory });
-    if (!(await this.userRepo.saveChanges(user, updatedUser))) {
+    const newPasswordFields = isRepeat
+      ? {}
+      : {
+          passwordHash: await this.passwordHasher.hash(newPassword),
+          passwordHistory: [...user.passwordHistory, user.passwordHash].slice(-historyDepth),
+        };
+    const updatedUser = user.with({ ...newPasswordFields, emailVerified: true });
+    // Whoever was signed in before may have asked for another address; the account must not move there now. Dropped
+    // before the password is stored, so that none outlives it, and again below for one asked for in between.
+    await this.emailChanges.deleteByUserId(user.id);
+    if (!(await this.tokenRepo.savePassword(resetToken, user, updatedUser))) {
       return { success: false, error: new InvalidTokenError('Invalid or expired reset token') };
     }
-    // Before the token is used up, so that a failure here can be retried with the same link.
-    await this.sessionRepo.deleteByUserId(user.id);
-    await this.endAgentGrant.revokeAllForUser(user.id, 'PASSWORD_RESET', { actorId: user.id, ...(context === undefined ? {} : { context }) });
-
-    await this.tokenRepo.markAsUsed(resetToken.id.value, new Date());
-
-    // Best-effort: the reset already committed and the token is single-use, so an
-    // audit-store failure must NOT surface as the result (the failure reason must
-    // stay business-only). Swallowed but kept observable via the logger.
+    // Best-effort: the reset already committed, so an audit-store failure must NOT surface as the result (the failure
+    // reason must stay business-only). Swallowed but kept observable via the logger. First of all, so that the reset is
+    // on record when something below fails.
     await recordAuditSuccess(this.auditLogRepo, {
       actorId: user.id,
       projectId: null,
@@ -128,9 +133,22 @@ export class ResetPasswordUseCase {
       context,
     }, this.logger);
 
+    // Before the link is ended, so that a failure here, which is told to the person, can be repeated with it.
+    await this.sessionRepo.deleteByUserId(user.id);
+    await this.emailChanges.deleteByUserId(user.id);
+    await this.endAgentGrant.revokeAllForUser(user.id, 'PASSWORD_RESET', { actorId: user.id, ...(context === undefined ? {} : { context }) });
+
+    await this.tokenRepo.deleteByUserId(user.id);
+
     return {
       success: true,
       value: { userId: user.id },
     };
+  }
+
+  /** Tells whether the account had this password before. */
+  private async isInHistory(user: User, password: string): Promise<boolean> {
+    const matches = await Promise.all(user.passwordHistory.map((hash) => this.passwordHasher.verify(hash, password)));
+    return matches.some(Boolean);
   }
 }

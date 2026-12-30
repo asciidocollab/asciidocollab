@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -52,7 +54,7 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
   const [confirmPassword, setConfirmPassword] = useState("");
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [checkEmail, setCheckEmail] = useState(false);
+  const [accepted, setAccepted] = useState<"verify" | "sign-in" | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const schema = useMemo(() => buildRegisterSchema(passwordPolicy), [passwordPolicy]);
@@ -87,11 +89,9 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
     startTransition(async () => {
       try {
         const data = await authApi.register(email, password, displayName);
-        if (data.requiresEmailVerification) {
-          setCheckEmail(true);
-          return;
-        }
-        router.push("/dashboard");
+        // Only the first account, which is signed in already, comes without this.
+        if (data.requiresEmailVerification === undefined) router.push("/dashboard");
+        else setAccepted(data.requiresEmailVerification ? "verify" : "sign-in");
       } catch (error_) {
         if (error_ instanceof ApiError && error_.status === 403) {
           setSubmitError(
@@ -110,15 +110,48 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
     });
   }
 
-  if (checkEmail) {
+  if (accepted === "verify") {
     return (
       <Card>
         <CardHeader>
           <CardTitle>Check your email</CardTitle>
           <CardDescription>
-            We sent a verification link to <strong>{email}</strong>. Click the link to activate your account.
+            If <strong>{email}</strong> is not registered yet, we sent a verification link to it. Open the link
+            and enter your password to activate your account.
           </CardDescription>
         </CardHeader>
+        <CardFooter className="flex flex-col items-start gap-1 text-sm text-muted-foreground">
+          <p>No email? You may already have an account.</p>
+          <p>
+            <Link href="/login" className="underline">Sign in</Link> or{" "}
+            <Link href="/forgot-password" className="underline">reset your password</Link>.
+          </p>
+          <p>
+            Or <Link href="/verify-email-required" className="underline">get a new confirmation link</Link>.
+          </p>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (accepted === "sign-in") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>You can sign in now</CardTitle>
+          <CardDescription>
+            If <strong>{email}</strong> was not registered yet, your account is ready.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild layout="fill"><Link href="/login">Sign in</Link></Button>
+        </CardContent>
+        <CardFooter className="text-sm text-muted-foreground">
+          <p>
+            Your password does not work? You may already have an account:{" "}
+            <Link href="/forgot-password" className="underline">reset your password</Link>.
+          </p>
+        </CardFooter>
       </Card>
     );
   }

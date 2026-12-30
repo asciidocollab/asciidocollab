@@ -1,4 +1,5 @@
-import { UserId } from '@asciidocollab/domain';
+import { Email, UserId } from '@asciidocollab/domain';
+import { StubEmailSender } from '@asciidocollab/infrastructure';
 import { buildServer } from '../../src/index';
 import { setupTestEnvironment } from '../helpers/test-environment';
 
@@ -92,5 +93,62 @@ describe('active-clone registry wiring', () => {
 
     await first.close();
     await second.close();
+  });
+});
+
+describe('mail wiring', () => {
+  const address = 'ana@example.com';
+  type Services = Awaited<ReturnType<typeof buildServer>>['services'];
+
+  beforeAll(() => {
+    setupTestEnvironment();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('tells the old address how to stop a change: by a reset before it is confirmed, by the administrator after', async () => {
+    const send = jest.spyOn(StubEmailSender.prototype, 'send').mockResolvedValue();
+    const app = await buildServer();
+    await app.ready();
+
+    await app.services.emailChangeNotifier.sendChangeRequestedNotice(address);
+    await app.services.emailChangeNotifier.sendChangedNotice(address);
+    await app.close();
+
+    const [requested, changed] = send.mock.calls.map(([, subject, html]) => ({ subject, html }));
+    expect(requested.html).toContain(`href="${app.config.api.frontendUrl}/forgot-password"`);
+    expect(changed.html).toContain('administrator');
+    expect(changed.html).not.toContain('forgot-password');
+    expect(changed.subject).not.toBe(requested.subject);
+  });
+
+  it.each<[string, (services: Services) => Promise<void>]>([
+    ['a password reset', ({ passwordResetNotifier }) => passwordResetNotifier.sendResetEmail(address, 'token')],
+    ['an email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendConfirmationEmail(address, 'token')],
+    ['a requested email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendChangeRequestedNotice(address)],
+    ['a confirmed email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendChangedNotice(address)],
+    ['a new account', ({ emailVerificationNotifier }) =>
+      emailVerificationNotifier.sendVerificationEmail(Email.create(address), 'token')],
+    ['another verification link', ({ emailVerificationNotifier }) =>
+      emailVerificationNotifier.sendResendVerificationEmail(Email.create(address), 'token')],
+    ['a changed password', ({ emailSender }) => emailSender.send(address, 'subject', 'html')],
+  ])('does not wait for the mail about %s, but closing the server does', async (_what, send) => {
+    const deliveries: (() => void)[] = [];
+    jest.spyOn(StubEmailSender.prototype, 'send').mockImplementation(
+      () => new Promise((resolve) => { deliveries.push(resolve); }),
+    );
+    const app = await buildServer();
+    await app.ready();
+
+    await send(app.services);
+
+    expect(deliveries).toHaveLength(1);
+    const closed = jest.fn();
+    const closing = app.close().then(closed);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(closed).not.toHaveBeenCalled();
+    deliveries[0]();
+    await closing;
   });
 });

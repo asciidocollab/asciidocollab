@@ -57,10 +57,13 @@ function buildApp(auditSave: jest.Mock, logger: FastifyBaseLogger) {
     auth: { passwordReset: { rateLimitMax: 100, rateLimitWindow: 60_000 }, password: { historyDepth: 5 } },
   });
   decorateApp(app, 'repos', {
-    user: { findById: jest.fn().mockResolvedValue(user), saveChanges: jest.fn().mockResolvedValue(true) },
-    passwordResetToken: { findByTokenHash: jest.fn().mockResolvedValue(token), markAsUsed: jest.fn() },
+    user: { findById: jest.fn().mockResolvedValue(user) },
+    passwordResetToken: {
+      findByTokenHash: jest.fn().mockResolvedValue(token), savePassword: jest.fn().mockResolvedValue(true), deleteByUserId: jest.fn(),
+    },
     auditLog: { save: auditSave },
     session: { deleteByUserId: jest.fn() },
+    emailChangeToken: { deleteByUserId: jest.fn() },
   });
   decorateApp(app, 'services', {
     passwordHasher: { hash: jest.fn().mockResolvedValue('new-hash'), verify: jest.fn().mockResolvedValue(false) },
@@ -95,7 +98,7 @@ describe('POST /auth/password/reset — audit observability (best-effort)', () =
     // observable. Assert the SPECIFIC audit-failure log (not just "some warn"), so the
     // test can't pass on an unrelated warn and catches a regression that drops it.
     expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ error: expect.anything() }),
+      expect.objectContaining({ err: expect.anything() }),
       'failed to record audit event',
     );
   });

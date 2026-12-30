@@ -125,7 +125,7 @@ certificates — see the mTLS section of [`docker/README.md`](docker/README.md).
 ## Email delivery
 
 Email is not optional: account verification, invitations and password resets all
-depend on it.
+depend on it. Only [verifying addresses](#verifying-email-addresses) can be turned off.
 
 | Variable                                                         | Purpose                     |
 |------------------------------------------------------------------|-----------------------------|
@@ -136,6 +136,74 @@ depend on it.
 
 For local development, `scripts/dev.sh` starts [Mailpit](https://mailpit.axllent.org)
 and captures everything at `http://localhost:8025`; nothing reaches real addresses.
+
+### Verifying email addresses
+
+| Variable                                         | Default | Purpose                                                               |
+|--------------------------------------------------|---------|-----------------------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED` | `true`  | Whether people who register confirm their address before they sign in |
+
+By default, a new account works once its owner opens the link in our mail and enters the password they registered with,
+which also signs them in. The link alone does nothing, so nobody activates an account that somebody else registered with
+their address; the owner of the address can take it over with a password reset. Until then, signing in fails in the same
+way as with a wrong password. The sign-in page leads to a page that sends a new link; while open registration is off,
+it does so only after a failed sign-in.
+
+The page behind the link takes `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RATE_LIMIT_MAX` attempts (default `5`) per
+`ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RATE_LIMIT_WINDOW` milliseconds (default one hour), counted for each link and for
+each address they come from. If you replaced the mail with `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_HTML_TEMPLATE` or
+`ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_HTML_TEMPLATE`, say there that the page asks for the password.
+
+Anybody can ask for a new link or a password reset for any address. So that nobody is flooded with mail, one address
+gets at most `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_ADDRESS_RATE_LIMIT_MAX` new links (default `5`) and
+`ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_ADDRESS_RATE_LIMIT_MAX` reset links (default `5`) in that time, whoever asks. The
+window for resets is `ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_RATE_LIMIT_WINDOW` (default one hour). Somebody who asks for
+more gets the usual answer and no mail. The links that were sent before keep working until they expire; a new password or
+a new address ends reset links earlier.
+
+With `false`, a new account works at once and no mail is sent for it. Before you turn it off, know that:
+
+- **Addresses are not proven.** People can register with an address that is not theirs, and others see that address, for
+  example when they add members to a project. The owner of the address can still take the account over with a password
+  reset.
+- **Signing in can show who has an account.** Whoever registers an address and then cannot sign in knows that it had an
+  account before.
+
+Whatever the setting, git commits never record an address that is not verified. They carry a private address of the
+person instead, as if they had chosen that in their settings. The history and the authors of lines link a commit to a
+person only when the address of its author is the verified address of that person.
+
+A person who wants another address enters their current password with it. Each address they come from may ask
+`ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_MAX` times (default `5`) per
+`ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_REQUEST_RATE_LIMIT_WINDOW` milliseconds (default one hour), and each account may ask as
+often for changes that send mail. The person gets a link at the new address. Its page asks for the password of the
+account too, and takes `ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_MAX` attempts (default `10`) per
+`ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_WINDOW` milliseconds (default one hour), counted for each link and for each
+address they come from.
+
+A session ends when `ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX` wrong passwords (default `5`, at least `1`) are entered in it in one
+window of `ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_WINDOW` milliseconds (default 15 minutes). Wrong passwords count together
+wherever a signed-in person enters their current one: to change the password, to ask for another address, or to confirm
+a decision such as an assistant's push. The other sessions of the account go on. The page that confirms a decision also
+takes at most that many entries per session and window, right or wrong; reaching this limit does not end the session.
+
+The old address is told twice: when the change is asked for, and when it is confirmed. Each mail says what to do if it
+was somebody else. The first one never names the new address, because it is also sent when that address belongs to
+another account. You can replace the subject and the whole HTML of both mails; `{frontendUrl}` stands for the address of
+the web app:
+
+| Variable                                                | Mail                                             |
+|---------------------------------------------------------|--------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_SUBJECT`        | Subject of the mail when a change is asked for   |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_HTML_TEMPLATE`  | HTML body of that mail                           |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_SUBJECT`       | Subject of the mail once the change is confirmed |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_HTML_TEMPLATE` | HTML body of that mail                           |
+
+You can turn `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED` on or off at any time. The user list of the administrators
+keeps showing which addresses are verified. When you turn it on again, people with an unverified address have to confirm
+it, even if they are signed in. Until then they cannot open documents, and their AI assistants are refused. The
+assistants keep their access and continue once the address is verified. Restart the collaboration server together with the API: documents that are already open stay open
+until then.
 
 ## PDF converter extensions
 

@@ -35,7 +35,7 @@ function buildApp(mocks: Partial<Mocks> = {}): { app: FastifyInstance; m: Mocks 
     done();
   });
   decorateApp(app, 'config', {
-    auth: { login: { rateLimitMax: 100, rateLimitWindow: 60_000 } },
+    auth: { login: { rateLimitMax: 100, rateLimitWindow: 60_000 }, emailVerification: { required: true } },
     failedSignIn: { coalesceWindowMinutes: 60 },
   });
   decorateApp(app, 'repos', {
@@ -74,6 +74,17 @@ describe('POST /auth/login', () => {
     expect(response.json().error.code).toBe('INVALID_CREDENTIALS');
   });
 
+  it('answers and records an unverified account like a wrong password', async () => {
+    const { app, m } = buildApp({ findByEmail: jest.fn().mockResolvedValue({ ...STORED_USER, emailVerified: false }) });
+    const response = await app.inject({ method: 'POST', url: '/auth/login', payload: VALID_BODY });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } });
+    expect(response.cookies).toEqual([]);
+    expect(m.save).not.toHaveBeenCalled();
+    expect(m.record).toHaveBeenCalledTimes(1);
+  });
+
   it('returns 401 and records a failed sign-in (no password stored) on wrong password', async () => {
     const { app, m } = buildApp({ verify: jest.fn().mockResolvedValue(false) });
     const response = await app.inject({ method: 'POST', url: '/auth/login', payload: VALID_BODY });
@@ -109,9 +120,12 @@ describe('POST /auth/login', () => {
     expect(m.record).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a malformed email at the schema boundary (never reaches telemetry)', async () => {
+  it.each([
+    ['a malformed email', 'not-an-email'],
+    ['an email that is too long to be one', `${'a'.repeat(243)}@example.com`],
+  ])('rejects %s at the schema boundary (never reaches telemetry)', async (_what, email) => {
     const { app, m } = buildApp();
-    const response = await app.inject({ method: 'POST', url: '/auth/login', payload: { email: 'not-an-email', password: 'x' } });
+    const response = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'x' } });
     await flush();
 
     expect(response.statusCode).toBe(400);

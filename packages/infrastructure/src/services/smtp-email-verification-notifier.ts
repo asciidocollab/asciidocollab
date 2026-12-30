@@ -2,7 +2,13 @@ import type { EmailSender, EmailVerificationNotifier, Email } from '@asciidocoll
 
 /** SMTP-backed implementation of the `EmailVerificationNotifier` interface. */
 export class SmtpEmailVerificationNotifier implements EmailVerificationNotifier {
-  /** Creates a new SmtpEmailVerificationNotifier with its email templates. */
+  /**
+   * @param emailSender - Sends the mail; must not wait for its delivery.
+   * @param verifySubject - Subject of the first mail.
+   * @param verifyHtmlTemplate - Body of the first mail, with `{token}` in the link.
+   * @param resendSubject - Subject of a mail somebody asked for again.
+   * @param resendHtmlTemplate - Body of that mail, with `{token}` in the link.
+   */
   constructor(
     private readonly emailSender: EmailSender,
     private readonly verifySubject: string,

@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import pino from 'pino';
 import type { EmailSender } from '@asciidocollab/domain';
+import { MailDeliveryError } from './mail-delivery-error';
 
 const logger = pino({ level: 'info' });
 
@@ -75,17 +76,18 @@ export class NodemailerEmailSender implements EmailSender {
   }
 
   /**
-   * Sends an email message via SMTP.
+   * Sends an email message via SMTP. Neither the log nor the error names the recipient; the logged message id finds
+   * the mail in the log of the mail server.
    *
    * @param to - The recipient email address.
    * @param subject - The email subject line.
    * @param html - The email body in HTML format.
    * @returns A promise that resolves when the email is sent.
-   * @throws {Error} If email sending is disabled or transporter is not available.
+   * @throws {MailDeliveryError} When the mail server cannot be reached or refuses the mail.
    */
   async send(to: string, subject: string, html: string): Promise<void> {
     if (!this.config.enabled) {
-      logger.debug({ to, subject }, 'Email sending disabled, skipping');
+      logger.debug({ subject }, 'Email sending disabled, skipping');
       return;
     }
 
@@ -94,16 +96,17 @@ export class NodemailerEmailSender implements EmailSender {
     }
 
     try {
-      await this.transporter.sendMail({
+      const { messageId } = await this.transporter.sendMail({
         from: String(this.config.from),
         to,
         subject,
         html,
       });
-      logger.info({ to, subject }, 'Email sent successfully');
+      logger.info({ messageId, subject }, 'Email sent successfully');
     } catch (error) {
-      logger.error({ to, subject, error }, 'Failed to send email');
-      throw error;
+      const failure = MailDeliveryError.from(error);
+      logger.error({ err: failure, subject }, 'Failed to send email');
+      throw failure;
     }
   }
 }

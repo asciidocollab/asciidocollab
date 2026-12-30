@@ -6,6 +6,7 @@ import {
   adminSetOpenRegistration,
   adminDeleteUserByEmail,
 } from './helpers/test-user';
+import { confirmEmail } from './helpers/confirm-email';
 import { clearMailpitFor, waitForEmail, extractVerificationToken } from './helpers/mailpit';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -29,20 +30,16 @@ test.describe('Self-registration with email verification', () => {
       });
       expect(regResp.status()).toBe(202);
 
-      // Log in as the new user — session will have emailVerified=false
+      // The account cannot be used before its address is verified.
       await logoutViaApi(page);
-      await page.request.post(`${API_URL}/auth/login`, { data: { email, password } });
+      const tooEarly = await page.request.post(`${API_URL}/auth/login`, { data: { email, password } });
+      expect(tooEarly.status()).toBe(401);
 
       // Fetch verification token from Mailpit
       const emailMessage = await waitForEmail(email);
       const token = extractVerificationToken(emailMessage.HTML);
 
-      // Visit the verify-email page while logged in → session gets emailVerified=true
-      await page.goto(`/verify-email?token=${token}`);
-      await expect(page.getByText(/email verified/i)).toBeVisible({ timeout: 5000 });
-
-      // Page redirects to /dashboard after success
-      await page.waitForURL(/\/dashboard/, { timeout: 5000 });
+      await confirmEmail(page, token, password);
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);
@@ -50,7 +47,7 @@ test.describe('Self-registration with email verification', () => {
     }
   });
 
-  test('unverified user is gated at /verify-email-required', async ({ page }) => {
+  test('signing in to an unverified account looks like a wrong password', async ({ page }) => {
     const email = `unverified-${Date.now()}@example.com`;
     const password = 'RegP@ssw0rd123!';
 
@@ -58,18 +55,27 @@ test.describe('Self-registration with email verification', () => {
     await adminSetOpenRegistration(page, true);
 
     try {
-      await page.request.post(`${API_URL}/auth/register`, {
+      const registered = await page.request.post(`${API_URL}/auth/register`, {
         data: { email, displayName: 'Unverified User', password },
       });
-
-      // Log in as the unverified user
+      expect(registered.status()).toBe(202);
       await logoutViaApi(page);
-      await page.request.post(`${API_URL}/auth/login`, { data: { email, password } });
 
-      // Navigating to /dashboard should redirect to /verify-email-required
+      await page.goto('/login');
+      const newLink = page.getByRole('link', { name: /get a new confirmation link/i });
+      for (const attempt of [password, 'Wrong-P@ssw0rd123!']) {
+        // The page offers a new link before anybody tried to sign in, so it says nothing about the attempt.
+        await expect(newLink).toBeVisible();
+        await page.getByLabel(/email/i).fill(email);
+        await page.getByLabel(/password/i).fill(attempt);
+        await page.getByRole('button', { name: /sign in/i }).click();
+        await expect(page.getByText('Invalid email or password')).toBeVisible();
+        await page.reload();
+      }
+
+      // Nobody is signed in.
       await page.goto('/dashboard');
-      await expect(page).toHaveURL(/\/verify-email-required/);
-      await expect(page.getByRole('heading', { name: /verify your email/i })).toBeVisible();
+      await expect(page).toHaveURL(/\/login/);
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);
@@ -77,7 +83,7 @@ test.describe('Self-registration with email verification', () => {
     }
   });
 
-  test('resend verification email works', async ({ page }) => {
+  test('a person who is signed out gets a new verification link that works', async ({ page }) => {
     const email = `resend-${Date.now()}@example.com`;
     const password = 'RegP@ssw0rd123!';
 
@@ -88,27 +94,23 @@ test.describe('Self-registration with email verification', () => {
       await page.request.post(`${API_URL}/auth/register`, {
         data: { email, displayName: 'Resend User', password },
       });
-
+      await waitForEmail(email);
       await logoutViaApi(page);
-      await page.request.post(`${API_URL}/auth/login`, { data: { email, password } });
 
-      // Navigate to the gated page
-      await page.goto('/dashboard');
+      await page.goto('/login');
+      await page.getByRole('link', { name: /get a new confirmation link/i }).click();
       await page.waitForURL(/\/verify-email-required/);
 
       // Drop only THIS address's earlier registration email, so the `waitForEmail` below can only match
       // the resent one. Emptying the whole mailbox would delete mail other concurrently-running specs
       // are waiting for (Mailpit is shared across projects).
       await clearMailpitFor(email);
-      await page.getByRole('button', { name: /resend/i }).click();
+      await page.getByLabel(/email/i).fill(email);
+      await page.getByRole('button', { name: /send a new link/i }).click();
+      await expect(page.getByText(/a new link is on its way/i)).toBeVisible({ timeout: 5000 });
 
-      // Confirm success message appears
-      await expect(page.getByText(/verification email sent/i)).toBeVisible({ timeout: 5000 });
-
-      // A new email must arrive in Mailpit
       const resendEmail = await waitForEmail(email);
-      const token = extractVerificationToken(resendEmail.HTML);
-      expect(token).toBeTruthy();
+      await confirmEmail(page, extractVerificationToken(resendEmail.HTML), password);
     } finally {
       await loginAdminViaApi(page);
       await adminSetOpenRegistration(page, false);

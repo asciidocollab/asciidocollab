@@ -19,8 +19,9 @@ const PRIVATE_COMMIT_EMAIL_DOMAIN = 'users.noreply.asciidocollab.invalid';
  * Resolves the email address to record as a git commit's author.
  *
  * By default this is the user's real account email. When the user's editor preferences opt into a
- * privacy-preserving commit email ({@link EditorPreferences.privateCommitEmail}), a deterministic
- * per-user address is used instead: `<userId>@users.noreply.asciidocollab.invalid`. Deriving it
+ * privacy-preserving commit email ({@link EditorPreferences.privateCommitEmail}), or when the user has
+ * not verified the address, which may then belong to somebody else, a deterministic per-user address is
+ * used instead: `<userId>@users.noreply.asciidocollab.invalid`. Deriving it
  * from the user's own id (rather than, say, a random token) means it needs no extra storage and is
  * stable across commits, while still disclosing nothing about the user's real address. The author
  * NAME is unaffected either way — it is always {@link User.displayName}.
@@ -31,7 +32,7 @@ const PRIVATE_COMMIT_EMAIL_DOMAIN = 'users.noreply.asciidocollab.invalid';
  * @returns The email address to pass as the commit author's `email`.
  */
 export function resolveCommitAuthorEmail(user: User, preferences: EditorPreferences | null): string {
-  if (preferences?.privateCommitEmail) {
+  if (preferences?.privateCommitEmail || !user.emailVerified) {
     return `${user.id.value}@${PRIVATE_COMMIT_EMAIL_DOMAIN}`;
   }
   return user.email.value;

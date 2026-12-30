@@ -12,11 +12,11 @@ export class StubEmailSender implements EmailSender {
   /**
    * Logs the email message to the console.
    *
-   * @param to - The recipient email address.
+   * @param _to - The recipient email address (unused in stub, and never logged).
    * @param subject - The email subject line.
    * @param _html - The email body in HTML format (unused in stub).
    */
-  async send(to: string, subject: string, _html: string): Promise<void> {
-    logger.info({ to, subject }, '[STUB] Email sent');
+  async send(_to: string, subject: string, _html: string): Promise<void> {
+    logger.info({ subject }, '[STUB] Email sent');
   }
 }

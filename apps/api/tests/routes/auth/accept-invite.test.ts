@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { acceptInviteRoute } from '../../../src/routes/auth/accept-invite';
 import { InvalidTokenError, DuplicateEmailError } from '@asciidocollab/domain';
+import { DEMO_PROJECT_ID } from '../../../src/bootstrap/demo-project';
 import { decorateApp } from '../../helpers/decorate-app';
 import { stubSession, type StubbedSession } from '../../helpers/session-stub';
 
@@ -24,6 +25,8 @@ type BuildOptions = {
   invitation?: unknown;
   /** The user as stored once the session has been created. */
   storedUser?: unknown;
+  /** Adds the new person to a project. */
+  addMember?: jest.Mock;
   useCaseResult?: { success: boolean; value?: unknown; error?: Error };
 };
 
@@ -62,6 +65,11 @@ function buildTestServer(options: BuildOptions = {}) {
     },
     auditLog: {
       save: jest.fn().mockResolvedValue(undefined),
+    },
+    project: { findById: jest.fn().mockResolvedValue({ id: { value: DEMO_PROJECT_ID } }) },
+    projectMember: {
+      findByCompositeKey: jest.fn().mockResolvedValue(null),
+      addMember: options.addMember ?? jest.fn().mockResolvedValue(undefined),
     },
   });
 
@@ -173,6 +181,35 @@ describe('POST /auth/accept-invite', () => {
       payload: { token: 'valid-token', displayName: 'New User', password: 'MyP@ssw0rd' },
     });
     expect(response.statusCode).toBe(401);
+  });
+
+  test('lets the new person read the demo project at once, without a second sign-in', async () => {
+    const addMember = jest.fn().mockResolvedValue(undefined);
+    const { app } = buildTestServer({ addMember });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/accept-invite',
+      headers: { 'content-type': 'application/json' },
+      payload: { token: 'valid-token', displayName: 'New User', password: 'MyP@ssw0rd' },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(addMember).toHaveBeenCalledTimes(1);
+    expect(addMember).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: expect.objectContaining({ value: DEMO_PROJECT_ID }),
+      userId: expect.objectContaining({ value: USER_ID }),
+      role: expect.objectContaining({ value: 'viewer' }),
+    }));
+  });
+
+  test('still creates the account when access to the demo project cannot be given', async () => {
+    const { app } = buildTestServer({ addMember: jest.fn().mockRejectedValue(new Error('database is gone')) });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/accept-invite',
+      headers: { 'content-type': 'application/json' },
+      payload: { token: 'valid-token', displayName: 'New User', password: 'MyP@ssw0rd' },
+    });
+    expect(response.statusCode).toBe(201);
   });
 
   test('sets userId and emailVerified=true on the session after success, and no administrator flag', async () => {

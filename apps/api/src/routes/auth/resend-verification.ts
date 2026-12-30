@@ -1,30 +1,46 @@
 import type { FastifyInstance } from 'fastify';
-import { ResendVerificationEmailUseCase, UserId } from '@asciidocollab/domain';
-import { requireAuth, getAuthenticatedUserId } from '../../plugins/require-auth';
-import '../../types/session';
+import { Email, ResendVerificationEmailUseCase } from '@asciidocollab/domain';
+import { limitMailPerAddress } from '../../lib/mail-per-address';
+import type { AuthSuccessResponseDto, ResendVerificationDto } from '@asciidocollab/shared';
 
-/** Registers the resend verification route on the Fastify instance. */
+/**
+ * Registers `POST /auth/resend-verification`, where anybody can ask for another verification link. It is
+ * public because an unverified account cannot sign in, so its answer never says whether a mail was sent. One address
+ * gets a limited number of mails, whoever asks.
+ *
+ * @param app - The Fastify instance.
+ */
 export async function resendVerificationRoute(app: FastifyInstance): Promise<void> {
-  app.post('/auth/resend-verification', {
+  const { rateLimitMax, rateLimitWindow, addressRateLimitMax } = app.config.auth.emailVerification;
+  const mayMail = limitMailPerAddress(addressRateLimitMax, rateLimitWindow);
+
+  app.post<{ Body: ResendVerificationDto }>('/auth/resend-verification', {
     config: {
-      rateLimit: {
-        max: app.config.auth.emailVerification.rateLimitMax,
-        timeWindow: app.config.auth.emailVerification.rateLimitWindow,
+      rateLimit: { max: rateLimitMax, timeWindow: rateLimitWindow },
+    },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['email'],
+        properties: {
+          email: { type: 'string', format: 'email', maxLength: 254 },
+        },
       },
     },
-    preHandler: requireAuth,
   }, async (request, reply) => {
-    const userId = UserId.create(getAuthenticatedUserId(request));
-
     const useCase = new ResendVerificationEmailUseCase(
       request.server.repos.user,
       request.server.repos.emailVerificationToken,
       request.server.services.tokenGenerator,
       request.server.services.emailVerificationNotifier,
+      request.server.config.auth.emailVerification.required,
     );
 
-    await useCase.execute(userId);
+    const email = Email.create(request.body.email);
+    await useCase.execute(email, mayMail(email));
 
-    return reply.status(202).send({ message: 'Verification email sent' });
+    return reply.status(202).send({
+      message: 'If this address has an account that is waiting for confirmation, a new link is on its way.',
+    } satisfies AuthSuccessResponseDto);
   });
 }

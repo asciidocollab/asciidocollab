@@ -184,12 +184,12 @@ describe('adminApi settings', () => {
 
 describe('adminApi.getOpenRegistrationStatus', () => {
   test('GETs /auth/open-registration-status', async () => {
-    okOnce({ openRegistration: true });
+    okOnce({ openRegistration: true, emailVerificationRequired: false });
 
     const result = await adminApi.getOpenRegistrationStatus();
 
     expect(requestUrl()).toBe(`${API_BASE_URL}/auth/open-registration-status`);
-    expect(result).toEqual({ openRegistration: true });
+    expect(result).toEqual({ openRegistration: true, emailVerificationRequired: false });
   });
 
   test('sends the headers a server render passes, so the api counts the visitor and not the web server', async () => {
@@ -267,23 +267,34 @@ describe('adminApi.getAuditLogs', () => {
 });
 
 describe('adminApi verification and session endpoints', () => {
-  test('resendVerification POSTs with no body, so no Content-Type is declared', async () => {
-    okOnce(undefined);
+  test('resendVerification POSTs the address', async () => {
+    okOnce({ message: 'on its way' });
 
-    await adminApi.resendVerification();
+    await adminApi.resendVerification('ana@example.com');
 
     expect(requestUrl()).toBe(`${API_BASE_URL}/auth/resend-verification`);
     expect(requestInit().method).toBe('POST');
-    expect(requestInit().body).toBeUndefined();
-    expect((requestInit().headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    expect(requestInit().body).toBe(JSON.stringify({ email: 'ana@example.com' }));
   });
 
-  test('verifyEmail GETs the URL-encoded token', async () => {
+  test('verifyEmail POSTs the token and the password, and puts neither in the address', async () => {
     okOnce(undefined);
 
-    await adminApi.verifyEmail('v tok&456');
+    await adminApi.verifyEmail('v tok&456', 'pass word');
 
-    expect(requestUrl()).toBe(`${API_BASE_URL}/auth/verify-email?token=${encodeURIComponent('v tok&456')}`);
+    expect(requestUrl()).toBe(`${API_BASE_URL}/auth/verify-email`);
+    expect(requestInit().method).toBe('POST');
+    expect(requestInit().body).toBe(JSON.stringify({ token: 'v tok&456', password: 'pass word' }));
+  });
+
+  test('confirmEmailChange POSTs the token and the password, and puts neither in the address', async () => {
+    okOnce(undefined);
+
+    await adminApi.confirmEmailChange('c tok&456', 'pass word');
+
+    expect(requestUrl()).toBe(`${API_BASE_URL}/auth/email/confirm`);
+    expect(requestInit().method).toBe('POST');
+    expect(requestInit().body).toBe(JSON.stringify({ token: 'c tok&456', password: 'pass word' }));
   });
 
   test('getSessionStatus GETs /auth/session-status with credentials', async () => {

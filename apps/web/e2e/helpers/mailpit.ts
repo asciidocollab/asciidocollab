@@ -68,6 +68,12 @@ export function extractVerificationToken(html: string): string {
   return match[1];
 }
 
+export function extractEmailChangeToken(html: string): string {
+  const match = html.match(/email-confirm\?token=([^"&\s<]+)/);
+  if (!match) throw new Error(`No email change token found in email HTML`);
+  return match[1];
+}
+
 export function extractInvitationToken(html: string): string {
   const match = html.match(/accept-invite\?token=([^"&\s<]+)/);
   if (!match) throw new Error(`No invitation token found in email HTML`);

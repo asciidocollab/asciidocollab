@@ -3,7 +3,10 @@
 import { buildServer } from '../src/index';
 import { registerRoute } from '../src/routes/auth/register';
 import { loginRoute } from '../src/routes/auth/login';
+import { meRoute } from '../src/routes/auth/me';
 import { passwordChangeRoute } from '../src/routes/auth/password/change';
+import { emailChangeRequestRoute } from '../src/routes/auth/email/change-request';
+import { reauthenticateRoute } from '../src/routes/auth/reauthenticate';
 import { startTestContainer, stopTestContainer } from '@asciidocollab/testing';
 
 const TEST_EMAIL = 'pwchange-rl@example.com';
@@ -22,7 +25,8 @@ describe('Password Change Rate Limiting', () => {
     process.env.ASCIIDOCOLLAB_AUTH_COOKIE_SECURE = 'false';
     process.env.ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX = '100';
     process.env.ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_WINDOW = '60000';
-    process.env.ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX = '100';
+    // Three sign-ins below, and three wrong passwords per session.
+    process.env.ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_MAX = '3';
     process.env.ASCIIDOCOLLAB_AUTH_LOGIN_RATE_LIMIT_WINDOW = '60000';
     process.env.ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_RATE_LIMIT_MAX = '100';
     process.env.ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_RATE_LIMIT_WINDOW = '60000';
@@ -35,6 +39,9 @@ describe('Password Change Rate Limiting', () => {
     await app.register(registerRoute);
     await app.register(loginRoute);
     await app.register(passwordChangeRoute);
+    await app.register(emailChangeRequestRoute);
+    await app.register(reauthenticateRoute);
+    await app.register(meRoute);
     await app.ready();
 
     await app.inject({
@@ -77,5 +84,35 @@ describe('Password Change Rate Limiting', () => {
     const body = response.json();
     expect(body.error.code).toBe('RATE_LIMITED');
     expect(typeof body.error.retryAfter).toBe('number');
+  });
+
+  test('a session ends once it guessed too often on any of the pages, and the owner goes on in their own', async () => {
+    const email = 'pwchange-two-sessions@example.com';
+    const passwordHash = await app.services.passwordHasher.hash(TEST_PASSWORD);
+    await app.prisma.user.create({ data: { email, displayName: 'Two Sessions', passwordHash, emailVerified: true } });
+    const signIn = async () => {
+      const response = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: TEST_PASSWORD } });
+      return `${response.cookies[0]?.name}=${response.cookies[0]?.value}`;
+    };
+    const post = async (url: string, cookie: string, remoteAddress: string, payload: object) => {
+      const response = await app.inject({ method: 'POST', url, headers: { cookie }, remoteAddress, payload });
+      return response.statusCode;
+    };
+    const statusOfMe = async (cookie: string) => {
+      const response = await app.inject({ method: 'GET', url: '/auth/me', headers: { cookie } });
+      return response.statusCode;
+    };
+    const [stolen, own] = [await signIn(), await signIn()];
+    const wrong = 'WrongP@ssw0rd!';
+    const newPassword = 'NewP@ssw0rd999!';
+
+    expect(await post('/auth/password/change', stolen, '203.0.113.1', { currentPassword: wrong, newPassword })).toBe(400);
+    expect(await post('/auth/email/change-request', stolen, '203.0.113.1', { currentPassword: wrong, newEmail: 'new@example.com' })).toBe(400);
+    expect(await statusOfMe(stolen)).toBe(200);
+    expect(await post('/auth/reauthenticate', stolen, '203.0.113.1', { password: wrong })).toBe(401);
+
+    expect(await statusOfMe(stolen)).toBe(401);
+    expect(await statusOfMe(own)).toBe(200);
+    expect(await post('/auth/password/change', own, '203.0.113.2', { currentPassword: TEST_PASSWORD, newPassword })).toBe(200);
   });
 });

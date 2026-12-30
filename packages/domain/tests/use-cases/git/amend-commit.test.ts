@@ -150,7 +150,7 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
 
   if (withUser) {
     await userRepo.save(
-      new User(ACTOR_ID, Email.create('ada@example.com'), 'Ada Editor', 'argon2-hash', [], null, null),
+      new User(ACTOR_ID, Email.create('ada@example.com'), 'Ada Editor', 'argon2-hash', [], null, null).with({ emailVerified: true }),
     );
   }
 

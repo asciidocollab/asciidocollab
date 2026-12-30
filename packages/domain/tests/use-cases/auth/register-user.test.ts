@@ -32,6 +32,20 @@ const emailVerificationNotifier: EmailVerificationNotifier = {
   sendResendVerificationEmail: jest.fn().mockResolvedValue(undefined),
 };
 
+/** Runs the use case to its end without waiting for real time to pass. */
+async function run<Arguments extends unknown[], Outcome>(
+  target: { execute(...callArguments: Arguments): Promise<Outcome> },
+  ...callArguments: Arguments
+): Promise<Outcome> {
+  const outcome = target.execute(...callArguments);
+  outcome.catch(() => {}); // Handled by the caller, who gets it only after the timers.
+  await jest.runAllTimersAsync();
+  return outcome;
+}
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
 describe('RegisterUserUseCase', () => {
   let useCase: RegisterUseCase;
   let userRepo: InMemoryUserRepository;
@@ -84,6 +98,7 @@ describe('RegisterUserUseCase', () => {
       tokenGenerator,
       emailVerificationNotifier,
       auditRepo,
+      true,
     );
   });
 
@@ -105,8 +120,7 @@ describe('RegisterUserUseCase', () => {
       await userRepo.save(existingUser);
       // openRegistration is not set → defaults to false
 
-      const result = await useCase.execute(
-        Email.create('new@example.com'),
+      const result = await run(useCase, Email.create('new@example.com'),
         'New User',
         'SecureP@ssw0rd123!',
       );
@@ -137,10 +151,10 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         auditRepo,
+        true,
       );
 
-      const result = await uc.execute(
-        Email.create('race@example.com'),
+      const result = await run(uc, Email.create('race@example.com'),
         'Race User',
         'SecureP@ssw0rd123!',
       );
@@ -149,6 +163,28 @@ describe('RegisterUserUseCase', () => {
       if (!result.success) {
         expect(result.error).toBeInstanceOf(RegistrationClosedError);
       }
+    });
+
+    test('propagates the save error when there still is no user', async () => {
+      const users = new InMemoryUserRepository();
+      jest.spyOn(users, 'save').mockRejectedValue(new Error('DB connection timeout'));
+      const uc = new RegisterUseCase(
+        users,
+        systemSettingRepo,
+        emailVerificationTokenRepo,
+        defaultPolicy,
+        commonPasswordChecker,
+        breachChecker,
+        passwordHasher,
+        tokenGenerator,
+        emailVerificationNotifier,
+        auditRepo,
+        true,
+      );
+
+      await expect(
+        run(uc, Email.create('user@example.com'), 'User', 'SecureP@ssw0rd123!'),
+      ).rejects.toThrow('DB connection timeout');
     });
 
     test('propagates the original save error when hasAny() also fails in the catch block', async () => {
@@ -170,10 +206,11 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         auditRepo,
+        true,
       );
 
       await expect(
-        uc.execute(Email.create('user@example.com'), 'User', 'SecureP@ssw0rd123!'),
+        run(uc, Email.create('user@example.com'), 'User', 'SecureP@ssw0rd123!'),
       ).rejects.toThrow('DB connection timeout');
     });
   });
@@ -182,8 +219,7 @@ describe('RegisterUserUseCase', () => {
     test('rejects registration when password is breached', async () => {
       (breachChecker.isBreached as jest.Mock).mockResolvedValue(true);
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'BreachedP@ssw0rd123!',
       );
@@ -197,8 +233,7 @@ describe('RegisterUserUseCase', () => {
     test('allows registration when password is not breached (first user)', async () => {
       (breachChecker.isBreached as jest.Mock).mockResolvedValue(false);
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'SecureP@ssw0rd123!',
       );
@@ -209,8 +244,7 @@ describe('RegisterUserUseCase', () => {
     test('breach check runs during registration', async () => {
       (breachChecker.isBreached as jest.Mock).mockResolvedValue(true);
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'BreachedP@ssw0rd123!',
       );
@@ -222,7 +256,7 @@ describe('RegisterUserUseCase', () => {
 
   describe('display name validation', () => {
     test('refuses a display name that reorders text, before any user is created', async () => {
-      const result = await useCase.execute(Email.create('first@example.com'), '\u202EadA', 'Valid-Password-123');
+      const result = await run(useCase, Email.create('first@example.com'), '\u202EadA', 'Valid-Password-123');
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error.name).toBe('ValidationError');
       expect(await userRepo.hasAny()).toBe(false);
@@ -231,8 +265,7 @@ describe('RegisterUserUseCase', () => {
 
   describe('first-user password validation', () => {
     test('returns ValidationError when first-user password is too weak', async () => {
-      const result = await useCase.execute(
-        Email.create('first@example.com'),
+      const result = await run(useCase, Email.create('first@example.com'),
         'First User',
         'weak',
       );
@@ -243,8 +276,7 @@ describe('RegisterUserUseCase', () => {
     test('returns ValidationError when first-user password is too common', async () => {
       (commonPasswordChecker.isCommon as jest.Mock).mockReturnValue(true);
 
-      const result = await useCase.execute(
-        Email.create('first@example.com'),
+      const result = await run(useCase, Email.create('first@example.com'),
         'First User',
         'SecureP@ssw0rd123!',
       );
@@ -257,8 +289,7 @@ describe('RegisterUserUseCase', () => {
     test('result contains userId for first user', async () => {
       (breachChecker.isBreached as jest.Mock).mockResolvedValue(false);
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'SecureP@ssw0rd123!',
       );
@@ -275,8 +306,7 @@ describe('RegisterUserUseCase', () => {
     test('allows registration when breach checker throws', async () => {
       (breachChecker.isBreached as jest.Mock).mockRejectedValue(new Error('HIBP API unavailable'));
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'SecureP@ssw0rd123!',
       );
@@ -287,8 +317,7 @@ describe('RegisterUserUseCase', () => {
     test('allows registration when breach checker times out', async () => {
       (breachChecker.isBreached as jest.Mock).mockRejectedValue(new Error('Request timeout'));
 
-      const result = await useCase.execute(
-        Email.create('test@example.com'),
+      const result = await run(useCase, Email.create('test@example.com'),
         'Test User',
         'SecureP@ssw0rd123!',
       );
@@ -318,8 +347,7 @@ describe('RegisterUserUseCase', () => {
     });
 
     test('creates unverified user and sends verification email', async () => {
-      const result = await useCase.execute(
-        Email.create('newuser@example.com'),
+      const result = await run(useCase, Email.create('newuser@example.com'),
         'New User',
         'SecureP@ssw0rd123!',
       );
@@ -350,26 +378,98 @@ describe('RegisterUserUseCase', () => {
       );
       await userRepo.save(existing);
 
-      const result = await useCase.execute(existingEmail, 'Name', 'SecureP@ssw0rd123!');
+      const result = await run(useCase, existingEmail, 'Name', 'SecureP@ssw0rd123!');
       expect(result.success).toBe(true);
       expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
-    // ── Bug #4 test (must fail before fix) ────────────────────────────────────
-    // Anti-enumeration path must not tell the frontend a verification email was
-    // dispatched when none actually was — that would show "Check your email" for
-    // a message that will never arrive.
-    test('anti-enumeration path sets emailSent:false so the route omits requiresEmailVerification', async () => {
-      const existingEmail = Email.create('admin@example.com'); // already in repo from beforeEach
+    describe('while addresses need no verification', () => {
+      beforeEach(() => {
+        useCase = new RegisterUseCase(
+          userRepo,
+          systemSettingRepo,
+          emailVerificationTokenRepo,
+          defaultPolicy,
+          commonPasswordChecker,
+          breachChecker,
+          passwordHasher,
+          tokenGenerator,
+          emailVerificationNotifier,
+          auditRepo,
+          false,
+        );
+      });
 
-      const result = await useCase.execute(existingEmail, 'Dup', 'SecureP@ssw0rd123!');
+      test('stores the account as unverified, without a link or a mail', async () => {
+        const result = await run(useCase, Email.create('new@example.com'), 'Name', 'SecureP@ssw0rd123!');
 
-      expect(result.success).toBe(true);
-      if (result.success) {
-        // emailSent must be false — no verification email was dispatched
-        expect(result.value.emailSent).toBe(false);
-      }
-      expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
+        expect(result).toEqual({ success: true, value: { isFirstUser: false } });
+        expect(await userRepo.findByEmail(Email.create('new@example.com'))).toMatchObject({ emailVerified: false });
+        expect(await emailVerificationTokenRepo.findByTokenHash('hashed-token')).toBeNull();
+        expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
+        expect(await auditRepo.findAll()).toEqual([expect.objectContaining({ action: 'auth.registered' })]);
+      });
+
+      test('answers for a taken address exactly as for a new one', async () => {
+        const forTaken = await run(useCase, Email.create('admin@example.com'), 'Name', 'SecureP@ssw0rd123!');
+        const forNew = await run(useCase, Email.create('new@example.com'), 'Name', 'SecureP@ssw0rd123!');
+
+        expect(forTaken).toEqual(forNew);
+      });
+    });
+
+    describe('for an address that already has an account', () => {
+      const taken = Email.create('admin@example.com'); // in the repository from beforeEach
+
+      test('answers exactly as for a new one', async () => {
+        const forTaken = await run(useCase, taken, 'Name', 'SecureP@ssw0rd123!');
+        const forNew = await run(useCase, Email.create('new@example.com'), 'Name', 'SecureP@ssw0rd123!');
+
+        expect(forTaken).toEqual(forNew);
+        expect(emailVerificationNotifier.sendVerificationEmail).toHaveBeenCalledTimes(1);
+      });
+
+      test('refuses the same passwords as for a new one', async () => {
+        const forTaken = await run(useCase, taken, 'Name', 'weak');
+        const forNew = await run(useCase, Email.create('new@example.com'), 'Name', 'weak');
+
+        expect(forTaken.success).toBe(false);
+        expect(forTaken).toEqual(forNew);
+      });
+
+      test('answers alike when another registration for the address is faster', async () => {
+        const address = Email.create('new@example.com');
+        const save = userRepo.save.bind(userRepo);
+        jest.spyOn(userRepo, 'save').mockImplementationOnce(async (user) => {
+          await save(user);
+          throw new Error('unique constraint');
+        });
+
+        const result = await run(useCase, address, 'Name', 'SecureP@ssw0rd123!');
+
+        expect(result).toEqual({ success: true, value: { isFirstUser: false } });
+        expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
+      });
+
+      test('hashes the password all the same', async () => {
+        await run(useCase, taken, 'Name', 'SecureP@ssw0rd123!');
+
+        expect(passwordHasher.hash).toHaveBeenCalledTimes(1);
+      });
+
+      test.each([['admin@example.com'], ['new@example.com']])('takes the same time for %s', async (address) => {
+        // Storing an account takes a while; looking the address up does not.
+        const save = userRepo.save.bind(userRepo);
+        jest.spyOn(userRepo, 'save').mockImplementation(async (user) => {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          await save(user);
+        });
+        const startedAt = Date.now();
+
+        await run(useCase, Email.create(address), 'Name', 'SecureP@ssw0rd123!');
+
+        expect(Date.now() - startedAt).toBe(500);
+      });
     });
 
     // ── Bug #2 test (must fail before fix) ────────────────────────────────────
@@ -381,7 +481,7 @@ describe('RegisterUserUseCase', () => {
       jest.spyOn(userRepo, 'save').mockRejectedValue(new Error('DB constraint'));
 
       await expect(
-        useCase.execute(Email.create('new@example.com'), 'New', 'SecureP@ssw0rd123!'),
+        run(useCase, Email.create('new@example.com'), 'New', 'SecureP@ssw0rd123!'),
       ).rejects.toThrow('DB constraint');
 
       // After the fix (save-first order), email must NOT have been sent when save failed.
@@ -389,8 +489,7 @@ describe('RegisterUserUseCase', () => {
     });
 
     test('returns ValidationError when self-registration password is too weak', async () => {
-      const result = await useCase.execute(
-        Email.create('weakpw@example.com'),
+      const result = await run(useCase, Email.create('weakpw@example.com'),
         'User',
         'weak',
       );
@@ -401,8 +500,7 @@ describe('RegisterUserUseCase', () => {
     test('returns ValidationError when self-registration password is too common', async () => {
       (commonPasswordChecker.isCommon as jest.Mock).mockReturnValue(true);
 
-      const result = await useCase.execute(
-        Email.create('commonpw@example.com'),
+      const result = await run(useCase, Email.create('commonpw@example.com'),
         'User',
         'SecureP@ssw0rd123!',
       );
@@ -413,8 +511,7 @@ describe('RegisterUserUseCase', () => {
     test('returns ValidationError when self-registration password is breached', async () => {
       (breachChecker.isBreached as jest.Mock).mockResolvedValue(true);
 
-      const result = await useCase.execute(
-        Email.create('breached@example.com'),
+      const result = await run(useCase, Email.create('breached@example.com'),
         'User',
         'SecureP@ssw0rd123!',
       );
@@ -422,23 +519,8 @@ describe('RegisterUserUseCase', () => {
       if (!result.success) expect(result.error.name).toBe('ValidationError');
     });
 
-    // ── Bug #2 supplementary: new self-reg user reflects emailSent:true ───────
-    test('successful self-registration returns emailSent:true', async () => {
-      const result = await useCase.execute(
-        Email.create('newuser2@example.com'),
-        'New User 2',
-        'SecureP@ssw0rd123!',
-      );
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.value.emailSent).toBe(true);
-      }
-    });
-
     test('records auth.registered when a new self-registered user is created', async () => {
-      const result = await useCase.execute(
-        Email.create('audited@example.com'),
+      const result = await run(useCase, Email.create('audited@example.com'),
         'Audited User',
         'SecureP@ssw0rd123!',
         { ipAddress: '203.0.113.7', userAgent: 'jest' },
@@ -449,10 +531,10 @@ describe('RegisterUserUseCase', () => {
       expect(audits).toHaveLength(1);
       expect(audits[0].action).toBe('auth.registered');
       expect(audits[0].resourceType).toBe('User');
-      if (result.success) {
-        expect(audits[0].userId?.value).toBe(result.value.userId.value);
-        expect(audits[0].resourceId).toBe(result.value.userId.value);
-      }
+      const created = await userRepo.findByEmail(Email.create('audited@example.com'));
+      expect(created).not.toBeNull();
+      expect(audits[0].userId?.value).toBe(created?.id.value);
+      expect(audits[0].resourceId).toBe(created?.id.value);
       expect(audits[0].metadata.origin).toEqual({ ipAddress: '203.0.113.7', userAgent: 'jest' });
     });
 
@@ -473,11 +555,11 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         throwingAudit,
+        true,
         logger,
       );
 
-      const result = await uc.execute(
-        Email.create('resilient@example.com'),
+      const result = await run(uc, Email.create('resilient@example.com'),
         'Resilient User',
         'SecureP@ssw0rd123!',
       );
@@ -489,7 +571,7 @@ describe('RegisterUserUseCase', () => {
     test('does not record any audit event on the anti-enumeration duplicate-email path', async () => {
       const existingEmail = Email.create('admin@example.com'); // already in repo from beforeEach
 
-      const result = await useCase.execute(existingEmail, 'Dup', 'SecureP@ssw0rd123!');
+      const result = await run(useCase, existingEmail, 'Dup', 'SecureP@ssw0rd123!');
 
       expect(result.success).toBe(true);
       expect(await auditRepo.findAll()).toHaveLength(0);
@@ -498,8 +580,7 @@ describe('RegisterUserUseCase', () => {
 
   describe('audit logging (first user)', () => {
     test('records auth.registered when the first admin user is created', async () => {
-      const result = await useCase.execute(
-        Email.create('first@example.com'),
+      const result = await run(useCase, Email.create('first@example.com'),
         'First User',
         'SecureP@ssw0rd123!',
       );
@@ -508,9 +589,9 @@ describe('RegisterUserUseCase', () => {
       const audits = await auditRepo.findAll();
       expect(audits).toHaveLength(1);
       expect(audits[0].action).toBe('auth.registered');
-      if (result.success) {
-        expect(audits[0].userId?.value).toBe(result.value.userId.value);
-      }
+      const created = await userRepo.findByEmail(Email.create('first@example.com'));
+      expect(created).not.toBeNull();
+      expect(audits[0].userId?.value).toBe(created?.id.value);
     });
   });
 });

@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
-import { RegisterUseCase } from '@asciidocollab/domain';
+import { RegisterUseCase, UserId } from '@asciidocollab/domain';
 import { registerRoute } from '../../../src/routes/auth/register';
+import * as startSessionModule from '../../../src/lib/start-session';
 import { decorateApp } from '../../helpers/decorate-app';
 
 function buildTestServer() {
@@ -18,7 +19,7 @@ function buildTestServer() {
     emailVerificationNotifier: { sendVerificationEmail: jest.fn() },
   });
   decorateApp(app, 'config', {
-    auth: { registration: { rateLimitMax: 100, rateLimitWindow: 60_000 } },
+    auth: { registration: { rateLimitMax: 100, rateLimitWindow: 60_000 }, emailVerification: { required: true } },
   });
   app.register(registerRoute);
   return app;
@@ -26,16 +27,32 @@ function buildTestServer() {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('POST /auth/register — email verification paths', () => {
-  it('returns 202 with requiresEmailVerification:true when emailSent=true', async () => {
+describe('POST /auth/register — the first administrator', () => {
+  it('returns 401 without a session when the account was changed before the sign-in finished', async () => {
     jest.spyOn(RegisterUseCase.prototype, 'execute').mockResolvedValue({
       success: true,
-      value: {
-        userId: { value: 'user-id-123' } as never,
-        isFirstUser: false,
-        emailSent: true,
-        passwordHash: 'hash',
-      },
+      value: { isFirstUser: true, userId: UserId.create('550e8400-e29b-41d4-a716-446655440001'), passwordHash: 'hash' },
+    });
+    jest.spyOn(startSessionModule, 'startSession').mockResolvedValue(false);
+
+    const app = buildTestServer();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { email: 'user@example.com', password: 'Password1!', displayName: 'Test' },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe('UNAUTHORIZED');
+    await app.close();
+  });
+});
+
+describe('POST /auth/register — self-registration', () => {
+  it('returns 202 and asks to look for the mail, without saying whether there is one', async () => {
+    jest.spyOn(RegisterUseCase.prototype, 'execute').mockResolvedValue({
+      success: true,
+      value: { isFirstUser: false },
     });
 
     const app = buildTestServer();
@@ -46,32 +63,9 @@ describe('POST /auth/register — email verification paths', () => {
     });
 
     expect(response.statusCode).toBe(202);
-    const body = JSON.parse(response.body);
-    expect(body.requiresEmailVerification).toBe(true);
-    expect(body.message).toMatch(/check your email/i);
-  });
-
-  it('returns 202 with anti-enumeration message when emailSent=false', async () => {
-    jest.spyOn(RegisterUseCase.prototype, 'execute').mockResolvedValue({
-      success: true,
-      value: {
-        userId: { value: 'user-id-456' } as never,
-        isFirstUser: false,
-        emailSent: false,
-        passwordHash: null,
-      },
+    expect(JSON.parse(response.body)).toEqual({
+      message: 'If this address is not yet registered, you will receive a verification link.',
+      requiresEmailVerification: true,
     });
-
-    const app = buildTestServer();
-    const response = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: 'duplicate@example.com', password: 'Password1!', displayName: 'Test' },
-    });
-
-    expect(response.statusCode).toBe(202);
-    const body = JSON.parse(response.body);
-    expect(body.requiresEmailVerification).toBeUndefined();
-    expect(body.message).toMatch(/if this address/i);
   });
 });

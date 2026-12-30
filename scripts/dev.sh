@@ -209,6 +209,16 @@ info "Applying database schema …"
   ') || die "Applying the git single-flight index failed."
 success "Database schema applied."
 
+# ─── Old git repositories ─────────────────────────────────────────────────────
+# Browser tests run against this stack leave a repository on the local git remote each. Only the
+# default folder is cleaned: one that somebody pointed the remote at may hold repositories of theirs.
+if [[ -z "${ASCIIDOCOLLAB_DEV_GIT_REMOTE_ROOT:-}" ]]; then
+  # The remote notes this id in each repository, so that the next start knows whose it is.
+  ASCIIDOCOLLAB_DEV_DATABASE_ID="$(node "$ROOT/scripts/lib/clean-git-remotes.mjs" "$ROOT/.local/dev/git-remotes")" \
+    || info "Old git repositories could not be cleaned up, see above. The stack starts without that."
+  export ASCIIDOCOLLAB_DEV_DATABASE_ID
+fi
+
 # ─── Process cleanup on exit ──────────────────────────────────────────────────
 API_PID=""
 COLLAB_PID=""

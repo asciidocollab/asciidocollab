@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { stdSerializers } from 'pino';
 import { AGENT_INTERNAL_SECRET_HEADER } from '@asciidocollab/shared';
 
 /**
@@ -74,9 +75,44 @@ export function redactUrl(url: string): string {
 }
 
 /**
+ * Blanks every word with a mail address in it, except in the lines of a stack that name a place in the code: the
+ * paths of installed packages have the same shape.
+ *
+ * @param text - A message or a stack.
+ * @returns The text without mail addresses.
+ */
+function withoutMailAddresses(text: string): string {
+  if (!text.includes('@')) return text;
+  const lines = text.split('\n').map((line) => {
+    if (line.startsWith('    at ')) return line;
+    return line.replaceAll(/\S+/g, (word) => (word.lastIndexOf('@') > 0 ? REDACTED : word));
+  });
+  return lines.join('\n');
+}
+
+/**
+ * Copies what an error carries, without the mail addresses. Errors of the database and the mail server can quote the
+ * values they were given.
+ *
+ * @param value - The error as pino writes it, or anything inside it.
+ * @param seen - The objects copied so far, so that one that refers to itself ends.
+ * @returns The copy, with the same fields.
+ */
+function loggable<T>(value: T, seen?: Set<unknown>): T;
+function loggable(value: unknown, seen = new Set<unknown>()): unknown {
+  if (typeof value === 'string') return withoutMailAddresses(value);
+  if (typeof value !== 'object' || value === null) return value;
+  if (seen.has(value)) return '[Circular]';
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => loggable(item, seen));
+  if ('toJSON' in value && typeof value.toJSON === 'function') return loggable(value.toJSON(), seen);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, loggable(item, seen)]));
+}
+
+/**
  * Pino serializers for the API's Fastify logger. Fastify's own request serializer writes the address with
  * its query string, which a redaction path cannot reach into, so this one writes the same fields with
- * the sensitive query parameters blanked.
+ * the sensitive query parameters blanked. Errors are written as pino does, without the mail addresses they quote.
  */
 export const API_LOG_SERIALIZERS = {
   /**
@@ -95,5 +131,14 @@ export const API_LOG_SERIALIZERS = {
       remoteAddress: request.ip,
       remotePort: request.socket?.remotePort,
     };
+  },
+  /**
+   * Writes an error with its message, its stack and those of its causes, without mail addresses.
+   *
+   * @param error - What was logged as `err`.
+   * @returns The fields logged for it.
+   */
+  err(error: Error): ReturnType<typeof stdSerializers.err> {
+    return loggable(stdSerializers.err(error));
   },
 };

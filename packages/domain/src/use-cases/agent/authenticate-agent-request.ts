@@ -10,6 +10,8 @@ import type { AgentTokenRepository } from '../../ports/agent/agent-token.reposit
 import type { Clock } from '../../ports/time/clock';
 import type { AgentPrincipal } from '../../services/agent-authorizer';
 import { hashCredential } from '../../services/agent-credentials';
+import { OWNER_UNVERIFIED_DETAIL } from '../../services/agent-owner-verification';
+import type { AgentOwnerVerification } from '../../services/agent-owner-verification';
 import type { InstanceAgentSettings } from '../../services/instance-agent-settings';
 import type { Result } from '../../types/result';
 import { AgentRefusal } from '../../value-objects/agent/agent-refusal';
@@ -46,6 +48,8 @@ export interface AuthenticateAgentRequestDependencies {
   readonly clients: AgentClientRepository;
   /** The instance mode, which turns every agent away while agents are off. */
   readonly settings: Pick<InstanceAgentSettings, 'mode'>;
+  /** Whether the person behind a grant still has to verify their address. */
+  readonly owners: AgentOwnerVerification;
   /** The time of the request. */
   readonly clock: Clock;
 }
@@ -55,12 +59,12 @@ export type AgentAuthenticationError = InvalidAgentTokenError | AgentRequestRefu
 
 /**
  * Authenticates one agent request by its Bearer token: it is looked up by its hash and must be a live access token for
- * this interface; the grant must be unexpired, agents allowed on the instance, the grant active and its client approved.
- * A refusal of the last three names the grant and client. The grant's last use is recorded at most once a minute.
+ * this interface; the grant must be unexpired, agents allowed on the instance, the grant active, its person's address
+ * verified where that is required, and its client approved. A refusal of the last four names the grant and client. The grant's last use is recorded at most once a minute.
  */
 export class AuthenticateAgentRequestUseCase {
   /**
-   * @param deps - Tokens, grants, clients, the instance mode and clock.
+   * @param deps - Tokens, grants, clients, the instance mode, the check of the person's address and clock.
    */
   constructor(private readonly deps: AuthenticateAgentRequestDependencies) {}
 
@@ -86,6 +90,7 @@ export class AuthenticateAgentRequestUseCase {
     });
     if ((await this.deps.settings.mode()) === 'off') return refused(AgentRefusal.create('instance_setting'));
     if (grant.state !== 'ACTIVE') return refused(AgentRefusal.create('grant_state', 'The grant is paused.'));
+    if (await this.deps.owners.isMissing(grant.userId)) return refused(AgentRefusal.create('grant_state', OWNER_UNVERIFIED_DETAIL));
     const client = await this.deps.clients.findById(grant.agentClientId);
     if (client === null) return invalid;
     if (!client.isUsable()) {

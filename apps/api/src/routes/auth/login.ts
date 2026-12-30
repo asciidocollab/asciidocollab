@@ -2,8 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { Email, LoginUseCase } from '@asciidocollab/domain';
 import { requestContextFrom } from '../../lib/request-context';
 import { requestLogger } from '../../lib/request-logger';
-import { ensureDemoProjectMembership } from '../../bootstrap/demo-project';
-import { startSession } from '../../lib/start-session';
+import { signIn } from '../../lib/sign-in';
 import { signInRateLimit } from '../../lib/sign-in-rate-limit';
 import type { LoginDto, AuthSuccessResponseDto, AuthErrorResponseDto } from '@asciidocollab/shared';
 
@@ -28,7 +27,7 @@ export async function loginRoute(app: FastifyInstance): Promise<void> {
         type: 'object',
         required: ['email', 'password'],
         properties: {
-          email: { type: 'string', format: 'email' },
+          email: { type: 'string', format: 'email', maxLength: 254 },
           password: { type: 'string', minLength: 1 },
         },
       },
@@ -41,6 +40,7 @@ export async function loginRoute(app: FastifyInstance): Promise<void> {
       request.server.services.passwordHasher,
       request.server.repos.auditLog,
       request.server.repos.authAttemptTelemetry,
+      request.server.config.auth.emailVerification.required,
       requestLogger(request),
     );
     const result = await useCase.execute(
@@ -54,18 +54,9 @@ export async function loginRoute(app: FastifyInstance): Promise<void> {
       return reply.status(401).send(INVALID_CREDENTIALS);
     }
 
-    if (!(await startSession(request, result.value))) {
+    if (!(await signIn(request, result.value))) {
       return reply.status(401).send(INVALID_CREDENTIALS);
     }
-
-    // Ensure every user can read the bundled demo project. Login is the universal
-    // choke point (all users authenticate however they were provisioned), so this
-    // covers accounts created since the last start-up backfill. Best-effort — it
-    // never throws, so a demo-access hiccup cannot fail an otherwise valid login.
-    await ensureDemoProjectMembership(
-      { repos: { project: request.server.repos.project, projectMember: request.server.repos.projectMember }, logger: request.log },
-      result.value.userId,
-    );
 
     return reply.status(200).send({ message: 'Authenticated' } satisfies AuthSuccessResponseDto);
   });

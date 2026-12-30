@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
-import pino from 'pino';
 import {
   AgentActivityNews,
   AcceptSuggestionsUseCase,
   AddressReviewItem,
   AgentAuthorizer,
+  AgentOwnerVerification,
   AgentPolicyGitFallback,
   ApprovePendingAction,
   ApproveAgentClientUseCase,
@@ -199,16 +199,13 @@ import {
   SystemClock,
 } from '@asciidocollab/infrastructure';
 import { FailedAuthenticationLimiter } from '../plugins/agent-rate-limit';
+import { backgroundLogger } from '../lib/request-logger';
 import { collabClientConfig } from './stores';
 import type { getConfig } from '../config';
 import { agentPathChanges } from './agent-path-changes';
 
-const pinoLogger = pino({ name: 'agent-container' });
-
 /** The agent use cases' sink for failures after the fact (an audit write, a notice), on pino. */
-const logger: Logger = {
-  warn: (message, meta) => pinoLogger.warn(meta ?? {}, message),
-};
+const logger: Logger = backgroundLogger('agent-container');
 
 /**
  * The authorization server and agent services of this API process, built once at startup: the stores
@@ -542,7 +539,7 @@ export function agentServerAddresses(frontendUrl: string): AgentServerAddresses 
  */
 function consentSecret(configured: string): string | Buffer {
   if (configured !== '') return configured;
-  pinoLogger.warn('ASCIIDOCOLLAB_AGENT_INTERNAL_SECRET is not set, so the MCP server cannot reach the agent interface and no assistant can connect');
+  logger.warn('ASCIIDOCOLLAB_AGENT_INTERNAL_SECRET is not set, so the MCP server cannot reach the agent interface and no assistant can connect');
   return randomBytes(32);
 }
 
@@ -607,8 +604,10 @@ export function createAgentContainer(input: CreateAgentContainerInput): AgentCon
     lifetimes,
     logger,
   });
+  const owners = new AgentOwnerVerification(input.users, config.auth.emailVerification);
   const authorizer = new AgentAuthorizer({
     grants,
+    owners,
     clients,
     members,
     policies,
@@ -821,12 +820,13 @@ export function createAgentContainer(input: CreateAgentContainerInput): AgentCon
     startAuthorization,
     decideConsent,
     exchangeCode: new ExchangeAuthorizationCodeUseCase({ clients, codes, grants, endAgentGrant, issueTokens, settings, clock }),
-    refresh: new RefreshAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, issueTokens, settings, auditLogs, clock, logger }),
+    refresh: new RefreshAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, issueTokens, settings, owners, auditLogs, clock, logger }),
     exchangeMcp: new ExchangeMcpTokenUseCase({
       tokens,
       grants,
       clients,
       settings,
+      owners,
       auditLogs,
       clock,
       addresses,
@@ -834,7 +834,7 @@ export function createAgentContainer(input: CreateAgentContainerInput): AgentCon
       logger,
     }),
     revoke: new RevokeAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, streams, auditLogs, logger }),
-    authenticate: new AuthenticateAgentRequestUseCase({ tokens, grants, clients, settings, clock }),
+    authenticate: new AuthenticateAgentRequestUseCase({ tokens, grants, clients, settings, owners, clock }),
     registerClient: new RegisterAgentClientUseCase({ clients, users: input.users, settings, auditLogs, clock, logger }),
     seedClients: new SeedPreconfiguredAgentClientsUseCase({ clients, auditLogs, clock, logger }),
     reviewClient: new ReviewAgentClientUseCase({ ...manage, pages }),

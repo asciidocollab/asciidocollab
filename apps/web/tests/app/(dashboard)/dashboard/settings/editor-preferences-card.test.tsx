@@ -139,6 +139,11 @@ describe('EditorPreferencesCard', () => {
     expect(screen.getByLabelText('Privacy-Preserving Commit Email')).toBeChecked();
   });
 
+  test('says that an address nobody confirmed never gets into commits, whatever is chosen', () => {
+    render(<EditorPreferencesCard />);
+    expect(screen.getByText(/also used while your account email is not verified/i)).toBeInTheDocument();
+  });
+
   test('toggling privacy-preserving commit email on calls setPrivateCommitEmail', () => {
     render(<EditorPreferencesCard />);
     const toggle = screen.getByLabelText('Privacy-Preserving Commit Email');

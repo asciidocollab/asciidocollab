@@ -38,6 +38,28 @@ function makeUser(overrides: { isAdmin?: boolean; emailVerified?: boolean } = {}
   );
 }
 
+/** Signs in to one account and gives everything that somebody could learn from or about the attempt. */
+async function attempt(emailVerified: boolean, passwordValid: boolean) {
+  const userRepo = new InMemoryUserRepository();
+  const auditRepo = new InMemoryAuditLogRepository();
+  const failedRepo = new InMemoryAuthAttemptTelemetryRepository();
+  await userRepo.save(makeUser({ emailVerified }));
+  const useCase = new LoginUseCase(userRepo, makePasswordHasher(passwordValid), auditRepo, failedRepo, true);
+  const startedAt = Date.now();
+  const running = useCase.execute(Email.create(TEST_EMAIL), 'password', CONTEXT, WINDOW_MS);
+  await jest.runAllTimersAsync();
+  const result = await running;
+  const attempts = await failedRepo.findAll();
+  return {
+    result,
+    duration: Date.now() - startedAt,
+    audits: await auditRepo.findAll(),
+    attempts: attempts.map(({ identifier, eventType, attemptCount, ipAddress, userAgent }) => ({
+      identifier, eventType, attemptCount, ipAddress, userAgent,
+    })),
+  };
+}
+
 describe('LoginUseCase', () => {
   let userRepo: InMemoryUserRepository;
   let auditRepo: InMemoryAuditLogRepository;
@@ -49,8 +71,8 @@ describe('LoginUseCase', () => {
     failedRepo = new InMemoryAuthAttemptTelemetryRepository();
   });
 
-  function makeUseCase(valid: boolean): LoginUseCase {
-    return new LoginUseCase(userRepo, makePasswordHasher(valid), auditRepo, failedRepo);
+  function makeUseCase(valid: boolean, emailVerificationRequired = true): LoginUseCase {
+    return new LoginUseCase(userRepo, makePasswordHasher(valid), auditRepo, failedRepo, emailVerificationRequired);
   }
 
   test('returns error for unknown email and records failed-sign-in telemetry', async () => {
@@ -81,7 +103,7 @@ describe('LoginUseCase', () => {
   test('returns userId/emailVerified/isAdmin and records auth.signed_in on success', async () => {
     const user = makeUser({ isAdmin: true, emailVerified: false });
     await userRepo.save(user);
-    const result = await makeUseCase(true).execute(Email.create(TEST_EMAIL), 'correct', CONTEXT, WINDOW_MS);
+    const result = await makeUseCase(true, false).execute(Email.create(TEST_EMAIL), 'correct', CONTEXT, WINDOW_MS);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.value.userId).toBe(user.id.value);
@@ -93,6 +115,42 @@ describe('LoginUseCase', () => {
     expect(audits[0].action).toBe('auth.signed_in');
     expect(audits[0].metadata.origin).toEqual({ ipAddress: '203.0.113.7', userAgent: 'jest' });
     expect(await failedRepo.findAll()).toHaveLength(0);
+  });
+
+  test('signs in although the record of it cannot be written, and logs that', async () => {
+    await userRepo.save(makeUser());
+    const failure = new Error('audit db down');
+    jest.spyOn(auditRepo, 'save').mockRejectedValue(failure);
+    const logger = { warn: jest.fn() };
+    const useCase = new LoginUseCase(userRepo, makePasswordHasher(true), auditRepo, failedRepo, true, logger);
+
+    expect(await useCase.execute(Email.create(TEST_EMAIL), 'correct', CONTEXT, WINDOW_MS)).toMatchObject({ success: true });
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { error: failure });
+  });
+
+  test('signs in a verified account while verification is required', async () => {
+    await userRepo.save(makeUser());
+
+    const result = await makeUseCase(true).execute(Email.create(TEST_EMAIL), 'correct', CONTEXT, WINDOW_MS);
+
+    expect(result).toMatchObject({ success: true, value: { emailVerified: true } });
+  });
+
+  describe('an unverified account while verification is required', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test('fails with the right password exactly like a wrong password does', async () => {
+      const unverified = await attempt(false, true);
+      const wrongPassword = await attempt(true, false);
+
+      expect(unverified.result.success).toBe(false);
+      expect(unverified.attempts).toHaveLength(1);
+      expect(unverified.audits).toEqual([]);
+      expect(unverified.duration).toBe(500);
+      expect(unverified).toEqual(wrongPassword);
+    });
   });
 
   test('returns error when user has no password hash (SAML-only account)', async () => {

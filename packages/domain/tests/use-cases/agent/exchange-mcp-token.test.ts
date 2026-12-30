@@ -5,7 +5,7 @@ import {
   hashCredential,
   InvalidAgentTokenError,
 } from '../../../src';
-import { ADDRESSES, connectedAgent, EXCHANGED_TOKEN_TTL_MS, NOW, oauthWorld, USER } from './oauth-world';
+import { ADDRESSES, confirmAddress, connectedAgent, EXCHANGED_TOKEN_TTL_MS, NOW, oauthWorld, USER } from './oauth-world';
 import type { OAuthWorld } from './oauth-world';
 
 /**
@@ -88,6 +88,28 @@ describe('ExchangeMcpTokenUseCase', () => {
     if (!authenticated.success) return;
     expect(authenticated.value.grant.id.equals(grant.id)).toBe(true);
     expect(authenticated.value.via).toBe('mcp');
+  });
+
+  it('refuses while the person has to verify their address, keeps the grant, and exchanges afterwards', async () => {
+    const world = await oauthWorld();
+    const { mcpToken, grant } = await mcpAgent(world);
+    world.verification.required = true;
+
+    expect(failure(await exchange(world, mcpToken))).toBe('temporarily_unavailable');
+
+    expect(await world.grants.findById(grant.id)).toMatchObject({ state: 'ACTIVE' });
+    await confirmAddress(world);
+    expect(failure(await exchange(world, mcpToken))).toBe('success');
+  });
+
+  it('refuses a token exchanged before verification was required', async () => {
+    const world = await oauthWorld();
+    const { mcpToken } = await mcpAgent(world);
+    const issued = await exchange(world, mcpToken);
+    if (!issued.success) throw new Error('exchange failed');
+    world.verification.required = true;
+
+    expect(await callAgentApi(world, issued.value.accessToken)).toMatchObject({ success: false });
   });
 
   it('never lets the exchanged token outlive the MCP token it came from', async () => {

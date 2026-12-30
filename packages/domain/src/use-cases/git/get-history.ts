@@ -1,6 +1,5 @@
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { UserId } from '../../value-objects/ids/user-id';
-import { Email } from '../../value-objects/identity/email';
 import { toRepositoryRelativePath } from '../../value-objects/files/repository-path';
 import { GitRepositoryRepository } from '../../ports/project/git-repository.repository';
 import { GitReadPort } from '../../ports/git/git-command-runner';
@@ -13,6 +12,7 @@ import { HistoryCursor } from '../../value-objects/git/history-cursor';
 import { GitLogOptions } from '../../ports/git/git-command-types';
 import { Logger } from '../../ports/observability/logger';
 import { Result } from '../../types/result';
+import { matchCommitAuthors } from './match-commit-authors';
 
 /** How many commits a history page holds when the caller asks for no particular size. */
 export const HISTORY_PAGE_SIZE_DEFAULT = 50;
@@ -178,11 +178,7 @@ export class GetHistoryUseCase {
       nextCursor = next.value;
     }
 
-    const authorUserIdByEmail = new Map<string, UserId | undefined>();
-    for (const commit of entries) {
-      if (authorUserIdByEmail.has(commit.authorEmail)) continue;
-      authorUserIdByEmail.set(commit.authorEmail, await this.resolveAuthor(commit.authorEmail));
-    }
+    const authorUserIdByEmail = await matchCommitAuthors(this.userRepo, entries, this.logger);
 
     const commits: HistoryCommit[] = entries.map((commit) => ({
       hash: commit.hash,
@@ -193,22 +189,6 @@ export class GetHistoryUseCase {
     }));
 
     return { success: true, value: { commits, nextCursor } };
-  }
-
-  /**
-   * Resolves a single commit author email to a platform `UserId`, or undefined when it maps to no
-   * user or is not a well-formed email — a single odd author email (e.g. imported history) never
-   * fails the whole history read.
-   */
-  private async resolveAuthor(authorEmail: string): Promise<UserId | undefined> {
-    try {
-      const email = Email.create(authorEmail);
-      const user = await this.userRepo.findByEmail(email);
-      return user?.id;
-    } catch (error) {
-      this.logger?.warn('Could not resolve commit author email to a platform user', { error, authorEmail });
-      return undefined;
-    }
   }
 }
 

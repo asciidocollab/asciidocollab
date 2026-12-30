@@ -156,6 +156,16 @@ describe('PrismaUserRepository', () => {
       expect(await repo.findById(loaded.id)).toMatchObject({ passwordHash: 'reset-hash' });
     });
 
+    it('refuses a change that was allowed by a password which is no longer the stored one', async () => {
+      const loaded = await storedUser(false);
+      expect(await repo.saveChanges(loaded, withFields(loaded, { displayName: 'First' }), { samePassword: true })).toBe(true);
+      await repo.saveChanges(loaded, withFields(loaded, { passwordHash: 'reset-hash' }));
+
+      expect(await repo.saveChanges(loaded, withFields(loaded, { displayName: 'Second' }), { samePassword: true })).toBe(false);
+
+      expect(await repo.findById(loaded.id)).toMatchObject({ displayName: 'First' });
+    });
+
     it('does not bring back a user who was removed', async () => {
       const loaded = await storedUser(false);
       await repo.delete(loaded.id);

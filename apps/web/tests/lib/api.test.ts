@@ -133,7 +133,7 @@ describe('authApi behavior', () => {
 
   test('requestEmailChange sends POST to /auth/email/change-request', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse({ message: 'Verification sent' }));
-    await authApi.requestEmailChange('new@example.com');
+    await authApi.requestEmailChange('new@example.com', 'OldPass1!');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/email/change-request');
     expect(fetchMock.mock.calls[0][1].method).toBe('POST');
   });
@@ -397,16 +397,16 @@ describe('adminApi behavior', () => {
 
   test('resendVerification sends POST to /auth/resend-verification', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse(undefined));
-    await adminApi.resendVerification();
+    await adminApi.resendVerification('ana@example.com');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/resend-verification');
     expect(fetchMock.mock.calls[0][1].method).toBe('POST');
   });
 
-  test('verifyEmail fetches /auth/verify-email with token', async () => {
+  test('verifyEmail posts the token to /auth/verify-email', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse(undefined));
-    await adminApi.verifyEmail('vtok456');
+    await adminApi.verifyEmail('vtok456', 'password');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/verify-email');
-    expect(String(fetchMock.mock.calls[0][0])).toContain('vtok456');
+    expect(String(fetchMock.mock.calls[0][1].body)).toContain('vtok456');
   });
 
   test('getSessionStatus fetches /auth/session-status', async () => {

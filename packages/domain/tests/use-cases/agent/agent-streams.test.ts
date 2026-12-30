@@ -161,6 +161,7 @@ describe('OpenAgentStreamUseCase', () => {
   it.each<[string, (world: ReadWorld) => Promise<void>, string]>([
     ['the project is not in the grant', async () => {}, 'not_in_grant'],
     ['agents are off on the instance', async (world) => world.settings.setMode('off'), 'instance_setting'],
+    ['the person has to verify their address', async (world) => { world.verification.required = true; }, 'grant_state'],
     ['the project is disabled', async (world) => {
       const current = await world.policies.findByProject(PROJECT);
       if (current === null) throw new Error('missing policy');
@@ -200,6 +201,7 @@ describe('RecheckStreamUseCase', () => {
       if (current === null) throw new Error('missing policy');
       await world.policies.save(current.change({ mode: 'DISABLED' }, { gitConnected: false, by: USER, at: NOW }));
     }, 'project_policy'],
+    ['the person has to verify their address again', async (world) => { world.verification.required = true; }, 'grant_state'],
     ['the grant was revoked elsewhere', async (world) => {
       const grant = await world.grants.findById(GRANT);
       if (grant === null) throw new Error('missing grant');

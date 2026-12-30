@@ -4,6 +4,8 @@ import {
   AgentClientId,
   AgentGrant,
   AgentGrantId,
+  AgentOwnerVerification,
+  Email,
   GitProvider,
   GitRepository,
   GitRepositoryId,
@@ -13,6 +15,7 @@ import {
   ProjectMember,
   Role,
   Timestamps,
+  User,
   UserId,
 } from '../../src';
 import type {
@@ -29,6 +32,7 @@ import { InMemoryAuditLogRepository } from '../ports/admin/in-memory-audit-log.r
 import { InMemorySystemSettingRepository } from '../ports/admin/in-memory-system-setting.repository';
 import { InMemoryGitRepositoryRepository } from '../ports/project/in-memory-git-repository.repository';
 import { InMemoryProjectMemberRepository } from '../ports/project/in-memory-project-member.repository';
+import { InMemoryUserRepository } from '../ports/user/in-memory-user.repository';
 import { InMemoryClock } from '../ports/time/in-memory-clock';
 
 const NOW = new Date('2026-12-10T10:00:00Z');
@@ -91,6 +95,9 @@ interface Setup {
   policy?: ProjectAgentPolicyChange | null;
   git?: boolean;
   mode?: AgentInstanceMode;
+  /** Whether the grant's person verified their address; null when there is no such person. */
+  verified?: boolean | null;
+  verificationRequired?: boolean;
 }
 
 async function world(setup: Setup = {}): Promise<World> {
@@ -159,8 +166,14 @@ async function world(setup: Setup = {}): Promise<World> {
     );
   }
   await settings.setMode(setup.mode ?? 'on');
+  const users = new InMemoryUserRepository();
+  if (setup.verified !== null) {
+    const person = new User(USER, Email.create('person@example.com'), 'Person', 'password-hash', [], null, null);
+    await users.save(person.with({ emailVerified: setup.verified ?? false }));
+  }
   const authorizer = new AgentAuthorizer({
     grants,
+    owners: new AgentOwnerVerification(users, { required: setup.verificationRequired ?? false }),
     clients,
     members,
     policies,
@@ -226,6 +239,15 @@ describe('AgentAuthorizer', () => {
       ['expired', { expiresAt: NOW }],
     ])('refuses a %s grant as grant_state', async (_case, grant) => {
       expect(await refusal({ grant }, 'read')).toBe('grant_state');
+    });
+
+    it.each<[string, Setup, string | null]>([
+      ['has an unverified address and verification is required', { verified: false, verificationRequired: true }, 'grant_state'],
+      ['is gone and verification is required', { verified: null, verificationRequired: true }, 'grant_state'],
+      ['has a verified address and verification is required', { verified: true, verificationRequired: true }, null],
+      ['has an unverified address and verification is not required', { verified: false, verificationRequired: false }, null],
+    ])('decides rightly when its person %s', async (_case, setup, reason) => {
+      expect(await refusal(setup, 'read')).toBe(reason);
     });
 
     it('refuses an unknown grant as grant_state', async () => {

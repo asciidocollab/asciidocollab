@@ -1,6 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { User, UserId, Email, Timestamps, UserRepository, ProjectId } from '@asciidocollab/domain';
-import type { RegistrationMethod } from '@asciidocollab/domain';
+import type { RegistrationMethod, SaveChangesOptions } from '@asciidocollab/domain';
 
 /**
  * Prisma-backed implementation of the `UserRepository` interface.
@@ -9,8 +9,8 @@ import type { RegistrationMethod } from '@asciidocollab/domain';
 export class PrismaUserRepository implements UserRepository {
   /** Creates a new PrismaUserRepository. */
   constructor(
-    /** The Prisma client used for database operations. */
-    private readonly prisma: PrismaClient,
+    /** Runs the database operations: the client itself, or a transaction they are part of. */
+    private readonly prisma: Prisma.TransactionClient,
   ) {}
 
   /**
@@ -51,9 +51,10 @@ export class PrismaUserRepository implements UserRepository {
    *
    * @param loaded - The user as this request read it.
    * @param updated - The same user with the changes applied.
+   * @param options - What else has to be as it was loaded.
    * @returns True when the change was stored, false when the user is gone or was changed in between.
    */
-  async saveChanges(loaded: User, updated: User): Promise<boolean> {
+  async saveChanges(loaded: User, updated: User, { samePassword = false }: SaveChangesOptions = {}): Promise<boolean> {
     const before = toPersistenceUser(loaded);
     const after = toPersistenceUser(updated);
     const loadedColumns = new Map<string, unknown>(Object.entries(before));
@@ -63,7 +64,7 @@ export class PrismaUserRepository implements UserRepository {
     const { count } = await this.prisma.user.updateMany({
       where: {
         id: before.id,
-        ...(after.passwordHash === before.passwordHash ? {} : { passwordHash: before.passwordHash }),
+        ...(after.passwordHash === before.passwordHash && !samePassword ? {} : { passwordHash: before.passwordHash }),
         ...(after.isAdmin === before.isAdmin ? {} : { isAdmin: before.isAdmin }),
         ...(after.email === before.email ? {} : { email: before.email }),
         ...(after.emailVerified === before.emailVerified ? {} : { emailVerified: before.emailVerified }),

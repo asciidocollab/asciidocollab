@@ -6,6 +6,7 @@ import {
   CommonPasswordFileChecker,
   StubEmailSender,
   NodemailerEmailSender,
+  BackgroundEmailSender,
   CryptoTokenGenerator,
   SessionEncryption,
   PrismaSessionStore,
@@ -25,6 +26,7 @@ import {
 import type { EmailSender, UploadContentChecks } from '@asciidocollab/domain';
 import type { getConfig } from '../config';
 import { GitCredentialRenewal } from '../lib/git-credential-renewal';
+import { withFrontendUrl } from '../lib/mail-template';
 import type { AppContainer } from '..';
 
 /** Inputs required to construct the domain service container. */
@@ -75,6 +77,10 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   } else {
     emailSender = new StubEmailSender();
   }
+
+  // Every mail whose delivery must not show in the answer: how long it takes, or whether one was sent at
+  // all. An invitation is sent directly, as it depends on the outcome.
+  const backgroundEmailSender = new BackgroundEmailSender(emailSender);
 
   const tokenGenerator = new CryptoTokenGenerator({
     tokenByteLength: appConfig.auth.passwordReset.tokenByteLength,
@@ -134,15 +140,16 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   });
 
   const passwordResetNotifier = new SmtpPasswordResetNotifier(
-    emailSender,
+    backgroundEmailSender,
     appConfig.auth.email.templates.resetRequest.subject,
     appConfig.auth.email.templates.resetRequest.html.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
   );
 
   const emailChangeNotifier = new SmtpEmailChangeNotifier(
-    emailSender,
-    appConfig.auth.email.templates.emailChangeRequest.subject,
-    appConfig.auth.email.templates.emailChangeRequest.html.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
+    backgroundEmailSender,
+    withFrontendUrl(appConfig.auth.email.templates.emailChangeRequest, appConfig.api.frontendUrl),
+    withFrontendUrl(appConfig.auth.email.templates.emailChangeNotice, appConfig.api.frontendUrl),
+    withFrontendUrl(appConfig.auth.email.templates.emailChangedNotice, appConfig.api.frontendUrl),
   );
 
   const registrationInvitationNotifier = new SmtpRegistrationInvitationNotifier(
@@ -152,7 +159,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   );
 
   const emailVerificationNotifier = new SmtpEmailVerificationNotifier(
-    emailSender,
+    backgroundEmailSender,
     appConfig.auth.emailVerification.subject,
     appConfig.auth.emailVerification.htmlTemplate.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
     appConfig.auth.emailVerification.resendSubject,
@@ -179,7 +186,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
     uploadChecks,
     breachChecker,
     commonPasswordChecker,
-    emailSender,
+    emailSender: backgroundEmailSender,
     tokenGenerator,
     sessionEncryption,
     prismaSessionStore,

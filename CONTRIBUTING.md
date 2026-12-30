@@ -32,6 +32,10 @@ PostgreSQL and Mailpit, which catches the outgoing email, run in Docker. The API
 
 If the collaboration server is not running, documents open read-only.
 
+The local git remote keeps its repositories in `.local/dev/git-remotes`. Each start of `./scripts/dev.sh` deletes those
+that no project is linked to and that nothing used for 30 days. It keeps those that were also used with another database,
+and those from before the remote noted the database.
+
 ## Finding your way around
 
 - [docs/architecture](docs/architecture/README.md) is a model of the whole system that you can browse as diagrams.

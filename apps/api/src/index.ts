@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import path from 'path';
 import { PrismaClient } from '@prisma/client';
 import type {
+  BackgroundEmailSender,
   SessionEncryption,
   PrismaSessionStore,
   GitWorkerClient,
@@ -52,7 +53,6 @@ import type {
   PasswordHasher,
   BreachChecker,
   CommonPasswordChecker,
-  EmailSender,
   TokenGenerator,
   PasswordResetNotifier,
   EmailChangeNotifier,
@@ -68,6 +68,7 @@ import { createServices } from './di/services';
 import { registerPlugins } from './di/plugins';
 import { registerRoutes } from './di/routes';
 import { createAgentContainer } from './di/agent';
+import { PasswordAttempts } from './lib/password-attempts';
 import type { AgentContainer } from './di/agent';
 import { agentSweepsPlugin } from './plugins/agent-sweeps';
 import { createInternalServer } from './internal-server';
@@ -166,7 +167,7 @@ export interface AppContainer {
     /** Service for checking passwords against a common-password list. */
     commonPasswordChecker: CommonPasswordChecker;
     /** Service for sending transactional emails. */
-    emailSender: EmailSender;
+    emailSender: Pick<BackgroundEmailSender, 'send' | 'settled'>;
     /** Service for generating cryptographic tokens. */
     tokenGenerator: TokenGenerator;
     /** Service for encrypting and decrypting session data. */
@@ -248,6 +249,7 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
   });
 
   app.decorate('config', appConfig);
+  app.decorate('passwordAttempts', new PasswordAttempts(appConfig.auth.login));
 
   if (overrides?.prisma) {
     app.decorate('prisma', overrides.prisma);
@@ -268,14 +270,14 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
   if (overrides?.services) {
     app.decorate('services', overrides.services);
   } else {
-    app.decorate(
-      'services',
-      createServices({
-        appConfig,
-        prisma: app.prisma,
-        commonPasswordsPath: path.join(__dirname, '..', 'data', 'common-passwords.txt'),
-      }),
-    );
+    const services = createServices({
+      appConfig,
+      prisma: app.prisma,
+      commonPasswordsPath: path.join(__dirname, '..', 'data', 'common-passwords.txt'),
+    });
+    app.decorate('services', services);
+    // The requests that sent it are already answered, so nothing else would wait for it.
+    app.addHook('onClose', () => services.emailSender.settled());
   }
 
   await registerPlugins(app);
@@ -404,6 +406,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     config: ReturnType<typeof getConfig>;
     prisma: PrismaClient;
+    /** The wrong passwords each session entered, on every route that asks a signed-in person for theirs. */
+    passwordAttempts: PasswordAttempts;
     agent: AgentContainer;
     repos: {
       user: UserRepository;
@@ -450,7 +454,7 @@ declare module 'fastify' {
       passwordHasher: PasswordHasher;
       breachChecker: BreachChecker;
       commonPasswordChecker: CommonPasswordChecker;
-      emailSender: EmailSender;
+      emailSender: Pick<BackgroundEmailSender, 'send' | 'settled'>;
       tokenGenerator: TokenGenerator;
       sessionEncryption: SessionEncryption;
       prismaSessionStore: PrismaSessionStore | undefined;

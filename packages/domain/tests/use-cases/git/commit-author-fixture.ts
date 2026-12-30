@@ -24,7 +24,7 @@ export async function seedCommitAuthor(
   const userRepo = new InMemoryUserRepository();
   const editorPreferencesRepo = new InMemoryEditorPreferencesRepository();
   if (options.known !== false) {
-    await userRepo.save(new User(actorId, Email.create(COMMIT_AUTHOR.email), COMMIT_AUTHOR.name, 'argon2-hash', [], null, null));
+    await userRepo.save(new User(actorId, Email.create(COMMIT_AUTHOR.email), COMMIT_AUTHOR.name, 'argon2-hash', [], null, null).with({ emailVerified: true }));
   }
   if (options.privateEmail === true) {
     const theme = EditorTheme.parse('default');

@@ -11,10 +11,14 @@ import { setupTestEnvironment } from './helpers/test-environment';
 const TEST_EMAIL = 'smtp-failure@example.com';
 const TEST_PASSWORD = 'ValidP@ssw0rd123!';
 
+async function refuse(): Promise<void> {
+  throw new Error('SMTP connection refused');
+}
+
 const throwingNotifier: EmailChangeNotifier = {
-  async sendConfirmationEmail(): Promise<void> {
-    throw new Error('SMTP connection refused');
-  },
+  sendConfirmationEmail: refuse,
+  sendChangeRequestedNotice: refuse,
+  sendChangedNotice: refuse,
 };
 
 describe('Email Change Request — delivery failure', () => {
@@ -59,7 +63,7 @@ describe('Email Change Request — delivery failure', () => {
       method: 'POST',
       url: '/auth/email/change-request',
       headers: { cookie: sessionCookie },
-      payload: { newEmail: 'new-address@example.com' },
+      payload: { newEmail: 'new-address@example.com', currentPassword: TEST_PASSWORD },
     });
 
     expect(response.statusCode).toBe(200);

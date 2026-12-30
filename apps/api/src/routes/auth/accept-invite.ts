@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { AcceptUserInvitationUseCase } from '@asciidocollab/domain';
 import type { AcceptInviteDto, AuthErrorResponseDto } from '@asciidocollab/shared';
-import { startSession } from '../../lib/start-session';
+import { signIn } from '../../lib/sign-in';
 
 /** Registers the accept invite route on the Fastify instance. */
 export async function acceptInviteRoute(app: FastifyInstance): Promise<void> {
@@ -77,7 +77,7 @@ export async function acceptInviteRoute(app: FastifyInstance): Promise<void> {
       return reply.status(400).send({ error: { code: 'VALIDATION_ERROR', message: result.error.message } });
     }
 
-    const signedIn = await startSession(request, {
+    const signedIn = await signIn(request, {
       userId: result.value.userId.value,
       emailVerified: true,
       isAdmin: false,

@@ -1,94 +1,114 @@
-// EmailConfirmPage server-component tests.
+// EmailConfirmPage tests: the server component with the form it renders.
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
-import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import EmailConfirmPage from '@/app/(auth)/email-confirm/page';
 
-jest.mock('next/link', () => ({
-  __esModule: true,
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
-}));
+const push = jest.fn();
+const fetchMock = jest.fn();
 
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(),
-}));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
-jest.mock('@/lib/api/forwarded-client', () => ({
-  forwardedClientHeaders: jest.fn().mockResolvedValue({ 'X-Forwarded-For': '203.0.113.7' }),
-}));
+/** The answer of the server to one attempt. */
+function answer(status: number, body: object) {
+  return { ok: status < 400, status, json: async () => body };
+}
 
-const { redirect } = require('next/navigation');
-const { default: EmailConfirmPage } = require('@/app/(auth)/email-confirm/page');
+const refusal = (status: number, code: string) => answer(status, { error: { code, message: `message of ${code}` } });
+
+async function open(token?: string) {
+  render(await EmailConfirmPage({ searchParams: Promise.resolve(token === undefined ? {} : { token }) }));
+}
+
+/** Opens a link and enters a password. */
+async function confirm(password = 'CurrentP@ssw0rd1!') {
+  await open('tok');
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm new email' }));
+  });
+}
 
 describe('EmailConfirmPage', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    globalThis.fetch = fetchMock;
   });
 
-  afterEach(() => {
+  afterAll(() => {
     globalThis.fetch = originalFetch;
   });
 
-  test('shows an invalid-link message when no token is present', async () => {
-    const element = await EmailConfirmPage({ searchParams: Promise.resolve({}) });
-    render(element);
-    expect(screen.getByText(/this confirmation link is invalid or has expired/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /back to account/i })).toBeInTheDocument();
+  test('changes nothing by being opened, and says what to do', async () => {
+    await open('tok');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot-password');
+    expect(screen.getByText(/after a reset, ask for the new email again/i)).toBeInTheDocument();
+    expect(screen.getByText(/you did not ask for this\? ignore the email/i)).toBeInTheDocument();
   });
 
-  test('redirects to the account page on a successful confirmation', async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true });
-    const result = await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    expect(redirect).toHaveBeenCalledWith('/dashboard/account?confirmed=email');
-    expect(result).toBeUndefined();
+  test('sends the token with the password, then goes to the account page', async () => {
+    fetchMock.mockResolvedValue(answer(200, { message: 'done' }));
+
+    await confirm();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/auth\/email\/confirm$/);
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ token: 'tok', password: 'CurrentP@ssw0rd1!' }) });
+    expect(push).toHaveBeenCalledWith('/dashboard/account?confirmed=email');
   });
 
-  test('confirms on behalf of the visitor, so the api counts attempts per visitor and not for the web server', async () => {
-    const fetchMock = jest.fn().mockResolvedValue({ ok: true });
-    globalThis.fetch = fetchMock;
-    await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/auth/email/confirm?token=tok'),
-      expect.objectContaining({ headers: { 'X-Forwarded-For': '203.0.113.7' } }),
-    );
+  test('keeps the form for another try after a wrong password', async () => {
+    fetchMock.mockResolvedValueOnce(refusal(401, 'INVALID_PASSWORD')).mockResolvedValueOnce(answer(200, {}));
+
+    await confirm('wrong');
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This is not the password of the account.');
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm new email' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard/account?confirmed=email'));
   });
 
-  test('shows the server error message when the API responds with an error', async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      json: jest.fn().mockResolvedValue({ error: { message: 'Token already used' } }),
-    });
-    const element = await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    render(element);
-    expect(screen.getByText(/token already used/i)).toBeInTheDocument();
-    expect(redirect).not.toHaveBeenCalled();
+  test.each([
+    ['a server error', () => fetchMock.mockResolvedValue(refusal(500, 'INTERNAL_ERROR'))],
+    ['a network failure', () => fetchMock.mockRejectedValue(new Error('network down'))],
+  ])('keeps the form and says so after %s', async (_what, prepare) => {
+    prepare();
+
+    await confirm();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByRole('button', { name: 'Confirm new email' })).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
   });
 
-  test('falls back to a default message when the error body has no message', async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      json: jest.fn().mockResolvedValue({}),
-    });
-    const element = await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    render(element);
-    expect(screen.getByText(/this confirmation link is invalid or has expired/i)).toBeInTheDocument();
+  test('leads back to the account page when the link is used or expired', async () => {
+    fetchMock.mockResolvedValue(refusal(400, 'INVALID_TOKEN'));
+
+    await confirm();
+
+    expect(screen.getByText('This confirmation link is invalid or has expired.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to account' })).toHaveAttribute('href', '/dashboard/account');
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
 
-  test('shows a generic message when the JSON body cannot be parsed', async () => {
-    globalThis.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      json: jest.fn().mockRejectedValue(new Error('bad json')),
-    });
-    const element = await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    render(element);
-    expect(screen.getByText(/this confirmation link is invalid or has expired/i)).toBeInTheDocument();
+  test('says that another account has the address by now', async () => {
+    fetchMock.mockResolvedValue(refusal(409, 'DUPLICATE_EMAIL'));
+
+    await confirm();
+
+    expect(screen.getByText('Another account uses this email address by now. Your account keeps its old one.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to account' })).toHaveAttribute('href', '/dashboard/account');
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
 
-  test('shows a network-error message when fetch throws', async () => {
-    globalThis.fetch = jest.fn().mockRejectedValue(new Error('network down'));
-    const element = await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) });
-    render(element);
-    expect(screen.getByText(/something went wrong\. please try again or request a new confirmation link/i)).toBeInTheDocument();
+  test('says so at once when the address has no token', async () => {
+    await open();
+
+    expect(screen.getByText('This confirmation link is invalid or has expired.')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

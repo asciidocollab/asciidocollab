@@ -25,18 +25,21 @@ function buildTestServer(options: {
   memberRole?: string | null;
   fileNodeProjectId?: string;
   activeGitOperation?: { kind: string } | null;
+  emailVerified?: boolean;
+  verificationRequired?: boolean;
 } = {}) {
-  const { authenticated = true, memberRole = 'editor', fileNodeProjectId = PROJECT_ID } = options;
+  const { authenticated = true, memberRole = 'editor', fileNodeProjectId = PROJECT_ID, emailVerified = true, verificationRequired = true } = options;
   const app = Fastify();
 
   app.addHook('preHandler', async (request) => {
-    (request as unknown as { session: { userId?: string } }).session = authenticated ? { userId: USER_ID } : {};
+    Object.assign(request, { session: authenticated ? { userId: USER_ID, emailVerified } : {} });
   });
 
   const member = memberRole === null ? null : { role: { value: memberRole } };
   const fileNode = { id: { value: FILE_NODE_ID }, projectId: makeProjectId(fileNodeProjectId) };
 
   decorateApp(app, 'repos', {
+    user: { findById: jest.fn().mockResolvedValue({ emailVerified }) },
     document: { findByYjsStateId: jest.fn().mockResolvedValue(mockDocument) },
     fileNode: { findById: jest.fn().mockResolvedValue(fileNode) },
     projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(member) },
@@ -47,9 +50,28 @@ function buildTestServer(options: {
     },
   });
 
+  decorateApp(app, 'config', { auth: { emailVerification: { required: verificationRequired } } });
+
   app.register(collabAuthRoute);
   return app;
 }
+
+describe.each([['document', DOCUMENT_URL], ['presence', PRESENCE_URL]])('a %s room and the email address', (_room, url) => {
+  test('while verification is required, an unverified address → 403', async () => {
+    const app = buildTestServer({ emailVerified: false });
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'Forbidden' });
+    await app.close();
+  });
+
+  test('while verification is not required, an unverified address → 200', async () => {
+    const app = buildTestServer({ emailVerified: false, verificationRequired: false });
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+});
 
 describe('GET /internal/collab/auth/document', () => {
   test('editor → 200 { role: "editor", userId }', async () => {
@@ -105,7 +127,7 @@ describe('GET /internal/collab/auth/document', () => {
     };
     const app = Fastify({ loggerInstance: recordingLogger });
     app.addHook('preHandler', async (request) => {
-      (request as unknown as { session: { userId: string } }).session = { userId: USER_ID };
+      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn().mockResolvedValue(null) },
@@ -113,6 +135,7 @@ describe('GET /internal/collab/auth/document', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
+    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
     app.register(collabAuthRoute);
 
     await app.inject({ method: 'GET', url: DOCUMENT_URL });
@@ -143,7 +166,7 @@ describe('GET /internal/collab/auth/document', () => {
   test('unknown yjsStateId (document not found) → 403', async () => {
     const app = Fastify();
     app.addHook('preHandler', async (request) => {
-      (request as unknown as { session: { userId: string } }).session = { userId: USER_ID };
+      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn().mockResolvedValue(null) },
@@ -151,6 +174,7 @@ describe('GET /internal/collab/auth/document', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
+    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
     app.register(collabAuthRoute);
     const response = await app.inject({ method: 'GET', url: DOCUMENT_URL });
     expect(response.statusCode).toBe(403);
@@ -232,7 +256,7 @@ describe('GET /internal/collab/auth/presence', () => {
     };
     const app = Fastify({ loggerInstance: recordingLogger });
     app.addHook('preHandler', async (request) => {
-      (request as unknown as { session: { userId: string } }).session = { userId: USER_ID };
+      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn() },
@@ -240,6 +264,7 @@ describe('GET /internal/collab/auth/presence', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
+    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
     app.register(collabAuthRoute);
 
     await app.inject({ method: 'GET', url: PRESENCE_URL });

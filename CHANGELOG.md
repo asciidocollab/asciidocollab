@@ -18,4 +18,6 @@ The first release.
 
 **If you run a version built from the source:** read
 [Moving from a source build to a release](docker/README.md#moving-from-a-source-build-to-a-release). The grammar issues
-that people ignored in such a version are shown again, once.
+that people ignored in such a version are shown again, once. People who never confirmed their email address cannot sign
+in until they do; the sign-in page sends them a new link, or you can
+[turn this off](CONFIGURATION.md#verifying-email-addresses).

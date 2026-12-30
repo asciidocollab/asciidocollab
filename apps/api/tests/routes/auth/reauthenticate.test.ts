@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { PasswordAttempts } from '../../../src/lib/password-attempts';
 import { reauthenticateRoute } from '../../../src/routes/auth/reauthenticate';
 import { decorateApp } from '../../helpers/decorate-app';
 import '../../../src/types/session';
@@ -12,16 +13,17 @@ interface TestSession {
   userId?: string;
   reauthAt?: number;
   destroyed: boolean;
+  sessionId?: string;
 }
 
-async function buildTestServer(session: TestSession, rateLimitMax = 10) {
+async function buildTestServer(session: TestSession, rateLimitMax = 10, wrongPasswords = rateLimitMax) {
   const app = Fastify();
   const { default: rateLimit } = await import('@fastify/rate-limit');
   await app.register(rateLimit, { global: false });
   app.addHook('onRequest', (request, _reply, done) => {
     Object.assign(request, {
       session: Object.assign(session, {
-        sessionId: 'current',
+        sessionId: session.sessionId ?? 'current',
         destroy: async () => {
           session.destroyed = true;
           delete session.userId;
@@ -36,6 +38,7 @@ async function buildTestServer(session: TestSession, rateLimitMax = 10) {
     auth: { login: { rateLimitMax, rateLimitWindow: 60_000 } },
     failedSignIn: { coalesceWindowMinutes: 60 },
   });
+  app.decorate('passwordAttempts', new PasswordAttempts({ rateLimitMax: wrongPasswords, rateLimitWindow: 60_000 }));
   decorateApp(app, 'repos', {
     user: { findById: jest.fn().mockResolvedValue(USER) },
     authAttemptTelemetry: { record },
@@ -91,36 +94,85 @@ describe('POST /auth/reauthenticate', () => {
     await app.close();
   });
 
-  it('is limited like sign-in, and ends the session once the limit is reached', async () => {
+  it('ends the session with the last wrong password it takes, from whatever addresses they come', async () => {
     const session: TestSession = { userId: USER_ID, destroyed: false };
     const { app } = await buildTestServer(session, 2);
-    await app.inject(enter('wrong'));
-    await app.inject(enter('wrong'));
-    const locked = await app.inject(enter('right'));
-    expect(locked.statusCode).toBe(429);
+    await app.inject({ ...enter('wrong'), remoteAddress: '203.0.113.1' });
+    expect(session.destroyed).toBe(false);
+
+    const last = await app.inject({ ...enter('wrong'), remoteAddress: '203.0.113.2' });
+
+    expect(last.statusCode).toBe(401);
+    expect(last.json().error.code).toBe('INVALID_PASSWORD');
     expect(session.destroyed).toBe(true);
+    await app.close();
+  });
+
+  it('checks no password of a session that has no attempts left', async () => {
+    const session: TestSession = { userId: USER_ID, destroyed: false };
+    const { app } = await buildTestServer(session, 10, 1);
+    await app.inject(enter('wrong'));
+    session.userId = USER_ID;
+
+    const response = await app.inject(enter('right'));
+
+    expect(response.statusCode).toBe(429);
     expect(session.reauthAt).toBeUndefined();
     await app.close();
   });
 
-  it('counts the attempts of one person together, from whatever address they come', async () => {
+  it('is limited like sign-in for right passwords too, from whatever addresses they come, and does not end the session', async () => {
     const session: TestSession = { userId: USER_ID, destroyed: false };
-    const { app } = await buildTestServer(session, 2);
-    await app.inject({ ...enter('wrong'), remoteAddress: '203.0.113.1' });
-    await app.inject({ ...enter('wrong'), remoteAddress: '203.0.113.2' });
-    const locked = await app.inject({ ...enter('right'), remoteAddress: '203.0.113.3' });
-    expect(locked.statusCode).toBe(429);
+    const { app, save } = await buildTestServer(session, 2);
+    await app.inject({ ...enter('right'), remoteAddress: '203.0.113.1' });
+    await app.inject({ ...enter('right'), remoteAddress: '203.0.113.2' });
+
+    const third = await app.inject({ ...enter('right'), remoteAddress: '203.0.113.3' });
+
+    expect(third.statusCode).toBe(429);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(session.destroyed).toBe(false);
     await app.close();
   });
 
-  it('does not count one person’s attempts against another behind the same address', async () => {
-    const session: TestSession = { userId: USER_ID, destroyed: false };
+  it.each([
+    ['the same person', USER_ID],
+    ['another person behind the same address', OTHER_USER_ID],
+  ])('does not count the requests of one session against one of %s', async (_whose, userId) => {
+    const session: TestSession = { userId: USER_ID, destroyed: false, sessionId: 'stolen' };
     const { app } = await buildTestServer(session, 2);
     await app.inject(enter('wrong'));
     await app.inject(enter('wrong'));
-    session.userId = OTHER_USER_ID;
-    const other = await app.inject(enter('right'));
-    expect(other.statusCode).toBe(200);
+    Object.assign(session, { userId, sessionId: 'own', destroyed: false });
+
+    const own = await app.inject(enter('right'));
+
+    expect(own.statusCode).toBe(200);
+    expect(session.destroyed).toBe(false);
+    await app.close();
+  });
+
+  it('limits requests without a signed-in person per address', async () => {
+    const session: TestSession = { destroyed: false };
+    const { app } = await buildTestServer(session, 1);
+    await app.inject(enter('right'));
+    session.sessionId = 'next';
+
+    const second = await app.inject(enter('right'));
+
+    expect(second.statusCode).toBe(429);
+    await app.close();
+  });
+
+  it('counts all addresses of an IPv6 network as one', async () => {
+    const { app } = await buildTestServer({ destroyed: false }, 1);
+    await app.inject({ ...enter('right'), remoteAddress: '2001:db8:1:2::1' });
+
+    const neighbour = await app.inject({ ...enter('right'), remoteAddress: '2001:db8:1:2:3::9' });
+    const stranger = await app.inject({ ...enter('right'), remoteAddress: '2001:db8:1:3::1' });
+
+    expect(neighbour.statusCode).toBe(429);
+    expect(stranger.statusCode).toBe(401);
     await app.close();
   });
 });

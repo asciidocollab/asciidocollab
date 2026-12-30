@@ -1,5 +1,11 @@
 import { NodemailerEmailSender, NodemailerEmailSenderConfig } from '../../src/services/nodemailer-email-sender';
 
+// Mock pino so the module-scope logger can be read without writing to stdout.
+jest.mock('pino', () => {
+  const [info, error, debug, warn] = [jest.fn(), jest.fn(), jest.fn(), jest.fn()];
+  return { __esModule: true, default: () => ({ info, error, debug, warn }), __info: info, __error: error, __debug: debug };
+});
+
 // Mock nodemailer to verify transporter creation and send calls
 jest.mock('nodemailer', () => {
   const mockSendMail = jest.fn().mockResolvedValue({ messageId: 'test-message-id' });
@@ -12,6 +18,13 @@ jest.mock('nodemailer', () => {
     createTransport: mockCreateTransport,
   };
 });
+
+const pinoMock = jest.requireMock('pino');
+/** Everything written to the log so far, as text. */
+const logged = (): string => JSON.stringify(
+  [pinoMock.__info, pinoMock.__error, pinoMock.__debug].flatMap((log: jest.Mock) => log.mock.calls),
+  (_key, value: unknown) => (value instanceof Error ? { ...value, message: value.message, stack: value.stack } : value),
+);
 
 function createConfig(overrides: Partial<NodemailerEmailSenderConfig> = {}): NodemailerEmailSenderConfig {
   return {
@@ -126,6 +139,23 @@ describe('NodemailerEmailSender', () => {
         subject: 'Test Subject',
         html: '<p>Test Body</p>',
       });
+    });
+
+    test.each<[string, boolean, jest.Mock, RegExp]>([
+      ['sent', true, jest.fn().mockResolvedValue({ messageId: '<1@example.org>' }), /<1@example\.org>/],
+      ['skipped', false, jest.fn(), /Subject/],
+      ['refused', true, jest.fn().mockRejectedValue(
+        Object.assign(new Error('550 <ana@example.com> unknown'), { code: 'EENVELOPE', rejected: ['ana@example.com'], responseCode: 550 }),
+      ), /EENVELOPE/],
+    ])('logs a mail that was %s without naming the recipient', async (_what, enabled, sendMail, found) => {
+      jest.requireMock('nodemailer').createTransport.mockReturnValue({ sendMail });
+      const sender = new NodemailerEmailSender(createConfig({ enabled }));
+
+      const outcome = await sender.send('ana@example.com', 'Subject', '').catch((error: unknown) => error);
+
+      expect(logged()).toMatch(found);
+      expect(logged()).not.toMatch(/ana@example/);
+      expect(String(outcome)).not.toMatch(/ana@example/);
     });
 
     test('propagates sendMail errors', async () => {
