@@ -63,7 +63,7 @@ COPY --from=pdf-engine-build /engine/.wasm-build /.wasm-build
 # To refresh the digest:
 #   docker pull node:24-alpine && docker image inspect node:24-alpine \
 #     --format '{{index .RepoDigests 0}}'
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # corepack activates the pnpm version pinned in the root package.json.
