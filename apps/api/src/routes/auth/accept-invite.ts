@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { AcceptUserInvitationUseCase } from '@asciidocollab/domain';
 import type { AcceptInviteDto, AuthErrorResponseDto } from '@asciidocollab/shared';
+import { ensureDemoProjectMembership } from '../../bootstrap/demo-project';
 import { startSession } from '../../lib/start-session';
 
 /** Registers the accept invite route on the Fastify instance. */
@@ -88,6 +89,13 @@ export async function acceptInviteRoute(app: FastifyInstance): Promise<void> {
         error: { code: 'UNAUTHORIZED', message: 'Your account was changed. Sign in to continue.' },
       } satisfies AuthErrorResponseDto);
     }
+
+    // The new person is signed in without passing through /auth/login, which gives everybody else
+    // access to the demo project.
+    await ensureDemoProjectMembership(
+      { repos: { project: request.server.repos.project, projectMember: request.server.repos.projectMember }, logger: request.log },
+      result.value.userId.value,
+    );
 
     return reply.status(201).send({ message: 'Account created' });
   });
