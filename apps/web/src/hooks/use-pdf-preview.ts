@@ -28,6 +28,7 @@ import {
   type MermaidPrerenderer,
   type MermaidPrerenderResult,
 } from '@/lib/pdf/prerender-mermaid';
+import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { documentTextOf } from '@/lib/pdf/document-text';
 
 /**
@@ -70,7 +71,7 @@ function resolveSnapshot(source: PreviewSnapshotSource): ProjectSnapshot | null 
 }
 
 /** What a pre-pass that failed contributes: nothing to pre-seed, and no reason to stop the render. */
-const NO_PRERENDERED_ASSETS: MermaidPrerenderResult = { assets: [], diagnostics: [], aborted: false };
+const NO_PRERENDERED_ASSETS: MermaidPrerenderResult = { assets: [], configs: new Map(), diagnostics: [], aborted: false };
 
 /** Configuration for the live PDF preview hook. */
 export interface UsePdfPreviewOptions {
@@ -107,6 +108,8 @@ export interface UsePdfPreviewOptions {
    * that looks correct and is not. Omit when the caller has no project context.
    */
   extensions?: PdfExtensionBundle;
+  /** Reads the configuration files that mermaid diagrams ask for. A change in one takes a new snapshot to show. */
+  readFile?: ReadProjectFile;
 }
 
 /** Return value of {@link usePdfPreview}, shaped for the PDF preview panel. */
@@ -175,6 +178,7 @@ export function usePdfPreview({
   changedPaths,
   prerenderer,
   extensions,
+  readFile,
 }: UsePdfPreviewOptions): UsePdfPreviewResult {
   const [pdf, setPdf] = useState<Blob | undefined>(undefined);
   const [isRendering, setIsRendering] = useState(false);
@@ -189,6 +193,8 @@ export function usePdfPreview({
   // CURRENT bundle. A bundle arriving while a render was already queued must not send stale sources.
   const extensionsReference = useRef(extensions);
   extensionsReference.current = extensions;
+  const readFileReference = useRef(readFile);
+  readFileReference.current = readFile;
 
   // The changed-path delta is read lazily at render time so supplying it never independently triggers
   // a render — the snapshot's identity change is the sole render trigger, matching the editor's flow.
@@ -312,7 +318,7 @@ export function usePdfPreview({
     // below like a failure of the pre-pass itself.
     const prerendering = (() => {
       try {
-        return prerenderer.prerender(documentTextOf(pending).text, { signal: controller.signal, attributes: pending.attributes });
+        return prerenderer.prerender(documentTextOf(pending).text, { signal: controller.signal, attributes: pending.attributes, readFile: readFileReference.current });
       } catch (error) {
         return Promise.reject(error);
       }
@@ -336,6 +342,7 @@ export function usePdfPreview({
           optimize: PREVIEW_OPTIMIZE,
           ...(delta === undefined ? {} : { changedPaths: delta }),
           ...(prerendered.assets.length > 0 ? { generatedAssets: prerendered.assets } : {}),
+          ...(prerendered.configs.size > 0 ? { diagramConfigs: prerendered.configs } : {}),
           ...(extensionsReference.current === undefined
             ? {}
             : { extensions: extensionsReference.current }),

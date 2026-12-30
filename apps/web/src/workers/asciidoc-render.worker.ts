@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidThemes } from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidSettings, type MermaidSettings } from '@asciidocollab/asciidoc-core';
 import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
 import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
@@ -138,8 +138,8 @@ interface DiagramBlock {
   source: string;
   /** The block's line in the assembled document. */
   line: number;
-  /** The theme the block's `theme` attribute asks for, or else the document's `:mermaid-theme:`. */
-  theme: string | undefined;
+  /** How a mermaid diagram is to be drawn: what the block's attributes ask for, or else the document's. */
+  settings: MermaidSettings;
 }
 
 /** Escape a raw diagram source for inert placement as element text content. */
@@ -182,8 +182,10 @@ function escapeHtmlAttribute(value: string): string {
  * source is preserved (escaped text) so a later re-render re-derives the SVG rather than nesting.
  */
 function buildDiagramPlaceholder(diagram: DiagramBlock): string {
-  const theme = diagram.theme ? ` data-diagram-theme="${escapeHtmlAttribute(diagram.theme)}"` : '';
-  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}${theme}>${escapeHtmlText(diagram.source)}</div>`;
+  const { theme, config } = diagram.settings;
+  const settings =
+    (theme ? ` data-diagram-theme="${escapeHtmlAttribute(theme)}"` : '') + (config ? ` data-diagram-config="${escapeHtmlAttribute(config)}"` : '');
+  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}${settings}>${escapeHtmlText(diagram.source)}</div>`;
 }
 
 /**
@@ -1175,12 +1177,16 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         // `getSource` is a Block (listing/literal) method, not on the AbstractBlock the walk is typed as.
         const rawSource: unknown =
           'getSource' in block && typeof block.getSource === 'function' ? block.getSource() : '';
-        const theme: unknown = engine === 'mermaid' ? block.getAttribute('theme') : undefined;
+        const settings: MermaidSettings = {};
+        for (const name of engine === 'mermaid' ? (['theme', 'config'] as const) : []) {
+          const value: unknown = block.getAttribute(name);
+          if (typeof value === 'string') settings[name] = value;
+        }
         diagramBlocks.push({
           id: diagramId,
           engine,
           line: lineNumber,
-          theme: typeof theme === 'string' ? theme : undefined,
+          settings,
           origin: originOf(startLine),
           source: typeof rawSource === 'string' ? rawSource : String(rawSource ?? ''),
         });
@@ -1239,8 +1245,8 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's
     // own `data-source-line` is authoritative and no leftover diagram id is decorated.
     const mermaidBlocks = diagramBlocks.filter(({ engine }) => engine === 'mermaid');
-    const themes = mermaidThemes(source, buildAssemblerSeed(attributes), mermaidBlocks);
-    for (const [index, block] of mermaidBlocks.entries()) block.theme = themes[index];
+    const settings = mermaidSettings(source, buildAssemblerSeed(attributes), mermaidBlocks);
+    for (const [index, block] of mermaidBlocks.entries()) block.settings = settings[index];
     for (const diagram of diagramBlocks) {
       html = replaceElementById(html, diagram.id, buildDiagramPlaceholder(diagram));
     }

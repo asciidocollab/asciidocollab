@@ -19,11 +19,13 @@
 
 import {
   apiAttributeSeed,
-  mermaidThemes,
+  mermaidSettings,
   PDF_RENDER_INTRINSIC_ATTRIBUTES,
   renderedLines,
   renderGatingAttributes,
+  readMermaidConfig,
   type MermaidBlock,
+  type MermaidSettings,
 } from '@asciidocollab/asciidoc-core';
 
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
@@ -101,6 +103,7 @@ const LINE_SPAN_FILLER = '//';
 
 const DIAGNOSTIC_DIAGRAM_UNSUPPORTED: DiagnosticCode = 'diagram-unsupported';
 const DIAGNOSTIC_RASTERIZED: DiagnosticCode = 'unsupported-image';
+const DIAGNOSTIC_MALFORMED: DiagnosticCode = 'malformed-diagram';
 const DIAGNOSTIC_REMOTE_SKIPPED: DiagnosticCode = 'remote-skipped';
 
 /**
@@ -372,12 +375,35 @@ interface BlockAttributes {
   readonly params: Record<string, string>;
 }
 
-/** One attribute of a list. Quotes hold a comma only where they begin the value, as in Asciidoctor. */
-const ATTRIBUTE_RE = /(?:[^,="']*=)?\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')[^,]*|[^,]+/g;
+/** What is in quotes, with the quotes. */
+const QUOTED_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/y;
 
-/** The attributes of a list, without the blanks around them. */
+/** The attributes of a list, without the blanks around them. Quotes hold a comma only where they begin a value, as in Asciidoctor. */
 function splitAttributes(list: string): string[] {
-  return (list.match(ATTRIBUTE_RE) ?? []).map((part) => part.trim()).filter((part) => part.length > 0);
+  const attributes: string[] = [];
+  let start = 0;
+  // Whether a value begins here: after a comma or the first `=`, and the blanks that follow it.
+  let isBeginning = true;
+  let hasName = false;
+  for (let at = 0; at <= list.length; at += 1) {
+    const character = list[at];
+    if (character === ',' || character === undefined) {
+      attributes.push(list.slice(start, at).trim());
+      start = at + 1;
+      isBeginning = true;
+      hasName = false;
+    } else if (character === '=' && !hasName) {
+      isBeginning = true;
+      hasName = true;
+    } else if (isBeginning && (character === '"' || character === "'")) {
+      QUOTED_RE.lastIndex = at;
+      at += (QUOTED_RE.exec(list)?.[0].length ?? 1) - 1;
+      isBeginning = false;
+    } else if (character.trim() !== '') {
+      isBeginning = false;
+    }
+  }
+  return attributes.filter((attribute) => attribute !== '');
 }
 
 /** What may stand among the attribute lines above a block: a title, a comment or a blank line. */
@@ -389,10 +415,21 @@ const COMMENT_FENCE_RE = /^\/{4,}\s*$/;
 /** A line that sets or unsets a document attribute. */
 const ATTRIBUTE_ENTRY_RE = /^:!?\w[^:]*:(?:\s|$)/;
 
-/** Reads a document line by line, and keeps the theme that the attribute lines so far give the block that follows. */
-class ThemeAbove {
-  /** The value of the last `theme` attribute, as written. */
-  theme: string | undefined;
+/** What an attribute line asks for a mermaid block, as written. */
+function writtenSettings(line: string): MermaidSettings {
+  const settings: MermaidSettings = {};
+  for (const part of splitAttributes(BLOCK_ATTR_RE.exec(line)?.[1] ?? '')) {
+    const equals = part.indexOf('=');
+    const name = part.slice(0, Math.max(equals, 0)).trim();
+    if (name === 'theme' || name === 'config') settings[name] = part.slice(equals + 1).trim();
+  }
+  return settings;
+}
+
+/** Reads a document line by line, and keeps what the attribute lines so far ask for the mermaid block that follows. */
+class SettingsAbove {
+  /** The last value of each attribute, as written. */
+  settings: MermaidSettings = {};
   private comment: string | undefined;
   private isInEntry = false;
 
@@ -406,16 +443,15 @@ class ThemeAbove {
     } else if (COMMENT_FENCE_RE.test(line)) {
       this.comment = line.trimEnd();
     } else if (BLOCK_METADATA_RE.test(line)) {
-      const own = splitAttributes(BLOCK_ATTR_RE.exec(line)?.[1] ?? '').findLast((part) => /^theme\s*=/.test(part));
-      if (own !== undefined) this.theme = own.slice(own.indexOf('=') + 1).trim();
+      this.settings = { ...this.settings, ...writtenSettings(line) };
     } else {
-      this.theme = undefined;
+      this.settings = {};
     }
   }
 
   /** Passes over a block that starts with this line. */
   pass(line: string | undefined): void {
-    if (line !== undefined && this.comment === undefined) this.theme = undefined;
+    if (line !== undefined && this.comment === undefined) this.settings = {};
   }
 }
 
@@ -469,6 +505,19 @@ export interface RenderableBlock {
   readonly params: Record<string, string>;
   /** 1-based line of the block's attribute line (or the inline macro's line), for diagnostics. */
   readonly line: number;
+  /** The configuration file that a mermaid diagram asks for, as written: its text belongs in the params, see {@link withDiagramConfig}. */
+  readonly config?: string;
+}
+
+/**
+ * The params of a diagram with the text of its configuration file, which is part of its content address too.
+ *
+ * @param parameters - The params of the block.
+ * @param text - What is in the file, or `undefined` when the diagram has none that can be used.
+ * @returns The params to draw and hash the diagram with.
+ */
+export function withDiagramConfig(parameters: Readonly<Record<string, string>>, text: string | undefined): Readonly<Record<string, string>> {
+  return text === undefined ? parameters : { ...parameters, config: text };
 }
 
 /**
@@ -485,6 +534,8 @@ interface ScannedBlock {
   readonly originalBlock: readonly string[];
   /** The block-title caption (`.Some caption`) on the line immediately above, if any. */
   readonly title?: string;
+  /** The configuration file that a mermaid diagram asks for, as written. */
+  config?: string;
 }
 
 /** An inline math macro located on a prose line, with the span the stage splices over. */
@@ -593,8 +644,8 @@ function* scanLines(text: string): Generator<ScanEvent> {
 }
 
 /**
- * {@link scanLines}, with the theme of each mermaid diagram among its params: the diagram is drawn with it,
- * so it is part of the content address too.
+ * {@link scanLines}, with what each mermaid diagram asks for. Its theme is among its params: the diagram is
+ * drawn with it, so it is part of the content address too.
  */
 function scanDocument(text: string, attributes: Readonly<Record<string, string>>): ScanEvent[] {
   const events = [...scanLines(text)];
@@ -602,8 +653,8 @@ function scanDocument(text: string, attributes: Readonly<Record<string, string>>
 
   const start = renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes));
   const lines = renderedLines(text, start);
-  const above = new ThemeAbove();
-  const mermaid: Array<MermaidBlock & Pick<ScannedBlock, 'params'>> = [];
+  const above = new SettingsAbove();
+  const mermaid: Array<MermaidBlock & { readonly block: ScannedBlock }> = [];
   let index = 0;
   for (const event of events) {
     if (event.kind === 'prose') {
@@ -613,15 +664,17 @@ function scanDocument(text: string, attributes: Readonly<Record<string, string>>
     }
     if (event.kind === 'block' && event.block.notation === MERMAID_NOTATION) {
       above.read(lines[index]);
-      mermaid.push({ line: event.block.line, theme: above.theme, params: event.block.params });
+      mermaid.push({ line: event.block.line, settings: above.settings, block: event.block });
     }
     above.pass(lines[index]);
     index += event.kind === 'block' ? event.block.originalBlock.length : event.lines.length;
   }
-  const themes = mermaidThemes(text, start, mermaid);
-  for (const [position, { params }] of mermaid.entries()) {
-    const theme = themes[position];
-    if (theme !== undefined) params.theme = theme;
+  for (const [position, { theme, config }] of mermaidSettings(text, start, mermaid).entries()) {
+    const { block } = mermaid[position];
+    if (theme !== undefined) block.params.theme = theme;
+    // The path says nothing about the drawing: what is in the file does, which `withDiagramConfig` adds.
+    delete block.params.config;
+    if (config) block.config = config;
   }
   return events;
 }
@@ -639,11 +692,11 @@ export function detectRenderableBlocks(text: string, attributes: Readonly<Record
   const blocks: RenderableBlock[] = [];
   for (const event of scanDocument(text, attributes)) {
     if (event.kind === 'block') {
-      const { category, notation, source, params, line } = event.block;
+      const { category, notation, source, params, line, config } = event.block;
       if (category === 'diagram-unsupported') {
         continue;
       }
-      blocks.push({ category, notation, kind: 'block', source, params, line });
+      blocks.push({ category, notation, kind: 'block', source, params, line, ...(config !== undefined && { config }) });
     } else if (event.kind === 'prose') {
       for (const match of event.matches) {
         blocks.push(match.block);
@@ -937,6 +990,17 @@ async function handleBlock(
     return block.originalBlock;
   }
 
+  const configText = block.config === undefined ? undefined : context.request.diagramConfigs?.get(block.config);
+  if (block.config !== undefined && (configText === undefined || readMermaidConfig(configText) === undefined)) {
+    context.diagnostics.report({
+      severity: SEVERITY_WARNING,
+      code: DIAGNOSTIC_MALFORMED,
+      resource,
+      location: { path: resource, line: block.line },
+      message: `The configuration file "${block.config}" ${configText === undefined ? 'cannot be read' : 'holds no JSON object'}; the diagram was drawn without it.`,
+    });
+  }
+
   const altText = deriveAltText({
     category: block.category,
     notation: block.notation,
@@ -949,7 +1013,7 @@ async function handleBlock(
     {
       shim,
       source: block.source,
-      params: block.params,
+      params: withDiagramConfig(block.params, configText),
       category: block.category,
       resource,
       line: block.line,

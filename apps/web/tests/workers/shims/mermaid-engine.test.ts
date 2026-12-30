@@ -198,6 +198,21 @@ describe('drawMermaid', () => {
     expect(together).toEqual(alone);
   });
 
+  it('draws with the settings of a configuration file, which come before the theme and after those of the diagram', async () => {
+    const source = 'flowchart LR\n  A --> B';
+    const look = (theme?: string, config?: object, text = source): Promise<string> =>
+      drawMermaid('test', text, buildPreviewMermaidConfig(theme, config && JSON.stringify(config)));
+    const plain = await look();
+    const forest = await look('forest');
+
+    expect(await look('dark', { theme: 'forest' })).toBe(forest);
+    expect(await look(undefined, { theme: 'forest' }, `%%{init: {"theme": "dark"}}%%\n${source}`)).not.toContain('#cde498');
+    expect(await look(undefined, { theme: 'base', themeVariables: { primaryColor: '#fedcba' } })).toContain('#fedcba');
+    expect(await look(undefined, { theme: 'no such theme', flowchart: 3, unknown: {} })).toContain('</svg>');
+    // No diagram keeps the settings of the one before it.
+    expect(await look()).toBe(plain);
+  });
+
   it('draws every theme, and lets the diagram choose another one', async () => {
     const source = 'sequenceDiagram\n  A->>B: x';
     const names = ['default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark', 'redux', 'redux-dark', 'redux-color', 'redux-dark-color', 'classic', 'classic-dark'];

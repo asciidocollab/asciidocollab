@@ -102,6 +102,11 @@ export interface RenderRequest {
    */
   readonly generatedAssets?: readonly GeneratedAsset[];
   /**
+   * The configuration files that the document's mermaid diagrams ask for: the text of each, by its path as the
+   * document writes it. One that could not be read is left out, and the diagram is drawn without it.
+   */
+  readonly diagramConfigs?: ReadonlyMap<string, string>;
+  /**
    * What the worker needs to turn {@link ProjectSnapshot.enabledExtensions} into loadable code.
    *
    * Carried on the REQUEST rather than held as worker state, deliberately. Worker state would have to

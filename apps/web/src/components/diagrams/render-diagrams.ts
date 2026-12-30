@@ -24,8 +24,10 @@
 //   drive deterministically under jsdom, so they sit behind a `deps` seam; the default wires the real
 //   engines (only exercisable in a real browser/worker, verified by e2e).
 
+import { readMermaidConfig } from '@asciidocollab/asciidoc-core';
 import createDOMPurify from 'dompurify';
 
+import { readDiagramConfig, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
 import { drawMermaid } from '@/workers/shims/mermaid-engine';
 import { createVegaShim } from '@/workers/shims/vega';
@@ -53,8 +55,8 @@ export const FAILED_ATTRIBUTE = 'data-diagram-failed';
 /** The worker-emitted placeholder for a native diagram block. */
 const PLACEHOLDER_SELECTOR = `.${PLACEHOLDER_CLASS}`;
 
-/** Why a single diagram could not be rendered natively; every code is non-fatal (skip + warn). */
-export type DiagramWarningCode = 'remote-resource-blocked' | 'render-failed' | 'unsupported-engine';
+/** What went wrong with a single diagram; every code is non-fatal. With `config-unusable` it is drawn, without its configuration file. */
+export type DiagramWarningCode = 'remote-resource-blocked' | 'render-failed' | 'unsupported-engine' | 'config-unusable';
 
 /** A per-diagram non-fatal warning surfaced to the caller (the render itself never aborts). */
 export interface DiagramWarning {
@@ -62,7 +64,7 @@ export interface DiagramWarning {
   engine: string;
   /** The block's 1-based source line (`data-source-line`), or null when absent/unparseable. */
   sourceLine: number | null;
-  /** The reason the diagram was skipped. */
+  /** What went wrong. */
   code: DiagramWarningCode;
   /** A human-readable explanation (stays in the browser — never sent anywhere). */
   message: string;
@@ -82,8 +84,11 @@ export interface RenderDiagramsResult {
   warnings: DiagramWarning[];
 }
 
-/** A native on-screen renderer for one engine: inert source string → SVG markup string. Only mermaid has themes. */
-export type DiagramRenderer = (source: string, theme?: string) => Promise<string>;
+/**
+ * A native on-screen renderer for one engine: inert source string → SVG markup string. Only mermaid has
+ * themes and configuration files, which it gets as text.
+ */
+export type DiagramRenderer = (source: string, theme?: string, config?: string) => Promise<string>;
 
 /**
  * The injectable engine seams. Each renderer turns an inert source string into an SVG string; the
@@ -104,6 +109,8 @@ export interface DiagramRenderDeps {
    * @returns The sanitized SVG markup.
    */
   sanitizeSvg: (svg: string) => string;
+  /** Reads the configuration files that diagrams ask for. Without it there are none. */
+  readFile?: ReadProjectFile;
 }
 
 /** Decode a shim's SVG asset bytes back to a string, rejecting a non-SVG or failed output. */
@@ -119,9 +126,9 @@ const MERMAID_RENDER_ID = 'adc-diagram-mermaid-render';
 let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
-const defaultRenderMermaid: DiagramRenderer = (source, theme) => {
+const defaultRenderMermaid: DiagramRenderer = (source, theme, config) => {
   mermaidRenderSequence += 1;
-  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig(theme));
+  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig(theme, config));
 };
 
 /** Drives the real Vega engine (via its remote-blocking shim); only runnable in a browser/worker. */
@@ -248,6 +255,23 @@ function remoteResourceOf(engine: string, source: string): string | null {
   return findRemoteUrl(spec);
 }
 
+/** The text of the configuration file that each placeholder was last drawn with, or is being drawn with. */
+const configTexts = new WeakMap<HTMLElement, string | undefined>();
+
+/** The text of a diagram's configuration file, if it asks for one that can be used, or else why it cannot. */
+async function configOf(path: string | undefined, readFile?: ReadProjectFile): Promise<{ text?: string; problem?: string }> {
+  if (path === undefined) return {};
+  let text: string | undefined;
+  try {
+    text = readFile && (await readDiagramConfig(path, readFile));
+  } catch (error) {
+    return { problem: messageOf(error) };
+  }
+  if (text === undefined) return { problem: `the project has no configuration file "${path}"` };
+  if (readMermaidConfig(text) === undefined) return { problem: `the configuration file "${path}" holds no JSON object` };
+  return { text };
+}
+
 /**
  * Whether a placeholder already holds a drawing of the source it is currently showing.
  *
@@ -262,11 +286,14 @@ function remoteResourceOf(engine: string, source: string): string | null {
  * offered to the engine again: without that, one transient failure would be frozen on screen for the
  * rest of the session.
  *
+ * The configuration file is no part of the page, so a change in it is told by its text.
+ *
  * @param placeholder - The placeholder to inspect.
+ * @param config - The text of its configuration file, if it has one.
  * @returns True when there is nothing left to draw.
  */
-function alreadyDrawn(placeholder: HTMLElement): boolean {
-  if (placeholder.hasAttribute(FAILED_ATTRIBUTE)) return false;
+function alreadyDrawn(placeholder: HTMLElement, config: string | undefined): boolean {
+  if (placeholder.hasAttribute(FAILED_ATTRIBUTE) || configTexts.get(placeholder) !== config) return false;
   return placeholder.querySelector(`.${OUTPUT_CLASS}`) !== null;
 }
 
@@ -345,12 +372,17 @@ export async function renderDiagrams(
 
   const placeholders = container.querySelectorAll<HTMLElement>(PLACEHOLDER_SELECTOR);
   for (const placeholder of placeholders) {
-    if (alreadyDrawn(placeholder)) {
+    const engine = placeholder.dataset.diagramEngine ?? '';
+    const sourceLine = sourceLineOf(placeholder);
+    const configPath = placeholder.dataset.diagramConfig;
+    const { text: config, problem } = await configOf(configPath, resolved.readFile);
+    if (problem !== undefined) {
+      warnings.push({ engine, sourceLine, code: 'config-unusable', message: `drawn without its configuration: ${problem}` });
+    }
+    if (alreadyDrawn(placeholder, config)) {
       preserved += 1;
       continue;
     }
-    const engine = placeholder.dataset.diagramEngine ?? '';
-    const sourceLine = sourceLineOf(placeholder);
     const source = readSource(placeholder);
 
     const renderer = rendererForEngine(engine, resolved);
@@ -369,11 +401,16 @@ export async function renderDiagrams(
     }
 
     const theme = placeholder.dataset.diagramTheme;
+    configTexts.set(placeholder, config);
     // The document may change while a diagram is drawn. The pass that follows the change draws it then.
     const isOutdated = (): boolean =>
-      readSource(placeholder) !== source || placeholder.dataset.diagramTheme !== theme || placeholder.dataset.diagramEngine !== engine;
+      readSource(placeholder) !== source ||
+      placeholder.dataset.diagramTheme !== theme ||
+      placeholder.dataset.diagramEngine !== engine ||
+      placeholder.dataset.diagramConfig !== configPath ||
+      configTexts.get(placeholder) !== config;
     try {
-      const svg = await renderer(source, theme);
+      const svg = await renderer(source, theme, config);
       if (isOutdated()) continue;
       injectRendered(placeholder, source, resolved.sanitizeSvg(svg));
       rendered += 1;

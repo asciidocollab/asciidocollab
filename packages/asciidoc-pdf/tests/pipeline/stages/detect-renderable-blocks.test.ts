@@ -200,6 +200,15 @@ describe('detectRenderableBlocks', () => {
     expect(detectRenderableBlocks(text)[0].params.theme).toBe(theme);
   });
 
+  it('names the configuration file of a mermaid diagram, which is no part of its params', () => {
+    const text = [':mermaid-config: all.json\n', block('mermaid'), `[config=above.json]\n${block('mermaid')}`, block('mermaid,config="own, too.json"'), block('mermaid,config=')].join('\n');
+    const blocks = detectRenderableBlocks(text);
+
+    expect(blocks.map(({ config }) => config)).toEqual(['all.json', 'above.json', 'own, too.json', undefined]);
+    for (const { params } of blocks) expect(params).not.toHaveProperty('config');
+    expect(detectRenderableBlocks(block('graphviz,config=a.json'))[0]).toMatchObject({ params: { config: 'a.json' } });
+  });
+
   it('returns block and inline renderables in document order, excluding unsupported and verbatim', () => {
     const blocks = detectRenderableBlocks(REPRESENTATIVE_DOCUMENT);
 

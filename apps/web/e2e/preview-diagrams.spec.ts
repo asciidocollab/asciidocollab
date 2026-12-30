@@ -121,4 +121,21 @@ test.describe('preview diagram (mermaid) rendering', () => {
     // A dark theme brings the background that its light lines need.
     await expect(page.getByTestId('asciidoc-output').locator('.adc-diagram-output > svg > rect:first-child')).toHaveCount(1);
   });
+
+  test('draws a mermaid diagram with its configuration file, and says when there is none', async ({ page }) => {
+    await createAdocFile(page, projectId, 'look.json', '{"theme": "base", "themeVariables": {"primaryColor": "#fedcba"}}');
+    await createAdocFile(page, projectId, 'configs.adoc', ['= Configs', '', ...diagram('mermaid,config=look.json'), ...diagram('mermaid,config=gone.json')].join('\n'));
+    await setMainFile(page, projectId, await fileId(page, projectId, 'configs.adoc'));
+
+    await openProject(page, projectId);
+    await openFile(page, 'configs.adoc');
+    await waitCollabSynced(page);
+    await expandPreview(page);
+
+    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
+    await expect(nodes).toHaveCount(2, { timeout: 45_000 });
+    await expect(nodes.first()).toHaveAttribute('fill', '#fedcba');
+    await expect(nodes.last()).not.toHaveAttribute('fill', '#fedcba');
+    await expect(page.getByText(/no configuration file "gone\.json"/)).toBeVisible();
+  });
 });

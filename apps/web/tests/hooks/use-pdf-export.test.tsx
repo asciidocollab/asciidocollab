@@ -72,6 +72,8 @@ const MERMAID_ASSET: GeneratedAsset = {
   altText: '',
 };
 
+const readFile = async (): Promise<string> => '{}';
+
 /** A deterministic pre-pass that resolves to a fixed result — no real (DOM-bound) mermaid render. */
 function fakePrerenderer(
   result: MermaidPrerenderResult,
@@ -309,6 +311,7 @@ describe('usePdfExport', () => {
   it('renders the document mermaid diagrams before posting the request and attaches them as assets', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -322,9 +325,21 @@ describe('usePdfExport', () => {
     expect(lastRenderRequest().generatedAssets).toEqual([MERMAID_ASSET]);
   });
 
+  it('has the configuration files of the diagrams read, and sends their text along', async () => {
+    const configs = new Map([['a.json', '{}']]);
+    const { prerenderer, prerender } = fakePrerenderer({ assets: [], configs, diagnostics: [], aborted: false });
+    const { result } = renderExport({ createPrerenderer: () => prerenderer, readFile });
+
+    await exportAndSettle(result.current.exportPdf, SNAPSHOT);
+
+    expect(prerender.mock.calls[0][1]).toMatchObject({ readFile });
+    expect(lastRenderRequest().diagramConfigs).toBe(configs);
+  });
+
   it('surfaces the diagram phase for the pre-pass before the worker reports progress', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -339,6 +354,7 @@ describe('usePdfExport', () => {
   it('carries pre-pass diagnostics into the export diagnostics, ahead of the worker diagnostics', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [{ line: 7, message: 'Parse error on line 1.' }],
       aborted: false,
     });
@@ -385,6 +401,7 @@ describe('usePdfExport', () => {
   it('preserves a pre-pass remote-skip warning severity and code in the export diagnostics', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [
         {
           line: 4,
@@ -414,6 +431,7 @@ describe('usePdfExport', () => {
   it('renders the render-root file mermaid diagrams, not the open file, when they differ', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -443,6 +461,7 @@ describe('usePdfExport', () => {
   it('scans the diagrams of included files, and reports one against the file it is written in', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [{ line: 6, message: 'Parse error.' }],
       aborted: false,
     });
@@ -468,6 +487,7 @@ describe('usePdfExport', () => {
   it('records pre-pass diagnostics against the render-root path when the open file differs', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [{ line: 3, message: 'Parse error.' }],
       aborted: false,
     });
@@ -496,7 +516,7 @@ describe('usePdfExport', () => {
   });
 
   it('drops a superseded export result: no download, and its diagnostics never overwrite the latest', async () => {
-    const { prerenderer } = fakePrerenderer({ assets: [], diagnostics: [], aborted: false });
+    const { prerenderer } = fakePrerenderer({ assets: [], configs: new Map(), diagnostics: [], aborted: false });
     const { result } = renderExport({ createPrerenderer: () => prerenderer });
 
     await exportAndSettle(result.current.exportPdf, SNAPSHOT);
@@ -539,6 +559,7 @@ describe('usePdfExport', () => {
   it('omits generatedAssets and exports normally when the document has no mermaid diagrams', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });

@@ -38,6 +38,14 @@ export interface ProjectAuxiliaryTextCache {
    */
   loadAuxiliaryFile: (path: string) => Promise<boolean>;
   /**
+   * Reads any text file of the project, and keeps it current from then on: `auxiliaryVersion` counts its changes.
+   *
+   * @param path - Its project path.
+   * @returns Its text, or `undefined` when the project has no such file.
+   * @throws {Error} When the file, or the list of files, cannot be loaded.
+   */
+  readAuxiliaryFile: (path: string) => Promise<string | undefined>;
+  /**
    * Fetches the files a theme extends, from its text as it is being typed. The stored text of a theme
    * needs no such call.
    *
@@ -155,6 +163,11 @@ export function useProjectAuxiliaryTextCache(
     return hasArrived;
   }, []);
 
+  const readAuxiliaryFile = useCallback(async (path: string) => {
+    if ((await whenAuxiliaryFilesLoaded()) === undefined) throw new Error("The project's file list could not be loaded.");
+    return cache.current.readFile(path);
+  }, [whenAuxiliaryFilesLoaded]);
+
   const loadThemeParents = useCallback(async (path: string, text: string) => {
     const target = cache.current;
     const { changed, unread } = await target.loadParents(path, text);
@@ -163,5 +176,5 @@ export function useProjectAuxiliaryTextCache(
   }, []);
 
   const projectPaths = listed?.projectId === projectId ? listed.paths : undefined;
-  return { getAuxiliaryFiles, auxiliaryVersion, projectPaths, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents };
+  return { getAuxiliaryFiles, auxiliaryVersion, projectPaths, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, readAuxiliaryFile, loadThemeParents };
 }

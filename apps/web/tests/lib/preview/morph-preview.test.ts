@@ -318,13 +318,13 @@ describe('morphPreview', () => {
     expect(container.querySelector<HTMLElement>('.adc-diagram')?.dataset['diagramEngine']).toBe('graphviz');
   });
 
-  it('redraws a diagram whose theme changed', () => {
+  it.each([['theme', 'forest'], ['config', 'a.json']])('redraws a diagram whose %s changed', (name, value) => {
     const { container } = mount(drawnDiagram(3, 'graph TD; A-->B'));
-    const themed = `<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-theme="forest"${provenance(3)}>graph TD; A-->B</div>`;
+    const themed = `<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-${name}="${value}"${provenance(3)}>graph TD; A-->B</div>`;
 
     expect(morphPreview(container, incomingFragment(themed)).diagramsSkipped).toBe(0);
     expect(container.querySelector('.adc-diagram-output')).toBeNull();
-    expect(container.querySelector<HTMLElement>('.adc-diagram')?.dataset['diagramTheme']).toBe('forest');
+    expect(container.querySelector('.adc-diagram')?.getAttribute(`data-diagram-${name}`)).toBe(value);
   });
 
   it('keeps typeset block math whose expression is unchanged', () => {

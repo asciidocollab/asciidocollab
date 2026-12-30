@@ -131,6 +131,10 @@ flowchart LR
   Write --> Review --> Export
 ----
 
+`[mermaid,theme=forest]` draws one Mermaid diagram with another theme, and
+`[mermaid,config=mermaid.json]` with the settings in a JSON file of your project.
+For the whole document, set `:mermaid-theme:` or `:mermaid-config:` in the header.
+
 === Other useful blocks
 
 An `[example]` block frames a worked illustration:

@@ -56,6 +56,16 @@ describe('useProjectAuxiliaryTextCache', () => {
     expect(result.current.auxiliaryVersion).toBe(before + 1);
   });
 
+  it('reads any file of the project once the list of files is there, and fails without the list', async () => {
+    jest.mocked(fetchProjectFileTree).mockReset().mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(tree());
+    mockContent.mockReset().mockResolvedValue('page: {}\n');
+    const { result } = renderHook(() => useProjectAuxiliaryTextCache('p1', 0, null));
+
+    await act(async () => expect(result.current.readAuxiliaryFile('colors.yml')).rejects.toThrow("The project's file list could not be loaded."));
+    await act(async () => expect(await result.current.readAuxiliaryFile('colors.yml')).toBe('page: {}\n'));
+    await act(async () => expect(await result.current.readAuxiliaryFile('none.json')).toBeUndefined());
+  });
+
   it('takes the list of files that is known when it could not read one itself, and keeps its own otherwise', async () => {
     jest.mocked(fetchProjectFileTree).mockReset().mockRejectedValue(new Error('offline'));
     mockContent.mockReset().mockResolvedValue('page: {}\n');

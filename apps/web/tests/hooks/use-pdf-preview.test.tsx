@@ -445,6 +445,20 @@ describe('usePdfPreview', () => {
     }
   });
 
+  it('sends the text of the configuration files that the diagrams ask for', async () => {
+    const text = mermaidDocument('B').replace('[mermaid]', '[mermaid,config=a.json]');
+    const readFile = jest.fn(async () => '{"theme":"dark"}');
+    renderHook(() =>
+      usePdfPreview({ snapshot: makeSnapshot({ 'main.adoc': text }), isEnabled: true, prerenderer: makePrerenderer(), readFile }),
+    );
+
+    act(() => jest.advanceTimersByTime(200));
+    await flushPrepass();
+
+    expect(readFile).toHaveBeenCalledWith('a.json');
+    expect(renderCalls(lastWorker())[0]!.request.diagramConfigs).toEqual(new Map([['a.json', '{"theme":"dark"}']]));
+  });
+
   it('attaches the mermaid pre-pass assets to the preview render request', async () => {
     const document = mermaidDocument('B');
     renderHook(() =>

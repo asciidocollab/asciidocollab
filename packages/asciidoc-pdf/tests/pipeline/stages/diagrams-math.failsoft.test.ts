@@ -252,3 +252,20 @@ describe('createDiagramsMathStage fail-soft across mixed block failures', () => 
     expect(result.rasterFallbacks).toBe(0);
   });
 });
+
+describe('the configuration file of a mermaid diagram', () => {
+  it('goes to the renderer as text, and is reported when it cannot be used', async () => {
+    const render = renderMock(async () => okSvg());
+    const text = ['good', 'gone', 'broken'].map((name) => `[mermaid,config=${name}.json]\n----\ngraph TD; ${name}\n----\n`).join('\n');
+    const { ctx } = makeContext(text, [fakeShim('diagram', 'mermaid', render)]);
+    const diagramConfigs = new Map([['good.json', '{"theme":"dark"}'], ['broken.json', 'theme: dark']]);
+
+    await createDiagramsMathStage().run({ ...ctx, request: { ...ctx.request, diagramConfigs } });
+
+    expect(render.mock.calls.map(([{ params }]) => params.config)).toEqual(['{"theme":"dark"}', undefined, 'theme: dark']);
+    expect(ctx.diagnostics.all().map(({ severity, message, location }) => [severity, location?.line, message])).toEqual([
+      ['warning', 6, 'The configuration file "gone.json" cannot be read; the diagram was drawn without it.'],
+      ['warning', 11, 'The configuration file "broken.json" holds no JSON object; the diagram was drawn without it.'],
+    ]);
+  });
+});

@@ -34,6 +34,7 @@ import { useHtmlExport } from '@/hooks/use-html-export';
 import { usePdfExport } from '@/hooks/use-pdf-export';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
+import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import {
   resolveRenderAttributes,
@@ -232,8 +233,21 @@ export function useEditorRenderPipeline({
    */
   const exportConfigurationReady = !renderConfigLoading && projectExtensionsReady;
 
+  // The theme and `.bib` contents, which the include-graph cache can never reach. Without this
+  // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
+  // paths — cannot even see the theme's path, so the export renders unthemed.
+  const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
+  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, readAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
+
+  // Any text file of the project, for what a render finds it needs, such as a diagram's configuration. The
+  // open file and the ones it includes come from the editor, which has what is being typed.
+  const readProjectFile = useCallback<ReadProjectFile>(
+    async (path) => getProjectFiles()[path] ?? readAuxiliaryFile(path),
+    [getProjectFiles, readAuxiliaryFile],
+  );
+
   const { exportPdf, isExporting: isExportingPdf, phase: exportPhase, error: exportError, diagnostics: exportDiagnostics } =
-    usePdfExport({ extensions: projectExtensionBundle, projectName });
+    usePdfExport({ extensions: projectExtensionBundle, projectName, readFile: readProjectFile });
   const exportRootFileId = mainFile ?? selectedFile?.nodeId ?? null;
   const exportMainPath = mainFile && projectIndex ? projectIndex.pathOf(mainFile) : null;
   const exportOpenPath =
@@ -311,12 +325,6 @@ export function useEditorRenderPipeline({
   // `kind: 'binary'` files so the engine embeds the picture instead of its not-found placeholder.
   const assetCache = useProjectAssetCache(projectId);
   const { getAssets, getAssetBytes, ensureAssets, loadAssets, assetsSettled, assetVersion, imageRevisionOf, imageRevision } = assetCache;
-
-  // The theme and `.bib` contents, which the include-graph cache above can never reach. Without this
-  // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
-  // paths — cannot even see the theme's path, so the export renders unthemed.
-  const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
-  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
 
   // The theme document the Print preview dresses its page in: the export's own choice, resolved by
   // the export's own function from the same merged file snapshot the export builds from. Computed
@@ -474,6 +482,7 @@ export function useEditorRenderPipeline({
       packaging: htmlExport?.packaging ?? DEFAULT_HTML_EXPORT_PACKAGING,
       style: htmlExport?.style ?? htmlExportStyleFor(previewStyle),
       theme: htmlExport?.theme ?? DEFAULT_HTML_EXPORT_THEME,
+      readFile: readProjectFile,
     });
   }, [
     exportOpenPath,
@@ -485,6 +494,7 @@ export function useEditorRenderPipeline({
     renderConfig.htmlExport,
     previewStyle,
     exportHtml,
+    readProjectFile,
   ]);
 
   // ── Live PDF preview ─────────────────────────────────────────────────────────────────────────
@@ -564,6 +574,7 @@ export function useEditorRenderPipeline({
     snapshot: pdfPreviewActive ? capturePreviewSnapshot : null,
     isEnabled: pdfPreviewActive,
     extensions: projectExtensionBundle,
+    readFile: readProjectFile,
   });
   // The last PDF is kept until the next one lands. After switching to a file that previews as a document of
   // its own, that is another document's PDF, which the panel must not show as the open file's.
@@ -805,6 +816,7 @@ export function useEditorRenderPipeline({
     openFileOutsideMainTree,
     assetCache,
     auxiliaryTextCache,
+    readProjectFile,
     ensureAssets,
     getAssetBytes,
     assetsSettled,

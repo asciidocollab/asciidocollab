@@ -1,19 +1,24 @@
 /**
- * The theme a Mermaid block asks for, as in Asciidoctor Diagram: its own `theme` attribute, or else the
- * document's `:mermaid-theme:`. The preview and the PDF both ask here, so a diagram looks alike in both.
+ * What a Mermaid block asks for, as in Asciidoctor Diagram: its own `theme` and `config` attributes, or else
+ * the document's `:mermaid-theme:` and `:mermaid-config:`. The preview and the PDF both ask here, so a
+ * diagram looks alike in both.
  */
 import { substitutePathAttributes } from './attribute-substitution';
 import { conditionalLineKind, ConditionalRegionStack, evaluateConditional, parseConditional } from './conditional-regions';
 import { resolveRenderedAttributeScopesAt } from './extraction';
 
-const DOCUMENT_ATTRIBUTE = 'mermaid-theme';
+/** What a block can ask for: the names of its attributes. */
+const SETTINGS = ['theme', 'config'] as const;
+
+/** The attributes that say how a diagram is to be drawn, as written, for those that something sets. */
+export type MermaidSettings = Partial<Record<(typeof SETTINGS)[number], string>>;
 
 /** A Mermaid block of a document. */
 export interface MermaidBlock {
   /** The 1-based line it starts at. */
   readonly line: number;
-  /** The value of its `theme` attribute, with or without its quotes, if it has one. */
-  readonly theme: string | undefined;
+  /** The values of its own attributes, with or without their quotes. */
+  readonly settings: MermaidSettings;
 }
 
 /** Reads or finds no file. */
@@ -62,29 +67,35 @@ export function renderedLines(content: string, start: ReadonlyMap<string, string
 }
 
 /**
- * Finds the themes of a document's Mermaid blocks. The document is walked once at most, however many there are.
+ * Finds the settings of a document's Mermaid blocks. The document is walked once at most, however many there are.
  *
  * @param content - The document, with its includes in place.
  * @param start - The attributes it starts with, the renderer's own among them: they decide its conditional regions.
- * @param blocks - Where each diagram is, and what it says about its theme.
- * @returns For each block the name of its theme as written, known or not, or `undefined` when nothing asks for one.
+ * @param blocks - Where each diagram is, and what it asks for itself.
+ * @returns For each block the name of its theme, known or not, and the path of its configuration file, as far as something sets them.
  */
-export function mermaidThemes(
+export function mermaidSettings(
   content: string,
   start: ReadonlyMap<string, string>,
   blocks: readonly MermaidBlock[],
-): Array<string | undefined> {
-  const inDocument = content.toLowerCase().includes(DOCUMENT_ATTRIBUTE);
-  const themes = blocks.map(({ theme }) => (theme === undefined ? start.get(DOCUMENT_ATTRIBUTE) : theme.replace(/^(["'])(.*)\1$/, '$2')));
+): MermaidSettings[] {
+  const inDocument = content.toLowerCase().includes('mermaid-');
   // The other blocks need nothing of what the document sets.
-  const depending = [...blocks.entries()].filter(([, { theme }]) => (theme === undefined ? inDocument : theme.includes('{')));
-  if (depending.length === 0) return themes;
+  const depending = [...blocks.entries()].filter(([, { settings }]) =>
+    SETTINGS.some((name) => (settings[name] === undefined ? inDocument : settings[name].includes('{'))),
+  );
+  const starts = depending.length === 0 ? [] : lineStarts(content.split('\n'));
+  const scopes = depending.length === 0 ? [] : scopesAt(content, depending.map(([, { line }]) => starts[line - 1]), start);
+  const scopeOf = new Map(depending.map(([index], position) => [index, scopes[position]]));
 
-  const starts = lineStarts(content.split('\n'));
-  const scopes = scopesAt(content, depending.map(([, { line }]) => starts[line - 1]), start);
-  for (const [position, [index, block]] of depending.entries()) {
-    const theme = block.theme === undefined ? undefined : themes[index];
-    themes[index] = theme === undefined ? scopes[position].get(DOCUMENT_ATTRIBUTE) : substitutePathAttributes(theme, scopes[position]);
-  }
-  return themes;
+  return blocks.map(({ settings }, index) => {
+    const scope = scopeOf.get(index) ?? start;
+    const found: MermaidSettings = {};
+    for (const name of SETTINGS) {
+      const own = settings[name]?.replace(/^(["'])(.*)\1$/, '$2');
+      const value = own === undefined ? scope.get(`mermaid-${name}`) : substitutePathAttributes(own, scope);
+      if (value !== undefined) found[name] = value;
+    }
+    return found;
+  });
 }

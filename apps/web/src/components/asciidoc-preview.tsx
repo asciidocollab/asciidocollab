@@ -13,6 +13,7 @@ import { cn } from '@/lib/utilities';
 import { useElementWidth } from '@/hooks/use-element-width';
 import type { PreviewState, ScrollRequest } from '@/hooks/use-asciidoc-preview';
 import type { ImageRevisionOf } from '@/lib/preview/image-revisions';
+import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { PdfDiagnostics } from '@/components/pdf-diagnostics';
 import type { RenderDiagnostic, DiagnosticCode } from '@asciidocollab/asciidoc-pdf';
@@ -70,6 +71,7 @@ const DIAGRAM_WARNING_CODE: Record<DiagramWarning['code'], DiagnosticCode> = {
   'render-failed': DIAGRAM_ERROR_CODE,
   'unsupported-engine': 'diagram-unsupported',
   'remote-resource-blocked': 'remote-skipped',
+  'config-unusable': DIAGRAM_ERROR_CODE,
 };
 
 /**
@@ -253,6 +255,10 @@ interface AsciiDocPreviewProperties {
    * @param value - The new value (true = show bodies inline, false = hide behind placeholders).
    */
   onShowIncludedFilesChange?: (value: boolean) => void;
+  /** Reads the configuration files that diagrams ask for. */
+  readFile?: ReadProjectFile;
+  /** Increments when a file that {@link AsciiDocPreviewProperties.readFile} gave may have changed. */
+  readFilesVersion?: number;
   /** The active preview mode; rendered in the header's shared HTML/PDF switch. */
   previewMode?: PreviewMode;
   /**
@@ -296,6 +302,8 @@ export function AsciiDocPreview({
   onOpenInclude,
   onNavigateToSource,
   onShowIncludedFilesChange,
+  readFile,
+  readFilesVersion,
   previewMode = 'html',
   onPreviewModeChange,
 }: AsciiDocPreviewProperties) {
@@ -508,7 +516,7 @@ export function AsciiDocPreview({
     void import('@/components/diagrams/render-diagrams')
       .then(({ renderDiagrams }) => {
         if (cancelled) return;
-        return renderDiagrams(container).then((result) => {
+        return renderDiagrams(container, { readFile }).then((result) => {
           if (cancelled) return;
           setDiagramDiagnostics(
             result.warnings.map((warning) => toPreviewDiagnostic(warning, openFilePath)),
@@ -532,7 +540,7 @@ export function AsciiDocPreview({
     return () => {
       cancelled = true;
     };
-  }, [renderNonce, diagramsPresent, openFilePath]);
+  }, [renderNonce, diagramsPresent, openFilePath, readFile, readFilesVersion]);
 
   // Delegated listener for include-placeholder interactions (click + keyboard).
   // A single listener on the container handles all placeholders — even those added

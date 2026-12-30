@@ -11,6 +11,7 @@
  * exercisable in a real browser/worker (verified by e2e).
  */
 
+import { readMermaidConfig } from '@asciidocollab/asciidoc-core';
 import type { InitializeConfig } from 'mermaid';
 
 import type {
@@ -65,16 +66,22 @@ function isMermaidTheme(name: string): name is keyof typeof THEMES {
   return Object.hasOwn(THEMES, name);
 }
 
-/** The strict configuration, with plain colours, applied to every render. */
-function buildMermaidConfig(theme?: string): InitializeConfig {
+/**
+ * The strict configuration, with plain colours, applied to every render. What the configuration file says goes
+ * before the theme of the block, as in Asciidoctor Diagram. One without settings that can be read changes nothing.
+ */
+function buildMermaidConfig(theme?: string, configText?: string): InitializeConfig {
+  const file: InitializeConfig = configText === undefined ? {} : { ...readMermaidConfig(configText) };
+  // These two read Markdown in every label until version 13; the types that still do need no setting.
+  const markdownAlwaysOn = file.markdownAlwaysOn ?? true;
   return {
     ...(theme !== undefined && isMermaidTheme(theme) && { theme }),
+    ...file,
     startOnLoad: false,
     securityLevel: SECURITY_LEVEL,
     output: { cssVariables: false },
-    // These two read Markdown in every label until version 13; the types that still do need no setting.
-    class: { markdownAlwaysOn: true },
-    swimlane: { markdownAlwaysOn: true },
+    class: { markdownAlwaysOn, ...file.class },
+    swimlane: { markdownAlwaysOn, ...file.swimlane },
   };
 }
 
@@ -83,10 +90,11 @@ function buildMermaidConfig(theme?: string): InitializeConfig {
  * looks alike in both. Kept as a named seam for the preview call site and its tests.
  *
  * @param theme - The theme the block asks for, which a theme in the diagram itself replaces.
+ * @param configText - The text of the configuration file the block asks for.
  * @returns The configuration to initialize mermaid with.
  */
-export function buildPreviewMermaidConfig(theme?: string): InitializeConfig {
-  return buildMermaidConfig(theme);
+export function buildPreviewMermaidConfig(theme?: string, configText?: string): InitializeConfig {
+  return buildMermaidConfig(theme, configText);
 }
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
@@ -115,7 +123,7 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
     version: ENGINE_VERSION,
     async render(input: ShimInput): Promise<ShimOutput> {
       try {
-        const svg = await renderer(buildMermaidConfig(input.params.theme), input.source);
+        const svg = await renderer(buildMermaidConfig(input.params.theme, input.params.config), input.source);
         // A few diagram types still write rgba(…), which prawn-svg paints black.
         return succeed(solidifyMermaidColors(plainLabels(svg)));
       } catch (error) {

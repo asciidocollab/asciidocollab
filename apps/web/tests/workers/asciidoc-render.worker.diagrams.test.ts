@@ -50,6 +50,7 @@ interface MockBlockOptions {
   style?: string | null;
   source?: string;
   theme?: string;
+  config?: string;
 }
 
 /**
@@ -60,7 +61,7 @@ interface MockBlockOptions {
  * of its methods.
  */
 function makeBlock(options: MockBlockOptions) {
-  const { lineNumber, id = null, context = 'paragraph', level = null, style = null, source = '', theme } = options;
+  const { lineNumber, id = null, context = 'paragraph', level = null, style = null, source = '', theme, config } = options;
   const mockId = jest.fn().mockReturnValue(id);
   const localSetId = jest.fn((newId: string) => {
     mockId.mockReturnValue(newId);
@@ -72,7 +73,7 @@ function makeBlock(options: MockBlockOptions) {
     getContext: jest.fn().mockReturnValue(context),
     getStyle: jest.fn().mockReturnValue(style),
     getSource: jest.fn().mockReturnValue(source),
-    getAttribute: jest.fn((name: string) => (name === 'theme' ? theme : undefined)),
+    getAttribute: jest.fn((name: string) => ({ theme, config })[name]),
   };
   if (level !== null) {
     block['getLevel'] = jest.fn().mockReturnValue(level);
@@ -155,11 +156,11 @@ describe('asciidoc-render.worker diagram placeholders', () => {
     expect(html).not.toContain('listingblock');
   });
 
-  it('names the theme of a mermaid diagram: its own, or else the one the document sets above it', async () => {
+  it('names the theme and the configuration file of a mermaid diagram: its own, or else the ones the document sets above it', async () => {
     const blocks = [
       makeBlock({ lineNumber: 2, context: 'listing', style: 'mermaid', source: 'none' }),
       makeBlock({ lineNumber: 4, context: 'listing', style: 'mermaid', source: 'document' }),
-      makeBlock({ lineNumber: 5, context: 'listing', style: 'mermaid', source: 'own', theme: 'neo"<' }),
+      makeBlock({ lineNumber: 5, context: 'listing', style: 'mermaid', source: 'own', theme: 'neo"<', config: '"a&b".json' }),
       makeBlock({ lineNumber: 6, context: 'listing', style: 'graphviz', source: 'other', theme: 'dark' }),
     ];
     mockFindBy.mockReturnValue(blocks);
@@ -171,7 +172,7 @@ describe('asciidoc-render.worker diagram placeholders', () => {
 
     expect(html).toContain('data-source-line="2">none<');
     expect(html).toContain('data-diagram-theme="forest">document<');
-    expect(html).toContain('data-diagram-theme="neo&quot;&lt;">own<');
+    expect(html).toContain('data-diagram-theme="neo&quot;&lt;" data-diagram-config="&quot;a&amp;b&quot;.json">own<');
     expect(html).toMatch(/data-diagram-engine="graphviz" data-source-line="\d">other</);
   });
 

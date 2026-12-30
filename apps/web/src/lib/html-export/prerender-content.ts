@@ -16,6 +16,7 @@
  */
 
 import { renderDiagrams } from '@/components/diagrams/render-diagrams';
+import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { renderMath } from '@/components/math/render-math';
 import { EXPORT_CONTENT_CLASS } from './build-standalone-html';
 import { extractDiagramSvgs } from './diagram-assets';
@@ -30,8 +31,9 @@ export interface PrerenderDeps {
    * Replaces diagram placeholders with rendered SVG, in place.
    *
    * @param container - The element holding the placeholders.
+   * @param readFile - Reads the configuration files that diagrams ask for.
    */
-  readonly renderDiagrams: (container: HTMLElement) => Promise<unknown>;
+  readonly renderDiagrams: (container: HTMLElement, readFile?: ReadProjectFile) => Promise<unknown>;
   /**
    * Typesets stem markup, in place.
    *
@@ -62,10 +64,12 @@ export interface PrerenderOptions extends Partial<PrerenderDeps> {
    * export keeps them embedded because it has nowhere else to put them. Defaults to `inline`.
    */
   readonly diagramPackaging?: 'inline' | 'extract';
+  /** Reads the configuration files that diagrams ask for. */
+  readonly readFile?: ReadProjectFile;
 }
 
 const DEFAULT_DEPS: PrerenderDeps = {
-  renderDiagrams: (container) => renderDiagrams(container),
+  renderDiagrams: (container, readFile) => renderDiagrams(container, { readFile }),
   renderMath,
   readMathStyles: () => document.querySelector(`#${MATHJAX_STYLE_ID}`)?.textContent ?? '',
 };
@@ -115,7 +119,7 @@ export async function prerenderContent(
 
   if (options.diagrams !== false) {
     try {
-      await resolved.renderDiagrams(container);
+      await resolved.renderDiagrams(container, options.readFile);
     } catch {
       // A diagram that will not render leaves its placeholder behind; the rest of the document is fine.
     }

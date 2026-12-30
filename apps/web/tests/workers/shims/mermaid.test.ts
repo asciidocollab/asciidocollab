@@ -74,6 +74,28 @@ describe('mermaid diagram shim', () => {
     expect([...seen, buildPreviewMermaidConfig(theme).theme]).toEqual([expected, expected]);
   });
 
+  it('adds the settings of a configuration file, but none that would loosen it', async () => {
+    const configs: InitializeConfig[] = [];
+    const shim = createMermaidShim(async (config) => {
+      configs.push(config);
+      return SAMPLE_SVG;
+    });
+    for (const config of [
+      '{"theme":"dark","securityLevel":"loose","startOnLoad":true,"output":{"cssVariables":true},"class":{"padding":3}}',
+      '{"markdownAlwaysOn":false,"class":{"markdownAlwaysOn":true}}',
+      'no JSON',
+    ]) {
+      await shim.render({ source: 'graph TD', params: { theme: 'forest', config }, preferredFormat: 'svg' });
+    }
+
+    const strict = { startOnLoad: false, securityLevel: 'strict', output: { cssVariables: false } };
+    expect(configs).toEqual([
+      { ...strict, theme: 'dark', class: { markdownAlwaysOn: true, padding: 3 }, swimlane: { markdownAlwaysOn: true } },
+      { ...strict, theme: 'forest', markdownAlwaysOn: false, class: { markdownAlwaysOn: true }, swimlane: { markdownAlwaysOn: false } },
+      { ...strict, theme: 'forest', class: { markdownAlwaysOn: true }, swimlane: { markdownAlwaysOn: true } },
+    ]);
+  });
+
   it('hands the block source to the engine unchanged (inert data)', async () => {
     let seen: string | undefined;
     const shim = createMermaidShim(async (_config, source) => {

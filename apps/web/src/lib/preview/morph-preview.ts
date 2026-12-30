@@ -38,6 +38,9 @@ const DIAGRAM_ENGINE_ATTRIBUTE = 'data-diagram-engine';
 /** Attribute naming the theme a diagram is to be drawn with, when it asks for one. */
 const DIAGRAM_THEME_ATTRIBUTE = 'data-diagram-theme';
 
+/** Attribute naming the configuration file a diagram is to be drawn with, when it asks for one. */
+const DIAGRAM_CONFIG_ATTRIBUTE = 'data-diagram-config';
+
 /** `overflow-y` values that make an element the one that actually scrolls. */
 const SCROLLING_OVERFLOW = new Set(['auto', 'scroll', 'overlay']);
 
@@ -122,7 +125,7 @@ function drawnDiagramSourceOf(element: Element): string | null {
 
 /**
  * Whether a drawn diagram may be left exactly as it is. Compares what the drawing was made of — the
- * source it was drawn from, the engine that drew it and the theme — against what the incoming placeholder asks
+ * source it was drawn from, the engine that drew it, the theme and the configuration file — against what the incoming placeholder asks
  * for, and nothing else: a diagram whose line number moved but whose source and engine did not is the
  * same diagram, and redrawing it would be pure waste.
  *
@@ -135,7 +138,7 @@ function diagramIsUnchanged(fromElement: Element, toElement: Element): boolean {
   const drawnFrom = drawnDiagramSourceOf(fromElement);
   if (drawnFrom === null) return false;
   if (!toElement.classList.contains(PLACEHOLDER_CLASS)) return false;
-  for (const attribute of [DIAGRAM_ENGINE_ATTRIBUTE, DIAGRAM_THEME_ATTRIBUTE]) {
+  for (const attribute of [DIAGRAM_ENGINE_ATTRIBUTE, DIAGRAM_THEME_ATTRIBUTE, DIAGRAM_CONFIG_ATTRIBUTE]) {
     if (fromElement.getAttribute(attribute) !== toElement.getAttribute(attribute)) return false;
   }
   // Both sides hold the source verbatim; trimming only guards a stray newline from serialization.

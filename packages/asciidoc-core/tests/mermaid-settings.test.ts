@@ -1,11 +1,11 @@
-import { assembleIncludes, mermaidThemes, renderedLines } from '../src';
+import { assembleIncludes, mermaidSettings, renderedLines } from '../src';
 
 /** The theme of one block, or of one with that `theme` attribute. */
 function themeAt(content: string, line: number, theme?: string, start: ReadonlyMap<string, string> = new Map()): string | undefined {
-  return mermaidThemes(content, start, [{ line, theme }])[0];
+  return mermaidSettings(content, start, [{ line, settings: theme === undefined ? {} : { theme } }])[0].theme;
 }
 
-describe('mermaidThemes', () => {
+describe('mermaidSettings', () => {
   const written = [
     '= Doc', // 1
     ':brand: neo', // 2
@@ -83,12 +83,27 @@ describe('mermaidThemes', () => {
     expect(themeAt('[mermaid]', 1)).toBeUndefined();
   });
 
+  it('finds the configuration file like the theme, each on its own', () => {
+    const content = ':dir: look\n:mermaid-config: {dir}/all.json\n\n[mermaid]\n\n[mermaid]\n\n[mermaid]';
+    const blocks = [
+      { line: 4, settings: {} },
+      { line: 6, settings: { theme: 'neo' } },
+      { line: 8, settings: { config: '"{dir}/own.json"' } },
+    ];
+
+    expect(mermaidSettings(content, new Map([['mermaid-theme', 'dark']]), blocks)).toEqual([
+      { theme: 'dark', config: 'look/all.json' },
+      { theme: 'neo', config: 'look/all.json' },
+      { theme: 'dark', config: 'look/own.json' },
+    ]);
+  });
+
   it('answers for thousands of blocks at once', () => {
     const count = 5000;
     const content = `:t: neo\n${'[mermaid,theme={t}]\n'.repeat(count)}`;
-    const blocks = Array.from({ length: count }, (_value, index) => ({ line: index + 2, theme: '{t}' }));
+    const blocks = Array.from({ length: count }, (_value, index) => ({ line: index + 2, settings: { theme: '{t}' } }));
 
-    expect(new Set(mermaidThemes(content, new Map(), blocks))).toEqual(new Set(['neo']));
+    expect(new Set(mermaidSettings(content, new Map(), blocks).map(({ theme }) => theme))).toEqual(new Set(['neo']));
   });
 });
 
