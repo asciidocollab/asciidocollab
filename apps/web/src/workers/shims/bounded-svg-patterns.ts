@@ -24,17 +24,6 @@ export const STROKE_WIDTH_ELEMENT_RE = /<(rect|line|path|ellipse|circle|polyline
 export const SVG_ROOT_OPEN_RE = /(<svg\b[^>]*>)/;
 
 /**
- * Matches one mermaid per-word inner-label tspan and captures its text. The class attribute is required
- * (so only mermaid's label word-wrappers are touched, never a structural tspan), and the body is `[^<]*`
- * — an inner tspan is a leaf whose text carries no nested markup — so the match is bounded to a single
- * element and the global scan cannot overlap into the next tag (linear time, no backtracking).
- */
-// The scanned input is a single already-isolated diagram block's mermaid-rendered SVG (bounded), never
-// an unbounded attacker-controlled stream, so the two bounded `[^>]*` runs inside one tag cannot be
-// driven into pathological backtracking here.
-export const INNER_LABEL_TSPAN_RE = /<tspan\b[^>]*\btext-inner-tspan\b[^>]*>([^<]*)<\/tspan>/g;
-
-/**
  * Matches the places a mermaid SVG writes colours: a whole `<style>` element (mermaid's CSS holds no
  * `<`), or a single tag with its attributes. Label text between tags is never matched, so a colour a
  * label merely names stays as written. Bounded input, as above.

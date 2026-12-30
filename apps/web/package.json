@@ -101,7 +101,7 @@
     "highlight.js": "^11.11.1",
     "lucide-react": "^1.30.0",
     "mathjax": "^4.1.3",
-    "mermaid": "^11.16.1",
+    "mermaid": "^13.0.0",
     "morphdom": "^2.7.8",
     "next": "16.5.1",
     "nspell": "^2.1.5",

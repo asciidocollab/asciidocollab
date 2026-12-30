@@ -1,4 +1,4 @@
-import type { MermaidConfig } from 'mermaid';
+import type { InitializeConfig } from 'mermaid';
 
 import type { ShimInput } from '@asciidocollab/asciidoc-pdf';
 
@@ -42,8 +42,8 @@ describe('mermaid diagram shim', () => {
     expect(new TextDecoder().decode(output.asset.bytes)).toContain('fill:#e8e8e8;fill-opacity:0.8;');
   });
 
-  it('applies the strict, foreignObject-free security configuration', async () => {
-    let captured: MermaidConfig | undefined;
+  it('applies the strict security configuration, with plain colours', async () => {
+    let captured: InitializeConfig | undefined;
     const capturingRenderer: MermaidRenderer = async (config) => {
       captured = config;
       return SAMPLE_SVG;
@@ -52,13 +52,8 @@ describe('mermaid diagram shim', () => {
     await createMermaidShim(capturingRenderer).render(blockInput('graph TD; A-->B'));
 
     expect(captured?.securityLevel).toBe('strict');
-    // The global htmlLabels flag (mermaid's non-deprecated home for it) forces real <text> labels.
-    expect(captured?.htmlLabels).toBe(false);
-    // The deprecated per-diagram flag is read only when the global one is absent, and mermaid logs a
-    // deprecation warning on every render that sets it.
-    expect(captured?.flowchart ?? {}).not.toHaveProperty('htmlLabels');
-    // Deterministic ids keep byte output stable across identical renders.
-    expect(captured?.deterministicIds).toBe(true);
+    // The PDF renderer reads neither CSS variables nor computed colours.
+    expect(captured?.output?.cssVariables).toBe(false);
     expect(captured?.startOnLoad).toBe(false);
   });
 
@@ -104,8 +99,8 @@ describe('mermaid diagram shim', () => {
 });
 
 describe('preview mermaid configuration', () => {
-  it('matches the export configuration so the preview is strict and label-safe too', async () => {
-    let exportConfig: MermaidConfig | undefined;
+  it('matches the export configuration so the preview is strict too, and looks like the PDF', async () => {
+    let exportConfig: InitializeConfig | undefined;
     await createMermaidShim(async (config) => {
       exportConfig = config;
       return SAMPLE_SVG;
@@ -113,8 +108,6 @@ describe('preview mermaid configuration', () => {
 
     expect(buildPreviewMermaidConfig()).toEqual(exportConfig);
     expect(buildPreviewMermaidConfig().securityLevel).toBe('strict');
-    expect(buildPreviewMermaidConfig().htmlLabels).toBe(false);
-    expect(buildPreviewMermaidConfig().suppressErrorRendering).toBe(true);
   });
 });
 
@@ -128,12 +121,12 @@ describe('mermaid diagram shim — bundled engine', () => {
   });
 
   it('initializes the real engine with the strict config and returns its SVG', async () => {
-    const initialized: MermaidConfig[] = [];
+    const initialized: InitializeConfig[] = [];
     const renderCalls: string[][] = [];
     jest.doMock('mermaid', () => ({
       __esModule: true,
       default: {
-        initialize: (config: MermaidConfig) => {
+        initialize: (config: InitializeConfig) => {
           initialized.push(config);
         },
         render: async (id: string, source: string) => {
