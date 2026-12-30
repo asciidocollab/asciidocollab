@@ -1,4 +1,4 @@
-import { DocumentReadings, onlyUses, type FoundUse } from '../../src/reader';
+import { DocumentReadings, onlyUses, type FoundUse, type KindOfUse, type UsesOfLines } from '../../src/reader';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';
 
@@ -97,7 +97,8 @@ include::a.adoc[{x} \| {y}]
   it('says what the render drops, and what another render shows', () => {
     const statesOf = (text: string): unknown[] => usesOf(text).filter(({ kind }) => kind === 'reference').map(({ name, isShown, isInDocument }) => [name, isShown, isInDocument]);
     expect(statesOf('{x}\n\nifdef::p[]\n{y}\nendif::[]')).toEqual([['x', true, true], ['y', true, false]]);
-    expect(statesOf(':attribute-missing: drop-line\n\na\n{nope} {x}\n\n{nope}')).toEqual([['nope', true, true], ['x', true, true], ['nope', false, true]]);
+    expect(statesOf(':attribute-missing: drop-line\n\na\n{nope} {x}\n\n{nope}')).toEqual([['nope', true, true], ['x', true, true], ['nope', true, true]]);
+    expect(statesOf(':attribute-missing: drop-line\n\n|===\n|a |b\n\na|\n{nope}\n|===')).toEqual([['nope', false, true]]);
     expect(usesOf(':attribute-missing: drop-line\n\na\nb {nope} pass:a[{x}]').at(-1)).toMatchObject({ name: 'x', isShown: false, isInDocument: true });
   });
 
@@ -114,7 +115,7 @@ include::a.adoc[{x} \| {y}]
 });
 
 /** What is on the page for the links to it, and where these lead. */
-const idsIn = (readings: DocumentReadings) => readings.idsOf(readings.read(new Map(), true));
+const idsIn = (readings: DocumentReadings) => inOneGo(readings.idsOfInSteps(readings.read(new Map(), true)));
 
 /** Of each text that is left, whether it is shown, how many lines it has and how many uses. */
 const markupKept = (text: string): unknown[] =>
@@ -235,5 +236,50 @@ describe('the folders of an image', () => {
     expect(writtenIn(String.raw`\image:a.png[] image: b.png[] image:c.png +image:d.png[]+ pass:[image:e.png[]] pass:m[image:f.png[\]]`)).toEqual([String.raw`image f.png: image:f.png[\]]`]);
     expect(writtenIn('image:a+b+.png[] image: c\nimage:d[')).toEqual(['image a+b+.png: image:a+b+.png[]']);
     expect(writtenIn('[subs=attributes]\n----\nimage:a.png[]\n----')).toEqual([]);
+  });
+});
+
+const linesOf = (text: string, wanted: UsesOfLines, surroundings?: Surroundings): Array<[string, readonly string[]]> =>
+  [...inOneGo(new DocumentReadings(text, optionsFor(surroundings)).usesOfLinesInSteps(wanted))].map(([file, uses]) => [file, uses.map(({ kind, name, value, isInDocument }) => `${kind} ${name} ${value} ${isInDocument}`)]);
+
+describe('what the lines of some files define and use', () => {
+  const ALL: ReadonlySet<KindOfUse> = new Set(['definition', 'reference', 'condition', 'image', 'include']);
+
+  it('has the kinds that are asked for', () => {
+    const text = ':x: a\n\n{x} image:a.png[]\n\nimage::b.png[]\n\ninclude::a.adoc[]\n\n:y: image:c.png[]\n\nifdef::x[]\nb\nendif::[]\nifdef::z[{x}]';
+    const kindsIn = (kinds: ReadonlySet<KindOfUse>): readonly string[] => linesOf(text, { files: [MAIN], kinds }, { files: { 'a.adoc': '{x}' } })[0][1];
+    expect(kindsIn(ALL)).toHaveLength([...ALL].map((kind) => kindsIn(new Set([kind])).length).reduce((sum, count) => sum + count, 0));
+    expect(kindsIn(new Set(['definition']))).toEqual(['definition x a true', 'definition y image:c.png[] true']);
+    expect(kindsIn(new Set(['image']))).toEqual(['image a.png undefined true', 'image b.png undefined true', 'image c.png undefined true']);
+    expect(kindsIn(new Set(['include']))).toEqual(['include a.adoc undefined true']);
+    expect(kindsIn(new Set(['reference']))).toEqual(['reference x a true', 'reference x a false']);
+  });
+
+  it('is that of the files that are asked for, in the document and in what its conditions leave out', () => {
+    const files = { 'a.adoc': '{x}', 'b.adoc': '{x}', 'c.adoc': '{x}' };
+    const text = ':x: 1\n\ninclude::a.adoc[]\n\ninclude::b.adoc[]\n\nifdef::z[]\ninclude::c.adoc[]\nendif::[]';
+    expect(linesOf(text, { files: ['b.adoc', 'c.adoc'], kinds: ALL }, { files })).toEqual([['b.adoc', ['reference x 1 true']], ['c.adoc', ['reference x 1 false']]]);
+  });
+
+  it('may be another picture below an include that is too much to look through, whichever files are asked for', () => {
+    const files = { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}`, 'b.adoc': 'image::b.png[]' };
+    const text = `${'include::a.adoc[tag=t]\n'.repeat(68)}\n${'x\n\n'.repeat(400)}include::b.adoc[]`;
+    const isUnsure = (...asked: readonly string[]): unknown => inOneGo(new DocumentReadings(text, optionsFor({ files })).usesOfLinesInSteps({ files: asked, kinds: new Set(['image']) })).get('b.adoc')?.map((use) => use.isUnsure);
+    expect(isUnsure('b.adoc', MAIN)).toEqual([true]);
+    expect(isUnsure('b.adoc')).toEqual([true]);
+  });
+
+  it('counts by its text where no attributes show a line', () => {
+    const text = 'ifdef::a[]\nifndef::a[]\n{x} image:a.png[]\nendif::[]\nendif::[]';
+    expect(linesOf(text, { files: [MAIN], kinds: new Set(['reference', 'image']) })).toEqual([[MAIN, ['reference x undefined false', 'image a.png undefined false']]]);
+    expect(linesOf(text, { files: [MAIN], kinds: new Set(['image']) })).toEqual([[MAIN, ['image a.png undefined false']]]);
+  });
+
+  it('ends where nothing more is needed', () => {
+    const files = { 'a.adoc': '{x}', 'b.adoc': '{x}\n\n'.repeat(100) };
+    const readings = new DocumentReadings('include::a.adoc[]\n\ninclude::b.adoc[]', optionsFor({ files }));
+    const wanted = { files: ['a.adoc'], kinds: ALL };
+    expect(inOneGo(readings.usesOfLinesInSteps(wanted, { file: 'a.adoc', times: 1 })).get('a.adoc')).toHaveLength(1);
+    expect(readings.linesRead).toBeLessThan(100);
   });
 });

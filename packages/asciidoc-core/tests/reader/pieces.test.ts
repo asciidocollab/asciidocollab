@@ -8,7 +8,7 @@ import { FileLines, isSameLine, linesOf, type SourceLine } from '../../src/reade
 import { compareKeptWithFresh } from './kept-against-fresh';
 import { heldInMemory } from './heap';
 import { workInSteps } from './pauses';
-import { MAIN } from './reading';
+import { deadLinksOf, MAIN } from './reading';
 
 type Files = Readonly<Record<string, string>>;
 
@@ -83,7 +83,7 @@ describe('a document that is read again after a change', () => {
   it('has the warnings of lines that are left out as an entry there makes them now', () => {
     const book = `ifdef::x[]\n:a: one\n\n<<one>> <<two>>\nendif::[]\n\n${lines(1000, '{a}')}\n[[{a}]]x\n`;
     const before = new DocumentReadings(book, optionsFor({}));
-    const deadIn = (readings: DocumentReadings): string[] => readings.deadLinks(MAIN, () => true).links.map(({ target }) => target);
+    const deadIn = (readings: DocumentReadings): string[] => deadLinksOf(readings, MAIN, () => true).links.map(({ target }) => target);
     expect(deadIn(before)).toEqual(['two']);
     expect(deadIn(new DocumentReadings(book.replace(':a: one', ':a: two'), optionsFor({}), before))).toEqual(['one']);
   });

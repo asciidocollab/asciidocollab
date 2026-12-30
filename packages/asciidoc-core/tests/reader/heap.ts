@@ -4,12 +4,28 @@ import { runInNewContext } from 'node:vm';
 setFlagsFromString('--expose-gc');
 const collectGarbage = runInNewContext('gc') as (options: { readonly type: 'major'; readonly execution: 'sync'; readonly flavor: 'last-resort' }) => void;
 
+/** How many collections make a round: code goes after some of them. */
+const ROUNDS_TOGETHER = 6;
+
+/** How many rounds there are at most. */
+const MAX_ROUNDS = 30;
+
 function heapInUse(): number {
-  // This kind also ends the compilations in the background, which hold on to values they have seen. What is only reachable
-  // through a finalizer goes in the second round.
-  for (let round = 0; round < 2; round++) collectGarbage({ type: 'major', execution: 'sync', flavor: 'last-resort' });
-  const { heapUsed, external } = process.memoryUsage();
-  return heapUsed + external;
+  // This kind also ends the compilations in the background, which hold on to values they have seen. What a test file before
+  // this one has left in the process goes in some rounds as well. What is only reachable through a finalizer goes in the
+  // next round, and the code of functions that nobody has called for some rounds later.
+  let used = Infinity;
+  for (let round = 0, isLess = true; isLess && round < MAX_ROUNDS; round++) {
+    let now = Infinity;
+    for (let again = 0; again < ROUNDS_TOGETHER; again++) {
+      collectGarbage({ type: 'major', execution: 'sync', flavor: 'last-resort' });
+      const { heapUsed, external } = process.memoryUsage();
+      now = heapUsed + external;
+    }
+    isLess = now < used;
+    used = Math.min(used, now);
+  }
+  return used;
 }
 
 /**

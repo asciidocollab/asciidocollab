@@ -173,7 +173,7 @@ export function ProjectEditorLayout({
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
   // file changes and overlays the open file's live content.
-  const { index: projectIndex, getIndex: getProjectIndex, getFiles: getProjectFiles, resolvedScopeOf, refresh: refreshProjectIndex, loadDocument, fileIdForPath, reachableDocVersion } = useProjectSymbolIndex({
+  const { index: projectIndex, getIndex: getProjectIndex, getFiles: getProjectFiles, hasFile, refresh: refreshProjectIndex, loadDocument, reachableDocVersion } = useProjectSymbolIndex({
     projectId,
     rootFileId: mainFile ?? selectedFile?.nodeId ?? null,
     openFileId: selectedFile?.nodeId ?? null,
@@ -535,9 +535,9 @@ export function ProjectEditorLayout({
     contentState,
     projectIndex,
     getProjectFiles,
-    resolvedScopeOf,
+    hasFile,
+    getProjectIndex,
     loadDocument,
-    fileIdForPath,
     reachableDocVersion,
     liveContent,
     liveOverlayContent,

@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { collabExtensions } from '@/components/editor/editor-collab-extensions';
 import { answerSuggestionCommand } from '@/lib/codemirror/suggestion-bar';
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
 import { projectOf } from '../lib/codemirror/helpers/project-of';
 import { setSuggestionsEffect } from '@/lib/codemirror/suggestion-decorations';
 
@@ -1220,22 +1220,11 @@ function tooltipDomText(view: EditorView, tooltip: HoverTooltip): string {
 function fakeProjectIndex(resolves: boolean): import('@/lib/codemirror/asciidoc-symbol-index').ProjectSymbolIndex {
   const symbol = { fileId: 'f1', kind: 'anchor', name: 'sec', range: { from: 0, to: 0 } };
   return {
-    tree: { rootFileId: 'f1', nodes: ['f1'], verbatimNodes: [], edges: [], unresolved: [] },
     activeFileId: 'f1',
     symbols: [],
-    references: [],
     resolveXref: () => (resolves ? symbol : 'unresolved'),
     book: { definitionOf: () => null },
     resolveAttribute: () => 'unresolved',
-    inheritedAttributes: () => new Map(),
-    effectiveAttributes: () => new Map(),
-    inheritedOffset: () => 0,
-    regionStart: () => new Map(),
-    verbatimPaths: () => [],
-    // The heading-level walk (decorations + outline) resolves/reads include targets through the index;
-    // this fake resolves none, so no include is traced (irrelevant to the xref/affordance assertions).
-    resolveInclude: () => null,
-    getContent: () => null,
     pathOf: () => 'chapters/intro.adoc',
     lineOf: () => 7,
   } as unknown as import('@/lib/codemirror/asciidoc-symbol-index').ProjectSymbolIndex;
@@ -1245,7 +1234,7 @@ describe('useEditorMount diagnostics', () => {
   test('are asked for again when the project index is there, without an edit', async () => {
     const content = '----\ninclude::code.adoc[]\n';
     const files: Record<string, string> = { open: content, 'code.adoc': 'run\n----\n' };
-    const index = buildProjectSymbolIndex('open', (id) => files[id] ?? null, (_from, target) => target);
+    const index = indexOf('open', (id) => files[id] ?? null, (_from, target) => target);
     const loaded: { index: typeof index | null } = { index: null };
     const options = baseOptions({ content, getProjectIndex: () => loaded.index });
     const rendered = mount(options);
@@ -1263,7 +1252,7 @@ describe('useEditorMount diagnostics', () => {
   });
 
   test('are asked for by nobody while there is no place for the editor', () => {
-    const index = buildProjectSymbolIndex('open', () => 'text', () => null);
+    const index = indexOf('open', () => 'text', () => null);
     const { result, unmount } = renderHook(() => useEditorMount(baseOptions({ getProjectIndex: () => index })));
     expect(result.current.viewReference.current).toBeNull();
     unmount();

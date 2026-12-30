@@ -4,10 +4,13 @@ import { areSamples, isOfTitle, type PlacePart } from './file-places';
 import { DocumentNames, type NamedHeading } from './heading-names';
 import { mayHoldIds } from './inline-ids';
 import { titleOf } from './line-grammar';
+import type { LinesWanted } from './lines-wanted';
 import type { ReadPieces } from './pieces';
 import type { Reading, ReadOptions } from './read-options';
 import { MAX_LINES_READ, MAX_READINGS_TOGETHER, MAX_TRIES, keyOf, needsTogether } from './read-structure';
-import { asLeftOut, SettingReadings, type KeepOfPart, type KnownSteps, type SettingReading, type Step } from './setting-readings';
+import type { Step } from './reading-way';
+import { asLeftOut, PlacedRegions, SettingReadings, spotOf, type KeepOfPart, type KnownSteps, type PlacedRegion, type SettingReading } from './setting-readings';
+import { listsByKey } from './sorted';
 import type { SourceLine } from './source-line';
 import { Pace } from './steps';
 import { isFirstTime, isSamePlace, type LineKind, type MarkupText, type Place, type SkippedRegion, type StructureEvent } from './structure';
@@ -89,12 +92,6 @@ function answersWith(answers: ConditionAnswers, way: ConditionAnswers): Conditio
   return new Map([...answers, ...way]);
 }
 
-function addTo<Key, Item>(lists: Map<Key, Item[]>, key: Key, item: Item): void {
-  const list = lists.get(key);
-  if (list === undefined) lists.set(key, [item]);
-  else list.push(item);
-}
-
 /** Whether a line is read as part of the text. */
 export const isShown = (kind: LineKind | undefined): boolean => kind !== undefined && kind !== 'skipped' && kind !== 'unread';
 
@@ -136,8 +133,7 @@ export const withoutShared: KeepOfPart = (part, beside) => {
     }
     return answer;
   };
-  const shared = new Map<number, SkippedRegion[]>();
-  for (const region of skippedRegionsIn(beside)) addTo(shared, region.place.from, region);
+  const shared = listsByKey(skippedRegionsIn(beside).map((region) => [region.place.from, region] as const));
   const isNew = (region: SkippedRegion): boolean => shared.get(region.place.from)?.some((one) => isSamePlace(one.place, region.place) && isMetAlike(one, region) && areSameLines(one, region)) !== true;
   const isKept = ({ lines }: MarkupText): boolean => lines.some(({ place, text }) => isOwn(place) || mayHoldIds(text));
   return {
@@ -164,21 +160,10 @@ interface OtherStretch extends Stretch {
   readonly reading: SettingReading;
 }
 
-/** A condition that is not met, and the step it is in. */
-interface LeftOut {
-  readonly region: SkippedRegion;
-  readonly step: Step;
-}
-
 /** The conditions that are met, with what leaves their lines out, as that can end another one elsewhere. */
-const metRegionsIn = ({ steps }: Pick<Stretch, 'steps'>): LeftOut[] => steps.flatMap((step) => step.piece.found.readRegions.map((region) => ({ region: asLeftOut(region), step })));
+const metRegionsIn = ({ steps }: Pick<Stretch, 'steps'>): PlacedRegion[] => steps.flatMap((step) => step.piece.found.readRegions.map((region) => ({ region: asLeftOut(region), step })));
 
-const regionsIn = ({ steps }: Pick<Stretch, 'steps'>): LeftOut[] => steps.flatMap((step) => skippedRegionsIn([step.piece.found]).map((region) => ({ region, step })));
-
-/** Tells the lines with a condition apart, wherever their file is included. */
-const spotOf = ({ region: { place } }: LeftOut): string => `${place.from}\t${place.file}`;
-
-const placeOf = (one: LeftOut): string => `${one.region.place.repeat}\t${spotOf(one)}`;
+const placeOf = (one: PlacedRegion): string => `${one.region.place.repeat}\t${spotOf(one)}`;
 
 /**
  * Adds the conditions of another reading to those that are known.
@@ -187,8 +172,8 @@ const placeOf = (one: LeftOut): string => `${one.region.place.repeat}\t${spotOf(
  * @param found - Those that the other reading does not meet.
  * @returns Those that have come up for the first time, and all with what they need in the other reading.
  */
-function withRegions(known: readonly LeftOut[], found: readonly LeftOut[]): { readonly within: readonly LeftOut[]; readonly all: readonly LeftOut[] } {
-  const again = new Map<string, LeftOut>();
+function withRegions(known: readonly PlacedRegion[], found: readonly PlacedRegion[]): { readonly within: readonly PlacedRegion[]; readonly all: readonly PlacedRegion[] } {
+  const again = new Map<string, PlacedRegion>();
   for (const one of found) again.set(placeOf(one), one);
   const before = new Set(known.map((one) => placeOf(one)));
   const within = found.filter((one) => !before.has(placeOf(one)));
@@ -226,10 +211,23 @@ class LineJudge {
   private readonly workBefore: number;
   private readonly maxWork: number;
 
-  constructor(private readonly file: string, private readonly settings: SettingReadings, private readonly start: ConditionAnswers) {
+  constructor(private readonly file: string, private readonly settings: SettingReadings, private readonly start: ConditionAnswers, private readonly isWanted: LinesWanted | null) {
     this.document = { reading: null, steps: settings.track.steps };
     this.workBefore = settings.cost.work;
     this.maxWork = settings.track.read.isLimited ? MAX_LINES_APART_AT_LIMIT : MAX_LINES_APART;
+  }
+
+  /**
+   * Takes out of some lines those that nobody wants to know about.
+   *
+   * @param lines - The numbers of lines of the file.
+   * @returns The rest.
+   */
+  wantedOf(lines: Set<number>): Set<number> {
+    if (this.isWanted === null || lines.size === 0) return lines;
+    const all = this.settings.track.linesOf(this.file);
+    for (const number of lines) if (!this.isWanted(all.at(number - 1)?.text ?? '', all.at(number)?.text)) lines.delete(number);
+    return lines;
   }
 
   /** Looks for the lines that the document leaves out. */
@@ -243,7 +241,7 @@ class LineJudge {
   *judgeFile(): Generator<void, void> {
     for (const search of SEARCHES) {
       this.inVain = 0;
-      const left = yield* this.findFile(this.document, regionsIn(this.document), search);
+      const left = yield* this.findFile(this.document, this.regionsIn(this.document).all, search);
       if (left === null) continue;
       yield* this.claimSamples(left);
       return yield* this.tryAll(left);
@@ -268,8 +266,8 @@ class LineJudge {
     if (left.size === 0) return;
     const { work } = this.settings.cost;
     const tried = new Set<SettingReading>();
-    const conditionsIn = (stretch: Stretch): LeftOut[] => [...regionsIn(stretch), ...(takesAny ? metRegionsIn(stretch) : [])];
-    const waiting: { readonly stretch: Stretch; readonly conditions: readonly LeftOut[] }[] = [{ stretch: this.document, conditions: conditionsIn(this.document) }];
+    const conditionsIn = (stretch: Stretch): PlacedRegion[] => [...this.regionsIn(stretch).all, ...(takesAny ? metRegionsIn(stretch) : [])];
+    const waiting: { readonly stretch: Stretch; readonly conditions: readonly PlacedRegion[] }[] = [{ stretch: this.document, conditions: conditionsIn(this.document) }];
     for (const { stretch, conditions } of waiting) {
       for (const { region } of conditions) {
         for (const way of region.ways) {
@@ -317,8 +315,13 @@ class LineJudge {
     return { reading, steps: reading.stepsBetween(piece.start, end) };
   }
 
+  /** The conditions that a stretch does not meet. Those of the document are looked up once for all files. */
+  private regionsIn({ reading, steps }: Stretch): PlacedRegions {
+    return reading === null ? this.settings.track.regionsLeftOut : new PlacedRegions(steps);
+  }
+
   private placesOf(steps: readonly Step[]): readonly PlacePart[] {
-    return placesIn(steps.map(({ piece }) => piece.found), this.file);
+    return steps === this.document.steps ? this.settings.track.placesOf(this.file) : placesIn(steps.map(({ piece }) => piece.found), this.file);
   }
 
   private get isDocument(): boolean {
@@ -373,9 +376,8 @@ class LineJudge {
    */
   *lookForMore(shown: ReadonlySet<number>): Generator<void, void> {
     const { track } = this.settings;
-    if (this.isDocument || !track.canInclude(this.file)) return;
-    const wanted = new Set(this.linesToBeMore(shown, this.document.steps));
-    for (const { lines, steps } of this.claims.values()) for (const line of this.linesToBeMore(lines, [...steps])) wanted.add(line);
+    if (!track.canComeUpAgain(this.file)) return;
+    const wanted = this.wantedOf(new Set([...this.linesToBeMore(shown, this.document.steps), ...[...this.claims.values()].flatMap(({ lines, steps }) => this.linesToBeMore(lines, [...steps]))]));
     this.isForMore = true;
     for (const search of SEARCHES) {
       this.inVain = 0;
@@ -432,24 +434,21 @@ class LineJudge {
 
   /** Looks at each condition that leaves out some of the lines, and takes those that a reading shows from them. */
   private *visit(stretch: Stretch, left: Set<number>): Generator<void, void> {
-    const conditions = regionsIn(stretch);
-    const again = new Map<string, LeftOut[]>();
-    for (const condition of conditions) addTo(again, spotOf(condition), condition);
-    for (const condition of conditions) {
-      const others = again.get(spotOf(condition)) ?? [];
-      others.shift();
+    if (left.size === 0) return;
+    const conditions = this.regionsIn(stretch);
+    for (const condition of conditions.of(this.file)) {
       const lines = new Set([...(condition.region.lines.get(this.file) ?? [])].filter((line) => left.has(line)));
       if (lines.size === 0) continue;
       if (stretch.reading === null) this.inVain = 0;
       for (const line of lines) left.delete(line);
-      yield* this.open(condition, stretch, lines, others);
+      yield* this.open(condition, stretch, lines, conditions.behind(condition));
       for (const line of lines) left.add(line);
       if (this.hasGivenUp) return;
     }
   }
 
   /** Tries what meets a condition, one way after the other in the order its names are written. */
-  private *open({ region, step }: LeftOut, stretch: Stretch, lines: Set<number>, others: readonly LeftOut[]): Generator<void, void> {
+  private *open({ region, step }: PlacedRegion, stretch: Stretch, lines: Set<number>, others: readonly PlacedRegion[]): Generator<void, void> {
     for (const way of region.ways) {
       const answers = answersWith(this.answersOf(stretch), way);
       if (lines.size === 0 || answers === null || this.isInVain) continue;
@@ -469,13 +468,14 @@ class LineJudge {
     yield* reading.readTo(null);
     const whole = { reading, steps: reading.steps };
     this.claim(whole, lines);
-    if (lines.size > 0) yield* this.findFile(whole, [...regionsIn(whole), ...regionsIn(this.document)], { isWhole: true, takesAny: true }, lines);
+    if (lines.size > 0) yield* this.findFile(whole, [...this.regionsIn(whole).all, ...this.regionsIn(this.document).all], { isWhole: true, takesAny: true }, lines);
   }
 
   /** The conditions that can bring the file in. Where it is there already, those that are met can as well, as they set what an include names. */
-  private conditionsIn(stretch: Stretch): readonly LeftOut[] {
-    if (!this.isForMore) return regionsIn(stretch);
-    return [...regionsIn(stretch), ...metRegionsIn(stretch)].filter(({ region }) => this.settings.track.canInclude(this.file, region));
+  private conditionsIn(stretch: Stretch): readonly PlacedRegion[] {
+    const { all } = this.regionsIn(stretch);
+    if (!this.isForMore) return all;
+    return [...all, ...metRegionsIn(stretch)].filter(({ region }) => this.settings.track.canInclude(this.file, region));
   }
 
   /**
@@ -489,7 +489,7 @@ class LineJudge {
    * @param known - All conditions that have come up so far, of which those that are tried are some.
    * @returns Those that nothing shows, or null.
    */
-  private *findFile(stretch: Stretch, conditions: readonly LeftOut[], search: FileSearch, wanted: Set<number> | null = null, known = conditions): Generator<void, Set<number> | null> {
+  private *findFile(stretch: Stretch, conditions: readonly PlacedRegion[], search: FileSearch, wanted: Set<number> | null = null, known = conditions): Generator<void, Set<number> | null> {
     let left = wanted;
     for (const { region, step } of conditions) {
       for (const way of region.ways) {
@@ -500,7 +500,7 @@ class LineJudge {
         const inner = yield* this.readFor(answers, stretch, step, search.isWhole);
         const places = this.placesOf(inner.steps);
         if (places.length > 0) {
-          left ??= new Set(places.flatMap(({ from, kinds }) => kinds.map((_, index) => from + index + 1)));
+          left ??= this.wantedOf(new Set(places.flatMap(({ from, kinds }) => kinds.map((_, index) => from + index + 1))));
           yield* this.lookFurther(inner.reading, this.claim(inner, left));
           yield* this.visit(inner, left);
         }
@@ -528,14 +528,15 @@ class LineJudge {
 
   /** Meets as many conditions at once as go together, a few times, as those can have others in them. */
   private *visitTogether(left: Set<number>): Generator<void, void> {
-    const conditions = regionsIn(this.document);
+    const conditions = this.regionsIn(this.document).of(this.file);
     let last = this.document;
     for (let count = 0; count < MAX_READINGS_TOGETHER; count++) {
-      const waiting = [...conditions, ...(last.reading === null ? [] : regionsIn(last))].filter(({ region }) => [...(region.lines.get(this.file) ?? [])].some((line) => left.has(line)));
+      const waiting = [...conditions, ...(last.reading === null ? [] : this.regionsIn(last).of(this.file))].filter(({ region }) => [...(region.lines.get(this.file) ?? [])].some((line) => left.has(line)));
       const needs = needsTogether(waiting.map(({ region }) => region));
       if (needs.size === 0) return;
       const reading = this.settings.with(new Map([...this.answersOf(last), ...needs]), last.reading);
-      yield* reading.readTo(null);
+      // What stands below them can be all of a long book, and there is one such reading for each file.
+      for (const { step } of waiting) yield* reading.readTo(step.end);
       last = { reading, steps: reading.steps };
       for (const { region, step } of waiting) {
         if (!region.ways.some((way) => [...way].every(([name, answer]) => reading.answers.get(name) === answer))) continue;
@@ -549,26 +550,19 @@ class LineJudge {
 }
 
 /**
- * Puts together what stands in and around some lines in a reading.
+ * Puts some pieces of a reading together.
  *
  * @param reading - One with other answers than the document.
- * @param claim - The lines, and the pieces to take.
- * @param claim.lines - Their numbers.
- * @param claim.steps - In the order they were read.
- * @param file - The name of the file with the lines.
- * @param document - The reading of the document.
+ * @param steps - The pieces to take, in the order they were read.
+ * @param judged - The document.
  * @returns The pieces as one reading.
  */
-export function structureAround(reading: SettingReading, { lines, steps }: { readonly lines: ReadonlySet<number>; readonly steps: Iterable<Step> }, file: string, document: Reading): Reading {
-  const joined = joinDocument(file, null, [...steps].map(({ piece }) => piece.found), { attributes: document.attributes, shownAttributes: document.shownAttributes, isLimited: false });
-  // Only those there are, as a copy of the whole would make room for all lines above.
-  const kinds: LineKind[] = [];
-  for (const [index, kind] of Object.entries(joined.lines.get(file) ?? [])) kinds[Number(index)] = kind;
-  for (const line of lines) kinds[line - 1] ??= 'blank';
+export function structureOfSteps(reading: SettingReading, steps: readonly Step[], { read, reading: document }: JudgedDocument): Pick<ReturnType<typeof joinDocument>, 'lines'> & Reading {
+  const joined = joinDocument(read.text.file, null, steps.map(({ piece }) => piece.found), { attributes: document.attributes, shownAttributes: document.shownAttributes, isLimited: false });
   let end: Pick<Reading, 'attributes' | 'shownAttributes'> | null = null;
-  const attributesAt = (): Pick<Reading, 'attributes' | 'shownAttributes'> => (end ??= reading.attributesBehind([...steps].at(-1)));
+  const attributesAt = (): Pick<Reading, 'attributes' | 'shownAttributes'> => (end ??= reading.attributesBehind(steps.at(-1)));
   return {
-    ...joined, lines: new Map([...joined.lines, [file, kinds]]), answers: reading.answers,
+    ...joined, answers: reading.answers,
     get attributes() {
       return attributesAt().attributes;
     },
@@ -585,7 +579,10 @@ export class JudgedDocument {
   /** The document as it was found, piece by piece. */
   readonly parts: readonly DocumentPart[];
   private found: DocumentNames | null = null;
-  private readonly judged = new Map<string, JudgedFile>();
+  /** By the lines that were wanted, each file. */
+  private readonly judged = new Map<LinesWanted | null, Map<string, JudgedFile>>([[null, new Map()]]);
+  /** Of each reading the pieces that were put together last. Many small files can stand in the same ones. */
+  private readonly joined = new Map<SettingReading, { readonly steps: readonly Step[]; readonly reading: ReturnType<typeof structureOfSteps> }>();
 
   /**
    * Starts with the document alone.
@@ -607,36 +604,79 @@ export class JudgedDocument {
   }
 
   /**
+   * Whether the document shows every line of a file, and no condition could show one in another way.
+   *
+   * @param file - The name of the file.
+   */
+  showsAll(file: string): boolean {
+    return this.reading.lines.get(file)?.every((kind) => isShown(kind)) === true && !this.settings.track.canComeUpAgain(file);
+  }
+
+  /**
+   * What stands in and around some files in the document.
+   *
+   * @param files - Their names.
+   */
+  partOf(files: ReadonlySet<string>): Pick<Reading, 'attributes' | 'events' | 'markup'> {
+    if (files.size > 1) return this.reading;
+    const parts = this.parts.filter(({ places }) => places.some(({ file }) => files.has(file)));
+    return { attributes: this.reading.attributes, events: parts.flatMap(({ events }) => events), markup: parts.flatMap(({ markup }) => markup) };
+  }
+
+  /**
    * Finds for each line of a file the reading it is judged by. A line the document shows is judged by the document as its
    * settings make it. One that a condition leaves out is judged by the same settings and what that condition needs, and
    * so on for a condition within it. Nothing else is ever changed, and no other reading counts for the line.
    *
    * @param file - The name of the file.
-   * @returns The readings with their lines.
+   * @param isWanted - Which of the lines that the document does not show somebody wants to know about; null for all of them.
+   * @returns The readings with their lines. The other lines may be missing.
    */
-  *judgeInSteps(file: string): Generator<void, JudgedFile> {
-    const known = this.judged.get(file);
+  *judgeInSteps(file: string, isWanted: LinesWanted | null = null): Generator<void, JudgedFile> {
+    const judged = this.judged.get(isWanted) ?? new Map<string, JudgedFile>();
+    this.judged.set(isWanted, judged);
+    const known = this.judged.get(null)?.get(file) ?? judged.get(file);
     if (known !== undefined) return known;
     yield;
     const { reading: document } = this;
-    const judge = new LineJudge(file, this.settings, document.answers);
+    const judge = new LineJudge(file, this.settings, document.answers, isWanted);
     const shown = new Set<number>();
     const left = new Set<number>();
     let line = 0;
     // In the document itself nothing but its front matter is not read. An excerpt leaves lines out that another include can have.
     const isDocument = file === this.read.text.file;
     for (const kind of document.lines.get(file) ?? []) (isShown(kind) || (isDocument && kind === 'unread') ? shown : left).add(++line);
-    yield* document.lines.has(file) ? judge.judge(left) : judge.judgeFile();
+    yield* document.lines.has(file) ? judge.judge(judge.wantedOf(left)) : judge.judgeFile();
     yield* judge.lookForMore(shown);
-    const readings: JudgedLines[] = shown.size === 0 ? [] : [{ setting: null, reading: document, lines: shown, headings: headingsAt(this.names.headings, document, file, shown) }];
+    const readings: JudgedLines[] = shown.size === 0 ? [] : [this.shownIn(file, shown)];
     for (const [setting, claim] of judge.claims) {
-      const reading = structureAround(setting, claim, file, document);
-      readings.push({ setting, reading, lines: claim.lines, headings: headingsAt(this.names.headingsIn(setting, this.parts).own, reading, file, claim.lines) });
+      const reading = this.readingAround(setting, claim, file);
+      readings.push({ setting, reading, lines: claim.lines, headings: headingsAt(this.names.headingsIn(setting, this.parts).ownIn(file), reading, file, claim.lines) });
       yield;
     }
     const found = { readings, leftOut: left, isExact: !judge.hasMissed };
-    this.judged.set(file, found);
+    judged.set(file, found);
     return found;
+  }
+
+  /** Puts together what stands in and around some lines of a file, once for all files that stand in the same pieces. */
+  private readingAround(setting: SettingReading, { lines, steps: around }: Claim, file: string): Reading {
+    const steps = [...around];
+    const known = this.joined.get(setting);
+    const reading = known?.steps.length === steps.length && known.steps.every((step, index) => step === steps[index]) ? known.reading : structureOfSteps(setting, steps, this);
+    this.joined.set(setting, { steps, reading });
+    const kinds = reading.lines.get(file) ?? [];
+    reading.lines.set(file, kinds);
+    for (const line of lines) kinds[line - 1] ??= 'blank';
+    return reading;
+  }
+
+  /** The reading of the lines the document shows. Only some want to know its titles, for which all in the document get their ids. */
+  private shownIn(file: string, lines: ReadonlySet<number>): JudgedLines {
+    const { reading } = this;
+    let headings: readonly NamedHeading[] | null = null;
+    const findHeadings = (): readonly NamedHeading[] => (headings ??= headingsAt(this.names.headingsOf(file), reading, file, lines));
+    return { setting: null, reading, lines, get headings() { return findHeadings(); } };
   }
 }
 

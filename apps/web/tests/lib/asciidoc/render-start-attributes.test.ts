@@ -1,12 +1,11 @@
-import { apiAttributeSeed } from '@asciidocollab/asciidoc-core';
+import { apiAttributeSeed, renderGatingAttributes } from '@asciidocollab/asciidoc-core';
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES, RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
 import {
   htmlIncludeSeed,
   htmlRenderAttributes,
-  pdfIncludeSeed,
   placeOf,
 } from '@/lib/asciidoc/render-start-attributes';
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from '../codemirror/helpers/index-of';
 import { buildProjectSnapshot } from '@/lib/pdf/build-project-snapshot';
 
 describe('htmlRenderAttributes', () => {
@@ -35,25 +34,20 @@ describe('what the walks of the include tree gate on', () => {
     expect(new Map(RENDER_INTRINSIC_ATTRIBUTES)).toEqual(htmlIncludeSeed(htmlRenderAttributes()));
   });
 
-  it('names and values everything the PDF render sets by itself', () => {
-    expect(new Map(PDF_RENDER_INTRINSIC_ATTRIBUTES)).toEqual(pdfIncludeSeed(new Map()));
-  });
-});
-
-describe('pdfIncludeSeed', () => {
-  it('is what the PDF render reads from the snapshot of the same document, and the backend it is based on', () => {
+  it('names and values everything the PDF render reads from the snapshot of the same document, and the backend it is based on', () => {
     const attributes = new Map([['doctype', 'book@'], ['edition', 'second']]);
     const { snapshot } = buildProjectSnapshot({ files: [], mainPath: 'main.adoc', openPath: 'main.adoc', attributes });
-    expect(pdfIncludeSeed(attributes)).toEqual(new Map([...apiAttributeSeed(snapshot.attributes), ['basebackend', 'html'], ['basebackend-html', '']]));
+    const seed = renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(Object.fromEntries(attributes)));
     expect(Object.keys(snapshot.attributes).filter((name) => name.startsWith('basebackend'))).toEqual([]);
-    expect(pdfIncludeSeed(attributes).get('doctype')).toBe('book');
-    expect(pdfIncludeSeed(attributes).get('backend')).toBe('pdf');
+    expect(seed).toEqual(renderGatingAttributes(new Map([['basebackend', 'html'], ['basebackend-html', '']]), apiAttributeSeed(snapshot.attributes)));
+    expect(seed.get('doctype')).toBe('book');
+    expect(seed.get('backend')).toBe('pdf');
   });
 });
 
 /** The place of a file in `main.adoc`. */
 const placeIn = (files: Record<string, string>, file: string, options: Record<string, string> = {}) =>
-  placeOf(buildProjectSymbolIndex('main.adoc', (id) => files[id] ?? null, (_from, target) => target, file, (id) => id, () => new Map(Object.entries(options))), file, options);
+  placeOf(indexOf('main.adoc', (id) => files[id] ?? null, (_from, target) => target, file, (id) => id, new Map(Object.entries(options))).book, file, options);
 
 describe('placeOf', () => {
   it('has what is set and unset above the include, and the level offset there', () => {
@@ -63,13 +57,25 @@ describe('placeOf', () => {
     };
     expect(placeIn(files, 'chapter.adoc')).toEqual({
       attributes: { product: 'Lamp@', empty: '@', 'figure-caption!': '@', leveloffset: '2@' },
+      // The title of the book, for the text of the chapter: at its top it would be taken for that of the chapter.
+      inText: { doctitle: { before: null, after: 'Book' } },
+      inTextReadEarly: {},
+    });
+  });
+
+  it('tells apart what conditions find and what a text and an early text find', () => {
+    const files = { 'main.adoc': ':product: Lamp\n\n* {set:maker:Aura}\n\nText {set:product!}\n\ninclude::chapter.adoc[]\n', 'chapter.adoc': '' };
+    expect(placeIn(files, 'chapter.adoc')).toEqual({
+      attributes: { product: 'Lamp@' },
+      inText: { product: { before: 'Lamp', after: null } },
+      inTextReadEarly: { maker: { before: null, after: 'Aura' } },
     });
   });
 
   it('says that the level is not moved where the project moves it and the main file does not', () => {
     const files = { 'main.adoc': 'include::chapter.adoc[leveloffset=-1]\n', 'chapter.adoc': '== Chapter\n' };
-    expect(placeIn(files, 'chapter.adoc', { leveloffset: '1' })).toEqual({ attributes: { leveloffset: '0@' } });
-    expect(placeIn({ ...files, 'main.adoc': 'include::chapter.adoc[]\n' }, 'chapter.adoc')).toEqual({ attributes: {} });
+    expect(placeIn(files, 'chapter.adoc', { leveloffset: '1' })).toEqual({ attributes: { leveloffset: '0@' }, inText: {}, inTextReadEarly: {} });
+    expect(placeIn({ ...files, 'main.adoc': 'include::chapter.adoc[]\n' }, 'chapter.adoc')).toEqual({ attributes: {}, inText: {}, inTextReadEarly: {} });
   });
 
   it('is nothing for the main file, one shown as an example and one that is left out', () => {

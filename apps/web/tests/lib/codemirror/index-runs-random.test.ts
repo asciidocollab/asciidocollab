@@ -1,6 +1,8 @@
+import { BookReadings } from '@/lib/codemirror/book-readings';
 import { Fetched, LOAD_LIMIT, type Loaded } from '@/lib/codemirror/fetched';
 import { fetchReachableContent } from '@/lib/codemirror/include-tree-fetcher';
 import { IndexRuns } from '@/lib/codemirror/index-runs';
+import { inOneGo } from '@/lib/steps';
 
 /** What can be wrong with the page. */
 type Fault =
@@ -136,9 +138,9 @@ class Session {
     const asked: string[] = [];
     const wanted = new Set<string>();
     const isComplete = await fetchReachableContent({
-      rootFileId: root,
-      readContent: (id) => this.textNow(id),
-      resolveInclude: resolve,
+      findFiles: async () => inOneGo(
+        new BookReadings({ getContent: (id) => this.textNow(id), resolveInclude: resolve, pathOf: () => null, renderOptions: new Map() }, root).filesInSteps(),
+      ).files,
       needs: (id) => {
         if (id === this.openFile && this.live !== null) return false;
         wanted.add(id);

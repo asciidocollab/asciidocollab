@@ -44,10 +44,11 @@ import {
   APP_RENDER_DEFAULT_ATTRIBUTES,
   withAppRenderDefaults,
 } from '@/lib/asciidoc/render-app-defaults';
-import { htmlIncludeSeed, htmlRenderAttributes, placeOf } from '@/lib/asciidoc/render-start-attributes';
+import { placeOf } from '@/lib/asciidoc/render-start-attributes';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
-import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
-import { isPathInAssembledTree } from '@/lib/pdf/scroll-sync-map';
+import { makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
+import { projectOf } from '../lib/codemirror/helpers/project-of';
 import type { RenderRequest } from '@/workers/render-protocol';
 // Type-only, so the import is erased and does not defeat the `jest.doMock` the security tests install
 // over this same module.
@@ -92,10 +93,10 @@ function makeBlock(options: {
 async function sendMessage({ mainFile, ...request }: RenderRequest & { mainFile?: string }): Promise<void> {
   const { files = {}, openFileId = '', projectAttributes = {} } = request;
   const place = mainFile === undefined ? undefined : placeOf(
-    buildProjectSymbolIndex(
+    indexOf(
       mainFile, (path) => files[path] ?? null, makeIncludeResolver((path) => path, (path) => (files[path] === undefined ? null : path)),
-      openFileId, (path) => path, () => renderOptionAttributes(projectAttributes),
-    ),
+      openFileId, (path) => path, renderOptionAttributes(projectAttributes),
+    ).book,
     openFileId, projectAttributes,
   );
   const data: RenderRequest = place === undefined ? request : { ...request, place };
@@ -164,6 +165,8 @@ describe('asciidoc-render.worker', () => {
       findBy: mockFindBy,
       convert: mockConvert,
       getAttribute: mockGetAttribute,
+      setAttribute: jest.fn(),
+      removeAttribute: jest.fn(),
       getHeader: () => mockFindBy.mock.results.at(-1)?.value[0],
     });
   });
@@ -1437,9 +1440,9 @@ describe('asciidoc-render.worker', () => {
     expect(options.attributes.productname).toBeUndefined();
   });
 
-  // (t4) an inline {set:} in the parent before the include is inherited by the child
-  it('seeds a parent inline {set:} value defined before the include', async () => {
-    mockFindBy.mockReturnValueOnce([]);
+  it('gives the text what a text of the parent sets above the include, and no condition', async () => {
+    const setAttribute = jest.fn();
+    mockLoad.mockResolvedValueOnce({ findBy: () => [], convert: mockConvert, getAttribute: () => null, getHeader: () => null, setAttribute });
     require('@/workers/asciidoc-render.worker');
     await sendMessage({
       requestId: 73,
@@ -1452,7 +1455,8 @@ describe('asciidoc-render.worker', () => {
       },
     });
     const options = mockLoad.mock.calls[0][1] as { attributes: Record<string, string> };
-    expect(options.attributes.flavour).toBe('vanilla@');
+    expect(Object.keys(options.attributes)).not.toContain('flavour');
+    expect(setAttribute.mock.calls).toEqual([['flavour', 'vanilla']]);
   });
 
   // (t5) an inherited :leveloffset: is seeded (kept overridable like other scope values)
@@ -2339,11 +2343,9 @@ describe('asciidoc-render.worker', () => {
       await sendMessage({ requestId: 304, content: files['main.adoc'], openFileId: 'main.adoc', files, projectAttributes });
 
       const rendered = new Set(String(mockLoad.mock.calls[0][0]).split('\n'));
-      const seed = htmlIncludeSeed(htmlRenderAttributes(projectAttributes));
-      const readFile = (path: string) => Object.entries(files).find(([name]) => name === path)?.[1] ?? null;
-      const inTree = (path: string) => isPathInAssembledTree('main.adoc', readFile, path, seed);
+      const { book } = projectOf(files, { attributes: Object.fromEntries(renderOptionAttributes(projectAttributes)) });
       expect(['A', 'B', 'C', 'D'].filter((line) => rendered.has(line))).toEqual(['A', 'C', 'D']);
-      expect(['a.adoc', 'b.adoc', 'c.adoc', 'd.adoc'].filter((path) => inTree(path))).toEqual(['a.adoc', 'c.adoc', 'd.adoc']);
+      expect(book.filesOnPage.files).toEqual(['main.adoc', 'a.adoc', 'c.adoc', 'd.adoc']);
     });
 
     it.each(['stem', 'showtitle'])('a chapter the preview includes because it sets %s inherits its scope and heading offset', async (name) => {

@@ -92,12 +92,49 @@ export interface PreprocessorContext {
   readonly pace: Pace;
 }
 
+/** What is known of the files up to one of them: how often each was included, and which one has included it last. */
+interface CountedFiles {
+  readonly last: IncludedFile | null;
+  readonly times: ReadonlyMap<string, number>;
+  readonly from: ReadonlyMap<string, string>;
+}
+
+const NOTHING_COUNTED: CountedFiles = { last: null, times: new Map(), from: new Map() };
+
+/** How many files behind those that were counted last are counted anew each time. */
+const MAX_BEHIND = 64;
+
+/** Those that were counted last. The thousands of short runs in a long book each go on a little below the one before. */
+let counted = NOTHING_COUNTED;
+
+/** The files up to one, back to those that were counted last, or null where these are not among the nearest. */
+function filesBehind({ last }: CountedFiles, newest: IncludedFile | null): IncludedFile[] | null {
+  const files: IncludedFile[] = [];
+  let file = newest;
+  for (; file !== null && file !== last && files.length < MAX_BEHIND; file = file.before) files.push(file);
+  return file === last ? files.toReversed() : null;
+}
+
+function countUpTo(last: IncludedFile | null): CountedFiles {
+  const files: IncludedFile[] = [];
+  for (let file = last; file !== null; file = file.before) files.push(file);
+  const times = new Map<string, number>();
+  const from = new Map<string, string>();
+  for (const { file, from: includer } of files.toReversed()) {
+    times.set(file, (times.get(file) ?? 0) + 1);
+    if (includer !== null) from.set(file, includer);
+  }
+  return { last, times, from };
+}
+
 /** Knows which files were included, how often and from where. */
 export class IncludedFiles {
+  /** What others have included, which many runs have in common. */
+  private readonly above: CountedFiles;
+  /** What was included since, over that. */
   private times = new Map<string, number>();
-  /** For each file that was included, the one that included it last. */
   private readonly from = new Map<string, string>();
-  private newest: IncludedFile | null = null;
+  private newest: IncludedFile | null;
 
   /**
    * Goes on where others have included some already.
@@ -105,13 +142,14 @@ export class IncludedFiles {
    * @param last - The last of them, or null for none.
    */
   constructor(last: IncludedFile | null = null) {
-    const all: IncludedFile[] = [];
-    for (let file = last; file !== null; file = file.before) all.push(file);
-    for (const { file, from } of all.toReversed()) {
+    const behind = filesBehind(counted, last);
+    if (behind === null) counted = countUpTo(last);
+    this.above = counted;
+    this.newest = last;
+    for (const { file, from } of behind ?? []) {
       this.times.set(file, this.timesOf(file) + 1);
       if (from !== null) this.from.set(file, from);
     }
-    this.newest = last;
   }
 
   /** The one that was included last, from which all others can be reached. */
@@ -121,13 +159,13 @@ export class IncludedFiles {
 
   /** How often a file was included. */
   timesOf(file: string): number {
-    return this.times.get(file) ?? 0;
+    return this.times.get(file) ?? this.above.times.get(file) ?? 0;
   }
 
   /** A file and those it is included through. */
   filesThrough(file: string): ReadonlySet<string> {
     const files = new Set<string>();
-    for (let next: string | undefined = file; next !== undefined && !files.has(next); next = this.from.get(next)) files.add(next);
+    for (let next: string | undefined = file; next !== undefined && !files.has(next); next = this.from.get(next) ?? this.above.from.get(next)) files.add(next);
     return files;
   }
 

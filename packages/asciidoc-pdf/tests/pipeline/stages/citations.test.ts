@@ -169,10 +169,10 @@ describe('createCitationsStage', () => {
       expect(shim.inputs).toHaveLength(1);
     });
 
-    it('forwards the CSL style + ordering mode from snapshot attributes to the shim', async () => {
+    it('forwards the CSL style + ordering mode of the document to the shim, not what the project sets', async () => {
       const shim = recordingCitationsShim(okOutput);
       const context = makeContext({
-        snapshot: makeSnapshot({ attributes: { 'bibtex-style': 'ieee', 'bibtex-order': 'alphabetical' } }),
+        snapshot: makeSnapshot({ bibStyle: 'ieee', bibOrder: 'alphabetical', attributes: { 'bibtex-style': 'apa@', 'bibtex-order': 'appearance@' } }),
         shims: [shim],
       });
 

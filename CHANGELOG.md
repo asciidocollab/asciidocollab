@@ -65,6 +65,19 @@ The preview differs from that of an older source build:
   of the two has.
 - AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every
   level. An edit that names a section means the section they were shown.
+- The PDF shows each attribute with the value it has at its line. A value that a document sets twice, or sets below its
+  header, no longer counts for the whole PDF.
+- `:pdf-theme:` in the header of a document can name a theme by its path (`themes/corp-theme.yml`), and `pdf-themesdir`
+  is obeyed. The PDF of a document whose theme does not exist still has the default theme, but the export and the
+  preview now say so.
+- The PDF finds the pictures of a chapter that sets its own picture folder, or whose names hold an attribute with a
+  different value in each chapter.
+- The preview of a chapter tells apart what a condition sees and what the text sees, so an attribute set inside a
+  sentence further up shows its value in the text without turning a condition on.
+- Files are found behind a value that goes on in the next line, behind a name that an included file sets, and in
+  included files that do not end in `.adoc`. A chapter that only the PDF has gets no warning about attributes that the
+  PDF sets.
+- In a book of many files, typing takes less time, and the PDF preview starts almost at once.
 - The preview, the outline and the link checks of others show what somebody types after two seconds, also while that
   person never pauses.
 - After a lost connection the editor loads changed files by itself and keeps showing the older ones until then. A file

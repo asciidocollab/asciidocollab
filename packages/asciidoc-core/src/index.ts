@@ -33,7 +33,7 @@ export { readsAsUri, startsLikeUriScheme } from './uri-target';
 export { mermaidSettings, renderedLines, type MermaidBlock, type MermaidSettings } from './mermaid-settings';
 export { readMermaidConfig } from './mermaid-config';
 export { hasMeaningOfItsOwn } from './known-attributes';
-export { isThemeFilePath, resolveThemePath, themeFilePaths, THEME_FILENAME_CONVENTION } from './theme-file';
+export { isThemeFilePath, themeFilePaths, THEME_FILENAME_CONVENTION } from './theme-file';
 export { singleLineConditional } from './conditional-regions';
 // The reference/symbol/include-graph extraction engine (its own barrel + concern sub-modules).
 export * from './extraction';

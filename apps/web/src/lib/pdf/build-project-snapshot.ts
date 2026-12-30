@@ -11,11 +11,12 @@
  */
 
 import type { ProjectSnapshot } from '@asciidocollab/asciidoc-pdf';
-import { resolveThemePath, stripSoftDefault } from '@asciidocollab/shared';
 import { imagesDirectory } from '@/lib/asciidoc/include-path';
 import { pdfRenderAttributes } from '@/lib/asciidoc/render-start-attributes';
 import { resolveSandboxedPath, type SandboxedPathResult } from '@/lib/asciidoc/sandbox-path';
-import { imageTargetAliases, type ImageAttributesAt } from '@/lib/pdf/collect-referenced-assets';
+import type { ShownPicture } from '@/lib/codemirror/pdf-document';
+import { imageTargetAliases } from '@/lib/pdf/collect-referenced-assets';
+import { headerOf, THEME_FILE, themePathOf } from '@/lib/pdf/document-theme';
 
 /** Why a referenced path was rejected by the sandbox guard. */
 export type SnapshotPathRejection = Extract<SandboxedPathResult, { ok: false }>['reason'];
@@ -47,14 +48,15 @@ export interface BuildProjectSnapshotInput {
   readonly mainPath: string | null;
   /** The currently-open file path (preview focus, and the root fallback when no main file). */
   readonly openPath: string;
-  /** The project attribute seed (lowercase name → value) inherited at the render root. */
-  readonly attributes: ReadonlyMap<string, string>;
   /**
-   * The attributes in effect at positions of a file, as Asciidoctor renders them, so a picture named
-   * with an escape is given to the engine under the `imagesdir` in effect at its macro. Without it every
-   * macro resolves against {@link BuildProjectSnapshotInput.attributes}.
+   * The render options of the project (lowercase name to value). They are all the engine is handed: what the document
+   * sets, it reads in the document, each at its line.
    */
-  readonly attributesAt?: ImageAttributesAt;
+  readonly attributes: ReadonlyMap<string, string>;
+  /** The attributes at the end of the header, which name the theme and the bibliography. Those of the project without it. */
+  readonly header?: ReadonlyMap<string, string>;
+  /** The pictures of the document. */
+  readonly pictures?: readonly ShownPicture[];
   /**
    * Extra project-relative font directories from the project render config, to APPEND to the PDF font
    * search path. Each is sandbox-validated here; escaping entries are dropped into `excluded`.
@@ -147,11 +149,8 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
   // A picture named with an escape (`image::a%20b.png[]`) is fetched as the file every other reader
   // decodes it to, but Asciidoctor-PDF looks it up literally: give it the same bytes there. Keyed
   // directly, not through the decoding sandbox above, which would fold the key back onto the file.
-  for (const [literal, path] of imageTargetAliases({
-    files,
-    attributes: input.attributes,
-    ...(input.attributesAt === undefined ? {} : { attributesAt: input.attributesAt }),
-  })) {
+  const { header = headerOf(input.attributes), pictures = [] } = input;
+  for (const [literal, path] of imageTargetAliases({ header, pictures })) {
     const bytes = binaryAssets[path];
     if (bytes !== undefined && binaryAssets[literal] === undefined) binaryAssets[literal] = bytes;
   }
@@ -164,22 +163,21 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
 
   const rootPath = input.mainPath ?? input.openPath;
 
-  // Project-config values may carry the overridable soft-default `@` marker (kept in `attributes` for
-  // the engine). Path DISCOVERY must read the raw value, so strip a trailing marker here.
-  const rawAttribute = (name: string): string | undefined => {
-    const value = merged.get(name);
-    return value === undefined ? undefined : stripSoftDefault(value);
-  };
-
   let imagesDirectoryPath: string | undefined;
-  const rawImagesDirectory = stripSoftDefault(imagesDirectory(merged));
+  const rawImagesDirectory = imagesDirectory(header);
   if (rawImagesDirectory !== '') {
     const safeDirectory = sandbox(rawImagesDirectory);
     if (safeDirectory !== null) imagesDirectoryPath = safeDirectory;
   }
 
-  const themePath = discoverThemePath(rawAttribute(THEME_ATTRIBUTE), textPaths, sandbox);
-  const bibPath = discoverBibPath(rawAttribute(BIBTEX_ATTRIBUTE), textPaths, sandbox);
+  const themePath = themePathOf(header, textPaths);
+  const themeName = header.get(THEME_ATTRIBUTE)?.trim() ?? '';
+  // Says so when the name leads out of the project.
+  if (themePath === undefined && THEME_FILE.test(themeName)) sandbox(themeName);
+  const bibPath = discoverBibPath(header.get(BIBTEX_ATTRIBUTE), textPaths, sandbox);
+  // Citations are made before the engine reads the document, so it is told here what they look like.
+  const bibStyle = header.get('bibtex-style')?.trim();
+  const bibOrder = header.get('bibtex-order')?.trim();
   const fontPaths = binaryPaths.filter((path) => FONT_EXTENSIONS.has(extensionOf(path))).toSorted();
 
   // Sandbox-validate each configured extra font directory; escaping entries are dropped into `excluded`.
@@ -194,9 +192,9 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
   // intrinsic set never defines these three, so nothing masks the removal). The `/project`+`/out` VFS
   // already confines a stray value, but a rejected path should never be handed to the converter at all.
   if (rawImagesDirectory !== '' && imagesDirectoryPath === undefined) delete attributes.imagesdir;
-  const rawTheme = rawAttribute(THEME_ATTRIBUTE)?.trim();
-  if (rawTheme !== undefined && rawTheme !== '' && themePath === undefined) delete attributes[THEME_ATTRIBUTE];
-  const rawBib = rawAttribute(BIBTEX_ATTRIBUTE)?.trim();
+  // The name of a theme that comes with the engine stays.
+  if (themePath === undefined && THEME_FILE.test(headerOf(input.attributes).get(THEME_ATTRIBUTE) ?? '')) delete attributes[THEME_ATTRIBUTE];
+  const rawBib = header.get(BIBTEX_ATTRIBUTE)?.trim();
   if (rawBib !== undefined && rawBib !== '' && bibPath === undefined) delete attributes[BIBTEX_ATTRIBUTE];
 
   const snapshot: ProjectSnapshot = {
@@ -210,6 +208,8 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
     ...(extraFontDirectories.length === 0 ? {} : { extraFontDirs: extraFontDirectories }),
     ...(imagesDirectoryPath === undefined ? {} : { imagesDir: imagesDirectoryPath }),
     ...(bibPath === undefined ? {} : { bibPath }),
+    ...(bibStyle ? { bibStyle } : {}),
+    ...(bibOrder ? { bibOrder } : {}),
     attributes,
     ...((input.enabledExtensions ?? []).length === 0
       ? {}
@@ -217,32 +217,6 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
   };
 
   return { snapshot, excluded };
-}
-
-/**
- * Discover the PDF theme document: an explicit `:pdf-theme:` (sandbox-checked) wins; otherwise the
- * first project file (in sorted order, for determinism) matching the `<name>-theme.<yml|yaml>`
- * convention.
- */
-function discoverThemePath(
-  explicit: string | undefined,
-  textPaths: readonly string[],
-  sandbox: (path: string) => string | null,
-): string | undefined {
-  const declared = explicit?.trim();
-  const resolved = resolveThemePath(explicit, textPaths);
-  if (resolved === undefined) return undefined;
-  // Only a DECLARED path is untrusted and needs the sandbox check; a discovered one is by
-  // construction a path out of this project's own tree.
-  if (declared === undefined || declared === '') return resolved;
-  // A DECLARED path is untrusted: sandbox it, and require it to actually be one of the project's
-  // files. A theme the config names but the project does not contain is "no theme", not a snapshot
-  // carrying a themePath absent from `files` — which would skip the alias mount and silently fall
-  // back to the default while the sibling collector (collect-referenced-assets) already treats it as
-  // absent. Both must agree.
-  const safe = sandbox(resolved);
-  if (safe === null || !textPaths.includes(safe)) return undefined;
-  return safe;
 }
 
 /**

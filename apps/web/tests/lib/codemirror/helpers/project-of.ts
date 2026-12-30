@@ -1,4 +1,6 @@
-import { buildProjectSymbolIndex, KnownFiles, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import type { ReadingStore } from '@/lib/codemirror/reading-store';
+import { indexOf } from './index-of';
 
 /** What a project of a test has beside its files. */
 interface Options {
@@ -7,7 +9,7 @@ interface Options {
   /** The settings of the project. */
   readonly attributes?: Readonly<Record<string, string>>;
   /** What is kept of an index before. */
-  readonly known?: KnownFiles;
+  readonly known?: ReadingStore;
 }
 
 /**
@@ -20,5 +22,5 @@ interface Options {
 export function projectOf(files: Readonly<Record<string, string | null>>, { open, attributes = {}, known }: Options = {}): ProjectSymbolIndex {
   const [root] = Object.keys(files);
   const settings = new Map(Object.entries(attributes));
-  return buildProjectSymbolIndex(root, (id) => files[id] ?? null, (_from, target) => (target in files ? target : null), open ?? root, (id) => id, () => settings, known);
+  return indexOf(root, (id) => files[id] ?? null, (_from, target) => (target in files ? target : null), open ?? root, (id) => id, settings, known);
 }

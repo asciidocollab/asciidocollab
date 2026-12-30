@@ -1,3 +1,4 @@
+import { projectOf } from '../../../../lib/codemirror/helpers/project-of';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -247,19 +248,7 @@ const SYMBOLS: ProjectSymbol[] = [
   { kind: 'section', name: 'overview', fileId: 'sym-file', range: { from: 5, to: 9 } },
 ];
 function makeIndex(activeFileId = 'f1') {
-  return {
-    activeFileId,
-    symbols: SYMBOLS,
-    pathOf: mockPathOf,
-    lineOf: mockLineOf,
-    inheritedOffset: () => null,
-    regionStart: () => new Map(),
-    verbatimPaths: () => [],
-    inheritedAttributes: () => new Map<string, string>(),
-    unsetAbove: () => new Set<string>(),
-    getContent: () => null,
-    book: { outline: () => null },
-  };
+  return { ...projectOf({ [activeFileId]: '' }), symbols: SYMBOLS, pathOf: mockPathOf, lineOf: mockLineOf };
 }
 let mockIndexValue: ReturnType<typeof makeIndex> | null = makeIndex();
 jest.mock('@/hooks/use-project-symbol-index', () => ({
@@ -267,10 +256,9 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
     index: mockIndexValue,
     getIndex: () => mockIndexValue,
     getFiles: mockGetFiles,
+    hasFile: (path: string) => path.endsWith('House.ttf'),
     refresh: mockRefreshIndex,
     loadDocument: mockLoadDocument,
-    resolvedScopeOf: () => new Map<string, string>(),
-    fileIdForPath: () => null,
     reachableDocVersion: 0,
   })),
 }));

@@ -1,7 +1,8 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
 import { createFileDropHandler } from '@/lib/codemirror/editor-dom-handlers';
+import { folderForImages, type FolderInSteps } from '@/lib/codemirror/image-folder';
+import { projectOf } from './helpers/project-of';
 
 /** Drops a file from the tree onto the editor, as the tree's drag payload carries it. */
 function dropTreeFile(view: EditorView, path: string): void {
@@ -12,25 +13,20 @@ function dropTreeFile(view: EditorView, path: string): void {
   view.contentDOM.dispatchEvent(event);
 }
 
-/** The attributes at a position as Asciidoctor renders it, under the project imagesdir render option `proj`. */
-function attributesUnderProjectImagesdir(position: number, content: string): ReadonlyMap<string, string> {
-  return resolveRenderedAttributeScopesAt(content, [position], { projectDefaults: new Map([['imagesdir', 'proj']]) })[0];
-}
-
 describe('createFileDropHandler', () => {
   let view: EditorView;
 
-  beforeEach(() => {
+  const openWith = (doc: string, ...given: [FolderInSteps?]): void => {
     const parent = document.createElement('div');
     document.body.append(parent);
     view = new EditorView({
-      state: EditorState.create({ doc: '= Book\n', extensions: [createFileDropHandler()] }),
+      state: EditorState.create({ doc, extensions: [createFileDropHandler(() => 'main.adoc', ...given)] }),
       parent,
     });
     // jsdom lays nothing out, so the drop lands at the caret.
     jest.spyOn(view, 'posAtCoords').mockReturnValue(null);
     view.dispatch({ selection: { anchor: view.state.doc.length } });
-  });
+  };
 
   afterEach(() => {
     view.destroy();
@@ -38,12 +34,14 @@ describe('createFileDropHandler', () => {
   });
 
   it('inserts the macro for a file a reference can name', () => {
+    openWith('= Book\n');
     dropTreeFile(view, 'shots/pic.png');
 
     expect(view.state.doc.toString()).toBe('= Book\nimage::shots/pic.png[pic]');
   });
 
   it('inserts nothing for a name no reference can hold, and says why at the drop position', () => {
+    openWith('= Book\n');
     dropTreeFile(view, 'shots/a%20b.png');
 
     expect(view.state.doc.toString()).toBe('= Book\n');
@@ -57,21 +55,22 @@ describe('createFileDropHandler', () => {
   it('writes the target against the imagesdir in effect where the file lands', () => {
     // As Asciidoctor renders it: the project's imagesdir render option, replaced by `:imagesdir: a`
     // above the drop point; the `:imagesdir: c` below it does not reach the dropped macro.
-    view.destroy();
-    const parent = document.createElement('div');
-    document.body.append(parent);
-    view = new EditorView({
-      state: EditorState.create({
-        doc: ':imagesdir: a\n\n\n:imagesdir: c\n',
-        extensions: [createFileDropHandler(() => 'main.adoc', attributesUnderProjectImagesdir)],
-      }),
-      parent,
-    });
-    jest.spyOn(view, 'posAtCoords').mockReturnValue(null);
+    const doc = ':imagesdir: a\n\n\n:imagesdir: c\n';
+    const project = projectOf({ 'main.adoc': doc }, { attributes: { imagesdir: 'proj' } });
+    openWith(doc, folderForImages(() => project));
     view.dispatch({ selection: { anchor: ':imagesdir: a\n\n'.length } });
 
     dropTreeFile(view, 'a/pic.png');
 
     expect(view.state.doc.toString()).toBe(':imagesdir: a\n\nimage::pic.png[pic]\n:imagesdir: c\n');
+  });
+
+  it('writes the target at once in a long document, whose folder is found in many steps', () => {
+    openWith('= Book\n', function* () {
+      for (let step = 0; step < 1000; step++) yield;
+      return 'a';
+    });
+    dropTreeFile(view, 'a/pic.png');
+    expect(view.state.doc.toString()).toBe('= Book\nimage::pic.png[pic]');
   });
 });

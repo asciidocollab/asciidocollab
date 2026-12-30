@@ -2,19 +2,19 @@ import { DocumentReadings, idsOfFile, idsOfFileInSteps, readIds, readIdsInSteps,
 import { IdCollector } from '../../src/reader/ids-of-reading';
 import { inOneGo, LINES_IN_STEP } from '../../src/reader/steps';
 import { workInSteps } from './pauses';
-import { MAIN, namedIn, optionsFor, type Surroundings } from './reading';
+import { deadLinksOf, MAIN, namedIn, optionsFor, type Surroundings } from './reading';
 
 const readingsOf = (text: string, surroundings: Surroundings = {}): DocumentReadings => new DocumentReadings(text, optionsFor({ ...surroundings, attributes: { embedded: '', showtitle: '', ...surroundings.attributes } }));
 
 /** What a cross reference can lead to on the page. */
 function namesOn(text: string, surroundings?: Surroundings): string[] {
   const readings = readingsOf(text, surroundings);
-  return [...readings.idsOf(readings.read(new Map(), true)).names].toSorted();
+  return [...inOneGo(readings.idsOfInSteps(readings.read(new Map(), true))).names].toSorted();
 }
 
 /** The names of the cross references that lead nowhere. */
 function deadIn(text: string, surroundings: Surroundings = {}, file = MAIN): string[] {
-  const { links, isExact } = readingsOf(text, surroundings).deadLinks(file, namedIn([text, ...Object.values(surroundings.files ?? {})]));
+  const { links, isExact } = deadLinksOf(readingsOf(text, surroundings), file, namedIn([text, ...Object.values(surroundings.files ?? {})]));
   expect(isExact).toBe(true);
   return links.map(({ target }) => target);
 }
@@ -111,11 +111,11 @@ describe('a cross reference that leads nowhere', () => {
   });
 
   it('has the line it stands on', () => {
-    expect(readingsOf('a\n\n<<x>>\n\nb <<y>>').deadLinks(MAIN, () => false).links).toEqual([{ kind: 'xref', target: 'x', fileId: MAIN, line: 3, range: { from: 3, to: 8 } }, { kind: 'xref', target: 'y', fileId: MAIN, line: 5, range: { from: 12, to: 17 } }]);
+    expect(deadLinksOf(readingsOf('a\n\n<<x>>\n\nb <<y>>'), MAIN, () => false).links).toEqual([{ kind: 'xref', target: 'x', fileId: MAIN, line: 3, range: { from: 3, to: 8 } }, { kind: 'xref', target: 'y', fileId: MAIN, line: 5, range: { from: 12, to: 17 } }]);
   });
 
   it('is looked for without anything told to the document', () => {
-    expect(new DocumentReadings('ifdef::x[]\n<<a>>\nendif::[]', { file: MAIN }).deadLinks(MAIN, () => false).links.map(({ target }) => target)).toEqual(['a']);
+    expect(deadLinksOf(new DocumentReadings('ifdef::x[]\n<<a>>\nendif::[]', { file: MAIN }), MAIN, () => false).links.map(({ target }) => target)).toEqual(['a']);
   });
 
   it('is found for the lines of the file alone', () => {
@@ -301,7 +301,7 @@ describe('a document that costs too much to read again and again', () => {
     readings.read(new Map(), true);
     const { linesRead } = readings;
     expect(readings.own(MAIN).readings).toHaveLength(61);
-    expect(readings.deadLinks(MAIN, () => false).links).toHaveLength(60);
+    expect(deadLinksOf(readings, MAIN, () => false).links).toHaveLength(60);
     expect(readings.linesRead).toBeLessThan(1.2 * linesRead);
   });
 
@@ -321,7 +321,7 @@ describe('Where the names of a page stand', () => {
   it('gives the titles and anchors of all files with their places, and not what the page itself brings', () => {
     const chapter = '[[start]]\n== Install\n\nSee [[port]]here.';
     const readings = readingsOf('= Guide\n:toc:\n:v: made\n\n== Install\n\n[[{v}]]\ntext\n\ninclude::chapter.adoc[]', { files: { 'chapter.adoc': chapter } });
-    const { names, symbols } = readings.idsOf(readings.read(new Map(), true));
+    const { names, symbols } = inOneGo(readings.idsOfInSteps(readings.read(new Map(), true)));
     expect(symbols.map(({ kind, name, fileId, range }) => [kind, name, fileId, range.from])).toEqual([
       ['section', '_install', MAIN, 24],
       ['section', 'start', 'chapter.adoc', 10],

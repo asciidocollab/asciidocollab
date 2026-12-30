@@ -135,7 +135,7 @@ function workIn(parts: readonly DocumentPart[], lines: readonly SourceLine[], li
  * @param end - The attributes behind the last one, and whether a limit was reached.
  * @returns The structure of all of it.
  */
-export function joinDocument(file: string, lines: readonly SourceLine[] | null, parts: readonly DocumentPart[], end: Pick<DocumentStructure, 'attributes' | 'shownAttributes' | 'isLimited'>): DocumentStructure {
+export function joinDocument(file: string, lines: readonly SourceLine[] | null, parts: readonly DocumentPart[], end: Pick<DocumentStructure, 'attributes' | 'shownAttributes' | 'isLimited'>): { readonly lines: JoinedPlaces['kinds'] } & DocumentStructure {
   const places = new JoinedPlaces(file, lines);
   const lineCount = parts.reduce((sum, part) => sum + part.lineCount, lines?.length ?? 0);
   for (const place of parts.flatMap((part) => part.places)) places.add(place);

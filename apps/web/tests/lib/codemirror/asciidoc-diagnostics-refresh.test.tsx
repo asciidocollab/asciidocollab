@@ -1,12 +1,13 @@
 import { diagnosticCount, forceLinting, linter } from '@codemirror/lint';
 import { EditorView } from '@codemirror/view';
 import { asciidocDiagnostics, refreshDiagnosticsEffect } from '@/lib/codemirror/asciidoc-diagnostics';
-import { buildProjectSymbolIndex, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
 
 const CONTENT = '----\ninclude::code.adoc[]\n';
 
 /** The index of a project whose main file is open and includes `code.adoc`. */
-const indexWith = (code: string): ProjectSymbolIndex => buildProjectSymbolIndex('open', (id) => ({ open: CONTENT, 'code.adoc': code })[id] ?? null, (_from, target) => target);
+const indexWith = (code: string): ProjectSymbolIndex => indexOf('open', (id) => ({ open: CONTENT, 'code.adoc': code })[id] ?? null, (_from, target) => target);
 
 /** Text that takes a check many steps, each of which finds two errors. */
 const MANY_STEPS = Array.from({ length: 50 }, (_, number) => `[[a${number}]]one [[a${number}]]two\n\n`).join('');

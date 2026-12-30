@@ -5,11 +5,20 @@
  * @param has - Whether an item has it.
  * @returns The index of the item, or how many there are where none has it.
  */
-export function firstThat<Item>(items: readonly Item[], has: (item: Item) => boolean): number {
-  let [low, high] = [0, items.length];
+export const firstThat = <Item>(items: readonly Item[], has: (item: Item) => boolean): number => firstNumber(items.length, (index) => has(items[index]));
+
+/**
+ * Finds the first number that has something all numbers behind it have as well.
+ *
+ * @param count - The number behind the last one.
+ * @param has - Whether a number has it.
+ * @returns The number, or the count where none has it.
+ */
+export function firstNumber(count: number, has: (number: number) => boolean): number {
+  let [low, high] = [0, count];
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (has(items[middle])) high = middle;
+    if (has(middle)) high = middle;
     else low = middle + 1;
   }
   return low;
@@ -33,4 +42,20 @@ export function numbersByName(lists: ReadonlyArray<Iterable<string>>): NumbersBy
     }
   }
   return numbers;
+}
+
+/**
+ * Puts together what has the same key.
+ *
+ * @param items - Each with its key.
+ * @returns By key, those that have it, in their order.
+ */
+export function listsByKey<Key, Item>(items: Iterable<readonly [Key, Item]>): ReadonlyMap<Key, readonly Item[]> {
+  const lists = new Map<Key, Item[]>();
+  for (const [key, item] of items) {
+    const list = lists.get(key);
+    if (list === undefined) lists.set(key, [item]);
+    else list.push(item);
+  }
+  return lists;
 }

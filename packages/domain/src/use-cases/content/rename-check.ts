@@ -1,4 +1,4 @@
-import { hasMeaningOfItsOwn, onlyUses, PDF_RENDER_INTRINSIC_ATTRIBUTES, readStructure, RENDER_INTRINSIC_ATTRIBUTES, type AttributeUse, type DocumentPart, type FoundUse, type LineKind, type Place, type Reading, type StructureEvent } from '@asciidocollab/asciidoc-core';
+import { differsByRender, hasMeaningOfItsOwn, inOneGo, isSetByRender, onlyUses, type AttributeUse, type DocumentPart, type FoundUse, type LineKind, type Place, type Reading, type StructureEvent } from '@asciidocollab/asciidoc-core';
 import { tokenOfParts } from '../../text/text-token';
 import type { Page, ProjectIds, Render } from './project-ids';
 import { xrefAnchorId } from './rename-symbol-rewrite';
@@ -62,28 +62,14 @@ interface Differences {
   readonly hasOldName: boolean;
 }
 
-/** What every document starts with, on the page and in the PDF. */
-const [ON_PAGE, IN_PDF] = [RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES].map((attributes) => readStructure('', { file: '', attributes }).attributes);
-
-/** What only one of the two has, or with another value. */
-const DIFFERS_BY_RENDER: ReadonlySet<string> = new Set(['embedded', 'showtitle', 'notitle', ...[...ON_PAGE.keys(), ...IN_PDF.keys()].filter((name) => ON_PAGE.get(name) !== IN_PDF.get(name))]);
-
-/**
- * Whether the page and the PDF have another value for an attribute, or only one of them has any.
- *
- * @param name - Its name in small letters.
- */
-export const differsByRender = (name: string): boolean => DIFFERS_BY_RENDER.has(name) || /^(?:base)?backend-|^doctype-/.test(name);
-
 /**
  * Whether the page and the PDF can take something for different things, as it asks for an attribute that they do not have
  * in common.
  *
  * @param use - A place that uses an attribute.
  */
-export const asksForRender = ({ kind, name }: Pick<FoundUse, 'kind' | 'name'>): boolean => (kind === 'condition' || kind === 'reference') && differsByRender(name.toLowerCase());
+export const asksForRender = ({ kind, name }: Pick<FoundUse, 'kind' | 'name'>): boolean => (kind === 'condition' || kind === 'reference') && differsByRender(name);
 
-/** The id of a title or anchor. */
 const idOf = (event: StructureEvent): string | null => {
   if (event.type === 'anchor') return event.id;
   return event.type === 'heading' ? (event.id ?? event.madeId?.id ?? null) : null;
@@ -199,7 +185,6 @@ function shownBy(event: StructureEvent): unknown {
   }
 }
 
-/** Finds the first line that is something else. */
 function changedLine({ lines: before }: Reading, { lines: after }: Reading): Place | null {
   for (const [file, kinds] of before) {
     const now = after.get(file) ?? [];
@@ -228,7 +213,7 @@ function changedId(pages: readonly [Reading, Reading]): ChangedId | null {
 
 /** Finds a cross reference that has led somewhere and does not any more. */
 function brokenLink(pages: readonly [Page, Page]): Place | null {
-  const [before, after] = pages.map(({ readings, reading }) => readings.idsOf(reading));
+  const [before, after] = pages.map(({ readings, reading }) => inOneGo(readings.idsOfInSteps(reading)));
   const leads = ({ names, titles }: typeof before, target: string): boolean => names.has(target) || titles.has(target);
   const link = after.links.find(({ target }) => leads(before, target) && !leads(after, target));
   return link ? { file: link.fileId, line: link.line, ...link.range } : null;
@@ -271,13 +256,6 @@ function linkTo(id: string, { documents }: ProjectIds): Pick<Place, 'file' | 'li
   }
   return null;
 }
-
-/**
- * Whether every page or every PDF is made with an attribute.
- *
- * @param name - Its name in small letters.
- */
-const isSetByRender = (name: string): boolean => ON_PAGE.has(name) || IN_PDF.has(name);
 
 const KIND_NAMES: Partial<Readonly<Record<FoundUse['kind'], string>>> = { condition: 'the condition', definition: 'the definition', reference: 'the reference' };
 

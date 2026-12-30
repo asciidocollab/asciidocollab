@@ -1,13 +1,65 @@
-import { DocumentReadings, resolveReference, type DeadLinks, type OwnReading, type ProjectSymbol, type Reading, type ReadOptions, type Until } from '@asciidocollab/asciidoc-core';
+import {
+  differsByRender, DocumentReadings, filesOf, holdsDirectives, MAY_NAME, PDF_RENDER_INTRINSIC_ATTRIBUTES, readStructure, RENDER_INTRINSIC_ATTRIBUTES, renderGatingAttributes, resolveReference, substitutePathAttributes,
+  type DeadLinks, type FilesOfReading, type FileViews, type FoundUse, type IncludeEvent, type KindOfUse, type ProjectSymbol, type Reading, type ReadOptions, type Until, type UsesByFile,
+} from '@asciidocollab/asciidoc-core';
+import { withRenderGating } from '../asciidoc/region-scope';
 import { inOneGo } from '../steps';
 import type { SectionOutlineEntry } from './asciidoc-outline';
-import type { ProjectSymbolIndex } from './asciidoc-symbol-index';
 import { fileReadingOf, NOTHING_READ, shownReadingOf, withLinesNotTaken, type FileReading } from './file-reading';
-import { readOptionsFor } from './read-options';
+import { headerInPdf, pdfDocumentOf, type PdfDocument } from './pdf-document';
+import { readOptionsFor, type ProjectTexts } from './read-options';
 import { ReadingStore } from './reading-store';
 
-/** What the readings need to know of the project. */
-type Project = Pick<ProjectSymbolIndex, 'getContent' | 'resolveInclude' | 'regionStart' | 'unsetAbove' | 'inheritedOffset' | 'pathOf'>;
+/** What the readings need to know of a project. */
+export interface BookProject extends ProjectTexts {
+  /**
+   * Finds where a file is.
+   *
+   * @param fileId - One the project has or had.
+   * @returns Its path in the project, or null where that is not known.
+   */
+  pathOf(fileId: string): string | null;
+  /** The attributes the project sets for its documents, by name. */
+  readonly renderOptions: ReadonlyMap<string, string>;
+}
+
+/** The text of a file as the editor has it, which can be newer than the indexed one. */
+export interface OpenText {
+  /** The file. */
+  readonly file: string;
+  /** Its text. */
+  readonly content: string;
+}
+
+type BookOptions = ReturnType<typeof readOptionsFor>;
+
+const DEFINITIONS: ReadonlySet<KindOfUse> = new Set(['definition']);
+const REFERENCES: ReadonlySet<KindOfUse> = new Set(['reference']);
+
+const IMAGES: ReadonlySet<KindOfUse> = new Set(['image']);
+
+const BLOCK_IMAGE = 'image::';
+const INLINE_IMAGE = 'image:';
+
+const NO_FOLDER = { html: new Set<string>() };
+
+/** A macro in the text of a file. */
+export interface MacroInText {
+  /** The offset at which it starts. */
+  readonly at: number;
+  /** What it names, as it is written. */
+  readonly target: string;
+  /** Whether it is part of a text, with one colon. */
+  readonly isInline: boolean;
+}
+
+/** What an image is looked for with. */
+export interface PlacedImage {
+  /** Its target with the values of the attributes in it. */
+  readonly target: string;
+  /** The folder in front of that, empty for that of the project. */
+  readonly folder: string;
+}
 
 /** How the lines of a file are found. */
 interface FileInBook {
@@ -16,9 +68,6 @@ interface FileInBook {
   /** Behind which place nothing of it comes any more, or null where the whole book is read for it. */
   readonly until: Until | null;
 }
-
-/** Kinds of lines a file has where it is only shown as it is written. */
-const AS_WRITTEN = new Set(['verbatim', 'passthrough', 'blank', 'directive', 'include', 'skipped', 'unread']);
 
 /** What stands in front of a title. */
 const MARKER = /[=#]{1,6}[ \t]+$/;
@@ -31,14 +80,6 @@ const lineAt = (content: string, offset: number): number => countLines(content.s
 /** The includes that bring a file. */
 const includesOf = ({ events }: Reading, file: string) => events.flatMap((event) => (event.type === 'include' && event.file === file && event.outcome === 'read' ? [event] : []));
 
-/** Whether a file is an example wherever it is included: between two fences that both stand in the file with the include. */
-function isExample({ reading }: OwnReading, file: string): boolean {
-  if (!(reading.lines.get(file) ?? []).every((kind) => AS_WRITTEN.has(kind))) return false;
-  // A verse has text in it, and no example.
-  const blocks = reading.blocks.filter(({ terminator }) => !terminator.startsWith('_'));
-  return includesOf(reading, file).every(({ place }) => blocks.some(({ opening, closing }) => opening.file === place.file && closing?.file === place.file && opening.line < place.line && place.line < closing.line));
-}
-
 /** Whether the text of a file that is included above another one is not known. */
 function lacksText({ events }: Reading, file: string): boolean {
   const unknown = events.findIndex((event) => event.type === 'include' && event.outcome === 'unavailable');
@@ -49,19 +90,117 @@ function lacksText({ events }: Reading, file: string): boolean {
 export class BookReadings {
   private readonly places = new Map<string, FileInBook>();
   private indexedReadings: DocumentReadings | null = null;
+  private indexedForPdf: DocumentReadings | null = null;
+  private onPage: FilesOfReading | null = null;
+  private inPdf: FilesOfReading | null = null;
+  /** What the preview has before the first line of the book. */
+  private readonly start: ReadonlyMap<string, string>;
 
   /**
    * Starts with what is known from before.
    *
-   * @param project - The texts, and what is in effect at the top of each file.
+   * @param project - The texts, and what the project sets.
    * @param root - The main file.
    * @param store - The readings of the texts before.
    */
-  constructor(private readonly project: Project, private readonly root: string, private readonly store = new ReadingStore()) {}
+  constructor(private readonly project: BookProject, readonly root: string, private readonly store = new ReadingStore()) {
+    this.start = withRenderGating(new Map(), renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, project.renderOptions));
+  }
 
   /** The readings of the book as it was indexed. They are made as somebody asks for them. */
   get indexed(): DocumentReadings {
     return (this.indexedReadings ??= this.with(this.root, this.textOf(this.root)));
+  }
+
+  /** The same for a PDF of the book. */
+  private get indexedPdf(): DocumentReadings {
+    return (this.indexedForPdf ??= this.pdfReadings(...this.bookWith(this.root, this.textOf(this.root))));
+  }
+
+  /** The files the page is made of. */
+  get filesOnPage(): FilesOfReading {
+    return inOneGo(this.filesOnPageInSteps());
+  }
+
+  /** The files a PDF of the book is made of. */
+  get filesInPdf(): FilesOfReading {
+    return inOneGo(this.filesInPdfInSteps());
+  }
+
+  private *filesOnPageInSteps(): Generator<void, FilesOfReading> {
+    return (this.onPage ??= yield* this.filesIn(this.indexed));
+  }
+
+  private *filesInPdfInSteps(): Generator<void, FilesOfReading> {
+    const onPage = yield* this.filesOnPageInSteps();
+    // A chapter of which the page shows nothing can be a text in the PDF.
+    const isHidden = [...onPage.examples].some((file) => holdsDirectives(this.project.pathOf(file) ?? file));
+    return (this.inPdf ??= !isHidden && this.indexed.hasSameFilesFor(differsByRender) ? onPage : yield* this.filesIn(this.indexedPdf));
+  }
+
+  /**
+   * Finds the files of the page and those only the PDF has.
+   *
+   * @returns The files, those that both only show as they are written, and the includes that bring nothing.
+   */
+  *filesInSteps(): Generator<void, FilesOfReading> {
+    const filesOnPage = yield* this.filesOnPageInSteps();
+    const filesInPdf = yield* this.filesInPdfInSteps();
+    if (filesInPdf === filesOnPage) return filesOnPage;
+    const texts = new Set([filesOnPage, filesInPdf].flatMap(({ files, examples }) => files.filter((file) => !examples.has(file))));
+    const known = new Set(filesOnPage.missing.map(({ file, range }) => `${range.from} ${file}`));
+    return {
+      files: [...new Set([...filesOnPage.files, ...filesInPdf.files])],
+      examples: new Set([...filesOnPage.examples, ...filesInPdf.examples].filter((file) => !texts.has(file))),
+      missing: [...filesOnPage.missing, ...filesInPdf.missing.filter(({ file, range }) => !known.has(`${range.from} ${file}`))],
+    };
+  }
+
+  /** What a document has at its top that says nothing, for the preview of the book. */
+  get startOfBook(): ReadonlyMap<string, string> {
+    return readStructure('', { file: this.root, attributes: this.start }).attributes;
+  }
+
+  /**
+   * Finds what holds at the top of a file, where the book includes it first.
+   *
+   * @param file - One of the project.
+   * @returns What each part of the render sees there: on the page, in the PDF where only that has the file, or else with
+   *   the least that a condition around it needs. Null for the main file and for one that nothing includes.
+   */
+  startOf(file: string): FileViews | null {
+    return inOneGo(this.startOfInSteps(file));
+  }
+
+  private *startOfInSteps(file: string): Generator<void, FileViews | null> {
+    if (file === this.root) return null;
+    let start = this.indexed.startOf(file);
+    if (start === null && (this.inPdf === null || this.inPdf !== this.onPage)) {
+      yield* this.indexedPdf.readInSteps(new Map(), true);
+      start = this.indexedPdf.startOf(file);
+    }
+    return start ?? (yield* this.indexed.startUnderConditionInSteps(file));
+  }
+
+  /**
+   * Finds the level offset at the top of a file, as the render has it where it reaches its first block for the first time.
+   *
+   * @param file - One of the project.
+   * @returns The offset, or null where the level of the project holds: in the main file, and in one that is not included.
+   */
+  offsetOf(file: string): number | null {
+    return file === this.root ? null : (this.indexed.read(new Map(), true).levelOffsets.get(file) ?? null);
+  }
+
+  /**
+   * Finds what a file is read with, for one who reads it by itself.
+   *
+   * @param file - One of the project.
+   * @param views - What holds at its top, for one who has found that already.
+   * @returns The options for `readStructure` and `DocumentReadings`.
+   */
+  optionsFor(file: string, views = this.startOf(file)): BookOptions {
+    return readOptionsFor(this.project, file, { book: this.start, views, levelOffset: this.offsetOf(file) });
   }
 
   /**
@@ -73,12 +212,12 @@ export class BookReadings {
    */
   *linesInSteps(file: string, content: string): Generator<FileReading | void, FileReading> {
     const { isAlone, until } = this.placeOf(file);
-    const readings = isAlone ? this.alone(file, content) : this.store.readingsOf(file === this.root ? 'book' : 'open', ...this.bookWith(file, content), file);
+    const readings = this.upTo(file, content);
     const document = yield* readings.readInSteps(new Map(), true, until);
     const kinds = document.lines.get(file) ?? [];
     const lineCount = countLines(content);
     const isPart = !isAlone && file !== this.root && kinds.includes('unread');
-    const alone = isPart ? fileReadingOf(yield* this.store.readingsOf('part', content, readOptionsFor(this.project, file)).ownInSteps(file), file, lineCount) : NOTHING_READ;
+    const alone = isPart ? fileReadingOf(yield* this.store.readingsOf('part', content, this.optionsFor(file)).ownInSteps(file), file, lineCount) : NOTHING_READ;
     if (document.skippedRegions.length > 0) yield withLinesNotTaken(shownReadingOf(document, file), alone, (line) => kinds[line - 1] !== 'unread');
     const own = yield* readings.ownInSteps(file, until);
     return withLinesNotTaken(fileReadingOf(own, file, lineCount), alone, (line) => kinds[line - 1] !== 'unread' || own.readings.some(({ lines }) => lines.has(line)));
@@ -92,7 +231,7 @@ export class BookReadings {
    * @returns What its lines are.
    */
   withOwnLevels(file: string, content: string): FileReading {
-    const options = readOptionsFor(this.project, file);
+    const options = this.optionsFor(file);
     const attributes = new Map([...options.attributes].filter(([name]) => name !== 'leveloffset'));
     return fileReadingOf(new DocumentReadings(content, { ...options, attributes }).own(file), file, countLines(content));
   }
@@ -117,16 +256,111 @@ export class BookReadings {
    */
   *symbolsInSteps(file: string): Generator<void, ProjectSymbol[]> {
     const book = this.indexed;
-    const { readings } = yield* book.ownInSteps(file);
+    const { readings } = yield* book.ownInSteps(file, null, MAY_NAME);
     const content = this.textOf(file);
-    return readings.flatMap(({ headings, reading, lines }, index) => [
-      ...headings.filter(({ heading }) => heading.isTarget).flatMap(({ heading: { place }, names }) => {
-        const marker = MARKER.exec(content.slice(Math.max(0, place.from - 100), place.from))?.[0] ?? '';
-        return names.map((name): ProjectSymbol => ({ kind: 'section', name, fileId: file, range: { from: place.from - marker.length, to: place.to } }));
-      }),
+    const symbols: ProjectSymbol[] = [];
+    for (const [index, { headings, reading, lines }] of readings.entries()) {
+      for (const { heading, names } of headings) {
+        if (!heading.isTarget) continue;
+        const { from, to } = heading.place;
+        const marker = MARKER.exec(content.slice(Math.max(0, from - 100), from))?.[0] ?? '';
+        for (const name of names) symbols.push({ kind: 'section', name, fileId: file, range: { from: from - marker.length, to } });
+      }
+      const { symbolsByFile } = yield* book.idsOfInSteps(reading);
       // Another reading than that of the document has the lines of the document as well.
-      ...book.idsOf(reading).symbols.filter(({ kind, fileId, range }) => kind === 'anchor' && fileId === file && (index === 0 || lines.has(lineAt(content, range.from)))),
-    ]);
+      for (const symbol of symbolsByFile.get(file) ?? []) if (symbol.kind === 'anchor' && (index === 0 || lines.has(lineAt(content, symbol.range.from)))) symbols.push(symbol);
+    }
+    return symbols;
+  }
+
+  /**
+   * Finds where files of the book set attributes, whatever condition stands around it.
+   *
+   * @param files - Some of the book.
+   * @returns The places by their file, in the indexed text.
+   */
+  definitionsInSteps(files: readonly string[]): Generator<void, UsesByFile> {
+    return this.indexed.usesOfLinesInSteps({ files, kinds: DEFINITIONS });
+  }
+
+  /**
+   * Finds the references to attributes in a file, each with its value as its line is read.
+   *
+   * @param file - One of the project.
+   * @param content - Its text as it is now.
+   * @returns Them, in the order in which they were found.
+   */
+  *referencesInSteps(file: string, content: string): Generator<void, readonly FoundUse[]> {
+    const uses = yield* this.around(file, content).usesOfLinesInSteps({ files: [file], kinds: REFERENCES }, this.placeOf(file).until);
+    return uses.get(file) ?? [];
+  }
+
+  /**
+   * Finds what the target of an image comes to, with the values and the folder that its place has.
+   *
+   * @param text - The file with its text.
+   * @param macro - The image, or one that somebody could write there.
+   * @returns The target with its attributes replaced, and the folder it is looked for in. Where no image can be shown, as
+   *   in a listing, they are those that the attributes at the top of the file give.
+   */
+  *imageInSteps({ file, content }: OpenText, { at, target, isInline }: MacroInText): Generator<void, PlacedImage> {
+    const { until } = this.placeOf(file);
+    const readings = this.upTo(file, content);
+    const imageAt = function* (one: DocumentReadings, from: number): Generator<void, PlacedImage | null> {
+      const uses = yield* one.usesOfLinesInSteps({ files: [file], kinds: IMAGES }, until);
+      const { name = '', targets: [shown] = [name], folders: { html: [folder] } = NO_FOLDER } = uses.get(file)?.find(({ place }) => place.from === from) ?? {};
+      return folder === undefined ? null : { target: shown, folder };
+    };
+    const written = yield* imageAt(readings, at + (isInline ? INLINE_IMAGE : BLOCK_IMAGE).length);
+    if (written !== null) return written;
+    // A comment shows no image either, but one that starts a block of its own there does.
+    for (const macro of isInline ? [INLINE_IMAGE, `\n\n${BLOCK_IMAGE}`] : [`\n\n${BLOCK_IMAGE}`]) {
+      const above = content.slice(0, at) + macro;
+      const [text, options] = this.sourceOf(file, `${above}${target}[]${macro === INLINE_IMAGE ? ' ' : '\n\n'}${content.slice(at)}`);
+      const image = yield* imageAt(new DocumentReadings(text, options, readings), above.length);
+      if (image !== null) return image;
+    }
+    const attributes = this.startOf(file)?.parser ?? readings.headerAttributes();
+    return { target: substitutePathAttributes(target, attributes), folder: attributes.get('imagesdir') ?? '' };
+  }
+
+  /**
+   * Finds what an include on a line names.
+   *
+   * @param text - The file with its text.
+   * @param line - The number of the line.
+   * @returns The target with its attributes replaced, or null for a line that includes nothing.
+   */
+  *includeTargetInSteps({ file, content }: OpenText, line: number): Generator<void, string | null> {
+    const { readings } = yield* this.upTo(file, content).ownInSteps(file, this.placeOf(file).until);
+    const own = readings.findLast(({ lines }) => lines.has(line));
+    const include = own?.reading.events.find((event) => event.type === 'include' && event.place.file === file && event.place.line === line);
+    return include?.type === 'include' ? include.target : null;
+  }
+
+  /**
+   * Gets ready what a PDF of the book is made with.
+   *
+   * @param text - The open file as it is now; the book as it was indexed without it.
+   * @returns What the PDF shows of the files of the project. Between two steps something else may run.
+   */
+  *pdfInSteps(text?: OpenText): Generator<void, PdfDocument> {
+    const page = yield* this.filesOnPageInSteps();
+    const pdf = yield* this.filesInPdfInSteps();
+    if (text !== undefined) yield* this.with(text.file, text.content).readInSteps(new Map(), true);
+    const readings = text === undefined ? this.indexedPdf : this.pdfReadings(...this.bookWith(text.file, text.content));
+    const inPdf = text === undefined ? pdf : yield* this.filesIn(readings);
+    return yield* pdfDocumentOf(readings, inPdf, page, (file) => this.project.pathOf(file));
+  }
+
+  /** What holds at the end of the header in the PDF of the book, which takes no more than the header to find. */
+  get pdfHeader(): ReadonlyMap<string, string> {
+    const [content, options] = this.bookWith(this.root, this.textOf(this.root));
+    return headerInPdf(content, this.optionsOfPdf(options));
+  }
+
+  private optionsOfPdf({ file, resolveInclude }: BookOptions): ReadOptions {
+    return { file, resolveInclude, attributes: renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, this.project.renderOptions) };
   }
 
   /**
@@ -140,7 +374,7 @@ export class BookReadings {
   symbolsFor(file: string, content: string, line: number): readonly ProjectSymbol[] {
     const readings = this.around(file, content);
     const own = readings.own(file).readings.findLast(({ lines }) => lines.has(line));
-    return readings.idsOf(readings.read(own?.reading.answers ?? new Map(), true)).symbols;
+    return inOneGo(readings.idsOfInSteps(readings.read(own?.reading.answers ?? new Map(), true))).symbols;
   }
 
   /**
@@ -181,13 +415,12 @@ export class BookReadings {
    *
    * @param file - The open file.
    * @param content - Its text as it is now.
-   * @param start - What is in effect at the top of the book, where another render than the HTML preview is asked for.
+   * @param isInPdf - Whether those of the PDF are asked for.
    * @returns The titles with the files and lines they stand on, or null where the book does not have the file.
    */
-  outline(file: string, content: string, start: ReadonlyMap<string, string> | null = null): SectionOutlineEntry[] | null {
-    const [text, options] = this.bookWith(file, content);
-    if (start === null) this.store.forget('pdf');
-    const book = start === null ? this.with(file, content) : this.store.readingsOf('pdf', text, { ...options, attributes: start, locked: new Set() });
+  outline(file: string, content: string, isInPdf = false): SectionOutlineEntry[] | null {
+    // Where the PDF was not read for its files, it has the titles of the page.
+    const book = isInPdf && this.filesInPdf !== this.filesOnPage ? this.pdfReadings(...this.bookWith(file, content)) : this.with(file, content);
     const { events, lines } = book.read(new Map(), true);
     if (!lines.has(file)) return null;
     return events.flatMap((event) => {
@@ -209,22 +442,68 @@ export class BookReadings {
 
   /** The readings with a file in them: those of the book, or of the file by itself. */
   private around(file: string, content: string): DocumentReadings {
-    return this.placeOf(file).isAlone ? this.alone(file, content) : this.with(file, content);
+    return this.store.readingsOf(this.placeOf(file).isAlone ? 'open' : 'book', ...this.sourceOf(file, content), file);
   }
 
-  private alone(file: string, content: string): DocumentReadings {
-    return this.store.readingsOf('open', content, readOptionsFor(this.project, file), file);
+  /** The same for one who asks for nothing behind the file, so that those of the whole book still know what is below it. */
+  private upTo(file: string, content: string): DocumentReadings {
+    return this.placeOf(file).isAlone || file === this.root ? this.around(file, content) : this.store.readingsOf('open', ...this.bookWith(file, content), file);
+  }
+
+  /** The text these have, and what it is read with. */
+  private sourceOf(file: string, content: string): [string, BookOptions] {
+    return this.placeOf(file).isAlone ? [content, this.optionsFor(file)] : this.bookWith(file, content);
   }
 
   /** The text of the book and what it is read with, where one of its files has another text than the indexed one. */
-  private bookWith(file: string, content: string): [string, ReadOptions] {
-    const options = readOptionsFor(this.project, this.root);
+  private bookWith(file: string, content: string): [string, BookOptions] {
+    const options = readOptionsFor(this.project, this.root, { book: this.start, views: null, levelOffset: null });
     if (file === this.root) return [content, options];
     const resolveInclude: ReadOptions['resolveInclude'] = (...question) => {
       const answer = options.resolveInclude(...question);
       return typeof answer === 'object' && answer.file === file ? { file, content } : answer;
     };
     return [this.textOf(this.root), { ...options, resolveInclude }];
+  }
+
+  /** The readings of the book for its PDF: those of the page, unless the book looks for something in which the two differ. */
+  private pdfReadings(content: string, options: BookOptions): DocumentReadings {
+    const page = this.store.readingsOf('book', content, options);
+    if (page.looksFor(differsByRender)) return this.store.readingsOf('pdf', content, this.optionsOfPdf(options));
+    this.store.forget('pdf');
+    return page;
+  }
+
+  /** The files of a document that the project has, with those whose text nobody has read yet. */
+  private *filesIn(readings: DocumentReadings): Generator<void, FilesOfReading> {
+    const fileOf = ({ place, target }: IncludeEvent): string | null => this.project.resolveInclude(place.file, target);
+    const reading = yield* readings.readInSteps(new Map(), true);
+    const found = filesOf(reading, readings.options.file, fileOf);
+    const files = new Set(found.files);
+    // The preview follows the includes in a file that is no AsciiDoc, as in `notes.md`. Asciidoctor takes them for text.
+    const followed = new Set<string>();
+    const readingsToFollow = [reading];
+    for (const { events } of readingsToFollow) {
+      for (const event of events) {
+        if (event.type !== 'include' || event.file === null || event.outcome !== 'read' || holdsDirectives(event.target) || found.examples.has(event.file) || followed.has(event.file)) continue;
+        const { file } = event;
+        followed.add(file);
+        const text = this.textOf(file);
+        if (!text.includes('include::')) continue;
+        const { resolveInclude, ...options } = this.optionsFor(file, yield* this.startOfInSteps(file));
+        const inside = yield* new DocumentReadings(text, {
+          ...options,
+          // What a file has that is followed by itself, or was read already, is known without it.
+          resolveInclude: (...question) => {
+            const answer = resolveInclude(...question);
+            return typeof answer === 'object' && (files.has(answer.file) || !holdsDirectives(question[0])) ? { ...answer, content: '' } : answer;
+          },
+        }).readInSteps(new Map(), true);
+        for (const one of filesOf(inside, file, fileOf).files) files.add(one);
+        readingsToFollow.push(inside);
+      }
+    }
+    return { ...found, files: [...files] };
   }
 
   /** Where the indexed book has a file. A key in the file does not look for it again. */
@@ -239,10 +518,16 @@ export class BookReadings {
     const book = this.indexed;
     const [own, ...others] = inOneGo(book.ownInSteps(file)).readings;
     const titles = others.flatMap(({ headings }) => headings);
-    if (own === undefined || (isExample(own, file) && titles.length === 0) || lacksText(own.reading, file)) return { isAlone: true, until: null };
+    if (own === undefined || (this.isExample(own.reading, file) && titles.length === 0) || lacksText(own.reading, file)) return { isAlone: true, until: null };
     const times = includesOf(book.read(new Map(), true), file).length;
     // Only a condition behind the last place can bring the file where it has a title.
     const isBehind = titles.some(({ heading: { place } }) => (place.repeat ?? 0) >= times);
     return { isAlone: false, until: times === 0 || isBehind ? null : { file, times } };
+  }
+
+  /** Whether a reading only shows a file as it is written, between two fences of a file around it. */
+  private isExample(reading: Reading, file: string): boolean {
+    const { examples } = reading.answers.size === 0 ? this.filesOnPage : filesOf(reading, this.root);
+    return examples.has(file);
   }
 }

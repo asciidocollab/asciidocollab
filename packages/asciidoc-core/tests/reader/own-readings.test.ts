@@ -1,11 +1,14 @@
 import { DocumentReadings, readStructure, type ConditionAnswers, type DocumentStructure, type OwnReading } from '../../src/reader';
 import { MAX_INCLUDE_EXPANSIONS } from '../../src/reader/include-selection';
 import { namesOfHeadings, type NamedHeading } from '../../src/reader/heading-names';
-import { DocumentTrack } from '../../src/reader/setting-readings';
-import { LINES_IN_STEP } from '../../src/reader/steps';
+import { DocumentText } from '../../src/reader/document-text';
+import { readPiecesInSteps } from '../../src/reader/pieces';
+import { asLeftOut, DocumentTrack } from '../../src/reader/setting-readings';
+import { inOneGo, LINES_IN_STEP } from '../../src/reader/steps';
+import { Looks } from './looks';
 import { workInSteps } from './pauses';
-import { diceFor, type Dice } from './random-books';
-import { MAIN, optionsFor, read, type Surroundings } from './reading';
+import { BOOK, diceFor, randomBook, type Dice } from './random-books';
+import { deadLinksOf, MAIN, optionsFor, read, type Surroundings } from './reading';
 
 const ownOf = (text: string, surroundings: Surroundings = {}, file = MAIN): readonly OwnReading[] => new DocumentReadings(text, optionsFor(surroundings)).own(file).readings;
 
@@ -193,7 +196,7 @@ describe('a file of which the document has an excerpt', () => {
     const readings = new DocumentReadings(text, optionsFor({ files }));
     const { readings: own, isExact } = readings.own('c.adoc');
     expect([isExact, own.map((one) => [Object.fromEntries(one.reading.answers), one.headings.map(({ heading }) => heading.title)])]).toEqual([true, [[{}, ['In']], [{ full: true }, ['Out']]]]);
-    expect(readings.deadLinks('c.adoc', () => false).links.map(({ target }) => target)).toEqual(['nowhere']);
+    expect(deadLinksOf(readings, 'c.adoc', () => false).links.map(({ target }) => target)).toEqual(['nowhere']);
   });
 
   it('has them where an excerpt comes first that only a condition brings', () => {
@@ -355,7 +358,7 @@ describe('a file whose first place shows a line only as text', () => {
   it.each(['....', '////'])('has its links at the place where they are some, and not between two lines of %s', (fence) => {
     const files = { 'c.adoc': `word\n\n${fence}\n\nmiddle\n\n${fence}\n\nifdef::x[]\nSee <<gone>>\nendif::[]` };
     const text = `${fence}\ninclude::c.adoc[]\n${fence}${far}include::c.adoc[]`;
-    expect(new DocumentReadings(text, optionsFor({ files })).deadLinks('c.adoc', () => false).links.map(({ target }) => target)).toEqual(['gone']);
+    expect(deadLinksOf(new DocumentReadings(text, optionsFor({ files })), 'c.adoc', () => false).links.map(({ target }) => target)).toEqual(['gone']);
   });
 });
 
@@ -418,6 +421,26 @@ describe('a file that a quote shows, and an include with an attribute that a con
     reads.mockRestore();
     expect(answers).not.toContain(true);
     expect(answers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('whether some condition can bring a file', () => {
+  it('is said as each condition says it, for invented books', () => {
+    const answers = { true: 0, false: 0 };
+    for (let index = 0; index < 60; index++) {
+      const { files, optionsFor: optionsOf } = randomBook(diceFor(7, index));
+      const options = optionsOf(files);
+      const read = inOneGo(readPiecesInSteps(new DocumentText(BOOK, files[BOOK], false), options, null, {}));
+      const track = new DocumentTrack(read, options);
+      const conditions = [...track.regionsLeftOut.all.map(({ region }) => region), ...read.pieces.flatMap(({ found }) => found.readRegions.map((region) => asLeftOut(region)))];
+      for (const file of Object.keys(files)) {
+        const can = track.canInclude(file);
+        expect([index, file, can]).toEqual([index, file, conditions.some((condition) => track.canInclude(file, condition))]);
+        answers[`${can}`]++;
+      }
+    }
+    expect(answers.true).toBeGreaterThan(20);
+    expect(answers.false).toBeGreaterThan(20);
   });
 });
 
@@ -490,7 +513,7 @@ describe('a setting with which a document is read as a whole', () => {
     const { own, fresh } = namesOfTitles(text, surroundings);
     expect(own).toEqual(fresh);
     expect(own).toHaveLength(1);
-    expect(new DocumentReadings(text, optionsFor(surroundings)).deadLinks(MAIN, () => true).links).toEqual([]);
+    expect(deadLinksOf(new DocumentReadings(text, optionsFor(surroundings)), MAIN, () => true).links).toEqual([]);
   });
 
   it('is read no further than behind the file that is asked for', () => {
@@ -584,6 +607,8 @@ describe('all lines of a document with conditions, entries and includes', () => 
   });
 });
 
+const INCLUDE_OF_B = 'include::b.adoc[]\n\n';
+
 describe('what the readings of many conditions cost', () => {
   it('is about the lines around each, not the document once more', () => {
     const [few, many] = [500, 2000].map((count) => {
@@ -643,11 +668,48 @@ describe('what the readings of many conditions cost', () => {
     expect([isExact, own.length, readings.linesRead - linesRead < 100]).toEqual([true, 2, true]);
   });
 
+  it('names the titles from the start again where another setting reaches a limit further down', () => {
+    const files = { 'a.adoc': 'ifdef::x[]\n== In\nendif::[]', 'b.adoc': 'word\n' };
+    const text = `== Always\n\n${INCLUDE_OF_B.repeat(9980)}== Always\n\ninclude::a.adoc[]\n\n${'word\n\n'.repeat(1000)}ifdef::x[]\n${INCLUDE_OF_B.repeat(50)}== Always\nendif::[]`;
+    const namesAfter = (...before: readonly string[]): ReadonlyArray<readonly string[]> => {
+      const readings = new DocumentReadings(text, optionsFor({ files }));
+      for (const file of before) expect(readings.own(file).readings.flatMap(({ headings }) => headings.map(({ names }) => names))).toEqual([['_in']]);
+      return readings.own(MAIN).readings.slice(1).flatMap(({ headings }) => headings.map(({ names }) => names));
+    };
+    expect(namesAfter('a.adoc')).toEqual([['_always_3']]);
+    expect(namesAfter()).toEqual([['_always_3']]);
+  });
+
   it('is found after some dozen settings that show nothing', () => {
     const names = Array.from({ length: 5 }, (_, index) => index);
     // The first way of every condition but the outermost is right only once the outermost takes its second one.
     const conditions = [...names.map((index) => `ifdef::a${index},b${index}[]`), 'ifndef::a0[]'];
     expect(settingOf(inside(...conditions), 'HERE')).toEqual({ a1: true, a2: true, a3: true, a4: true, b0: true });
+  });
+});
+
+const chapterWith = (inner: (index: number) => string) => (index: number): string => `:n: ${index}\n\n${inner(index)}\n\n== Part\n\ntext {n}`;
+
+/** How often what was found in a book is looked at for all of its files together. */
+function looksIn(count: number, chapter: (index: number) => string): number {
+  const files = Object.fromEntries(Array.from({ length: count }, (_, index) => [[`c${index}.adoc`, chapter(index)], [`x${index}.adoc`, '== Extra']]).flat());
+  const names = Object.keys(files).filter((file) => file.startsWith('c'));
+  const looks = new Looks();
+  const readings = new DocumentReadings(names.map((file) => `include::${file}[]`).join('\n\n'), { ...optionsFor({ files }), keep: looks.keep });
+  readings.read(new Map(), true);
+  looks.count = 0;
+  const titles = names.map((file) => readings.own(file).readings.flatMap(({ headings }) => headings).length);
+  expect(new Set(titles).size).toBe(1);
+  return looks.count;
+}
+
+describe('the files of a book, looked at one after the other', () => {
+  it.each([
+    ['without conditions', () => 'text'], ['with the same condition in each', () => 'ifdef::draft[]\n== Draft\nendif::[]'], ['with a condition of its own in each', (index: number) => `ifdef::draft${index}[]\n== Draft\nendif::[]`],
+    ['with an include under a condition in each', (index: number) => `ifdef::draft[]\ninclude::x${index}.adoc[]\nendif::[]`],
+  ])('are looked at as often in a large book as in a small one, for each file: %s', (_, inner) => {
+    const chapter = chapterWith(inner);
+    expect(looksIn(80, chapter) / 80).toBeLessThan((looksIn(20, chapter) / 20) * 1.25);
   });
 });
 

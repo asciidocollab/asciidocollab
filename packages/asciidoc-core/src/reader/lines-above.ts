@@ -60,13 +60,34 @@ export class LinesAboveReader {
    * @returns The line below them, which is the next one; undefined when the text ends with them.
    */
   read(reader: LineReader, above: BlockAttributes, isTextOnly = false): SourceLine | undefined {
+    for (;;) {
+      const line = this.readOn(reader, above, isTextOnly);
+      if (line !== null) return line;
+      reader.skipBlankLines();
+    }
+  }
+
+  /**
+   * Reads them up to the next long run of blank lines.
+   *
+   * @param reader - Stands at the first of them.
+   * @param above - Learns what they say.
+   * @param isTextOnly - Whether only attribute lists and line comments can stand there.
+   * @returns What {@link LinesAboveReader.read} gives, or null in such a run, where more of them can follow.
+   */
+  readOn(reader: LineReader, above: BlockAttributes, isTextOnly = false): SourceLine | null | undefined {
     let line = this.reach(reader);
     while (line !== undefined && this.takes(reader, line, above, isTextOnly)) {
       reader.take();
-      reader.skipBlankLines();
+      if (!reader.skipsBlankLines()) return null;
       line = this.reach(reader);
     }
     return line;
+  }
+
+  /** Whether the values of the entries so far have images, whose folder is known at the next block only. */
+  get hasImagesToPlace(): boolean {
+    return this.withImages.length > 0;
   }
 
   /** The next line, at which a block or something above it starts. */

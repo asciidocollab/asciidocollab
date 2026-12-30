@@ -75,7 +75,6 @@ export interface ImageFolders {
   readonly pdf: string;
 }
 
-/** Finds the value of an attribute. */
 type Values = Pick<ReadonlyMap<string, string>, 'get'>;
 
 /** The attribute with the folder of the images. */

@@ -10,7 +10,7 @@ interface EditorGoToSymbolProperties {
   /** Whether the palette is open. */
   open: boolean;
   /** All project symbols; the palette shows only sections and anchors. */
-  symbols: ProjectSymbol[];
+  symbols: readonly ProjectSymbol[];
   // Maps a symbol's file id to its project-relative path (shown as the row detail).
   pathOf: (fileId: string) => string | null;
   // Called with the chosen symbol when the user activates a row.

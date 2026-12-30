@@ -209,7 +209,7 @@ export function themeResourcePaths(
 ): string[] {
   return collectReferencedAssetPaths({
     files: { ...parents, [themePath]: themeText },
-    attributes: new Map([['pdf-theme', themePath]]),
+    header: new Map([['pdf-theme', themePath]]),
   });
 }
 

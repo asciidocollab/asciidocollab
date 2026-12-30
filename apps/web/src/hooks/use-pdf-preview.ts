@@ -20,6 +20,7 @@ import {
   PREVIEW_DEBOUNCE_MS,
   PREVIEW_MAX_WAIT_MS,
 } from '@/lib/editor-config';
+import { reportError } from '@/lib/browser-console';
 import { createPdfWorker } from '@/lib/create-pdf-worker';
 import { createMaxWaitDebounce, type MaxWaitDebounce } from '@/lib/max-wait-debounce';
 import { adaptiveDelayMs, type AdaptiveDelayBounds } from '@/lib/preview/adaptive-delay';
@@ -61,14 +62,10 @@ const PDF_DELAY_BOUNDS: AdaptiveDelayBounds = {
  * small (the theme preview's two files) can keep passing the snapshot itself.
  *
  * Either way it is the IDENTITY of what is passed that schedules a render; the value is read only when
- * the debounce fires. Returning `null` from the factory means "nothing to render".
+ * the debounce fires. Returning `null` from the factory means "nothing to render". One that takes long
+ * gives a promise, and stops at the signal: nobody looks any more then.
  */
-export type PreviewSnapshotSource = ProjectSnapshot | (() => ProjectSnapshot | null);
-
-/** Materialise a snapshot source, whichever form the caller supplied. */
-function resolveSnapshot(source: PreviewSnapshotSource): ProjectSnapshot | null {
-  return typeof source === 'function' ? source() : source;
-}
+export type PreviewSnapshotSource = ProjectSnapshot | ((signal: AbortSignal) => ProjectSnapshot | null | Promise<ProjectSnapshot | null>);
 
 /** What a pre-pass that failed contributes: nothing to pre-seed, and no reason to stop the render. */
 const NO_PRERENDERED_ASSETS: MermaidPrerenderResult = { assets: [], configs: new Map(), diagnostics: [], aborted: false };
@@ -218,6 +215,8 @@ export function usePdfPreview({
   }
   // Aborts the pre-pass of a render that a newer edit (or a disable) has superseded.
   const prerenderAbortReference = useRef<AbortController | null>(null);
+  // Belongs to the snapshot that is being captured, where that takes long. Aborted when nobody looks any more.
+  const captureAbortReference = useRef<AbortController | null>(null);
 
   // True from the moment a request is POSTED until the worker reports back on it. Deliberately not
   // the same thing as `isRendering`, which covers the main-thread pre-pass before the post as well:
@@ -274,6 +273,8 @@ export function usePdfPreview({
     worker.postMessage({ type: 'warmup' } satisfies ToWorker);
 
     return () => {
+      captureAbortReference.current?.abort();
+      captureAbortReference.current = null;
       worker.terminate();
       workerReference.current = null;
     };
@@ -293,13 +294,32 @@ export function usePdfPreview({
   // is still running replaces it outright rather than queueing behind it (nothing has been handed to
   // the engine yet, so there is nothing to wait for).
   const startRender = (source: PreviewSnapshotSource) => {
-    if (renderOutstandingReference.current) {
+    // A capture that takes long is finished as well: given up for each newer state, it would never be there while
+    // somebody types. The newer one has only little left to do then.
+    if (renderOutstandingReference.current || captureAbortReference.current !== null) {
       heldSourceReference.current = source;
       return;
     }
-    const pending = resolveSnapshot(source);
-    if (pending === null) return;
+    heldSourceReference.current = null;
+    const capture = new AbortController();
+    const pending = typeof source === 'function' ? source(capture.signal) : source;
+    if (pending instanceof Promise) {
+      captureAbortReference.current = capture;
+      void pending.catch((error: unknown) => {
+        reportError('The document could not be read for its PDF', error);
+        return null;
+      }).then((snapshot) => {
+        if (capture.signal.aborted) return;
+        captureAbortReference.current = null;
+        // An older render can have been posted meanwhile.
+        if (renderOutstandingReference.current) heldSourceReference.current ??= snapshot;
+        else if (snapshot === null) settleRender();
+        else render(snapshot);
+      });
+    } else if (pending !== null) render(pending);
+  };
 
+  const render = (pending: ProjectSnapshot) => {
     requestCounterReference.current += 1;
     const requestId = String(requestCounterReference.current);
     latestRequestIdReference.current = requestId;
@@ -396,6 +416,8 @@ export function usePdfPreview({
       debounceReference.current?.cancel();
       // Cancel a pre-pass that already started so it can't post after the panel closes.
       prerenderAbortReference.current?.abort();
+      captureAbortReference.current?.abort();
+      captureAbortReference.current = null;
       setIsRendering(false);
       // The state that came due while a render was running is dropped: nobody is looking at the panel
       // any more, and reopening it schedules a render of whatever the document is by then.

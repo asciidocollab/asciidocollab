@@ -107,7 +107,6 @@ export const CONVERT_ATTRIBUTE_KEYS = {
   PDF_THEME: 'pdf-theme',
   PDF_THEMESDIR: 'pdf-themesdir',
   PDF_FONTSDIR: 'pdf-fontsdir',
-  IMAGESDIR: 'imagesdir',
 } as const;
 
 /** Stable machine codes for the fatal failures this module can return. */
@@ -132,6 +131,7 @@ const PHASE_PREPROCESSING: RenderErrorPhase = 'preprocessing';
 const CONVERT_DIAGNOSTIC_CODES = {
   MISSING_GLYPH: 'missing-glyph',
   FONT_UNAVAILABLE: 'font-unavailable',
+  THEME_UNAVAILABLE: 'theme-unavailable',
   UNSUPPORTED_IMAGE: 'unsupported-image',
 } as const satisfies Record<string, DiagnosticCode>;
 
@@ -144,6 +144,12 @@ const FONT_PATTERN = /font/i;
 // found or not readable: <path>" and "could not embed image: <path>; <reason>". Surfacing them (never
 // silently dropping) lets the UI tell the user which picture failed and why (FR-012).
 const IMAGE_EMBED_PATTERN = /image to embed|embed image/i;
+/** What Asciidoctor-PDF says of a theme it cannot use, with its name. It goes on with its own default theme. */
+const THEME_PATTERN = /^could not locate or load the (?:built-in )?pdf theme `([^']*)'/;
+/** What stands around the reason in that message. */
+const AROUND_REASON = [' because of ', '; reverting to default theme'] as const;
+/** The reason where the file is not there. */
+const NO_SUCH_FILE = 'Errno::ENOENT';
 const ERROR_SEVERITIES: ReadonlySet<string> = new Set(['ERROR', 'FATAL']);
 
 // ---------------------------------------------------------------------------
@@ -257,8 +263,8 @@ export type ConvertInvocationResult = ConvertInvocationSuccess | ConvertInvocati
 
 /**
  * Assemble the attribute map for the convert. `ProjectSnapshot.attributes` is the source of truth
- * (it already merges the render-intrinsic set with the project's own attributes); the theme, fonts,
- * imagesdir and `source-highlighter: rouge` wiring is layered underneath so the project's attributes
+ * (it already merges the render-intrinsic set with the project's own attributes); the fonts
+ * and `source-highlighter: rouge` wiring is layered underneath so the project's attributes
  * win on any overlap. It deliberately invents no styling defaults — parity requires the *project's*
  * theme, not a fixed one, so `pdf-theme`/`pdf-themesdir` are set only when the project defines a theme.
  *
@@ -274,10 +280,6 @@ export function buildConvertAttributes(snapshot: ProjectSnapshot): ConvertAttrib
     attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR] = fontsDirectory;
   }
 
-  if (snapshot.imagesDir !== undefined) {
-    attributes[CONVERT_ATTRIBUTE_KEYS.IMAGESDIR] = snapshot.imagesDir;
-  }
-
   // Project source of truth — layered here so project attributes take precedence over the wiring.
   for (const [key, value] of Object.entries(snapshot.attributes)) {
     attributes[key] = value;
@@ -286,20 +288,20 @@ export function buildConvertAttributes(snapshot: ProjectSnapshot): ConvertAttrib
   // The theme pair is applied AFTER the project's own attributes, and is the one place the wiring
   // deliberately wins.
   //
-  // `themePath` is not a competing opinion about which theme to use — it IS the project's `pdf-theme`
-  // selection, already resolved to a real file and sandbox-checked by the snapshot builder. The raw
-  // config value is not a usable reference for the engine: it is a project-relative PATH, while
+  // `themePath` is not a competing opinion about which theme to use: it IS the choice of the document's
+  // header, or else of the project, already resolved to a real file and sandbox-checked by the snapshot
+  // builder. The raw value is not a usable reference for the engine: it is a project-relative PATH, while
   // `pdf-themesdir` is derived from that same path, so letting the raw value through made the engine
   // resolve `<dir>/<dir>/<file>`, find nothing, and silently fall back to the built-in theme — a
   // project's theme simply never applied, with no error anywhere.
   //
-  // The soft-default marker is preserved so a document header's own `:pdf-theme:` still wins, which
-  // is the override the project-level config model promises everywhere else.
+  // So neither may be changed by the header again, whose choice this is: a path in it would be looked
+  // for in the folder of that very path.
   if (snapshot.themePath !== undefined) {
     // Referenced through `engineThemePath`, because the engine only recognises `.yml`. The alias is
     // mounted by `mountThemeAlias` before the convert runs.
     const enginePath = engineThemePath(snapshot.themePath);
-    attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME] = `${leafName(enginePath)}${SOFT_DEFAULT_MARKER}`;
+    attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME] = leafName(enginePath);
     attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR] = mountedDirectory(enginePath);
   }
 
@@ -1240,14 +1242,6 @@ function buildConvertCode(
 }
 
 /**
- * Asciidoctor's soft-set marker: a trailing `@` on an attribute value means "a document header may
- * override this". Duplicated here rather than imported because this package must not depend on
- * `shared` (it is bundled into a Web Worker); the shared `SOFT_DEFAULT_SUFFIX` is the same character
- * and a test asserts they agree.
- */
-const SOFT_DEFAULT_MARKER = '@';
-
-/**
  * The ONLY theme extension Asciidoctor-PDF recognises as a filename.
  *
  * Its loader tests `value.end_with? '.yml'` and, failing that, appends `-theme.yml`. So a theme named
@@ -1510,11 +1504,24 @@ function classifyConvertWarning(
     severity: toSeverity(warning.severity),
     code,
     resource,
-    message: warning.message,
+    message: messageOfTheme(warning.message) ?? warning.message,
   };
 }
 
+/** Says in plain words that the theme is another one than the document asks for, or null where the message is about something else. */
+function messageOfTheme(message: string): string | null {
+  const found = THEME_PATTERN.exec(message);
+  if (found === null) return null;
+  const [opening, closing] = AROUND_REASON;
+  const reason = message.slice(message.indexOf(opening, found[0].length) + opening.length).replace(closing, '');
+  return `The theme "${found[1]}" ${reason.startsWith(NO_SUCH_FILE) ? 'is not there' : `cannot be used (${reason})`}. The PDF has the default theme.`;
+}
+
 function codeForWarning(message: string): DiagnosticCode | null {
+  // First, as the name of a theme and the reason can hold any word.
+  if (THEME_PATTERN.test(message)) {
+    return CONVERT_DIAGNOSTIC_CODES.THEME_UNAVAILABLE;
+  }
   if (IMAGE_EMBED_PATTERN.test(message)) {
     return CONVERT_DIAGNOSTIC_CODES.UNSUPPORTED_IMAGE;
   }

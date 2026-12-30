@@ -56,9 +56,9 @@ class PageSession {
     const seen = current.getFiles();
     for (const id of this.reached()) {
       const { path, text } = this.files.get(id)!;
-      if (current.fileIdForPath(path) !== id) return `${path} is not where it is`;
+      if (current.index!.pathOf(id) !== path) return `${path} is not where it is`;
       if (seen[path] !== (id === this.open.id ? this.open.live : text)) return `${path} is old`;
-      if (!current.index!.tree.nodes.includes(id)) return `${path} is not in the index`;
+      if (!current.index!.files.files.includes(id)) return `${path} is not in the index`;
     }
     this.page.unmount();
     return this.waits.open === 0 ? null : 'somebody waits for ever';

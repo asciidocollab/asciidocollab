@@ -1,4 +1,4 @@
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
 import type { FileReading, FileTitle } from '@/lib/codemirror/file-reading';
 import { inOneGo } from '@/lib/steps';
 
@@ -17,8 +17,8 @@ interface Project {
 /** What the editor knows of the lines of a text. */
 function readingOf(content: string, { files = {}, options = new Map(), book: main }: Project = {}): FileReading {
   const project: Readonly<Record<string, string>> = { ...files, 'main.adoc': content, 'book.adoc': main ?? '' };
-  const { book } = buildProjectSymbolIndex(
-    main === undefined ? 'main.adoc' : 'book.adoc', (file) => project[file] ?? null, (_from, target) => (project[target] === undefined ? null : target), 'main.adoc', (file) => file, () => options,
+  const { book } = indexOf(
+    main === undefined ? 'main.adoc' : 'book.adoc', (file) => project[file] ?? null, (_from, target) => (project[target] === undefined ? null : target), 'main.adoc', (file) => file, options,
   );
   return inOneGo(book.linesInSteps('main.adoc', content));
 }
@@ -827,7 +827,7 @@ describe('a file of which the book takes only a part', () => {
 
   test('is read by itself as soon as a key takes away the part, but for its blank lines', () => {
     const files: Readonly<Record<string, string>> = { 'book.adoc': 'include::main.adoc[tag=a]\n', 'main.adoc': '// tag::a[]\n== In\n// end::a[]' };
-    const { book } = buildProjectSymbolIndex('book.adoc', (file) => files[file] ?? null, (_from, target) => target, 'main.adoc');
+    const { book } = indexOf('book.adoc', (file) => files[file] ?? null, (_from, target) => target, 'main.adoc');
     inOneGo(book.linesInSteps('main.adoc', files['main.adoc']));
     const { titles, leftOut } = inOneGo(book.linesInSteps('main.adoc', '// tag::b[]\n== In\n// end::b[]'));
     expect([titles.map(({ line, title }) => [line, title]), [...leftOut]]).toEqual([[[2, 'In']], []]);

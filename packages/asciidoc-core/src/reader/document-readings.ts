@@ -5,8 +5,10 @@ import { FileStarts } from './file-starts';
 import { usesInEverySetting, type UseQuestion, type UsesByFile } from './found-uses';
 import { isAtOrBehind, type Until } from './mark';
 import { deadLinksInSteps, type DeadLinks, type IsNamed } from './dead-links';
-import { FileTexts, idsOfReading, type IdsOfReading } from './ids-of-reading';
+import { FileTexts, idsOfReadingInSteps, type IdsOfReading } from './ids-of-reading';
+import type { LinesWanted } from './lines-wanted';
 import { JudgedDocument, type OwnReadings } from './own-readings';
+import { hasOnlyOtherText } from './plain-regions';
 import { canServe, isAnsweredAgain, readPiecesInSteps, structureOf, type ReadPieces } from './pieces';
 import { runOn, type AskedInclude, type Piece } from './piece-run';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
@@ -14,8 +16,10 @@ import type { KnownReadings, Reading, ReadOptions } from './read-options';
 import { keyOf } from './read-structure';
 import { skipsFrontMatter } from './reading-run';
 import type { KnownSteps } from './setting-readings';
+import type { SourceLine } from './source-line';
 import { ASKED_FOR_ID, nothingSpent } from './spent';
 import { inOneGo } from './steps';
+import { usesOfLines, type UsesOfLines } from './uses-of-lines';
 
 const NOTHING_FOUND: IncludeResolver = () => 'unavailable';
 
@@ -240,10 +244,11 @@ export class DocumentReadings implements KnownReadings {
    *
    * @param file - One that the document reaches.
    * @param until - The file behind which nothing more is needed.
-   * @returns What {@link DocumentReadings.own} gives.
+   * @param isWanted - Which of the lines that the document leaves out are asked for; null for all of them.
+   * @returns What {@link DocumentReadings.own} gives. The other lines may be missing.
    */
-  *ownInSteps(file: string, until: Until | null = null): Generator<void, OwnReadings> {
-    const { readings, isExact } = yield* (yield* this.judgeInSteps(until)).judgeInSteps(file);
+  *ownInSteps(file: string, until: Until | null = null, isWanted: LinesWanted | null = null): Generator<void, OwnReadings> {
+    const { readings, isExact } = yield* (yield* this.judgeInSteps(until)).judgeInSteps(file, isWanted);
     return { readings, isExact };
   }
 
@@ -277,23 +282,89 @@ export class DocumentReadings implements KnownReadings {
   }
 
   /**
+   * Finds what files define and use, each as its line is read, for those who show or mark a line in the editor.
+   *
+   * @param wanted - The files, and what kinds of uses.
+   * @param until - The file behind which nothing more is needed.
+   * @returns Each place once, by its file. Between two steps something else may run.
+   */
+  *usesOfLinesInSteps(wanted: UsesOfLines, until: Until | null = null): Generator<void, UsesByFile> {
+    return yield* usesOfLines(yield* this.judgeInSteps(until), this.fileTexts, wanted);
+  }
+
+  /**
+   * Whether the document looks for an attribute, in a condition, a target or a text.
+   *
+   * @param isMeant - Says for the name of one whether it is meant.
+   */
+  looksFor(isMeant: (name: string) => boolean): boolean {
+    const { pieces } = this.piecesOf(this.readAtStart());
+    return pieces.some(({ looked }) => [...looked].some((name) => isMeant(name)));
+  }
+
+  private readAtStart(): Reading {
+    return this.read(this.options.answers ?? NO_ANSWERS, true);
+  }
+
+  /**
+   * Whether the document only shows another text where some attributes are others, and still has the same files.
+   *
+   * @param isMeant - Says for the name of one whether it can be another one.
+   * @returns False as well where only a reading can tell.
+   */
+  hasSameFilesFor(isMeant: (name: string) => boolean): boolean {
+    const { pieces } = this.piecesOf(this.readAtStart());
+    const linesOf = (file: string): readonly SourceLine[] => (file === this.options.file ? this.text.all : this.text.files.of(this.contents.get(file) ?? '', file));
+    return hasOnlyOtherText(pieces, linesOf, isMeant);
+  }
+
+  /**
    * Finds the attributes with which an included file starts. That takes one more look at the lines around its include,
    * which serves all files that are included there.
    *
    * @param file - What the document includes.
-   * @returns What holds at its first line where it is included first, or null where the document does not include it or
-   *   only shows it as a sample.
+   * @returns What holds at its first line where it is included first, or null where the document does not include it.
    */
   startOf(file: string): FileViews | null {
-    const reading = this.read(this.options.answers ?? NO_ANSWERS, true);
+    return this.startIn(this.readAtStart(), file);
+  }
+
+  /** Finds the attributes where the header ends, of which a render asks for what counts in the whole document. */
+  headerAttributes(): ReadonlyMap<string, string> {
+    const starts = new FileStarts(new Map());
+    const { answers = NO_ANSWERS } = this.options;
+    const { linesRead } = inOneGo(runOn<'read'>(this.text, { ...this.options, answers, answersAreAttributes: true }, {
+      start: null, starts, spent: nothingSpent(), ahead: null, isWhole: false, keep: (part) => part, add: () => {}, stopAt: () => 'read',
+    }));
+    this.linesOfReadings += linesRead;
+    return starts.header ?? new Map();
+  }
+
+  /**
+   * Finds the same for a file that the document includes only with other attributes, as a chapter below a condition.
+   *
+   * @param file - What some setting of the document includes.
+   * @returns What holds at its first line with the least that its include needs, or null where that is none. Between two
+   *   steps something else may run.
+   */
+  *startUnderConditionInSteps(file: string): Generator<void, FileViews | null> {
+    for (const { reading: { answers } } of (yield* this.ownInSteps(file)).readings) {
+      const start = this.startIn(yield* this.readInSteps(answers, true), file);
+      if (start !== null) return start;
+    }
+    return null;
+  }
+
+  private startIn(reading: Reading, file: string): FileViews | null {
     const read = this.piecesOf(reading);
     const { pieces } = read;
-    const including = this.including.get(read) ?? firstIncludesIn(pieces, reading.firstRepeats);
+    const { firstRepeats } = reading;
+    const including = this.including.get(read) ?? firstIncludesIn(pieces, firstRepeats);
     this.including.set(read, including);
     const index = including.get(file);
     if (index === undefined) return null;
     const piece = pieces[index];
-    if (this.started?.piece !== piece) this.started = { piece, starts: this.startsIn(piece, pieces.at(index + 1) ?? null, read, reading.firstRepeats) };
+    if (this.started?.piece !== piece) this.started = { piece, starts: this.startsIn(piece, pieces.at(index + 1) ?? null, read, firstRepeats) };
     return this.started.starts.of(file);
   }
 
@@ -313,10 +384,10 @@ export class DocumentReadings implements KnownReadings {
    * Finds what a reading has on the page.
    *
    * @param reading - One of these.
-   * @returns The names a cross reference finds in it, and the cross references.
+   * @returns The names a cross reference finds in it, and the cross references. Between two steps something else may run.
    */
-  idsOf(reading: Reading): IdsOfReading {
-    const ids = this.ids.get(reading) ?? idsOfReading(reading, this.fileTexts, this.options.start);
+  *idsOfInSteps(reading: Reading): Generator<void, IdsOfReading> {
+    const ids = this.ids.get(reading) ?? (yield* idsOfReadingInSteps(reading, this.fileTexts, this.options.start));
     this.ids.set(reading, ids);
     return ids;
   }
@@ -327,21 +398,10 @@ export class DocumentReadings implements KnownReadings {
    *
    * @param file - One that the document reaches.
    * @param isNamed - Says what the texts of the project have, for what no reading of the document can say.
-   * @returns Those in the file.
-   */
-  deadLinks(file: string, isNamed: IsNamed): DeadLinks {
-    return inOneGo(this.deadLinksInSteps(file, isNamed));
-  }
-
-  /**
-   * Finds the same with a pause between two steps, in which something else may run.
-   *
-   * @param file - One that the document reaches.
-   * @param isNamed - Says what the texts of the project have.
-   * @returns What {@link DocumentReadings.deadLinks} gives.
+   * @returns Those in the file, with a pause between two steps, in which something else may run.
    */
   *deadLinksInSteps(file: string, isNamed: IsNamed): Generator<void, DeadLinks> {
     const judged = yield* this.judgeInSteps(null);
-    return yield* deadLinksInSteps(file, { judged, ids: this.idsOf(judged.reading), texts: this.fileTexts, start: this.options.start }, isNamed);
+    return yield* deadLinksInSteps(file, { judged, ids: yield* this.idsOfInSteps(judged.reading), texts: this.fileTexts, start: this.options.start }, isNamed);
   }
 }

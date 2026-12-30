@@ -5,6 +5,9 @@ import { LINES_IN_STEP } from './steps';
 /** How many directives are read before something else can happen. */
 const DIRECTIVES_AT_ONCE = 64;
 
+/** The same of blank lines. */
+const BLANK_LINES_AT_ONCE = 20;
+
 /** Where a reader takes its lines from: a list of them, or files with includes and conditions. */
 export interface LineSource {
   /**
@@ -247,14 +250,15 @@ export class LineReader {
   }
 
   /**
-   * Goes to the next line that is not blank, some thousand lines at a time.
+   * Goes to the next line that is not blank, a few lines at a time. Many files that show nothing, as only conditions stand
+   * in them, are blank lines that follow on each other: with a stop between them, each is read again by itself.
    *
-   * @returns False where it has not come there yet.
+   * @returns False where it has not come there yet, and stands at a blank line or knows no line at all.
    */
   skipsBlankLines(): boolean {
-    for (let count = 0; count < LINES_IN_STEP; count++) {
-      if (!this.isReady()) return false;
+    for (let count = 0; this.isReady(); count++) {
       if (this.held.at(-1)?.text !== '') return true;
+      if (count === BLANK_LINES_AT_ONCE) return false;
       this.held.pop();
     }
     return false;

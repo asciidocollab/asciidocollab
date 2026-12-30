@@ -3,6 +3,7 @@ import { isSameAhead, withAnswers, type ValuesAhead } from './document-attribute
 import { joinDocument, movedPart, type DocumentPart } from './document-parts';
 import type { DocumentText, TextChange } from './document-text';
 import { isBehind, isSameMark, movedMark, placeKeyOf, timesIncluded, withNewerLines, type Mark, type Until } from './mark';
+import type { RunPlace } from './reading-run';
 import { runOn, type AskedInclude, type EndOfRun, type Piece } from './piece-run';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { ReadOptions } from './read-options';
@@ -68,7 +69,7 @@ export const isAnsweredAgain = ({ question, answer }: AskedInclude, resolveInclu
  * @param options - What the other one is read with.
  * @returns The names, and all of them where the two do not mean the same by an answer.
  */
-export function namesAnsweredOtherwise(before: KnownPieces, { answers = NO_ANSWERS, answersAreAttributes = false }: ReadOptions): string[] {
+export function namesAnsweredOtherwise(before: Pick<KnownPieces, 'answers' | 'answersAreAttributes'>, { answers = NO_ANSWERS, answersAreAttributes = false }: ReadOptions): string[] {
   const names = new Set([...before.answers.keys(), ...answers.keys()]);
   return [...names].filter((name) => before.answersAreAttributes !== answersAreAttributes || before.answers.get(name) !== answers.get(name));
 }
@@ -248,15 +249,16 @@ class PieceReader {
       add: (piece) => {
         this.pieces.push(piece);
       },
-      stopAt: (place, mark, timesOf) => this.meets(placeKeyOf(place), index, mark) ?? (until !== null && isBehind(place, timesOf(until.file), until) ? 'behind' : null),
+      stopAt: (place, mark, timesOf) => this.meets(place, index, mark) ?? (until !== null && isBehind(place, timesOf(until.file), until) ? 'behind' : null),
     });
   }
 
   /** The number of a kept piece further down that starts at a place in the same way, or null. */
-  private meets(key: string, index: number, mark: () => Mark): number | null {
+  private meets(place: RunPlace, index: number, mark: () => Mark): number | null {
     const { kept } = this.reading;
-    const met = kept?.numberAt(key) ?? index;
-    const start = met > index ? kept?.at(met)?.start : null;
+    if (kept === null) return null;
+    const met = kept.numberAt(placeKeyOf(place)) ?? index;
+    const start = met > index ? kept.at(met)?.start : null;
     if (!start || !isSameMark(start, mark())) return null;
     const { files } = mark();
     this.newerLines = new Map(start.files.flatMap(({ lines }, open) => (lines === files[open].lines ? [] : [[lines, files[open].lines] as const])));

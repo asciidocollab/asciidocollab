@@ -180,7 +180,7 @@ function filesBelow(includes: readonly IncludeEvent[], unknown: ReadonlyMap<stri
  * @param structure - The reading.
  * @returns For a file, the last line that no such include stands above.
  */
-export function lastSureLines({ events }: DocumentStructure): (file: string) => number {
+export function lastSureLines({ events }: Pick<DocumentStructure, 'events'>): (file: string) => number {
   const includes = events.filter((event) => event.type === 'include');
   const unknown = linesToTheUnknown(includes);
   const below = filesBelow(includes, unknown);

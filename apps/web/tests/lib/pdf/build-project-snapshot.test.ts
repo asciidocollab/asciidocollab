@@ -1,6 +1,6 @@
 import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
 import { resolveImageTarget } from '@/lib/asciidoc/include-path';
-import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
+import { pdfOf } from './helpers/pdf-of';
 import {
   buildProjectSnapshot,
   type BuildProjectSnapshotInput,
@@ -20,6 +20,12 @@ const baseInput = (overrides: Partial<BuildProjectSnapshotInput> = {}): BuildPro
   ...overrides,
 });
 
+/** What the header of a document wants of its citations. */
+const styleOf = (header: Record<string, string>) => {
+  const { bibStyle, bibOrder } = buildProjectSnapshot(baseInput({ header: attributes(header) })).snapshot;
+  return { bibStyle, bibOrder };
+};
+
 describe('buildProjectSnapshot', () => {
   it('names the files the document only shows as they are', () => {
     const files = [text('main.adoc', ''), text('card.js', '')];
@@ -30,15 +36,20 @@ describe('buildProjectSnapshot', () => {
   describe('pictures named with an escape', () => {
     it('gives Asciidoctor-PDF the file every other reader decodes the target to, under the literal target', () => {
       const png = new Uint8Array([1, 2, 3]);
+      const main = '= T\n\nimage::a%20b.png[]\n\nInline image:shot%20%5B1%5D.png[] and image::plain.png[]\n';
+      const options = attributes({ imagesdir: 'pics' });
+      const { header, pictures } = pdfOf({ 'main.adoc': main }, options);
       const { snapshot } = buildProjectSnapshot(
         baseInput({
           files: [
-            text('main.adoc', '= T\n\nimage::a%20b.png[]\n\nInline image:shot%20%5B1%5D.png[] and image::plain.png[]\n'),
+            text('main.adoc', main),
             binary('pics/a b.png', png),
             binary('pics/shot [1].png', png),
             binary('pics/plain.png', png),
           ],
-          attributes: attributes({ imagesdir: 'pics' }),
+          attributes: options,
+          header,
+          pictures,
         }),
       );
 
@@ -54,14 +65,15 @@ describe('buildProjectSnapshot', () => {
 
     it('puts the picture under the imagesdir in effect at its macro', () => {
       const png = new Uint8Array([4, 5, 6]);
+      const main = 'image::a%20b.png[]\n\n:imagesdir: c\n\nimage::a%20b.png[]\n';
       const { snapshot } = buildProjectSnapshot(
         baseInput({
           files: [
-            text('main.adoc', 'image::a%20b.png[]\n\n:imagesdir: c\n\nimage::a%20b.png[]\n'),
+            text('main.adoc', main),
             binary('a b.png', png),
             binary('c/a b.png', png),
           ],
-          attributesAt: (_path, content, positions) => resolveRenderedAttributeScopesAt(content, positions, {}),
+          pictures: pdfOf({ 'main.adoc': main }).pictures,
         }),
       );
 
@@ -239,6 +251,11 @@ describe('buildProjectSnapshot', () => {
       expect(snapshot.themePath).toBeUndefined();
     });
 
+    it('has no theme where the header of the document unsets it', () => {
+      const { snapshot } = buildProjectSnapshot(baseInput({ files: [text('a-theme.yml', 'x')], header: attributes({}) }));
+      expect(snapshot.themePath).toBeUndefined();
+    });
+
     it('excludes and drops an escaping :pdf-theme:', () => {
       const { snapshot, excluded } = buildProjectSnapshot(
         baseInput({ attributes: attributes({ 'pdf-theme': '../../etc/theme.yml' }) }),
@@ -246,6 +263,28 @@ describe('buildProjectSnapshot', () => {
       expect(snapshot.themePath).toBeUndefined();
       expect(excluded).toContainEqual({ path: '../../etc/theme.yml', reason: 'traversal' });
       expect(snapshot.attributes['pdf-theme']).toBeUndefined();
+    });
+  });
+
+  describe('the attributes of the header of the document', () => {
+    it('names the theme, the bibliography and the folder of the pictures, and none of it reaches the engine as a setting', () => {
+      const { snapshot } = buildProjectSnapshot(
+        baseInput({
+          files: [text('main.adoc', ''), text('themes/print-theme.yml', 'x'), text('a-theme.yml', 'x'), text('a.bib', 'x'), text('refs/b.bib', 'x')],
+          attributes: attributes({ product: 'Lamp@' }),
+          header: attributes({ product: 'Lamp', 'pdf-theme': 'print', 'pdf-themesdir': '{docdir}/themes', 'bibtex-file': 'refs/b.bib', imagesdir: 'pics' }),
+        }),
+      );
+      expect(snapshot).toMatchObject({ themePath: 'themes/print-theme.yml', bibPath: 'refs/b.bib', imagesDir: 'pics' });
+      expect(Object.keys(snapshot.attributes)).toEqual(expect.arrayContaining(['product']));
+      for (const name of ['pdf-theme', 'pdf-themesdir', 'bibtex-file', 'imagesdir']) expect(snapshot.attributes).not.toHaveProperty(name);
+    });
+
+    it('leaves a theme that comes with the engine to the engine', () => {
+      const { snapshot, excluded } = buildProjectSnapshot(baseInput({ files: [text('a-theme.yml', 'x')], attributes: attributes({ 'pdf-theme': 'default-with-font-fallbacks@' }) }));
+      expect(snapshot.themePath).toBeUndefined();
+      expect(snapshot.attributes['pdf-theme']).toBe('default-with-font-fallbacks@');
+      expect(excluded).toEqual([]);
     });
   });
 
@@ -298,6 +337,16 @@ describe('buildProjectSnapshot', () => {
     it('omits bibPath when there is no bibliography', () => {
       const { snapshot } = buildProjectSnapshot(baseInput({ files: [text('main.adoc', '= T')] }));
       expect(snapshot.bibPath).toBeUndefined();
+    });
+
+    it('says what the header wants of its citations, and nothing where it wants nothing', () => {
+      expect(styleOf({ 'bibtex-style': 'vancouver ', 'bibtex-order': 'alphabetical' })).toEqual({ bibStyle: 'vancouver', bibOrder: 'alphabetical' });
+      expect(styleOf({ 'bibtex-style': '' })).toEqual({ bibStyle: undefined, bibOrder: undefined });
+    });
+
+    it('takes the settings of the project for a document that says nothing', () => {
+      const { snapshot } = buildProjectSnapshot(baseInput({ attributes: attributes({ 'bibtex-style': 'vancouver@', 'bibtex-order': 'alphabetical@' }) }));
+      expect(snapshot).toMatchObject({ bibStyle: 'vancouver', bibOrder: 'alphabetical' });
     });
 
     it('excludes an escaping :bibtex-file: and strips it from the attribute map', () => {

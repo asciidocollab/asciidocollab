@@ -41,6 +41,18 @@ export const POSITIONAL_ID_PREFIXES: readonly string[] = [
 export interface RenderPlace {
   /** The attributes there, with the level offset, as Asciidoctor takes them: `name!` is unset, and a file can change each. */
   readonly attributes: Readonly<Record<string, string>>;
+  /** What the text finds that is another than that, by name, as Asciidoctor replaces its references when it writes the page. */
+  readonly inText?: Readonly<Record<string, AttributeChange>>;
+  /** What the text of list items, terms and plain cells finds that is another, whose references Asciidoctor replaces before. */
+  readonly inTextReadEarly?: Readonly<Record<string, AttributeChange>>;
+}
+
+/** Another value of an attribute, for text alone. Null is one that is not set. */
+export interface AttributeChange {
+  /** What it is for all else. It counts in the text as well where the file has set the attribute itself. */
+  readonly before: string | null;
+  /** What it is there. */
+  readonly after: string | null;
 }
 
 /** One render asked of the worker. */

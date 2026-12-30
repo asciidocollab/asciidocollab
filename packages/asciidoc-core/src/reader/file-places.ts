@@ -139,6 +139,9 @@ const SAYS_NOTHING: ReadonlySet<LineKind | undefined> = new Set(['blank', 'direc
 /** Whether a file is a sample of text in one place, such as one a listing shows. */
 const isSample = (kinds: ReadonlyArray<LineKind | undefined>): boolean => kinds.every((kind) => SHOWN_AS_WRITTEN.has(kind) || SAYS_NOTHING.has(kind)) && kinds.some((kind) => SHOWN_AS_WRITTEN.has(kind));
 
+/** Whether a file is a comment in one place, as an include within a comment is one that an example block has around it. */
+const isComment = (kinds: ReadonlyArray<LineKind | undefined>): boolean => kinds.every((kind) => kind === 'comment' || SAYS_NOTHING.has(kind)) && kinds.includes('comment');
+
 /** Whether some places show a file as a sample alone. What a block shows as it is written is all in the part with the block. */
 export const areSamples = (places: readonly PlacePart[]): boolean =>
   places.every(({ isAll, kinds }) => (isAll && isSample(kinds)) || kinds.every((kind) => SAYS_NOTHING.has(kind))) && places.some(({ kinds }) => isSample(kinds));
@@ -181,19 +184,19 @@ export class JoinedPlaces {
    * What each line is, by file: what the place says that {@link firstTimes} has for it. One that no place reads is what
    * it is in the last.
    */
-  get kinds(): Map<string, readonly LineKind[]> {
+  get kinds(): Map<string, LineKind[]> {
     return new Map([...this.files].map(([file, places]) => {
       const [, last] = lastOf(places);
       return [file, places.size === 1 ? last : last.map((kind, index) => this.placeOf(file, index)?.[1][index] ?? kind)];
     }));
   }
 
-  /** The places of a file from the first one on, but behind the others those that show it as a sample. */
+  /** The places of a file from the first one on, but behind the others those that show it as a sample or as a comment. */
   private inOrder(file: string): readonly PlaceOfFile[] {
     const known = this.ordered.get(file);
     if (known !== undefined) return known;
     const all = [...(this.files.get(file) ?? [])].toSorted(([one], [other]) => one - other);
-    const isRead = ([, kinds]: PlaceOfFile): boolean => !isSample(kinds);
+    const isRead = ([, kinds]: PlaceOfFile): boolean => !isSample(kinds) && !isComment(kinds);
     const ordered = all.length < 2 ? all : [...all.filter((place) => isRead(place)), ...all.filter((place) => !isRead(place))];
     this.ordered.set(file, ordered);
     return ordered;

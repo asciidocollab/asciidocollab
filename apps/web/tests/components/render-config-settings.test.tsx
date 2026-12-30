@@ -388,7 +388,7 @@ describe('RenderConfigSection — resolved theme', () => {
     const save = stub({ config: { pdfTheme: 'deleted-theme.yml' } });
     renderSection('pdf');
     expect(chosenOption(screen.getByLabelText('PDF theme file'))).toBe('deleted-theme.yml (missing)');
-    expect(resolvedTheme()).toMatch(/not in this project/i);
+    expect(resolvedTheme()).toMatch(/Selected deleted-theme.yml — that file is not in this project/i);
     // Preserved, not silently reset — the owner decides what to do about it.
     fireEvent.click(saveButtons()[0]);
     await waitFor(() => expect(save).toHaveBeenCalledWith({ pdfTheme: 'deleted-theme.yml' }));
@@ -460,7 +460,7 @@ describe('a project whose files could not be listed', () => {
     // gone, and only one of those should ever be stated.
     stub({ config: { pdfTheme: 'branding/corporate-theme.yml' } });
     renderSection('pdf');
-    expect(resolvedTheme()).not.toMatch(/not in this project/i);
+    expect(resolvedTheme()).toBe('Renders with branding/corporate-theme.yml.');
     expect(screen.getByText(/could not be listed/i)).toBeInTheDocument();
   });
 

@@ -700,7 +700,8 @@ describe('nothing here can fetch from anywhere else', () => {
     'src/lib/print-preview/font-faces.ts',
     'src/hooks/use-print-fonts.ts',
     'src/lib/print-preview/appearance-to-css.ts',
-    'src/lib/print-preview/resolve-project-theme.ts',
+    'src/lib/pdf/document-theme.ts',
+    'src/hooks/use-print-theme.ts',
     'src/hooks/use-print-appearance.ts',
   ];
 

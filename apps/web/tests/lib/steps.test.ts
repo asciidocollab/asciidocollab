@@ -1,4 +1,4 @@
-import { inOneGo, LONGEST_PIECE, withPauses, workOn } from '@/lib/steps';
+import { atOnceOrLater, inOneGo, LONGEST_PIECE, withPauses, workOn } from '@/lib/steps';
 
 /** Work of some steps, each of which takes some time. */
 function* work(steps: number, took: () => void): Generator<void, string> {
@@ -31,6 +31,15 @@ describe('work in steps', () => {
 
   it('is done at once where nobody waits', () => {
     expect(inOneGo(work(1000, takesFour))).toBe('done');
+  });
+
+  it('is done at once where it is short, and later where it is long', async () => {
+    const { signal } = new AbortController();
+    expect(atOnceOrLater(work(2, takesFour), signal)).toBe('done');
+    const later = atOnceOrLater(work(5, takesFour), signal);
+    expect(later).toBeInstanceOf(Promise);
+    expect(await later).toBe('done');
+    expect(await atOnceOrLater(work(5, takesFour), AbortSignal.abort())).toBeNull();
   });
 
   it('lets others go first after each piece', async () => {

@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import {
   AgentGrantId,
   ApplyOutcomeUnknownError,
@@ -22,6 +23,9 @@ import {
   COLLAB_SESSION_CHANGES_PATH,
   HttpCollaborativeContentEditor,
 } from '../../src/services/http-collaborative-content-editor';
+
+jest.mock('node:timers/promises', () => ({ setTimeout: jest.fn(async () => undefined) }));
+const pauseOf = jest.mocked<(milliseconds?: number) => Promise<unknown>>(setTimeout);
 
 const document: LiveDocumentKey = {
   projectId: ProjectId.create('770e8400-e29b-41d4-a716-446655440003'),
@@ -158,14 +162,14 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
 
     it('waits a moment before it asks again after an empty answer, and not after another', async () => {
       const answers = [{ [a]: null }, {}, {}, { [b]: null }];
-      const times: number[] = [];
+      const done: string[] = [];
+      pauseOf.mockImplementation(async (milliseconds) => void done.push(`waits ${milliseconds} ms`));
       const { adapter } = adapterAnswering(() => {
-        times.push(performance.now());
+        done.push('asks');
         return Response.json({ texts: answers.shift() });
       });
       expect(await adapter.readTexts(project, new Map([[a, null], [b, null]]))).toMatchObject({ success: true });
-      const waits = times.slice(1).map((time, index) => time - times[index]!);
-      expect(waits.map((wait) => wait >= 190)).toEqual([false, true, true]);
+      expect(done).toEqual(['asks', 'asks', 'waits 200 ms', 'asks', 'waits 200 ms', 'asks']);
     });
 
     it('asks for nothing when nothing is wanted', async () => {

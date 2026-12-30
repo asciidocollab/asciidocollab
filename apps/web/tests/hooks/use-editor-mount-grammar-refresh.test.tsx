@@ -1,6 +1,7 @@
 import { render, act } from '@testing-library/react';
 import { useEditorMount, NAMES_REFRESH_DELAY_MS } from '@/hooks/use-editor-mount';
-import { buildProjectSymbolIndex, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
 
 // The generated lezer parser ships as ESM and cannot load under the commonjs ts-jest transform, so the
 // language is built from the grammar SOURCE — the approach the other mount suites use.
@@ -100,7 +101,7 @@ async function waitOutNamesDelay(): Promise<void> {
 
 /** A real index over a main file that defines the given attribute entries. */
 function indexDefining(entries: string): ProjectSymbolIndex {
-  return buildProjectSymbolIndex('main', (id) => (id === 'main' ? `${entries}The wrold turns.\n` : null), () => null);
+  return indexOf('main', (id) => (id === 'main' ? `${entries}The wrold turns.\n` : null), () => null);
 }
 
 describe('useEditorMount grammar refresh wiring', () => {

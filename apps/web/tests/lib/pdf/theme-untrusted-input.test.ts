@@ -21,7 +21,7 @@ function collect(themeYaml: string, extraFiles: Record<string, string> = {}): st
       [THEME_PATH]: themeYaml,
       ...extraFiles,
     },
-    attributes: new Map([['pdf-theme', THEME_PATH]]),
+    header: new Map([['pdf-theme', THEME_PATH]]),
   });
 }
 
@@ -123,7 +123,7 @@ describe('a theme is untrusted input — the declared theme path itself', () => 
   it('ignores a theme path that climbs out of the project', () => {
     const paths = collectReferencedAssetPaths({
       files: { 'main.adoc': '= Doc\n' },
-      attributes: new Map([['pdf-theme', '../../../etc/passwd.yml']]),
+      header: new Map([['pdf-theme', '../../../etc/passwd.yml']]),
     });
     expect(paths).toEqual([]);
   });
@@ -131,7 +131,7 @@ describe('a theme is untrusted input — the declared theme path itself', () => 
   it('ignores a remote theme path', () => {
     const paths = collectReferencedAssetPaths({
       files: { 'main.adoc': '= Doc\n' },
-      attributes: new Map([['pdf-theme', 'https://evil.example/theme.yml']]),
+      header: new Map([['pdf-theme', 'https://evil.example/theme.yml']]),
     });
     expect(paths).toEqual([]);
   });
@@ -141,7 +141,7 @@ describe('a theme is untrusted input — the declared theme path itself', () => 
     // file outside the supplied set yields nothing rather than a read attempt.
     const paths = collectReferencedAssetPaths({
       files: { 'main.adoc': '= Doc\n' },
-      attributes: new Map([['pdf-theme', 'gone-theme.yml']]),
+      header: new Map([['pdf-theme', 'gone-theme.yml']]),
     });
     expect(paths).toEqual([]);
   });

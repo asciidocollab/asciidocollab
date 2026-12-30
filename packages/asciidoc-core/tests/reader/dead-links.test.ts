@@ -1,11 +1,11 @@
 import { DocumentReadings, type DeadLinks } from '../../src/reader';
-import { MAIN, namedIn, optionsFor, type Surroundings } from './reading';
+import { deadLinksOf, MAIN, namedIn, optionsFor, type Surroundings } from './reading';
 
-const deadLinksOf = (text: string, surroundings: Surroundings = {}, file = MAIN, isNamed = namedIn([text, ...Object.values(surroundings.files ?? {})])): DeadLinks =>
-  new DocumentReadings(text, optionsFor(surroundings)).deadLinks(file, isNamed);
+const linksOf = (text: string, surroundings: Surroundings = {}, file = MAIN, isNamed = namedIn([text, ...Object.values(surroundings.files ?? {})])): DeadLinks =>
+  deadLinksOf(new DocumentReadings(text, optionsFor(surroundings)), file, isNamed);
 
 /** The targets of the cross references that lead nowhere. */
-const deadIn = (text: string, surroundings?: Surroundings, file?: string): string[] => deadLinksOf(text, surroundings, file).links.map(({ target }) => target);
+const deadIn = (text: string, surroundings?: Surroundings, file?: string): string[] => linksOf(text, surroundings, file).links.map(({ target }) => target);
 
 const book = (link: string): string => `= B\n\n[[b]]here\n\ninclude::c.adoc[]\n\ninclude::parts/d.adoc[]\n\ninclude::e.txt[]\n\ninclude::v1.2.adoc[]\n\n${link}\n`;
 
@@ -36,15 +36,15 @@ describe('a cross reference to a file or with a hash', () => {
     const chapter = 'see <<../c.adoc#q>> and <<c.adoc#q>> and xref:../gone.adoc#b[] and <<e#zz>>';
     const texts = { 'parts/one.adoc': chapter, '../c.adoc': '[[q]]x' };
     expect(deadIn('include::parts/one.adoc[]\n\n[[b]]\n\ninclude::../c.adoc[]', { files: texts }, 'parts/one.adoc')).toEqual(['e#zz']);
-    expect(deadLinksOf(chapter, {}, MAIN, namedIn([chapter, '[[q]]x [[b]]'])).links.map(({ target }) => target)).toEqual(['e#zz']);
+    expect(linksOf(chapter, {}, MAIN, namedIn([chapter, '[[q]]x [[b]]'])).links.map(({ target }) => target)).toEqual(['e#zz']);
     const readings = new DocumentReadings('include::../c.adoc[]\n\n<<../c#zz>> <<../c#q>>', { file: 'book/ch/one.adoc', resolveInclude: () => ({ file: 'book/c.adoc', content: '[[q]]x' }) });
-    expect(readings.deadLinks('book/ch/one.adoc', () => true).links.map(({ target }) => target)).toEqual(['../c#zz']);
+    expect(deadLinksOf(readings, 'book/ch/one.adoc', () => true).links.map(({ target }) => target)).toEqual(['../c#zz']);
   });
 
   it('leads to a file and not to the id of the same name in a macro without a hash', () => {
     const names = new Set(['c.2']);
-    expect(deadLinksOf('[[c.2]]x xref:c.2[y] <<c.2>> <<c.2,y>> xref:#c.2[y]', {}, MAIN, (target) => names.has(target)).links.map(({ range }) => range.from)).toEqual([9]);
-    expect(deadLinksOf(':compat-mode:\n\n[[c.2]]x xref:c.2[y]', {}, MAIN, (target) => names.has(target)).links).toEqual([]);
+    expect(linksOf('[[c.2]]x xref:c.2[y] <<c.2>> <<c.2,y>> xref:#c.2[y]', {}, MAIN, (target) => names.has(target)).links.map(({ range }) => range.from)).toEqual([9]);
+    expect(linksOf(':compat-mode:\n\n[[c.2]]x xref:c.2[y]', {}, MAIN, (target) => names.has(target)).links).toEqual([]);
   });
 
   it('is an id as a whole in the compatible mode', () => {
@@ -54,7 +54,7 @@ describe('a cross reference to a file or with a hash', () => {
 
 const PAGES = { 'c.adoc': '[[q]]x', 'c.sh': '[[t]]x' };
 
-const targetsOf = (text: string, isInProject: boolean): string[] => deadLinksOf(text, { files: PAGES }, MAIN, () => isInProject).links.map(({ target }) => target);
+const targetsOf = (text: string, isInProject: boolean): string[] => linksOf(text, { files: PAGES }, MAIN, () => isInProject).links.map(({ target }) => target);
 
 describe('a cross reference in a line that two readings are judged by', () => {
   it('is given once', () => {
@@ -81,12 +81,12 @@ describe('the cross references that are asked for', () => {
     const files = { 'a.adoc': 'word\n'.repeat(10_000), 'b.adoc': `[[in-b]]x\n\n// ${'y'.repeat(1_100_000)}` };
     // With the blanks nothing is left for the last file. Below the last entry both settings go on in the same way.
     const text = `:width: 100\nifdef::x[]\n:width: 0\nendif::[]\n\n${'include::a.adoc[indent={width}]\n\n'.repeat(16)}:width!:\n\n${'word\n\n'.repeat(100)}include::b.adoc[]\n\n${'word\n\n'.repeat(100)}ifdef::x[]\n<<in-b>>\nendif::[]\n\n<<in-b>>`;
-    expect(deadLinksOf(text, { files }).links.map(({ line }) => line)).toEqual([text.split('\n').length]);
+    expect(linksOf(text, { files }).links.map(({ line }) => line)).toEqual([text.split('\n').length]);
   });
 
   it('are the same each time, however far others were read on in between', () => {
     const readings = new DocumentReadings(`ifdef::x[]\n<<gone>> <<Far Away>>\n:y: 1\nendif::[]\n\n${'word\n\n'.repeat(100)}== Far Away`, optionsFor());
-    const targets = Array.from({ length: 3 }, () => readings.deadLinks(MAIN, (name) => name === 'gone').links.map(({ target }) => target));
+    const targets = Array.from({ length: 3 }, () => deadLinksOf(readings, MAIN, (name) => name === 'gone').links.map(({ target }) => target));
     expect(targets).toEqual([['gone'], ['gone'], ['gone']]);
   });
 });
@@ -133,7 +133,7 @@ describe('a cross reference by a title or an attribute', () => {
     ['in the region', 'ifdef::x[]\n<<Ref Text>> <<Other Text>>\n\n[[b,Ref Text]]x\nendif::[]'], ['in the document', 'ifdef::x[]\n<<Ref Text>> <<Other Text>>\nendif::[]\n\n[[b,Ref Text]]x'],
     ['of a block in the region', 'ifdef::x[]\n[#b]\n.Ref Text\npara\n\n<<Ref Text>> <<Other Text>>\nendif::[]'], ['far below', `ifdef::x[]\n:a: b\n\n<<Ref Text>> <<Other Text>>\nendif::[]\n\n${'word {a}\n\n'.repeat(200)}[#b]\n.Ref Text\npara`],
   ])('leads to a text %s where a condition leaves it out', (_, text) => {
-    expect(deadLinksOf(text, {}, MAIN, () => false)).toMatchObject({ links: [{ target: 'Other Text' }], isExact: true });
+    expect(linksOf(text, {}, MAIN, () => false)).toMatchObject({ links: [{ target: 'Other Text' }], isExact: true });
   });
 
   it('is no title behind a hash or in the compatible mode', () => {
@@ -156,7 +156,7 @@ describe('a cross reference by a title or an attribute', () => {
 
   it('is alive where one of the values of the attribute makes a name', () => {
     expect(deadIn(':x: a\n\n[[a]]x <<{x}>> <<{y}>>')).toEqual(['{y}']);
-    expect(deadLinksOf('[[a]]x\n\nifdef::z[]\n:x: a\n\n<<{x}>> <<{y}>>\nendif::[]', {}, MAIN, () => false).links.map(({ target }) => target)).toEqual(['{y}']);
+    expect(linksOf('[[a]]x\n\nifdef::z[]\n:x: a\n\n<<{x}>> <<{y}>>\nendif::[]', {}, MAIN, () => false).links.map(({ target }) => target)).toEqual(['{y}']);
   });
 });
 
@@ -166,7 +166,7 @@ const readFor = (regions: number, isNamed: boolean): { readonly linesRead: numbe
   const readings = new DocumentReadings(text, optionsFor());
   readings.own(MAIN);
   const { linesRead } = readings;
-  const found = readings.deadLinks(MAIN, () => isNamed);
+  const found = deadLinksOf(readings, MAIN, () => isNamed);
   return { linesRead: readings.linesRead - linesRead, found };
 };
 
@@ -178,14 +178,14 @@ describe('a cross reference that a condition leaves out', () => {
     ['at the contents', '= T\n:toc:\n\n== A\n\nifdef::x[]\n<<toc>> <<toctitle>>\nendif::[]'], ['at the notes', 'a footnote:[b]\n\nifdef::x[]\n<<footnotes>>\nendif::[]'], ['by what the condition sets', 'ifdef::x[]\n:p: a\n\n<<a-a>>\nendif::[]\n\ny\n\n[[a-{p}]]x\n'],
     ['a title that gets another number', '== A\n\nifdef::x[]\n== A\n\n<<_a_3>>\nendif::[]\n\n== A\n\ny\n'],
   ])('is alive with its name %s', (_, text) => {
-    expect(deadLinksOf(text, { files: { 'c.adoc': '[[c]]x' } }, MAIN, () => true).links).toEqual([]);
+    expect(linksOf(text, { files: { 'c.adoc': '[[c]]x' } }, MAIN, () => true).links).toEqual([]);
   });
 
   it.each([
     ['only where another condition shows it', 'ifdef::x[]\n<<a>>\nendif::[]\n\ny\n\nifdef::y[]\n[[a]]x\nendif::[]'], ['only where its condition is not met', 'ifdef::x[]\n<<a>>\nendif::[]\n\ny\n\nifndef::x[]\n[[a]]x\nendif::[]'],
     ['with a number that needs a title nobody shows with it', 'ifdef::x[]\n<<_b_2>>\nendif::[]\n\n== B\n\nifndef::x[]\n== B\nendif::[]'], ['on no page of a chapter', 'ifdef::x[]\n<<preamble>>\nendif::[]'],
   ])('is dead with its name %s, though the text has it', (_, text) => {
-    expect(deadLinksOf(text, { start: 'chapter' }, MAIN, () => true).links).toHaveLength(1);
+    expect(linksOf(text, { start: 'chapter' }, MAIN, () => true).links).toHaveLength(1);
   });
 
   it.each([
@@ -193,23 +193,23 @@ describe('a cross reference that a condition leaves out', () => {
     ['makes a link of it in a listing', 'ifdef::y[]\n[[a]]\n[subs=+macros]\n----\nendif::[]\nifdef::x,y[]\n<<a>>\nendif::[]\nifdef::y[]\n----\nendif::[]', 0],
     ['leads to the page of another file with it', 'ifdef::y[]\n[[a]]x\nendif::[]\nifdef::x,y[]\n\n<<c.adoc#a>>\nendif::[]\nifndef::y[]\ninclude::c.adoc[]\nendif::[]', 1],
   ])('where another condition has the name and %s, %#', (_, text, count) => {
-    expect(deadLinksOf(text, { files: { 'c.adoc': 'x' } }, MAIN, () => true).links).toHaveLength(count);
+    expect(linksOf(text, { files: { 'c.adoc': 'x' } }, MAIN, () => true).links).toHaveLength(count);
   });
 
   it.each([['<<c.adoc#q>>', []], ['xref:c.adoc#q[]', []], ['<<c.adoc#gone>>', ['c.adoc#gone']], ['<<d.adoc#q>>', ['d.adoc#q']], ['<<d.adoc>>', ['d.adoc']]])('is on the page of its own reading that includes the file far below: %s', (link, dead) => {
     const text = `[[q]]here\n\nifdef::x[]\nSee ${link}\nendif::[]\n\n${'word\n\n'.repeat(200)}ifdef::x[]\ninclude::c.adoc[]\nendif::[]`;
-    expect(deadLinksOf(text, { files: { 'c.adoc': 'x', 'd.adoc': 'x' } }, MAIN, () => false)).toMatchObject({ links: dead.map((target) => ({ target })), isExact: true });
+    expect(linksOf(text, { files: { 'c.adoc': 'x', 'd.adoc': 'x' } }, MAIN, () => false)).toMatchObject({ links: dead.map((target) => ({ target })), isExact: true });
   });
 
   it('is judged by the numbers of its own reading, also of titles far below that the document has too', () => {
     const far = 'word\n\n'.repeat(500);
-    expect(deadLinksOf(`ifndef::x[]\n== A\nendif::[]\n\n${far}ifdef::x[]\n<<_a_2>> <<_a>>\nendif::[]\n\n${far}== A\n\n${far}`, {}, MAIN, () => true).links.map(({ target }) => target)).toEqual(['_a_2']);
+    expect(linksOf(`ifndef::x[]\n== A\nendif::[]\n\n${far}ifdef::x[]\n<<_a_2>> <<_a>>\nendif::[]\n\n${far}== A\n\n${far}`, {}, MAIN, () => true).links.map(({ target }) => target)).toEqual(['_a_2']);
   });
 
   it('finds what the document has far above and below, but not what its own reading leaves out in between', () => {
     const far = 'word\n\n'.repeat(100);
     const text = `= T\n\n[[top]]here [[both]]there\n\n== A\n\n${far}ifndef::x[]\n[[between]]x [[both]]y\nendif::[]\n\n${far}ifdef::x[]\n<<top>> <<both>> <<between>> <<end>> <<preamble>> <<_in_a_cell>> <<_a>>\nendif::[]\n\n${far}[cols="1a"]\n|===\n|\n[discrete]\n== In a cell\n|===\n\n[[end]]x`;
-    expect(deadLinksOf(text, {}, MAIN, () => true).links.map(({ target }) => target)).toEqual(['between']);
+    expect(linksOf(text, {}, MAIN, () => true).links.map(({ target }) => target)).toEqual(['between']);
   });
 
   it('leads to no title of the document that its own reading leaves out or that has a taken id there', () => {
@@ -223,7 +223,7 @@ describe('a cross reference that a condition leaves out', () => {
     ['a title that gets ids again', 'ifdef::x[]\n:sectids:\nendif::[]\n\n== A', '_a'],
   ])('is alive with the id of its target, %s, also where the texts are not known to have it', (_, target, id) => {
     const text = `${id === '_a' ? ':sectids!:\n\n' : ''}ifdef::x[]\n<<${id}>> <<gone>>\n\n${target}\nendif::[]`;
-    expect(deadLinksOf(text, {}, MAIN, () => false)).toMatchObject({ links: [{ target: 'gone' }], isExact: true });
+    expect(linksOf(text, {}, MAIN, () => false)).toMatchObject({ links: [{ target: 'gone' }], isExact: true });
   });
 
   describe('and that no text is known to have', () => {
@@ -250,7 +250,7 @@ describe('a cross reference that a condition leaves out', () => {
     const readings = new DocumentReadings(`ifdef::x[]\n:a: b\n\n<<c>>\nendif::[]\n\n${'word {a}\n\n'.repeat(200)}[[c]]x\n\n${'word {a}\n\n'.repeat(5000)}`, optionsFor());
     readings.own(MAIN);
     const { linesRead } = readings;
-    expect(readings.deadLinks(MAIN, () => true)).toEqual({ links: [], isExact: true });
+    expect(deadLinksOf(readings, MAIN, () => true)).toEqual({ links: [], isExact: true });
     expect(readings.linesRead - linesRead).toBeLessThan(3000);
   });
 
@@ -260,18 +260,18 @@ describe('a cross reference that a condition leaves out', () => {
   });
 
   it('has the values that its own reading sets', () => {
-    expect(deadLinksOf('ifdef::x[]\n:k: <<{p}>> <<{q}>>\n:p: a\n\n[[a]]y {k}\nendif::[]', {}, MAIN, () => false).links.map(({ target }) => target)).toEqual(['{q}']);
+    expect(linksOf('ifdef::x[]\n:k: <<{p}>> <<{q}>>\n:p: a\n\n[[a]]y {k}\nendif::[]', {}, MAIN, () => false).links.map(({ target }) => target)).toEqual(['{q}']);
   });
 
   it('is judged by the texts alone where no reading of its line is found in time', () => {
     const text = `= T\n\n[[a]]x\n\n|===\n${Array.from({ length: 3000 }, (_, index) => `ifdef::x${index}[]\n| a\nendif::[]\n`).join('')}|===\n\nifdef::y,v[]\nifndef::y[]\n<<a>> <<gone>>\nendif::[]\nendif::[]`;
-    const { links, isExact } = deadLinksOf(text);
+    const { links, isExact } = linksOf(text);
     expect([links.map(({ target, line }) => [target, line]), isExact]).toEqual([[['gone', text.split('\n').length - 2]], false]);
   });
 
   it('counts for alive where it takes too long to find out, and that is said', () => {
     const regions = Array.from({ length: 60 }, (_, index) => `ifdef::x${index}[]\n:a: ${index}\n\n<<late>>\nendif::[]\n\n`).join('');
-    const { links, isExact } = deadLinksOf(`${regions}<<gone>>\n\n${'word {a}\n\n'.repeat(5000)}`, {}, MAIN, () => true);
+    const { links, isExact } = linksOf(`${regions}<<gone>>\n\n${'word {a}\n\n'.repeat(5000)}`, {}, MAIN, () => true);
     expect([links.map(({ target }) => target), isExact]).toEqual([['gone'], false]);
   });
 });

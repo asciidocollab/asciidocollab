@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
   computeSourceHash,
@@ -7,7 +8,7 @@ import {
   type RenderResult,
   type ToWorker,
 } from '@asciidocollab/asciidoc-pdf';
-import { usePdfPreview } from '@/hooks/use-pdf-preview';
+import { usePdfPreview, type PreviewSnapshotSource } from '@/hooks/use-pdf-preview';
 import { PREVIEW_DEBOUNCE_MS, PREVIEW_MAX_WAIT_MS } from '@/lib/editor-config';
 import {
   createMermaidPrerenderer,
@@ -177,6 +178,38 @@ afterEach(() => {
 });
 
 // ── Tests ────────────────────────────────────────────────────────────────────
+
+/** A snapshot that somebody has asked for. */
+interface Capture {
+  readonly signal: AbortSignal;
+  readonly finish: (snapshot: ProjectSnapshot | null) => Promise<void>;
+}
+
+/** A source whose captures end when the test says so. */
+function slowSource(): { readonly source: PreviewSnapshotSource; readonly captures: Capture[] } {
+  const captures: Capture[] = [];
+  const source = (signal: AbortSignal): Promise<ProjectSnapshot | null> => new Promise((resolve) => {
+    captures.push({ signal, finish: async (snapshot) => { resolve(snapshot); await flushPrepass(); } });
+  });
+  return { source, captures };
+}
+
+/** A preview that shows a source, and what changes that. */
+function previewOf(first: PreviewSnapshotSource) {
+  const { rerender, unmount } = renderHook(
+    ({ source, isEnabled }: { source: PreviewSnapshotSource; isEnabled: boolean }) => usePdfPreview({ snapshot: source, isEnabled, prerenderer: makePrerenderer() }),
+    { initialProps: { source: first, isEnabled: true } },
+  );
+  const show = (source: PreviewSnapshotSource, isEnabled = true): void => {
+    act(() => rerender({ source, isEnabled }));
+    act(() => jest.advanceTimersByTime(2000));
+  };
+  act(() => jest.advanceTimersByTime(2000));
+  return { show, unmount };
+}
+
+/** What was sent to be rendered, by the text of the main file. */
+const shownTexts = (): string[] => renderCalls(lastWorker()).map(({ request }) => request.snapshot.files['main.adoc']);
 
 describe('usePdfPreview', () => {
   it('creates a single warm worker and sends a warmup message on mount', () => {
@@ -749,6 +782,169 @@ describe('usePdfPreview — refresh while typing without pause', () => {
     // Exactly one capture happened, for the state that actually rendered.
     expect(builders.map((builder) => builder.mock.calls.length)).toEqual([0, 0, 1]);
     expect(renderCalls(lastWorker())[0]!.request.snapshot.files['main.adoc']).toBe('= ABC');
+  });
+
+  describe('with a snapshot that takes long to capture', () => {
+    it('renders it once it is there', async () => {
+      const { source, captures } = slowSource();
+      previewOf(source);
+      expect(shownTexts()).toEqual([]);
+      await captures[0].finish(makeSnapshot({ 'main.adoc': '= A' }));
+      expect(shownTexts()).toEqual(['= A']);
+    });
+
+    it('renders nothing where there is nothing to render', async () => {
+      const { source, captures } = slowSource();
+      previewOf(source);
+      await captures[0].finish(null);
+      expect(shownTexts()).toEqual([]);
+      previewOf(() => null);
+      await flushPrepass();
+      expect(shownTexts()).toEqual([]);
+    });
+
+    it('finishes it while somebody types on and on, and then renders the newest', async () => {
+      const sources = Array.from({ length: 5 }, slowSource);
+      const { show } = previewOf(sources[0].source);
+      for (const { source } of sources.slice(1)) show(source);
+      expect(sources[0].captures[0].signal.aborted).toBe(false);
+      await sources[0].captures[0].finish(makeSnapshot({ 'main.adoc': '= First' }));
+      expect(shownTexts()).toEqual(['= First']);
+      act(() => lastWorker().emit({ type: 'result', result: makeResult(renderCalls(lastWorker())[0].request.requestId) }));
+      await flushPrepass();
+      expect(sources.map(({ captures }) => captures.length)).toEqual([1, 0, 0, 0, 1]);
+      await sources[4].captures[0].finish(makeSnapshot({ 'main.adoc': '= Last' }));
+      expect(shownTexts()).toEqual(['= First', '= Last']);
+    });
+
+    it('goes on with the newest where it comes to nothing', async () => {
+      const [older, newer] = [slowSource(), slowSource()];
+      const { show } = previewOf(older.source);
+      show(newer.source);
+      expect(newer.captures).toHaveLength(0);
+      await older.captures[0].finish(null);
+      await newer.captures[0].finish(makeSnapshot({ 'main.adoc': '= New' }));
+      expect(shownTexts()).toEqual(['= New']);
+    });
+
+    it('says so where it fails, and goes on with the newest', async () => {
+      const { promise, reject } = Promise.withResolvers<ProjectSnapshot | null>();
+      const newer = slowSource();
+      const { show } = previewOf(() => promise);
+      show(newer.source);
+      const told = jest.spyOn(console, 'error').mockImplementation(() => {});
+      reject(new Error('unreadable'));
+      await flushPrepass();
+      expect(told.mock.calls).toEqual([['The document could not be read for its PDF', new Error('unreadable')]]);
+      told.mockRestore();
+      expect(newer.captures).toHaveLength(1);
+    });
+
+    it('lets go of what waited for it when an even newer one is due', async () => {
+      const waiting: Array<(svg: string) => void> = [];
+      const prerenderer = makePrerenderer(() => new Promise((resolve) => { waiting.push(resolve); }));
+      const [older, held, newest] = [slowSource(), slowSource(), slowSource()];
+      const { rerender } = renderHook(({ source }: { source: PreviewSnapshotSource }) => usePdfPreview({ snapshot: source, isEnabled: true, prerenderer }), { initialProps: { source: older.source } });
+      act(() => jest.advanceTimersByTime(2000));
+      act(() => rerender({ source: held.source }));
+      act(() => jest.advanceTimersByTime(2000));
+      await older.captures[0].finish(makeSnapshot({ 'main.adoc': mermaidDocument('Old') }));
+      // The diagrams of the older one are still drawn.
+      act(() => rerender({ source: newest.source }));
+      act(() => jest.advanceTimersByTime(2000));
+      await newest.captures[0].finish(makeSnapshot({ 'main.adoc': '= New' }));
+      for (const finishDiagram of waiting) finishDiagram('<svg></svg>');
+      await flushPrepass();
+      expect(shownTexts()).toEqual(['= New']);
+      act(() => lastWorker().emit({ type: 'result', result: makeResult(renderCalls(lastWorker())[0].request.requestId) }));
+      expect(held.captures).toHaveLength(0);
+    });
+
+    it('starts afresh when somebody looks again', async () => {
+      const [older, newer] = [slowSource(), slowSource()];
+      const { show } = previewOf(older.source);
+      show(older.source, false);
+      show(newer.source);
+      await older.captures[0].finish(makeSnapshot({ 'main.adoc': '= Old' }));
+      expect(shownTexts()).toEqual([]);
+      show(slowSource().source);
+      await newer.captures[0].finish(makeSnapshot({ 'main.adoc': '= New' }));
+      expect(shownTexts()).toEqual(['= New']);
+    });
+
+    it('goes on with the newest after the panel was hidden while one was read', async () => {
+      const [older, newer] = [slowSource(), slowSource()];
+      let mode: 'visible' | 'hidden' = 'visible';
+      const { rerender } = renderHook(({ source }: { source: PreviewSnapshotSource }) => usePdfPreview({ snapshot: source, isEnabled: true, prerenderer: makePrerenderer() }), {
+        initialProps: { source: older.source },
+        wrapper: ({ children }) => <Activity mode={mode}>{children}</Activity>,
+      });
+      act(() => jest.advanceTimersByTime(2000));
+      mode = 'hidden';
+      act(() => rerender({ source: older.source }));
+      mode = 'visible';
+      act(() => rerender({ source: newer.source }));
+      act(() => jest.advanceTimersByTime(2000));
+      await newer.captures[0].finish(makeSnapshot({ 'main.adoc': '= New' }));
+      expect(shownTexts()).toEqual(['= New']);
+    });
+
+    it('gives it up when nobody looks any more', async () => {
+      const { source, captures } = slowSource();
+      const { show } = previewOf(source);
+      show(source, false);
+      expect(captures[0].signal.aborted).toBe(true);
+      await captures[0].finish(makeSnapshot({ 'main.adoc': '= A' }));
+      expect(shownTexts()).toEqual([]);
+      const other = slowSource();
+      const { unmount } = previewOf(other.source);
+      unmount();
+      expect(other.captures[0].signal.aborted).toBe(true);
+    });
+
+    it('leaves it to the newest where an older one was still on its way', async () => {
+      const waiting: Array<(svg: string) => void> = [];
+      const prerenderer = makePrerenderer(() => new Promise((resolve) => { waiting.push(resolve); }));
+      const initialProperties: { source: PreviewSnapshotSource } = { source: makeSnapshot({ 'main.adoc': mermaidDocument('Old') }) };
+      const [captured, newest] = [slowSource(), slowSource()];
+      const { rerender } = renderHook(({ source }: { source: PreviewSnapshotSource }) => usePdfPreview({ snapshot: source, isEnabled: true, prerenderer }), { initialProps: initialProperties });
+      act(() => jest.advanceTimersByTime(2000));
+      act(() => rerender({ source: captured.source }));
+      act(() => jest.advanceTimersByTime(2000));
+      act(() => rerender({ source: newest.source }));
+      act(() => jest.advanceTimersByTime(2000));
+      await flushPrepass();
+      for (const finishDiagram of waiting) finishDiagram('<svg></svg>');
+      await flushPrepass();
+      await captured.captures[0].finish(makeSnapshot({ 'main.adoc': '= Captured' }));
+      expect(shownTexts()).toEqual([mermaidDocument('Old')]);
+      act(() => lastWorker().emit({ type: 'result', result: makeResult(renderCalls(lastWorker())[0].request.requestId) }));
+      await newest.captures[0].finish(makeSnapshot({ 'main.adoc': '= Newest' }));
+      expect(shownTexts()).toEqual([mermaidDocument('Old'), '= Newest']);
+    });
+
+    it('renders it behind an older one that was still on its way', async () => {
+      const waiting: Array<(svg: string) => void> = [];
+      const slowDiagram: MermaidRenderer = () => new Promise((resolve) => { waiting.push(resolve); });
+      const { source, captures } = slowSource();
+      const older = makeSnapshot({ 'main.adoc': mermaidDocument('Old') });
+      const prerenderer = makePrerenderer(slowDiagram);
+      const { rerender } = renderHook(
+        ({ isSlow }: { isSlow: boolean }) => usePdfPreview({ snapshot: isSlow ? source : older, isEnabled: true, prerenderer }),
+        { initialProps: { isSlow: false } },
+      );
+      act(() => jest.advanceTimersByTime(2000));
+      act(() => rerender({ isSlow: true }));
+      act(() => jest.advanceTimersByTime(2000));
+      await flushPrepass();
+      for (const finishDiagram of waiting) finishDiagram('<svg></svg>');
+      await flushPrepass();
+      await captures[0].finish(makeSnapshot({ 'main.adoc': '= New' }));
+      expect(shownTexts()).toEqual([mermaidDocument('Old')]);
+      act(() => lastWorker().emit({ type: 'result', result: makeResult(renderCalls(lastWorker())[0].request.requestId) }));
+      await flushPrepass();
+      expect(shownTexts()).toEqual([mermaidDocument('Old'), '= New']);
+    });
   });
 
   it('waits longer before the next render when the last one was expensive', async () => {

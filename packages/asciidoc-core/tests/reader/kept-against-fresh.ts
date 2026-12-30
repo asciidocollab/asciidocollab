@@ -11,7 +11,7 @@ import { BOOK, diceFor, edited, randomBook, SETTINGS, type Files, type RandomBoo
 const EDITS = 6;
 
 /** Where what was kept gives another answer than a reading of the text of now. */
-export interface Difference {
+interface Difference {
   /** What was compared. */
   readonly what: string;
   readonly kept: unknown;

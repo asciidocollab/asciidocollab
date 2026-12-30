@@ -3,7 +3,7 @@ import { asShown } from './document-attributes';
 import { holdsDirectives } from './include-selection';
 import { EXTENSION, hashIn, idsWithValues, leadsToFile, referencesWritten, withValues } from './inline-ids';
 import { filesIncluded, NamesInSettings, type NamesOnPage } from './names-in-settings';
-import { isShown, kindIn, placesIn, structureAround, type JudgedDocument, type JudgedLines } from './own-readings';
+import { isShown, kindIn, placesIn, structureOfSteps, type JudgedDocument, type JudgedLines } from './own-readings';
 import type { ReadOptions } from './read-options';
 import type { ReadingCost, SettingReading } from './setting-readings';
 import { linesOf } from './source-line';
@@ -209,9 +209,9 @@ class LinkJudge {
 
   /** Where the cross references in some lines stand that lead somewhere in a reading: it can show one as it is written, or let it lead to another page. */
   private livingIn(setting: SettingReading, lines: ReadonlySet<number>, names: NamesOnPage): ReadonlySet<number> {
-    const { read, reading: document, parts } = this.judged;
+    const { read, parts } = this.judged;
     const events = setting.way.flatMap((one) => ('piece' in one ? [one.piece.found] : parts.slice(one.from, one.to))).flatMap((part) => part.events);
-    const reading = structureAround(setting, { lines, steps: setting.steps }, this.file, document);
+    const reading = structureOfSteps(setting, setting.steps, this.judged);
     return new Set(this.linksIn({ setting, reading, lines }, pathsOfPage(read.text.file, events)).filter((one) => leadsTo(one, names)).map(({ link }) => link.range.from));
   }
 

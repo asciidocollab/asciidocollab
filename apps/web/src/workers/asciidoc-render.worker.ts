@@ -4,6 +4,7 @@ import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.gener
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
 import { mermaidSettings, readsAsUri, type MermaidSettings } from '@asciidocollab/asciidoc-core';
+import { TextAttributes } from './text-attributes';
 import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
@@ -1026,14 +1027,17 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       return lead.path === origin.path ? lead : { ...origin, lead };
     };
     const parseStartedAt = performance.now();
+    const textAttributes = new TextAttributes(place);
     const asciidocDocument = await loadAsciidoc(source, {
       safe: 'safe',
       sourcemap: true,
       attributes,
+      ...textAttributes.options,
       // An image path that does not decode is handed to Asciidoctor with its `%` escaped, so the address
       // it writes reads back to the target as written (rewriteImageSources below).
       converter: PreviewHtml5Converter,
     });
+    textAttributes.applyTo(asciidocDocument);
     const parseMs = performance.now() - parseStartedAt;
 
     // Collect source locations BEFORE conversion. Blocks that have no ID get a

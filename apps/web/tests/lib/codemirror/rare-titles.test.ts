@@ -1,4 +1,4 @@
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
 import { inOneGo } from '@/lib/steps';
 
 interface Surroundings {
@@ -51,8 +51,8 @@ const FORMS: ReadonlyArray<readonly [name: string, text: string, surroundings: S
 describe('a rare form', () => {
   it.each(FORMS)('has the titles Asciidoctor gives it in the editor and in its outline: %s', (_, text, { files = {}, attributes = {} }, titles) => {
     const texts: Readonly<Record<string, string>> = { ...files, 'main.adoc': text };
-    const { book } = buildProjectSymbolIndex(
-      'main.adoc', (file) => texts[file] ?? null, (_from, target) => (texts[target] === undefined ? null : target), 'main.adoc', (file) => file, () => new Map(Object.entries(attributes)),
+    const { book } = indexOf(
+      'main.adoc', (file) => texts[file] ?? null, (_from, target) => (texts[target] === undefined ? null : target), 'main.adoc', (file) => file, new Map(Object.entries(attributes)),
     );
     const own = inOneGo(book.linesInSteps('main.adoc', text)).titles.filter(({ isShown }) => isShown).map(({ level, title }) => `${level} ${title}`);
     const outline = (book.outline('main.adoc', text) ?? []).map((entry) => `${entry.level} ${entry.title}`);

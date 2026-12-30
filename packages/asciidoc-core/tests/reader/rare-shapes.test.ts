@@ -1,4 +1,5 @@
 import { DocumentReadings } from '../../src/reader';
+import { inOneGo } from '../../src/reader/steps';
 import { optionsFor, type Surroundings } from './reading';
 
 /** What Asciidoctor makes of forms that are easily read wrong: the titles, each as `level title`, and the ids on the page. None of them has a cross reference. */
@@ -45,7 +46,7 @@ describe('a rare form', () => {
   it.each(SHAPES)('is read as Asciidoctor does: %s', (_, text, surroundings, titles, ids) => {
     const readings = new DocumentReadings(text, optionsFor({ ...surroundings, attributes: { embedded: '', showtitle: '', ...surroundings.attributes } }));
     const reading = readings.read(new Map(), true);
-    const { names, links } = readings.idsOf(reading);
+    const { names, links } = inOneGo(readings.idsOfInSteps(reading));
     expect(reading.events.flatMap((event) => (event.type === 'heading' ? [`${event.level} ${event.shownTitle}`] : []))).toEqual(titles);
     expect([...names].toSorted()).toEqual(ids);
     expect(links).toEqual([]);

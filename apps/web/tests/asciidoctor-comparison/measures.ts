@@ -39,7 +39,7 @@ interface TextReading {
 }
 
 /** What only the block reader is asked, of lines, words and places. */
-export interface StructureReading {
+interface StructureReading {
   /** `LEVEL TITLE` of the titles in the AsciiDoc cells of tables, each once. */
   readonly nested: readonly string[];
   /** The kinds of the lines the words stand on, by word. */
@@ -94,7 +94,7 @@ const FENCE_CONTEXTS: Readonly<Record<string, string>> = {
 };
 
 /** What Asciidoctor calls the block a fence opens. */
-export function fenceContext(fence: string): string {
+function fenceContext(fence: string): string {
   return fence === '--' ? 'open' : (FENCE_CONTEXTS[fence[0] ?? ''] ?? 'table');
 }
 
@@ -118,7 +118,7 @@ export function readWithScanners(document: ComparisonDocument): Reading {
   const start = { inherited, includes: { fileId: MAIN, readContent, resolveInclude, seedAttributes: core.RENDER_INTRINSIC_ATTRIBUTES } };
   const isPlain = inherited.size === 0 && Object.keys(files).length === 0 && !/^(?:if|endif)/m.test(text);
   const linesRead = readMain(document).lines.get(MAIN);
-  const index = buildProjectSymbolIndex(MAIN, readContent, resolveInclude, MAIN, (fileId) => fileId, () => inherited);
+  const index = buildProjectSymbolIndex({ rootFileId: MAIN, getContent: readContent, resolveInclude, pathOf: (fileId) => fileId, renderOptions: inherited });
   const entries = core.extractOwnAttributes(text, null, isPlain ? undefined : start);
   return {
     entries: sorted([...entries.keys()].filter((name) => ENTRY_NAMES.includes(name))),

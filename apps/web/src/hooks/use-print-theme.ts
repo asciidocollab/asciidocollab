@@ -3,10 +3,14 @@
 import { useMemo } from 'react';
 import type { ThemeChain } from '@asciidocollab/shared/theme';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
-import { resolveProjectTheme, type ProjectTheme } from '@/lib/print-preview/resolve-project-theme';
+import { themePathOf } from '@/lib/pdf/document-theme';
 
 /** The theme the Print preview applies, with every theme it extends. */
-export interface PrintTheme extends ProjectTheme {
+export interface PrintTheme {
+  /** Its path in the project, which names it in a message. */
+  readonly themePath?: string;
+  /** Its text as the preview holds it, with what the editor has not saved. */
+  readonly themeText?: string;
   /** The themes it is made of. The same object is kept until the text of a theme file changes. */
   readonly themeChain?: ThemeChain;
 }
@@ -22,14 +26,12 @@ const YAML_FILE = /\.ya?ml$/i;
  * and nothing else.
  *
  * @param files - The text files the preview holds, or `null` while the Print style is not shown.
- * @param declaredThemePath - The theme the project selects, if it selects one.
+ * @param header - The attributes at the end of the header of the document, which name the theme.
  * @returns The theme and what it is made of, or an empty result when there is none to apply.
  */
-export function usePrintTheme(files: Readonly<Record<string, string>> | null, declaredThemePath: string): PrintTheme {
-  const { themePath, themeText } = useMemo<ProjectTheme>(
-    () => (files === null ? {} : resolveProjectTheme({ files, declaredThemePath })),
-    [files, declaredThemePath],
-  );
+export function usePrintTheme(files: Readonly<Record<string, string>> | null, header: ReadonlyMap<string, string>): PrintTheme {
+  const themePath = useMemo(() => (files === null ? undefined : themePathOf(header, Object.keys(files))), [files, header]);
+  const themeText = themePath === undefined ? undefined : files?.[themePath];
   const themeFiles = useMemo(
     () => JSON.stringify(Object.fromEntries(Object.entries(files ?? {}).filter(([path]) => YAML_FILE.test(path)))),
     [files],

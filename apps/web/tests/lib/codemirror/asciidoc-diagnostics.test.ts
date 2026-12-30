@@ -1,12 +1,15 @@
 import { readStructure } from '@asciidocollab/asciidoc-core';
 import { inOneGo } from '@/lib/steps';
 import { openFileDiagnosticsInSteps, computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
-import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
 import { readOptionsFor } from '@/lib/codemirror/read-options';
+import { projectOf } from './helpers/project-of';
+import { valueAt } from './helpers/value-at';
 
 function indexFor(files: Record<string, { path: string; content: string }>, root: string) {
   const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-  return buildProjectSymbolIndex(
+  return indexOf(
     root,
     (id) => files[id]?.content ?? null,
     makeIncludeResolver((id) => files[id]?.path ?? null, (p) => pathToId[p] ?? null),
@@ -63,7 +66,7 @@ describe('computeDiagnostics', () => {
   });
 
   test('flags an undefined attribute but allows built-ins', () => {
-    const content = 'Value {nope} and {toc}.\n:defined: x\nUse {defined}.\n';
+    const content = 'Value {nope} and {toc}.\n\n:defined: x\n\nUse {defined}.\n:text: x\nUse {text}.\n';
     const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
     const flagged = computeDiagnostics(index, 'a', content)
       .filter((d) => d.code === 'undefined-attribute')
@@ -71,6 +74,7 @@ describe('computeDiagnostics', () => {
     expect(flagged).toContain('nope');
     expect(flagged).not.toContain('toc'); // built-in
     expect(flagged).not.toContain('defined'); // defined earlier in the doc
+    expect(flagged).toContain('text'); // within a paragraph the entry is text of it
   });
 
   test('flags a duplicate id', () => {
@@ -207,7 +211,7 @@ describe('computeDiagnostics', () => {
   test('does not go round files that include each other', () => {
     const others = { b: { path: 'b.adoc', content: 'include::a.adoc[]\ninclude::a.adoc[]\n' } };
     const content = 'include::b.adoc[]\ninclude::b.adoc[]\n\n----\ncode\n';
-    const { file, resolveInclude } = readOptionsFor(indexFor({ ...others, a: { path: 'a.adoc', content } }, 'a'), 'a');
+    const { file, resolveInclude } = indexFor({ ...others, a: { path: 'a.adoc', content } }, 'a').book.optionsFor('a');
     const { events } = readStructure(content, { file, resolveInclude });
     expect(events.filter((event) => event.type === 'include').map(({ outcome }) => outcome)).toEqual(['read', 'missing', 'missing', 'read', 'missing', 'missing']);
     expect(unclosedIn(content, others)).toEqual(['4 ----']);
@@ -239,11 +243,45 @@ describe('computeDiagnostics', () => {
   });
 });
 
+const namesIn = (content: string, attributes?: Record<string, string>): string[] =>
+  computeDiagnostics(projectOf({ 'main.adoc': content }, { attributes }), 'main.adoc', content).filter(({ code }) => code === 'undefined-attribute').map(({ message }) => message.replace('Undefined attribute: ', ''));
+
+describe('an attribute without a value whose line is dropped', () => {
+  test.each([
+    ['a paragraph', 'Text with {gone}.\n'],
+    ['an item of a list', '* One\n* {gone}\n'],
+    ['a title', '== Part {gone}\n\nText\n'],
+    ['the title of a block', '.About {gone}\n----\ncode\n----\n'],
+  ])('is warned of although nothing is left of %s', (_, content) => {
+    expect(namesIn(`:attribute-missing: drop-line\n\n${content}`)).toEqual(['gone']);
+    expect(namesIn(content, { 'attribute-missing': 'drop-line' })).toEqual(['gone']);
+  });
+});
+
+describe('a chapter that only the PDF has', () => {
+  const chapter = '== Print\n\nSee <<_start>> and {product}, <<nowhere>> and {nothing}.\n\nimage::x.png[]\n';
+  const files = {
+    main: { path: 'main.adoc', content: '= Book\n:product: Lamp\n:imagesdir: pics\n\n== Start\n\nifdef::backend-pdf[]\ninclude::ch.adoc[]\nendif::[]\n' },
+    ch: { path: 'ch.adoc', content: chapter },
+  };
+
+  test('is warned of only for what the PDF does not find', () => {
+    const wrong = computeDiagnostics(indexFor(files, 'main'), 'ch', chapter).map(({ code, message }) => `${code} ${message}`);
+    expect(wrong).toEqual([expect.stringMatching(/^unknown-xref .*nowhere/), expect.stringMatching(/^undefined-attribute .*nothing/)]);
+  });
+
+  test('has the attributes of the PDF on its lines', () => {
+    expect(valueAt(indexFor(files, 'main').book, { file: 'ch', content: chapter }, 5, 'imagesdir')).toBe('pics');
+  });
+});
+
 describe('readOptionsFor', () => {
+  const FROM_THE_START = { book: new Map(), views: null, levelOffset: null };
+
   test('gives the text of an included file, and says where it is not there or not loaded yet', () => {
     const texts: Record<string, string> = { main: 'include::code.adoc[]\n', 'code.adoc': 'run\n' };
-    const index = buildProjectSymbolIndex('main', (id) => texts[id] ?? null, (_from, target) => (target === 'gone.adoc' ? null : target));
-    const resolve = readOptionsFor(index, 'main').resolveInclude;
+    const index = indexOf('main', (id) => texts[id] ?? null, (_from, target) => (target === 'gone.adoc' ? null : target));
+    const resolve = readOptionsFor(index, 'main', FROM_THE_START).resolveInclude;
     const open = new Set(['main']);
     expect(['code.adoc', 'gone.adoc', 'late.adoc', 'main'].map((target) => resolve?.(target, 'main', open))).toEqual([{ file: 'code.adoc', content: 'run\n' }, 'missing', 'unavailable', 'missing']);
   });
@@ -261,7 +299,7 @@ describe('buildProjectSymbolIndex activeFileId', () => {
       chapter: { path: 'chapter.adoc', content: 'See <<ghost>>.\n' },
     };
     const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-    const index = buildProjectSymbolIndex(
+    const index = indexOf(
       'main',
       (id) => files[id as keyof typeof files]?.content ?? null,
       makeIncludeResolver(
@@ -284,7 +322,7 @@ describe('openFileDiagnosticsInSteps (open-file scope)', () => {
       chapter: { path: 'chapter.adoc', content: 'See <<ghost>>.\n' },
     };
     const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-    const index = buildProjectSymbolIndex(
+    const index = indexOf(
       'main',
       (id) => files[id as keyof typeof files]?.content ?? null,
       makeIncludeResolver(

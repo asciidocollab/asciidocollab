@@ -4,6 +4,18 @@ export type ValueLayer = ReadonlyMap<string, string | null>;
 /** How many characters at the end of a text its hash is made of: a counter can change a long value again and again. */
 const HASHED = 64;
 
+/** Layers whose values have lost the `@` at their end, by what they were made of. */
+const UNMARKED = new WeakMap<ValueLayer, ValueLayer>();
+
+function withoutMarks(layer: ValueLayer): ValueLayer {
+  const known = UNMARKED.get(layer);
+  if (known !== undefined) return known;
+  const marked = [...layer].flatMap(([name, value]): Array<[string, string]> => (value?.endsWith('@') ? [[name, value.slice(0, -1)]] : []));
+  const unmarked = marked.length === 0 ? layer : new Map([...layer, ...marked]);
+  UNMARKED.set(layer, unmarked);
+  return unmarked;
+}
+
 /** A number two attributes hardly ever have in common. */
 function hashOf(name: string, value: string): number {
   let hash = 0x81_1C_9D_C5;
@@ -109,6 +121,16 @@ export class AttributeValues {
     const copy = new AttributeValues();
     copy.layers = this.layers;
     copy.hash = this.hash;
+    return copy;
+  }
+
+  /**
+   * Copies them for an AsciiDoc cell, where each value loses the `@` at its end. Only what is copied from that can be
+   * compared with it.
+   */
+  copyWithoutMarks(): AttributeValues {
+    const copy = this.copy();
+    copy.layers = copy.layers.map((layer) => withoutMarks(layer));
     return copy;
   }
 

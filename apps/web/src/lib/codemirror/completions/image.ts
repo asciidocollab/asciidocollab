@@ -1,7 +1,9 @@
 import { referenceTargetFor, type ReferenceForm } from '@asciidocollab/asciidoc-core';
 import type { CompletionSource, CompletionContext, CompletionResult, Completion } from '@codemirror/autocomplete';
 import { isImageFile } from '@/lib/codemirror/asciidoc-image-extensions';
-import { relativeImagePath, type AttributesAt } from '@/lib/asciidoc/include-path';
+import { noFolder, type FolderInSteps } from '@/lib/codemirror/image-folder';
+import { relativeImagePath } from '@/lib/asciidoc/include-path';
+import { atOnceOrLater } from '@/lib/steps';
 
 /**
  * Image path completion source factory — triggers after "image::" or "image:".
@@ -12,14 +14,14 @@ import { relativeImagePath, type AttributesAt } from '@/lib/asciidoc/include-pat
  * image rules.
  *
  * @param paths - The project's file paths, or a getter for them.
- * @param getAttributes - Returns the attributes in effect at a position of the document.
+ * @param getFolder - Finds the folder that an image at a position of the document is looked for in.
  * @returns Offers, after `image::` or `image:`, the image files whose target starts with what is typed.
  */
 export function createImageCompletionSource(
   paths: string[] | (() => string[]),
-  getAttributes: AttributesAt = () => new Map(),
+  getFolder: FolderInSteps = noFolder,
 ): CompletionSource {
-  return (context: CompletionContext): CompletionResult | null => {
+  return (context: CompletionContext): CompletionResult | Promise<CompletionResult | null> | null => {
     // Match after 'image::' (block) or 'image:' (inline, not followed by another colon)
     const match = context.matchBefore(/image::?[^\n["]*/);
     if (!match) return null;
@@ -36,33 +38,39 @@ export function createImageCompletionSource(
     const triggerLength = text.startsWith('image::') ? 'image::'.length : 'image:'.length;
     const prefix = text.slice(triggerLength);
 
-    const attributes = getAttributes(match.from, context.state.doc.toString());
-    const currentPaths = (typeof paths === 'function' ? paths() : paths).map((p) => relativeImagePath(p, attributes));
-    const filtered = currentPaths.filter((p) => isImageFile(p) && p.startsWith(prefix));
-
     const form: ReferenceForm = text.startsWith('image::') ? 'block-image' : 'inline-image';
-    // A file no target can name (a name holding `%20`) is left out: written as it is, it would name
-    // a different file. The list shows the path; the macro gets it escaped where its syntax requires.
-    const options: Completion[] = filtered.flatMap((label) => {
-      const written = referenceTargetFor(label, form);
-      if (!written.ok) return [];
-      const { target } = written;
-      return [{
-        label,
-        type: 'file',
-        apply: (view, _completion, from, to) => {
-          view.dispatch({
-            changes: { from, to, insert: `${target}[]` },
-            selection: { anchor: from + target.length + 1 },
-          });
-        },
-      }];
-    });
+    const offer = (folder: string): CompletionResult => {
+      const attributes = new Map([['imagesdir', folder]]);
+      const currentPaths = (typeof paths === 'function' ? paths() : paths).map((p) => relativeImagePath(p, attributes));
+      const filtered = currentPaths.filter((p) => isImageFile(p) && p.startsWith(prefix));
 
-    return {
-      from: match.from + triggerLength,
-      options,
-      filter: false,
+      // A file no target can name (a name holding `%20`) is left out: written as it is, it would name
+      // a different file. The list shows the path; the macro gets it escaped where its syntax requires.
+      const options: Completion[] = filtered.flatMap((label) => {
+        const written = referenceTargetFor(label, form);
+        if (!written.ok) return [];
+        const { target } = written;
+        return [{
+          label,
+          type: 'file',
+          apply: (view, _completion, from, to) => {
+            view.dispatch({
+              changes: { from, to, insert: `${target}[]` },
+              selection: { anchor: from + target.length + 1 },
+            });
+          },
+        }];
+      });
+
+      return {
+        from: match.from + triggerLength,
+        options,
+        filter: false,
+      };
     };
+    const wanted = new AbortController();
+    context.addEventListener('abort', () => { wanted.abort(); });
+    const folder = atOnceOrLater(getFolder(match.from, context.state.doc.toString(), form === 'inline-image'), wanted.signal);
+    return folder instanceof Promise ? folder.then((found) => (found === null ? null : offer(found))) : offer(folder);
   };
 }

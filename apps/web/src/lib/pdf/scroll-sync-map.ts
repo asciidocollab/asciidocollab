@@ -59,29 +59,6 @@ export function buildAssembledLineToSource(snapshot: ProjectSnapshot): Assembled
 }
 
 /**
- * Whether a target file is part of the include tree rooted at `rootPath`: it IS the root, or it was read
- * for the document assembled from the root, be it an empty file that brings no line. Used
- * to decide whether the open file belongs to the configured main document — if it does not, the preview
- * renders it on its own instead of showing the unrelated main document. The renderers open different
- * conditional regions, so a file can belong to the tree of one and not of the other.
- *
- * @param rootPath - The project-relative path of the render root (the configured main document).
- * @param readFile - Reads a project file's content by path, or null when unavailable.
- * @param targetPath - The project-relative path to test for membership.
- * @param seedAttributes - What the renderer in question sets before the root document.
- * @returns True when the target belongs to the root's include tree.
- */
-export function isPathInAssembledTree(
-  rootPath: string,
-  readFile: (path: string) => string | null,
-  targetPath: string,
-  seedAttributes: ReadonlyMap<string, string>,
-): boolean {
-  if (targetPath === rootPath) return true;
-  return assembleIncludes(rootPath, readFile, { seedAttributes }).files.has(targetPath);
-}
-
-/**
  * Lift each engine source-map entry's line to its block's VISUAL start (the block title/attribute lines
  * above its delimiter), so a click on a block's title line resolves to that block instead of the previous
  * one — the PDF-side twin of the HTML preview's `data-source-line` adjustment. Page/vertical positions are

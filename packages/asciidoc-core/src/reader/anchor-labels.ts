@@ -88,7 +88,6 @@ export function anchorsIn(text: string): Array<TextAnchor & { readonly written: 
   return anchors;
 }
 
-/** What opens a footnote. */
 const FOOTNOTE = /(?<!\\)footnote(?:ref:|:[\p{Alphabetic}\p{N}\p{Pc}-]*)\[/gu;
 
 /**

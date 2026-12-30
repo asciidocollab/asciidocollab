@@ -1,4 +1,5 @@
-import { idsOfFile, readStructure, type DocumentStructure, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
+import { idsOfFile, readStructure, type DeadLinks, type DocumentReadings, type DocumentStructure, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
+import { inOneGo } from '../../src/reader/steps';
 import { extractReferences, extractSymbols, resolveReference } from '../../src/extraction';
 import type { ProjectSymbol, Reference } from '../../src/types';
 
@@ -33,6 +34,9 @@ export function optionsFor({ attributes = {}, locked = [], unset = [], files, st
 }
 
 export const read = (text: string, surroundings?: Surroundings): DocumentStructure => readStructure(text, optionsFor(surroundings));
+
+/** The cross references of a file that lead nowhere. */
+export const deadLinksOf = (readings: DocumentReadings, file: string, isNamed: (name: string) => boolean): DeadLinks => inOneGo(readings.deadLinksInSteps(file, isNamed));
 
 /** What each line of the document is. */
 export const kindsOf = (text: string, surroundings?: Surroundings): readonly LineKind[] => read(text, surroundings).lines.get(MAIN) ?? [];

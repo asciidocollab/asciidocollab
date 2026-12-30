@@ -190,12 +190,15 @@ export class BlockReader {
     let above = start;
     for (;;) {
       const isReady = reader.skipsBlankLines();
+      // In a long run of blank lines the text can see the entries above already: only they stand between the two blocks.
+      if (!isReady && above.hasOnlyEntries && !this.linesAbove.hasImagesToPlace) this.replayEntries(above);
       // No line above this place waits for the text below it.
       if (above.isEmpty) this.linesAbove.placeImages(this.shown);
       if (above.isEmpty && isEnd({ shown: this.shown, introductions: this.introductions, preamble: this.preamble })) return;
       if (this.context.pace.isDue()) yield;
       if (!isReady) continue;
-      const next = this.linesAbove.read(reader, above);
+      const next = this.linesAbove.readOn(reader, above);
+      if (next === null) continue;
       if (next === undefined) break;
       const title = this.linesAbove.titleAhead(reader, above);
       if (title !== null) {
@@ -750,13 +753,17 @@ export class BlockReader {
       const again = !isNested && written.some(({ text }) => EMPTY_ID.test(text)) ? { point: recorder.checkpoint(), around: attributes.copy(), shownAround: this.shown.copy(), spent: { ...spent } } : null;
       attributes = attributes.forCell();
       const readWith = (own: DocumentAttributes, shownAround: DocumentAttributes, ahead: ValuesAhead | null) => new BlockReader({ ...this.context, attributes: own, isNested: true, depth: this.depth, shownAround, ahead }).readDocument(new LineReader(new LineList(written)), true);
+      this.starts?.see(attributes);
       const { ahead } = yield* readWith(attributes, this.shown, null);
       if (again !== null && ahead !== null) {
         recorder.goBackTo(again.point);
         this.starts?.readAgain(written);
         Object.assign(spent, again.spent);
-        yield* readWith(again.around.forCell(), again.shownAround, ahead);
+        const own = again.around.forCell();
+        this.starts?.see(own);
+        yield* readWith(own, again.shownAround, ahead);
       }
+      this.starts?.see(this.shown);
     }
     this.depth--;
     recorder.noteId();

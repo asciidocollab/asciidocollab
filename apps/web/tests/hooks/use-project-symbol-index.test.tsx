@@ -7,6 +7,7 @@ import { NOTHING_READ } from '@/lib/codemirror/file-reading';
 import { getDocumentContent } from '@/lib/api/file-content';
 import { fetchProjectFileTree } from '@/lib/api/file-tree';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
+import { valueAt } from '../lib/codemirror/helpers/value-at';
 
 jest.mock('@/lib/api/file-content', () => ({ getDocumentContent: jest.fn() }));
 jest.mock('@/lib/api/file-tree', () => ({ fetchProjectFileTree: jest.fn() }));
@@ -99,12 +100,12 @@ describe('useProjectSymbolIndex', () => {
       { initialProps: { projectAttributes: new Map([['imagesdir', 'proj']]) } },
     );
     await waitFor(() => expect(result.current.index).not.toBeNull());
-    const built = result.current.index!;
-    expect(built.attributeScopesAt('a', [0])[0].get('imagesdir')).toBe('proj');
+    const folderAt = (content: string, line: number) => valueAt(result.current.index!.book, { file: 'a', content }, line, 'imagesdir');
+    expect(folderAt('', 1)).toBe('proj');
 
     rerender({ projectAttributes: new Map([['imagesdir', 'pictures']]) });
-    expect(built.attributeScopesAt('a', [0])[0].get('imagesdir')).toBe('pictures');
-    expect(built.attributeScopesAt('a', [20], ':imagesdir: own\n\nimage::x.png[]\n')[0].get('imagesdir')).toBe('own');
+    await waitFor(() => expect(folderAt('', 1)).toBe('pictures'));
+    expect(folderAt(':imagesdir: own\n\nimage::x.png[]\n', 3)).toBe('own');
   });
 
   test('follows, fetches and indexes the includes a changed render option opens', async () => {
@@ -118,11 +119,11 @@ describe('useProjectSymbolIndex', () => {
     await waitFor(() => expect(result.current.index).not.toBeNull());
     // Past the debounced rebuild that follows the first one, so only the option change can rebuild.
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(result.current.index!.tree.nodes).toEqual(['main']);
+    expect(result.current.index!.files.files).toEqual(['main']);
 
     rerender({ projectAttributes: new Map([['doctype', 'book']]) });
 
-    await waitFor(() => expect(result.current.index!.tree.nodes).toEqual(['main', 'c']));
+    await waitFor(() => expect(result.current.index!.files.files).toEqual(['main', 'c']));
     expect(mockGetContent.mock.calls.map((call) => call[1])).toContain('c');
   });
 
@@ -195,6 +196,7 @@ describe('useProjectSymbolIndex', () => {
       useProjectSymbolIndex({ projectId: 'p1', rootFileId: 'main', openFileId: 'main', liveContent: 'include::a.adoc[]\n' }),
     );
     await waitFor(() => expect(result.current.index).not.toBeNull());
+    expect(['a.adoc', 'gone.adoc'].map((path) => result.current.hasFile(path))).toEqual([true, false]);
     const files = result.current.getFiles();
     expect(files['main.adoc']).toBe('include::a.adoc[]\n'); // open file served from the live overlay
     expect(files['a.adoc']).toBe(CONTENT.a);
@@ -541,9 +543,9 @@ describe('useProjectSymbolIndex', () => {
     expect(result.current.index).toBe(built); // unchanged by the superseded build
   });
 
-  test('exposes the resolved cross-document attribute scope for the open file', async () => {
+  test('knows what the book sets above a line of the open file', async () => {
     // main.adoc defines :productName: before including child.adoc, which references {productName}.
-    // The open file is the child; its resolved scope must inherit productName from the parent.
+    // The open file is the child; it must inherit productName from the parent.
     const tree = {
       ...TREE,
       children: [
@@ -570,20 +572,12 @@ describe('useProjectSymbolIndex', () => {
     );
     await waitFor(() => expect(result.current.index).not.toBeNull());
 
-    const scope = result.current.resolvedScopeOf('child');
-    expect(scope.get('productname')).toBe('Acme'); // inherited from the parent
-    expect(scope.get('edition')).toBe('Pro'); // the child's own definition
-    expect(scope.has('mystery')).toBe(false);
-
-    // Repeated calls for the same file return the SAME Map identity (memoised per index build), so the
-    // editor's `[resolvedScope]` effect does not re-fire on every render. effectiveAttributes() itself
-    // builds a fresh Map each call, so without memoisation these identities would differ.
-    expect(result.current.resolvedScopeOf('child')).toBe(scope);
-  });
-
-  test('resolvedScopeOf returns an empty map before the index has built', () => {
-    const { result } = renderHook(() => useProjectSymbolIndex({ projectId: 'p1', rootFileId: null }));
-    expect(result.current.resolvedScopeOf('anything').size).toBe(0);
+    const { book, names } = result.current.index!;
+    const valueOf = (name: string) => valueAt(book, { file: 'child', content: content.child }, 2, name);
+    expect(valueOf('productname')).toBe('Acme'); // inherited from the parent
+    expect(valueOf('edition')).toBe('Pro'); // the child's own definition
+    expect(valueOf('mystery')).toBeNull();
+    expect([...names].toSorted()).toEqual(['edition', 'productname']);
   });
 
   test('a build for another main file, superseded while content fetches are in flight, aborts without setting an index', async () => {
@@ -655,7 +649,7 @@ describe('useProjectSymbolIndex — loading the whole document for an export', (
     rerender({ root: 'main' });
 
     expect(await act(() => loading)).toEqual({ unreadable: [], fileListRead: true, filePaths: expect.any(Map) });
-    expect(result.current.index!.tree.nodes).toEqual(['main', 'a', 'b']);
+    expect(result.current.index!.files.files).toEqual(['main', 'a', 'b']);
   });
 
   test('says so when the index can not be made, instead of passing what is there as loaded', async () => {
@@ -835,7 +829,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     mockFetchTree.mockResolvedValue({ ...TREE, children: [...TREE.children, { id: 'new', name: 'new.adoc', type: 'file', path: 'new.adoc', parentId: 'root', children: [] }] } as never);
     act(latestSseHandlers()[told]);
     await pass(1000);
-    expect(result.current.fileIdForPath('new.adoc')).toBe('new');
+    expect(result.current.index!.pathOf('new')).toBe('new.adoc');
   });
 
   test('reads the list of files again when it changed while it was loading', async () => {
@@ -849,7 +843,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     mockFetchTree.mockResolvedValue({ ...TREE, children: TREE.children.map((child) => (child.id === 'a' ? { ...child, path: 'moved.adoc' } : child)) } as never);
     first.resolve(TREE);
     await pass(3000);
-    expect(result.current.fileIdForPath('moved.adoc')).toBe('a');
+    expect(result.current.index!.pathOf('a')).toBe('moved.adoc');
   });
 
   test('ends the requests of a run that is given up', async () => {
@@ -988,8 +982,8 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     const clock = jest.spyOn(performance, 'now').mockImplementation(() => (now += 20));
     const slow = jest.spyOn(symbolIndex, 'projectSymbolIndexInSteps').mockImplementation(function* (...inputs) {
       const index = yield* make(...inputs);
-      roots.push(inputs[0]);
-      if (inputs[0] !== 'main') return index;
+      roots.push(inputs[0].rootFileId);
+      if (inputs[0].rootFileId !== 'main') return index;
       jest.spyOn(index.book, 'linesInSteps').mockImplementation(function* () {
         while (page.isWaiting) yield;
         return NOTHING_READ;
@@ -1010,7 +1004,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     const seen = new Set<string>();
     for (let time = 0; time < 20; time++) {
       await pass(100);
-      if (result.current.index) seen.add(result.current.index.tree.rootFileId);
+      if (result.current.index) seen.add(result.current.index.book.root);
     }
     slow.mockRestore();
     expect([...seen]).toEqual(['b']);
@@ -1089,7 +1083,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     act(() => latestSseHandlers().onContentChanged({ type: 'content-changed', fileNodeId: 'a' }));
     await pass(500);
     expect(result.current.getFiles()['a.adoc']).toBe('[[newer]]Text');
-    expect(result.current.fileIdForPath('a.adoc')).toBe('a');
+    expect(result.current.index!.pathOf('a')).toBe('a.adoc');
   });
 
   test('reads the texts again after one has signed in without access to the list of files', async () => {
@@ -1157,7 +1151,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     mockFetchTree.mockRejectedValue(statusError(404));
     act(latestSseHandlers().onTreeChanged);
     await pass(1000);
-    expect(result.current.fileIdForPath('a.adoc')).toBe('a');
+    expect(result.current.index!.pathOf('a')).toBe('a.adoc');
   });
 
   test('finds a file at its new path', async () => {
@@ -1166,7 +1160,7 @@ describe('useProjectSymbolIndex — a server that does not answer', () => {
     mockFetchTree.mockResolvedValue({ ...TREE, children: TREE.children.map((child) => (child.id === 'a' ? { ...child, path: 'moved.adoc' } : child)) } as never);
     act(() => latestSseHandlers().onEvent({ fileNodeId: 'a' } as never));
     await pass(1000);
-    expect(result.current.fileIdForPath('moved.adoc')).toBe('a');
+    expect(result.current.index!.pathOf('a')).toBe('moved.adoc');
     expect(result.current.reachableDocVersion).toBeGreaterThan(reachableDocVersion);
   });
 

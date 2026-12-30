@@ -185,7 +185,8 @@ function buildSnapshot(fixtureDir, manifest) {
     rootPath,
     openPath: rootPath,
     fontPaths: Array.isArray(render.fontPaths) ? render.fontPaths : [],
-    attributes: render.attributes && typeof render.attributes === 'object' ? render.attributes : {},
+    // The engine takes the folder for images from an attribute alone, as the options of a project have it.
+    attributes: { ...(typeof render.imagesDir === 'string' && { imagesdir: render.imagesDir }), ...render.attributes },
   };
   if (typeof render.themePath === 'string') snapshot.themePath = render.themePath;
   if (typeof render.imagesDir === 'string') snapshot.imagesDir = render.imagesDir;

@@ -1,5 +1,7 @@
+import { BookReadings } from '@/lib/codemirror/book-readings';
 import { fetchReachableContent } from '@/lib/codemirror/include-tree-fetcher';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
+import { inOneGo } from '@/lib/steps';
 
 /** An in-memory `resolveInclude` that sandboxes targets, mirroring the production wiring. */
 const resolveInclude = (files: Record<string, string>) => (from: string, target: string) => {
@@ -17,6 +19,13 @@ const loadingInto = (cache: Map<string, string | null>, sources: Record<string, 
   signal: new AbortController().signal,
 });
 
+/** Finds what `main.adoc` is made of, as far as the texts are in the cache. */
+const filesOfMain = (cache: Map<string, string | null>, sources: Record<string, string>, renderOptions: ReadonlyMap<string, string> = new Map()) => ({
+  findFiles: async () => inOneGo(
+    new BookReadings({ getContent: (id) => cache.get(id) ?? null, resolveInclude: resolveInclude(sources), pathOf: (id) => id, renderOptions }, 'main.adoc').filesInSteps(),
+  ).files,
+});
+
 describe('fetchReachableContent', () => {
   test.each(['backend-html5', 'stem', 'showtitle'])('fetches an include gated only by %s, which the HTML preview sets itself', async (name) => {
     // The render assembler, symbol index, and effective-offset walk all seed the render intrinsics, so
@@ -31,14 +40,18 @@ describe('fetchReachableContent', () => {
     const fetched: string[] = [];
 
     const completed = await fetchReachableContent({
-      rootFileId: 'main.adoc',
-      readContent: (id) => cache.get(id) ?? null,
-      resolveInclude: resolveInclude(sources),
+      ...filesOfMain(cache, sources),
       ...loadingInto(cache, sources, fetched),
     });
 
     expect(completed).toBe(true);
     expect(fetched).toContain('child.adoc');
+  });
+
+  test('asks for nothing where nobody finds the files any more', async () => {
+    const fetchContents = jest.fn();
+    expect(await fetchReachableContent({ findFiles: async () => null, needs: () => true, fetchContents, signal: new AbortController().signal })).toBe(true);
+    expect(fetchContents).not.toHaveBeenCalled();
   });
 
   test('fetches the files a listing shows, and what an AsciiDoc one includes', async () => {
@@ -52,9 +65,7 @@ describe('fetchReachableContent', () => {
     const cache = new Map<string, string | null>([['main.adoc', sources['main.adoc']]]);
 
     await fetchReachableContent({
-      rootFileId: 'main.adoc',
-      readContent: (id) => cache.get(id) ?? null,
-      resolveInclude: resolveInclude(sources),
+      ...filesOfMain(cache, sources),
       ...loadingInto(cache, sources),
     });
 
@@ -71,11 +82,8 @@ describe('fetchReachableContent', () => {
     const fetched: string[] = [];
 
     await fetchReachableContent({
-      rootFileId: 'main.adoc',
-      readContent: (id) => cache.get(id) ?? null,
-      resolveInclude: resolveInclude(sources),
+      ...filesOfMain(cache, sources, new Map([['doctype', 'book']])),
       ...loadingInto(cache, sources, fetched),
-      gatingSeeds: [new Map([['backend-html5', ''], ['doctype', 'book']]), new Map([['backend-pdf', '']])],
     });
 
     expect(fetched.toSorted()).toEqual(['book.adoc', 'print.adoc']);
@@ -85,9 +93,7 @@ describe('fetchReachableContent', () => {
     const asked: string[] = [];
     const given = new AbortController();
     const walk = (signal: AbortSignal) => fetchReachableContent({
-      rootFileId: 'main.adoc',
-      readContent: (id) => (id === 'main.adoc' ? 'include::a.adoc[]\n' : null),
-      resolveInclude: (_from, target) => target,
+      ...filesOfMain(new Map([['main.adoc', 'include::a.adoc[]\n']]), { 'a.adoc': '' }),
       needs: (id) => id !== 'main.adoc',
       fetchContents: async (ids) => {
         asked.push(...ids);
@@ -99,5 +105,38 @@ describe('fetchReachableContent', () => {
     given.abort();
     expect(await walk(given.signal)).toBe(false);
     expect(asked).toEqual(['a.adoc']);
+  });
+
+  test('fetches a file named by what an included one sets, a round after that one', async () => {
+    const sources: Record<string, string> = {
+      'main.adoc': 'include::names.adoc[]\ninclude::{part}.adoc[]\ninclude::notes.md[]\n',
+      'names.adoc': ':part: tools\n',
+      'tools.adoc': 'include::deep.adoc[]\n',
+      'notes.md': 'include::deep.adoc[]\ninclude::aside.adoc[]\n',
+      'deep.adoc': '',
+      'aside.adoc': '',
+    };
+    const cache = new Map<string, string | null>([['main.adoc', sources['main.adoc']]]);
+    const rounds: string[][] = [];
+    const { fetchContents, ...loading } = loadingInto(cache, sources);
+
+    await fetchReachableContent({
+      ...filesOfMain(cache, sources),
+      ...loading,
+      fetchContents: (ids) => {
+        rounds.push([...ids].toSorted());
+        return fetchContents(ids);
+      },
+    });
+
+    // The preview follows what a Markdown file includes, though Asciidoctor takes it for text.
+    expect(rounds).toEqual([['names.adoc', 'notes.md'], ['aside.adoc', 'deep.adoc', 'tools.adoc']]);
+  });
+
+  test('fetches a file whose include stands below the last line of a value, which goes on behind a backslash', async () => {
+    const sources: Record<string, string> = { 'main.adoc': ':v: a \\\ninclude::p.adoc[]\n', 'p.adoc': 'text' };
+    const cache = new Map<string, string | null>([['main.adoc', sources['main.adoc']]]);
+    await fetchReachableContent({ ...filesOfMain(cache, sources), ...loadingInto(cache, sources) });
+    expect([...cache.keys()]).toEqual(['main.adoc', 'p.adoc']);
   });
 });

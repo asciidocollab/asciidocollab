@@ -18,7 +18,7 @@
  * decodes the returned bytes back into text before writing them to the VFS.
  */
 
-import type { DiagnosticCode, DiagnosticSeverity, PipelineStageKind, RenderDiagnostic } from '../../protocol';
+import type { DiagnosticCode, DiagnosticSeverity, PipelineStageKind, ProjectSnapshot, RenderDiagnostic } from '../../protocol';
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
 import type { ShimAssetFormat, ShimInput, ShimKind } from '../../ports/shim';
 import { PROJECT_ROOT } from '../../vfs/populate';
@@ -41,11 +41,11 @@ const PATH_SEPARATOR = '/';
 /** Shim param carrying the whole `.bib` database content (parsed once by the shim). */
 const BIBTEX_DATABASE_PARAM = 'bibtex';
 
-/** Project attribute naming the CSL style the shim should format with. */
-const BIBTEX_STYLE_ATTRIBUTE = 'bibtex-style';
+/** Shim param naming the CSL style to format with. */
+const BIBTEX_STYLE_PARAM = 'bibtex-style';
 
-/** Project attribute selecting the reference-list ordering (appearance vs alphabetical). */
-const BIBTEX_ORDER_ATTRIBUTE = 'bibtex-order';
+/** Shim param selecting the reference-list ordering (appearance vs alphabetical). */
+const BIBTEX_ORDER_PARAM = 'bibtex-order';
 
 /**
  * The format asked of the shim. Citations emit text, not raster, but the port requires a value; the
@@ -84,17 +84,13 @@ function readBibDatabase(context: StageContext, bibPath: string): string | null 
 function buildShimInput(
   document: string,
   bibDatabase: string,
-  attributes: Readonly<Record<string, string>>,
+  { bibStyle, bibOrder }: Pick<ProjectSnapshot, 'bibStyle' | 'bibOrder'>,
 ): ShimInput {
-  const parameters: Record<string, string> = { [BIBTEX_DATABASE_PARAM]: bibDatabase };
-  const style = attributes[BIBTEX_STYLE_ATTRIBUTE];
-  if (style !== undefined) {
-    parameters[BIBTEX_STYLE_ATTRIBUTE] = style;
-  }
-  const order = attributes[BIBTEX_ORDER_ATTRIBUTE];
-  if (order !== undefined) {
-    parameters[BIBTEX_ORDER_ATTRIBUTE] = order;
-  }
+  const parameters = {
+    [BIBTEX_DATABASE_PARAM]: bibDatabase,
+    ...(bibStyle === undefined ? {} : { [BIBTEX_STYLE_PARAM]: bibStyle }),
+    ...(bibOrder === undefined ? {} : { [BIBTEX_ORDER_PARAM]: bibOrder }),
+  };
   return { source: document, params: parameters, preferredFormat: CITATIONS_PREFERRED_FORMAT };
 }
 
@@ -154,7 +150,7 @@ export function createCitationsStage(): PipelineStage {
         };
       }
 
-      const output = await shim.render(buildShimInput(document, bibDatabase, snapshot.attributes));
+      const output = await shim.render(buildShimInput(document, bibDatabase, snapshot));
       if (!output.ok) {
         return {
           diagnostics: [

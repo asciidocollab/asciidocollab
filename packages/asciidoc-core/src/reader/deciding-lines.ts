@@ -49,7 +49,7 @@ export function setsAny(content: string, names: ReadonlySet<string>): boolean {
 const FOUND = new WeakMap<readonly SourceLine[], readonly DecidingLine[]>();
 
 /** Whether the value of an entry goes on below a line: it ends with a backslash, or with a plus as in older texts. */
-const goesOn = ({ text }: SourceLine): boolean => /[ \t][\\+]$/.test(text);
+const goesOn = ({ text }: SourceLine): boolean => /[ \t][\\+]$/.test(text.slice(-2));
 
 function findIn(lines: readonly SourceLine[]): readonly DecidingLine[] {
   const found: DecidingLine[] = [];
@@ -58,12 +58,14 @@ function findIn(lines: readonly SourceLine[]): readonly DecidingLine[] {
   let isOpen = false;
   for (const line of lines) {
     if (!isOpen) uses = [];
+    const isBelow = isOpen;
     isOpen = goesOn(line);
     const { text, number } = line;
-    for (const name of namesUsedIn(text)) uses.push(name);
     const at = text.indexOf(INCLUDE);
     const sets = namesSetIn(text);
-    if (at !== -1 || sets.length > 0) found.push({ number, target: at === -1 ? null : text.slice(at + INCLUDE.length).split('[', 1)[0], sets, uses });
+    const isDeciding = at !== -1 || sets.length > 0;
+    if (isDeciding || isBelow || isOpen) for (const name of namesUsedIn(text)) uses.push(name);
+    if (isDeciding) found.push({ number, target: at === -1 ? null : text.slice(at + INCLUDE.length).split('[', 1)[0], sets, uses });
   }
   return found;
 }

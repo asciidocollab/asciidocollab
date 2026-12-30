@@ -35,7 +35,12 @@ export class BlockAttributes {
 
   /** Whether nothing stands above the block. */
   get isEmpty(): boolean {
-    return this.style === null && this.id === null && this.title === null && this.entries.length === 0 && this.listed.size === 0;
+    return this.entries.length === 0 && this.hasOnlyEntries;
+  }
+
+  /** Whether nothing above the block says anything about it. */
+  get hasOnlyEntries(): boolean {
+    return this.style === null && this.id === null && this.title === null && this.listed.size === 0;
   }
 
   /** Everything the lists set, by name and place. */

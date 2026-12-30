@@ -1,6 +1,7 @@
 import type { DocumentPart } from './document-parts';
-import type { SettingReading, SharedPieces } from './setting-readings';
-import { firstThat } from './sorted';
+import type { SharedPieces } from './reading-way';
+import type { SettingReading } from './setting-readings';
+import { firstThat, listsByKey } from './sorted';
 import type { HeadingEvent } from './structure';
 
 /** A title and the ids the render gives it. */
@@ -13,10 +14,16 @@ export interface NamedHeading {
   readonly isFirst: boolean;
 }
 
-/** What another reading of a document names. */
+/** What another reading of a document names, as far as it has come. It grows as the reading goes on. */
 export interface SettingHeadings {
   /** The titles in what it has beside the document. */
   readonly own: readonly NamedHeading[];
+  /**
+   * Those of them in one file.
+   *
+   * @param file - The name of the file.
+   */
+  readonly ownIn: (file: string) => readonly NamedHeading[];
   /** Titles of the document that it numbers otherwise, as something above them takes other ids. */
   readonly renamed: readonly NamedHeading[];
   /** The pieces of the document whose titles have the names they have there. */
@@ -134,6 +141,9 @@ export class DocumentNames {
   private readonly counts: number[] = [];
   /** By id, how many are taken above it. */
   private first: Map<string, number> | null = null;
+  private byFile: ReadonlyMap<string, readonly NamedHeading[]> | null = null;
+  /** By reading, its titles as far as it was looked at. */
+  private readonly named = new WeakMap<Pick<SettingReading, 'way'>, HeadingsInSetting>();
   private readonly numbers: ReadonlyMap<string, readonly GivenNumber[]>;
 
   /**
@@ -163,6 +173,16 @@ export class DocumentNames {
   }
 
   /**
+   * The titles in one of its files.
+   *
+   * @param file - The name of the file.
+   */
+  headingsOf(file: string): readonly NamedHeading[] {
+    this.byFile ??= listsByKey(this.headings.map((named) => [named.heading.place.file, named] as const));
+    return this.byFile.get(file) ?? [];
+  }
+
+  /**
    * Whether an id is taken at a place.
    *
    * @param id - With the number behind it, if it has one.
@@ -188,29 +208,69 @@ export class DocumentNames {
   }
 
   /**
-   * Names the titles of another reading of the document.
+   * Names the titles of another reading of the document. What was named before is not looked at again: each file has its
+   * own questions to a reading that all of them have in common.
    *
    * @param reading - The reading, as far as it has come.
    * @param parts - The parts of the document.
    * @returns The titles, told apart by whether the document has them with the same names.
    */
-  headingsIn({ way }: Pick<SettingReading, 'way'>, parts: readonly PartEvents[]): SettingHeadings {
-    const taken = new TakenIds(this);
-    const own: NamedHeading[] = [];
-    const renamed: NamedHeading[] = [];
-    const shared: SharedPieces[] = [];
-    for (const one of way) {
+  headingsIn(reading: Pick<SettingReading, 'way'>, parts: readonly PartEvents[]): SettingHeadings {
+    const known = this.named.get(reading);
+    const named = known?.goesOnIn(reading.way) === true ? known : new HeadingsInSetting(new TakenIds(this), this.counts);
+    this.named.set(reading, named);
+    named.goOn(reading.way, parts);
+    return named;
+  }
+}
+
+/** Names the titles of another reading piece by piece. */
+class HeadingsInSetting implements SettingHeadings {
+  readonly own: NamedHeading[] = [];
+  readonly renamed: NamedHeading[] = [];
+  readonly shared: SharedPieces[] = [];
+  private readonly byFile = new Map<string, NamedHeading[]>();
+  /** How much of the way was looked at, and the last of that. */
+  private count = 0;
+  private last: SettingReading['way'][number] | null = null;
+
+  constructor(private readonly taken: TakenIds, private readonly counts: readonly number[]) {}
+
+  get references(): readonly string[] {
+    return this.taken.references;
+  }
+
+  readonly ownIn = (file: string): readonly NamedHeading[] => this.byFile.get(file) ?? [];
+
+  /** Whether a way has all that was looked at. A reading that comes to a limit starts again. */
+  goesOnIn(way: SettingReading['way']): boolean {
+    return this.count === 0 || way.at(this.count - 1) === this.last;
+  }
+
+  /** Names what has come since. */
+  goOn(way: SettingReading['way'], parts: readonly PartEvents[]): void {
+    const { taken, counts } = this;
+    for (const one of way.slice(this.count)) {
       if ('piece' in one) {
-        for (const named of taken.read(one.piece.found)) own.push(named);
+        for (const named of taken.read(one.piece.found)) this.addOwn(named);
         continue;
       }
       // Where nothing above gives another id, all below in the document has the names it has there.
-      if (taken.isLikeDocument(this.counts[one.from])) {
-        taken.startAt(this.counts[one.to]);
-        shared.push(one);
-      } else for (const part of parts.slice(one.from, one.to)) for (const named of taken.read(part)) renamed.push(named);
+      if (taken.isLikeDocument(counts[one.from])) {
+        taken.startAt(counts[one.to]);
+        this.shared.push(one);
+      } else for (const part of parts.slice(one.from, one.to)) for (const named of taken.read(part)) this.renamed.push(named);
     }
-    return { own, renamed, shared, references: taken.references };
+    this.count = way.length;
+    this.last = way.at(-1) ?? null;
+  }
+
+  private addOwn(named: NamedHeading): void {
+    const { file } = named.heading.place;
+    const inFile = this.byFile.get(file);
+    if (inFile === undefined) this.byFile.set(file, [named]);
+    else inFile.push(named);
+    this.own.push(named);
   }
 }
 

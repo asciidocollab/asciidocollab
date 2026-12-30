@@ -2,7 +2,6 @@
 import { useState, useCallback, useMemo, useRef, type RefObject } from 'react';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { usePrintTheme } from '@/hooks/use-print-theme';
-import { resolveProjectTheme } from '@/lib/print-preview/resolve-project-theme';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
 import { mapOutlinePresence } from '@/lib/outline';
 import {
@@ -11,7 +10,6 @@ import {
   liftSourceMapToBlockStarts,
   openLineToAssembledLine,
 } from '@/lib/pdf/scroll-sync-map';
-import { isOpenFileOutsideMainTree, resolvePreviewRoot } from '@/lib/pdf/preview-root';
 import { sameOutlineEntries } from '@/lib/outline/stable-entries';
 import type { OutlinePeer } from '@/lib/outline';
 import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
@@ -22,10 +20,11 @@ import type { useProjectPresence } from '@/hooks/use-project-presence';
 import type { SearchResultTarget } from '@/components/editor/search-view';
 import type { PreviewStyleValue, OutlineScope } from '@/hooks/use-editor-preferences';
 import { buildProjectSnapshot, type SnapshotFile } from '@/lib/pdf/build-project-snapshot';
-import { PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
-import { htmlIncludeSeed, htmlRenderAttributes, pdfIncludeSeed, placeOf } from '@/lib/asciidoc/render-start-attributes';
+import { placeOf } from '@/lib/asciidoc/render-start-attributes';
 import { projectAttributesOf } from '@/lib/asciidoc/render-app-defaults';
-import { collectReferencedAssetPaths, type ImageAttributesAt } from '@/lib/pdf/collect-referenced-assets';
+import type { PdfDocument } from '@/lib/codemirror/pdf-document';
+import { collectReferencedAssetPaths } from '@/lib/pdf/collect-referenced-assets';
+import { headerOf, themePathOf } from '@/lib/pdf/document-theme';
 import { useProjectAssetCache } from '@/hooks/use-project-asset-cache';
 import { useProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
@@ -38,12 +37,11 @@ import { projectFileReader } from '@/lib/asciidoc/diagram-config';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import {
   resolveRenderAttributes,
-  stripSoftDefault,
   DEFAULT_HTML_EXPORT_PACKAGING,
   DEFAULT_HTML_EXPORT_THEME,
   htmlExportStyleFor,
-  resolveThemePath,
 } from '@asciidocollab/shared';
+import { withPauses } from '@/lib/steps';
 import type { ProjectSnapshot, RenderDiagnostic } from '@asciidocollab/asciidoc-pdf';
 
 /** No extensions enabled. Shared so the memo keeps a stable identity across renders. */
@@ -51,9 +49,6 @@ const NO_EXTENSION_IDS: readonly string[] = [];
 
 /** A diagnostic source location the editor can reveal. */
 type DiagnosticLocation = NonNullable<RenderDiagnostic['location']>;
-
-/** Stable empty attribute seed used when no render root is resolved yet (keeps identity stable). */
-const NO_EXPORT_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 
 /** An export the whole document could not be loaded for, and what to tell its author. */
 interface DocumentLoadFailure {
@@ -88,9 +83,14 @@ interface UseEditorRenderPipelineOptions {
   contentState: FileContentState;
   projectIndex: ProjectSymbolIndex | null;
   getProjectFiles: () => Record<string, string>;
-  resolvedScopeOf: (fileId: string, renderer?: ReadonlyMap<string, string>) => ReadonlyMap<string, string>;
+  /**
+   * Whether the project has a file.
+   *
+   * @param path - Where it would be.
+   */
+  hasFile: (path: string) => boolean;
+  getProjectIndex: () => ProjectSymbolIndex | null;
   loadDocument: () => Promise<DocumentLoad>;
-  fileIdForPath: (path: string) => string | null;
   reachableDocVersion: number;
   liveContent: string;
   liveOverlayContent: string | null;
@@ -113,10 +113,10 @@ interface UseEditorRenderPipelineOptions {
 }
 
 /**
- * The project editor's render pipeline: the resolved editor-inherited attribute scopes, the PDF and
- * HTML one-click exports, the live HTML/PDF preview and its snapshot builder, click-to-source and
- * diagnostic navigation, and the assembled full-document outline. Extracted wholesale from the layout
- * so its many interdependent memos and callbacks live in one cohesive unit the layout composes.
+ * The project editor's render pipeline: the PDF and HTML one-click exports, the live HTML/PDF preview
+ * and its snapshot builder, click-to-source and diagnostic navigation, and the assembled full-document
+ * outline. Extracted wholesale from the layout so its many interdependent memos and callbacks live in
+ * one cohesive unit the layout composes.
  */
 export function useEditorRenderPipeline({
   projectId,
@@ -127,9 +127,9 @@ export function useEditorRenderPipeline({
   contentState,
   projectIndex,
   getProjectFiles,
-  resolvedScopeOf,
+  hasFile,
+  getProjectIndex,
   loadDocument,
-  fileIdForPath,
   reachableDocVersion,
   liveContent,
   liveOverlayContent,
@@ -153,8 +153,12 @@ export function useEditorRenderPipeline({
   // Attributes the open file inherits from the documents that include it; empty until the
   // index resolves them or when the file is the tree root. Seeds the `{attr}` collapse-to-value
   // display so cross-document references render their value.
-  const editorInheritedAttributes =
-    projectIndex && selectedFile ? projectIndex.inheritedAttributes(selectedFile.nodeId) : undefined;
+  const editorInheritedAttributes = useMemo(() => {
+    const start = projectIndex && selectedFile ? projectIndex.book.startOf(selectedFile.nodeId) : null;
+    if (projectIndex === null || start === null) return;
+    const { startOfBook } = projectIndex.book;
+    return new Map([...start.text].filter(([name, value]) => startOfBook.get(name) !== value));
+  }, [projectIndex, selectedFile]);
   // Render the assembled main document (includes inlined) only while the open file IS the
   // configured main file. Editing an included child still previews that child standalone with exact
   // source-line scroll-sync. (When the main file itself has content after an include, scroll-sync to
@@ -211,7 +215,6 @@ export function useEditorRenderPipeline({
 
   const { exportPdf, isExporting: isExportingPdf, phase: exportPhase, error: exportError, diagnostics: exportDiagnostics } =
     usePdfExport({ extensions: projectExtensionBundle, projectName, readFile: readProjectFile });
-  const exportRootFileId = mainFile ?? selectedFile?.nodeId ?? null;
   const exportMainPath = mainFile && projectIndex ? projectIndex.pathOf(mainFile) : null;
   const exportOpenPath =
     (selectedFile && projectIndex ? projectIndex.pathOf(selectedFile.nodeId) : null) ?? exportMainPath;
@@ -223,103 +226,33 @@ export function useEditorRenderPipeline({
     attributes: projectAttributesOf(renderConfig, projectLanguage),
   }), [renderConfig, projectLanguage]);
 
-  // The render root's own resolved attributes (it inherits none), layered OVER the project render-config
-  // defaults so the exported PDF and the on-screen preview share one seed and a document header still
-  // overrides a project default. The empty-map shortcut below preserves the base map identity when
-  // there is nothing to layer; it no longer fires in practice, since the app render defaults
-  // (`withAppRenderDefaults`) always contribute at least one entry.
-  const baseExportAttributes =
-    exportRootFileId && projectIndex ? resolvedScopeOf(exportRootFileId, PDF_RENDER_INTRINSIC_ATTRIBUTES) : NO_EXPORT_ATTRIBUTES;
-  const exportAttributes = useMemo<ReadonlyMap<string, string>>(() => {
-    const projectAttributes = projectRenderAttributes.attributes;
-    if (Object.keys(projectAttributes).length === 0) return baseExportAttributes;
-    const merged = new Map<string, string>(Object.entries(projectAttributes));
-    for (const [name, value] of baseExportAttributes) merged.set(name, value);
-    return merged;
-  }, [projectRenderAttributes, baseExportAttributes]);
-
-  // Each image macro is looked for under the imagesdir in effect at it, as the engine renders it: the
-  // project's render options, then the includers above the include point, then the file's own lines
-  // above the macro. One seed for the whole project fetched the wrong file for a chapter that sets its
-  // own imagesdir, and the engine reported the picture as missing.
-  // Read through a ref so the snapshot callbacks keep their identity across index rebuilds.
-  const projectIndexReference = useRef(projectIndex);
-  projectIndexReference.current = projectIndex;
-  const imageScopes = useMemo<{ attributesAt: ImageAttributesAt }>(() => ({
-    attributesAt: (path, content, positions) =>
-      projectIndexReference.current?.attributeScopesAt(fileIdForPath(path) ?? '', positions, content, PDF_RENDER_INTRINSIC_ATTRIBUTES),
-  }), [fileIdForPath]);
-  // What a PDF render rooted at a path only shows in a listing: `image: photos[0]` there is code.
-  const verbatimPathsFor = useCallback(
-    (rootPath: string | null) =>
-      projectIndexReference.current?.verbatimPaths(fileIdForPath(rootPath ?? '') ?? '', PDF_RENDER_INTRINSIC_ATTRIBUTES),
-    [fileIdForPath],
-  );
+  // What the engine is handed before a document. What the document sets, it reads there, each at its line.
+  const projectAttributes = useMemo<ReadonlyMap<string, string>>(() => new Map(Object.entries(projectRenderAttributes.attributes)), [projectRenderAttributes]);
 
   // The single preview panel switches between its HTML and PDF renderings via the header's segmented
   // control.
   const [previewMode, setPreviewMode] = useState<'html' | 'pdf'>('html');
 
-  // What the render on screen sets before the main document, for every expansion of its includes made
-  // here. With no preview open it is the HTML render's. `exportAttributes` are the main document's own
-  // whenever a main file is configured.
-  const mainDocumentSeed = useMemo(
-    () =>
-      previewOpen && previewMode === 'pdf'
-        ? pdfIncludeSeed(exportAttributes)
-        : htmlIncludeSeed(htmlRenderAttributes(projectRenderAttributes.attributes)),
-    [previewOpen, previewMode, exportAttributes, projectRenderAttributes],
-  );
-
-  // Whether the OPEN FILE is outside the configured main document's include tree, in the render on
-  // screen: the HTML and PDF renderers open different conditional regions, so a chapter included under
-  // `ifdef::backend-pdf[]` belongs to the main document in the PDF preview alone. False with no main
-  // file, when the open file is its own document. When true, the preview renders the open file on its
-  // own and says so; the exports stay rooted at the main document regardless.
+  // Whether the open file is no part of the main document in the render on screen: the HTML and PDF renderers
+  // open different conditional regions, so a chapter included under `ifdef::backend-pdf[]` belongs to the main
+  // document in the PDF preview alone. Then the preview renders the open file on its own and says so; the exports
+  // stay rooted at the main document. As long as the text of the main document is not there, nobody knows.
   const openFileOutsideMainTree = useMemo(() => {
-    // Only the open preview consumes this, and assembling the include tree is O(document size), so a
-    // closed panel never pays for it while typing. The file map is read lazily: the helper answers
-    // before any read when there is no main file or the open file is the main file.
-    if (!previewOpen) return false;
-    let files: Record<string, string> | null = null;
-    return isOpenFileOutsideMainTree(
-      previewRootPath,
-      previewOpenPath,
-      (path: string) => {
-        files ??= getProjectFiles();
-        return files[path] ?? null;
-      },
-      mainDocumentSeed,
-    );
-    // liveOverlayContent + reachableDocVersion are the same edit/content signals that refresh the render,
-    // so a newly-added (or removed) include that changes reachability re-evaluates this.
-  }, [previewOpen, previewRootPath, previewOpenPath, getProjectFiles, mainDocumentSeed, liveOverlayContent, reachableDocVersion]);
+    if (!previewOpen || !mainFile || !selectedFile || !projectIndex || selectedFile.nodeId === mainFile) return false;
+    const { book } = projectIndex;
+    if (book.root !== mainFile || projectIndex.getContent(mainFile) === null) return false;
+    return !(previewMode === 'pdf' ? book.filesInPdf : book.filesOnPage).files.includes(selectedFile.nodeId);
+  }, [previewOpen, previewMode, mainFile, selectedFile, projectIndex]);
 
   // What holds at the open file's place in the main document, for a preview of that file alone.
   const previewPlace = useMemo(
-    () => (previewOpen && projectIndex && selectedFile && !openFileOutsideMainTree ? placeOf(projectIndex, selectedFile.nodeId, projectRenderAttributes.attributes) : undefined),
+    () => (previewOpen && projectIndex && selectedFile && !openFileOutsideMainTree ? placeOf(projectIndex.book, selectedFile.nodeId, projectRenderAttributes.attributes) : undefined),
     [previewOpen, projectIndex, selectedFile, openFileOutsideMainTree, projectRenderAttributes],
   );
 
-  // The live PREVIEW's render root diverges from the export root ONLY when the open file is outside the
-  // main document's tree: then it is previewed as its own main document (root + attribute scope = the open
-  // file), so the panel shows what is being edited instead of an unrelated document. Otherwise it mirrors
-  // the export root (the configured main document). The export always uses the main root — never this.
-  const { mainPath: previewSnapshotMainPath, rootFileId: previewRootFileId } = resolvePreviewRoot({
-    outsideMainTree: openFileOutsideMainTree,
-    mainPath: exportMainPath,
-    mainRootFileId: exportRootFileId,
-    openFileId: selectedFile?.nodeId ?? null,
-  });
-  const basePreviewAttributes =
-    previewRootFileId && projectIndex ? resolvedScopeOf(previewRootFileId, PDF_RENDER_INTRINSIC_ATTRIBUTES) : NO_EXPORT_ATTRIBUTES;
-  const previewAttributes = useMemo<ReadonlyMap<string, string>>(() => {
-    const projectAttributes = projectRenderAttributes.attributes;
-    if (Object.keys(projectAttributes).length === 0) return basePreviewAttributes;
-    const merged = new Map<string, string>(Object.entries(projectAttributes));
-    for (const [name, value] of basePreviewAttributes) merged.set(name, value);
-    return merged;
-  }, [projectRenderAttributes, basePreviewAttributes]);
+  // The live preview has another root than the exports only for a file that is no part of the main document: it shows
+  // what is being edited then, instead of an unrelated document. Null is the open file.
+  const previewSnapshotMainPath = openFileOutsideMainTree ? null : exportMainPath;
 
   // Per-project cache of fetched binary asset (image / custom-font) bytes. Images and fonts live
   // server-side and are reached over the authenticated image endpoint; their bytes are not in the
@@ -341,10 +274,17 @@ export function useEditorRenderPipeline({
     () => (previewStyle === 'print' ? { ...getAuxiliaryFiles(), ...getProjectFiles() } : null),
     [previewStyle, getAuxiliaryFiles, getProjectFiles, auxiliaryVersion, reachableDocVersion, liveOverlayContent],
   );
-  // Stripped of its soft-default marker, exactly as the export's snapshot builder strips it: every
-  // project attribute carries `@` so a document header can override it, and the marker is not part of
-  // the path.
-  const printTheme = usePrintTheme(printFiles, stripSoftDefault(projectRenderAttributes.attributes['pdf-theme'] ?? ''));
+  const openFileId = selectedFile?.nodeId ?? null;
+  const previewedBook = useMemo(
+    () => (openFileOutsideMainTree && openFileId !== null ? projectIndex?.documentOf(openFileId) : projectIndex?.book) ?? null,
+    [openFileOutsideMainTree, openFileId, projectIndex],
+  );
+  // The theme that its header names, or else the project, as the PDF of it finds it.
+  const printHeader = useMemo(
+    () => (previewStyle === 'print' && previewedBook !== null ? previewedBook.pdfHeader : headerOf(projectAttributes)),
+    [previewStyle, previewedBook, projectAttributes],
+  );
+  const printTheme = usePrintTheme(printFiles, printHeader);
 
   // Every text file a page-formatted render reads: the document's own files, plus the theme and `.bib`
   // no include reaches. Auxiliary files first so a path the editor is also holding live (an open theme)
@@ -356,6 +296,13 @@ export function useEditorRenderPipeline({
     [getAuxiliaryFiles, getProjectFiles],
   );
 
+  // The pictures and fonts of a document. Only what the project has is fetched: one chapter that is included
+  // again and again can name more pictures than there are files.
+  const assetPathsOf = useCallback(
+    ({ header, pictures }: PdfDocument, files: Readonly<Record<string, string>>): string[] => collectReferencedAssetPaths({ files, header, pictures }).filter((path) => hasFile(path)),
+    [hasFile],
+  );
+
   // Shared snapshot builder: the single seam that captures the editor's project state into an
   // immutable render snapshot. Both the one-click export and the live preview build from it so the
   // exported PDF and the on-screen preview render exactly the same document, given the same binary
@@ -365,21 +312,23 @@ export function useEditorRenderPipeline({
     (
       binaryFiles: readonly SnapshotFile[],
       snapshotMainPath: string | null,
-      snapshotAttributes: ReadonlyMap<string, string>,
+      document: PdfDocument,
+      texts: Readonly<Record<string, string>>,
     ): ProjectSnapshot | null => {
       if (exportOpenPath === null) return null;
       // Text project files (AsciiDoc, YAML theme, .bib) from the symbol index's content cache, plus the
       // fetched binary assets keyed by the SAME project-relative path the engine resolves them to (so
       // `image::` targets — including paths with spaces, e.g. `New Folder/x.png` — find their bytes).
-      const textFiles: SnapshotFile[] = Object.entries(getRenderFiles())
+      const textFiles: SnapshotFile[] = Object.entries(texts)
         .map(([path, content]): SnapshotFile => ({ path, kind: 'text', content }));
       const { snapshot } = buildProjectSnapshot({
         files: [...textFiles, ...binaryFiles],
-        verbatimPaths: verbatimPathsFor(snapshotMainPath ?? exportOpenPath),
+        verbatimPaths: document.verbatimPaths,
         mainPath: snapshotMainPath,
         openPath: exportOpenPath,
-        attributes: snapshotAttributes,
-        ...imageScopes,
+        attributes: projectAttributes,
+        header: document.header,
+        pictures: document.pictures,
         extraFontDirs: projectRenderAttributes.extraFontDirs,
         enabledExtensions: projectExtensionIds,
       });
@@ -388,16 +337,17 @@ export function useEditorRenderPipeline({
     [
       exportOpenPath,
       projectRenderAttributes,
+      projectAttributes,
       projectExtensionIds,
-      getRenderFiles,
       auxiliaryVersion,
-      imageScopes,
-      verbatimPathsFor,
     ],
   );
 
   // The export the whole document last could not be loaded for; cleared when the next export starts.
   const [documentLoadFailure, setDocumentLoadFailure] = useState<DocumentLoadFailure | null>(null);
+  /** The file an export starts from: the main document, or the open file where the project has none. */
+  const exportRoot = exportMainPath === null ? openFileId : mainFile;
+
   /**
    * Loads the whole document before an export dispatches: the render root and every file it includes.
    *
@@ -414,15 +364,19 @@ export function useEditorRenderPipeline({
   const loadWholeDocument = useCallback(async (format: DocumentLoadFailure['format']): Promise<DocumentLoad | null> => {
     setDocumentLoadFailure(null);
     const load = await loadDocument();
-    const message = documentLoadMessage(load);
+    // Where another file was opened meanwhile, its files were loaded, and some of this document can be missing.
+    const index = getProjectIndex();
+    const own = index === null || exportRoot === null || index.book.root === exportRoot ? null : await withPauses(index.documentOf(exportRoot).filesInSteps(), new AbortController().signal);
+    const missing = (own?.files ?? []).flatMap((file) => (index?.getContent(file) === null ? [index.pathOf(file) ?? file] : []));
+    const message = documentLoadMessage({ ...load, unreadable: [...load.unreadable, ...missing] });
     if (message === null) return load;
     setDocumentLoadFailure({ format, message });
     return null;
-  }, [loadDocument]);
+  }, [loadDocument, getProjectIndex, exportRoot]);
 
   // The theme and every file it extends. The renderer drops the whole theme when one of them is not there,
   // so a file that could not be loaded stops the export. One that the project does not have is the theme's own mistake.
-  const loadWholeTheme = useCallback(async ({ filePaths }: DocumentLoad): Promise<boolean> => {
+  const loadWholeTheme = useCallback(async ({ filePaths }: DocumentLoad, header: ReadonlyMap<string, string>): Promise<boolean> => {
     const stop = (message: string): false => {
       setDocumentLoadFailure({ format: 'PDF', message: `${message} Nothing was exported; try again.` });
       return false;
@@ -431,37 +385,40 @@ export function useEditorRenderPipeline({
 
     const projectPaths = await whenAuxiliaryFilesLoaded(filePaths);
     if (projectPaths === undefined) return stop("The project's file list could not be loaded, so its theme cannot be found.");
-    const declaredThemePath = stripSoftDefault(exportAttributes.get('pdf-theme') ?? '');
     // Among all files, not only those held: otherwise another theme takes the place of one that did not arrive.
     const held = getRenderFiles();
-    const selected = resolveThemePath(declaredThemePath, [...projectPaths, ...Object.keys(held)]);
+    const selected = themePathOf(header, [...projectPaths, ...Object.keys(held)]);
     if (selected !== undefined && !Object.hasOwn(held, selected) && projectPaths.includes(selected) && !(await loadAuxiliaryFile(selected))) return stopWithout([selected]);
 
-    const { themePath, themeText } = resolveProjectTheme({ files: getRenderFiles(), declaredThemePath });
-    const unread = themePath === undefined || themeText === undefined ? [] : await loadThemeParents(themePath, themeText);
+    const files = getRenderFiles();
+    const themePath = themePathOf(header, Object.keys(files));
+    const unread = themePath === undefined ? [] : await loadThemeParents(themePath, files[themePath]);
     return unread.length === 0 || stopWithout(unread);
-  }, [whenAuxiliaryFilesLoaded, loadAuxiliaryFile, getRenderFiles, exportAttributes, loadThemeParents]);
+  }, [whenAuxiliaryFilesLoaded, loadAuxiliaryFile, getRenderFiles, loadThemeParents]);
 
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
   // placeholder in the downloaded file), then build the snapshot with them and render.
   const handleExportPdf = useCallback(async () => {
-    if (exportOpenPath === null) return;
+    if (exportOpenPath === null || exportRoot === null) return;
     const load = await loadWholeDocument('PDF');
-    if (load === null || !(await loadWholeTheme(load))) return;
+    if (load === null) return;
+    // The index that loading has made can be newer than the one on screen, and a newer one can come while this one is read.
+    // One of another file, which somebody has opened meanwhile, says nothing new of this document.
+    let index: ProjectSymbolIndex | null;
+    let document: PdfDocument | null;
+    do {
+      index = getProjectIndex();
+      document = index === null ? null : await withPauses(index.documentOf(exportRoot).pdfInSteps(), new AbortController().signal);
+    } while (index !== getProjectIndex() && getProjectIndex()?.book.root === exportRoot);
+    if (document === null || !(await loadWholeTheme(load, document.header))) return;
 
-    const assetPaths = collectReferencedAssetPaths({
-      files: getRenderFiles(),
-      verbatimPaths: verbatimPathsFor(exportMainPath ?? exportOpenPath),
-      attributes: exportAttributes,
-      ...imageScopes,
-    });
-    const binaryFiles = await loadAssets(assetPaths);
+    const binaryFiles = await loadAssets(assetPathsOf(document, getRenderFiles()));
     // The export/download ALWAYS renders from the configured main document (root = exportMainPath, or the
     // open file when no main is configured) — never the preview's per-open-file root.
-    const snapshot = buildSnapshot(binaryFiles, exportMainPath, exportAttributes);
+    const snapshot = buildSnapshot(binaryFiles, exportMainPath, document, getRenderFiles());
     if (snapshot === null) return;
     exportPdf(snapshot);
-  }, [exportOpenPath, getRenderFiles, exportAttributes, imageScopes, verbatimPathsFor, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme]);
+  }, [exportOpenPath, exportRoot, getProjectIndex, assetPathsOf, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme, getRenderFiles]);
 
   // ── Export to HTML ──────────────────────────────────────────────────────────────────────────
   // The same whole-document scope as the PDF export, rendered by the engine that already draws the
@@ -539,13 +496,15 @@ export function useEditorRenderPipeline({
   // the picture. The preview roots at previewSnapshotMainPath (the main document, or the open file
   // when it is outside the main tree) with the matching attribute scope — distinct from the export's
   // always-main root.
-  const capturePreviewSnapshot = useCallback((): ProjectSnapshot | null => {
-    const referencedAssets = collectReferencedAssetPaths({
-      files: getRenderFiles(),
-      verbatimPaths: verbatimPathsFor(previewSnapshotMainPath ?? exportOpenPath),
-      attributes: previewAttributes,
-      ...imageScopes,
-    });
+  // A large document takes long to read for its first PDF. Somebody can type meanwhile, so the texts are those from before.
+  // Where another file is opened, it is given up.
+  const capturePreviewSnapshot = useCallback(async (signal: AbortSignal): Promise<ProjectSnapshot | null> => {
+    if (previewedBook === null || openFileId === null) return null;
+    const texts = getRenderFiles();
+    const isGivenUp = { get aborted() { return signal.aborted || getProjectIndex()?.activeFileId !== openFileId; } };
+    const document = await withPauses(previewedBook.pdfInSteps(liveOverlayContent === null ? undefined : { file: openFileId, content: liveOverlayContent }), isGivenUp);
+    if (document === null) return null;
+    const referencedAssets = assetPathsOf(document, texts);
     ensureAssets(referencedAssets);
     // Nothing is rendered until the pictures this document asks for have been answered. Rendered
     // without them, the engine reports each one as "image to embed not found or not readable" — an
@@ -558,12 +517,12 @@ export function useEditorRenderPipeline({
     // untouched. Every settlement — bytes or an empty answer — bumps `assetVersion`, which is what
     // brings the held render back.
     if (!assetsSettled(referencedAssets)) return null;
-    return buildSnapshot(getAssets(), previewSnapshotMainPath, previewAttributes);
-    // liveOverlayContent + reachableDocVersion are edit/content signals, and assetVersion is the
+    return buildSnapshot(getAssets(), previewSnapshotMainPath, document, texts);
+    // reachableDocVersion is a content signal, and assetVersion is the
     // binary-arrival signal, that must refresh this callback's identity even though the functions it
     // calls are referentially stable across them (see the outline memo for the same repopulate
     // pattern) — the identity change is what schedules the next render.
-  }, [buildSnapshot, getAssets, ensureAssets, assetsSettled, getRenderFiles, previewSnapshotMainPath, exportOpenPath, previewAttributes, imageScopes, verbatimPathsFor, liveOverlayContent, reachableDocVersion, assetVersion]);
+  }, [buildSnapshot, getRenderFiles, getAssets, ensureAssets, assetsSettled, assetPathsOf, previewSnapshotMainPath, previewedBook, openFileId, getProjectIndex, liveOverlayContent, reachableDocVersion, assetVersion]);
   const {
     pdf: previewPdf,
     isRendering: isPreviewRendering,
@@ -718,8 +677,8 @@ export function useEditorRenderPipeline({
   const fullOutline = useMemo(() => {
     if (outlineScope === 'current' || !mainFile || !selectedFile || !projectIndex) return null;
     const content = liveOverlayContent ?? projectIndex.getContent(selectedFile.nodeId) ?? '';
-    return projectIndex.book.outline(selectedFile.nodeId, content, previewOpen && previewMode === 'pdf' ? mainDocumentSeed : null);
-  }, [outlineScope, mainFile, selectedFile, projectIndex, liveOverlayContent, previewOpen, previewMode, mainDocumentSeed]);
+    return projectIndex.book.outline(selectedFile.nodeId, content, previewOpen && previewMode === 'pdf');
+  }, [outlineScope, mainFile, selectedFile, projectIndex, liveOverlayContent, previewOpen, previewMode]);
 
   const outlineEntriesRaw: SectionOutlineEntry[] = fullOutline ?? cmOutlineEntries;
   const outlineEffectiveScope: 'full' | 'current' = fullOutline === null ? 'current' : 'full';

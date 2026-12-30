@@ -1,4 +1,5 @@
 import { DocumentReadings, readEveryRegion, unclosedBlocks, type IncludeAnswer, type ReadOptions } from '../../src/reader';
+import { inOneGo } from '../../src/reader/steps';
 import { MAIN } from './reading';
 
 const optionsFor = (files: Readonly<Record<string, string>>, others: Partial<ReadOptions> = {}): ReadOptions => ({
@@ -8,6 +9,8 @@ const optionsFor = (files: Readonly<Record<string, string>>, others: Partial<Rea
 const answering = (title: string): ReadOptions => ({
   file: MAIN, resolveInclude: (target, _, open): IncludeAnswer => ({ file: target, content: target === 'a.adoc' ? 'include::c.adoc[]' : (open.has('a.adoc') ? `== ${title}` : '== Same') }),
 });
+
+const looksFor = (text: string, wanted: string, files: Readonly<Record<string, string>> = {}): boolean => new DocumentReadings(text, optionsFor(files)).looksFor((name) => name === wanted);
 
 describe('the readings of one text', () => {
   const text = '= T\n\ninclude::a.adoc[]\n\ninclude::b.adoc[]\n\nifdef::x[]\n----\nendif::[]\n\nifdef::y[]\n....\nendif::[]';
@@ -66,6 +69,21 @@ describe('the readings of one text', () => {
     expect(readings.goOnWith(text, optionsFor({ ...files, 'b.adoc': '' }))).toBe(false);
     expect(readings.goOnWith(text, optionsFor(files, { attributes: new Map([['x', '']]) }))).toBe(false);
     expect(readings.goOnWith(text, { file: MAIN })).toBe(false);
+  });
+
+  it('know which attributes the document looks for', () => {
+    expect(looksFor('ifdef::a[]\nx\nendif::[]', 'a')).toBe(true);
+    expect(looksFor('x {a}', 'a')).toBe(true);
+    expect(looksFor('include::{a}.adoc[]', 'a')).toBe(true);
+    expect(looksFor('include::f.adoc[]', 'a', { 'f.adoc': 'x\n\n{a}' })).toBe(true);
+    expect(looksFor(':a: b\n\nx {b}', 'a')).toBe(false);
+  });
+
+  it('list the titles and anchors of each file', () => {
+    const readings = new DocumentReadings('[[m]]\n== M\n\ninclude::f.adoc[]', optionsFor({ 'f.adoc': '== F\n\n[[g]]\nx' }));
+    const { symbols, symbolsByFile } = inOneGo(readings.idsOfInSteps(readings.read(new Map(), true)));
+    expect(new Set([...symbolsByFile.values()].flat())).toEqual(new Set(symbols));
+    expect([...symbolsByFile].map(([file, inFile]) => [file, inFile.map(({ kind, name }) => `${kind} ${name}`)])).toEqual([['main.adoc', ['section m', 'anchor m']], ['f.adoc', ['section _f', 'anchor g']]]);
   });
 
   it('do not go on where a file is answered otherwise while others are open', () => {

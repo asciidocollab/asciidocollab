@@ -1,3 +1,4 @@
+import { projectOf } from '../../../../lib/codemirror/helpers/project-of';
 import type { ReviewFilter } from '@/lib/review/review-filter';
 import type { SuggestionDto } from '@asciidocollab/shared';
 import type { FileToReview } from '@/lib/review/files-with-review-items';
@@ -243,20 +244,14 @@ jest.mock('@/lib/api/members', () => ({
 jest.mock('@/lib/api/projects', () => ({ findSymbolUsages: jest.fn(), renameSymbol: jest.fn() }));
 
 const projectIndex = {
-  activeFileId: 'f1',
-  symbols: [],
+  ...projectOf({ f1: '' }),
   pathOf: (id: string) => `/${id}.adoc`,
   lineOf: (_fileId: string, offset: number) => offset + 1,
-  inheritedOffset: () => 0,
-  regionStart: () => new Map(),
-  verbatimPaths: () => [],
-  inheritedAttributes: () => new Map<string, string>(),
-  unsetAbove: () => new Set<string>(),
 };
 jest.mock('@/hooks/use-project-symbol-index', () => ({
   useProjectSymbolIndex: () => ({
     index: projectIndex, getIndex: () => projectIndex, getFiles: () => ({}), refresh: jest.fn(),
-    resolvedScopeOf: () => new Map<string, string>(), fileIdForPath: () => null, reachableDocVersion: 0,
+    reachableDocVersion: 0,
   }),
 }));
 

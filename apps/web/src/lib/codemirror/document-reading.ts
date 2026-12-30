@@ -1,7 +1,6 @@
 import { Facet, StateEffect, StateField, type EditorState, type Transaction } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { ProjectSymbol } from '@asciidocollab/asciidoc-core';
-import { withRenderGating } from '../asciidoc/region-scope';
 import { inOneGo, withPauses, workOn } from '../steps';
 import type { ProjectSymbolIndex } from './asciidoc-symbol-index';
 import { BookReadings } from './book-readings';
@@ -28,11 +27,10 @@ const finishedEffect = StateEffect.define<OpenFile & { readonly after: OpenFile[
 
 /** A text whose project nobody knows yet. What it includes is unknown as well. */
 const ALONE = ' alone';
-const NO_NAMES: ReadonlySet<string> = new Set();
 const nothing = (): null => null;
 const nothingRead = (): FileReading => NOTHING_READ;
 const aloneIn = (store: ReadingStore): BookReadings =>
-  new BookReadings({ getContent: nothing, resolveInclude: (_, target) => target, regionStart: () => withRenderGating(new Map()), unsetAbove: () => NO_NAMES, inheritedOffset: nothing, pathOf: nothing }, ALONE, store);
+  new BookReadings({ getContent: nothing, resolveInclude: (_, target) => target, pathOf: nothing, renderOptions: new Map() }, ALONE, store);
 
 /** What the project knows, with the name of the open file in it, or what its text says alone. */
 function bookOf(state: EditorState, store: ReadingStore): [BookReadings, string] {

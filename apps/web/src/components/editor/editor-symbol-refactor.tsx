@@ -38,7 +38,6 @@ function describeUnread({ unreadable, fileListRead, incomplete }: DocumentLoad):
   return `Could not read ${unreadable.join(', ')} again after the rename: the older text is shown until the server sends the new one.`;
 }
 
-/** Whether two requests rename the same symbol to the same name. */
 const isSameRename = (a: RenameSymbolInput, b: RenameSymbolInput): boolean =>
   a.symbolKind === b.symbolKind && a.oldName === b.oldName && a.newName === b.newName;
 

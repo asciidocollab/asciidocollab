@@ -2,7 +2,10 @@ import { AttributeValues } from '../../src/reader/attribute-values';
 import { DocumentReadings, readStructure, unsureLines } from '../../src/reader';
 import { TAG_MARKER_RE } from '../../src/reader/include-selection';
 import { imagesWritten } from '../../src/reader/inline-images';
+import { MAX_COPIED_LINES } from '../../src/reader/spent';
 import { eventsOf, idsOf, kindsOf, optionsFor, read, shownTextsOf, titlesOf } from './reading';
+import { workInSteps } from './pauses';
+import { workOf } from './work';
 
 /** By file, the lines an include whose text is not known makes doubtful. */
 const doubtful = (text: string, files: Readonly<Record<string, string>> = {}) =>
@@ -22,6 +25,9 @@ function namesLookedUp(titles: number): number {
   looking.mockRestore();
   return length;
 }
+
+/** A table of which a cell with many lines is asked for again and again. */
+const manyCopies = (copies: number): string => `|===\n${`${copies}*a|{counter:x}\n${'x\n\n'.repeat(200)}`.repeat(20)}|===`;
 
 describe('text no author would write', () => {
   it.each([
@@ -43,32 +49,29 @@ describe('text no author would write', () => {
     expect(kindsOf('include::a.adoc[indent=0]', { files: { 'a.adoc': ' x\n'.repeat(130_000) } })).toEqual(['include']);
   });
 
-  it.each([
-    ['escaped separators', `|===\n|${String.raw`\|`.repeat(50_000)}\n|===`], ['quotes', `[format=csv,cols=1a]\n|===\n"${'""'.repeat(50_000)}"\n|===`],
-    ['repeated cells', `|===\n${'1000*|a\n'.repeat(40_000)}|===`], ['separators in a cell', `|===\na|${String.raw`\!`.repeat(20_000)}\n!===\n${String.raw`!\|`.repeat(20_000)}\n!===\n|===`],
-  ])('takes no more time than its length asks for: a table with many %s', (_, text) => {
-    const start = performance.now();
-    kindsOf(text);
-    expect(performance.now() - start).toBeLessThan(5000);
-  });
-
-  it.each([
-    ['lines that end with a return', 'x\r'.repeat(600_000), 600_001], ['lines below a single return', `x\r${'y\n'.repeat(600_000)}`, 600_002], ['lines above a single return', `${'y\n'.repeat(600_000)}x\r`, 600_002],
-    ['lines of one value', `:x: ${'a \\\n'.repeat(130_000)}`, 130_001], ['lines of one value that keeps its line breaks', `:x: ${'a + \\\n'.repeat(130_000)}`, 130_001],
-  ])('takes no more time than its length asks for: many %s', (_, text, count) => {
-    const start = performance.now();
-    expect(kindsOf(text)).toHaveLength(count);
-    expect(performance.now() - start).toBeLessThan(3000);
+  it.each<readonly [string, (count: number) => string, number]>([
+    ['a table with many escaped separators', (count) => `|===\n|${String.raw`\|`.repeat(count)}\n|===`, 50_000],
+    ['a table with many quotes', (count) => `[format=csv,cols=1a]\n|===\n"${'""'.repeat(count)}"\n|===`, 50_000],
+    ['a table with many repeated cells', (count) => `|===\n${'1000*|a\n'.repeat(count)}|===`, 40_000],
+    ['a table with many separators in a cell', (count) => `|===\na|${String.raw`\!`.repeat(count)}\n!===\n${String.raw`!\|`.repeat(count)}\n!===\n|===`, 20_000],
+    ['many lines that end with a return', (count) => 'x\r'.repeat(count), 600_000],
+    ['many lines below a single return', (count) => `x\r${'y\n'.repeat(count)}`, 600_000],
+    ['many lines above a single return', (count) => `${'y\n'.repeat(count)}x\r`, 600_000],
+    ['many lines of one value', (count) => `:x: ${'a \\\n'.repeat(count)}`, 130_000],
+    ['many counts of a long value', (count) => `:a: ${'x '.repeat(count * 1.5)}\n\n${'{counter:a}\n'.repeat(count)}`, 20_000],
+    ['many lines of one value that keeps its line breaks', (count) => `:x: ${'a + \\\n'.repeat(count)}`, 130_000],
+    ['many cells in a document with many attributes', (count) => `${Array.from({ length: count * 0.6 }, (_, index) => `:n${index}: v`).join('\n')}\n\n|===\n${'a|{counter:x}\n'.repeat(count)}|===`, 10_000],
+  ])('asks for no more work than its length does: %s', (_, text, count) => {
+    const work = [count / 8, count].map((many) => workOf(() => expect(kindsOf(text(many)).length).toBe(text(many).split(/[\r\n]/).length)));
+    expect(work[1] / work[0]).toBeLessThan(8.4);
   });
 
   it('counts on from the last character there is', () => {
     expect(read(':a: \u{10FFFF}\n\n{counter:a}').shownAttributes.get('a')).toBe('\u{10FFFF}');
   });
 
-  it('takes no more time than its length asks for: many counts of a long value', () => {
-    const start = performance.now();
+  it('counts on from the end of a long value', () => {
     expect(read(`:a: ${'x '.repeat(30_000)}\n\n${'{counter:a}\n'.repeat(20_000)}`).shownAttributes.get('a')).toHaveLength(59_999);
-    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('does not let references fill the memory', () => {
@@ -151,14 +154,15 @@ describe('text no author would write', () => {
 
   it('looks for the returns in a line once for all places in it', () => {
     const looking = jest.spyOn(String.prototype, 'matchAll');
-    const uses = (count: number): number => {
+    // Only an excerpt has a return within a line.
+    const uses = (count: number, end = '\rz'): number => {
       looking.mockClear();
-      expect(read('{x} '.repeat(count)).markup.flatMap((text) => text.uses ?? [])).toHaveLength(count);
+      expect(read('include::a.adoc[lines=1]', { files: { 'a.adoc': `${'{x} '.repeat(count)}${end}` } }).markup.flatMap((text) => text.uses ?? [])).toHaveLength(count);
       return looking.mock.calls.filter(([pattern]) => String(pattern) === String(/\r/g)).length;
     };
-    const [few, many] = [uses(10), uses(1000)];
+    const [few, many, none] = [uses(10), uses(1000), uses(1000, '')];
     looking.mockRestore();
-    expect([few > 0, many]).toEqual([true, few]);
+    expect([few > 0, many, none]).toEqual([true, few, 0]);
   });
 
   it('leaves out what is too much of the lines and uses of included files, if the host says how much that is', () => {
@@ -239,17 +243,10 @@ describe('the lines a reading cannot vouch for', () => {
     expect(unsure(items).length).toBeGreaterThan(40);
   });
 
-  it('is read in time where many cells stand in a document with many attributes', () => {
-    const entries = Array.from({ length: 6000 }, (_, index) => `:n${index}: v`).join('\n');
-    const start = performance.now();
-    read(`${entries}\n\n|===\n${'a|{counter:x}\n'.repeat(10_000)}|===`);
-    expect(performance.now() - start).toBeLessThan(3000);
-  });
-
   it('reads the copies of cells no more often than it can afford', () => {
-    const start = performance.now();
-    read(`|===\n${`1000*a|{counter:x}\n${'x\n\n'.repeat(200)}`.repeat(20)}|===`);
-    expect(performance.now() - start).toBeLessThan(3000);
+    const [few, many] = [1000, 10_000].map((copies) => workInSteps(new DocumentReadings(manyCopies(copies), optionsFor()).readInSteps(new Map(), true)).reduce((sum, work) => sum + work));
+    expect(few).toBeLessThan(1.5 * MAX_COPIED_LINES);
+    expect(many).toBeLessThan(1.5 * MAX_COPIED_LINES);
   });
 
   it('are the line of text above such an include too, which may be a title', () => {

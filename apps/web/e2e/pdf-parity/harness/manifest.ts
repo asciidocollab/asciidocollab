@@ -129,6 +129,8 @@ function readRender(manifest: Record<string, unknown>, fixture: string): Partial
   if (source.attributes !== undefined) {
     render.attributes = asRecord(source.attributes, `${fixture} manifest "attributes"`);
   }
+  // The engine takes the folder for images from an attribute alone, as the options of a project have it.
+  if (typeof source.imagesDir === 'string') render.attributes = { imagesdir: source.imagesDir, ...asRecord(render.attributes ?? {}, `${fixture} manifest "attributes"`) };
   return render as Partial<ProjectSnapshot>;
 }
 
@@ -240,17 +242,16 @@ export function loadParityCases(fixturesDirectory: string): ParityCase[] {
       if (id === '') throw new Error(`${fixture} manifest has a variant without an id`);
       const referencePdf =
         typeof variant.referencePdf === 'string' ? variant.referencePdf : `reference-${id}.pdf`;
-      // A citation variant's style/order reach the engine as ordinary document attributes.
-      const attributes: Record<string, string> = { ...render.attributes };
-      if (typeof variant.style === 'string') attributes['bibtex-style'] = variant.style;
-      if (typeof variant.order === 'string') attributes['bibtex-order'] = variant.order;
+      // Citations are made before the engine reads the document, so the app tells their style and order beside the attributes.
+      const { style, order } = variant;
+      const citations = { ...(typeof style === 'string' && { bibStyle: style }), ...(typeof order === 'string' && { bibOrder: order }) };
 
       cases.push({
         fixture,
         id: `${fixture}: ${id}`,
         kind,
         referencePath: path.join(directory, referencePdf),
-        render: { ...render, attributes },
+        render: { ...render, ...citations },
         ...(projectConfig === undefined ? {} : { projectConfig }),
         requiredText,
         ...(ink === undefined ? {} : { ink }),

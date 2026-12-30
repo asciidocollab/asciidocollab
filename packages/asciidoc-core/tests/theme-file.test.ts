@@ -1,6 +1,5 @@
 import {
   isThemeFilePath,
-  resolveThemePath,
   themeFilePaths,
   THEME_FILENAME_CONVENTION,
 } from '../src';
@@ -60,38 +59,5 @@ describe('themeFilePaths', () => {
 
   it('returns nothing for a project with no theme', () => {
     expect(themeFilePaths(['notes.adoc', 'config.yml'])).toEqual([]);
-  });
-});
-
-describe('resolveThemePath', () => {
-  const FILES = ['docs/intro.adoc', 'branding/corporate-theme.yml', 'acme-theme.yaml'];
-
-  it('honours an explicit selection over any discovered file', () => {
-    expect(resolveThemePath('branding/corporate-theme.yml', FILES)).toBe('branding/corporate-theme.yml');
-  });
-
-  it('returns an explicit selection even when it names no project file', () => {
-    // Whether the path EXISTS is the caller's question — the renderer sandbox-checks it, the options
-    // page reports it as missing. Resolution itself must not quietly substitute a different theme.
-    expect(resolveThemePath('gone-theme.yml', FILES)).toBe('gone-theme.yml');
-  });
-
-  it('falls back to the first theme file in sorted order', () => {
-    expect(resolveThemePath(undefined, FILES)).toBe('acme-theme.yaml');
-    expect(resolveThemePath('', FILES)).toBe('acme-theme.yaml');
-    expect(resolveThemePath('   ', FILES)).toBe('acme-theme.yaml');
-  });
-
-  it('picks the same theme regardless of the order the files arrive in', () => {
-    // Determinism is the point: adding an unrelated file must not change which theme is applied.
-    expect(resolveThemePath(undefined, [...FILES].toReversed())).toBe('acme-theme.yaml');
-  });
-
-  it('trims an explicit selection', () => {
-    expect(resolveThemePath('  acme-theme.yaml  ', FILES)).toBe('acme-theme.yaml');
-  });
-
-  it('resolves to nothing when the project has no theme at all', () => {
-    expect(resolveThemePath(undefined, ['notes.adoc'])).toBeUndefined();
   });
 });

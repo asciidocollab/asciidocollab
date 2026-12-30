@@ -221,7 +221,7 @@ export function useAsciidocPreview({
   mainPathReference.current = mainPath;
   const getFilesReference = useRef(getFiles);
   getFilesReference.current = getFiles;
-  // Cross-document attribute-scope inputs, read lazily at render time so editing a
+  // Where the open file stands in the book, read lazily at render time so editing a
   // parent's attribute re-resolves on the next debounced render without re-running the debounce effect.
   const placeReference = useRef(place);
   placeReference.current = place;

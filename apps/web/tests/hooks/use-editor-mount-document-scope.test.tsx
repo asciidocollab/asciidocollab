@@ -4,9 +4,9 @@ import { NAMES_REFRESH_DELAY_MS, useEditorMount } from '@/hooks/use-editor-mount
 import { refreshGrammarLints } from '@/lib/codemirror/editor-grammar-linter';
 import { getDocumentScopeSnapshot, resetDocumentScope } from '@/lib/codemirror/harper/document-scope-store';
 import type { PositionedGrammarDiagnostic } from '@/lib/codemirror/harper/grammar-diagnostics';
-import { BookReadings } from '@/lib/codemirror/book-readings';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
 import type { SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
 
 // The generated lezer parser ships as ESM and cannot load under the commonjs ts-jest transform, so the
@@ -83,36 +83,25 @@ const CONTENT: Readonly<Record<string, string>> = {
   [CHAPTER]: '= Intro\n\nAll clean here.\n\nAnother wrold appears.\n',
 };
 
-/** Build a symbol index over a fixed two-file project, rooted wherever the caller says. */
-function fakeIndex(
-  nodes: string[],
-  activePath: string,
-  content: Readonly<Record<string, string>> = CONTENT,
-  attributes: ReadonlyMap<string, string> = new Map(),
-  verbatimNodes: string[] = [],
-): ProjectSymbolIndex {
-  const empty: ReadonlyMap<string, string> = new Map();
-  const index = {
-    tree: { rootFileId: nodes[0], nodes, verbatimNodes, edges: [], unresolved: [] },
-    activeFileId: activePath,
-    symbols: [],
-    references: [],
-    attributes,
-    inheritedAttributes: () => empty,
-    effectiveAttributes: () => empty,
-    attributeScopesAt: (_fileId: string, positions: readonly number[]) => positions.map(() => empty),
-    resolveXref: () => 'unresolved' as const,
-    resolveAttribute: () => 'unresolved' as const,
-    regionStart: () => empty,
-    unsetAbove: () => new Set<string>(),
-    inheritedOffset: () => null,
-    verbatimPaths: () => [],
-    pathOf: (fileId: string) => fileId,
-    lineOf: () => 1,
-    getContent: (fileId: string) => content[fileId] ?? null,
-    resolveInclude: () => null,
-  };
-  return { ...index, book: new BookReadings(index, nodes[0]) };
+/** What a project of these tests is made of. */
+interface Project {
+  /** Its files: the main one, then those it includes. */
+  readonly files: readonly string[];
+  /** The open file. */
+  readonly open?: string;
+  /** Their texts. */
+  readonly content?: Readonly<Record<string, string>>;
+  /** Entries at the top of the main file. */
+  readonly entries?: string;
+  /** Those of the files that are only shown as they are. */
+  readonly examples?: readonly string[];
+}
+
+/** Indexes a project whose main file includes all others below its own text. */
+function indexOfProject({ files: [main, ...included], open = OPEN_FILE, content = CONTENT, entries = '', examples = [] }: Project): ProjectSymbolIndex {
+  const includes = included.map((file) => (examples.includes(file) ? `\n----\ninclude::${file}[]\n----\n` : `\ninclude::${file}[]\n`));
+  const texts: Readonly<Record<string, string>> = { ...content, [main]: entries + content[main] + includes.join('') };
+  return indexOf(main, (file) => texts[file] ?? null, (_from, target) => (target in texts ? target : null), open, (file) => file);
 }
 
 type MountOptions = Parameters<typeof useEditorMount>[0];
@@ -150,7 +139,7 @@ function grammarOptions(overrides: Partial<MountOptions> = {}): MountOptions {
     onOutlineChange: noop,
     grammarEnabled: true,
     grammarLanguageIsEnglish: true,
-    getProjectIndex: () => fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE),
+    getProjectIndex: () => indexOfProject({ files: [OPEN_FILE, CHAPTER] }),
     onNavigateToXref: (target: XrefTarget) => xrefNavigations.push(target),
     onGrammarDiagnostics: (diagnostics) => openFileDiagnostics.push(diagnostics),
     ...overrides,
@@ -217,7 +206,7 @@ describe('useEditorMount check-scope wiring', () => {
 
   test('re-checks the other files when the attribute names the tree defines change', async () => {
     const content = { ...CONTENT, [CHAPTER]: 'The wr{zwsp}old turns.\n' };
-    let index = fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE, content);
+    let index = indexOfProject({ files: [OPEN_FILE, CHAPTER], content });
     const options = (): MountOptions => grammarOptions({
       lintScope: 'whole-document',
       getProjectIndex: () => index,
@@ -231,7 +220,7 @@ describe('useEditorMount check-scope wiring', () => {
     expect(getDocumentScopeSnapshot().issues.map((issue) => issue.message)).toEqual(['“wrold” may be misspelled']);
 
     // Redefined in the tree, its value is unknown, so it stands as a placeholder that splits no word.
-    index = fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE, content, new Map([['zwsp', '-']]));
+    index = indexOfProject({ files: [OPEN_FILE, CHAPTER], content, entries: ':zwsp: -\n\n' });
     act(() => {
       utilities.rerender(<Harness options={options()} />);
     });
@@ -343,7 +332,7 @@ describe('useEditorMount check-scope wiring', () => {
         <Harness
           options={grammarOptions({
             lintScope: 'whole-document',
-            getProjectIndex: () => fakeIndex([OPEN_FILE], OPEN_FILE),
+            getProjectIndex: () => indexOfProject({ files: [OPEN_FILE] }),
           })}
         />,
       );
@@ -364,7 +353,7 @@ describe('useEditorMount check-scope wiring', () => {
       <Harness
         options={grammarOptions({
           lintScope: 'whole-document',
-          getProjectIndex: () => fakeIndex([CHAPTER, code], activeFile, content, new Map(), [code]),
+          getProjectIndex: () => indexOfProject({ files: [CHAPTER, code], open: activeFile, content, examples: [code] }),
         })}
       />
     );
@@ -395,7 +384,7 @@ describe('useEditorMount check-scope wiring', () => {
           options={grammarOptions({
             lintScope: 'whole-document',
             // The tree is rooted at a main document this file is not reachable from.
-            getProjectIndex: () => fakeIndex([CHAPTER], OPEN_FILE),
+            getProjectIndex: () => indexOfProject({ files: [CHAPTER] }),
           })}
         />,
       );

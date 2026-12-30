@@ -1,3 +1,5 @@
+export { inOneGo } from '@asciidocollab/asciidoc-core';
+
 /** How long one piece of work may keep the page from an answer to a key, in ms. */
 export const LONGEST_PIECE = 10;
 
@@ -23,22 +25,22 @@ export function workOn<Result>(steps: Generator<unknown, Result>, limit = LONGES
   }
 }
 
-/**
- * Does all of some work without a pause.
- *
- * @param steps - The work.
- * @returns What it found.
- */
-export function inOneGo<Result>(steps: Generator<unknown, Result>): Result {
-  let step = steps.next();
-  while (step.done !== true) step = steps.next();
-  return step.value;
-}
-
 /** Lets what waits for the page go first, such as a key. */
 export const pause = (): Promise<void> => new Promise((resolve) => {
   setTimeout(resolve, 0);
 });
+
+/**
+ * Does short work at once, so that nobody notices it, and longer work in pieces.
+ *
+ * @param steps - The work.
+ * @param signal - Says that nobody wants it any more.
+ * @returns What it found, or a promise of that where it takes longer, which gives null when it was given up.
+ */
+export function atOnceOrLater<Result>(steps: Generator<unknown, Result>, signal: AbortSignal): Result | Promise<Result | null> {
+  const finished = workOn(steps);
+  return finished === null ? pause().then(() => withPauses(steps, signal)) : finished.result;
+}
 
 /**
  * Does some work in pieces, between which the page can answer a key.
@@ -47,7 +49,7 @@ export const pause = (): Promise<void> => new Promise((resolve) => {
  * @param signal - Says that nobody wants it any more.
  * @returns What it found, or null when it was given up.
  */
-export async function withPauses<Result>(steps: Generator<unknown, Result>, signal: AbortSignal): Promise<Result | null> {
+export async function withPauses<Result>(steps: Generator<unknown, Result>, signal: Pick<AbortSignal, 'aborted'>): Promise<Result | null> {
   while (!signal.aborted) {
     // A page nobody sees has no keys to answer, and the browser makes each of its pauses a second long.
     const finished = workOn(steps, globalThis.document?.visibilityState === 'hidden' ? Infinity : LONGEST_PIECE);

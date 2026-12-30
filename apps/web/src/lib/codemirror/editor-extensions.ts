@@ -34,7 +34,7 @@ import {
   sourceLanguageCompletionSource,
 } from '@/lib/codemirror/asciidoc-completions';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import type { AttributesAt } from '@/lib/asciidoc/include-path';
+import type { FolderInSteps } from './image-folder';
 import { asciidocOutline } from '@/lib/codemirror/asciidoc-outline';
 import { projectIndexFacet } from '@/lib/codemirror/document-reading';
 import { withRenderGating } from '@/lib/asciidoc/region-scope';
@@ -134,7 +134,7 @@ export interface BuildEditorExtensionsOptions {
   /** Returns the open file's project-relative path, used to relativize include::/image:: targets. */
   getCurrentFilePath: () => string | null;
   /** Returns the attributes in effect at a position of the document (supplies `imagesdir` for image targets). */
-  getCurrentAttributes: AttributesAt;
+  getImagesFolder: FolderInSteps;
   /**
    * Returns the attributes the open file inherits from the documents that include it, seeding the
    * `{attr}` collapse-to-value display so cross-document references resolve.
@@ -189,7 +189,7 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
     getIncludePaths,
     getImagePaths,
     getCurrentFilePath,
-    getCurrentAttributes,
+    getImagesFolder,
     getInheritedAttributes,
     getCrossDocumentAttributeNames,
     getRegionStartScope = () => DEFAULT_REGION_START,
@@ -295,7 +295,7 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
           sourceLanguageCompletionSource,
           xrefCompletionSource,
           createIncludeCompletionSource(getIncludePaths, getCurrentFilePath),
-          createImageCompletionSource(getImagePaths, getCurrentAttributes),
+          createImageCompletionSource(getImagePaths, getImagesFolder),
           tableSnippetCompletionSource,
           tableCellCompletionSource,
           captionCompletionSource,

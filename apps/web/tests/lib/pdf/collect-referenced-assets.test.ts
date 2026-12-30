@@ -1,22 +1,29 @@
 import { collectReferencedAssetPaths, imageTargetAliases } from '@/lib/pdf/collect-referenced-assets';
 import { resolveImageTarget } from '@/lib/asciidoc/include-path';
-import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
+import { headerOf } from '@/lib/pdf/document-theme';
+import { pdfOf } from './helpers/pdf-of';
 
 const attributes = (entries: Record<string, string> = {}): ReadonlyMap<string, string> =>
   new Map(Object.entries(entries));
 
+/** The paths of what the PDF of a project needs. */
+function pathsFor({ files, attributes: options }: { readonly files: Readonly<Record<string, string>>; readonly attributes: ReadonlyMap<string, string> }): string[] {
+  const { header, pictures } = pdfOf(files, options);
+  return collectReferencedAssetPaths({ files, header, pictures });
+}
+
 describe('collectReferencedAssetPaths', () => {
   it('finds the fonts of a theme that leaves one without a file, and of one that names none', () => {
     const files = { 'a-theme.yml': "font:\n  catalog:\n    Brand:\n      normal: brand one.ttf\n      bold: ''\n", 'b-theme.yml': 'base:\n  font-size: 12\n' };
-    expect(collectReferencedAssetPaths({ files, attributes: attributes({ 'pdf-theme': 'a-theme.yml' }) })).toEqual(['brand one.ttf']);
-    expect(collectReferencedAssetPaths({ files, attributes: attributes({ 'pdf-theme': 'b-theme.yml' }) })).toEqual([]);
+    expect(pathsFor({ files, attributes: attributes({ 'pdf-theme': 'a-theme.yml' }) })).toEqual(['brand one.ttf']);
+    expect(pathsFor({ files, attributes: attributes({ 'pdf-theme': 'b-theme.yml' }) })).toEqual([]);
   });
 
   describe('image enumeration', () => {
     it('collects block and inline image macro targets, de-duplicated and sorted', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
-          'main.adoc': '= T\n\nimage::diagrams/flow.png[]\n\nText with an image:icons/logo.svg[Logo] inline.',
+          'main.adoc': '= T\n\nimage::diagrams/flow.png[]\n\nText with an image:icons/logo.svg[Logo] inline.\n\ninclude::ch/one.adoc[]',
           'ch/one.adoc': 'image::diagrams/flow.png[]', // duplicate of the block macro above
         },
         attributes: attributes(),
@@ -27,13 +34,12 @@ describe('collectReferencedAssetPaths', () => {
     it('asks for no file for a picture that an attribute holds, however large', () => {
       const logo = `data:image/png;base64,${'A'.repeat(70_000)}`;
       const files = { 'main.adoc': `:logo: ${logo}\n\nimage::{logo}[]` };
-      expect(collectReferencedAssetPaths({ files, attributes: attributes({ logo }) })).toEqual([]);
+      expect(pathsFor({ files, attributes: attributes({ logo }) })).toEqual([]);
     });
 
     it('asks for no picture named in a file the document only shows as it is', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': '----\ninclude::card.js[]\n----\n', 'card.js': 'const card = { image: photos[0] };\n' },
-        verbatimPaths: ['card.js'],
         attributes: attributes(),
       });
       expect(paths).toEqual([]);
@@ -42,18 +48,12 @@ describe('collectReferencedAssetPaths', () => {
     it('resolves each target under the imagesdir in effect at its macro', () => {
       // Asciidoctor.js 4.4.0 renders main.adoc (`:imagesdir: a`, include ch.adoc) with ch.adoc
       // (`image::x.png[]`, `:imagesdir: c`, `image::y.png[]`) as a/x.png then c/y.png.
-      const inherited: Record<string, ReadonlyMap<string, string>> = { 'ch.adoc': attributes({ imagesdir: 'a' }) };
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'main.adoc': ':imagesdir: a\n\ninclude::ch.adoc[]\n',
           'ch.adoc': 'image::x.png[]\n\n:imagesdir: c\n\nimage::y.png[]\n',
         },
-        attributes: attributes({ imagesdir: 'a' }),
-        attributesAt: (path, content, positions) =>
-          resolveRenderedAttributeScopesAt(content, positions, {
-            projectDefaults: attributes({ imagesdir: 'proj' }),
-            inherited: inherited[path] ?? attributes(),
-          }),
+        attributes: attributes({ imagesdir: 'proj' }),
       });
       expect(paths).toEqual(['a/x.png', 'c/y.png']);
     });
@@ -61,49 +61,50 @@ describe('collectReferencedAssetPaths', () => {
     it('resolves a title-page image under the imagesdir the finished header sets', () => {
       // Asciidoctor-PDF reads `:title-logo-image:` when it draws the title page, so an `imagesdir` set
       // further down the header applies to it.
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': '= T\n:title-logo-image: image:logo.svg[]\n:imagesdir: images\n\nText.\n' },
         attributes: attributes(),
-        attributesAt: (_path, content, positions) =>
-          resolveRenderedAttributeScopesAt(content, positions, { projectDefaults: attributes(), inherited: attributes() }),
       });
       expect(paths).toEqual(['images/logo.svg']);
     });
 
     it('resolves a title-page image in a header that runs to the end of the file', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': '= T\n:title-logo-image: image:logo.svg[]\n:imagesdir: images' },
         attributes: attributes(),
-        attributesAt: (_path, content, positions) =>
-          resolveRenderedAttributeScopesAt(content, positions, { projectDefaults: attributes(), inherited: attributes() }),
       });
       expect(paths).toEqual(['images/logo.svg']);
     });
 
-    it.each([
-      ['no per-position scope is given', undefined],
-      ['the include tree is not known yet', () => undefined],
-    ])('reads a render option without its soft-default marker when %s', (_case, attributesAt) => {
-      const paths = collectReferencedAssetPaths({
-        files: {
-          'main.adoc': 'image::pic.png[]\n',
-          'book-theme.yml': 'font:\n  catalog:\n    Book:\n      normal: fonts/book.ttf\n',
-          'house-theme.yml': 'font:\n  catalog:\n    House:\n      normal: fonts/house.ttf\n',
-        },
-        attributes: attributes({ imagesdir: 'images@', 'pdf-theme': 'house-theme.yml@' }),
-        ...(attributesAt === undefined ? {} : { attributesAt }),
-      });
-      expect(paths).toEqual(['fonts/house.ttf', 'images/pic.png']);
-      expect(imageTargetAliases({
-        files: { 'main.adoc': 'image::a%20b.png[]\n' },
-        attributes: attributes({ imagesdir: 'images@' }),
-        ...(attributesAt === undefined ? {} : { attributesAt }),
-      })).toEqual(new Map([['images/a%20b.png', 'images/a b.png']]));
+    it('takes the settings of the project, without their marker, for a picture that no document shows', () => {
+      const files = {
+        'book-theme.yml': 'font:\n  catalog:\n    Book:\n      normal: fonts/book.ttf\n',
+        'house-theme.yml': 'font:\n  catalog:\n    House:\n      normal: fonts/house.ttf\n',
+      };
+      const header = headerOf(attributes({ imagesdir: 'images@', 'pdf-theme': 'house-theme.yml@' }));
+      expect(collectReferencedAssetPaths({ files, header, pictures: [{ target: 'pic.png', folders: [] }] })).toEqual(['fonts/house.ttf', 'images/pic.png']);
+      expect(imageTargetAliases({ header, pictures: [{ target: 'a%20b.png', folders: [] }] })).toEqual(new Map([['images/a%20b.png', 'images/a b.png']]));
+    });
+
+    it('finds a picture in each folder it is looked for in, and what a condition leaves out where the header says', () => {
+      const files = {
+        'main.adoc': '= T\n:imagesdir: a\n\ninclude::ch.adoc[]\n\n:imagesdir: b\n\ninclude::ch.adoc[]\n\nifdef::draft[]\n:imagesdir: d\n\nimage::z.png[]\nendif::[]\n',
+        'ch.adoc': 'image::x.png[]\n',
+      };
+      expect(pathsFor({ files, attributes: attributes() })).toEqual(['a/x.png', 'b/x.png', 'd/z.png']);
+      expect(collectReferencedAssetPaths({ files: {}, header: attributes({ imagesdir: 'a' }), pictures: [{ target: 'x.png', folders: ['b', 'c'] }] })).toEqual(['b/x.png', 'c/x.png']);
+      // What still looks like a reference in the target is part of a value.
+      expect(collectReferencedAssetPaths({ files: {}, header: attributes({ a: 'v{a}' }), pictures: [{ target: 'rv{a}.png', folders: ['b'] }] })).toEqual(['b/rv{a}.png']);
+    });
+
+    it('replaces the attributes in a target as its line has them', () => {
+      const files = { 'main.adoc': '= T\n:v: 1\n\nimage::a{v}.png[]\n\n:v: 2\n\nSee image:b{v}-{v}.png[] and image:{gone}.png[].\n' };
+      expect(pathsFor({ files, attributes: attributes() })).toEqual(['a1.png', 'b2-2.png', '{gone}.png']);
     });
 
     it('resolves a target through :imagesdir: exactly as the engine will', () => {
       const attributeMap = attributes({ imagesdir: 'assets/img' });
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': 'image::pic.png[]' },
         attributes: attributeMap,
       });
@@ -117,7 +118,7 @@ describe('collectReferencedAssetPaths', () => {
     // the render engine resolves the macro to (proved against resolveImageTarget).
     it('preserves a space-bearing image path and matches resolveImageTarget', () => {
       const target = 'New Folder/Screenshot_20260608_164409.png';
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': `image::${target}[]` },
         attributes: attributes(),
       });
@@ -127,7 +128,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('never returns a remote, data-URI, or traversal target (no-egress)', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'main.adoc': [
             'image::https://cdn.example.com/remote.png[]',
@@ -141,16 +142,13 @@ describe('collectReferencedAssetPaths', () => {
       expect(paths).toEqual(['local/ok.png']);
     });
 
-    it('ignores an image: substring that is part of a larger word', () => {
-      const paths = collectReferencedAssetPaths({
-        files: { 'main.adoc': 'the word preimage:not-a-macro[] is prose' },
-        attributes: attributes(),
-      });
-      expect(paths).toEqual([]);
+    it('asks for a picture whose macro stands right behind a letter, as Asciidoctor shows it', () => {
+      const files = { 'main.adoc': 'the word preimage:a.png[] is prose' };
+      expect(pathsFor({ files, attributes: attributes() })).toEqual(['a.png']);
     });
 
     it('skips a whitespace-only image target', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': 'image::   [Blank]' },
         attributes: attributes(),
       });
@@ -159,7 +157,7 @@ describe('collectReferencedAssetPaths', () => {
   });
 
   it('takes a picture a theme names from the theme\'s own folder, and none from a bibliography', () => {
-    const paths = collectReferencedAssetPaths({
+    const paths = pathsFor({
       files: {
         'main.adoc': 'image::cover.png[]\n',
         'themes/house-theme.yml': 'title-page:\n  background-image: image:bg.png[]\n  logo-image: image:https://example.com/logo.png[]\nfooter:\n  image: image:{brand}.png[]\n',
@@ -172,7 +170,7 @@ describe('collectReferencedAssetPaths', () => {
 
   describe('theme font enumeration', () => {
     it('collects what a theme it extends names, from the folder of the selected theme', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'themes/brand-theme.yml': 'extends: ../shared/fonts.yml\n',
           'shared/fonts.yml': 'extends: ./logo.yml\nfont:\n  catalog:\n    Brand: brand.ttf\n',
@@ -185,7 +183,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('still collects what the selected theme names while it cannot be read', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: brand.ttf\npage: "unterminated' },
         attributes: attributes({}),
       });
@@ -193,7 +191,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('collects fonts a *-theme.yml catalog names, resolved relative to the theme directory', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'main.adoc': '= T',
           'themes/brand-theme.yml': [
@@ -210,7 +208,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('honours an explicit :pdf-theme: attribute for font discovery', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'custom.yml': "font:\n  catalog:\n    Body:\n      normal: 'body.woff2'",
         },
@@ -220,12 +218,12 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('returns nothing when no theme is present', () => {
-      const paths = collectReferencedAssetPaths({ files: { 'main.adoc': '= T' }, attributes: attributes() });
+      const paths = pathsFor({ files: { 'main.adoc': '= T' }, attributes: attributes() });
       expect(paths).toEqual([]);
     });
 
     it('ignores an explicit :pdf-theme: that names a file not in the snapshot', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': '= T' },
         attributes: attributes({ 'pdf-theme': 'themes/absent-theme.yml' }),
       });
@@ -233,7 +231,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('ignores an escaping :pdf-theme: without throwing', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'main.adoc': '= T' },
         attributes: attributes({ 'pdf-theme': '../../etc/theme.yml' }),
       });
@@ -241,7 +239,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('collects a font whose file name has spaces or marks in it, and no part of that name', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': "font:\n  catalog:\n    Brand: my fonts/Brand Sans.ttf\n    Other:\n      normal: 'fonts/Other [v2].otf'\n" },
         attributes: attributes(),
       });
@@ -249,7 +247,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('collects a font named for a variable that ends as another one does', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'brand:\n  file: Sans.ttf\nfont:\n  catalog:\n    A:\n      normal: $brand_file\n    B:\n      normal: Brand Sans.ttf\n' },
         attributes: attributes(),
       });
@@ -258,7 +256,7 @@ describe('collectReferencedAssetPaths', () => {
 
     it('collects the file that a path with a variable comes to, also when a parent has the variable or the font', () => {
       const escaped = 'dir: my%20fonts\nfont:\n  catalog:\n    A: a%20b.ttf\n    B: $dir/c.ttf\n    C: 100%.ttf\n';
-      expect(collectReferencedAssetPaths({ files: { 'brand-theme.yml': escaped }, attributes: attributes({}) })).toEqual(['100%.ttf']);
+      expect(pathsFor({ files: { 'brand-theme.yml': escaped }, attributes: attributes({}) })).toEqual(['100%.ttf']);
       const own = 'dir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n    B: GEM_FONTS_DIR/notosans-regular-subset.ttf\n    C: ../../$dir/out.ttf\n';
       const projects: Record<string, string>[] = [
         { 'brand-theme.yml': own },
@@ -266,22 +264,22 @@ describe('collectReferencedAssetPaths', () => {
         { 'brand-theme.yml': 'extends: ./house.yml\n', 'house.yml': own },
       ];
       for (const files of projects) {
-        expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['fonts/brand.ttf']);
+        expect(pathsFor({ files, attributes: attributes() })).toEqual(['fonts/brand.ttf']);
       }
     });
 
     it('looks in the project for a font whose variable leads to the folder of the renderer, as the renderer does', () => {
       const files = { 'brand-theme.yml': 'dir: GEM_FONTS_DIR\nfont:\n  catalog:\n    A: $dir/notosans-regular-subset.ttf\n' };
-      expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['GEM_FONTS_DIR/notosans-regular-subset.ttf']);
+      expect(pathsFor({ files, attributes: attributes() })).toEqual(['GEM_FONTS_DIR/notosans-regular-subset.ttf']);
     });
 
     it('collects what is written while the theme cannot be used', () => {
       const files = { 'brand-theme.yml': 'extends: ./gone.yml\ndir: fonts\nfont:\n  catalog:\n    A: $dir/brand.ttf\n' };
-      expect(collectReferencedAssetPaths({ files, attributes: attributes() })).toEqual(['$dir/brand.ttf']);
+      expect(pathsFor({ files, attributes: attributes() })).toEqual(['$dir/brand.ttf']);
     });
 
     it('collects a font with spaces in its name that is named for a variable', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'brand:\n  file: My Sans.ttf\nfont:\n  catalog:\n    A:\n      normal: $brand_file\n' },
         attributes: attributes(),
       });
@@ -293,7 +291,7 @@ describe('collectReferencedAssetPaths', () => {
       ['a list', 'files: [Brand Sans.ttf]\n'],
       ['a sentence', 'footer:\n  recto:\n    left:\n      content: Set in Brand Sans.ttf\n'],
     ])('takes no part of a declared name for a font in %s', (_place, text) => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': `${text}font:\n  catalog:\n    A: Brand Sans.ttf\n` },
         attributes: attributes(),
       });
@@ -301,7 +299,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('takes the longest of the declared names that end alike, with what looks like a font inside it', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    A: Brand Sans.ttf\n    B: old.ttf Brand Sans.ttf\n' },
         attributes: attributes(),
       });
@@ -309,7 +307,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('takes a sentence that ends in a font for no name of a file', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    A: brand.ttf\nfooter:\n  recto:\n    left:\n      content: Set in brand.ttf\n' },
         attributes: attributes(),
       });
@@ -318,7 +316,7 @@ describe('collectReferencedAssetPaths', () => {
 
     it('collects a font with spaces from one of several themes that are too large together', () => {
       const filler = `# ${'x'.repeat(300_000)}\n`;
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'brand-theme.yml': 'extends: [one-theme.yml, two-theme.yml]\n',
           'one-theme.yml': filler,
@@ -330,7 +328,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it.each([1_100_000, 900_000])('collects a font with spaces from a theme behind one of %d characters, which is too large to read', (length) => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'brand-theme.yml': 'extends: [large-theme.yml, house-theme.yml]\n',
           'large-theme.yml': `# ${'x'.repeat(length)}\n`,
@@ -342,7 +340,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('collects the fonts between braces of a theme that does not parse at present', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    A: {normal: a.ttf, bold: b.ttf}\nbase: [\n' },
         attributes: attributes(),
       });
@@ -350,7 +348,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('takes no font from before a comma in a comment of a theme that parses', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': '# Replaced old.ttf, now another\nfont:\n  catalog:\n    A: {normal: a.ttf, bold: b.ttf}\n' },
         attributes: attributes(),
       });
@@ -359,7 +357,7 @@ describe('collectReferencedAssetPaths', () => {
 
     it('does not look for a name that is longer than any path', () => {
       const name = `${'x'.repeat(1000)} y.ttf`;
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': `font:\n  catalog:\n    A: ${name}\n` },
         attributes: attributes(),
       });
@@ -367,7 +365,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('still collects what a theme it extends names while that one cannot be read', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: {
           'brand-theme.yml': 'extends: house-theme.yml\n',
           'house-theme.yml': 'font:\n  catalog:\n    House: house.ttf\nbase: [\n',
@@ -378,7 +376,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('collects the fonts of a theme that does not parse at present', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    Brand: fonts/brand.ttf\nbase: [\n' },
         attributes: attributes(),
       });
@@ -386,7 +384,7 @@ describe('collectReferencedAssetPaths', () => {
     });
 
     it('skips a theme font token that escapes the sandbox', () => {
-      const paths = collectReferencedAssetPaths({
+      const paths = pathsFor({
         files: { 'brand-theme.yml': 'font:\n  catalog:\n    B:\n      normal: ../../secret/font.ttf' },
         attributes: attributes(),
       });
@@ -401,7 +399,7 @@ describe('fonts the renderer supplies itself', () => {
     // like a project-relative path, so it passed the sandbox check and was reported as missing —
     // and the default theme (which every new theme is a copy of) names eight of them, so an author
     // met eight warnings about fonts that were being applied correctly.
-    const paths = collectReferencedAssetPaths({
+    const paths = pathsFor({
       files: {
         'theme.yml': [
           'font:',

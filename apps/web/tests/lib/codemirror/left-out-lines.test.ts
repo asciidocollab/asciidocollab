@@ -1,9 +1,9 @@
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
 import { inOneGo } from '@/lib/steps';
 
 /** The numbers of the lines of a text that the preview leaves out. */
 function leftOut(text: string): number[] {
-  const { book } = buildProjectSymbolIndex('main.adoc', () => text, () => null, 'main.adoc');
+  const { book } = indexOf('main.adoc', () => text, () => null, 'main.adoc');
   return [...inOneGo(book.linesInSteps('main.adoc', text)).leftOut];
 }
 

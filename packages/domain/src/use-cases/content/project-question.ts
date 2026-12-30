@@ -46,7 +46,6 @@ export interface OpenQuestion {
  */
 export const aboutId = (id: string, isAskedLink: IdQuestion['isAskedLink']): AskedId => ({ isAsked: (one) => one === id, isAskedLink, placesIn: placesOfId(id), titlesIn: placesOfTitles(id) });
 
-/** What is asked of uses where nobody wants to know any. */
 const NO_USES: NonNullable<ProjectQuestion['uses']> = { isAsked: () => false, placesIn: () => [] };
 
 /** Finds each place with the folder of the images. */

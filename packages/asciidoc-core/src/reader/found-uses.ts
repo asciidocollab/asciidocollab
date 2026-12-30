@@ -39,12 +39,14 @@ export interface FoundUse {
   readonly value?: string | null;
   /** Set where the page has no value and the PDF has one. */
   readonly isSetInPdf?: true;
-  /** False where the render drops the text it stands in. */
+  /** False where the render drops the block it stands in, but true in a line that is only dropped for an attribute without a value. */
   readonly isShown: boolean;
   /** False where only a reading with other attributes has it, or none. */
   readonly isInDocument: boolean;
   /** Of an image, the folders it is looked for in, in each reading that shows it. */
   readonly folders?: { readonly html: ReadonlySet<string>; readonly pdf: ReadonlySet<string> };
+  /** Of an image with an attribute in its name, the name with the values it has, in each reading that shows it. */
+  readonly targets?: ReadonlySet<string>;
   /** Set for an image that may be looked for in yet another folder, as the render reads files above it that were too much here. */
   readonly isUnsure?: true;
 }
@@ -71,14 +73,39 @@ const endOf = (first: Place, last: Place): number => (last.file === first.file &
 
 const placedAt = (whole: Place, place: TextRange): Placed => ({ file: whole.file, line: whole.line, whole: rangeOf(whole), place: rangeOf(place) });
 
-const KINDS_OF_USE: ReadonlyArray<FoundUse['kind']> = ['definition', 'reference', 'condition', 'image', 'include'];
+/** What a use can be. */
+export type KindOfUse = FoundUse['kind'];
+
+const KINDS_OF_USE: readonly KindOfUse[] = ['definition', 'reference', 'condition', 'image', 'include'];
+const ALL_KINDS: ReadonlySet<KindOfUse> = new Set(KINDS_OF_USE);
 
 /** Names a use among all of a file. A number takes no memory of its own. */
 const numberOfUse = ({ kind, place }: Pick<FoundUse, 'kind' | 'place'>): number => place.from * KINDS_OF_USE.length + KINDS_OF_USE.indexOf(kind);
 
 type Folders = NonNullable<FoundUse['folders']>;
 
-const union = (one: ReadonlySet<string>, other: ReadonlySet<string>): ReadonlySet<string> => ([...other].every((item) => one.has(item)) ? one : new Set([...one, ...other]));
+const REFERENCE_IN_NAME = /\{[^{}]*\}/g;
+
+const placeKey = (file: string, from: number): string => `${from}\t${file}`;
+
+/**
+ * Finds the name of an image with the values of the attributes in it.
+ *
+ * @param name - As it is written.
+ * @param place - Where that stands.
+ * @param uses - Those of the text around it.
+ * @returns Nothing for a name without any.
+ */
+function targetsOf(name: string, { file, from }: Place, uses: () => ReadonlyMap<string, AttributeUse>): Pick<FoundUse, 'targets'> {
+  if (!name.includes('{')) return {};
+  return { targets: new Set([name.replaceAll(REFERENCE_IN_NAME, (written, index: number) => uses().get(placeKey(file, from + index))?.value ?? written)]) };
+}
+
+/** Finds uses by their place, looked up once and only if somebody asks. */
+function byPlace(uses: readonly AttributeUse[] = []): () => ReadonlyMap<string, AttributeUse> {
+  let known: ReadonlyMap<string, AttributeUse> | null = null;
+  return () => (known ??= new Map(uses.map((use) => [placeKey(use.place.file, use.place.from), use])));
+}
 
 const asSets = ({ html, pdf }: ImageFolders): { readonly folders: Folders } => ({ folders: { html: new Set([html]), pdf: new Set([pdf]) } });
 
@@ -89,8 +116,9 @@ const NO_FOLDERS: Folders = { html: new Set(), pdf: new Set() };
 const textIn = (texts: ReadonlyMap<string, string>, file: string): string => texts.get(file) ?? '';
 
 /** Collects uses, each place once. */
-class UseCollector {
+export class UseCollector {
   private readonly found = new Map<string, Map<number, FoundUse>>();
+  private readonly joined = new WeakMap<FoundUse, { readonly html: Set<string>; readonly pdf: Set<string>; readonly targets: Set<string> }>();
 
   constructor(private readonly question?: UseQuestion) {}
 
@@ -113,10 +141,20 @@ class UseCollector {
     // twice, as the title of a section for its id and for the page, needs one value.
     const isBetter = before.isInDocument === use.isInDocument && (use.isShown || !before.isShown) && typeof before.value !== 'string' && typeof use.value === 'string';
     if (isBetter) uses.set(key, use);
-    else if (before.folders !== undefined && use.folders !== undefined) {
-      const folders = { html: union(before.folders.html, use.folders.html), pdf: union(before.folders.pdf, use.folders.pdf) };
-      uses.set(key, { ...before, folders, ...(use.isUnsure && { isUnsure: true }) });
-    }
+    else if (before.folders !== undefined && use.folders !== undefined) uses.set(key, this.join(before, use, before.folders, use.folders));
+  }
+
+  /** Puts together what two readings say of an image. The same sets grow with each of them, as there can be very many. */
+  private join(before: FoundUse, use: FoundUse, folders: Folders, more: Folders): FoundUse {
+    const known = this.joined.get(before);
+    const { html, pdf, targets } = known ?? { html: new Set(folders.html), pdf: new Set(folders.pdf), targets: new Set(before.targets) };
+    for (const folder of more.html) html.add(folder);
+    for (const folder of more.pdf) pdf.add(folder);
+    for (const target of use.targets ?? []) targets.add(target);
+    if (known !== undefined && (before.isUnsure || !use.isUnsure)) return before;
+    const all: FoundUse = { ...before, folders: { html, pdf }, ...(targets.size > 0 && { targets }), ...(use.isUnsure && { isUnsure: true }) };
+    this.joined.set(all, { html, pdf, targets });
+    return all;
   }
 
   /** Whether no other reading can tell more of a use: a value that is missing here, or the folder of an image. */
@@ -138,37 +176,66 @@ function* imagesIn(text: string, start: number): Generator<Pick<FoundUse, 'kind'
   for (const { whole: [from, to], target } of imagesWritten(text)) yield { kind: 'image', name: text.slice(...target), whole: { from: start + from, to: start + to }, place: { from: start + target[0], to: start + target[1] } };
 }
 
-/** Takes the uses of one reading out of it. */
-class ReadingUses {
-  private readonly isCompatible: boolean;
-  private readonly lastSure: (file: string) => number;
+/**
+ * Finds what stands below an include that was too much to look through, which could have named another folder for images.
+ *
+ * @param parts - All of a document.
+ * @returns For a file, the last line that no such include stands above.
+ */
+export function sureLinesOf(parts: ReadonlyArray<Pick<DocumentPart, 'events'>>): (file: string) => number {
+  const isUnsure = parts.some(({ events }) => events.some((event) => event.type === 'include' && event.outcome === 'unavailable' && event.isPartial));
+  return isUnsure ? lastSureLines({ events: parts.flatMap(({ events }) => events) }) : () => Infinity;
+}
 
-  constructor(private readonly reading: Reading, private readonly texts: ReadonlyMap<string, string>, private readonly take: (use: Omit<FoundUse, 'isInDocument'>) => void) {
+/** Takes the uses of one reading out of it. */
+export class ReadingUses {
+  private readonly isCompatible: boolean;
+  /** What the line uses that was read last, which is that of an image behind it. */
+  private last = byPlace();
+
+  /**
+   * Starts to look for them.
+   *
+   * @param reading - The reading, or some parts of one.
+   * @param texts - The text of every file in it, by its name.
+   * @param take - Gets each use.
+   * @param kinds - Those that are wanted.
+   * @param lastSure - Says for a file which lines are sure. It has to know the whole document, not only the parts.
+   */
+  constructor(private readonly reading: Pick<Reading, 'attributes' | 'events' | 'markup'>, private readonly texts: ReadonlyMap<string, string>, private readonly take: (use: Omit<FoundUse, 'isInDocument'>) => void, private readonly kinds = ALL_KINDS, private readonly lastSure = sureLinesOf([reading])) {
     this.isCompatible = reading.attributes.has('compat-mode');
-    this.lastSure = reading.events.some((event) => event.type === 'include' && event.outcome === 'unavailable' && event.isPartial) ? lastSureLines(reading) : () => Infinity;
   }
 
+  /**
+   * Goes through all of the reading.
+   *
+   * @param pace - Says when something else may run.
+   */
   *read(pace: Pace): Generator<void, void> {
+    const { kinds } = this;
+    const areAttributesWanted = [...kinds].some((kind) => kind !== 'image' && kind !== 'include');
     for (const event of this.reading.events) {
       pace.count();
       if (pace.isDue()) yield;
       switch (event.type) {
         case 'use': {
           this.addAll(event.uses, event.isRead);
-          if (event.folders !== undefined) this.addWritten(event, event.folders);
+          this.last = byPlace(event.uses);
+          if (event.folders !== undefined && kinds.has('image')) this.addWritten(event, event.folders);
           break;
         }
         case 'entry': {
+          if (!kinds.has('definition')) break;
           const { from } = event.place;
           this.add({ kind: 'definition', name: event.name, ...placedAt(event.place, event.namePlace), whole: { from, to: endOf(event.place, event.end) }, value: event.value }, true);
           break;
         }
         case 'image': {
-          this.add({ kind: 'image', name: event.target, ...placedAt(event.place, event.targetPlace), ...asSets(event.folders) }, true);
+          if (kinds.has('image')) this.add({ kind: 'image', name: event.target, ...placedAt(event.place, event.targetPlace), ...targetsOf(event.target, event.targetPlace, this.last), ...asSets(event.folders) }, true);
           break;
         }
         case 'include': {
-          this.addInclude(event.place);
+          if (kinds.has('include')) this.addInclude(event.place);
           break;
         }
         default:
@@ -177,8 +244,8 @@ class ReadingUses {
     for (const text of this.reading.markup) {
       pace.count((text.uses?.length ?? 0) % LINES_IN_STEP);
       if (pace.isDue()) yield;
-      yield* inParts(text.uses ?? [], pace, (uses) => { this.addAll(uses, text.isShown); });
-      yield* this.addImages(text, pace);
+      if (areAttributesWanted) yield* inParts(text.uses ?? [], pace, (uses) => { this.addAll(uses, text.isShown || text.isDropped === true); });
+      if (kinds.has('image')) yield* this.addImages(text, pace);
     }
   }
 
@@ -188,7 +255,7 @@ class ReadingUses {
 
   private addAll(uses: readonly AttributeUse[], isShown: boolean): void {
     for (const { kind, name, place, namePlace, value, isSetInPdf, isLeftOut } of uses) {
-      this.add({ kind: KINDS[kind], name, ...placedAt(place, namePlace), ...(value !== undefined && { value }), ...(isSetInPdf && { isSetInPdf }) }, isShown && isLeftOut === undefined);
+      if (this.kinds.has(KINDS[kind])) this.add({ kind: KINDS[kind], name, ...placedAt(place, namePlace), ...(value !== undefined && { value }), ...(isSetInPdf && { isSetInPdf }) }, isShown && isLeftOut === undefined);
     }
   }
 
@@ -203,18 +270,18 @@ class ReadingUses {
     this.add({ kind: 'include', name: target, ...placedAt(place, { from, to: from + target.length }) }, true);
   }
 
-  /** Adds the images in lines that give an attribute its value. */
   private addWritten({ place: first, end: last, isRead }: UseEvent, folders: ImageFolders): void {
-    for (const image of imagesIn(this.textBetween(first, { to: endOf(first, last) }), first.from)) this.add({ ...image, file: first.file, line: first.line, ...asSets(folders) }, isRead);
+    for (const image of imagesIn(this.textBetween(first, { to: endOf(first, last) }), first.from)) this.add({ ...image, file: first.file, line: first.line, ...targetsOf(image.name, { ...first, ...image.place }, this.last), ...asSets(folders) }, isRead);
   }
 
-  private *addImages({ folders, foldersInPassed = folders, lines, substitutions, isShown }: MarkupText, pace: Pace): Generator<void, void> {
+  private *addImages({ folders, foldersInPassed = folders, lines, substitutions, isShown, uses }: MarkupText, pace: Pace): Generator<void, void> {
     if (folders === undefined || foldersInPassed === undefined || !substitutions.includes('macros')) return;
     const whole = lines.map(({ text }) => text).join('\n');
     const { around, read } = passthroughsIn(whole, this.isCompatible);
     const images = [...imagesWritten(around)].map((image) => ({ ...image, places: folders }));
     for (const { range: [from, to] } of read) for (const image of imagesWritten(whole.slice(0, to + 1), from)) images.push({ ...image, places: foldersInPassed });
     const ranges = rangesOf(lines);
+    const inText = byPlace(uses);
     for (const { whole: [at, end], target: [from, to], places } of images) {
       pace.count();
       if (pace.isDue()) yield;
@@ -224,7 +291,9 @@ class ReadingUses {
       // A list can go on in the lines below, but what is changed stands in front of it.
       const place = ownPlaceOf(source, at - start, Math.min(end, behind - 1) - start);
       const targetPlace = ownPlaceOf(source, from - start, to - start);
-      if (place !== null && targetPlace !== null) this.add({ kind: 'image', name: whole.slice(from, to), ...placedAt(place, targetPlace), ...asSets(places) }, isShown);
+      if (place === null || targetPlace === null) continue;
+      const name = whole.slice(from, to);
+      this.add({ kind: 'image', name, ...placedAt(place, targetPlace), ...targetsOf(name, targetPlace, inText), ...asSets(places) }, isShown);
     }
   }
 }
@@ -243,7 +312,7 @@ export function onlyUses(part: DocumentPart): DocumentPart {
     const last = markup.at(-1);
     if (text.lines.some((line) => mayHoldLinks(line.text) || (text.folders !== undefined && mayHoldImage(line)))) markup.push(text);
     else if (text.uses !== undefined) {
-      if (last?.uses !== together || last.isShown !== text.isShown) {
+      if (last?.uses !== together || last.isShown !== text.isShown || last.isDropped !== text.isDropped) {
         together = [];
         markup.push({ ...text, lines: [], uses: together });
       }
@@ -271,8 +340,13 @@ function* attributesWritten({ text, from: start }: SourceLine): Generator<Pick<F
   }
 }
 
-/** What a line uses that no reading shows, by its text alone: an author can show it. */
-function* usesWritten(line: SourceLine, file: string): Generator<FoundUse> {
+/**
+ * Finds what a line uses that no reading shows, by its text alone: an author can show it.
+ *
+ * @param line - Any of a file.
+ * @param file - The name of that file.
+ */
+export function* usesWritten(line: SourceLine, file: string): Generator<FoundUse> {
   const { text, number, from: start } = line;
   const all = { file, line: number, ...UNREAD };
   const whole = { from: start, to: start + text.length };

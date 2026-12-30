@@ -1,6 +1,9 @@
 import { EditorView } from '@codemirror/view';
 import { resolveIncludeTarget, resolveImageTarget, NO_ATTRIBUTES } from '@/lib/asciidoc/include-path';
+import type { SandboxedPathResult } from '@/lib/asciidoc/sandbox-path';
+import { atOnceOrLater } from '@/lib/steps';
 import type { ProjectSymbolIndex } from './asciidoc-symbol-index';
+import type { MacroInText } from './book-readings';
 
 // Pattern matchers for different link types within a line of text
 // The path captures forbid the macro keyword from recurring inside the target (a tempered token),
@@ -180,12 +183,32 @@ export interface LinkHandlerResult {
 /** The parts of a mousedown the handler reads: the modifier keys, where it landed, its default action. */
 export type LinkClick = Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'clientX' | 'clientY' | 'preventDefault'>;
 
+interface ClickedMacro extends MacroInText {
+  /** The number of its line. */
+  readonly line: number;
+  /** Whether it includes a file, and does not show an image. */
+  readonly isInclude: boolean;
+}
+
+/**
+ * Finds the file a macro names, with the one resolution Asciidoctor has: an include is relative to the file it stands in,
+ * and an image to the project and its folder for images.
+ */
+function* fileNamedInSteps({ book, activeFileId, pathOf }: Pick<ProjectSymbolIndex, 'book' | 'activeFileId' | 'pathOf'>, content: string, macro: ClickedMacro): Generator<void, SandboxedPathResult> {
+  const open = { file: activeFileId, content };
+  const included = macro.isInclude ? yield* book.includeTargetInSteps(open, macro.line) : null;
+  const { target, folder } = included === null ? yield* book.imageInSteps(open, macro) : { target: included, folder: '' };
+  return macro.isInclude ? resolveIncludeTarget(pathOf(activeFileId) ?? '', target, NO_ATTRIBUTES) : resolveImageTarget(target, new Map([['imagesdir', folder]]));
+}
+
 /** Creates a link handler that intercepts Ctrl+click events for include paths, xrefs, and URLs. */
 export function createLinkHandler(
   callbacks: LinkHandlerCallbacks,
   availablePaths?: string[] | (() => string[]),
   getIndex?: () => ProjectSymbolIndex | null,
 ): LinkHandlerResult {
+  /** Ends the look-up of the click before, which a long document can still be at. */
+  let wanted = new AbortController();
   function handleMousedown(
     event: LinkClick,
     view: Pick<EditorView, 'state' | 'posAtCoords'>,
@@ -214,43 +237,33 @@ export function createLinkHandler(
       }
     }
 
-    // Resolve an include::/image:: target for navigation — exactly one Asciidoctor-correct resolution,
-    // no fallbacks. `include::` resolves relative to the open (including) file; `image::` resolves
-    // relative to the project root + `:imagesdir:` (its base directory is the document root, not the
-    // macro's folder). `{attr}` references are substituted by the resolvers.
-    //   'ok' → navigate; 'unresolved' → report; 'ignore' → unsafe/out-of-sandbox target, do nothing.
-    const resolveNavTarget = (
-      rawPath: string,
-      kind: 'include' | 'image',
-    ): { status: 'ok'; path: string } | { status: 'unresolved' } | { status: 'ignore' } => {
-      // The attributes in effect at the macro's line, as Asciidoctor renders it: the project's render
-      // options, then the includers above the include point, then this file's lines above the macro.
-      const attributes = index
-        ? (index.attributeScopesAt(index.activeFileId, [lineObject.from], view.state.doc.toString())[0] ?? NO_ATTRIBUTES)
-        : NO_ATTRIBUTES;
-      const resolved =
-        kind === 'image'
-          ? resolveImageTarget(rawPath, attributes)
-          : resolveIncludeTarget(index?.pathOf(index.activeFileId) ?? '', rawPath, attributes);
-      if (!resolved.ok) return { status: 'ignore' };
-      if (currentPaths && !currentPaths.includes(resolved.path)) return { status: 'unresolved' };
-      return { status: 'ok', path: resolved.path };
-    };
-
-    const navigate = (rawPath: string, kind: 'include' | 'image'): void => {
-      const resolution = resolveNavTarget(rawPath, kind);
-      if (resolution.status === 'ignore') return;
-      if (resolution.status === 'unresolved') {
-        callbacks.onUnresolvedPath?.(rawPath);
+    const navigate = ({ 0: macro, 1: target, index: start }: RegExpExecArray): void => {
+      wanted.abort();
+      wanted = new AbortController();
+      const place = { at: lineObject.from + start, target, isInline: !macro.startsWith('image::') };
+      const steps = index === null ? null : fileNamedInSteps(index, view.state.doc.toString(), { ...place, line: lineObject.number, isInclude: macro.startsWith('include::') });
+      const go = (resolved: SandboxedPathResult | null): void => {
+        if (resolved === null || !resolved.ok) return;
+        if (currentPaths && !currentPaths.includes(resolved.path)) {
+          callbacks.onUnresolvedPath?.(target);
+          return;
+        }
+        callbacks.onNavigateToFile?.(resolved.path);
+        event.preventDefault?.();
+      };
+      // Without an index nothing is known but the target, and that counts from the project for both kinds.
+      const found = steps === null ? resolveImageTarget(target, NO_ATTRIBUTES) : atOnceOrLater(steps, wanted.signal);
+      if (!(found instanceof Promise)) {
+        go(found);
         return;
       }
-      callbacks.onNavigateToFile?.(resolution.path);
       event.preventDefault?.();
+      void found.then(go);
     };
 
     const includeMatch = INCLUDE_MACRO.exec(lineText);
     if (includeMatch) {
-      navigate(includeMatch[1], 'include');
+      navigate(includeMatch);
       return;
     }
 
@@ -263,7 +276,7 @@ export function createLinkHandler(
         event.preventDefault?.();
         return;
       }
-      navigate(rawPath, 'image');
+      navigate(imageMatch);
       return;
     }
 

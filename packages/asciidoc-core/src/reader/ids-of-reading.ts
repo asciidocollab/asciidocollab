@@ -4,6 +4,7 @@ import type { PlacesLeft } from './asked-places';
 import { DocumentNames, namesOfHeadings, type NamedHeading } from './heading-names';
 import { anchorsWritten, idsByAttribute, inlineIdsOf, leadsToFile, referencesWritten } from './inline-ids';
 import type { Reading, ReadOptions } from './read-options';
+import { listsByKey } from './sorted';
 import { linesOf, type SourceLine } from './source-line';
 import { inOneGo, Pace } from './steps';
 import type { AnchorEvent, DocumentStructure, LineKind, MarkupText, Place } from './structure';
@@ -24,6 +25,8 @@ export interface IdsOfReading {
   readonly titles: ReadonlySet<string>;
   /** The titles and anchors that have some of the names, with their places. An anchor whose id an attribute makes is not among them. */
   readonly symbols: readonly ProjectSymbol[];
+  /** The same by the file they stand in. */
+  readonly symbolsByFile: ReadonlyMap<string, readonly ProjectSymbol[]>;
   /** The cross references in all its files. */
   readonly links: readonly Link[];
 }
@@ -56,7 +59,7 @@ export class FileTexts {
    *
    * @param all - The text of every file that is read, by its name. More can come later.
    */
-  constructor(private readonly all: ReadonlyMap<string, string>) {}
+  constructor(readonly all: ReadonlyMap<string, string>) {}
 
   /** The text of a file, empty for one that was not read. */
   of(file: string): string {
@@ -289,12 +292,12 @@ export const titlesOf = (headings: readonly NamedHeading[]): Set<string> => new 
  * @param reading - One of the document.
  * @param texts - Those of all files in it.
  * @param start - How it was read: a chapter has no page of its own.
- * @returns What stands in all its files.
+ * @returns What stands in all its files, with a pause where there is much of it.
  */
-export function idsOfReading(reading: Reading, texts: FileTexts, start: ReadOptions['start'] = 'document'): IdsOfReading {
+export function* idsOfReadingInSteps(reading: Reading, texts: FileTexts, start: ReadOptions['start'] = 'document'): Generator<void, IdsOfReading> {
   const collector = new IdCollector(texts, true);
-  inOneGo(collector.takeInSteps(reading));
+  yield* collector.takeInSteps(reading);
   const symbols = collector.foundSymbols;
   const all = new DocumentNames([reading]);
-  return { names: new Set([...(start === 'chapter' ? [] : idsOfPage(reading)), ...idsByAttribute(reading), ...collector.otherIds, ...symbols.map(({ name }) => name)]), symbols, titles: new Set([...titlesOf(all.headings), ...all.referencesByPart.flat()]), links: collector.foundLinks };
+  return { names: new Set([...(start === 'chapter' ? [] : idsOfPage(reading)), ...idsByAttribute(reading), ...collector.otherIds, ...symbols.map(({ name }) => name)]), symbols, symbolsByFile: listsByKey(symbols.map((symbol) => [symbol.fileId, symbol] as const)), titles: new Set([...titlesOf(all.headings), ...all.referencesByPart.flat()]), links: collector.foundLinks };
 }

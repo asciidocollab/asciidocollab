@@ -1,7 +1,9 @@
+import { DocumentReadings } from '@asciidocollab/asciidoc-core';
 import { inOneGo } from '@/lib/steps';
-import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { projectSymbolIndexInSteps, type IndexedProject, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { FileReading } from '@/lib/codemirror/file-reading';
 import { projectOf } from './helpers/project-of';
+import { valueAt } from './helpers/value-at';
 
 const CHAPTER = 'c.adoc';
 const MAIN = 'main.adoc';
@@ -163,8 +165,8 @@ describe('what a cross reference can lead to', () => {
 });
 
 /** The titles of the whole book as one of its files lists them. */
-const linesOf = (index: ProjectSymbolIndex, file: string, start?: ReadonlyMap<string, string>) =>
-    index.book.outline(file, index.getContent(file) ?? '', start)?.map(({ level, title, sourcePath, sourceLine, isOpenFile }) => [level, title, sourcePath, sourceLine, isOpenFile]);
+const linesOf = (index: ProjectSymbolIndex, file: string, isInPdf?: boolean) =>
+    index.book.outline(file, index.getContent(file) ?? '', isInPdf)?.map(({ level, title, sourcePath, sourceLine, isOpenFile }) => [level, title, sourcePath, sourceLine, isOpenFile]);
 
 describe('the outline of the whole document', () => {
   const files = { [MAIN]: `= {name}\n:name: Guide\n\n${include}\n\nifdef::backend-pdf[]\n== Print\nendif::[]`, [CHAPTER]: '== *Start*\n\n[discrete]\n== Size\n\n|===\na|\n== Cell\n|===', 'other.adoc': '== Other' };
@@ -175,8 +177,7 @@ describe('the outline of the whole document', () => {
 
   it('is another one for the PDF', () => {
     const index = projectOf(files);
-    const start = new Map([['backend-pdf', ''], ['backend', 'pdf'], ['name', 'Manual']]);
-    expect(linesOf(index, MAIN, start)?.map(([, title]) => title)).toEqual(['Guide', 'Start', 'Print']);
+    expect(linesOf(index, MAIN, true)?.map(([, title]) => title)).toEqual(['Guide', 'Start', 'Print']);
     expect(linesOf(index, MAIN)?.map(([, title]) => title)).toEqual(['Guide', 'Start']);
   });
 
@@ -189,5 +190,209 @@ describe('the levels that are written in a file', () => {
   it('are without the offset of the file that includes it', () => {
     const { book } = projectOf({ [MAIN]: 'include::c.adoc[leveloffset=+2]', [CHAPTER]: '== A\n\n:leveloffset: +1\n\n== B' });
     expect(book.withOwnLevels(CHAPTER, '== A\n\n:leveloffset: +1\n\n== B').titles.map(({ level }) => level)).toEqual([1, 2]);
+  });
+});
+
+/** The files of the page and those of the PDF. */
+const filesOf = (files: Record<string, string>, attributes?: Record<string, string>) => {
+  const { filesOnPage, filesInPdf } = projectOf(files, { attributes }).book;
+  return { page: filesOnPage.files, pdf: filesInPdf.files };
+};
+
+describe('the files a document is made of', () => {
+  it.each([
+    ['named by an include', { [MAIN]: `= Title\n\n${include}`, [CHAPTER]: '== One' }, [CHAPTER]],
+    ['named by an included file', { [MAIN]: include, [CHAPTER]: 'include::b.adoc[]', 'b.adoc': 'Leaf.' }, [CHAPTER, 'b.adoc']],
+    ['still empty', { [MAIN]: include, [CHAPTER]: '' }, [CHAPTER]],
+    ['with none of the lines the include asks for', { [MAIN]: 'include::c.adoc[tag=intro]', [CHAPTER]: 'Text.' }, [CHAPTER]],
+    ['that nothing includes', { [MAIN]: 'Text.', 'other.adoc': '= Other' }, []],
+  ])('has one %s', (_what, files, included) => {
+    expect(filesOf(files)).toEqual({ page: [MAIN, ...included], pdf: [MAIN, ...included] });
+  });
+
+  it('are others in the PDF where a condition asks for it', () => {
+    const files = {
+      [MAIN]: 'ifdef::backend-html5[]\ninclude::web.adoc[]\nendif::[]\nifdef::backend-pdf[]\ninclude::print.adoc[]\nendif::[]\n',
+      'web.adoc': 'Web.',
+      'print.adoc': 'Print.',
+    };
+    expect(filesOf(files)).toEqual({ page: [MAIN, 'web.adoc'], pdf: [MAIN, 'print.adoc'] });
+  });
+
+  it('depend on the settings of the project', () => {
+    const files = { [MAIN]: `ifeval::["{doctype}" == "book"]\n${include}\nendif::[]`, [CHAPTER]: 'Part.' };
+    expect(filesOf(files)).toEqual({ page: [MAIN], pdf: [MAIN] });
+    expect(filesOf(files, { doctype: 'book' })).toEqual({ page: [MAIN, CHAPTER], pdf: [MAIN, CHAPTER] });
+  });
+
+  test('takes a chapter that is only text in the PDF for a text, and one that is only shown as it is written not', () => {
+    const { book } = projectOf({ [MAIN]: `${include}\n\n----\ninclude::d.adoc[]\n----\n`, [CHAPTER]: 'ifdef::backend-pdf[]\nFor print\nendif::[]\n', 'd.adoc': 'a' });
+    expect(inOneGo(book.pdfInSteps()).verbatimPaths).toEqual(['d.adoc']);
+  });
+});
+
+/** The attribute that is called product where a line starts. */
+const productAt = (files: Record<string, string>, file: string, line: number): unknown => {
+  const { book } = projectOf(files);
+  return valueAt(book, { file, content: files[file] }, line, 'product');
+};
+
+describe('what holds at a line', () => {
+  const never = 'ifdef::a[]\nifndef::a[]\nx\nendif::[]\nendif::[]';
+
+  test('is what the header or the file starts with where no condition can show the line', () => {
+    expect(productAt({ [MAIN]: `:product: Lamp\n\nText\n\n:product: Desk\n\n${never}` }, MAIN, 9)).toBe('Lamp');
+    expect(productAt({ [MAIN]: `:product: Lamp\n\n${include}`, [CHAPTER]: `:product: Desk\n\n${never}` }, CHAPTER, 5)).toBe('Lamp');
+  });
+
+  test('is an include only where the line is one that is read', () => {
+    const { book } = projectOf({ [MAIN]: 'x' });
+    const targetAt = (content: string, line: number): string | null => inOneGo(book.includeTargetInSteps({ file: MAIN, content }, line));
+    expect([targetAt(':c: a\n\ninclude::{c}.adoc[]', 3), targetAt('////\ninclude::a.adoc[]\n////', 2), targetAt(never, 3)]).toEqual(['a.adoc', null, null]);
+  });
+});
+
+/** What the image on the first line with one comes to, with its folder before it. */
+const imageIn = (content: string, { files = {}, attributes }: { readonly files?: Record<string, string>; readonly attributes?: Record<string, string> } = {}): string => {
+  const macro = /image::?([^[\n]*)\[/.exec(content);
+  const [, target = ''] = macro ?? [];
+  const { book } = projectOf({ ...files, [CHAPTER]: content }, { attributes });
+  const image = inOneGo(book.imageInSteps({ file: CHAPTER, content }, { at: macro?.index ?? 0, target, isInline: macro?.[0].startsWith('image::') === false }));
+  return `${image.folder}|${image.target}`;
+};
+
+describe('an image of the open file', () => {
+  test.each([
+    ['below an entry', ':imagesdir: a\n\nimage::p.png[]\n\n:imagesdir: b\n', 'a|p.png'],
+    ['in a table cell with an entry of its own', '|===\na|\n:imagesdir: pics\n\nimage::p.png[]\n|===\n', 'pics|p.png'],
+    ['with an attribute that holds the name of another', ':a: v{a}\n\nimage::r{a}.png[]\n', '|rv{a}.png'],
+    ['with an attribute nobody sets', 'image::r{a}.png[]\n', '|r{a}.png'],
+    ['in a text, below a text that sets the folder', 'One {set:imagesdir:late}\n\nSee image:p.png[].\n', 'late|p.png'],
+    ['in a text below a line that a condition leaves out', 'ifdef::a[]\n:imagesdir: a\n\nimage::p.png[]\nendif::[]\n', 'a|p.png'],
+    ['in a comment', ':imagesdir: a\n:x: 1\n\n// image::p{x}.png[]\n\n:imagesdir: b\n', 'a|p1.png'],
+    ['of a text in a comment', ':imagesdir: a\n\n// See image:p.png[].\n', 'a|p.png'],
+    ['right below a text', 'Text\n\n:imagesdir: a\n\nText\nimage::p.png[]\n', 'a|p.png'],
+    ['in a listing below the header', '= T\n:imagesdir: a\n\n----\nimage::p.png[]\n----\n', 'a|p.png'],
+  ])('%s', (_, content, image) => {
+    expect(imageIn(content)).toBe(image);
+  });
+
+  test('has what the document sets above its file, or else the project', () => {
+    const content = '----\nimage::p{x}.png[]\n----\n\nimage::p{x}.png[]\n';
+    expect(imageIn(content, { files: { [MAIN]: `:imagesdir: a\n:x: 1\n\n${include}\n` } })).toBe('a|p1.png');
+    expect(imageIn('image::p.png[]\n', { attributes: { imagesdir: 'proj' } })).toBe('proj|p.png');
+  });
+
+  test('is found where somebody is still writing it', () => {
+    const content = ':imagesdir: a\n\n|===\n|One |See image:\n|===\n\n:imagesdir: b\n';
+    const { book } = projectOf({ [MAIN]: content });
+    expect(inOneGo(book.imageInSteps({ file: MAIN, content }, { at: content.indexOf('image:'), target: 'x', isInline: true }))).toEqual({ target: 'x', folder: 'a' });
+  });
+});
+
+const chapter = (index: number): string => `:x: ${index}\n\n== Part\n\n${'Text\n\n'.repeat(20)}ifdef::draft[]\nDraft\n\nendif::[]\n\nimage::a{x}.png[]\n`;
+
+/** How many lines all readings have read together from which somebody has asked for uses. */
+function linesReadBy(work: () => void): number {
+  const asked = jest.spyOn(DocumentReadings.prototype, 'usesOfLinesInSteps');
+  work();
+  const readings = new Set(asked.mock.contexts);
+  asked.mockRestore();
+  return [...readings].reduce((sum, one) => sum + (one instanceof DocumentReadings ? one.linesRead : 0), 0);
+}
+
+/** In how many steps some work is done. */
+function stepsOf(work: Generator): number {
+  let steps = 0;
+  while (work.next().done !== true) steps++;
+  return steps;
+}
+
+/** For each step of some work, how often it looks into a text. */
+function looksInSteps(work: Generator): number[] {
+  const looks = jest.spyOn(RegExp.prototype, 'exec');
+  const inSteps: number[] = [];
+  for (let isDone = false; !isDone; looks.mockClear()) {
+    isDone = work.next().done === true;
+    inSteps.push(looks.mock.calls.length);
+  }
+  looks.mockRestore();
+  return inSteps;
+}
+
+const inAll = (looks: readonly number[]): number => looks.reduce((sum, one) => sum + one, 0);
+
+/** Work that takes one step. */
+function* inOneStep(work: () => void): Generator<void, void> {
+  yield;
+  work();
+}
+
+/** The files of a project. */
+const sourceOf = (files: Readonly<Record<string, string>>): IndexedProject => ({
+  rootFileId: MAIN, getContent: (file) => files[file] ?? null, resolveInclude: (_from, target) => (target in files ? target : null), pathOf: (file) => file, renderOptions: new Map(),
+});
+
+describe('the work in a long book', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const CHAPTERS = 100;
+  const names = Array.from({ length: CHAPTERS }, (_, index) => `c${index}.adoc`);
+  const book: Record<string, string> = {
+    [MAIN]: `= Book\n\n${names.map((name) => `include::${name}[]\n\n`).join('')}`,
+    ...Object.fromEntries(names.map((name, index) => [name, chapter(index)])),
+  };
+
+  test.each(['c0.adoc', 'c50.adoc', 'c99.adoc'])('for a picture somebody writes in %s is that for some lines around it', (file) => {
+    const index = projectOf(book, { open: file });
+    const type = (content: string): void => {
+      expect(inOneGo(index.book.imageInSteps({ file, content }, { at: content.length, target: 'x', isInline: false }))).toEqual({ target: 'x', folder: '' });
+    };
+    type(`${book[file]}\n`);
+    expect(linesReadBy(() => type(`${book[file]}\nimage::a`))).toBeLessThan(500);
+  });
+
+  test('for the pictures of a PDF is that for some lines around the changed one', () => {
+    const index = projectOf(book, { open: 'c50.adoc' });
+    const picturesWith = (content: string): number => inOneGo(index.book.pdfInSteps({ file: 'c50.adoc', content })).pictures.length;
+    expect(picturesWith(`${chapter(50)}\nA`)).toBe(CHAPTERS);
+    expect(linesReadBy(() => picturesWith(`${chapter(50)}\nAn`))).toBeLessThan(500);
+  });
+
+  test('for the first PDF is done in steps like those of the index', () => {
+    const onlyInPdf = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [`c${index}.adoc`, `Text ${index}\n\nifdef::backend-pdf[]\nText {x}\nendif::[]\n`]));
+    const files = { [MAIN]: `= Book\n\n${Object.keys(onlyInPdf).map((name) => `include::${name}[]\n\n`).join('')}`, ...onlyInPdf };
+    const longest = Math.max(...looksInSteps(projectSymbolIndexInSteps(sourceOf(files))));
+    const { book: made } = projectOf(files);
+    const outline = looksInSteps(inOneStep(() => made.outline(MAIN, files[MAIN], true)));
+    expect(inAll(outline)).toBeLessThan(longest / 4);
+    const whole = looksInSteps(made.pdfInSteps());
+    expect(Math.max(...whole)).toBeLessThan(1.2 * longest);
+    expect(inAll(whole)).toBeGreaterThan(2 * longest);
+    // With another text it goes on from there.
+    const again = looksInSteps(made.pdfInSteps({ file: 'c50.adoc', content: 'Other text' }));
+    expect(inAll(again)).toBeLessThan(inAll(whole) / 3);
+  });
+
+  test('for the theme of the PDF is that for the header alone', () => {
+    const { book: made } = projectOf({ [MAIN]: `= Book\n:pdf-theme: corp\n\n${'Text\n\n'.repeat(5000)}ifdef::backend-pdf[]\nText\nendif::[]\n` });
+    const looks = looksInSteps(inOneStep(() => expect(made.pdfHeader.get('pdf-theme')).toBe('corp')));
+    expect(inAll(looks)).toBeLessThan(500);
+  });
+
+  test('for a file that is no AsciiDoc and includes another one is done in pieces', () => {
+    const onlyIfAsked = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`c${index}.adoc`, `Text ${index}\n\nifdef::q${index}[]\n:x: 1\nendif::[]\n\nifdef::backend-pdf[]\nText {x}\nendif::[]\n`]));
+    const files = { [MAIN]: `= Book\n\n${Object.keys(onlyIfAsked).map((name) => `include::${name}[]\n\n`).join('')}include::n0.md[]\n`, 'n0.md': 'include::n1.md[]\n', 'n1.md': 'include::n2.md[]\n', 'n2.md': 'Text\n', ...onlyIfAsked };
+    const looks = looksInSteps(projectSymbolIndexInSteps(sourceOf(files)));
+    expect(Math.max(...looks)).toBeLessThan(inAll(looks) / 10);
+  });
+
+  test('for files that are no AsciiDoc is that for each of them once, however often they include each other', () => {
+    const notes = Array.from({ length: 40 }, (_, index) => `n${index}.md`);
+    const all = notes.map((name) => `include::${name}[]\n`).join('\n');
+    const read = jest.spyOn(DocumentReadings.prototype, 'readInSteps');
+    const { book: made } = projectOf({ [MAIN]: `${include}\n\ninclude::n0.md[]\n`, [CHAPTER]: 'c', ...Object.fromEntries(notes.map((name) => [name, all])) });
+    expect(new Set(made.filesOnPage.files)).toEqual(new Set([MAIN, CHAPTER, ...notes]));
+    expect(new Set(read.mock.contexts).size).toBeLessThan(notes.length + 10);
   });
 });

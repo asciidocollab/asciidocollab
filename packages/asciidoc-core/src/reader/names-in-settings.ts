@@ -4,7 +4,8 @@ import { hasFootnotes, IdCollector, titlesOf, type FileTexts } from './ids-of-re
 import { idsToFill, idsWithValues } from './inline-ids';
 import type { JudgedDocument } from './own-readings';
 import type { ReadOptions } from './read-options';
-import type { SettingReading, SharedPieces } from './setting-readings';
+import type { SharedPieces } from './reading-way';
+import type { SettingReading } from './setting-readings';
 import { firstThat, numbersByName, type NumbersByName } from './sorted';
 import type { DocumentStructure } from './structure';
 
@@ -87,7 +88,8 @@ export class NamesInSettings {
     const { written, headings, toFill, titles } = this;
     const steps = setting.steps.map(({ piece }) => piece.found);
     const pieces = setting.way.filter((one): one is SharedPieces => 'from' in one);
-    const { own, renamed, shared, references } = names.headingsIn(setting, parts);
+    const { own, renamed, shared: soFar, references } = names.headingsIn(setting, parts);
+    const shared = [...soFar];
     const ids = new Set([...namesOf(own), ...namesOf(renamed), ...steps.flatMap((part) => [...this.idsIn(part)])]);
     const openIds = new Set([...toFill, ...steps.flatMap(({ markup }) => markup.flatMap((text) => idsToFill(text)))]);
     if (openIds.size > 0) {

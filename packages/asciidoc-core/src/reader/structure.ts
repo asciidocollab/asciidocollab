@@ -220,6 +220,8 @@ export interface MarkupText {
   readonly substitutions: readonly Substitution[];
   /** False where the render drops the block it stands in. Whether the title of a document is shown is up to the host. */
   readonly isShown: boolean;
+  /** Set where the render only leaves it out because no line of it has values for all its attributes. */
+  readonly isDropped?: true;
   /** In an AsciiDoc cell of a table. */
   readonly isNested: boolean;
   /** The attributes it uses, in the order they are replaced, those in its dropped lines among them. Missing without any. */
@@ -716,15 +718,15 @@ export class StructureRecorder {
   private noteMarkup(lines: readonly TextLine[], text: TextToNote): NotedText | null {
     const dropped = this.linesDropped(text.lines, text.written);
     // A text nothing is left of still says what it uses.
-    if (dropped.length > 0) this.markup.push(notedText(text, dropped, false, lines.length === 0));
-    if (lines.length === 0) return null;
+    const isDropped = lines.length === 0;
+    if (dropped.length > 0) this.markup.push({ ...notedText(text, dropped, false, isDropped), ...(isDropped && { isDropped }) });
+    if (isDropped) return null;
     const noted = notedText(text, lines, true);
     this.markup.push(noted);
     return noted;
   }
 
   private linesDropped(shown: readonly SourceLine[], written: readonly SourceLine[]): readonly TextLine[] {
-    if (written.length === shown.length) return [];
     const kept = new Set(shown);
     return textLines([...new Set(written)].filter((line) => !kept.has(line)));
   }
@@ -805,7 +807,7 @@ export class StructureRecorder {
     for (const text of this.markup.slice(point.markup)) {
       const [first] = text.lines;
       const [last] = text.lines.slice(-1);
-      addUses(text, placeOf(first.source), placeOf(last.source), text.isShown);
+      addUses(text, placeOf(first.source), placeOf(last.source), text.isShown || text.isDropped === true);
     }
     this.goBackTo(point);
     this.events.push(...used);
@@ -834,7 +836,10 @@ export class StructureRecorder {
     this.hasPreamble = point.hasPreamble;
     this.hasContentsMacro = point.hasContentsMacro;
     this.hasContentsInCell = point.hasContentsInCell;
-    for (const text of this.markup.slice(point.markup)) text.isShown = false;
+    for (const text of this.markup.slice(point.markup)) {
+      text.isShown = false;
+      delete text.isDropped;
+    }
   }
 
   /** Notes that the render does not know the ids found since a point. */

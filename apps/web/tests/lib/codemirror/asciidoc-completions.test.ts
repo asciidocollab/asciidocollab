@@ -18,7 +18,7 @@ import {
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { projectIndexFacet } from '@/lib/codemirror/document-reading';
 import { projectOf } from './helpers/project-of';
-import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
+import { folderForImages } from '@/lib/codemirror/image-folder';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
@@ -34,27 +34,13 @@ const asciidocExtension = new LanguageSupport(asciidocLang);
 
 type CompletionSource = (context: CompletionContext) => Promise<CompletionResult | null> | CompletionResult | null;
 
-/** The attributes at a position as Asciidoctor renders it, under the project imagesdir render option `proj`. */
-function attributesUnderProjectImagesdir(position = 0, content = ''): ReadonlyMap<string, string> {
-  return resolveRenderedAttributeScopesAt(content, [position], { projectDefaults: new Map([['imagesdir', 'proj']]) })[0];
-}
-
 async function getCompletions(source: CompletionSource, documentContent: string, triggerPosition: number) {
   const state = EditorState.create({
     doc: documentContent,
     extensions: [asciidocExtension],
     selection: { anchor: triggerPosition },
   });
-  const context: CompletionContext = {
-    state,
-    pos: triggerPosition,
-    explicit: false,
-    matchBefore: (regex: RegExp) => {
-      const match = state.sliceDoc(0, triggerPosition).match(regex);
-      return match ? { from: triggerPosition - match[0].length, to: triggerPosition, text: match[0] } : null;
-    },
-  } as CompletionContext;
-  return source(context);
+  return source(new CompletionContext(state, triggerPosition, false));
 }
 
 /** Applies the first option and returns what it inserted. */
@@ -366,7 +352,7 @@ describe('AsciiDoc Completion Sources', () => {
     test('offers image paths relative to imagesdir (project-root based)', async () => {
       const source = createImageCompletionSource(
         ['assets/logo.png', 'assets/sub/icon.png'],
-        () => new Map([['imagesdir', 'assets']]),
+        folderForImages(() => projectOf({ 'main.adoc': 'image::' }, { attributes: { imagesdir: 'assets' } })),
       );
       const document = 'image::';
       const result = await getCompletions(source, document, document.length);
@@ -378,10 +364,36 @@ describe('AsciiDoc Completion Sources', () => {
     test('offers image paths relative to the imagesdir in effect at the macro', async () => {
       // As Asciidoctor renders it: the project's imagesdir render option, replaced by `:imagesdir: a`
       // above the macro; the `:imagesdir: c` below it does not reach the macro.
-      const source = createImageCompletionSource(['a/logo.png', 'c/logo.png'], attributesUnderProjectImagesdir);
       const document = ':imagesdir: a\n\nimage::\n\n:imagesdir: c\n';
+      const project = projectOf({ 'main.adoc': document }, { attributes: { imagesdir: 'proj' } });
+      const source = createImageCompletionSource(['a/logo.png', 'c/logo.png'], folderForImages(() => project));
       const result = await getCompletions(source, document, document.indexOf('image::') + 'image::'.length);
       expect(result?.options.map((o) => o.label)).toEqual(['logo.png', '../c/logo.png']);
+    });
+
+    test('waits for the folder in a long document, but not once the text has changed', async () => {
+      jest.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
+      let clock = 0;
+      let isRead = false;
+      const source = createImageCompletionSource(['a/logo.png'], function* () {
+        yield;
+        yield;
+        isRead = true;
+        return 'a';
+      });
+      const listeners: (() => void)[] = [];
+      const ask = () => {
+        const context = new CompletionContext(EditorState.create({ doc: 'image::' }), 'image::'.length, false);
+        jest.spyOn(context, 'addEventListener').mockImplementation((_type, listener) => { listeners.push(listener); });
+        return source(context);
+      };
+      const answer = await ask();
+      expect([answer?.options.map(({ label }) => label), isRead]).toEqual([['logo.png'], true]);
+      isRead = false;
+      const other = ask();
+      for (const abort of listeners) abort();
+      expect([await other, isRead]).toEqual([null, false]);
+      jest.restoreAllMocks();
     });
 
     test('triggers after image: (single colon) and returns image files', async () => {

@@ -135,7 +135,6 @@ function hasWordsOf(title: string, id: string): boolean {
   return true;
 }
 
-/** Goes back over blanks. */
 function behindBlanks(content: string, from: number, blank = /[ \t]/): number {
   let at = from;
   while (at > 0 && blank.test(content.charAt(at - 1))) at--;
@@ -170,7 +169,6 @@ export function placesOfTitles(id: string): PlacesIn {
 
 const escaped = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
-/** What stands in front of an id. */
 const OPENS_ID = /(?:<<|\[\[|xref:|anchor:|[#=])$/;
 const LONGEST_OPENER = 'anchor:'.length;
 

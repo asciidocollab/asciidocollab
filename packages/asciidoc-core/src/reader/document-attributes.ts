@@ -44,7 +44,6 @@ interface Replacing {
  */
 type NoteInText = (use: WrittenUse, line: SourceLine, start: number) => void;
 
-/** How the references in a text are replaced. */
 interface ReplacingInLines {
   readonly note?: NoteInText;
   readonly atImages?: UseTaker['atImages'];
@@ -474,8 +473,8 @@ export class DocumentAttributes implements ValuesInPdf {
    */
   get(name: string): string | undefined {
     const answer = this.answerTo(name);
-    if (answer === undefined) return this.values.get(name);
-    return answer === true ? '' : answer || undefined;
+    if (answer !== undefined) return answer === true ? '' : answer || undefined;
+    return this.values.get(name);
   }
 
   /** @inheritdoc */
@@ -777,7 +776,7 @@ export class DocumentAttributes implements ValuesInPdf {
     // The first cell takes an empty title away from the document around it.
     if (this.get('doctitle') === '') this.values.delete('doctitle');
     const around = this.values.copy();
-    const values = this.values.copy();
+    const values = this.values.copyWithoutMarks();
     const isCompatible = this.has('compat-mode');
     const isSetAround = (name: string): boolean => (this.answerTo(name) ?? around.has(name)) !== false;
     for (const name of [...FREE_IN_A_CELL, 'doctitle']) if (name !== 'compat-mode' && name !== 'doctype') values.delete(name);
@@ -786,7 +785,9 @@ export class DocumentAttributes implements ValuesInPdf {
     // It may set that mode itself, and starts with what is found around it.
     if (!isCompatible) values.delete('compat-mode');
     else if (!values.has('compat-mode')) values.set('compat-mode', '');
-    const cell = new DocumentAttributes(values, { has: (name) => !FREE_IN_A_CELL.has(name) && (locked.has(name) || isSetAround(name)) }, this, this.answers);
+    // A mark at the end of a value says there that it is only a default.
+    const isFree = (name: string): boolean => FREE_IN_A_CELL.has(name) || around.get(name)?.endsWith('@') === true;
+    const cell = new DocumentAttributes(values, { has: (name) => !isFree(name) && (locked.has(name) || isSetAround(name)) }, this, this.answers);
     cell.setDoctype(DEFAULT_DOCTYPE);
     cell.hasEmptyId = this.hasEmptyId;
     return cell;

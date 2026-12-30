@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { usePrintTheme } from '@/hooks/use-print-theme';
+import { headerOf } from '@/lib/pdf/document-theme';
 
 const FILES = {
   'main.adoc': '= Document\n',
@@ -12,7 +13,7 @@ interface PrintThemeProperties {
 }
 
 function renderPrintTheme(files: PrintThemeProperties['files'], declared = 'theme/brand-theme.yml') {
-  return renderHook((props: PrintThemeProperties) => usePrintTheme(props.files, declared), { initialProps: { files } });
+  return renderHook((props: PrintThemeProperties) => usePrintTheme(props.files, headerOf(new Map(declared === undefined ? [] : [['pdf-theme', declared]]))), { initialProps: { files } });
 }
 
 describe('the theme of the Print preview', () => {
@@ -32,6 +33,10 @@ describe('the theme of the Print preview', () => {
 
   test('is nothing when the project has no theme', () => {
     expect(renderPrintTheme({ 'main.adoc': '' }, '').result.current).toEqual({});
+  });
+
+  test('is an empty theme as well', () => {
+    expect(renderPrintTheme({ 'a-theme.yml': '' }, '').result.current).toMatchObject({ themePath: 'a-theme.yml', themeText: '' });
   });
 
   test('stays the same object while only the document is typed', () => {

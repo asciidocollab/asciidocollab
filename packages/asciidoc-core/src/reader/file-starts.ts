@@ -10,6 +10,8 @@ const NOT_READ: ReadonlySet<LineKind> = new Set(['include', 'skipped']);
 interface StartedFile {
   /** What the parser sees. */
   readonly parser: DocumentAttributes;
+  /** What holds at its include, which is the only place of a file that gives no line. */
+  readonly atInclude: FileViews;
   /** What holds at its first line, once that is read. */
   found: FileViews | null;
   /** The number of that line. */
@@ -34,6 +36,7 @@ export class FileStarts {
   /** The numbers of the lines the files start with, as long as no text with one of them was read. */
   private readonly firstLines = new Map<string, number>();
   private last: FileViews | null = null;
+  private atHeader: Values | null = null;
 
   /**
    * Starts without any.
@@ -41,6 +44,11 @@ export class FileStarts {
    * @param repeats - How often each file is included before the place that counts, where it is more than a sample.
    */
   constructor(private readonly repeats: ReadonlyMap<string, number>) {}
+
+  /** What holds where the header of the document ends, or null before that. */
+  get header(): ReadonlyMap<string, string> | null {
+    return this.atHeader;
+  }
 
   /**
    * Finds what holds at the first line of a file.
@@ -50,7 +58,7 @@ export class FileStarts {
    */
   of(file: string): FileViews | null {
     const started = this.files.get(file);
-    return started === undefined ? null : started.found ?? this.viewsOf(started.parser);
+    return started === undefined ? null : started.found ?? started.atInclude;
   }
 
   /**
@@ -61,7 +69,7 @@ export class FileStarts {
    * @param parser - What the parser sees.
    */
   open(file: string, repeat: number, parser: DocumentAttributes): void {
-    if (this.repeats.get(file) === repeat) this.files.set(file, { parser, found: null });
+    if (this.repeats.get(file) === repeat) this.files.set(file, { parser, atInclude: this.shared(this.viewsOf(parser)), found: null });
   }
 
   /**
@@ -71,6 +79,8 @@ export class FileStarts {
    */
   see(shown: DocumentAttributes): void {
     this.shown = shown;
+    this.waiting.clear();
+    this.atHeader ??= shown.all;
   }
 
   /**

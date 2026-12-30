@@ -1,9 +1,10 @@
 import { EditorView, hoverTooltip, showTooltip, type Tooltip } from '@codemirror/view';
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
-import { macroFromDropPayload, padBlockMacro, macroPathRange } from '@/lib/codemirror/asciidoc-file-drop';
+import { macroFromDropPayload, padBlockMacro, macroPathRange, type FileMacroResult } from '@/lib/codemirror/asciidoc-file-drop';
 import { xrefHoverPreview } from '@/lib/codemirror/asciidoc-link-handler';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import type { AttributesAt } from '@/lib/asciidoc/include-path';
+import { noFolder, type FolderInSteps } from '@/lib/codemirror/image-folder';
+import { inOneGo } from '@/lib/steps';
 
 /**
  * Builds the DOM-level event handlers and the Ctrl+click hover tooltip that the editor wires onto
@@ -49,6 +50,26 @@ const dropNoticeField = StateField.define<Tooltip | null>({
   provide: (field) => showTooltip.from(field),
 });
 
+/** Writes the macro of a dropped file at a place, or says why there is none. */
+function writeDropped(view: EditorView, pos: number, result: FileMacroResult): void {
+  if (!result.ok) {
+    const { message } = result;
+    const create = (): { dom: HTMLElement } => {
+      const notice = tooltipView(message);
+      notice.dom.setAttribute('role', 'status');
+      return notice;
+    };
+    view.dispatch({ effects: setDropNotice.of({ pos, above: true, create }) });
+    return;
+  }
+  const { doc } = view.state;
+  const charBefore = pos > 0 ? doc.sliceString(pos - 1, pos) : null;
+  const charAfter = pos < doc.length ? doc.sliceString(pos, pos + 1) : null;
+  const insert = padBlockMacro(result.macro, charBefore, charAfter);
+  view.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length } });
+  view.focus();
+}
+
 /**
  * Builds a drop handler that inserts a macro (image:: for images, include:: otherwise) when a file
  * is dragged from the tree. The tree sets the project-relative path on a custom dataTransfer type
@@ -57,13 +78,12 @@ const dropNoticeField = StateField.define<Tooltip | null>({
  * no macro, and a note at the drop position says why.
  *
  * @param getFromPath - Returns the open file's project-relative path (to relativize the macro target), or null.
- * @param getAttributes - Returns the attributes in effect at a position of the document (supplies
- *   `imagesdir` for image targets), given the position and the document's text.
+ * @param getFolder - Finds the folder that an image at a position of the document is looked for in.
  * @returns The CodeMirror extensions wiring the drop handler and its note.
  */
 export function createFileDropHandler(
   getFromPath: () => string | null = () => null,
-  getAttributes: AttributesAt = () => new Map(),
+  getFolder: FolderInSteps = noFolder,
 ): Extension {
   return [dropNoticeField, EditorView.domEventHandlers({
     drop(event, view) {
@@ -73,24 +93,9 @@ export function createFileDropHandler(
       event.preventDefault();
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head;
       // The target is written against the imagesdir in effect where it lands, as Asciidoctor reads it.
-      const result = macroFromDropPayload(raw, getFromPath(), getAttributes(pos, view.state.doc.toString()));
-      if (result === null) return true;
-      if (!result.ok) {
-        const { message } = result;
-        const create = (): { dom: HTMLElement } => {
-          const notice = tooltipView(message);
-          notice.dom.setAttribute('role', 'status');
-          return notice;
-        };
-        view.dispatch({ effects: setDropNotice.of({ pos, above: true, create }) });
-        return true;
-      }
-      const { doc } = view.state;
-      const charBefore = pos > 0 ? doc.sliceString(pos - 1, pos) : null;
-      const charAfter = pos < doc.length ? doc.sliceString(pos, pos + 1) : null;
-      const insert = padBlockMacro(result.macro, charBefore, charAfter);
-      view.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length } });
-      view.focus();
+      const folder = inOneGo(getFolder(pos, view.state.doc.toString(), false));
+      const result = macroFromDropPayload(raw, getFromPath(), new Map([['imagesdir', folder]]));
+      if (result !== null) writeDropped(view, pos, result);
       return true;
     },
   })];

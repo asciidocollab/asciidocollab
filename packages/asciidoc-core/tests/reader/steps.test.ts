@@ -5,7 +5,7 @@ import { ReadingRun } from '../../src/reader/reading-run';
 import { nothingSpent } from '../../src/reader/spent';
 import { inOneGo, LINES_IN_STEP, Pace } from '../../src/reader/steps';
 import { workInSteps } from './pauses';
-import { MAIN, namedIn, optionsFor, type Surroundings } from './reading';
+import { deadLinksOf, MAIN, namedIn, optionsFor, type Surroundings } from './reading';
 
 const COUNT = 30_000;
 
@@ -71,7 +71,7 @@ describe('readings in steps', () => {
   const text = `ifdef::x3[]\n${'== Long\n\nword\n\n'.repeat(3000)}endif::[]\n\n${regions}\n== Below 39`;
   const isWritten = namedIn([text]);
   const isNamed = (target: string): boolean => isWritten(target) || target === '_below_3';
-  const seen = (readings: DocumentReadings): unknown => [readings.own(MAIN).readings.map(({ lines, reading, headings }) => [[...lines], [...reading.answers], headings.map(({ names }) => names)]), readings.deadLinks(MAIN, isNamed)];
+  const seen = (readings: DocumentReadings): unknown => [readings.own(MAIN).readings.map(({ lines, reading, headings }) => [[...lines], [...reading.answers], headings.map(({ names }) => names)]), deadLinksOf(readings, MAIN, isNamed)];
   const expected = seen(new DocumentReadings(text, optionsFor()));
 
   it('pause after some thousand lines all the same where each of them is short', () => {

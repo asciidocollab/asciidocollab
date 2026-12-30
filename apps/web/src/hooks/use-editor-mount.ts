@@ -54,7 +54,7 @@ import {
   wireScrollSync,
 } from '@/lib/codemirror/editor-dom-handlers';
 import { reportError } from '@/lib/browser-console';
-import type { AttributesAt } from '@/lib/asciidoc/include-path';
+import { folderForImages } from '@/lib/codemirror/image-folder';
 
 /**
  * Clamps a remembered 1-based line number to the document's valid range — the "closest
@@ -111,12 +111,8 @@ function sameNames(left: ReadonlySet<string>, right: ReadonlySet<string>): boole
   return left.size === right.size && [...left].every((name) => right.has(name));
 }
 
-/** Lowercase the keys of an attribute map into a name set (Asciidoctor matches names case-insensitively). */
-function toLowercaseNames(scope: ReadonlyMap<string, string>): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const name of scope.keys()) names.add(name.toLowerCase());
-  return names;
-}
+/** The names known as long as there is no index. */
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 interface UseEditorMountOptions {
   content: string;
@@ -440,25 +436,13 @@ export function useEditorMount({
     const index = projectIndexAccessor();
     return index ? index.pathOf(index.activeFileId) : null;
   };
-  // The attributes in effect at a position of the open file, as Asciidoctor renders it there: the
-  // project's render options, then the includers above the include point, then this file's lines
-  // above the position — for `{attr}` / `imagesdir` in a macro target written or dropped there.
-  const currentAttributes: AttributesAt = (position, content) => {
-    const index = projectIndexAccessor();
-    return (index ? index.attributeScopesAt(index.activeFileId, [position], content)[0] : undefined) ?? new Map();
-  };
   // Attributes inherited from including documents, seeding the `{attr}` collapse-to-value display.
   const inheritedAttributesReference = useRef(inheritedAttributes);
   useEffect(() => { inheritedAttributesReference.current = inheritedAttributes; }, [inheritedAttributes]);
   // Lowercase names known anywhere in the include tree, for known-vs-unknown `{name}` highlighting.
-  // A reference is "known" when the attribute is defined ANYWHERE in the tree — in a
-  // parent/including file OR in an included file — so this uses the index's
-  // project-wide `attributes` view, not the position-aware resolved scope (which omits a descendant's
-  // definitions). Recomputed when the index rebuilds.
-  const knownAttributeNames = (): ReadonlySet<string> => {
-    const index = projectIndexAccessor();
-    return index?.attributes ? toLowercaseNames(index.attributes) : new Set<string>();
-  };
+  // A reference is "known" when some file of the document sets the attribute, above or below, under
+  // whatever condition.
+  const knownAttributeNames = (): ReadonlySet<string> => projectIndexAccessor()?.names ?? NO_NAMES;
   const projectIndex = projectIndexAccessor();
   const crossDocumentNamesReference = useRef<ReadonlySet<string>>(knownAttributeNames());
   // The spell and grammar checkers read these names too (a redefined built-in is not its built-in
@@ -554,7 +538,8 @@ export function useEditorMount({
     // DOM-level handlers + Ctrl+click hover tooltip. Each closes over a live ref accessor so it
     // always observes the latest prop without rebinding (see editor-dom-handlers.ts).
     const lineClickHandler = createLineClickHandler(() => onLineClickReference.current);
-    const fileDropHandler = createFileDropHandler(currentFilePath, currentAttributes);
+    const imagesFolder = folderForImages(projectIndexAccessor);
+    const fileDropHandler = createFileDropHandler(currentFilePath, imagesFolder);
     const ctrlClickTooltip = createCtrlClickTooltip(projectIndexAccessor);
 
     const state = EditorState.create({
@@ -590,12 +575,12 @@ export function useEditorMount({
         getIncludePaths: () => includePathsReference.current,
         getImagePaths: () => imagePathsReference.current,
         getCurrentFilePath: currentFilePath,
-        getCurrentAttributes: currentAttributes,
+        getImagesFolder: imagesFolder,
         getInheritedAttributes: () => inheritedAttributesReference.current,
         getCrossDocumentAttributeNames: () => crossDocumentNamesReference.current,
         getRegionStartScope: () => {
           const index = projectIndexAccessor();
-          return index ? index.regionStart(index.activeFileId) : withRenderGating(inheritedAttributesReference.current);
+          return index ? (index.book.startOf(index.activeFileId)?.parser ?? index.book.startOfBook) : withRenderGating(inheritedAttributesReference.current);
         },
         projectIndexAccessor,
         collabActive,
@@ -967,11 +952,11 @@ export function useEditorMount({
   // re-renders on every edit, so a newly added or removed `include::` shows up promptly) and only while
   // the cross-file pass is actually wanted, so a panel scoped to this file never walks the tree at all.
   const documentScopeWanted = grammarActive && lintScope === 'whole-document';
-  const includeTree = documentScopeWanted ? projectIndexAccessor()?.tree : undefined;
+  const filesOfDocument = documentScopeWanted ? projectIndexAccessor()?.files : undefined;
   // With the files the document only shows in a listing, which are not checked.
-  const includeTreeSignature = includeTree === undefined
+  const includeTreeSignature = filesOfDocument === undefined
     ? ''
-    : `${includeTree.nodes.join('|')}\n${includeTree.verbatimNodes.join('|')}`;
+    : `${filesOfDocument.files.join('|')}\n${[...filesOfDocument.examples].join('|')}`;
 
   // What is ignored in the other files, as a value an effect can depend on: the lists are built anew with
   // each issue ignored in the open file, which says nothing about the others.
@@ -1010,7 +995,7 @@ export function useEditorMount({
     // the open file is not in it, the main document is not the document being edited, and "whole
     // document" has no larger document to mean — say so rather than silently checking this file twice.
     const openFileId = index.activeFileId;
-    const nodes = index.tree.nodes;
+    const { files: nodes, examples } = index.files;
     const reveal = (issue: IncludedFileIssue): void => {
       onNavigateToXrefReference.current?.({
         fileId: issue.fileId,
@@ -1028,7 +1013,7 @@ export function useEditorMount({
     const files: IncludedFile[] = [];
     for (const fileId of nodes) {
       // Source code or a sample in a listing is no writing.
-      if (fileId === openFileId || index.tree.verbatimNodes.includes(fileId)) continue;
+      if (fileId === openFileId || examples.has(fileId)) continue;
       const path = index.pathOf(fileId);
       const content = index.getContent(fileId);
       if (path === null || content === null) continue; // not fetched yet — a later pass picks it up

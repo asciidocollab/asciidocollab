@@ -34,7 +34,7 @@ let [lastText, lastBreaks]: [string, readonly number[]] = ['', []];
 
 function breaksIn(text: string): readonly number[] {
   // Another line with the same text is remembered too, as it takes a look at all characters to see that it is the same.
-  if (lastText !== text) lastBreaks = [...text.matchAll(/\r/g)].map(({ index }) => index);
+  if (lastText !== text) lastBreaks = text.includes('\r') ? [...text.matchAll(/\r/g)].map(({ index }) => index) : [];
   lastText = text;
   return lastBreaks;
 }

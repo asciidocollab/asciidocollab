@@ -3,24 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ContentChangedEventDto, FileTreeEventDto } from '@asciidocollab/shared';
 import {
-  KnownFiles,
   makeIncludeResolver,
   projectSymbolIndexInSteps,
   type ProjectSymbolIndex,
 } from '@/lib/codemirror/asciidoc-symbol-index';
 import { Access, Fetched, type Loaded } from '@/lib/codemirror/fetched';
 import { buildFilePathIndex, type FilePathIndex } from '@/lib/codemirror/file-path-index';
+import { BookReadings } from '@/lib/codemirror/book-readings';
 import { fetchReachableContent } from '@/lib/codemirror/include-tree-fetcher';
 import { IndexRuns } from '@/lib/codemirror/index-runs';
-import { renderGatingAttributes } from '@asciidocollab/asciidoc-core';
-import { RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES } from '@/lib/asciidoc/render-intrinsics';
+import { ReadingStore } from '@/lib/codemirror/reading-store';
 import { withPauses } from '@/lib/steps';
 import { getDocumentContent } from '@/lib/api/file-content';
 import { fetchProjectFileTree } from '@/lib/api/file-tree';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
 
-/** Shared, stable empty scope returned before the index has built (avoids a new identity per call). */
-const EMPTY_RESOLVED_SCOPE: ReadonlyMap<string, string> = new Map();
+const NO_OPTIONS: ReadonlyMap<string, string> = new Map();
 
 /** No paths, as long as the project's file tree is not known. */
 const NO_PATHS: FilePathIndex = { pathById: new Map(), idByPath: new Map() };
@@ -90,7 +88,7 @@ interface UseProjectSymbolIndexOptions {
   /**
    * The project's render options as attribute values (lowercase name → value, without the `@`
    * soft-default marker). They are what every document starts from, so an `image::` target resolves
-   * under the project's `imagesdir` where no document line sets one. A change applies without a rebuild.
+   * under the project's `imagesdir` where no document line sets one. A change makes another index.
    */
   projectAttributes?: ReadonlyMap<string, string>;
 }
@@ -109,17 +107,11 @@ interface UseProjectSymbolIndexResult {
    */
   getFiles: () => Record<string, string>;
   /**
-   * The resolved cross-document attribute scope for a file: the attributes it inherits from the
-   * documents that include it (its ancestors along the include path from the root) merged with its
-   * own definitions, with the file's own winning. This is the scope the editor uses to decide which
-   * `{name}` references resolve cross-document and should highlight as known. Empty
-   * before the index has built or when the file is unreachable from the root.
+   * Whether the project has a file, as far as its list of files is known. A new index comes with a newer list.
    *
-   * @param fileId - Identifier of the file whose resolved scope is wanted.
-   * @param renderer - The attributes a renderer sets itself, when the scope is for it to start from.
-   * @returns The resolved attribute map (lowercase name → value); empty when none.
+   * @param path - A project-relative path.
    */
-  resolvedScopeOf: (fileId: string, renderer?: ReadonlyMap<string, string>) => ReadonlyMap<string, string>;
+  hasFile: (path: string) => boolean;
   /**
    * Force a full rebuild from the server, discarding the cached file contents and
    * tree. This is needed after an operation that rewrites persisted content
@@ -139,13 +131,6 @@ interface UseProjectSymbolIndexResult {
    */
   loadDocument: () => Promise<DocumentLoad>;
   /**
-   * Looks up the file node id for a project-relative path (reverse of pathOf).
-   *
-   * @param path - Project-relative path.
-   * @returns The file node id, or null when the path is not in the tree.
-   */
-  fileIdForPath: (path: string) => string | null;
-  /**
    * Counter that increments whenever a reachable non-open file's content changes (a collaborator's
    * live edit or save, delivered as a `content-changed` SSE frame). Consumers include this in
    * useMemo/useEffect dependency arrays to recompute derived views (assembled outline, highlighting,
@@ -157,8 +142,7 @@ interface UseProjectSymbolIndexResult {
 /**
  * Build and maintain the cross-file AsciiDoc symbol index for the editor.
  *
- * Fetches each file reachable from the root through the cycle-guarded include walk
- * exactly once (`Fetched`, with capped concurrency) so a single
+ * Fetches each file the page or the PDF is made of exactly once (`Fetched`, with capped concurrency) so a single
  * open/refresh of an N-file tree issues at most N content reads. `IndexRuns` decides when: shortly after a
  * change, one run at a time, and at once when the root (main-file) changes. Until a newer text is
  * here the older one stays. The open file's live content is laid over it, so the index reflects in-progress edits.
@@ -176,11 +160,9 @@ export function useProjectSymbolIndex({
   rootFileId,
   openFileId,
   liveContent,
-  projectAttributes = EMPTY_RESOLVED_SCOPE,
+  projectAttributes = NO_OPTIONS,
 }: UseProjectSymbolIndexOptions): UseProjectSymbolIndexResult {
   const [index, setIndex] = useState<ProjectSymbolIndex | null>(null);
-  // Read by the built index each time it is asked for a scope, so a changed render option applies to
-  // the index already built.
   const projectAttributesReference = useRef(projectAttributes);
   projectAttributesReference.current = projectAttributes;
   const indexReference = useRef<ProjectSymbolIndex | null>(null);
@@ -190,21 +172,12 @@ export function useProjectSymbolIndex({
 
   const fetched = useMemo(() => fetchedFrom(projectId), [projectId]);
   const { texts, trees } = fetched;
-  const known = useMemo(() => new KnownFiles(), [projectId]);
+  const store = useMemo(() => new ReadingStore(), [projectId]);
   const runs = useRef(NO_RUNS);
   /** How many wait for all files, for an export or after a rename. */
   const documentLoads = useRef(0);
   /** What `reachableDocVersion` has announced, or null when a change is to be announced in any case. */
   const announced = useRef<string | null>('');
-  // Memoises resolved scopes per (index identity, renderer, fileId): `effectiveAttributes` builds a fresh Map on
-  // every call, so without this cache `resolvedScopeOf(fileId)` would return a new identity each render
-  // and the editor's `[resolvedScope]` effect would re-dispatch CodeMirror effects + re-publish the
-  // outline on every parent re-render (keystroke/cursor move). Invalidated whenever the index rebuilds.
-  const scopeCache = useRef<{ index: ProjectSymbolIndex | null; byRenderer: Map<ReadonlyMap<string, string> | undefined, Map<string, ReadonlyMap<string, string>>> }>({
-    index: null,
-    byRenderer: new Map(),
-  });
-
   // Hold the live overlay in a ref so a rebuild reads the latest text without re-subscribing.
   /** The text the open file had at the last notice of a change to it, or when its editor had one for the first time. */
   const shownText = useRef(liveContent ?? null);
@@ -275,10 +248,14 @@ export function useProjectSymbolIndex({
 
     const asked: string[] = [];
     const wanted = new Set<string>();
+    const renderOptions = projectAttributesReference.current;
+    const pathOf = (id: string): string | null => pathById.get(id) ?? null;
     const completed = await fetchReachableContent({
-      rootFileId: root,
-      readContent,
-      resolveInclude,
+      // Those of both renders, which open other conditions.
+      findFiles: async () => {
+        const found = await withPauses(new BookReadings({ getContent: readContent, resolveInclude, pathOf, renderOptions }, root, store).filesInSteps(), signal);
+        return found?.files ?? null;
+      },
       needs: (id) => {
         if (isInEditor(id)) return false;
         wanted.add(id);
@@ -289,10 +266,6 @@ export function useProjectSymbolIndex({
         return texts.fetch(ids, signal);
       },
       signal,
-      // Both renders read the files the index answers for (the PDF's image scopes too), each opening the
-      // regions it opens with the project's render options.
-      gatingSeeds: [RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES]
-        .map((intrinsics) => renderGatingAttributes(intrinsics, projectAttributesReference.current)),
     });
     if (!completed) return null;
 
@@ -303,11 +276,11 @@ export function useProjectSymbolIndex({
       read.set(fileId, content ?? null);
       return content ?? null;
     };
-    const steps = projectSymbolIndexInSteps(root, readOnce, resolveInclude, root, (id) => pathById.get(id) ?? null, () => projectAttributesReference.current, known);
+    const steps = projectSymbolIndexInSteps({ rootFileId: root, getContent: readOnce, resolveInclude, pathOf, renderOptions }, store);
     const project = await withPauses(steps, signal);
     if (project === null) return null;
     // The next key goes on from the book as it is now.
-    known.readings.forget('open');
+    store.forget('open');
     const { id: openId, text: openText } = liveOverlay.current;
     if (openId !== null && openText !== null) await withPauses(readOpenFile(project, openId, openText), signal);
     if (signal.aborted) return null;
@@ -329,7 +302,7 @@ export function useProjectSymbolIndex({
     if (asked.some((id) => texts.needs(id))) runs.current.ask();
     const times = [texts.nextTry(wanted), trees.nextTry([projectId])].filter((time) => time !== null);
     return times.length === 0 ? null : Math.min(...times);
-  }, [projectId, rootFileId, readContent, texts, trees, pathsNow, known]);
+  }, [projectId, rootFileId, readContent, texts, trees, pathsNow, store]);
 
   const buildReference = useRef(build);
   buildReference.current = build;
@@ -431,7 +404,7 @@ export function useProjectSymbolIndex({
       textChanged(fileNodeId);
       if (fileNodeId === liveOverlay.current.id && liveOverlay.current.text !== null) return;
       const built = indexReference.current;
-      if (built && !built.tree.nodes.includes(fileNodeId)) return;
+      if (built && !built.files.files.includes(fileNodeId)) return;
       announced.current = null;
       runs.current.ask();
     },
@@ -454,7 +427,7 @@ export function useProjectSymbolIndex({
     const fileListRead = trees.get(projectId) !== null && !trees.hasFailed(projectId);
     if (!isComplete) return { unreadable: [], fileListRead, filePaths: pathsNow().pathById, incomplete: true };
     const { id: openId, text: openText } = liveOverlay.current;
-    const unreadable = (indexReference.current?.tree.nodes ?? [])
+    const unreadable = (indexReference.current?.files.files ?? [])
       // An older text is known of one that could not be read now, which an export must not take for the present one.
       .filter((id) => !(id === openId && openText !== null) && (texts.get(id) === null || texts.hasFailed(id)))
       .map((id) => pathsNow().pathById.get(id) ?? id);
@@ -469,29 +442,6 @@ export function useProjectSymbolIndex({
   }, [allChanged, loadDocument]);
 
   const getIndex = useCallback(() => indexReference.current, []);
-  // The resolved cross-document scope (inherited from ancestors + the file's own definitions, the
-  // file's own winning) drives the editor's known-vs-unknown `{name}` highlighting.
-  // `effectiveAttributes` already composes inheritance with the file's own entries — the same
-  // result `resolveAttributeScope` produces against the project main file as root. The result is
-  // cached per (index, renderer, fileId) so the returned Map keeps a STABLE identity across renders until the
-  // index rebuilds — otherwise the editor re-runs its `[resolvedScope]` effect on every render.
-  const resolvedScopeOf = useCallback((fileId: string, renderer?: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
-    const current = indexReference.current;
-    if (current === null) return EMPTY_RESOLVED_SCOPE;
-    const cache = scopeCache.current;
-    if (cache.index !== current) {
-      cache.index = current;
-      cache.byRenderer = new Map();
-    }
-    const byFile = cache.byRenderer.get(renderer) ?? new Map<string, ReadonlyMap<string, string>>();
-    cache.byRenderer.set(renderer, byFile);
-    let scope = byFile.get(fileId);
-    if (scope === undefined) {
-      scope = current.effectiveAttributes(fileId, renderer);
-      byFile.set(fileId, scope);
-    }
-    return scope;
-  }, []);
   const getFiles = useCallback((): Record<string, string> => {
     const files: Record<string, string> = {};
     for (const [id, path] of pathsNow().pathById) {
@@ -500,18 +450,14 @@ export function useProjectSymbolIndex({
     }
     return files;
   }, [readContent, pathsNow]);
-  const fileIdForPath = useCallback(
-    (path: string): string | null => pathsNow().idByPath.get(path) ?? null,
-    [pathsNow],
-  );
+  const hasFile = useCallback((path: string): boolean => pathsNow().idByPath.has(path), [pathsNow]);
   return {
     index,
     getIndex,
     getFiles,
-    resolvedScopeOf,
+    hasFile,
     refresh,
     loadDocument,
-    fileIdForPath,
     reachableDocVersion: reachableDocumentVersion,
   };
 }
