@@ -28,8 +28,8 @@
     "@fastify/session": "^11.1.2",
     "@fastify/swagger": "^9.8.1",
     "@fastify/swagger-ui": "^6.1.1",
-    "@prisma/adapter-pg": "^7.9.1",
-    "@prisma/client": "^7.9.1",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "archiver": "^8.0.0",
     "argon2": "^0.45.1",
     "convict": "^6.2.5",
@@ -52,6 +52,6 @@
     "@types/pg": "^8.20.4",
     "jest": "^30.5.2",
     "testcontainers": "^12.2.3",
-    "ts-jest": "^29.4.12"
+    "ts-jest": "^29.4.16"
   }
 }

@@ -77,7 +77,8 @@ if (DOCBLOCK_EXCLUDED.length > 0) {
 // matching inside Stryker's sandbox copy, where the absolute prefix differs.
 // Suites that read a real asset from OUTSIDE this package by a path relative to the package root
 // (`packages/asciidoc-pdf/assets/fonts/*.woff2`, the generated print-highlight CSS, the hljs language
-// map, the license check in `scripts/lib` at the repository root). Stryker runs from `.stryker-tmp/sandbox-XXXX/`, which holds apps/web only, so those paths
+// map, the license check in `scripts/lib` at the repository root, the themes kept in the
+// repository, the ESLint config at its root). Stryker runs from `.stryker-tmp/sandbox-XXXX/`, which holds apps/web only, so those paths
 // resolve inside the sandbox and the reads fail with ENOENT — taking the whole dry run down with them.
 //
 // None of them exercises anything in either mutate glob, so dropping them costs no kill signal for the mutated files. Listed explicitly
@@ -85,7 +86,13 @@ if (DOCBLOCK_EXCLUDED.length > 0) {
 // the same reason the docblock exclusions are.
 const SANDBOX_UNREACHABLE_ASSET_TESTS = [
   'tests/lib/print-preview/font-metrics.test.ts',
+  'tests/lib/theme-editing/plan-theme-edit.files.test.ts',
+  'tests/lib/theme-editing/project-fonts.test.ts',
   'tests/lib/third-party-notices.test.ts',
+  'tests/lint/no-inline-config-rule.test.ts',
+  'tests/lint/no-skipped-tests-rule.test.ts',
+  'tests/lint/slow-regex-rule.test.ts',
+  'tests/lint/ui-consistency-rules.test.ts',
   'tests/playwright-config-contract.test.ts',
   'tests/styles/print-highlight-generated.test.ts',
   'tests/workers/hljs-language-map.test.ts',
