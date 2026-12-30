@@ -244,6 +244,35 @@ describe('useEditorMount check-scope wiring', () => {
     });
   });
 
+  test('re-checks the other files when what is ignored in them changes, also when it is as many as before', async () => {
+    const issue = { rule: 'SpellCheck', text: 'wrold', before: 'Another', after: 'appears.' };
+    const ignoring = (fileId: string): MountOptions =>
+      grammarOptions({ lintScope: 'whole-document', fileNodeId: OPEN_FILE, ignoredIssues: new Map([[fileId, [issue]]]) });
+    let utilities!: ReturnType<typeof render>;
+    act(() => {
+      utilities = render(<Harness options={ignoring('chapters/old.adoc')} />);
+    });
+    await settle();
+    clientCalls.texts.length = 0;
+
+    // The same list again is nothing new.
+    act(() => {
+      utilities.rerender(<Harness options={ignoring('chapters/old.adoc')} />);
+    });
+    await settle();
+    expect(clientCalls.texts).toEqual([]);
+
+    act(() => {
+      utilities.rerender(<Harness options={ignoring(CHAPTER)} />);
+    });
+    await settle();
+    expect(clientCalls.texts).toContain('Another wrold appears.');
+
+    act(() => {
+      utilities.unmount();
+    });
+  });
+
   test('switching back to "This file" drops the other files again', async () => {
     let utilities!: ReturnType<typeof render>;
     act(() => {

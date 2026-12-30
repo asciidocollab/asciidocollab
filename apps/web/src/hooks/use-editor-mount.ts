@@ -1,7 +1,7 @@
 'use client';
 import { withRenderGating } from '@/lib/asciidoc/region-scope';
 import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { EditorState, Compartment, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { refreshHeadingLevelsEffect } from '@/lib/codemirror/asciidoc-heading-levels';
@@ -1035,9 +1035,12 @@ export function useEditorMount({
     ? (projectIndexAccessor()?.tree.nodes.join('|') ?? '')
     : '';
 
-  // Issues are only ignored in the open file, so the others' lists change by loading alone, and a count tells.
-  const ignoredCount = [...ignoredIssues.values()].reduce((count, issues) => count + issues.length, 0);
-  const otherFilesIgnoredCount = ignoredCount - (openFileIgnoredIssues?.length ?? 0);
+  // What is ignored in the other files, as a value an effect can depend on: the lists are built anew with
+  // each issue ignored in the open file, which says nothing about the others.
+  const otherFilesIgnored = useMemo(
+    () => JSON.stringify([...ignoredIssues].filter(([fileId]) => fileId !== fileNodeId)),
+    [ignoredIssues, fileNodeId],
+  );
 
   // "Whole document" scope: check the other files of the open file's `include::` tree and publish the
   // result to the Writing panel. It deliberately does NOT run on the local user's keystrokes — those
@@ -1141,7 +1144,7 @@ export function useEditorMount({
     return () => {
       cancelled = true;
     };
-  }, [documentScopeWanted, includeTreeSignature, renameRefreshNonce, namesVersion, otherFilesIgnoredCount]);
+  }, [documentScopeWanted, includeTreeSignature, renameRefreshNonce, namesVersion, otherFilesIgnored]);
 
   // Leave nothing behind for the next editor: the panel's cross-file list belongs to this mount.
   useEffect(() => resetDocumentScope, []);
