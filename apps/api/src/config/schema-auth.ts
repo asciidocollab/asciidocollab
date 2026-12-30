@@ -1,4 +1,5 @@
 import type convict from 'convict';
+import { DEFAULT_MAILS } from './mail-defaults';
 
 /** Authentication, session, password, rate-limit, email, and breach-check configuration. */
 export interface AuthConfig {
@@ -446,13 +447,13 @@ export const authSchema: convict.Schema<AuthConfig> = {
     subject: {
       doc: 'Subject line for user invitation emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] You have been invited',
+      default: 'You are invited to AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_INVITATION_SUBJECT',
     },
     htmlTemplate: {
       doc: 'HTML body for invitation email. Use {token} and {invitedBy} placeholders.',
       format: String,
-      default: '<p>You have been invited by {invitedBy}. <a href="{frontendUrl}/accept-invite?token={token}">Click here to accept.</a></p>',
+      default: DEFAULT_MAILS.invitation,
       env: 'ASCIIDOCOLLAB_AUTH_INVITATION_HTML_TEMPLATE',
     },
     rateLimitMax: {
@@ -478,25 +479,25 @@ export const authSchema: convict.Schema<AuthConfig> = {
     subject: {
       doc: 'Subject line for email verification emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] Verify your email address',
+      default: 'Confirm your email address for AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_SUBJECT',
     },
     htmlTemplate: {
       doc: 'HTML body for email verification. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Confirm your email address</a> with the password you chose when you registered.</p><p>You did not register? Then you can ignore this email.</p>',
+      default: DEFAULT_MAILS.confirmAddress,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_HTML_TEMPLATE',
     },
     resendSubject: {
       doc: 'Subject line for resend verification emails.',
       format: String,
-      default: '[ASCIIDOCOLLAB] Resend: Verify your email address',
+      default: 'Confirm your email address for AsciiDoCollab',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_SUBJECT',
     },
     resendHtmlTemplate: {
       doc: 'HTML body for resend verification email. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Confirm your email address</a> with the password you chose when you registered.</p><p>You did not register? Then you can ignore this email.</p>',
+      default: DEFAULT_MAILS.confirmAddress,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_HTML_TEMPLATE',
     },
     rateLimitMax: {
@@ -581,49 +582,49 @@ export const authSchema: convict.Schema<AuthConfig> = {
         subject: {
           doc: 'Subject line for password reset request email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Password Reset Request',
+          default: 'Reset your AsciiDoCollab password',
         },
         html: {
           doc: 'HTML body for password reset request email. Use {token} and {frontendUrl} placeholders.',
           format: String,
-          default: '<p>Click <a href="{frontendUrl}/reset-password?token={token}">here</a> to reset your password.</p>',
+          default: DEFAULT_MAILS.resetPassword,
         },
       },
       passwordChanged: {
         subject: {
           doc: 'Subject line for password changed notification email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Password Changed',
+          default: 'Your AsciiDoCollab password was changed',
         },
         html: {
-          doc: 'HTML body for password changed notification email.',
+          doc: 'HTML body for password changed notification email. Use {frontendUrl} placeholder.',
           format: String,
-          default: '<p>Your password has been changed. If you did not make this change, please contact support immediately.</p>',
+          default: DEFAULT_MAILS.passwordChanged,
         },
       },
       emailChangeRequest: {
         subject: {
           doc: 'Subject line for email change confirmation email.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Confirm your email address change',
+          default: 'Confirm your new email address for AsciiDoCollab',
         },
         html: {
           doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders. The page behind the link asks for the password.',
           format: String,
-          default: '<p><a href="{frontendUrl}/email-confirm?token={token}">Confirm your new email address</a> with the password of your account.</p><p>You did not ask for this? Then you can ignore this email.</p>',
+          default: DEFAULT_MAILS.confirmNewAddress,
         },
       },
       emailChangeNotice: {
         subject: {
           doc: 'Subject line for the notice to the old address when an email change is asked for.',
           format: String,
-          default: '[ASCIIDOCOLLAB] Somebody asked to change your email address',
+          default: 'Somebody asked to change your AsciiDoCollab email address',
           env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_SUBJECT',
         },
         html: {
           doc: 'HTML body for the notice to the old address when an email change is asked for. Use {frontendUrl} placeholder. It cannot name the new address.',
           format: String,
-          default: '<p>Somebody who is signed in to your account and knows its password asked to change its email address. The change takes effect once it is confirmed from the new address.</p><p>Was it you? Then there is nothing to do here.</p><p>It was not you? <a href="{frontendUrl}/forgot-password">Reset your password</a> now. This cancels the change and signs everybody out of your account.</p>',
+          default: DEFAULT_MAILS.addressChangeRequested,
           env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGE_NOTICE_HTML_TEMPLATE',
         },
       },
@@ -631,13 +632,13 @@ export const authSchema: convict.Schema<AuthConfig> = {
         subject: {
           doc: 'Subject line for the notice to the old address once an email change is confirmed.',
           format: String,
-          default: '[ASCIIDOCOLLAB] The email address of your account was changed',
+          default: 'Your AsciiDoCollab email address was changed',
           env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_SUBJECT',
         },
         html: {
           doc: 'HTML body for the notice to the old address once an email change is confirmed. Use {frontendUrl} placeholder.',
           format: String,
-          default: '<p>Your account now has another email address. This one no longer works for signing in or for resetting the password.</p><p>Was it you? Then there is nothing to do here.</p><p>It was not you? Contact the administrator of {frontendUrl} now. A password reset cannot help you any more.</p>',
+          default: DEFAULT_MAILS.addressChanged,
           env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CHANGED_NOTICE_HTML_TEMPLATE',
         },
       },

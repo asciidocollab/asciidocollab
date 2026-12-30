@@ -37,8 +37,9 @@ function buildTestServer(stubs: MailStubs = {}, wrongPasswords = 100) {
     auth: {
       passwordChange: { rateLimitMax: 100, rateLimitWindow: 60_000 },
       password: { historyDepth: 3 },
-      email: { templates: { passwordChanged: { subject: 'changed', html: '<p>changed</p>' } } },
+      email: { templates: { passwordChanged: { subject: 'changed', html: '<p>changed at {frontendUrl}</p>' } } },
     },
+    api: { frontendUrl: 'https://docs.example.com' },
     failedSignIn: { coalesceWindowMinutes: 60 },
   });
   decorateApp(app, 'agent', { endAgentGrant: { revokeAllForUser: jest.fn().mockResolvedValue([]) } });
@@ -136,7 +137,7 @@ describe('POST /auth/password/change (unit)', () => {
       const response = await change(app);
 
       expect(response.statusCode).toBe(200);
-      expect(send).toHaveBeenCalledWith('reader@example.com', 'changed', '<p>changed</p>');
+      expect(send).toHaveBeenCalledWith('reader@example.com', 'changed', '<p>changed at https://docs.example.com</p>');
       expect(logLines).toEqual([]);
     });
 

@@ -108,6 +108,17 @@ describe('SmtpRegistrationInvitationNotifier', () => {
       expect(html).toContain('<p>Mallory {token} invited you.</p>');
     });
 
+    test('shows an inviter name as the text it is, whatever characters it has', async () => {
+      const emailSender = createEmailSender();
+      const notifier = new SmtpRegistrationInvitationNotifier(emailSender, SUBJECT, HTML_TEMPLATE);
+
+      await notifier.sendInvitation(Email.create('invitee@example.com'), 'inv-tok-42', `<b>"Ada"</b> & O'Neil $&`);
+
+      expect(emailSender.send.mock.calls[0][2]).toContain(
+        '<p>&lt;b&gt;&quot;Ada&quot;&lt;/b&gt; &amp; O&#39;Neil $&amp; invited you.</p>',
+      );
+    });
+
     test('leaves a template without placeholders untouched', async () => {
       const emailSender = createEmailSender();
       const notifier = new SmtpRegistrationInvitationNotifier(

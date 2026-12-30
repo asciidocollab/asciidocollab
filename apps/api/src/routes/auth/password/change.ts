@@ -3,6 +3,7 @@ import { UserId, ChangePasswordUseCase } from '@asciidocollab/domain';
 import { withPasswordAttempt } from '../../../lib/password-attempts';
 import { buildPasswordPolicy } from '../../../services/password-policy';
 import { requestContextFrom } from '../../../lib/request-context';
+import { withFrontendUrl } from '../../../lib/mail-template';
 import { requestLogger } from '../../../lib/request-logger';
 import '../../../types/session';
 import type { ChangePasswordDto, AuthSuccessResponseDto, AuthErrorResponseDto } from '@asciidocollab/shared';
@@ -20,7 +21,7 @@ async function announcePasswordChange(request: FastifyRequest, userId: UserId): 
   try {
     const user = await repos.user.findById(userId);
     if (!user) return;
-    const { subject, html } = config.auth.email.templates.passwordChanged;
+    const { subject, html } = withFrontendUrl(config.auth.email.templates.passwordChanged, config.api.frontendUrl);
     await services.emailSender.send(user.email.value, subject, html);
   } catch (error) {
     request.log.error(

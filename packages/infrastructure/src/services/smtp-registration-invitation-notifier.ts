@@ -1,5 +1,15 @@
 import type { EmailSender, RegistrationInvitationNotifier, Email } from '@asciidocollab/domain';
 
+/** Makes a text that a person entered safe to put into HTML. */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 /** SMTP-backed implementation of the `RegistrationInvitationNotifier` interface. */
 export class SmtpRegistrationInvitationNotifier implements RegistrationInvitationNotifier {
   /** Creates a new SmtpRegistrationInvitationNotifier with its email template. */
@@ -9,11 +19,11 @@ export class SmtpRegistrationInvitationNotifier implements RegistrationInvitatio
     private readonly htmlTemplate: string,
   ) {}
 
-  /** Sends the invitation email with the token and inviter name interpolated. */
+  /** Sends the invitation email with the token and inviter name interpolated; the name cannot add markup to it. */
   async sendInvitation(recipientEmail: Email, rawToken: string, invitedBy: string): Promise<void> {
     const html = this.htmlTemplate
       .replaceAll('{token}', rawToken)
-      .replaceAll('{invitedBy}', invitedBy);
+      .replaceAll('{invitedBy}', () => escapeHtml(invitedBy));
     await this.emailSender.send(recipientEmail.value, this.subject, html);
   }
 }

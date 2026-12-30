@@ -22,17 +22,12 @@ import {
   createWebhookProviderAdapterRegistry,
   MagicByteMediaTypeSniffer,
   StrictSvgValidator,
-  type MailTemplate,
 } from '@asciidocollab/infrastructure';
 import type { EmailSender, UploadContentChecks } from '@asciidocollab/domain';
 import type { getConfig } from '../config';
 import { GitCredentialRenewal } from '../lib/git-credential-renewal';
+import { withFrontendUrl } from '../lib/mail-template';
 import type { AppContainer } from '..';
-
-/** Fills the address of the web app into the body of a mail. */
-function withFrontendUrl(template: MailTemplate, frontendUrl: string): MailTemplate {
-  return { subject: template.subject, html: template.html.replaceAll('{frontendUrl}', frontendUrl) };
-}
 
 /** Inputs required to construct the domain service container. */
 export interface CreateServicesInput {

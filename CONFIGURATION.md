@@ -189,7 +189,8 @@ takes at most that many entries per session and window, right or wrong; reaching
 
 The old address is told twice: when the change is asked for, and when it is confirmed. Each mail says what to do if it
 was somebody else. The first one never names the new address, because it is also sent when that address belongs to
-another account. You can replace the texts; `{frontendUrl}` stands for the address of the web app:
+another account. You can replace the subject and the whole HTML of both mails; `{frontendUrl}` stands for the address of
+the web app:
 
 | Variable                                                | Mail                                             |
 |---------------------------------------------------------|--------------------------------------------------|
