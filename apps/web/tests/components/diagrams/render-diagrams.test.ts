@@ -39,7 +39,7 @@ describe('renderDiagrams', () => {
 
     const result = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B');
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B', undefined);
     expect(result.rendered).toBe(1);
     expect(result.warnings).toHaveLength(0);
 
@@ -49,13 +49,23 @@ describe('renderDiagrams', () => {
     expect(placeholder.querySelector('.adc-diagram-source')?.textContent).toBe('graph TD; A-->B');
   });
 
+  it('hands over the theme that a diagram asks for', async () => {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-theme="forest">graph TD; A</div>';
+    const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A', 'forest');
+  });
+
   it('renders a graphviz placeholder to SVG', async () => {
     const container = makePlaceholder('graphviz', 'digraph { a -> b }');
     const renderGraphviz = jest.fn().mockResolvedValue(okSvg('graphviz'));
 
     const result = await renderDiagrams(container, { renderGraphviz });
 
-    expect(renderGraphviz).toHaveBeenCalledWith('digraph { a -> b }');
+    expect(renderGraphviz).toHaveBeenCalledWith('digraph { a -> b }', undefined);
     expect(result.rendered).toBe(1);
     expect(container.querySelector('.adc-diagram svg')).not.toBeNull();
   });
@@ -117,7 +127,7 @@ describe('renderDiagrams', () => {
     placeholder.textContent = 'graph TD; A-->C'; // what patching an edited diagram leaves behind
     const second = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenNthCalledWith(2, 'graph TD; A-->C');
+    expect(renderMermaid).toHaveBeenNthCalledWith(2, 'graph TD; A-->C', undefined);
     expect(second).toMatchObject({ rendered: 1, preserved: 0 });
     expect(placeholder.querySelectorAll('svg')).toHaveLength(1);
   });
@@ -371,7 +381,7 @@ describe('renderDiagrams', () => {
 
     const result = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B');
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B', undefined);
     expect(result.rendered).toBe(1);
     expect(placeholder.dataset.diagramFailed).toBeUndefined();
   });

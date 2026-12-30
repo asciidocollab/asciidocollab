@@ -84,6 +84,8 @@ export interface MermaidPrerendererDeps {
 export interface MermaidPrerenderRun {
   /** Aborts the run promptly at the next slice boundary; an aborted run emits nothing. */
   readonly signal?: AbortSignal;
+  /** The attributes the document starts with; the same ones the worker renders it with. */
+  readonly attributes?: Readonly<Record<string, string>>;
 }
 
 /** A coalescing mermaid pre-pass: each invocation supersedes any still-in-flight one. */
@@ -146,7 +148,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
     const signal = run?.signal;
     const isStale = (): boolean => token !== latestToken || signal?.aborted === true;
 
-    const blocks = detectRenderableBlocks(text).filter(
+    const blocks = detectRenderableBlocks(text, run?.attributes).filter(
       (block) => block.category === 'diagram' && block.notation === MERMAID_NOTATION,
     );
 

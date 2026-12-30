@@ -82,8 +82,8 @@ export interface RenderDiagramsResult {
   warnings: DiagramWarning[];
 }
 
-/** A native on-screen renderer for one engine: inert source string → SVG markup string. */
-export type DiagramRenderer = (source: string) => Promise<string>;
+/** A native on-screen renderer for one engine: inert source string → SVG markup string. Only mermaid has themes. */
+export type DiagramRenderer = (source: string, theme?: string) => Promise<string>;
 
 /**
  * The injectable engine seams. Each renderer turns an inert source string into an SVG string; the
@@ -119,9 +119,9 @@ const MERMAID_RENDER_ID = 'adc-diagram-mermaid-render';
 let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
-const defaultRenderMermaid: DiagramRenderer = (source) => {
+const defaultRenderMermaid: DiagramRenderer = (source, theme) => {
   mermaidRenderSequence += 1;
-  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig());
+  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig(theme));
 };
 
 /** Drives the real Vega engine (via its remote-blocking shim); only runnable in a browser/worker. */
@@ -369,7 +369,7 @@ export async function renderDiagrams(
     }
 
     try {
-      const svg = await renderer(source);
+      const svg = await renderer(source, placeholder.dataset.diagramTheme);
       injectRendered(placeholder, source, resolved.sanitizeSvg(svg));
       rendered += 1;
     } catch (error) {

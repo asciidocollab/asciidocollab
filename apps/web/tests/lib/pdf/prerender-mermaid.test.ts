@@ -89,6 +89,22 @@ describe('createMermaidPrerenderer', () => {
     expect(result.assets[0].sourceHash).toBe(expectedHash);
   });
 
+  it('draws a diagram with the theme that the document starts with', async () => {
+    const themes: unknown[] = [];
+    const mermaidRenderer: MermaidRenderer = async ({ theme }) => {
+      themes.push(theme);
+      return '<svg></svg>';
+    };
+    const prerenderer = createMermaidPrerenderer({ mermaidRenderer, scheduleIdle: runNow });
+    const attributes = { 'mermaid-theme': 'forest' };
+
+    const { assets } = await prerenderer.prerender(MIXED_DOCUMENT, { attributes });
+    const plain = await prerenderer.prerender(MIXED_DOCUMENT);
+
+    expect(themes).toEqual(['forest', undefined]);
+    expect(assets[0].sourceHash).not.toBe(plain.assets[0].sourceHash);
+  });
+
   it('renders deterministically: identical source yields byte-identical assets', async () => {
     const prerenderer = createMermaidPrerenderer({
       mermaidRenderer: fakeRenderer,

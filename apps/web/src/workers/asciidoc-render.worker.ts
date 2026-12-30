@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes } from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidThemeFinder } from '@asciidocollab/asciidoc-core';
 import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
 import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
@@ -136,6 +136,8 @@ interface DiagramBlock {
   /** The file the diagram block was written in, and its line THERE (not in the assembled document). */
   origin: { path: string; line: number };
   source: string;
+  /** The theme the block's `theme` attribute asks for, or else the document's `:mermaid-theme:`. */
+  theme?: string;
 }
 
 /** Escape a raw diagram source for inert placement as element text content. */
@@ -178,7 +180,8 @@ function escapeHtmlAttribute(value: string): string {
  * source is preserved (escaped text) so a later re-render re-derives the SVG rather than nesting.
  */
 function buildDiagramPlaceholder(diagram: DiagramBlock): string {
-  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}>${escapeHtmlText(diagram.source)}</div>`;
+  const theme = diagram.theme ? ` data-diagram-theme="${escapeHtmlAttribute(diagram.theme)}"` : '';
+  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}${theme}>${escapeHtmlText(diagram.source)}</div>`;
 }
 
 /**
@@ -1124,6 +1127,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Native-diagram blocks: located here (parsed style + source), then swapped for an inert placeholder
     // in the converted HTML so the main thread renders them on-screen (never the raw listing).
     const diagramBlocks: DiagramBlock[] = [];
+    const mermaidTheme = mermaidThemeFinder(source, buildAssemblerSeed(attributes));
     // Track the document title line number (from the level-0 section block).
     // The showtitle <h1> has no id attribute, so it needs special handling below.
     let documentTitleOrigin: { path: string; line: number } | null = null;
@@ -1170,9 +1174,11 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         // `getSource` is a Block (listing/literal) method, not on the AbstractBlock the walk is typed as.
         const rawSource: unknown =
           'getSource' in block && typeof block.getSource === 'function' ? block.getSource() : '';
+        const theme: unknown = engine === 'mermaid' ? block.getAttribute('theme') : undefined;
         diagramBlocks.push({
           id: diagramId,
           engine,
+          ...(engine === 'mermaid' && { theme: mermaidTheme(lineNumber, typeof theme === 'string' ? theme : undefined) }),
           origin: originOf(startLine),
           source: typeof rawSource === 'string' ? rawSource : String(rawSource ?? ''),
         });

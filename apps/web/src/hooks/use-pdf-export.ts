@@ -239,7 +239,7 @@ export function usePdfExport(deps: UsePdfExportDeps = {}): UsePdfExportResult {
       try {
         const document = documentTextOf(snapshot);
         originOf = document.originOf;
-        prepass = await prerenderer.prerender(document.text, { signal: abort.signal });
+        prepass = await prerenderer.prerender(document.text, { signal: abort.signal, attributes: snapshot.attributes });
       } catch {
         // Left as NO_PREPASS: the export goes on without pre-seeded diagrams.
       }

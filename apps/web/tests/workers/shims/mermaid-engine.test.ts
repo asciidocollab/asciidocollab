@@ -178,4 +178,18 @@ describe('drawMermaid', () => {
 
     expect(markup).not.toContain('adc-backdrop');
   });
+
+  it('draws every theme, and lets the diagram choose another one', async () => {
+    const source = 'sequenceDiagram\n  A->>B: x';
+    const names = ['default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark', 'redux', 'redux-dark', 'redux-color', 'redux-dark-color', 'classic', 'classic-dark'];
+    const drawings = new Set<string>();
+    for (const name of names) {
+      const drawing = await drawMermaid('test', source, buildPreviewMermaidConfig(name));
+      drawings.add(drawing);
+      const chosen = await drawMermaid('test', `---\nconfig:\n  theme: ${name}\n---\n${source}`, buildPreviewMermaidConfig('forest'));
+      expect(chosen.replaceAll(/ data-ast="[^"]*"/g, '')).toBe(drawing.replaceAll(/ data-ast="[^"]*"/g, ''));
+    }
+
+    expect(drawings.size).toBe(names.length);
+  });
 });

@@ -312,7 +312,7 @@ export function usePdfPreview({
     // below like a failure of the pre-pass itself.
     const prerendering = (() => {
       try {
-        return prerenderer.prerender(documentTextOf(pending).text, { signal: controller.signal });
+        return prerenderer.prerender(documentTextOf(pending).text, { signal: controller.signal, attributes: pending.attributes });
       } catch (error) {
         return Promise.reject(error);
       }

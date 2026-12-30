@@ -17,6 +17,13 @@
  * is copied through unchanged so inline math inside listings/literals/passthroughs is never rewritten.
  */
 
+import {
+  apiAttributeSeed,
+  mermaidThemeFinder,
+  PDF_RENDER_INTRINSIC_ATTRIBUTES,
+  renderGatingAttributes,
+} from '@asciidocollab/asciidoc-core';
+
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
 import type { RenderShim, ShimAssetFormat } from '../../ports/shim';
 import { computeSourceHash } from '../../cache/content-address';
@@ -45,6 +52,9 @@ const GEN_DIR_PATH = `${PROJECT_ROOT}/${GEN_DIR_NAME}`;
 
 /** The format the orchestrator asks a shim for first; PNG is the raster fallback. */
 const PREFERRED_FORMAT: ShimAssetFormat = 'svg';
+
+/** The engine whose blocks can name a theme. */
+const MERMAID_NOTATION = 'mermaid';
 
 /**
  * A synthetic render param carrying the block's AsciiDoc notation/engine so it participates in the
@@ -479,8 +489,9 @@ function detectInlineMatches(line: string, lineNumber: number): InlineMatch[] {
  * (no full AsciiDoc parse) is the sole detection authority: both the public {@link detectRenderableBlocks}
  * and the stage's rewrite loop drive it, so the two can never diverge on what is renderable.
  */
-function* scanDocument(text: string): Generator<ScanEvent> {
+function* scanDocument(text: string, attributes: Readonly<Record<string, string>>): Generator<ScanEvent> {
   const lines = text.split('\n');
+  const mermaidTheme = mermaidThemeFinder(text, renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes)));
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
@@ -495,13 +506,15 @@ function* scanDocument(text: string): Generator<ScanEvent> {
           close += 1;
         }
         if (close < lines.length) {
+          // Part of what the diagram is drawn with, so it is part of its hash too.
+          const theme = attribute.name === MERMAID_NOTATION ? mermaidTheme(index + 1, attribute.params.theme) : undefined;
           yield {
             kind: 'block',
             block: {
               category,
               notation: attribute.name,
               source: lines.slice(index + 2, close).join('\n'),
-              params: { ...attribute.params, [BLOCK_NOTATION_PARAM]: attribute.name },
+              params: { ...attribute.params, ...(theme !== undefined && { theme }), [BLOCK_NOTATION_PARAM]: attribute.name },
               line: index + 1,
               originalBlock: lines.slice(index, close + 1),
               // Read (but do not consume) a caption on the line above: it stays in the output so
@@ -540,10 +553,14 @@ function* scanDocument(text: string): Generator<ScanEvent> {
  * Locate every renderable diagram/math block and inline math macro in a document, in order. Diagram
  * engines with no offline renderer (PlantUML/ditaa) and inline math inside verbatim regions are
  * excluded — they are not renderable here.
+ *
+ * @param text - The assembled document.
+ * @param attributes - The attributes the document starts with, as handed to the renderer.
+ * @returns The blocks and inline macros, in document order.
  */
-export function detectRenderableBlocks(text: string): RenderableBlock[] {
+export function detectRenderableBlocks(text: string, attributes: Readonly<Record<string, string>> = {}): RenderableBlock[] {
   const blocks: RenderableBlock[] = [];
-  for (const event of scanDocument(text)) {
+  for (const event of scanDocument(text, attributes)) {
     if (event.kind === 'block') {
       const { category, notation, source, params, line } = event.block;
       if (category === 'diagram-unsupported') {
@@ -756,7 +773,7 @@ async function runDiagramsMath(context: StageContext): Promise<StageResult> {
   const out: string[] = [];
   const tally: RenderTally = { rasterFallbacks: 0 };
 
-  for (const event of scanDocument(original)) {
+  for (const event of scanDocument(original, context.request.snapshot.attributes)) {
     if (event.kind === 'block') {
       out.push(...(await handleBlock(context, event.block, resource, tally)));
     } else if (event.kind === 'verbatim') {

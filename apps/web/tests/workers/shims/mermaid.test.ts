@@ -57,6 +57,23 @@ describe('mermaid diagram shim', () => {
     expect(captured?.startOnLoad).toBe(false);
   });
 
+  it.each([
+    ['neo-dark', 'neo-dark'],
+    ['nonsense', undefined],
+    ['constructor', undefined],
+    ['', undefined],
+  ])('asks for the theme %j as %j', async (theme, expected) => {
+    const seen: unknown[] = [];
+    const shim = createMermaidShim(async (config) => {
+      seen.push(config.theme);
+      return SAMPLE_SVG;
+    });
+
+    await shim.render({ ...blockInput('graph TD; A-->B'), params: { theme } });
+
+    expect([...seen, buildPreviewMermaidConfig(theme).theme]).toEqual([expected, expected]);
+  });
+
   it('hands the block source to the engine unchanged (inert data)', async () => {
     let seen: string | undefined;
     const shim = createMermaidShim(async (_config, source) => {

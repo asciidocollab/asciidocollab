@@ -164,7 +164,19 @@ function shimVersionFor(block: RenderableBlock): string {
   return block.category === 'diagram' ? DIAGRAM_SHIM_VERSION : MATH_SHIM_VERSION;
 }
 
+/** A diagram block with these attributes. */
+function block(attributes: string): string {
+  return `[${attributes}]\n----\nA\n----\n`;
+}
+
 describe('detectRenderableBlocks', () => {
+  it('tells a mermaid diagram its theme: its own, the one the document sets, or the one it starts with', () => {
+    const text = [block('mermaid'), ':mermaid-theme: forest\n', block('mermaid'), block('mermaid, theme="neo-dark"'), block('graphviz')].join('\n');
+
+    expect(detectRenderableBlocks(text, { 'mermaid-theme': 'base@' }).map(({ params }) => params.theme)).toEqual(['base', 'forest', 'neo-dark', undefined]);
+    expect(detectRenderableBlocks(block('mermaid'))[0].params).not.toHaveProperty('theme');
+  });
+
   it('returns block and inline renderables in document order, excluding unsupported and verbatim', () => {
     const blocks = detectRenderableBlocks(REPRESENTATIVE_DOCUMENT);
 

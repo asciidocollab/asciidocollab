@@ -43,9 +43,32 @@ const SECURITY_LEVEL: NonNullable<InitializeConfig['securityLevel']> = 'strict';
  */
 export type MermaidRenderer = (config: InitializeConfig, source: string) => Promise<string>;
 
+/** Every theme of mermaid. */
+const THEMES: Readonly<Record<Exclude<NonNullable<InitializeConfig['theme']>, 'auto' | 'null'>, true>> = {
+  default: true,
+  base: true,
+  dark: true,
+  forest: true,
+  neutral: true,
+  neo: true,
+  'neo-dark': true,
+  redux: true,
+  'redux-dark': true,
+  'redux-color': true,
+  'redux-dark-color': true,
+  classic: true,
+  'classic-dark': true,
+};
+
+/** Whether mermaid has a theme of that name; it draws with its default one otherwise. */
+function isMermaidTheme(name: string): name is keyof typeof THEMES {
+  return Object.hasOwn(THEMES, name);
+}
+
 /** The strict configuration, with plain colours, applied to every render. */
-function buildMermaidConfig(): InitializeConfig {
+function buildMermaidConfig(theme?: string): InitializeConfig {
   return {
+    ...(theme !== undefined && isMermaidTheme(theme) && { theme }),
     startOnLoad: false,
     securityLevel: SECURITY_LEVEL,
     output: { cssVariables: false },
@@ -59,10 +82,11 @@ function buildMermaidConfig(): InitializeConfig {
  * The configuration for the on-screen preview render (main thread): the same as for the PDF, so a diagram
  * looks alike in both. Kept as a named seam for the preview call site and its tests.
  *
+ * @param theme - The theme the block asks for, which a theme in the diagram itself replaces.
  * @returns The configuration to initialize mermaid with.
  */
-export function buildPreviewMermaidConfig(): InitializeConfig {
-  return buildMermaidConfig();
+export function buildPreviewMermaidConfig(theme?: string): InitializeConfig {
+  return buildMermaidConfig(theme);
 }
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
@@ -91,7 +115,7 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
     version: ENGINE_VERSION,
     async render(input: ShimInput): Promise<ShimOutput> {
       try {
-        const svg = await renderer(buildMermaidConfig(), input.source);
+        const svg = await renderer(buildMermaidConfig(input.params.theme), input.source);
         // A few diagram types still write rgba(…), which prawn-svg paints black.
         return succeed(solidifyMermaidColors(plainLabels(svg)));
       } catch (error) {

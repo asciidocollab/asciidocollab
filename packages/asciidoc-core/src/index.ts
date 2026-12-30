@@ -30,6 +30,7 @@ export {
 } from './reference-target';
 export { RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES, renderGatingAttributes, apiAttributeSeed, flatGatingScope } from './render-intrinsics';
 export { readsAsUri, startsLikeUriScheme } from './uri-target';
+export { mermaidThemeFinder, type MermaidThemeFinder } from './mermaid-theme';
 export { isThemeFilePath, resolveThemePath, themeFilePaths, THEME_FILENAME_CONVENTION } from './theme-file';
 export {
   ENDIF_LINE_RE,
