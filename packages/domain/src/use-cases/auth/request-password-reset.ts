@@ -72,16 +72,18 @@ export class RequestPasswordResetUseCase {
    *
    * @param email - The email address to reset.
    * @param context - Request origin, recorded into the reset-request telemetry.
+   * @param mayMail - False when the address got enough mail already; nothing is sent then, and the answer is the same.
    * @returns Always returns success.
    */
   async execute(
     email: Email,
     context?: RequestContext,
+    mayMail = true,
   ): Promise<Result<undefined, Error>> {
     const now = new Date();
     const startTime = now.getTime();
 
-    const user = await this.userRepo.findByEmail(email);
+    const user = mayMail ? await this.userRepo.findByEmail(email) : null;
     const resetToken = this.tokenGenerator.generatePasswordResetToken();
 
     if (user) {
@@ -94,11 +96,10 @@ export class RequestPasswordResetUseCase {
       );
       await this.tokenRepo.save(tokenEntity);
 
-      try {
-        await this.notifier.sendResetEmail(email.value, resetToken.token);
-      } catch {
-        // delivery failure is non-fatal; infrastructure layer logs it
-      }
+      // The account may have moved to another address since it was read. That ended the links there were, which this
+      // one was not among, and the old address must not get one that works.
+      const current = await this.userRepo.findByEmail(email);
+      await (current?.id.equals(user.id) ? this.sendLink(email, resetToken.token) : this.tokenRepo.deleteByUserId(user.id));
     }
 
     // Record inside the constant-time window (before the padding below) so the write time is
@@ -120,5 +121,13 @@ export class RequestPasswordResetUseCase {
     await waitOutDelay(startTime, PASSWORD_RESET_DELAY_MS);
 
     return { success: true, value: undefined };
+  }
+
+  private async sendLink(email: Email, rawToken: string): Promise<void> {
+    try {
+      await this.notifier.sendResetEmail(email.value, rawToken);
+    } catch {
+      // delivery failure is non-fatal; infrastructure layer logs it
+    }
   }
 }

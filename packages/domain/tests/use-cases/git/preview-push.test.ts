@@ -12,6 +12,7 @@ import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Role } from '../../../src/value-objects/identity/role';
 import { User } from '../../../src/entities/user';
 import { Email } from '../../../src/value-objects/identity/email';
+import { Timestamps } from '../../../src/value-objects/common/timestamps';
 import { GitLogEntry } from '../../../src/ports/git/git-command-runner';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
@@ -125,7 +126,7 @@ describe('PreviewPushUseCase', () => {
     const harness = await buildHarness();
     const authorId = UserId.create('550e8400-e29b-41d4-a716-446655440012');
     await harness.userRepo.save(
-      new User(authorId, Email.create('mapped@example.com'), 'Mapped Author', 'hash', [], null, null),
+      new User(authorId, Email.create('mapped@example.com'), 'Mapped Author', 'hash', [], null, null, false, new Timestamps(), true),
     );
     harness.commandRunner.seedPreviewPush(PROJECT_ID, {
       outgoing: [entry({ hash: 'c1', authorEmail: 'mapped@example.com' })],

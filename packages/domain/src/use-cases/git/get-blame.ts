@@ -1,6 +1,5 @@
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { UserId } from '../../value-objects/ids/user-id';
-import { Email } from '../../value-objects/identity/email';
 import { toRepositoryRelativePath } from '../../value-objects/files/repository-path';
 import { GitRepositoryRepository } from '../../ports/project/git-repository.repository';
 import { GitReadPort } from '../../ports/git/git-command-runner';
@@ -10,6 +9,7 @@ import { RepositoryNotConnectedError } from '../../errors/git/repository-not-con
 import { ValidationError } from '../../errors/common/validation-error';
 import { Logger } from '../../ports/observability/logger';
 import { Result } from '../../types/result';
+import { matchCommitAuthors } from './match-commit-authors';
 
 /** Everything `GetBlameUseCase.execute` needs to read a single file's per-line authorship. */
 export interface GetBlameInput {
@@ -102,11 +102,7 @@ export class GetBlameUseCase {
     });
     if (!blameResult.success) return blameResult;
 
-    const authorUserIdByEmail = new Map<string, UserId | undefined>();
-    for (const line of blameResult.value) {
-      if (authorUserIdByEmail.has(line.authorEmail)) continue;
-      authorUserIdByEmail.set(line.authorEmail, await this.resolveAuthor(line.authorEmail));
-    }
+    const authorUserIdByEmail = await matchCommitAuthors(this.userRepo, blameResult.value, this.logger);
 
     const lines: BlameLine[] = blameResult.value.map((line) => ({
       lineNumber: line.lineNumber,
@@ -119,21 +115,5 @@ export class GetBlameUseCase {
     }));
 
     return { success: true, value: { lines } };
-  }
-
-  /**
-   * Resolves a single line's author email to a platform `UserId`, or undefined when it maps to no
-   * user or is not a well-formed email — a single odd author email (e.g. imported history) never
-   * fails the whole blame read.
-   */
-  private async resolveAuthor(authorEmail: string): Promise<UserId | undefined> {
-    try {
-      const email = Email.create(authorEmail);
-      const user = await this.userRepo.findByEmail(email);
-      return user?.id;
-    } catch (error) {
-      this.logger?.warn('Could not resolve blame line author email to a platform user', { error, authorEmail });
-      return undefined;
-    }
   }
 }

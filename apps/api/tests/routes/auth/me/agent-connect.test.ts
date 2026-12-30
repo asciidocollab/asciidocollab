@@ -20,7 +20,10 @@ async function buildTestServer(session: object = CONFIRMED) {
   app.addHook('onRequest', async (request) => {
     Reflect.set(request, 'session', session);
   });
-  decorateApp(app, 'config', { agent: { browser: { connectPage: { rateLimitMax: 100, rateLimitWindow: 60_000 } } } });
+  decorateApp(app, 'config', {
+    agent: { browser: { connectPage: { rateLimitMax: 100, rateLimitWindow: 60_000 } } },
+    auth: { emailVerification: { required: true } },
+  });
   decorateApp(app, 'repos', { user: { findById: async () => null } });
   decorateApp(app, 'agent', {
     addresses: { issuer: 'https://docs.example.test', agentApiResource: 'https://docs.example.test/agent/v1', mcpResource: 'https://docs.example.test/mcp' },

@@ -1,6 +1,6 @@
 // LoginForm component tests and LoginPage server component redirect behavior.
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { LoginForm } from '@/app/(auth)/login/login-form';
 
 jest.mock('@/lib/api', () => ({
@@ -10,7 +10,7 @@ jest.mock('@/lib/api', () => ({
     me: jest.fn().mockRejectedValue(new Error('Unauthorized')),
   },
   adminApi: {
-    getOpenRegistrationStatus: jest.fn().mockResolvedValue({ openRegistration: false }),
+    getOpenRegistrationStatus: jest.fn().mockResolvedValue({ openRegistration: false, emailVerificationRequired: true }),
   },
   ApiError: class ApiError extends Error {
     constructor(public status: number, public code: string, message: string, public retryAfter?: number) {
@@ -30,6 +30,8 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   redirect: jest.fn(),
 }));
+
+const newLink = () => screen.queryByRole('link', { name: /get a new confirmation link/i });
 
 describe('LoginForm', () => {
   const { authApi } = require('@/lib/api');
@@ -180,7 +182,7 @@ describe('LoginForm validation and conditional UI', () => {
   });
 
   test('shows the create-account link when open registration is enabled', async () => {
-    adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: true });
+    adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: true, emailVerificationRequired: true });
     render(<LoginForm redirectTo="/dashboard" />);
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /create an account/i })).toBeInTheDocument();
@@ -192,6 +194,81 @@ describe('LoginForm validation and conditional UI', () => {
     render(<LoginForm redirectTo="/dashboard" />);
     await waitFor(() => expect(adminApi.getOpenRegistrationStatus).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: /create an account/i })).not.toBeInTheDocument();
+  });
+
+  describe('the link to a new confirmation link', () => {
+    async function failToSignIn(error: Error = new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid credentials')) {
+      authApi.login.mockRejectedValue(error);
+      fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'a@b.com' } });
+      fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password1!' } });
+      fireEvent.submit(screen.getByRole('form'));
+      await screen.findByRole('alert');
+    }
+
+    test('is there from the start when people can register, and stays the same after a failed sign-in', async () => {
+      adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: true, emailVerificationRequired: true });
+      const { container } = render(<LoginForm redirectTo="/dashboard" />);
+      await screen.findByRole('link', { name: /create an account/i });
+      expect(newLink()).toHaveAttribute('href', '/verify-email-required');
+      const linkBefore = newLink()?.parentElement?.outerHTML;
+      expect(linkBefore).toContain('New here and cannot sign in?');
+
+      await failToSignIn();
+      expect(newLink()?.parentElement?.outerHTML).toBe(linkBefore);
+      expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    });
+
+    test.each([
+      ['a wrong password', new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid credentials')],
+      ['too many attempts', new ApiError(429, 'RATE_LIMITED', 'Too many requests', 60)],
+    ])('appears only after a failed sign-in when nobody can register: %s', async (_case, error) => {
+      adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: false, emailVerificationRequired: true });
+      render(<LoginForm redirectTo="/dashboard" />);
+      await act(async () => {});
+      expect(newLink()).not.toBeInTheDocument();
+
+      await failToSignIn(error);
+      expect(newLink()).toHaveAttribute('href', '/verify-email-required');
+      expect(screen.getByText(/registered but never confirmed your address\?/i)).toBeInTheDocument();
+      expect(screen.queryByText(/new here/i)).not.toBeInTheDocument();
+    });
+
+    test('is never there when addresses need no verification', async () => {
+      adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: true, emailVerificationRequired: false });
+      render(<LoginForm redirectTo="/dashboard" />);
+      await screen.findByRole('link', { name: /create an account/i });
+      expect(newLink()).not.toBeInTheDocument();
+
+      await failToSignIn();
+      expect(newLink()).not.toBeInTheDocument();
+    });
+
+    test.each([
+      ['the server answers with an error', new ApiError(500, 'INTERNAL', 'broken')],
+      ['the network is down', new Error('network down')],
+    ])('appears after a failed sign-in when the settings are unknown because %s', async (_case, error) => {
+      adminApi.getOpenRegistrationStatus.mockRejectedValue(error);
+      render(<LoginForm redirectTo="/dashboard" />);
+      await act(async () => {});
+      expect(newLink()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^sign in$/i })).toBeEnabled();
+
+      await failToSignIn();
+      expect(newLink()).toBeInTheDocument();
+    });
+
+    test("keeps an agent's request to go back to, and no other address", async () => {
+      adminApi.getOpenRegistrationStatus.mockResolvedValue({ openRegistration: true, emailVerificationRequired: true });
+      const request = '/oauth/authorize?client_id=writer&state=s';
+      const { unmount } = render(<LoginForm redirectTo={request} />);
+      await act(async () => {});
+      expect(newLink()).toHaveAttribute('href', `/verify-email-required?redirect=${encodeURIComponent(request)}`);
+      unmount();
+
+      render(<LoginForm redirectTo="/projects/42" />);
+      await act(async () => {});
+      expect(newLink()).toHaveAttribute('href', '/verify-email-required');
+    });
   });
 
   test('shows only the email error when the password is provided but the email is invalid', async () => {

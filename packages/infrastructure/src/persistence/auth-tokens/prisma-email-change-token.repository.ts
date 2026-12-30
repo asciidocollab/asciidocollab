@@ -2,9 +2,11 @@ import { PrismaClient } from '@prisma/client';
 import {
   EmailChangeToken,
   EmailChangeTokenId,
+  User,
   UserId,
   EmailChangeTokenRepository,
 } from '@asciidocollab/domain';
+import { PrismaUserRepository } from '../user/prisma-user.repository';
 
 /** Prisma-backed implementation of EmailChangeTokenRepository. */
 export class PrismaEmailChangeTokenRepository implements EmailChangeTokenRepository {
@@ -41,11 +43,28 @@ export class PrismaEmailChangeTokenRepository implements EmailChangeTokenReposit
     return record ? toDomain(record) : null;
   }
 
-  /** Marks the token with the given ID as used at the specified time. */
-  async markAsUsed(id: string, usedAt: Date): Promise<void> {
-    await this.prisma.emailChangeToken.update({
-      where: { id },
-      data: { usedAt },
+  /**
+   * Uses the token up, stores the address and ends the reset links in one transaction. Using it up comes first and locks its row, so
+   * a deletion at the same time either finds the address stored or makes this store nothing.
+   *
+   * @param token - The token as this request read it.
+   * @param usedAt - When it was used.
+   * @param loaded - The user as this request read it.
+   * @param updated - The same user with the new address.
+   * @returns True when the address was stored, false when nothing was.
+   * @throws {Error} On a storage failure, or when somebody else has the address by now; nothing is stored then.
+   */
+  async confirm(token: EmailChangeToken, usedAt: Date, loaded: User, updated: User): Promise<boolean> {
+    return this.prisma.$transaction(async (transaction) => {
+      const claimed = await transaction.emailChangeToken.updateMany({ where: { id: token.id.value, usedAt: null }, data: { usedAt } });
+      if (claimed.count === 0) return false;
+      if (await new PrismaUserRepository(transaction).saveChanges(loaded, updated, { samePassword: true })) {
+        // After the user, whose row is locked by then, so that a link stored just before is among them.
+        await transaction.passwordResetToken.deleteMany({ where: { userId: loaded.id.value } });
+        return true;
+      }
+      await transaction.emailChangeToken.updateMany({ where: { id: token.id.value }, data: { usedAt: null } });
+      return false;
     });
   }
 

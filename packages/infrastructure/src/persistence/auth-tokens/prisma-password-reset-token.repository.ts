@@ -1,10 +1,12 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
   PasswordResetToken,
   PasswordResetTokenId,
+  User,
   UserId,
   PasswordResetTokenRepository,
 } from '@asciidocollab/domain';
+import { PrismaUserRepository } from '../user/prisma-user.repository';
 
 /**
  * Prisma-backed implementation of the `PasswordResetTokenRepository` interface.
@@ -58,13 +60,33 @@ export class PrismaPasswordResetTokenRepository implements PasswordResetTokenRep
   }
 
   /**
-   * @param id - The token record ID.
-   * @param usedAt - The timestamp when the token was consumed.
+   * Stores the password and ends the other links in one transaction. The row of the user is locked first, as in
+   * {@link deleteByUserId}, so that of two uses or endings at the same moment the second one sees what the first did.
+   *
+   * @param token - The token as this request read it.
+   * @param loaded - The user as this request read it.
+   * @param updated - The same user with the new password, or with the one they have when a reset is repeated.
+   * @returns True when the password was stored, false when nothing was.
    */
-  async markAsUsed(id: string, usedAt: Date): Promise<void> {
-    await this.prisma.passwordResetToken.update({
-      where: { id },
-      data: { usedAt },
+  async savePassword(token: PasswordResetToken, loaded: User, updated: User): Promise<boolean> {
+    return this.prisma.$transaction(async (transaction) => {
+      await lockUser(transaction, token.userId);
+      if ((await transaction.passwordResetToken.count({ where: { id: token.id.value, usedAt: null } })) === 0) return false;
+      if (!(await new PrismaUserRepository(transaction).saveChanges(loaded, updated, { samePassword: true }))) return false;
+      await transaction.passwordResetToken.deleteMany({ where: { userId: token.userId.value, id: { not: token.id.value } } });
+      return true;
+    });
+  }
+
+  /**
+   * Deletes all tokens of the given user, after waiting for one that is being used.
+   *
+   * @param userId - The user whose tokens should be removed.
+   */
+  async deleteByUserId(userId: UserId): Promise<void> {
+    await this.prisma.$transaction(async (transaction) => {
+      await lockUser(transaction, userId);
+      await transaction.passwordResetToken.deleteMany({ where: { userId: userId.value } });
     });
   }
 
@@ -81,6 +103,11 @@ export class PrismaPasswordResetTokenRepository implements PasswordResetTokenRep
     });
     return result.count;
   }
+}
+
+/** Holds the row of a user until the transaction ends. */
+async function lockUser(transaction: Prisma.TransactionClient, userId: UserId): Promise<void> {
+  await transaction.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId.value}::uuid FOR UPDATE`;
 }
 
 function toDomain(record: {

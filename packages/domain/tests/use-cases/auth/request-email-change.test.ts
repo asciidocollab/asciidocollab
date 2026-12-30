@@ -70,7 +70,6 @@ describe('RequestEmailChangeUseCase', () => {
   let useCase: RequestEmailChangeUseCase;
 
   beforeEach(() => {
-    tokenRepo = new InMemoryEmailChangeTokenRepository();
     const testUser = createTestUser();
     userRepo = {
       findById: jest.fn().mockResolvedValue(testUser),
@@ -78,6 +77,7 @@ describe('RequestEmailChangeUseCase', () => {
       save: jest.fn(),
       hasAny: jest.fn(),
     } as unknown as UserRepository;
+    tokenRepo = new InMemoryEmailChangeTokenRepository(userRepo);
     tokenGenerator = makeTokenGenerator();
     notifier = makeNotifier();
     useCase = new RequestEmailChangeUseCase(userRepo, tokenRepo, tokenGenerator, notifier);

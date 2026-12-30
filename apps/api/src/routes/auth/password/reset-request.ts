@@ -1,29 +1,35 @@
 import type { FastifyInstance } from 'fastify';
 import { Email, RequestPasswordResetUseCase } from '@asciidocollab/domain';
+import { limitMailPerAddress } from '../../../lib/mail-per-address';
 import { requestContextFrom } from '../../../lib/request-context';
 import { requestLogger } from '../../../lib/request-logger';
 import type { RequestPasswordResetDto, AuthSuccessResponseDto } from '@asciidocollab/shared';
 
-/** Registers the password reset request route on the Fastify instance. */
+/**
+ * Registers `POST /auth/password/reset/request`, where anybody can ask for a password-reset link. The answer never says
+ * whether a mail was sent. One address gets a limited number of mails, whoever asks.
+ *
+ * @param app - The Fastify instance to register the route on.
+ */
 export async function passwordResetRequestRoute(app: FastifyInstance): Promise<void> {
+  const { rateLimitMax, rateLimitWindow, addressRateLimitMax } = app.config.auth.passwordReset;
+  const mayMail = limitMailPerAddress(addressRateLimitMax, rateLimitWindow);
+
   app.post<{ Body: RequestPasswordResetDto }>('/auth/password/reset/request', {
     config: {
-      rateLimit: {
-        max: app.config.auth.passwordReset.rateLimitMax,
-        timeWindow: app.config.auth.passwordReset.rateLimitWindow,
-      },
+      rateLimit: { max: rateLimitMax, timeWindow: rateLimitWindow },
     },
     schema: {
       body: {
         type: 'object',
         required: ['email'],
         properties: {
-          email: { type: 'string', format: 'email' },
+          email: { type: 'string', format: 'email', maxLength: 254 },
         },
       },
     },
   }, async (request, reply) => {
-    const { email } = request.body;
+    const email = Email.create(request.body.email);
 
     const useCase = new RequestPasswordResetUseCase(
       request.server.repos.user,
@@ -37,7 +43,7 @@ export async function passwordResetRequestRoute(app: FastifyInstance): Promise<v
       requestLogger(request),
     );
 
-    await useCase.execute(Email.create(email), requestContextFrom(request));
+    await useCase.execute(email, requestContextFrom(request), mayMail(email));
 
     return reply.status(200).send({ message: 'If the email exists, a reset link has been sent' } satisfies AuthSuccessResponseDto);
   });

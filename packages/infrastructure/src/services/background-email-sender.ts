@@ -1,5 +1,6 @@
 import pino from 'pino';
 import type { EmailSender } from '@asciidocollab/domain';
+import { MailDeliveryError } from './mail-delivery-error';
 
 const logger = pino({ level: 'info' });
 
@@ -11,7 +12,7 @@ const DEFAULT_SETTLE_LIMIT_MS = 5000;
  *
  * For mail whose sender must not see how long delivery takes or whether it works: when only some
  * requests send one, the wait would tell them apart, and a slow mail server would hold up the answer to
- * something that is already done. A failure is logged and goes no further.
+ * something that is already done. A failure is logged, without the recipient, and goes no further.
  */
 export class BackgroundEmailSender implements EmailSender {
   private readonly underway = new Set<Promise<void>>();
@@ -61,7 +62,7 @@ export class BackgroundEmailSender implements EmailSender {
     try {
       await this.inner.send(to, subject, html);
     } catch (error) {
-      logger.error({ err: error, subject }, 'A mail could not be delivered');
+      logger.error({ err: MailDeliveryError.from(error), subject }, 'A mail could not be delivered');
     }
   }
 }

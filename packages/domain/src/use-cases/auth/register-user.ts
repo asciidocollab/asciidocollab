@@ -66,6 +66,7 @@ export class RegisterUseCase {
     private readonly tokenGenerator: TokenGenerator,
     private readonly emailVerificationNotifier: EmailVerificationNotifier,
     private readonly auditLogRepo: AuditLogRepository,
+    private readonly emailVerificationRequired: boolean,
     private readonly logger?: Logger,
   ) {}
 
@@ -181,7 +182,11 @@ export class RegisterUseCase {
     return { success: true, value: { isFirstUser: false } };
   }
 
-  /** Stores an unverified user and sends the link that verifies the address, unless it was just taken. */
+  /**
+   * Stores an unverified user, unless the address was just taken, and sends the link that verifies it if
+   * that is required. An account that may be used without it is stored as unverified all the same, because
+   * nobody proved the address.
+   */
   private async createSelfUser(
     email: Email,
     displayName: string,
@@ -203,21 +208,6 @@ export class RegisterUseCase {
       'SELF_REGISTERED',
     );
 
-    // Generate verification token
-    const tokenData = this.tokenGenerator.generateEmailVerificationToken();
-    const tokenEntity = new EmailVerificationToken(
-      EmailVerificationTokenId.create(randomUUID()),
-      userId,
-      tokenData.hashedToken,
-      tokenData.expiresAt,
-      null,
-      new Date(),
-    );
-
-    // Persist user and token BEFORE sending the email.
-    // If the DB save fails, no orphaned email link is delivered.
-    // If the email send fails after a successful save, the user is in DB
-    // (unverified) and can request a resend via /auth/resend-verification.
     try {
       await this.userRepo.save(user);
     } catch (error) {
@@ -225,15 +215,28 @@ export class RegisterUseCase {
       if (await this.userRepo.findByEmail(email)) return;
       throw error;
     }
-    await this.emailVerificationTokenRepo.save(tokenEntity);
+    if (this.emailVerificationRequired) await this.sendVerificationLink(userId, email);
+
+    await this.recordRegistered(userId, context);
+  }
+
+  /** Stores a token for a user who is stored already, then sends it, so that every link that arrives works. */
+  private async sendVerificationLink(userId: UserId, email: Email): Promise<void> {
+    const tokenData = this.tokenGenerator.generateEmailVerificationToken();
+    await this.emailVerificationTokenRepo.save(new EmailVerificationToken(
+      EmailVerificationTokenId.create(randomUUID()),
+      userId,
+      tokenData.hashedToken,
+      tokenData.expiresAt,
+      null,
+      new Date(),
+    ));
 
     try {
       await this.emailVerificationNotifier.sendVerificationEmail(email, tokenData.token);
     } catch {
-      // Non-fatal: user is persisted and can trigger a resend from /verify-email-required.
+      // Non-fatal: the user is stored and can ask for another link on /verify-email-required.
     }
-
-    await this.recordRegistered(userId, context);
   }
 
   /**

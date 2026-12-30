@@ -5,8 +5,13 @@ import { decorateApp } from '../../helpers/decorate-app';
 const USER_ID = '550e8400-e29b-41d4-a716-446655440001';
 
 /** Asks for the status of the given session while the database holds `storedUser`. */
-async function statusOf(session: object, storedUser: { emailVerified: boolean; isAdmin: boolean } | null) {
+async function statusOf(
+  session: object,
+  storedUser: { emailVerified: boolean; isAdmin: boolean } | null,
+  required = true,
+) {
   const app = Fastify();
+  decorateApp(app, 'config', { auth: { emailVerification: { required } } });
   decorateApp(app, 'repos', { user: { findById: jest.fn().mockResolvedValue(storedUser) } });
   app.addHook('preHandler', async (request) => {
     Object.assign(request, { session });
@@ -33,6 +38,11 @@ describe('GET /auth/session-status', () => {
     { emailVerified: true, isAdmin: true },
   ])('returns what the stored user says: %j', async (storedUser) => {
     expect(await statusOf({ userId: USER_ID }, storedUser)).toEqual({ authenticated: true, ...storedUser });
+  });
+
+  test('counts an unverified address as verified while no verification is required', async () => {
+    expect(await statusOf({ userId: USER_ID }, { emailVerified: false, isAdmin: false }, false))
+      .toEqual({ authenticated: true, emailVerified: true, isAdmin: false });
   });
 
   test('does not believe flags of the session that the stored user contradicts', async () => {

@@ -32,7 +32,7 @@ export class EditorPreferences {
    *  Defaults to off.
    * @param privateCommitEmail - When true, a git commit authored by this user records a
    *  deterministic privacy-preserving email instead of the user's real account email (see
-   *  `resolveCommitAuthorEmail`). The author's display name is unaffected. Defaults to off.
+   *  `resolveCommitAuthorEmail`, which never records an unverified one). The author's display name is unaffected. Defaults to off.
    * @param toolbarRows - How many rows the editor's toolbar ribbon occupies; defaults to two.
    */
   constructor(

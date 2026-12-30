@@ -6,9 +6,11 @@ import {
   AUDIT_AGENT_TOKEN_REUSE_DETECTED,
   AUDIT_AGENT_TOKEN_REVOKED,
   hashCredential,
+  OWNER_UNVERIFIED_DETAIL,
 } from '../../../src';
 import {
   CLIENT_SECRET,
+  confirmAddress,
   connectedAgent,
   NOW,
   oauthWorld,
@@ -110,6 +112,18 @@ describe('renewing tokens', () => {
     const paused = await world.grants.findById(grant.id);
     if (paused === null) throw new Error('missing grant');
     await world.grants.save(paused.resume(NOW));
+    expect(succeeded(await refresh(world, tokens.refreshToken))).toBe(true);
+  });
+
+  it('refuses while the person has to verify their address, without spending the token, and renews afterwards', async () => {
+    const world = await oauthWorld();
+    const { tokens, grant } = await connectedAgent(world);
+    world.verification.required = true;
+
+    expect(failure(await refresh(world, tokens.refreshToken))).toBe('temporarily_unavailable');
+
+    expect(await world.grants.findById(grant.id)).toMatchObject({ state: 'ACTIVE' });
+    await confirmAddress(world);
     expect(succeeded(await refresh(world, tokens.refreshToken))).toBe(true);
   });
 
@@ -235,6 +249,22 @@ describe('authenticating an agent request', () => {
     if (client === null) throw new Error('missing client');
     await world.clients.save(client.suspend(NOW));
     expect(failure(await call(world, tokens.accessToken))).toBe('refused:client_not_allowed');
+  });
+
+  it('refuses while the person has to verify their address, keeps the grant, and accepts afterwards', async () => {
+    const world = await oauthWorld();
+    const { tokens, grant } = await connectedAgent(world);
+    world.verification.required = true;
+
+    const refused = await call(world, tokens.accessToken);
+
+    expect(refused).toMatchObject({
+      success: false,
+      error: { refusal: { reason: 'grant_state', detail: OWNER_UNVERIFIED_DETAIL }, grantId: grant.id, clientId: grant.agentClientId },
+    });
+    expect(await world.grants.findById(grant.id)).toMatchObject({ state: 'ACTIVE' });
+    await confirmAddress(world);
+    expect(succeeded(await call(world, tokens.accessToken))).toBe(true);
   });
 
   it('refuses every request while agents are off on the instance', async () => {

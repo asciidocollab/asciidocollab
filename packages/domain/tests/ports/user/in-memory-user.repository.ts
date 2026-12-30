@@ -2,7 +2,7 @@ import { User } from '../../../src/entities/user';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Email } from '../../../src/value-objects/identity/email';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
-import { UserRepository } from '../../../src/ports/user/user.repository';
+import { SaveChangesOptions, UserRepository } from '../../../src/ports/user/user.repository';
 
 /** In-memory implementation of UserRepository for use in tests. */
 export class InMemoryUserRepository implements UserRepository {
@@ -29,7 +29,7 @@ export class InMemoryUserRepository implements UserRepository {
   }
 
   /** Applies the change when the user is still there and the guarded fields are as they were loaded. */
-  async saveChanges(loaded: User, updated: User): Promise<boolean> {
+  async saveChanges(loaded: User, updated: User, { samePassword = false }: SaveChangesOptions = {}): Promise<boolean> {
     const current = this.storage.get(loaded.id.value);
     if (!current) return false;
     const passwordChanges = updated.passwordHash !== loaded.passwordHash;
@@ -37,7 +37,7 @@ export class InMemoryUserRepository implements UserRepository {
     const emailChanges = updated.email.value !== loaded.email.value;
     const verificationChanges = updated.emailVerified !== loaded.emailVerified;
     if (
-      (passwordChanges && current.passwordHash !== loaded.passwordHash) ||
+      ((passwordChanges || samePassword) && current.passwordHash !== loaded.passwordHash) ||
       (adminChanges && current.isAdmin !== loaded.isAdmin) ||
       (emailChanges && current.email.value !== loaded.email.value) ||
       (verificationChanges && current.emailVerified !== loaded.emailVerified)

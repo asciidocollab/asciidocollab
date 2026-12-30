@@ -62,7 +62,8 @@ describe('agent authorization server', () => {
   let clientRowId = '';
 
   /**
-   * Inserts a user, verified unless told otherwise, and signs them in.
+   * Inserts a user, verified unless told otherwise, and signs them in. An unverified user can only do that
+   * while no verification is required, so it is not for that moment.
    *
    * @param email - The address.
    * @param isAdmin - Whether the user administers the instance.
@@ -81,10 +82,21 @@ describe('agent authorization server', () => {
         emailVerified,
       },
     });
+    app.config.auth.emailVerification.required = emailVerified;
     const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: PASSWORD } });
+    app.config.auth.emailVerification.required = true;
     const cookie = login.cookies.find((candidate) => candidate.name === 'sessionId');
     if (cookie === undefined) throw new Error(`No session for ${email}: ${login.statusCode} ${login.body}`);
     return `${cookie.name}=${cookie.value}`;
+  }
+
+  /**
+   * Stores whether the administrator, whose agents these tests connect, has confirmed their address.
+   *
+   * @param emailVerified - Whether they have.
+   */
+  async function setAdminVerified(emailVerified: boolean): Promise<void> {
+    await testContext.client.user.update({ where: { email: 'admin@example.com' }, data: { emailVerified } });
   }
 
   /**
@@ -475,6 +487,16 @@ describe('agent authorization server', () => {
     expect(response.headers.location).toBe(`${ISSUER}/verify-email-required?redirect=${encodeURIComponent(url)}`);
   });
 
+  it('goes on with the authorization request of an unconfirmed person while no confirmation is required', async () => {
+    const cookie = await signedInUser('no-need-to-confirm@example.test', false, false);
+    app.config.auth.emailVerification.required = false;
+    const response = await app.inject({ method: 'GET', url: `/oauth/authorize?client_id=${clientId}`, headers: { cookie } });
+    app.config.auth.emailVerification.required = true;
+    // The request itself is checked now: it names no redirect URI, so it is refused on the error page.
+    expect(response.statusCode).toBe(400);
+    expect(response.headers.location).toBeUndefined();
+  });
+
   it('goes on with the authorization request once the email is confirmed, even in another browser', async () => {
     const cookie = await signedInUser('confirmed-elsewhere@example.test', false, false);
     await testContext.client.user.update({ where: { email: 'confirmed-elsewhere@example.test' }, data: { emailVerified: true } });
@@ -710,6 +732,35 @@ describe('agent authorization server', () => {
     const response = await probe(accessToken);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ grantId: expect.stringMatching(/^[\da-f-]{36}$/), via: 'mcp' });
+  });
+
+  it('refuses the tokens of a person who has to verify their address, and takes them again once they did', async () => {
+    const connected = await connectWithCode();
+    const accessToken = await exchanged(connected.access_token);
+    const renew = () => tokenRequest({ grant_type: 'refresh_token', client_id: clientId, refresh_token: connected.refresh_token ?? '' });
+    const listProjects = async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/agent/v1/projects',
+        headers: { 'x-agent-internal-secret': INTERNAL_SECRET, authorization: `Bearer ${accessToken}` },
+      });
+      return response.statusCode;
+    };
+
+    await setAdminVerified(false);
+    const renewal = await renew();
+    const refused = [await listProjects(), await exchangeStatus(connected.access_token), renewal.statusCode];
+    app.config.auth.emailVerification.required = false;
+    const whileNotRequired = await listProjects();
+    app.config.auth.emailVerification.required = true;
+    await setAdminVerified(true);
+
+    expect(refused).toEqual([403, 503, 503]);
+    expect(renewal.json()).toMatchObject({ error: 'temporarily_unavailable' });
+    expect(whileNotRequired).toBe(200);
+    expect([await listProjects(), await exchangeStatus(connected.access_token)]).toEqual([200, 200]);
+    const renewed = await renew();
+    expect(renewed.statusCode).toBe(200);
   });
 
   it('takes each token only where it belongs', async () => {

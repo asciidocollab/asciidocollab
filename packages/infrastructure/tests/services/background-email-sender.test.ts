@@ -1,6 +1,19 @@
 import type { EmailSender } from '@asciidocollab/domain';
 import { BackgroundEmailSender } from '../../src/services/background-email-sender';
 
+// Mock pino so the module-scope logger can be read without writing to stdout.
+jest.mock('pino', () => {
+  const [info, error, debug, warn] = [jest.fn(), jest.fn(), jest.fn(), jest.fn()];
+  return { __esModule: true, default: () => ({ info, error, debug, warn }), __info: info, __error: error, __debug: debug };
+});
+
+const pinoMock = jest.requireMock('pino');
+/** Everything written to the log so far, as text. */
+const logged = (): string => JSON.stringify(
+  [pinoMock.__info, pinoMock.__error, pinoMock.__debug].flatMap((log: jest.Mock) => log.mock.calls),
+  (_key, value: unknown) => (value instanceof Error ? { ...value, message: value.message, stack: value.stack } : value),
+);
+
 /** A mail server whose answers the test gives. */
 class HeldEmailSender implements EmailSender {
   readonly sent: string[] = [];
@@ -31,6 +44,18 @@ describe('BackgroundEmailSender', () => {
 
     await expect(sender.send('ana@example.com', 'Hello', '')).resolves.toBeUndefined();
     await expect(sender.settled()).resolves.toBeUndefined();
+  });
+
+  it('logs why a mail failed without naming the recipient', async () => {
+    const failure = Object.assign(new Error('550 <ana@example.com> unknown'), { code: 'EENVELOPE', responseCode: 550, rejected: ['ana@example.com'] });
+    const sender = new BackgroundEmailSender({ send: () => Promise.reject(failure) });
+
+    await sender.send('ana@example.com', 'Hello', '');
+    await sender.settled();
+
+    expect(logged()).toMatch(/"Hello"/);
+    expect(logged()).toMatch(/"EENVELOPE"/);
+    expect(logged()).not.toMatch(/ana@example/);
   });
 
   it('settles once every mail was delivered or failed', async () => {

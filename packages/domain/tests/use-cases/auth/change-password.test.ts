@@ -7,6 +7,12 @@ import { Timestamps } from '../../../src/value-objects/common/timestamps';
 import { PasswordPolicy } from '../../../src/value-objects/identity/password-policy';
 import { PasswordHasher } from '../../../src/services/password-hasher';
 import { BreachChecker } from '../../../src/services/breach-checker';
+import { EmailChangeToken } from '../../../src/entities/email-change-token';
+import { EmailChangeTokenId } from '../../../src/value-objects/ids/email-change-token-id';
+import { InMemoryPasswordResetTokenRepository } from '../../ports/auth-tokens/in-memory-password-reset-token.repository';
+import { PasswordResetToken } from '../../../src/entities/password-reset-token';
+import { PasswordResetTokenId } from '../../../src/value-objects/ids/password-reset-token-id';
+import { InMemoryEmailChangeTokenRepository } from '../../ports/auth-tokens/in-memory-email-change-token.repository';
 import { InMemorySessionRepository } from '../../ports/user/in-memory-session.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
 import { agentRevocationWorld } from '../../services/agent-revocation-world';
@@ -28,6 +34,10 @@ function createTestUser(passwordHash: string = 'current-hash'): User {
   );
 }
 
+function pendingEmailChange(userId: UserId, id = '550e8400-e29b-41d4-a716-446655440071'): EmailChangeToken {
+  return new EmailChangeToken(EmailChangeTokenId.create(id), userId, `hash-${id}`, 'new@example.com', new Date(Date.now() + 3_600_000), null);
+}
+
 describe('ChangePasswordUseCase', () => {
   let useCase: ChangePasswordUseCase;
   let userRepo: UserRepository;
@@ -35,6 +45,8 @@ describe('ChangePasswordUseCase', () => {
   let breachChecker: BreachChecker;
   let auditLogRepo: InMemoryAuditLogRepository;
   let sessionRepo: InMemorySessionRepository;
+  let emailChanges: InMemoryEmailChangeTokenRepository;
+  let passwordResets: InMemoryPasswordResetTokenRepository;
   let agents: Awaited<ReturnType<typeof agentRevocationWorld>>;
 
   const defaultPolicy: PasswordPolicy = {
@@ -66,6 +78,8 @@ describe('ChangePasswordUseCase', () => {
 
     auditLogRepo = new InMemoryAuditLogRepository();
     sessionRepo = new InMemorySessionRepository();
+    emailChanges = new InMemoryEmailChangeTokenRepository(userRepo);
+    passwordResets = new InMemoryPasswordResetTokenRepository(userRepo);
     sessionRepo.sessions.set(CURRENT_SESSION, testUser.id.value);
     sessionRepo.sessions.set('other-session', testUser.id.value);
     sessionRepo.sessions.set('somebody-else', '550e8400-e29b-41d4-a716-446655440009');
@@ -77,6 +91,8 @@ describe('ChangePasswordUseCase', () => {
       breachChecker,
       auditLogRepo,
       sessionRepo,
+      emailChanges,
+      passwordResets,
       agents.endAgentGrant,
     );
   });
@@ -96,6 +112,92 @@ describe('ChangePasswordUseCase', () => {
       expect(userRepo.saveChanges).toHaveBeenCalled();
     });
 
+    describe('a pending email change', () => {
+      const userId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+      const change = () => useCase.execute(userId, 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION);
+
+      test('is dropped, and nobody else\'s', async () => {
+        const somebodyElse = UserId.create('550e8400-e29b-41d4-a716-446655440009');
+        await emailChanges.save(pendingEmailChange(userId));
+        await emailChanges.save(pendingEmailChange(somebodyElse, '550e8400-e29b-41d4-a716-446655440072'));
+
+        expect(await change()).toMatchObject({ success: true });
+
+        expect(await emailChanges.findActiveByUserId(userId)).toBeNull();
+        expect(await emailChanges.findActiveByUserId(somebodyElse)).not.toBeNull();
+      });
+
+      test('is dropped when it was asked for while the password was being stored', async () => {
+        jest.mocked(userRepo.saveChanges).mockImplementationOnce(async () => {
+          await emailChanges.save(pendingEmailChange(userId));
+          return true;
+        });
+
+        expect(await change()).toMatchObject({ success: true });
+
+        expect(await emailChanges.findActiveByUserId(userId)).toBeNull();
+      });
+
+      test('that cannot be dropped keeps the old password, so the change can be repeated', async () => {
+        await emailChanges.save(pendingEmailChange(userId));
+        jest.spyOn(emailChanges, 'deleteByUserId').mockRejectedValueOnce(new Error('database down'));
+
+        await expect(change()).rejects.toThrow('database down');
+
+        expect(userRepo.saveChanges).not.toHaveBeenCalled();
+      });
+
+      test('stays when the current password is wrong', async () => {
+        jest.mocked(passwordHasher.verify).mockResolvedValue(false);
+        await emailChanges.save(pendingEmailChange(userId));
+
+        expect(await change()).toMatchObject({ success: false });
+
+        expect(await emailChanges.findActiveByUserId(userId)).not.toBeNull();
+      });
+    });
+
+    describe('the password-reset links', () => {
+      const userId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+      const link = () => new PasswordResetToken(
+        PasswordResetTokenId.create('550e8400-e29b-41d4-a716-446655440073'), userId, 'reset-hash', new Date(Date.now() + 3_600_000), null,
+      );
+      const change = () => useCase.execute(userId, 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION);
+
+      test('end before the new password is stored, so that one in use at the same moment does nothing', async () => {
+        await passwordResets.save(link());
+        const atSave = jest.fn();
+        jest.mocked(userRepo.saveChanges).mockImplementationOnce(async () => {
+          atSave(await passwordResets.findByTokenHash('reset-hash'));
+          return true;
+        });
+
+        expect(await change()).toMatchObject({ success: true });
+
+        expect(atSave).toHaveBeenCalledWith(null);
+      });
+
+      test('end also when asked for while the password was being stored', async () => {
+        jest.mocked(userRepo.saveChanges).mockImplementationOnce(async () => {
+          await passwordResets.save(link());
+          return true;
+        });
+
+        expect(await change()).toMatchObject({ success: true });
+
+        expect(await passwordResets.findByTokenHash('reset-hash')).toBeNull();
+      });
+
+      test('stay when the current password is wrong', async () => {
+        jest.mocked(passwordHasher.verify).mockResolvedValue(false);
+        await passwordResets.save(link());
+
+        expect(await change()).toMatchObject({ success: false });
+
+        expect(await passwordResets.findByTokenHash('reset-hash')).not.toBeNull();
+      });
+    });
+
     test('ends the other sessions of the user and keeps the one the change is made from', async () => {
       await useCase.execute(
         UserId.create('550e8400-e29b-41d4-a716-446655440000'),
@@ -106,6 +208,57 @@ describe('ChangePasswordUseCase', () => {
       );
 
       expect([...sessionRepo.sessions.keys()]).toEqual([CURRENT_SESSION, 'somebody-else']);
+    });
+
+    test('changes nothing when the other sessions cannot be ended, so the same request can be sent again', async () => {
+      jest.spyOn(sessionRepo, 'deleteByUserId').mockRejectedValueOnce(new Error('database down'));
+
+      await expect(useCase.execute(
+        UserId.create('550e8400-e29b-41d4-a716-446655440000'), 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION,
+      )).rejects.toThrow('database down');
+
+      expect(userRepo.saveChanges).not.toHaveBeenCalled();
+    });
+
+    test('ends a session that was opened while the password was being stored', async () => {
+      const userId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+      jest.mocked(userRepo.saveChanges).mockImplementationOnce(async () => {
+        sessionRepo.sessions.set('just-opened', userId.value);
+        return true;
+      });
+
+      await useCase.execute(userId, 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION);
+
+      expect([...sessionRepo.sessions.keys()]).toEqual([CURRENT_SESSION, 'somebody-else']);
+    });
+
+    test('says that the password changed when nothing can be ended after it, logs each failure and still records it', async () => {
+      const failure = new Error('database down');
+      jest.mocked(userRepo.saveChanges).mockImplementationOnce(async () => {
+        jest.spyOn(sessionRepo, 'deleteByUserId').mockRejectedValue(failure);
+        jest.spyOn(emailChanges, 'deleteByUserId').mockRejectedValue(failure);
+        jest.spyOn(passwordResets, 'deleteByUserId').mockRejectedValue(failure);
+        jest.spyOn(agents.grants, 'revokeAllForUser').mockRejectedValue(failure);
+        return true;
+      });
+      const logger = { warn: jest.fn() };
+      const logged = new ChangePasswordUseCase(
+        userRepo, passwordHasher, defaultPolicy, breachChecker, auditLogRepo, sessionRepo, emailChanges, passwordResets,
+        agents.endAgentGrant, logger,
+      );
+
+      const result = await logged.execute(
+        UserId.create('550e8400-e29b-41d4-a716-446655440000'), 'CurrentP@ssw0rd1', 'NewSecureP@ssw0rd1', 5, CURRENT_SESSION,
+      );
+
+      expect(result).toMatchObject({ success: true });
+      expect(logger.warn.mock.calls.map(([, meta]) => meta)).toEqual([
+        { what: 'sessions', error: failure },
+        { what: 'email changes', error: failure },
+        { what: 'reset links', error: failure },
+        { what: 'agent grants', error: failure },
+      ]);
+      expect(await auditLogRepo.findAll()).toHaveLength(1);
     });
 
     test('revokes every agent grant of the user, closes their streams and tells the user why', async () => {
@@ -183,6 +336,8 @@ describe('ChangePasswordUseCase', () => {
         breachChecker,
         throwingAudit,
         sessionRepo,
+        emailChanges,
+        passwordResets,
         agents.endAgentGrant,
         logger,
       );
@@ -284,6 +439,16 @@ describe('ChangePasswordUseCase', () => {
 
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error.name).toBe('InvalidPasswordError');
+      expect(sessionRepo.deletedUserIds).toEqual([]);
+    });
+
+    test('refuses the current password as the new one, and ends nothing', async () => {
+      const userId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+
+      const result = await useCase.execute(userId, 'CurrentP@ssw0rd1', 'CurrentP@ssw0rd1', 5, CURRENT_SESSION);
+
+      expect(result).toMatchObject({ success: false, error: { name: 'PasswordReuseError' } });
+      expect(userRepo.saveChanges).not.toHaveBeenCalled();
       expect(sessionRepo.deletedUserIds).toEqual([]);
     });
 

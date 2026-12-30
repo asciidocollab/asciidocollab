@@ -18,6 +18,7 @@ import type { Logger } from '../ports/observability/logger';
 import type { Clock } from '../ports/time/clock';
 import type { RequestContext } from '../types/request-context';
 import { recordAuthorizationDenial } from '../use-cases/audit-recording';
+import type { AgentOwnerVerification } from './agent-owner-verification';
 import type { InstanceAgentSettings } from './instance-agent-settings';
 
 /** Who is acting: the grant an agent's credential carries. Nothing else from the credential is trusted. */
@@ -65,6 +66,8 @@ export interface AgentAuthorizationOptions {
 export interface AgentAuthorizerDependencies {
   /** Grants, read afresh each time. */
   readonly grants: AgentGrantRepository;
+  /** Whether the person behind a grant still has to verify their address. */
+  readonly owners: AgentOwnerVerification;
   /** Clients, for their approval state. */
   readonly clients: AgentClientRepository;
   /** Memberships, for the user's current role. */
@@ -232,13 +235,14 @@ export class AgentAuthorizer {
     paths: readonly string[],
     scope: AgentAuthorizationOptions['scope'],
   ): Promise<Decision> {
-    const { grants, clients, members, policies, gitRepositories, settings, clock } = this.dependencies;
+    const { grants, clients, members, policies, gitRepositories, settings, owners, clock } = this.dependencies;
     const grant = await grants.findById(principal.grantId);
     if (grant === null || !grant.isUsableAt(clock.now())) {
       return { allowed: false, grant, reason: 'grant_state' };
     }
     const mode = await settings.mode();
     if (mode === 'off') return { allowed: false, grant, reason: 'instance_setting' };
+    if (await owners.isMissing(grant.userId)) return { allowed: false, grant, reason: 'grant_state' };
     const client = await clients.findById(grant.agentClientId);
     if (client === null || !client.isUsable()) return { allowed: false, grant, reason: 'client_not_allowed' };
     if (!grant.coversProject(projectId)) return { allowed: false, grant, reason: 'not_in_grant' };

@@ -112,6 +112,8 @@ describe('mail wiring', () => {
     ['an email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendConfirmationEmail(address, 'token')],
     ['a new account', ({ emailVerificationNotifier }) =>
       emailVerificationNotifier.sendVerificationEmail(Email.create(address), 'token')],
+    ['another verification link', ({ emailVerificationNotifier }) =>
+      emailVerificationNotifier.sendResendVerificationEmail(Email.create(address), 'token')],
     ['a changed password', ({ emailSender }) => emailSender.send(address, 'subject', 'html')],
   ])('does not wait for the mail about %s, but closing the server does', async (_what, send) => {
     const deliveries: (() => void)[] = [];
@@ -130,16 +132,5 @@ describe('mail wiring', () => {
     expect(closed).not.toHaveBeenCalled();
     deliveries[0]();
     await closing;
-  });
-
-  it('reports a resent verification mail that cannot be delivered', async () => {
-    jest.spyOn(StubEmailSender.prototype, 'send').mockRejectedValue(new Error('no server'));
-    const app = await buildServer();
-
-    await expect(
-      app.services.emailVerificationNotifier.sendResendVerificationEmail(Email.create(address), 'token'),
-    ).rejects.toThrow('no server');
-
-    await app.close();
   });
 });

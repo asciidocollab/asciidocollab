@@ -21,7 +21,7 @@ export async function usersInviteRoute(app: FastifyInstance): Promise<void> {
         type: 'object',
         required: ['email'],
         properties: {
-          email: { type: 'string', format: 'email' },
+          email: { type: 'string', format: 'email', maxLength: 254 },
         },
       },
     },

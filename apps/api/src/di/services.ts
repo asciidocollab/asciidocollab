@@ -78,7 +78,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   }
 
   // Every mail whose delivery must not show in the answer: how long it takes, or whether one was sent at
-  // all. An invitation and a resent verification are sent directly, as they depend on the outcome.
+  // all. An invitation is sent directly, as it depends on the outcome.
   const backgroundEmailSender = new BackgroundEmailSender(emailSender);
 
   const tokenGenerator = new CryptoTokenGenerator({
@@ -157,7 +157,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   );
 
   const emailVerificationNotifier = new SmtpEmailVerificationNotifier(
-    { verification: backgroundEmailSender, resend: emailSender },
+    backgroundEmailSender,
     appConfig.auth.emailVerification.subject,
     appConfig.auth.emailVerification.htmlTemplate.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
     appConfig.auth.emailVerification.resendSubject,

@@ -92,6 +92,17 @@ describe('FixedWindowLimiter', () => {
     expect(limiter.hit('other', limit, 20)).toMatchObject({ allowed: true });
     expect(limiter.hit('k', limit, MINUTE)).toMatchObject({ allowed: true, remaining: 1 });
   });
+
+  it('forgets ended windows within a minute of further hits, and keeps those that still count', () => {
+    const limiter = new FixedWindowLimiter();
+    const keys = () => [...Reflect.get(limiter, 'windows').keys()];
+    limiter.hit('short', { rateLimitMax: 1, rateLimitWindow: MINUTE }, 0);
+    limiter.hit('long', { rateLimitMax: 1, rateLimitWindow: 10 * MINUTE }, 0);
+
+    limiter.hit('next', { rateLimitMax: 1, rateLimitWindow: MINUTE }, 2 * MINUTE);
+
+    expect(keys()).toEqual(['long', 'next']);
+  });
 });
 
 describe('agent rate limits', () => {

@@ -45,6 +45,17 @@ describe('POST /auth/password/reset/request', () => {
     expect(response.json()).toEqual({ message: 'If the email exists, a reset link has been sent' });
   });
 
+  test('refuses an address that is too long to be one', async () => {
+    const statuses: number[] = [];
+    for (const length of [242, 243]) {
+      const payload = { email: `${'a'.repeat(length)}@example.com` };
+      const response = await app.inject({ method: 'POST', url: '/auth/password/reset/request', payload });
+      statuses.push(response.statusCode);
+    }
+
+    expect(statuses).toEqual([200, 400]);
+  });
+
   test('returns same 200 for an unknown email (enumeration prevention)', async () => {
     const response = await app.inject({
       method: 'POST',

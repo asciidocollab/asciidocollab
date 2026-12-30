@@ -195,6 +195,23 @@ describe('RegisterForm (first-run setup)', () => {
     expect(screen.getByText(/is not registered yet/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
     expect(screen.getByRole('link', { name: /reset your password/i })).toHaveAttribute('href', '/forgot-password');
+    expect(screen.getByRole('link', { name: /get a new confirmation link/i }))
+      .toHaveAttribute('href', '/verify-email-required');
+  });
+
+  test('says to sign in now when no verification is required', async () => {
+    authApi.register.mockResolvedValue({ requiresEmailVerification: false });
+    render(<RegisterForm isFirstRun={false} passwordPolicy={defaultPolicy} />);
+    fillValidForm();
+    fireEvent.submit(screen.getByRole('form'));
+
+    expect(await screen.findByRole('heading', { name: /you can sign in now/i })).toBeInTheDocument();
+    // Nothing was mailed, and the server does not say whether the address had an account before.
+    expect(screen.queryByText(/check your email|link to it/i)).not.toBeInTheDocument();
+    expect(screen.getByText('admin@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/was not registered yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: /reset your password/i })).toHaveAttribute('href', '/forgot-password');
   });
 
   test('shows "Registration is closed" for a 403 REGISTRATION_CLOSED error', async () => {

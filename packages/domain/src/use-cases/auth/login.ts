@@ -36,8 +36,10 @@ export interface LoginResult {
  * exists. The recording happens **inside** that window (before the padding), so
  * the variable write time is absorbed by the remaining delay rather than added
  * on top of it, and the failure path is identical whether or not the account
- * exists. Recording is best-effort: a telemetry failure never breaks (or leaks
- * the timing of) authentication. The caller is responsible for session creation.
+ * exists. An account whose address still has to be verified fails in exactly the
+ * same way, because the difference would tell that the address had no account
+ * before. Recording is best-effort: a telemetry failure never breaks (or leaks the
+ * timing of) authentication. The caller is responsible for session creation.
  */
 export class LoginUseCase {
   private readonly recordAuditEvent: RecordAuditEventUseCase;
@@ -48,12 +50,15 @@ export class LoginUseCase {
    * @param passwordHasher - Service for password verification.
    * @param auditLogRepo - Repository for the `auth.signed_in` governance record.
    * @param failedSignInRepo - Repository for failed-sign-in telemetry.
+   * @param emailVerificationRequired - Whether an account with an unverified address is refused.
+   * @param logger - Reports an attempt that could not be recorded.
    */
   constructor(
     private readonly userRepo: UserRepository,
     private readonly passwordHasher: PasswordHasher,
     auditLogRepo: AuditLogRepository,
     failedSignInRepo: AuthAttemptTelemetryRepository,
+    private readonly emailVerificationRequired: boolean,
     private readonly logger?: Logger,
   ) {
     this.recordAuditEvent = new RecordAuditEventUseCase(auditLogRepo);
@@ -67,7 +72,7 @@ export class LoginUseCase {
    * @param password - The plaintext password to verify.
    * @param context - Request origin, captured into the audit metadata.
    * @param windowSizeMs - Coalescing window for failed-sign-in telemetry.
-   * @returns Success with userId, or error for invalid credentials.
+   * @returns Success with userId, or the one error for invalid credentials and for an unverified address.
    */
   async execute(
     email: Email,
@@ -88,7 +93,8 @@ export class LoginUseCase {
       passwordValid = await this.passwordHasher.verify(user.passwordHash, password);
     }
 
-    const success = Boolean(user && user.passwordHash && passwordValid);
+    const mayUseAccount = user?.emailVerified === true || !this.emailVerificationRequired;
+    const success = Boolean(user && user.passwordHash && passwordValid && mayUseAccount);
 
     // Record inside the constant-time window (before the padding below). Best-effort:
     // never fail authentication on a telemetry error, and the failure branch runs the

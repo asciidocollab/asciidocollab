@@ -9,7 +9,7 @@ import type { RequestContext } from '../../types/request-context';
 import type { Result } from '../../types/result';
 import type { UserId } from '../../value-objects/ids/user-id';
 import { recordAuditSuccess } from '../audit-recording';
-import { RecordFailedSignInUseCase } from './record-failed-sign-in';
+import { recordFailedPasswordEntry } from './record-failed-sign-in';
 
 /** What checking a signed-in person's password again reads and records. */
 export interface ReauthenticateDependencies {
@@ -63,11 +63,7 @@ export class ReauthenticateUseCase {
     const valid = user?.passwordHash !== null && user?.passwordHash !== undefined && (await passwordHasher.verify(user.passwordHash, password));
     if (user === null || !valid) {
       if (user !== null) {
-        try {
-          await new RecordFailedSignInUseCase(failedSignIns).execute({ identifier: user.email, context, now, windowSizeMs });
-        } catch (error) {
-          logger?.warn('failed to record a failed password entry', { error });
-        }
+        await recordFailedPasswordEntry(failedSignIns, { identifier: user.email, context, now, windowSizeMs }, logger);
       }
       return { success: false, error: new InvalidPasswordError('The password is not right') };
     }

@@ -1,4 +1,4 @@
-// Rate limit test for GET /auth/email/confirm
+// Rate limit test for POST /auth/email/confirm
 // Separate file so env vars are set before the config singleton is created.
 import { buildServer } from '../src/index';
 import { emailConfirmRoute } from '../src/routes/auth/email/confirm';
@@ -37,17 +37,19 @@ describe('Email Confirm Rate Limiting', () => {
     await stopTestContainer(testContext);
   });
 
-  test('second GET /auth/email/confirm request returns 429 with RATE_LIMITED when limit is 1', async () => {
+  test('second POST /auth/email/confirm request returns 429 with RATE_LIMITED when limit is 1', async () => {
     // First request — hits the endpoint, gets 400 (invalid token), but is not rate-limited yet
     await app.inject({
-      method: 'GET',
-      url: '/auth/email/confirm?token=first-token',
+      method: 'POST',
+      url: '/auth/email/confirm',
+      payload: { token: 'first-token', password: 'guess' },
     });
 
     // Second request — should be rejected by the rate limiter
     const response = await app.inject({
-      method: 'GET',
-      url: '/auth/email/confirm?token=second-token',
+      method: 'POST',
+      url: '/auth/email/confirm',
+      payload: { token: 'second-token', password: 'guess' },
     });
 
     expect(response.statusCode).toBe(429);

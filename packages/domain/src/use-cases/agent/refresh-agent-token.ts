@@ -9,12 +9,13 @@ import type { Logger } from '../../ports/observability/logger';
 import type { Clock } from '../../ports/time/clock';
 import { hashCredential } from '../../services/agent-credentials';
 import type { EndAgentGrant } from '../../services/end-agent-grant';
+import type { AgentOwnerVerification } from '../../services/agent-owner-verification';
 import type { InstanceAgentSettings } from '../../services/instance-agent-settings';
 import type { Result } from '../../types/result';
 import type { RequestContext } from '../../types/request-context';
 import { recordAuditSuccess } from '../audit-recording';
 import type { IssueAgentTokensUseCase, IssuedAgentTokens } from './issue-agent-tokens';
-import { authenticateClient, oauthFailure, refuseUnauthorizedClient, refuseWhileAgentsOff, refuseWhilePaused } from './oauth-request';
+import { authenticateClient, oauthFailure, refuseUnauthorizedClient, refuseWhileAgentsOff, refuseWhilePaused, refuseWhileUnverified } from './oauth-request';
 import type { ClientCredentials } from './oauth-request';
 
 /** A token request with `grant_type=refresh_token`. */
@@ -41,6 +42,8 @@ export interface RefreshAgentTokenDependencies {
   readonly issueTokens: IssueAgentTokensUseCase;
   /** Instance mode. */
   readonly settings: InstanceAgentSettings;
+  /** Whether the person behind a grant still has to verify their address. */
+  readonly owners: AgentOwnerVerification;
   /** The audit log, for a detected reuse. */
   readonly auditLogs: AuditLogRepository;
   /** The time of the renewal. */
@@ -54,11 +57,12 @@ export interface RefreshAgentTokenDependencies {
  * so one of two concurrent renewals wins. A refresh token presented after it was replaced means it was
  * copied, so the grant is revoked (`REFRESH_REUSE`). A token is honoured only for the client it was issued to, and another
  * client's attempt changes nothing. An expired grant is refused, and
- * a paused one for as long as it is paused; both keep their refresh token unspent.
+ * a paused one for as long as it is paused, and one whose person has to verify their address until they did; all keep
+ * their refresh token unspent.
  */
 export class RefreshAgentTokenUseCase {
   /**
-   * @param deps - Clients, tokens, grants, revocation, issuing, settings, audit and clock.
+   * @param deps - Clients, tokens, grants, revocation, issuing, settings, the check of the person's address, audit and clock.
    */
   constructor(private readonly deps: RefreshAgentTokenDependencies) {}
 
@@ -85,6 +89,7 @@ export class RefreshAgentTokenUseCase {
     if (grant === null || !grant.agentClientId.equals(client.value.id)) return invalid;
     if (grant.isPausedAt(now)) return refuseWhilePaused();
     if (!grant.isUsableAt(now)) return invalid;
+    if (await this.deps.owners.isMissing(grant.userId)) return refuseWhileUnverified();
     const rotation = await this.deps.tokens.rotateRefresh(hash, now);
     if (rotation.outcome === 'reused') {
       await recordAuditSuccess(

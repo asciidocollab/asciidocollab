@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { UserId } from '@asciidocollab/domain';
+import { countsAsVerified } from '../../plugins/require-email-verified';
 import '../../types/session';
 import type { UserProfileDto, AuthErrorResponseDto } from '@asciidocollab/shared';
 
@@ -27,7 +28,7 @@ export async function meRoute(app: FastifyInstance): Promise<void> {
       displayName: user.displayName,
       email: user.email.value,
       isAdmin: user.isAdmin,
-      emailVerified: user.emailVerified,
+      emailVerified: countsAsVerified(request.server, user),
       avatarKey: user.avatarKey ?? null,
       appTheme: user.appTheme ?? 'system',
     } satisfies UserProfileDto;

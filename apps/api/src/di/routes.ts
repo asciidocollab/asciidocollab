@@ -124,6 +124,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(passwordResetRoute);
   await app.register(acceptInviteRoute);
   await app.register(verifyEmailRoute);
+  await app.register(resendVerificationRoute);
   await app.register(openRegistrationStatusRoute);
 
   // The guided-OAuth callback is PUBLIC by necessity, not by oversight: the provider bounces the
@@ -152,11 +153,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(async function protectedRoutes(scopedApp: FastifyInstance) {
     scopedApp.addHook('preHandler', requireAuth);
 
-    // Resend-verification is accessible to authenticated but UNVERIFIED users —
-    // exempting it from the email-verification gate avoids a circular dependency.
-    await scopedApp.register(resendVerificationRoute);
-
-    // All remaining protected routes additionally require a verified email address.
+    // They also require a verified email address, unless the instance does without.
     await scopedApp.register(async function verifiedRoutes(innerApp: FastifyInstance) {
       innerApp.addHook('preHandler', requireEmailVerified);
       await innerApp.register(meRoute);

@@ -56,7 +56,7 @@ describe('RequestPasswordResetUseCase', () => {
   let notifier: jest.Mocked<PasswordResetNotifier>;
 
   beforeEach(() => {
-    tokenRepo = new InMemoryPasswordResetTokenRepository();
+    tokenRepo = new InMemoryPasswordResetTokenRepository({ saveChanges: jest.fn() });
     userRepo = {
       findByEmail: jest.fn().mockResolvedValue(createTestUser()),
       findById: jest.fn(),
@@ -86,6 +86,29 @@ describe('RequestPasswordResetUseCase', () => {
     const saved = await tokenRepo.findByTokenHash('hashed-token');
     expect(saved).toBeNull();
     expect(notifier.sendResetEmail).not.toHaveBeenCalled();
+  });
+
+  test('the account moved to another address meanwhile: the old address gets no link, and none is left', async () => {
+    jest.mocked(userRepo.findByEmail).mockResolvedValueOnce(createTestUser()).mockResolvedValueOnce(null);
+    const useCase = new RequestPasswordResetUseCase(userRepo, tokenRepo, tokenGenerator, notifier);
+
+    expect(await useCase.execute(Email.create(TEST_EMAIL))).toMatchObject({ success: true });
+
+    expect(await tokenRepo.findByTokenHash('hashed-token')).toBeNull();
+    expect(notifier.sendResetEmail).not.toHaveBeenCalled();
+  });
+
+  test('sends nothing when the address got enough mail, and still records the request', async () => {
+    const telemetry = new InMemoryAuthAttemptTelemetryRepository();
+    const useCase = new RequestPasswordResetUseCase(
+      userRepo, tokenRepo, tokenGenerator, notifier, { repo: telemetry, windowSizeMs: WINDOW_MS },
+    );
+
+    expect(await useCase.execute(Email.create(TEST_EMAIL), {}, false)).toMatchObject({ success: true });
+
+    expect(await tokenRepo.findByTokenHash('hashed-token')).toBeNull();
+    expect(notifier.sendResetEmail).not.toHaveBeenCalled();
+    expect(await telemetry.findAll()).toHaveLength(1);
   });
 
   test('SMTP failure: notifier throws, use case still returns success', async () => {
@@ -206,9 +229,9 @@ describe('RequestPasswordResetUseCase', () => {
     });
   });
 
-  /** Requests a reset whose user lookup takes the given time, and measures how long the answer takes. */
+  /** Requests a reset whose first user lookup takes the given time, and measures how long the answer takes. */
   async function answeredAfter(lookupMs: number): Promise<number> {
-    (userRepo.findByEmail as jest.Mock).mockImplementation(
+    (userRepo.findByEmail as jest.Mock).mockImplementationOnce(
       () => new Promise((resolve) => {
         setTimeout(() => resolve(createTestUser()), lookupMs);
       }),

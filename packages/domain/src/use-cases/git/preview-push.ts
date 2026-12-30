@@ -1,6 +1,5 @@
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
-import { Email } from '../../value-objects/identity/email';
 import { GitRepositoryRepository } from '../../ports/project/git-repository.repository';
 import { GitReadPort } from '../../ports/git/git-command-runner';
 import { UserRepository } from '../../ports/user/user.repository';
@@ -15,6 +14,7 @@ import { requireGitRole } from './git-role-guard';
 import { HistoryCommit } from './get-history';
 import { Result } from '../../types/result';
 import { RequestContext } from '../../types/request-context';
+import { matchCommitAuthors } from './match-commit-authors';
 
 /** Everything `PreviewPushUseCase.execute` needs to preview what pushing a project's current branch would send out. */
 export interface PreviewPushInput {
@@ -105,11 +105,7 @@ export class PreviewPushUseCase {
     });
     if (!previewResult.success) return previewResult;
 
-    const authorUserIdByEmail = new Map<string, UserId | undefined>();
-    for (const commit of previewResult.value.outgoing) {
-      if (authorUserIdByEmail.has(commit.authorEmail)) continue;
-      authorUserIdByEmail.set(commit.authorEmail, await this.resolveAuthor(commit.authorEmail));
-    }
+    const authorUserIdByEmail = await matchCommitAuthors(this.userRepo, previewResult.value.outgoing, this.logger);
 
     const outgoingCommits: HistoryCommit[] = previewResult.value.outgoing.map((commit) => ({
       hash: commit.hash,
@@ -123,21 +119,5 @@ export class PreviewPushUseCase {
       success: true,
       value: { outgoingCommits, changedPaths: previewResult.value.changedPaths },
     };
-  }
-
-  /**
-   * Resolves a single commit author email to a platform `UserId`, or undefined when it maps to no
-   * user or is not a well-formed email — a single odd author email (e.g. imported history) never
-   * fails the whole preview.
-   */
-  private async resolveAuthor(authorEmail: string): Promise<UserId | undefined> {
-    try {
-      const email = Email.create(authorEmail);
-      const user = await this.userRepo.findByEmail(email);
-      return user?.id;
-    } catch (error) {
-      this.logger?.warn('Could not resolve commit author email to a platform user', { error, authorEmail });
-      return undefined;
-    }
   }
 }

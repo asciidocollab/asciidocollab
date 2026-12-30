@@ -26,7 +26,7 @@ export const authApi = {
     email: string,
     password: string,
     displayName: string,
-  ): Promise<{ /** Confirmation message from the server. */ message: string; /** True when email verification is required before login. */ requiresEmailVerification?: boolean }> {
+  ): Promise<{ /** Confirmation message from the server. */ message: string; /** Whether the address has to be verified before signing in. Absent for the first account, which is signed in. */ requiresEmailVerification?: boolean }> {
     return apiRequest('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password, displayName }),

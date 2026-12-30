@@ -15,7 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { authApi, adminApi, ApiError } from "@/lib/api";
-import { isAgentAuthorizationPath, isInternalPath } from "@/lib/redirect";
+import { isAgentAuthorizationPath, isAgentRequestPath, isInternalPath } from "@/lib/redirect";
 import { navigateTo } from "@/lib/navigate";
 
 const loginSchema = z.object({
@@ -42,12 +42,22 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [lockoutMessage, setLockoutMessage] = useState<string | null>(null);
   const [openRegistration, setOpenRegistration] = useState(false);
+  // Until the server says otherwise, and also when it cannot be asked.
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(true);
+  const [signInFailed, setSignInFailed] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const safeRedirect = isInternalPath(redirectTo) ? redirectTo : "/dashboard";
+  // An agent's request waits for the confirmation; the page asking for it leads back there.
+  const newLinkAddress = isAgentRequestPath(safeRedirect)
+    ? `/verify-email-required?redirect=${encodeURIComponent(safeRedirect)}`
+    : "/verify-email-required";
 
   useEffect(() => {
-    adminApi.getOpenRegistrationStatus().then((d) => setOpenRegistration(d.openRegistration)).catch(() => {});
+    adminApi.getOpenRegistrationStatus().then((status) => {
+      setOpenRegistration(status.openRegistration);
+      setEmailVerificationRequired(status.emailVerificationRequired);
+    }).catch(() => {});
   }, []);
 
   function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
@@ -73,6 +83,7 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
         if (isAgentAuthorizationPath(safeRedirect)) navigateTo(safeRedirect);
         else router.push(safeRedirect);
       } catch (error_) {
+        setSignInFailed(true);
         if (error_ instanceof ApiError && error_.status === 429) {
           const minutes = error_.retryAfter
             ? Math.ceil(error_.retryAfter / 60)
@@ -154,6 +165,18 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
                 No account?{" "}
                 <Link href="/register" className="underline hover:text-foreground">
                   Create an account
+                </Link>
+              </p>
+            )}
+            {/* Where nobody can register, hardly anybody needs a new link. It then appears after every failed
+                sign-in, whatever the reason, so it does not tell whether an account exists. */}
+            {emailVerificationRequired && (openRegistration || signInFailed) && (
+              <p className="text-center text-sm text-muted-foreground">
+                {openRegistration
+                  ? "New here and cannot sign in?"
+                  : "Registered but never confirmed your address?"}{" "}
+                <Link href={newLinkAddress} className="underline hover:text-foreground">
+                  Get a new confirmation link
                 </Link>
               </p>
             )}

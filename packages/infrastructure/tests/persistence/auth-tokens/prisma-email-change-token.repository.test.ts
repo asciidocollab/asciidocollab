@@ -4,6 +4,7 @@ import { PrismaEmailChangeTokenRepository } from '../../../src/persistence/auth-
 import { PrismaUserRepository } from '../../../src/persistence/user/prisma-user.repository';
 import { startTestContainer, stopTestContainer, TestContainer } from '../../helpers/prisma-test-container';
 import { createTestUser } from '../../helpers/test-data';
+import { waitForBlockedStatements } from '../../helpers/blocked-statements';
 import { randomUUID } from 'crypto';
 
 /** One hour, the production lifetime of an email-change token. */
@@ -41,6 +42,25 @@ describe('PrismaEmailChangeTokenRepository', () => {
     const user = createTestUser({ email: Email.create(`change-${randomUUID()}@example.com`) });
     await userRepo.save(user);
     return user;
+  }
+
+  /** Stores a user with one pending change and returns both, with the user as it becomes. */
+  async function pendingChange(tokenHash: string) {
+    const user = await saveUser();
+    const token = makeToken(user.id, { tokenHash, pendingEmail: `target-${randomUUID()}@example.com` });
+    await repo.save(token);
+    return { user, token, updated: user.with({ email: Email.create(token.pendingEmail), emailVerified: true }) };
+  }
+
+  /** Stores a password-reset link of a user that is valid for an hour. */
+  async function saveResetLink(userId: UserId) {
+    await client.passwordResetToken.create({
+      data: { userId: userId.value, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+  }
+
+  async function linksOf(userId: UserId) {
+    return client.passwordResetToken.count({ where: { userId: userId.value } });
   }
 
   beforeAll(async () => {
@@ -257,40 +277,144 @@ describe('PrismaEmailChangeTokenRepository', () => {
     });
   });
 
-  describe('markAsUsed', () => {
-    it('stamps the given token and leaves the others untouched', async () => {
-      const user = await saveUser();
-      const target = makeToken(user.id, { tokenHash: 'hash-target', pendingEmail: 'target@example.com' });
+  describe('confirm', () => {
+    it('stores the address, stamps the given token and leaves the others untouched', async () => {
+      const { user, token: target, updated } = await pendingChange('hash-target');
       const bystander = makeToken(user.id, { tokenHash: 'hash-bystander' });
-      await repo.save(target);
       await repo.save(bystander);
       const usedAt = new Date(Date.now() - 1234);
 
-      await repo.markAsUsed(target.id.value, usedAt);
+      expect(await repo.confirm(target, usedAt, user, updated)).toBe(true);
 
       const targetRow = await client.emailChangeToken.findUniqueOrThrow({ where: { id: target.id.value } });
       const bystanderRow = await client.emailChangeToken.findUniqueOrThrow({ where: { id: bystander.id.value } });
       expect(targetRow.usedAt?.getTime()).toBe(usedAt.getTime());
-      expect(targetRow.pendingEmail).toBe('target@example.com');
+      expect(targetRow.pendingEmail).toBe(target.pendingEmail);
       expect(targetRow.expiresAt.getTime()).toBe(target.expiresAt.getTime());
       expect(bystanderRow.usedAt).toBeNull();
+      expect(await userRepo.findById(user.id)).toMatchObject({ email: updated.email, emailVerified: true });
+    });
+
+    describe('the password-reset links', () => {
+      it('end with the old address, and those of others stay', async () => {
+        const { user, token, updated } = await pendingChange('hash-resets');
+        const other = await saveUser();
+        await saveResetLink(user.id);
+        await saveResetLink(other.id);
+
+        expect(await repo.confirm(token, new Date(), user, updated)).toBe(true);
+
+        expect(await linksOf(user.id)).toBe(0);
+        expect(await linksOf(other.id)).toBe(1);
+      });
+
+      it('stay when the address is not stored', async () => {
+        const { user, token, updated } = await pendingChange('hash-resets-kept');
+        await saveResetLink(user.id);
+        await userRepo.saveChanges(user, user.with({ passwordHash: 'another' }));
+
+        expect(await repo.confirm(token, new Date(), user, updated)).toBe(false);
+
+        expect(await linksOf(user.id)).toBe(1);
+      });
+
+      it('that cannot be ended keep the old address and the link for the new one', async () => {
+        const { user, token, updated } = await pendingChange('hash-resets-stuck');
+        await saveResetLink(user.id);
+        await client.$executeRawUnsafe(
+          "CREATE FUNCTION refuse_deletion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot delete'; END $$",
+        );
+        await client.$executeRawUnsafe(
+          'CREATE TRIGGER refuse_deletion BEFORE DELETE ON "PasswordResetToken" FOR EACH ROW EXECUTE FUNCTION refuse_deletion()',
+        );
+        try {
+          await expect(repo.confirm(token, new Date(), user, updated)).rejects.toThrow('cannot delete');
+        } finally {
+          await client.$executeRawUnsafe('DROP FUNCTION refuse_deletion() CASCADE');
+        }
+
+        expect(await userRepo.findById(user.id)).toMatchObject({ email: user.email });
+        expect(await repo.findByTokenHash('hash-resets-stuck')).toMatchObject({ isUsed: false });
+        expect(await repo.confirm(token, new Date(), user, updated)).toBe(true);
+      });
     });
 
     it('takes the token out of the active lookup', async () => {
-      const user = await saveUser();
-      const token = makeToken(user.id, { tokenHash: 'hash-consumed' });
-      await repo.save(token);
+      const { user, token, updated } = await pendingChange('hash-consumed');
       expect(await repo.findActiveByUserId(user.id)).not.toBeNull();
 
-      await repo.markAsUsed(token.id.value, new Date());
+      await repo.confirm(token, new Date(), user, updated);
 
       expect(await repo.findActiveByUserId(user.id)).toBeNull();
       // The row survives consumption; only the active lookup stops seeing it.
       expect(await repo.findByTokenHash('hash-consumed')).not.toBeNull();
     });
 
-    it('rejects for an id that does not exist', async () => {
-      await expect(repo.markAsUsed(randomUUID(), new Date())).rejects.toMatchObject({ code: 'P2025' });
+    it('stores nothing for a token that was deleted since it was read', async () => {
+      const { user, token, updated } = await pendingChange('hash-deleted');
+      await repo.deleteByUserId(user.id);
+
+      expect(await repo.confirm(token, new Date(), user, updated)).toBe(false);
+
+      expect(await userRepo.findById(user.id)).toMatchObject({ email: user.email });
+    });
+
+    it('stores nothing for a token that was used since it was read', async () => {
+      const { user, token, updated } = await pendingChange('hash-twice');
+      const usedAt = new Date(Date.now() - 1234);
+      await client.emailChangeToken.update({ where: { id: token.id.value }, data: { usedAt } });
+
+      expect(await repo.confirm(token, new Date(), user, updated)).toBe(false);
+
+      expect(await repo.findByTokenHash('hash-twice')).toMatchObject({ usedAt });
+      expect(await userRepo.findById(user.id)).toMatchObject({ email: user.email });
+    });
+
+    it('keeps the token when the account was changed since it was read', async () => {
+      const { user, token, updated } = await pendingChange('hash-kept');
+      const elsewhere = Email.create(`elsewhere-${randomUUID()}@example.com`);
+      await userRepo.saveChanges(user, user.with({ email: elsewhere }));
+
+      expect(await repo.confirm(token, new Date(), user, updated)).toBe(false);
+
+      expect(await repo.findByTokenHash('hash-kept')).toMatchObject({ isUsed: false });
+      expect(await userRepo.findById(user.id)).toMatchObject({ email: elsewhere });
+    });
+
+    it('stores nothing when the password was changed since it was read', async () => {
+      const { user, token, updated } = await pendingChange('hash-new-password');
+      await userRepo.saveChanges(user, user.with({ passwordHash: 'another-hash' }));
+
+      expect(await repo.confirm(token, new Date(), user, updated)).toBe(false);
+
+      expect(await userRepo.findById(user.id)).toMatchObject({ email: user.email });
+    });
+
+    it('keeps the token when the address belongs to somebody else by now', async () => {
+      const { user, token, updated } = await pendingChange('hash-taken');
+      await userRepo.save(createTestUser({ email: updated.email }));
+
+      await expect(repo.confirm(token, new Date(), user, updated)).rejects.toMatchObject({ code: 'P2002' });
+
+      expect(await repo.findByTokenHash('hash-taken')).toMatchObject({ isUsed: false });
+    });
+
+    it('makes a deletion at the same time wait, so no address is stored after the deletion', async () => {
+      const { user, token, updated } = await pendingChange('hash-race');
+      const order: string[] = [];
+      let deletion: Promise<unknown> = Promise.resolve();
+      // The row of the user is held, so the confirmation stops between using the token and storing the address.
+      await client.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id.value}::uuid FOR UPDATE`;
+        const confirmation = repo.confirm(token, new Date(), user, updated).then((stored) => order.push(`confirmed ${stored}`));
+        await waitForBlockedStatements(client, 1);
+        deletion = Promise.all([confirmation, repo.deleteByUserId(user.id).then(() => order.push('deleted'))]);
+        await waitForBlockedStatements(client, 2);
+        expect(order).toEqual([]);
+      });
+      await deletion;
+
+      expect(order).toEqual(['confirmed true', 'deleted']);
     });
   });
 

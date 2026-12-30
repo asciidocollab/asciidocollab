@@ -18,7 +18,8 @@ export interface EditorPreferencesDto {
   minimapEnabled?: boolean;
   /**
    * When true, a git commit authored by this user records a privacy-preserving email instead of
-   * the user's real account email. Defaults to false.
+   * the user's real account email. An unverified account email is never recorded, whatever this says.
+   * Defaults to false.
    */
   privateCommitEmail?: boolean;
   /** How many rows the editor's toolbar ribbon occupies, 1 or 2. Defaults to 2. */

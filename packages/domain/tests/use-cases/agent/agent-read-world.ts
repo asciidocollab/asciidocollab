@@ -5,10 +5,12 @@ import {
   AgentClientId,
   AgentGrant,
   AgentGrantId,
+  AgentOwnerVerification,
   Asset,
   ContentId,
   Document,
   DocumentId,
+  Email,
   FileNode,
   FileNodeId,
   FileNodeType,
@@ -25,6 +27,7 @@ import {
   ProjectName,
   Role,
   Timestamps,
+  User,
   UserId,
   YjsStateId,
 } from '../../../src';
@@ -44,6 +47,7 @@ import { InMemoryProjectRepository } from '../../ports/project/in-memory-project
 import { InMemoryProjectEventPublisher } from '../../ports/events/in-memory-project-event-publisher';
 import { InMemoryCollaborativeDocumentService } from '../../ports/storage/in-memory-collaborative-document-service';
 import { InMemoryProjectFileStore } from '../../ports/storage/in-memory-project-file-store';
+import { InMemoryUserRepository } from '../../ports/user/in-memory-user.repository';
 import { InMemoryClock } from '../../ports/time/in-memory-clock';
 
 export const NOW = new Date('2026-12-10T10:00:00Z');
@@ -93,6 +97,9 @@ export interface ReadWorld {
   readonly clock: InMemoryClock;
   readonly gitRepositories: InMemoryGitRepositoryRepository;
   readonly projects: InMemoryProjectRepository;
+  readonly users: InMemoryUserRepository;
+  /** Whether people must verify their address; off unless a test turns it on. */
+  readonly verification: { required: boolean };
   /**
    * Adds a text file whose live content collab serves.
    *
@@ -229,7 +236,11 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
       ProjectAgentPolicy.defaultFor(projectId, DEFAULTS).change(setup.policy ?? ALLOW, { gitConnected, by: USER, at: NOW }),
     );
   }
-  const authorizer = new AgentAuthorizer({ grants, clients, members, policies, gitRepositories, settings, auditLog: audit, clock });
+  const users = new InMemoryUserRepository();
+  await users.save(new User(USER, Email.create('person@example.com'), 'Person', 'password-hash', [], null, null));
+  const verification = { required: false };
+  const owners = new AgentOwnerVerification(users, verification);
+  const authorizer = new AgentAuthorizer({ grants, owners, clients, members, policies, gitRepositories, settings, auditLog: audit, clock });
   const sessions = new InMemoryAgentEditSessionRepository(grants);
   const dependencies: AgentReadDependencies = {
     authorizer,
@@ -264,6 +275,8 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
 
   return {
     dependencies,
+    users,
+    verification,
     sessions,
     grants,
     clients,

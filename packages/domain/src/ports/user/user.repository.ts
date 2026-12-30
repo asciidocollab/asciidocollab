@@ -3,6 +3,12 @@ import { UserId } from '../../value-objects/ids/user-id';
 import { Email } from '../../value-objects/identity/email';
 import { ProjectId } from '../../value-objects/ids/project-id';
 
+/** What a change depends on besides the fields it changes. */
+export interface SaveChangesOptions {
+  /** Refuses the change when the password is no longer the loaded one, for a change that was allowed by checking it. */
+  readonly samePassword?: boolean;
+}
+
 /**
  * Repository interface for managing User persistence.
  * Handles storage and retrieval of User entities by their identifiers.
@@ -42,9 +48,10 @@ export interface UserRepository {
    *
    * @param loaded - The user as this request read it.
    * @param updated - The same user with the changes applied.
+   * @param options - What else has to be as it was loaded.
    * @returns True when the change was stored, false when it was refused.
    */
-  saveChanges(loaded: User, updated: User): Promise<boolean>;
+  saveChanges(loaded: User, updated: User, options?: SaveChangesOptions): Promise<boolean>;
 
   /**
    * Returns true if at least one user exists in the repository.

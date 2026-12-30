@@ -35,6 +35,8 @@ export {
   type AgentAuthorizerDependencies,
   type AgentPrincipal,
 } from './agent-authorizer';
+export { AgentOwnerVerification, OWNER_UNVERIFIED_DETAIL } from './agent-owner-verification';
+export type { EmailVerificationRequirement } from './agent-owner-verification';
 export { GitWriteGuard } from './git-write-guard';
 export { AgentPolicyGitFallback, type AgentPolicyGitFallbackDependencies } from './agent-policy-git-fallback';
 export {

@@ -38,6 +38,28 @@ export interface RequestPasswordResetDto {
   email: string;
 }
 
+/** Request for another verification link. Answered in the same way for every address. */
+export interface ResendVerificationDto {
+  /** Email address of the account to verify. */
+  email: string;
+}
+
+/** What the sign-in and registration pages need to know before anybody is signed in. */
+export interface OpenRegistrationStatusDto {
+  /** Whether people can register by themselves. */
+  openRegistration: boolean;
+  /** Whether an account can be used only once its email address is verified. */
+  emailVerificationRequired: boolean;
+}
+
+/** Confirms an address: the link shows whose address it is, the password whose account. */
+export interface ConfirmLinkDto {
+  /** The token from the link that was sent to the address. */
+  token: string;
+  /** The password of the account. */
+  password: string;
+}
+
 /** A signed-in person's password entered again. */
 export interface ReauthenticateDto {
   /** The password. */
@@ -77,7 +99,7 @@ export interface UserProfileDto {
   email: string;
   /** Whether the user has administrator privileges. */
   isAdmin: boolean;
-  /** Whether the user has verified their email address. */
+  /** Whether the user has verified their email address, or does not need to on this instance. */
   emailVerified: boolean;
   /** DiceBear avatar style key, or null for the default. */
   avatarKey: string | null;

@@ -98,6 +98,7 @@ describe('RegisterUserUseCase', () => {
       tokenGenerator,
       emailVerificationNotifier,
       auditRepo,
+      true,
     );
   });
 
@@ -150,6 +151,7 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         auditRepo,
+        true,
       );
 
       const result = await run(uc, Email.create('race@example.com'),
@@ -161,6 +163,28 @@ describe('RegisterUserUseCase', () => {
       if (!result.success) {
         expect(result.error).toBeInstanceOf(RegistrationClosedError);
       }
+    });
+
+    test('propagates the save error when there still is no user', async () => {
+      const users = new InMemoryUserRepository();
+      jest.spyOn(users, 'save').mockRejectedValue(new Error('DB connection timeout'));
+      const uc = new RegisterUseCase(
+        users,
+        systemSettingRepo,
+        emailVerificationTokenRepo,
+        defaultPolicy,
+        commonPasswordChecker,
+        breachChecker,
+        passwordHasher,
+        tokenGenerator,
+        emailVerificationNotifier,
+        auditRepo,
+        true,
+      );
+
+      await expect(
+        run(uc, Email.create('user@example.com'), 'User', 'SecureP@ssw0rd123!'),
+      ).rejects.toThrow('DB connection timeout');
     });
 
     test('propagates the original save error when hasAny() also fails in the catch block', async () => {
@@ -182,6 +206,7 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         auditRepo,
+        true,
       );
 
       await expect(
@@ -358,6 +383,41 @@ describe('RegisterUserUseCase', () => {
       expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
+    describe('while addresses need no verification', () => {
+      beforeEach(() => {
+        useCase = new RegisterUseCase(
+          userRepo,
+          systemSettingRepo,
+          emailVerificationTokenRepo,
+          defaultPolicy,
+          commonPasswordChecker,
+          breachChecker,
+          passwordHasher,
+          tokenGenerator,
+          emailVerificationNotifier,
+          auditRepo,
+          false,
+        );
+      });
+
+      test('stores the account as unverified, without a link or a mail', async () => {
+        const result = await run(useCase, Email.create('new@example.com'), 'Name', 'SecureP@ssw0rd123!');
+
+        expect(result).toEqual({ success: true, value: { isFirstUser: false } });
+        expect(await userRepo.findByEmail(Email.create('new@example.com'))).toMatchObject({ emailVerified: false });
+        expect(await emailVerificationTokenRepo.findByTokenHash('hashed-token')).toBeNull();
+        expect(emailVerificationNotifier.sendVerificationEmail).not.toHaveBeenCalled();
+        expect(await auditRepo.findAll()).toEqual([expect.objectContaining({ action: 'auth.registered' })]);
+      });
+
+      test('answers for a taken address exactly as for a new one', async () => {
+        const forTaken = await run(useCase, Email.create('admin@example.com'), 'Name', 'SecureP@ssw0rd123!');
+        const forNew = await run(useCase, Email.create('new@example.com'), 'Name', 'SecureP@ssw0rd123!');
+
+        expect(forTaken).toEqual(forNew);
+      });
+    });
+
     describe('for an address that already has an account', () => {
       const taken = Email.create('admin@example.com'); // in the repository from beforeEach
 
@@ -495,6 +555,7 @@ describe('RegisterUserUseCase', () => {
         tokenGenerator,
         emailVerificationNotifier,
         throwingAudit,
+        true,
         logger,
       );
 

@@ -2,6 +2,7 @@
  * Admin and account-lifecycle API client (user administration, invitations,
  * email verification, session status, audit logs, and application settings).
  */
+import type { OpenRegistrationStatusDto } from '@asciidocollab/shared';
 import { apiRequest } from '@/lib/api/transport';
 
 /** Admin view of a user account. */
@@ -26,7 +27,7 @@ export interface AdminUser {
 export interface SessionStatus {
   /** Whether the request carries a valid authenticated session. */
   authenticated: boolean;
-  /** Whether the authenticated user has verified their email address. */
+  /** Whether the authenticated user has verified their email address, or does not need to. */
   emailVerified: boolean;
   /** Whether the authenticated user has administrator privileges. */
   isAdmin: boolean;
@@ -159,17 +160,37 @@ export const adminApi = {
    * @returns Whether self-registration is open.
    * @throws {ApiError} When the api refuses or cannot answer.
    */
-  async getOpenRegistrationStatus(headers?: Record<string, string>): Promise<{ /** Whether self-registration is currently enabled. */
-  openRegistration: boolean }> {
+  async getOpenRegistrationStatus(headers?: Record<string, string>): Promise<OpenRegistrationStatusDto> {
     return apiRequest('/auth/open-registration-status', headers === undefined ? {} : { headers });
   },
 
-  async resendVerification(): Promise<void> {
-    return apiRequest('/auth/resend-verification', { method: 'POST' });
+  /** Asks for another verification link; the answer never says whether the address has an account. */
+  async resendVerification(email: string): Promise<void> {
+    return apiRequest('/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) });
   },
 
-  async verifyEmail(token: string): Promise<void> {
-    return apiRequest(`/auth/verify-email?token=${encodeURIComponent(token)}`);
+  /**
+   * Confirms the address of a new account and signs the person in.
+   *
+   * @param token - The token from the link in the mail.
+   * @param password - The password chosen at registration.
+   * @returns Resolves once the person is signed in.
+   * @throws {ApiError} `INVALID_TOKEN` for a used or expired link, `INVALID_PASSWORD` for a wrong password.
+   */
+  async verifyEmail(token: string, password: string): Promise<void> {
+    return apiRequest('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token, password }) });
+  },
+
+  /**
+   * Confirms the new address of an account that asked for one.
+   *
+   * @param token - The token from the link in the mail.
+   * @param password - The password of the account.
+   * @returns Resolves once the account has the address.
+   * @throws {ApiError} `INVALID_TOKEN` for a used or expired link, `INVALID_PASSWORD` for a wrong password.
+   */
+  async confirmEmailChange(token: string, password: string): Promise<void> {
+    return apiRequest('/auth/email/confirm', { method: 'POST', body: JSON.stringify({ token, password }) });
   },
 
   /** Returns the current session's authentication and verification state. */

@@ -6,6 +6,7 @@ import { AgentRefusedError } from '../../errors/agent/agent-refused';
 import { ValidationError } from '../../errors/common/validation-error';
 import type { AgentClientRepository } from '../../ports/agent/agent-client.repository';
 import { secretMatches } from '../../services/agent-credentials';
+import { OWNER_UNVERIFIED_DETAIL } from '../../services/agent-owner-verification';
 import type { InstanceAgentSettings } from '../../services/instance-agent-settings';
 import type { Result } from '../../types/result';
 import { AgentRefusal } from '../../value-objects/agent/agent-refusal';
@@ -86,6 +87,15 @@ export async function refuseWhileAgentsOff(settings: Pick<InstanceAgentSettings,
  */
 export function refuseWhilePaused<T>(): Result<T, AgentOAuthError> {
   return oauthFailure('temporarily_unavailable', 'This access is paused. Keep the tokens and try again later.');
+}
+
+/**
+ * Refuses a token request whose person has to verify their email address: its tokens are good again once they did.
+ *
+ * @returns A `temporarily_unavailable` error.
+ */
+export function refuseWhileUnverified<T>(): Result<T, AgentOAuthError> {
+  return oauthFailure('temporarily_unavailable', OWNER_UNVERIFIED_DETAIL);
 }
 
 /**

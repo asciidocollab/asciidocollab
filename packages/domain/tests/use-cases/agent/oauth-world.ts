@@ -7,6 +7,7 @@ import type { AgentClientGrantType, AgentClientState } from '@asciidocollab/prim
 import {
   AgentClient,
   AgentClientId,
+  AgentOwnerVerification,
   AuthenticateAgentRequestUseCase,
   DecideConsentUseCase,
   Email,
@@ -160,6 +161,9 @@ export async function oauthWorld() {
   const pages = new InMemoryClientMetadataFetcher();
   const users = new InMemoryUserRepository();
   await users.save(new User(ADMIN, Email.create('admin@example.com'), 'Admin', 'password-hash', [], null, null, true));
+  await users.save(new User(USER, Email.create('person@example.com'), 'Person', 'password-hash', [], null, null));
+  const verification = { required: false };
+  const owners = new AgentOwnerVerification(users, verification);
   const grants = new InMemoryAgentGrantRepository();
   const tokens = new InMemoryAgentTokenRepository();
   const codes = new InMemoryAgentAuthorizationCodeRepository();
@@ -215,6 +219,7 @@ export async function oauthWorld() {
     clients,
     pages,
     users,
+    verification,
     requestClient,
     requestStatus: new GetAgentRequestStatusUseCase({ clients, settings }),
     refreshMetadata,
@@ -251,14 +256,15 @@ export async function oauthWorld() {
       lifetimes: LIFETIMES,
     }),
     exchangeCode: new ExchangeAuthorizationCodeUseCase({ clients, codes, grants, endAgentGrant, issueTokens, settings, clock }),
-    refresh: new RefreshAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, issueTokens, settings, auditLogs, clock }),
+    refresh: new RefreshAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, issueTokens, settings, owners, auditLogs, clock }),
     revoke: new RevokeAgentTokenUseCase({ clients, tokens, grants, endAgentGrant, streams, auditLogs }),
-    authenticate: new AuthenticateAgentRequestUseCase({ tokens, grants, clients, settings, clock }),
+    authenticate: new AuthenticateAgentRequestUseCase({ tokens, grants, clients, settings, owners, clock }),
     exchangeMcp: new ExchangeMcpTokenUseCase({
       tokens,
       grants,
       clients,
       settings,
+      owners,
       auditLogs,
       clock,
       addresses: ADDRESSES,
@@ -269,6 +275,17 @@ export async function oauthWorld() {
 
 /** The in-memory server. */
 export type OAuthWorld = Awaited<ReturnType<typeof oauthWorld>>;
+
+/**
+ * Confirms the address of the person whose agents these tests connect.
+ *
+ * @param world - The server.
+ */
+export async function confirmAddress(world: OAuthWorld): Promise<void> {
+  const person = await world.users.findById(USER);
+  if (person === null) throw new Error('missing person');
+  await world.users.save(person.with({ emailVerified: true }));
+}
 
 /**
  * Runs the code flow to its end for the public client: authorize, approve both allowed projects, exchange.

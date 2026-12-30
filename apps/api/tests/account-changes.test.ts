@@ -29,6 +29,8 @@ describe('The avatar and theme of a user', () => {
 
     testContext = await startTestContainer();
     app = await buildServer({ prisma: testContext.client });
+    // The users here are unverified, so that verifying the address is a change, and sign in all the same.
+    app.config.auth.emailVerification.required = false;
     await app.register(loginRoute);
     await app.register(profileUpdateRoute);
     await app.register(passwordChangeRoute);
@@ -79,7 +81,7 @@ describe('The avatar and theme of a user', () => {
         const payload = { token, newPassword: NEW_PASSWORD };
         return app.inject({ method: 'POST', url: '/auth/password/reset', payload });
       },
-      {},
+      { emailVerified: true },
     ],
     [
       'the display name is changed',
@@ -97,16 +99,16 @@ describe('The avatar and theme of a user', () => {
         const token = randomUUID();
         const pendingEmail = `new-${user.email.value}`;
         await app.prisma.emailChangeToken.create({ data: { ...storedToken(user, token), pendingEmail } });
-        return app.inject({ method: 'GET', url: `/auth/email/confirm?token=${token}` });
+        return app.inject({ method: 'POST', url: '/auth/email/confirm', payload: { token, password: PASSWORD } });
       },
-      {},
+      { emailVerified: true },
     ],
     [
       'the email address is verified',
       async (user) => {
         const token = randomUUID();
         await app.prisma.emailVerificationToken.create({ data: storedToken(user, token) });
-        return app.inject({ method: 'GET', url: `/auth/verify-email?token=${token}` });
+        return app.inject({ method: 'POST', url: '/auth/verify-email', payload: { token, password: PASSWORD } });
       },
       { emailVerified: true },
     ],

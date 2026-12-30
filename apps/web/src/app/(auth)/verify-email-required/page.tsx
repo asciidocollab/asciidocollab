@@ -8,8 +8,9 @@ interface VerifyEmailRequiredPageProperties {
 }
 
 /**
- * Page shown to a signed-in person whose email is not yet verified. An agent's request that
- * sent them here is kept, so they can continue to it once they have confirmed; any other address is dropped.
+ * The page where a person whose email is not yet verified, signed in or not, asks for a new link. An
+ * agent's request that sent them here is kept, so they can continue to it once they have confirmed; any
+ * other address is dropped.
  */
 export default async function VerifyEmailRequiredPage({ searchParams }: VerifyEmailRequiredPageProperties) {
   const { redirect } = await searchParams;

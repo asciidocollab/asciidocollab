@@ -1,13 +1,18 @@
+import { isAgentRequestPath } from "@/lib/redirect";
 import { VerifyEmailContent } from "./verify-email-content";
 
 /** Properties for the VerifyEmailPage server component. */
 interface VerifyEmailPageProperties {
-  /** Resolved query string parameters from Next.js. */
-  searchParams: Promise<{ token?: string }>;
+  /** Next.js async search params; `redirect` names an agent's request to go back to. */
+  searchParams: Promise<{ token?: string; redirect?: string | string[] }>;
 }
 
-/** Server component that reads the token from the URL and passes it to the client. */
+/**
+ * The page behind the link in a confirmation mail. Opening it changes nothing: the person has to enter their
+ * password. An agent's request in the address is kept for afterwards; any other address is dropped.
+ */
 export default async function VerifyEmailPage({ searchParams }: VerifyEmailPageProperties) {
-  const { token } = await searchParams;
-  return <VerifyEmailContent token={token ?? ""} />;
+  const { token, redirect } = await searchParams;
+  const agentAuthorization = typeof redirect === "string" && isAgentRequestPath(redirect) ? redirect : null;
+  return <VerifyEmailContent token={token ?? ""} agentAuthorization={agentAuthorization} />;
 }

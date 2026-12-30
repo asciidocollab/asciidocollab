@@ -71,6 +71,8 @@ export async function passwordChangeRoute(app: FastifyInstance): Promise<void> {
       request.server.services.breachChecker,
       request.server.repos.auditLog,
       request.server.repos.session,
+      request.server.repos.emailChangeToken,
+      request.server.repos.passwordResetToken,
       request.server.agent.endAgentGrant,
       requestLogger(request),
     );

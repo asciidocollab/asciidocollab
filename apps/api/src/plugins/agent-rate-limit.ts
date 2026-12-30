@@ -33,8 +33,8 @@ interface Window {
   length: number;
 }
 
-/** Hits between two sweeps of ended windows, so idle keys do not accumulate. */
-const SWEEP_EVERY_HITS = 1000;
+/** Shortest time between two sweeps of ended windows, in milliseconds, so idle keys do not accumulate. */
+const SWEEP_INTERVAL_MS = 60_000;
 
 /** A bucket key with the limit it is counted against. */
 interface KeyedLimit {
@@ -50,7 +50,7 @@ interface KeyedLimit {
  */
 export class FixedWindowLimiter {
   private readonly windows = new Map<string, Window>();
-  private hitsSinceSweep = 0;
+  private sweptAt = 0;
 
   /**
    * Counts one request against a key.
@@ -115,9 +115,8 @@ export class FixedWindowLimiter {
   }
 
   private sweep(now: number): void {
-    this.hitsSinceSweep += 1;
-    if (this.hitsSinceSweep < SWEEP_EVERY_HITS) return;
-    this.hitsSinceSweep = 0;
+    if (now < this.sweptAt + SWEEP_INTERVAL_MS) return;
+    this.sweptAt = now;
     for (const [key, window] of this.windows) {
       if (now >= window.startedAt + window.length) this.windows.delete(key);
     }

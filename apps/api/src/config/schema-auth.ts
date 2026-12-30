@@ -71,6 +71,8 @@ export interface AuthConfig {
     tokenByteLength: number;
     /** Maximum reset requests per IP per window. */
     rateLimitMax: number;
+    /** Maximum reset mails to one address per window, whoever asks. */
+    addressRateLimitMax: number;
     /** Password reset rate limit window in milliseconds. */
     rateLimitWindow: number;
   };
@@ -90,7 +92,7 @@ export interface AuthConfig {
   };
   /** Email confirmation rate limiting configuration. */
   emailConfirm: {
-    /** Maximum email confirmation attempts per IP per window. */
+    /** Maximum email confirmation attempts per window, for each IP and for each link. */
     rateLimitMax: number;
     /** Email confirmation rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -157,6 +159,8 @@ export interface AuthConfig {
   };
   /** Email verification configuration. */
   emailVerification: {
+    /** Whether an account can be used only once its email address is verified. */
+    required: boolean;
     /** Email subject for initial verification messages. */
     subject: string;
     /** HTML template for initial verification emails. */
@@ -165,6 +169,8 @@ export interface AuthConfig {
     resendSubject: string;
     /** HTML template for resend verification emails. */
     resendHtmlTemplate: string;
+    /** Maximum resent verification mails to one address per window, whoever asks. */
+    addressRateLimitMax: number;
     /** Maximum email verification requests per IP per window. */
     rateLimitMax: number;
     /** Email verification rate limit window in milliseconds. */
@@ -339,6 +345,12 @@ export const authSchema: convict.Schema<AuthConfig> = {
       default: 3,
       env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_RATE_LIMIT_MAX',
     },
+    addressRateLimitMax: {
+      doc: 'Maximum password reset mails to one address per window, whoever asks for them.',
+      format: 'integer',
+      default: 5,
+      env: 'ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_ADDRESS_RATE_LIMIT_MAX',
+    },
     rateLimitWindow: {
       doc: 'Password reset rate limit window in milliseconds.',
       format: 'integer',
@@ -376,7 +388,7 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   emailConfirm: {
     rateLimitMax: {
-      doc: 'Maximum email confirmation attempts per IP per window.',
+      doc: 'Maximum email confirmation attempts per window, for each IP and for each link.',
       format: 'integer',
       default: 10,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_CONFIRM_RATE_LIMIT_MAX',
@@ -450,6 +462,12 @@ export const authSchema: convict.Schema<AuthConfig> = {
     },
   },
   emailVerification: {
+    required: {
+      doc: 'Require a verified email address to use an account. When off, anybody can register with an address that is not theirs.',
+      format: Boolean,
+      default: true,
+      env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED',
+    },
     subject: {
       doc: 'Subject line for email verification emails.',
       format: String,
@@ -457,9 +475,9 @@ export const authSchema: convict.Schema<AuthConfig> = {
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_SUBJECT',
     },
     htmlTemplate: {
-      doc: 'HTML body for email verification. Use {token} placeholder.',
+      doc: 'HTML body for email verification. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Click here to verify your email.</a></p>',
+      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Confirm your email address</a> with the password you chose when you registered.</p><p>You did not register? Then you can ignore this email.</p>',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_HTML_TEMPLATE',
     },
     resendSubject: {
@@ -469,9 +487,9 @@ export const authSchema: convict.Schema<AuthConfig> = {
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_SUBJECT',
     },
     resendHtmlTemplate: {
-      doc: 'HTML body for resend verification email. Use {token} placeholder.',
+      doc: 'HTML body for resend verification email. Use {token} placeholder. The page behind the link asks for the password.',
       format: String,
-      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Click here to verify your email.</a></p>',
+      default: '<p><a href="{frontendUrl}/verify-email?token={token}">Confirm your email address</a> with the password you chose when you registered.</p><p>You did not register? Then you can ignore this email.</p>',
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RESEND_HTML_TEMPLATE',
     },
     rateLimitMax: {
@@ -479,6 +497,12 @@ export const authSchema: convict.Schema<AuthConfig> = {
       format: 'integer',
       default: 5,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_RATE_LIMIT_MAX',
+    },
+    addressRateLimitMax: {
+      doc: 'Maximum resent verification mails to one address per window, whoever asks for them.',
+      format: 'integer',
+      default: 5,
+      env: 'ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_ADDRESS_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'Resend verification rate limit window in milliseconds.',
@@ -577,9 +601,9 @@ export const authSchema: convict.Schema<AuthConfig> = {
           default: '[ASCIIDOCOLLAB] Confirm your email address change',
         },
         html: {
-          doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders.',
+          doc: 'HTML body for email change confirmation email. Use {token} and {frontendUrl} placeholders. The page behind the link asks for the password.',
           format: String,
-          default: '<p>Click <a href="{frontendUrl}/email-confirm?token={token}">here</a> to confirm your new email address.</p>',
+          default: '<p><a href="{frontendUrl}/email-confirm?token={token}">Confirm your new email address</a> with the password of your account.</p><p>You did not ask for this? Then you can ignore this email.</p>',
         },
       },
     },

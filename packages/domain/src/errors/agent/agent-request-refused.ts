@@ -5,7 +5,7 @@ import { AgentRefusedError } from './agent-refused';
 
 /**
  * Returned when a request proved whose it is and is refused all the same: the grant is paused, its
- * client is not approved, or agents are off on the instance. Names the grant and client, so the
+ * person has to verify their address, its client is not approved, or agents are off on the instance. Names the grant and client, so the
  * request still counts against their rate limits.
  */
 export class AgentRequestRefusedError extends AgentRefusedError {

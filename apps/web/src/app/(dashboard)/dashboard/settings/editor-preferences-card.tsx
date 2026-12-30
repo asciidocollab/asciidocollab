@@ -154,7 +154,8 @@ export function EditorPreferencesCard() {
           </div>
           <CardDescription>
             When enabled, git commits you author record a private, non-identifying email instead of
-            your account email. Your display name is still shown as usual.
+            your account email. It is also used while your account email is not verified. Your display
+            name is still shown as usual.
           </CardDescription>
         </div>
       </CardContent>
