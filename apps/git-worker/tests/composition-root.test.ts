@@ -35,14 +35,25 @@ import { InMemoryProjectMemberRepository } from './helpers/in-memory-project-mem
 import { InMemoryAuditLogRepository } from './helpers/in-memory-audit-log-repository.js';
 import { InMemoryWorkerPresence } from './helpers/in-memory-worker-presence.js';
 
-/**
- * How many TCP sockets the process holds open once the ones already closing are gone. A refused
- * connection releases its socket a tick after the refusal, so counting at once also counts sockets
- * that are on their way out; a socket that is really left open is still there 50 ms later.
- */
-async function openTcpSockets(): Promise<number> {
-  await new Promise((resolve) => setTimeout(resolve, 50));
+/** How long a socket that is being closed may take before it counts as left open. */
+const SOCKET_CLOSE_LIMIT_MS = 5000;
+
+/** How many TCP sockets the process holds open, including those that are on their way out. */
+function openTcpSockets(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === 'TCPSocketWrap').length;
+}
+
+/**
+ * Waits until no more TCP sockets are open than before, and fails when one stays open. A refused
+ * connection releases its socket some time after the refusal, so counting only once also counts
+ * sockets that are still closing.
+ */
+async function expectNoSocketLeftOpen(socketsBefore: number): Promise<void> {
+  const deadline = Date.now() + SOCKET_CLOSE_LIMIT_MS;
+  while (openTcpSockets() > socketsBefore && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(openTcpSockets()).toBeLessThanOrEqual(socketsBefore);
 }
 
 describe('git-worker composition root', () => {
@@ -52,7 +63,11 @@ describe('git-worker composition root', () => {
   // the jest worker open after the run. Nothing listens on port 1, so the connection is refused.
   const previousDatabaseUrl = process.env.ASCIIDOCOLLAB_DATABASE_URL;
   const previousKey = process.env.ASCIIDOCOLLAB_GIT_CREDENTIAL_ENCRYPTION_KEY;
+  // Counted before any test connects. A count taken between two tests could include a socket of the
+  // earlier one that is still closing, and so make room for one that is left open.
+  let socketsBefore = 0;
   beforeAll(() => {
+    socketsBefore = openTcpSockets();
     process.env.ASCIIDOCOLLAB_DATABASE_URL = 'postgresql://git-worker-test:unused@127.0.0.1:1/git_worker_test';
     process.env.ASCIIDOCOLLAB_GIT_CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString('base64');
   });
@@ -114,18 +129,16 @@ describe('git-worker composition root', () => {
   });
 
   it('claims nothing and leaves no socket open when it can not reach the database to take its identity', async () => {
-    const socketsBefore = await openTcpSockets();
     const app = await compositionRoot();
 
     await expect(app.start()).rejects.toThrow("Can't reach database server");
     expect(app.isRunning()).toBe(false);
     await app.shutdown();
 
-    expect(await openTcpSockets()).toBe(socketsBefore);
+    await expectNoSocketLeftOpen(socketsBefore);
   });
 
   it('refuses to start when the database asks for a password the URL does not give', async () => {
-    const socketsBefore = await openTcpSockets();
     const postgres = await startScramOnlyPostgres();
     const previousPassword = process.env.PGPASSWORD;
     delete process.env.PGPASSWORD;
@@ -138,17 +151,16 @@ describe('git-worker composition root', () => {
       await postgres.close();
     }
     // The stand-in has hung up on the refused client, so nothing of the attempt is left open.
-    expect(await openTcpSockets()).toBe(socketsBefore);
+    await expectNoSocketLeftOpen(socketsBefore);
   });
 
   it('leaves no socket open once it has shut down', async () => {
-    const socketsBefore = await openTcpSockets();
     const app = await compositionRoot({ workerPresence: new InMemoryWorkerPresence() });
 
     await app.start();
     await app.shutdown();
 
-    expect(await openTcpSockets()).toBe(socketsBefore);
+    await expectNoSocketLeftOpen(socketsBefore);
   });
 });
 
