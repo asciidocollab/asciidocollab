@@ -22,7 +22,7 @@ import type {
   ShimOutput,
 } from '@asciidocollab/asciidoc-pdf';
 
-import { loadMermaid } from './mermaid-engine';
+import { drawMermaid } from './mermaid-engine';
 import { plainLabels, solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
@@ -66,12 +66,7 @@ export function buildPreviewMermaidConfig(): InitializeConfig {
 }
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
-const defaultMermaidRenderer: MermaidRenderer = async (config, source) => {
-  const mermaid = await loadMermaid(source);
-  mermaid.initialize(config);
-  const { svg } = await mermaid.render(RENDER_TARGET_ID, source);
-  return svg;
-};
+const defaultMermaidRenderer: MermaidRenderer = (config, source) => drawMermaid(RENDER_TARGET_ID, source, config);
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

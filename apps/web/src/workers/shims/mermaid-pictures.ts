@@ -1,13 +1,29 @@
+import type { flowchart } from '@mermaid-js/diagram-flowchart';
 import type { Mermaid } from 'mermaid';
 
 /**
  * Gives the pictures of a flowchart (`A@{ img: "…" }`) their own size. Mermaid 13 draws without a DOM and
  * cannot measure a picture, so it would squeeze each one into a square of 80 pixels. And it would leave an
- * empty place, without a word, where a picture cannot be loaded.
+ * empty place, without a word, where a picture cannot be loaded, or where it refuses the address, as it
+ * does with SVG data and with `//host/a.png`. A picture runs no script, so every address that loads is shown.
  */
 
 /** The side of a picture that does not say its size, the one mermaid gives it. */
 const UNKNOWN_SIDE = 80;
+
+/** What mermaid's parser reads in a flowchart. */
+type FlowModel = ReturnType<(typeof flowchart)['parse']>['model'];
+
+/** The longest side that mermaid draws. */
+const LONGEST_SIDE = 4000;
+
+/**
+ * Begins what stands in for the address of a picture while mermaid draws: a relative address, which it takes.
+ * The rest is the address in Base64, because mermaid looks into what is percent-encoded.
+ */
+const STAND_IN = 'adc-picture/';
+
+const STAND_IN_RE = new RegExp(String.raw`(<image\b[^>]*?\shref=")${STAND_IN}([^"]*)"`, 'g');
 
 interface Size {
   readonly width: number;
@@ -55,7 +71,7 @@ async function unmeasured(mermaid: Mermaid, source: string): Promise<Iterable<st
  * Loads the pictures of a diagram, to have their sizes when it is drawn. Any other fault in the diagram is
  * left for the drawing to report.
  *
- * @param mermaid - The engine, whose flowcharts pass through `sizePictures`.
+ * @param mermaid - The engine, whose flowcharts pass through `placePictures`.
  * @param source - The text of the diagram.
  */
 export async function loadPictures(mermaid: Mermaid, source: string): Promise<void> {
@@ -63,29 +79,55 @@ export async function loadPictures(mermaid: Mermaid, source: string): Promise<vo
   await Promise.all(Array.from(await unmeasured(mermaid, source), measure));
 }
 
-/** Gives a node with a picture the size that its author left out, in the proportions of the picture. */
-function sizePicture(node: object, picture: Size): void {
-  const width: unknown = Reflect.get(node, 'assetWidth');
-  const height: unknown = Reflect.get(node, 'assetHeight');
-  const ratio = picture.width / picture.height;
-  if (typeof width !== 'number') Reflect.set(node, 'assetWidth', typeof height === 'number' ? height * ratio : picture.width);
-  if (typeof height !== 'number') Reflect.set(node, 'assetHeight', typeof width === 'number' ? width / ratio : picture.height);
+/** A side that the author gave, if it is one. */
+function given(side: number | undefined): number | undefined {
+  return side !== undefined && side > 0 ? side : undefined;
 }
 
 /**
- * Sizes every picture in a parsed flowchart.
+ * The size of a picture on a node. A side that the author left out follows from the other one, and so
+ * does the width of a picture that has to keep its proportions.
+ */
+function sizeOf(node: FlowModel['vertices'][number], picture: Size): Size {
+  const ratio = picture.width / picture.height;
+  const givenHeight = given(node.assetHeight);
+  const givenWidth = node.constraint === 'on' && givenHeight !== undefined ? undefined : given(node.assetWidth);
+  const width = givenWidth ?? (givenHeight === undefined ? picture.width : givenHeight * ratio);
+  const height = givenHeight ?? width / ratio;
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height));
+  return { width: width * scale, height: height * scale };
+}
+
+/**
+ * Sizes every picture in a parsed flowchart, and puts a stand-in in the place of its address.
  *
- * @param parts - The nodes of the flowchart, among everything else in it, which stays as it is.
+ * @param diagram - What the parser read.
  * @throws {Error} When a picture was not loaded.
  */
-export function sizePictures(parts: Iterable<object>): void {
+export function placePictures(diagram: FlowModel): void {
   const missing = new Set<string>();
-  for (const part of parts) {
-    const address: unknown = Reflect.get(part, 'img');
-    if (typeof address !== 'string') continue;
-    const picture = sizes.get(address);
-    if (picture) sizePicture(part, picture);
-    else missing.add(address);
+  for (const node of diagram.vertices) {
+    if (!node.img) continue;
+    const picture = sizes.get(node.img);
+    if (!picture) {
+      missing.add(node.img);
+      continue;
+    }
+    const { width, height } = sizeOf(node, picture);
+    Object.assign(node, { img: STAND_IN + btoa(encodeURIComponent(node.img)), assetWidth: width, assetHeight: height });
   }
   if (missing.size > 0) throw new UnmeasuredPictures(missing);
+}
+
+/**
+ * Puts the addresses of the pictures back.
+ *
+ * @param svg - A diagram drawn after `placePictures`.
+ * @returns The same diagram, with its pictures.
+ */
+export function showPictures(svg: string): string {
+  return svg.replaceAll(STAND_IN_RE, (_image, before: string, address: string) => {
+    const written = decodeURIComponent(atob(address)).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+    return `${before}${written}"`;
+  });
 }

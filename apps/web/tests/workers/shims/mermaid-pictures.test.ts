@@ -1,12 +1,9 @@
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
-import { loadMermaid } from '@/workers/shims/mermaid-engine';
+import { drawMermaid } from '@/workers/shims/mermaid-engine';
 
 /** The SVG that the real engine draws. */
-async function draw(source: string): Promise<string> {
-  const mermaid = await loadMermaid(source);
-  mermaid.initialize(buildPreviewMermaidConfig());
-  const { svg } = await mermaid.render('test', source);
-  return svg;
+function draw(source: string): Promise<string> {
+  return drawMermaid('test', source, buildPreviewMermaidConfig());
 }
 
 describe('pictures in a flowchart', () => {
@@ -88,5 +85,45 @@ describe('pictures in a flowchart', () => {
     decode.mockRejectedValue(new Error('blocked'));
 
     expect(await draw('flowchart LR\n  A["img: https://x.test/a.png"]')).toContain('>https://x.test/a.png<');
+  });
+
+  it.each([
+    ['its own size', '', 4032, 3024, 'width="4000" height="3000"'],
+    ['the size its author gave', ', w: 4400, h: 2200', 400, 100, 'width="4000" height="2000"'],
+    ['the side that follows from the other', ', w: 1000', 100, 800, 'width="500" height="4000"'],
+  ])('keeps the proportions when %s is too large', async (_name, sides, width, height, expected) => {
+    size = { width, height };
+
+    expect(await draw(`flowchart LR\n  A@{ img: "https://x.test/${width}.jpg"${sides} }`)).toContain(expected);
+  });
+
+  it.each([
+    ['both sides', 'w: 200, h: 200', 'width="800" height="200"'],
+    ['the width', 'w: 200', 'width="200" height="50"'],
+  ])('keeps the proportions where its author asks for that and gives %s', async (_name, sides, expected) => {
+    expect(await draw(`flowchart LR\n  A@{ img: "https://x.test/f.png", ${sides}, constraint: on }`)).toContain(expected);
+  });
+
+  it.each(['https://x.test/a.png?a=1&b="2"', 'data:image/svg+xml;base64,PHN2Zy8+', '//x.test/a.png', 'images/a b.png', "data:image/svg+xml,<svg xmlns='x'/>"])(
+    'shows the picture at %s',
+    async (address) => {
+      const written = address.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+
+      expect(await draw(`flowchart LR\n  A@{ img: ${JSON.stringify(address)}, label: "L" }`)).toContain(`<image href="${written}"`);
+    },
+  );
+
+  it('shows a picture with a long address', async () => {
+    const address = `data:image/png;base64,${'A'.repeat(45_000)}`;
+
+    const markup = await draw(`flowchart LR\n  A@{ img: "${address}" }`);
+    expect(markup.includes(`<image href="${address}"`)).toBe(true);
+  });
+
+  it('does not load what is no picture, on a subgraph', async () => {
+    decode.mockRejectedValue(new Error('blocked'));
+
+    expect(await draw('flowchart LR\n  subgraph S\n    A\n  end\n  S@{ img: "https://x.test/bad" }')).toContain('>S<');
+    expect(decode).not.toHaveBeenCalled();
   });
 });

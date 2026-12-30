@@ -6,14 +6,15 @@
  *   drops them. The emphasis is worked out here instead, where the labels of every diagram pass on their
  *   way to the drawing, already known to be Markdown or not.
  * - The pictures in a flowchart are measured, which mermaid no longer does.
+ * - A dark theme draws light lines and texts, which need its dark background to be seen on a white page.
  * - The hand-drawn look, which a diagram asks for with `look: handDrawn`, is an extension since version 13.
  */
 
 import { handDrawnLoader } from '@mermaid-js/plugin-hand-drawn/loader';
-import type { DiagramPlugin, ExtensionPlugin, ExternalDiagram, Mermaid } from 'mermaid';
+import type { DiagramPlugin, ExtensionPlugin, ExternalDiagram, InitializeConfig, Mermaid } from 'mermaid';
 
 import { writeEmphasis } from './markdown-emphasis';
-import { loadPictures, sizePictures } from './mermaid-pictures';
+import { loadPictures, placePictures, showPictures } from './mermaid-pictures';
 
 type InlineSpans = NonNullable<Parameters<DiagramPlugin['render']>[2]['inline']>;
 
@@ -38,6 +39,23 @@ const EMPHASIS: ExtensionPlugin = {
   },
 };
 
+/** Marks the background of a dark theme. */
+const BACKDROP = 'adc-backdrop';
+
+const BACKDROP_RE = new RegExp(String.raw`^(<svg\b[^>]*>)([^]*)(<rect class="${BACKDROP}"[^>]*>)(</svg>)$`);
+
+/** Adds the background of a dark theme. It lands on top, as the hook can only add at the end. */
+const DARK_BACKGROUND: ExtensionPlugin = {
+  id: 'dark-background',
+  postRender(tree, { theme }) {
+    if (!theme.dark) return;
+    for (const svg of tree.children(tree.root)) {
+      const [x, y, width, height] = (tree.getAttr(svg, 'viewBox') ?? '').split(' ').map(Number);
+      tree.append(svg, 'rect', { class: BACKDROP, x, y, width, height, fill: theme.color('background') });
+    }
+  },
+};
+
 /** Every object in a parsed diagram, the ones that hold others first. */
 function* partsOf(value: unknown): Generator<object> {
   if (typeof value !== 'object' || value === null) return;
@@ -46,26 +64,26 @@ function* partsOf(value: unknown): Generator<object> {
 }
 
 /** Takes the icons off the nodes. */
-function dropIcons(parts: Iterable<object>): void {
-  for (const part of parts) Reflect.deleteProperty(part, 'icon');
+function dropIcons(diagram: unknown): void {
+  for (const part of partsOf(diagram)) Reflect.deleteProperty(part, 'icon');
 }
 
 /** Works out the emphasis of ZenUML comments: they are always Markdown, and laid out unlike other labels. */
-function readComments(parts: Iterable<object>): void {
-  for (const part of parts) {
+function readComments(diagram: unknown): void {
+  for (const part of partsOf(diagram)) {
     const comment: unknown = Reflect.get(part, 'comment');
     if (typeof comment === 'string') Reflect.set(part, 'comment', writeEmphasis(comment.replaceAll(String.raw`\n`, '\n')));
   }
 }
 
 /** A diagram of mermaid with a change to what its parser read. */
-function adapted<Model, Layout>(plugin: DiagramPlugin<Model, Layout>, change: (parts: Iterable<object>) => void): DiagramPlugin<Model, Layout> {
+function adapted<Model, Layout>(plugin: DiagramPlugin<Model, Layout>, change: (diagram: Model) => void): DiagramPlugin<Model, Layout> {
   const parse = plugin.parse.bind(plugin);
   return {
     ...plugin,
     parse(text, context) {
       const result = parse(text, context);
-      change(partsOf(result.model));
+      change(result.model);
       return result;
     },
   };
@@ -109,22 +127,18 @@ const DIAGRAMS: ExternalDiagram[] = [
 async function adapt(mermaid: Mermaid): Promise<void> {
   const [{ flowchart }] = await Promise.all([
     import('@mermaid-js/diagram-flowchart'),
-    mermaid.registerPlugins([EMPHASIS, handDrawnLoader, ...DIAGRAMS], { replace: true }),
+    mermaid.registerPlugins([EMPHASIS, DARK_BACKGROUND, handDrawnLoader, ...DIAGRAMS], { replace: true }),
   ]);
-  Object.assign(flowchart, adapted(flowchart, sizePictures));
+  Object.assign(flowchart, adapted(flowchart, placePictures));
 }
 
 let setup: { readonly mermaid: Mermaid; readonly done: Promise<void> } | undefined;
 
 /**
- * Loads mermaid to draw a diagram, and sets it up before anybody draws with it. A failure is not
- * remembered, so the next diagram tries again.
- *
- * @param source - The text of the diagram, whose pictures are loaded too.
- * @returns The engine to draw every diagram with.
- * @throws {Error} When mermaid cannot be loaded, for example without a connection.
+ * Loads mermaid, and sets it up before anybody draws with it. A failure is not remembered, so the next
+ * diagram tries again.
  */
-export async function loadMermaid(source: string): Promise<Mermaid> {
+async function loadMermaid(): Promise<Mermaid> {
   const { default: mermaid } = await import('mermaid');
   if (setup?.mermaid !== mermaid) {
     setup = { mermaid, done: adapt(mermaid) };
@@ -135,6 +149,22 @@ export async function loadMermaid(source: string): Promise<Mermaid> {
     setup = undefined;
     throw error;
   }
-  await loadPictures(mermaid, source);
   return mermaid;
+}
+
+/**
+ * Draws a diagram.
+ *
+ * @param id - The id of the drawn SVG, and the prefix of the ids in it.
+ * @param source - The text of the diagram.
+ * @param config - The settings, which the diagram's own ones add to.
+ * @returns The SVG markup, not sanitized.
+ * @throws {Error} When the diagram has a fault, or something it needs cannot be loaded.
+ */
+export async function drawMermaid(id: string, source: string, config: InitializeConfig): Promise<string> {
+  const mermaid = await loadMermaid();
+  mermaid.initialize(config);
+  await loadPictures(mermaid, source);
+  const { svg } = await mermaid.render(id, source);
+  return showPictures(svg).replace(BACKDROP_RE, '$1$3$2$4');
 }

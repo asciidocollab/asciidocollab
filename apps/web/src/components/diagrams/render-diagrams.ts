@@ -27,7 +27,7 @@
 import createDOMPurify from 'dompurify';
 
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
-import { loadMermaid } from '@/workers/shims/mermaid-engine';
+import { drawMermaid } from '@/workers/shims/mermaid-engine';
 import { createVegaShim } from '@/workers/shims/vega';
 import { createGraphvizShim } from '@/workers/shims/graphviz';
 import type { RenderShim } from '@asciidocollab/asciidoc-pdf';
@@ -119,12 +119,9 @@ const MERMAID_RENDER_ID = 'adc-diagram-mermaid-render';
 let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
-const defaultRenderMermaid: DiagramRenderer = async (source) => {
-  const mermaid = await loadMermaid(source);
-  mermaid.initialize(buildPreviewMermaidConfig());
+const defaultRenderMermaid: DiagramRenderer = (source) => {
   mermaidRenderSequence += 1;
-  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source);
-  return svg;
+  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig());
 };
 
 /** Drives the real Vega engine (via its remote-blocking shim); only runnable in a browser/worker. */

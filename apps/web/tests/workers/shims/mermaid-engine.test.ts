@@ -1,18 +1,17 @@
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
-import { loadMermaid } from '@/workers/shims/mermaid-engine';
+import { drawMermaid } from '@/workers/shims/mermaid-engine';
 
 /** What the real engine draws: the texts of the diagram, and how wide it is. */
 async function draw(source: string): Promise<{ texts: string[]; width: number; markup: string }> {
-  const mermaid = await loadMermaid(source);
-  mermaid.initialize(buildPreviewMermaidConfig());
-  const { svg, width } = await mermaid.render('test', source);
+  const svg = await drawMermaid('test', source, buildPreviewMermaidConfig());
+  const width = Number(/viewBox="\S+ \S+ (\S+)/.exec(svg)?.[1]);
   const texts = [...svg.matchAll(/<text\b[^>]*>([\S\s]*?)<\/text>/g)].map(([, text]) =>
     text.replaceAll('</tspan><tspan', '</tspan> <tspan').replaceAll(/<[^>]*>/g, ''),
   );
   return { texts, width, markup: svg };
 }
 
-describe('loadMermaid', () => {
+describe('drawMermaid', () => {
   it.each([
     ['a mind map', 'mindmap\n  A\n  ::icon(fa fa-book)', 'mindmap\n  A'],
     ['a mind map after a directive on the same line', '%%{init: {"theme":"dark"}}%% mindmap\n  A\n  ::icon(fa fa-book)', '%%{init: {"theme":"dark"}}%% mindmap\n  A'],
@@ -44,22 +43,21 @@ describe('loadMermaid', () => {
   it('leaves the icons out of the first diagram of a page, whichever it is', async () => {
     jest.resetModules();
     const fresh = await import('@/workers/shims/mermaid-engine');
-    const engines = await Promise.all([fresh.loadMermaid('mindmap'), fresh.loadMermaid('mindmap')]);
+    const source = 'kanban\n  todo[To do]\n    a[Card]@{ icon: mdi-check }';
+    const drawings = await Promise.all(['one', 'two'].map((id) => fresh.drawMermaid(id, source, {})));
 
-    for (const mermaid of engines) {
-      const { svg } = await mermaid.render('first', 'kanban\n  todo[To do]\n    a[Card]@{ icon: mdi-check }');
-      expect(svg).not.toContain('kanban-icon');
-    }
+    for (const svg of drawings) expect(svg).not.toContain('kanban-icon');
   });
 
   it('tries again after a failed load', async () => {
     jest.resetModules();
     const registerPlugins = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
-    jest.doMock('mermaid', () => ({ __esModule: true, default: { registerPlugins } }));
+    const render = jest.fn().mockResolvedValue({ svg: '<svg></svg>' });
+    jest.doMock('mermaid', () => ({ __esModule: true, default: { registerPlugins, initialize: jest.fn(), render } }));
     const fresh = await import('@/workers/shims/mermaid-engine');
 
-    await expect(fresh.loadMermaid('mindmap')).rejects.toThrow('offline');
-    await expect(fresh.loadMermaid('mindmap')).resolves.toEqual({ registerPlugins });
+    await expect(fresh.drawMermaid('test', 'mindmap', {})).rejects.toThrow('offline');
+    await expect(fresh.drawMermaid('test', 'mindmap', {})).resolves.toBe('<svg></svg>');
     jest.dontMock('mermaid');
   });
 
@@ -165,7 +163,19 @@ describe('loadMermaid', () => {
     expect(markup.match(/font-weight="bold">(?:one|two)</g)).toHaveLength(2);
   });
 
-  it('hands out the same engine every time', async () => {
-    expect(await loadMermaid('mindmap')).toBe(await loadMermaid('mindmap'));
+  it.each(['dark', 'neo-dark', 'redux-dark'])('draws the %s theme on its own background', async (theme) => {
+    const { markup } = await draw(`---\nconfig:\n  theme: ${theme}\n---\nsequenceDiagram\n  A->>B: x`);
+
+    const [, x, y, width, height] = /viewBox="(\S+) (\S+) (\S+) (\S+)"/.exec(markup) ?? [];
+    expect(markup).toMatch(
+      new RegExp(`^<svg[^>]*><rect class="adc-backdrop" x="${x}" y="${y}" width="${width}" height="${height}" fill="#[0-3][^"]*"/><g`),
+    );
+    expect(markup.match(/adc-backdrop/g)).toHaveLength(1);
+  });
+
+  it.each(['default', 'forest', 'neutral'])('leaves the page behind the %s theme', async (theme) => {
+    const { markup } = await draw(`---\nconfig:\n  theme: ${theme}\n---\nsequenceDiagram\n  A->>B: x`);
+
+    expect(markup).not.toContain('adc-backdrop');
   });
 });
