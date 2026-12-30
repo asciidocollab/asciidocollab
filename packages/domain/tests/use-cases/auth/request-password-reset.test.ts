@@ -129,19 +129,44 @@ describe('RequestPasswordResetUseCase', () => {
       expect(rows[0].identifier).toBe('ghost@example.com');
     });
 
-    test('repeated requests in the same window coalesce into one bucket', async () => {
-      const telemetry = new InMemoryAuthAttemptTelemetryRepository();
-      const useCase = new RequestPasswordResetUseCase(
-        userRepo, tokenRepo, tokenGenerator, notifier,
-        { repo: telemetry, windowSizeMs: WINDOW_MS },
-      );
+    describe('coalescing by window', () => {
+      // Windows are aligned to the clock, so on real time two requests can straddle a boundary.
+      const WINDOW_START = new Date('2026-06-10T12:00:00.000Z');
 
-      await useCase.execute(Email.create(TEST_EMAIL), { ipAddress: '203.0.113.7' });
-      await useCase.execute(Email.create(TEST_EMAIL), { ipAddress: '203.0.113.7' });
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
 
-      const rows = await telemetry.findAll();
-      expect(rows).toHaveLength(1);
-      expect(rows[0].attemptCount).toBe(2);
+      /** Requests a reset at each of the given offsets into the window, and returns the recorded buckets. */
+      async function bucketsAfterRequestsAt(offsetsMs: number[]) {
+        const telemetry = new InMemoryAuthAttemptTelemetryRepository();
+        const useCase = new RequestPasswordResetUseCase(
+          userRepo, tokenRepo, tokenGenerator, notifier,
+          { repo: telemetry, windowSizeMs: WINDOW_MS },
+        );
+        for (const offset of offsetsMs) {
+          jest.setSystemTime(WINDOW_START.getTime() + offset);
+          const answered = useCase.execute(Email.create(TEST_EMAIL), { ipAddress: '203.0.113.7' });
+          await jest.runAllTimersAsync();
+          await answered;
+        }
+        return telemetry.findAll();
+      }
+
+      test('repeated requests in the same window coalesce into one bucket', async () => {
+        const rows = await bucketsAfterRequestsAt([0, WINDOW_MS - 1]);
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0].attemptCount).toBe(2);
+      });
+
+      test('a request in the next window opens a bucket of its own', async () => {
+        const rows = await bucketsAfterRequestsAt([WINDOW_MS - 1, WINDOW_MS]);
+
+        expect(rows.map(({ windowStart, attemptCount }) => ({ windowStart, attemptCount }))).toEqual([
+          { windowStart: WINDOW_START, attemptCount: 1 },
+          { windowStart: new Date(WINDOW_START.getTime() + WINDOW_MS), attemptCount: 1 },
+        ]);
+      });
     });
 
     test('no telemetry config: request still succeeds and records nothing', async () => {
