@@ -20,9 +20,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { noteDatabase } from './lib/clean-git-remotes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO_ROOT = path.resolve(process.env.ASCIIDOCOLLAB_DEV_GIT_REMOTE_ROOT ?? path.join(ROOT, '.local', 'dev', 'git-remotes'));
+const REPO_ROOT = path.resolve(process.env.ASCIIDOCOLLAB_DEV_GIT_REMOTE_ROOT || path.join(ROOT, '.local', 'dev', 'git-remotes'));
 const PORT = Number(process.env.ASCIIDOCOLLAB_DEV_GIT_REMOTE_PORT ?? 4020);
 const TOKEN = process.env.ASCIIDOCOLLAB_DEV_GIT_REMOTE_TOKEN ?? 'dev-git-token';
 const REPO_NAME = /^\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\.git(\/|$)/;
@@ -35,11 +36,15 @@ function git(args, options = {}) {
 
 function ensureBareRepository(name) {
   const dir = path.join(REPO_ROOT, `${name}.git`);
-  if (!existsSync(dir)) {
+  const isNew = !existsSync(dir);
+  if (isNew) {
     git(['init', '--bare', '--initial-branch=main', dir]);
     git(['-C', dir, 'config', 'http.receivepack', 'true']);
     log(`created empty repository ${name}.git`);
   }
+  // Every link of a project begins with a request, so this knows each database with projects that use it.
+  // Only in the default folder, the one that is cleaned: another may hold repositories of somebody's own.
+  if (!process.env.ASCIIDOCOLLAB_DEV_GIT_REMOTE_ROOT) noteDatabase(dir, process.env.ASCIIDOCOLLAB_DEV_DATABASE_ID, isNew);
   return dir;
 }
 
@@ -108,7 +113,14 @@ function authorized(request) {
 }
 
 function serveGit(request, response, name) {
-  ensureBareRepository(name);
+  try {
+    ensureBareRepository(name);
+  } catch (error) {
+    // Only this request fails: the other repositories still work.
+    log(`cannot serve ${name}.git: ${error.message}`);
+    response.writeHead(500).end(`Cannot serve ${name}.git, see the log of the git remote.\n`);
+    return;
+  }
   const url = new URL(request.url, `http://127.0.0.1:${PORT}`);
   const backend = spawn('git', ['http-backend'], {
     env: {
