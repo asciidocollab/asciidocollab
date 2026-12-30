@@ -179,15 +179,21 @@ in a routine run is not. **If a fixture is missing, it cannot be re-derived from
 has to come from a reverted checkout of the engine as it was, which in practice means the coverage is
 gone.
 
-> **Two fixtures have been deliberately re-captured, and no longer carry the property above.**
+> **Three fixtures have been deliberately re-captured, and no longer carry the property above.**
 > `source-blocks.html` and `tables-lists.html` were regenerated during the Print-preview work
 > (feature 045). Two intended engine changes had made them stale: a callout-bearing Ruby listing that
 > should have been syntax-highlighted and was not, and a footnote separator that had to be wrapped in
 > `<span class="footnote-separator">` so a stylesheet could reach it — a bare text node cannot be
 > selected. Both files were diffed hunk by hunk before and after, and the deltas are exactly those two
 > changes and nothing else. For these two documents the "before" property is spent: they are now a
-> regression gate against the *current* engine rather than a record of the previous one. The other
-> fixtures are untouched and still carry it.
+> regression gate against the *current* engine rather than a record of the previous one.
+>
+> `include-tree.html` and, again, `source-blocks.html` were regenerated with the upgrade to
+> Asciidoctor.js 4.4.0 and the includes that follow Asciidoctor line by line. A callout list has the
+> line it stands on (35) and no longer the one below it, and the ids the worker invents from line
+> numbers (`__src_paragraph_13`) follow the new count of the assembled lines. With those ids left out,
+> `include-tree.html` is the same file as before, and `source-blocks.html` differs in that one line
+> number. The other fixtures are untouched and still carry the property.
 
 
 
