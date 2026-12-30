@@ -33,25 +33,33 @@ async function loadKanban() {
   return { ...kanban, parse };
 }
 
-let prepared: Mermaid | undefined;
+let setup: { readonly mermaid: Mermaid; readonly done: Promise<void> } | undefined;
 
 /**
- * Loads mermaid, and sets it up the first time. A failed load is not remembered, so the next one tries again.
+ * Loads mermaid, and sets it up before anybody draws with it. A failure is not remembered, so the next
+ * diagram tries again.
  *
  * @returns The engine, which draws mind maps and kanban boards without icons.
+ * @throws {Error} When mermaid cannot be loaded, for example without a connection.
  */
 export async function loadMermaid(): Promise<Mermaid> {
   const { default: mermaid } = await import('mermaid');
-  if (prepared !== mermaid) {
+  if (setup?.mermaid !== mermaid) {
     // The detectors are mermaid's own: they get the text without front matter, directives and comments.
-    mermaid.registerPlugins(
+    const done = mermaid.registerPlugins(
       [
         { id: 'mindmap', detector: (text) => /^\s*mindmap/.test(text), loader: loadMindmap },
         { id: 'kanban', detector: (text) => /^\s*kanban/.test(text), loader: loadKanban },
       ],
       { replace: true },
     );
-    prepared = mermaid;
+    setup = { mermaid, done };
+  }
+  try {
+    await setup.done;
+  } catch (error) {
+    setup = undefined;
+    throw error;
   }
   return mermaid;
 }

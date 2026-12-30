@@ -98,10 +98,10 @@ function toPreviewDiagnostic(warning: DiagramWarning, filePath = 'diagram'): Ren
  * editor.
  *
  * @param event - The originating click event (its default is prevented).
- * @param anchor - The anchor element that was clicked.
+ * @param anchor - The link that was clicked, in the text or in a diagram.
  * @param container - The preview output container to resolve internal `#id` targets within.
  */
-function followPreviewLink(event: MouseEvent, anchor: HTMLAnchorElement, container: HTMLElement): void {
+function followPreviewLink(event: MouseEvent, anchor: Element, container: HTMLElement): void {
   const href = anchor.getAttribute('href') ?? '';
   if (!href) return;
   event.preventDefault();
@@ -554,7 +554,7 @@ export function AsciiDocPreview({
       // A link inside the preview is followed (internal xref scroll / external new tab) rather than
       // treated as a jump-to-source click.
       const anchor = event.target.closest('a[href]');
-      if (anchor instanceof HTMLAnchorElement) {
+      if (anchor) {
         followPreviewLink(event, anchor, container);
         return;
       }

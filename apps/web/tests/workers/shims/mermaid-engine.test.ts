@@ -1,9 +1,10 @@
+import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
 import { loadMermaid } from '@/workers/shims/mermaid-engine';
 
 /** What the real engine draws: the texts of the diagram, and how wide it is. */
 async function draw(source: string): Promise<{ texts: string[]; width: number; markup: string }> {
   const mermaid = await loadMermaid();
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', output: { cssVariables: false } });
+  mermaid.initialize(buildPreviewMermaidConfig());
   const { svg, width } = await mermaid.render('test', source);
   const texts = [...svg.matchAll(/<text\b[^>]*>([\S\s]*?)<\/text>/g)].map(([, text]) =>
     text.replaceAll('</tspan><tspan', '</tspan> <tspan').replaceAll(/<[^>]*>/g, ''),
@@ -38,6 +39,43 @@ describe('loadMermaid', () => {
     const { texts } = await draw('flowchart LR\n  A[Start] --> B[End]');
 
     expect(texts).toEqual(['Start', 'End']);
+  });
+
+  it('leaves the icons out of the first diagram of a page, whichever it is', async () => {
+    jest.resetModules();
+    const fresh = await import('@/workers/shims/mermaid-engine');
+    const engines = await Promise.all([fresh.loadMermaid(), fresh.loadMermaid()]);
+
+    for (const mermaid of engines) {
+      const { svg } = await mermaid.render('first', 'kanban\n  todo[To do]\n    a[Card]@{ icon: mdi-check }');
+      expect(svg).not.toContain('kanban-icon');
+    }
+  });
+
+  it('tries again after a failed load', async () => {
+    jest.resetModules();
+    const registerPlugins = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    jest.doMock('mermaid', () => ({ __esModule: true, default: { registerPlugins } }));
+    const fresh = await import('@/workers/shims/mermaid-engine');
+
+    await expect(fresh.loadMermaid()).rejects.toThrow('offline');
+    await expect(fresh.loadMermaid()).resolves.toEqual({ registerPlugins });
+    jest.dontMock('mermaid');
+  });
+
+  it.each([
+    ['class diagram', 'classDiagram\n  class A["a **b** c"]\n  A --> B : uses **b**\n  note for A "a **b**"'],
+    ['swimlane diagram', 'swimlane-beta\n  subgraph s["a **b** c"]\n    A[x]\n  end'],
+    ['state diagram', 'stateDiagram-v2\n  s1: a **b** c'],
+    ['entity diagram', 'erDiagram\n  A["a **b** c"]'],
+    ['requirement diagram', 'requirementDiagram\n  requirement r {\n    id: 1\n    text: "a **b** c"\n  }'],
+    ['mind map', 'mindmap\n  a **b** c'],
+    ['kanban board', 'kanban\n  todo[a **b** c]'],
+  ])('reads Markdown in the labels of a %s', async (_name, source) => {
+    const { texts } = await draw(source);
+
+    expect(texts.join(' ')).toMatch(/\bb\b/);
+    expect(texts.join(' ')).not.toContain('*');
   });
 
   it('hands out the same engine every time', async () => {

@@ -23,7 +23,7 @@ import type {
 } from '@asciidocollab/asciidoc-pdf';
 
 import { loadMermaid } from './mermaid-engine';
-import { joinAnchoredRuns, solidifyMermaidColors } from './mermaid-svg';
+import { plainLabels, solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
 const SVG_FORMAT: ShimAssetFormat = 'svg';
@@ -49,6 +49,9 @@ function buildMermaidConfig(): InitializeConfig {
     startOnLoad: false,
     securityLevel: SECURITY_LEVEL,
     output: { cssVariables: false },
+    // These two read Markdown in every label until version 13; the types that still do need no setting.
+    class: { markdownAlwaysOn: true },
+    swimlane: { markdownAlwaysOn: true },
   };
 }
 
@@ -95,7 +98,7 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
       try {
         const svg = await renderer(buildMermaidConfig(), input.source);
         // A few diagram types still write rgba(…), which prawn-svg paints black.
-        return succeed(solidifyMermaidColors(joinAnchoredRuns(svg)));
+        return succeed(solidifyMermaidColors(plainLabels(svg)));
       } catch (error) {
         return fail(error);
       }

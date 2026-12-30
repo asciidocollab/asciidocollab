@@ -7,24 +7,31 @@
  * (the shim); the on-screen preview keeps mermaid's native output untouched.
  */
 
-import { ANCHORED_TEXT_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE } from './bounded-svg-patterns';
+import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
+
+/** Writes each line of a label as one run of text, without the styles inside it. */
+function joinRuns(element: string): string {
+  return element.replaceAll(
+    STYLED_LINE_RE,
+    (_line, position: string, first: string, rest: string) =>
+      `<tspan${position}>${first}${rest.replaceAll(/<[^<>]*>/g, '')}</tspan>`,
+  );
+}
 
 /**
- * Write each line of a centred label as one run of text. Mermaid gives every change of style in a line,
- * such as a bold word, a tspan of its own. A browser sets those one after the other; prawn-svg centres each
- * on the same point, so the words lie on top of each other. The line loses its styles and stays readable.
+ * Write the labels in the few forms prawn-svg reads. It leaves out what is inside a link in a text, so the
+ * words of a link are written without it. And where mermaid gives every change of style in a line, such as
+ * a bold word, a tspan of its own, a browser sets those one after the other, but prawn-svg centres each on
+ * the same point and the words lie on top of each other; such a line loses its styles and stays readable.
  *
  * @param svg - The mermaid-rendered SVG markup.
- * @returns The SVG with one tspan for each line of a centred or right-aligned label.
+ * @returns The SVG with labels that read in the PDF as they do in the preview.
  */
-export function joinAnchoredRuns(svg: string): string {
-  return svg.replaceAll(ANCHORED_TEXT_RE, (element) =>
-    element.replaceAll(
-      STYLED_LINE_RE,
-      (_line, position: string, first: string, rest: string) =>
-        `<tspan${position}>${first}${rest.replaceAll(/<[^<>]*>/g, '')}</tspan>`,
-    ),
-  );
+export function plainLabels(svg: string): string {
+  return svg.replaceAll(TEXT_ELEMENT_RE, (element) => {
+    const text = element.replaceAll(LABEL_LINK_RE, '');
+    return ANCHORED_TEXT_OPEN_RE.test(text) ? joinRuns(text) : text;
+  });
 }
 
 /**

@@ -1,5 +1,5 @@
 /* @jest-environment jsdom */
-import { joinAnchoredRuns, solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
+import { plainLabels, solidifyMermaidColors } from '@/workers/shims/mermaid-svg';
 
 /** Wrap fragment markup in a minimal SVG document so DOMParser accepts it as image/svg+xml. */
 const svg = (inner: string): string =>
@@ -11,20 +11,38 @@ function runs(markup: string): string[] {
   return [...parsed.querySelectorAll('tspan')].map((run) => `${run.getAttribute('x')} ${run.textContent}`);
 }
 
-describe('joinAnchoredRuns', () => {
+describe('plainLabels', () => {
+  it.each(['middle', 'start'])('keeps the words of a link in a label whose anchor is %s', (anchor) => {
+    const label = svg(
+      `<text text-anchor="${anchor}"><tspan x="0" y="1">See </tspan><a href="https://example.com" target="_blank">` +
+        '<title>Tip</title><tspan>the docs</tspan></a><tspan> first</tspan></text>',
+    );
+
+    const parsed = new DOMParser().parseFromString(plainLabels(label), 'image/svg+xml');
+
+    expect(parsed.querySelector('text')?.textContent).toBe('See the docs first');
+    expect(parsed.querySelector('a')).toBeNull();
+  });
+
+  it('leaves the link around a whole node', () => {
+    const node = svg('<a href="https://example.com"><rect/><text x="0">Go</text></a>');
+
+    expect(plainLabels(node)).toBe(node);
+  });
+
   it.each(['middle', 'end'])('writes a line in several styles as one run when its anchor is %s', (anchor) => {
     const label = svg(
       `<text class="name" text-anchor="${anchor}" xml:space="preserve"><tspan x="0" y="4.62">some </tspan>` +
         '<tspan font-weight="bold">a &lt; b</tspan><tspan> x</tspan></text>',
     );
 
-    expect(runs(joinAnchoredRuns(label))).toEqual(['0 some a < b x']);
+    expect(runs(plainLabels(label))).toEqual(['0 some a < b x']);
   });
 
   it('does not spread the style of the first words over the line', () => {
     const label = svg('<text text-anchor="middle"><tspan x="0" y="1" font-weight="bold">Note</tspan><tspan>: x</tspan></text>');
 
-    expect(joinAnchoredRuns(label)).toContain('<tspan x="0" y="1">Note: x</tspan>');
+    expect(plainLabels(label)).toContain('<tspan x="0" y="1">Note: x</tspan>');
   });
 
   it('keeps the lines of a label apart, and the style of a line that has only one', () => {
@@ -33,7 +51,7 @@ describe('joinAnchoredRuns', () => {
         '<tspan x="0" y="17" font-style="italic">in the hat</tspan></text>',
     );
 
-    const joined = joinAnchoredRuns(label);
+    const joined = plainLabels(label);
 
     expect(runs(joined)).toEqual(['0 The cat', '0 in the hat']);
     expect(joined).toContain('<tspan x="0" y="17" font-style="italic">');
@@ -42,7 +60,7 @@ describe('joinAnchoredRuns', () => {
   it('leaves text that starts at its position alone', () => {
     const label = svg('<text text-anchor="start"><tspan x="0" y="1">Text: </tspan><tspan font-weight="bold">bold</tspan></text>');
 
-    expect(joinAnchoredRuns(label)).toBe(label);
+    expect(plainLabels(label)).toBe(label);
   });
 });
 

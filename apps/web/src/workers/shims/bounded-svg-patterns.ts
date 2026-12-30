@@ -23,11 +23,14 @@ export const STROKE_WIDTH_ELEMENT_RE = /<(rect|line|path|ellipse|circle|polyline
 // an attacker-controlled stream, so the `[^>]*` run cannot be driven into pathological backtracking.
 export const SVG_ROOT_OPEN_RE = /(<svg\b[^>]*>)/;
 
-/**
- * Matches one `<text>` element whose text is centred on its position, or ends there. The text of a label
- * is escaped, so the first `</text>` closes it.
- */
-export const ANCHORED_TEXT_RE = /<text\b[^>]*\btext-anchor="(?:middle|end)"[^>]*>[\S\s]*?<\/text>/g;
+/** Matches one `<text>` element. The text of a label is escaped, so the first `</text>` closes it. */
+export const TEXT_ELEMENT_RE = /<text\b[^>]*>[\S\s]*?<\/text>/g;
+
+/** Matches the opening tag of a text that is centred on its position, or ends there. */
+export const ANCHORED_TEXT_OPEN_RE = /^<text\b[^>]*\btext-anchor="(?:middle|end)"/;
+
+/** Matches what a link adds around the words of a label: its tags, and a title with the tip it shows. */
+export const LABEL_LINK_RE = /<\/?a\b[^<>]*>|<title>[^<]*<\/title>/g;
 
 /**
  * Matches one line of a mermaid label that is written in several styles: a tspan with a position, and the
