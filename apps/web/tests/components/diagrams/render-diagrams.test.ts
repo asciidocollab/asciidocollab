@@ -196,6 +196,22 @@ describe('renderDiagrams', () => {
     expect(placeholder.querySelector('svg')).not.toBeNull();
   });
 
+  it('keeps the moving dashes of an animated edge, and no other animation', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A e1@--> B\n e1@{ animate: true }');
+    const dashes = '<animate attributeName="stroke-dashoffset" from="900" to="0" dur="20" repeatCount="indefinite"></animate>';
+    const others = ['href', 'xlink:href', 'fill', 'onclick']
+      .map((name) => `<animate attributeName="${name}" values="javascript:alert(1)" to="javascript:alert(1)"/>`)
+      .join('');
+    const renderMermaid = jest
+      .fn()
+      .mockResolvedValue(`<svg xmlns="http://www.w3.org/2000/svg"><g from="1">${dashes}</g><a href="#x">${others}<animate to="1"/><set attributeName="href" to="javascript:alert(1)"/></a></svg>`);
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg g')?.outerHTML).toBe(`<g>${dashes}</g>`);
+    expect(container.querySelector('svg a')?.innerHTML).toBe('');
+  });
+
   it('routes the injected sanitizeSvg seam (a separate call from the shared preview sanitizer)', async () => {
     const container = makePlaceholder('mermaid', 'graph TD; A-->B');
     const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));

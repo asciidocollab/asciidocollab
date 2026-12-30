@@ -87,10 +87,37 @@ describe('loadMermaid', () => {
     ['requirement', 'requirementDiagram\n  requirement r {\n    id: 1\n    text: "f(*a, *b)"\n  }', 'Text: f(*a, *b)'],
     ['mind map', 'mindmap\n  A["f(*a, *b)"]', 'f(*a, *b)'],
     ['kanban', 'kanban\n  todo[To do]\n    a["f(*a, *b)"]', 'f(*a, *b)'],
-  ])('keeps the asterisks that are no emphasis in a %s', async (_name, source, expected) => {
+    ['class type', 'classDiagram\n  class Map~K*, V*~', 'Map&lt;K*, V*&gt;'],
+    ['class annotation', 'classDiagram\n  class A {\n    <<f *a, *b>>\n  }', '«f *a, *b»'],
+    ['class note', String.raw`classDiagram
+  note "f(*a, *b)\nx* y*"`, 'f(*a, *b) x* y*'],
+    ['entity attribute', 'erDiagram\n  A {\n    string _user_id\n  }', '_user_id'],
+    ['group of entities', 'erDiagram\n  subgraph s["f(*a, *b)"]\n    A\n  end', 'f(*a, *b)'],
+    ['swimlane', 'swimlane-beta\n  subgraph s[Lane]\n    A["f(*a, *b)"]\n  end', 'f(*a, *b)'],
+    ['flowchart label in Markdown', 'flowchart LR\n  A["`f(*a, *b)`"]', 'f(*a, *b)'],
+    ['architecture service', 'architecture-beta\n  service a(server)["f(*a, *b)"]', 'f(*a, *b)'],
+    ['label with inline code', 'stateDiagram-v2\n  s1: call `f(*args, **kwargs)`', 'call  f(*args, **kwargs)'],
+    ['label that is no Markdown', '---\nconfig:\n  class:\n    markdownAlwaysOn: false\n---\nclassDiagram\n  class A{\n    +f(*args)\n  }', '+f(*args)'],
+  ])('keeps the marks that are no emphasis in a %s', async (_name, source, expected) => {
     const { texts } = await draw(source);
 
     expect(texts).toContain(expected);
+  });
+
+  it.each([
+    ['*', '* one\n    * two'],
+    ['-', '- one\n    - two'],
+  ])('draws a list written with %s', async (_mark, list) => {
+    const { texts } = await draw(`mindmap\n  A["\`${list}\`"]`);
+
+    expect(texts.join(' ')).toBe('• one ◦ two');
+  });
+
+  it('keeps an entity with an asterisk in its name inside its group', async () => {
+    const { markup } = await draw('erDiagram\n  subgraph s[Shop]\n    "Order *"\n  end');
+    const { markup: plain } = await draw('erDiagram\n  subgraph s[Shop]\n    "Order +"\n  end');
+
+    expect(markup.replaceAll('*', '+')).toBe(plain);
   });
 
   it('still draws a relation between names with asterisks', async () => {

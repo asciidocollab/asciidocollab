@@ -24,7 +24,7 @@
 //   drive deterministically under jsdom, so they sit behind a `deps` seam; the default wires the real
 //   engines (only exercisable in a real browser/worker, verified by e2e).
 
-import DOMPurify from 'dompurify';
+import createDOMPurify from 'dompurify';
 
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
 import { loadMermaid } from '@/workers/shims/mermaid-engine';
@@ -133,14 +133,28 @@ const defaultRenderVega: DiagramRenderer = (source) => svgFromShim(createVegaShi
 /** Drives the real Graphviz WASM engine (via its shim); only runnable in a browser/worker. */
 const defaultRenderGraphviz: DiagramRenderer = (source) => svgFromShim(createGraphvizShim(), source);
 
+let svgPurifier: ReturnType<typeof createDOMPurify> | undefined;
+
 /**
  * Sanitize rendered SVG markup with a SEPARATE svg-profile DOMPurify pass. This is deliberately its
- * own call, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
+ * own instance, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
  * touched, weakened, or widened here. The svg + svgFilters profiles keep vector markup while dropping
- * scripts, event handlers, and any HTML the engines should never emit.
+ * scripts, event handlers, and any HTML the engines should never emit. The one animation let through is
+ * the moving dashes of an animated edge: any other could change an attribute after it was checked.
  */
 function defaultSanitizeSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+  if (!svgPurifier) {
+    svgPurifier = createDOMPurify(globalThis.window);
+    svgPurifier.addHook('uponSanitizeElement', (node, { tagName }) => {
+      if (tagName !== 'animate' || !(node instanceof Element)) return;
+      if (node.getAttribute('attributeName') !== 'stroke-dashoffset') node.remove();
+    });
+  }
+  return svgPurifier.sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    ADD_TAGS: ['animate'],
+    ADD_ATTR: (name, tag) => tag === 'animate' && (name === 'from' || name === 'to'),
+  });
 }
 
 const DEFAULT_DEPS: DiagramRenderDeps = {

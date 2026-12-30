@@ -1,62 +1,82 @@
 /**
- * Loads mermaid for every place that draws a diagram, set up so that a diagram says what its author wrote.
- *
- * Both changes are made to what mermaid's own parsers read, before it is laid out, so nothing here has to
- * know how a diagram is written:
+ * Loads mermaid for every place that draws a diagram, set up so that a diagram says what its author wrote:
  * - We ship no icons. For one on a mind map node or a kanban card mermaid would leave room, and draw its
- *   name or a question mark there.
- * - Where labels are Markdown, mermaid drops some asterisks that are no emphasis.
+ *   name or a question mark there. They are taken out of what its parser read.
+ * - In Markdown labels mermaid takes some asterisks and underscores for emphasis that are plain text, and
+ *   drops them. The emphasis is worked out here instead, where every label passes on its way to the
+ *   drawing, already known to be Markdown or not.
  */
 
-import type { ExternalDiagram, Mermaid } from 'mermaid';
+import type { DiagramPlugin, ExternalDiagram, Mermaid } from 'mermaid';
 
-import { escapePlainAsterisks } from './plain-asterisks';
+import { writeEmphasis } from './markdown-emphasis';
 
-/** Does the same to a value of a parsed diagram and to everything inside it. */
-function visit(value: unknown, change: (holder: object, key: string, held: unknown) => void): void {
-  if (typeof value !== 'object' || value === null) return;
-  for (const [key, held] of Object.entries(value)) {
-    change(value, key, held);
-    visit(held, change);
-  }
-}
-
-/** Escapes the plain asterisks in the fields of a parsed diagram that have one of the given names. */
-function keepAsterisks(model: unknown, fields: readonly string[]): void {
-  visit(model, (holder, key, held) => {
-    if (!fields.includes(key)) return;
-    if (typeof held === 'string') Reflect.set(holder, key, escapePlainAsterisks(held));
-    if (Array.isArray(held)) {
-      Reflect.set(holder, key, held.map((line: unknown) => (typeof line === 'string' ? escapePlainAsterisks(line) : line)));
-    }
-  });
-}
+type RenderContext = Parameters<DiagramPlugin['render']>[2];
+type InlineSpans = NonNullable<RenderContext['inline']>;
 
 /** Takes the icons out of a parsed diagram. */
-function dropIcons(model: unknown): void {
-  visit(model, (holder, key) => {
-    if (key === 'icon') Reflect.deleteProperty(holder, key);
-  });
+function dropIcons(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return;
+  Reflect.deleteProperty(value, 'icon');
+  for (const held of Object.values(value)) dropIcons(held);
 }
 
-/** A diagram of mermaid with a change to what its parser read. */
-function adapted<Context, Result extends { readonly model: unknown }, Plugin extends object>(
-  plugin: Plugin & { readonly parse: (text: string, context: Context) => Result },
-  change: (model: unknown) => void,
-) {
+/** Has mermaid lay out each Markdown label with its emphasis worked out. */
+function readingEmphasis(inline: InlineSpans): InlineSpans {
+  return {
+    ...inline,
+    label(raw, font, measurer, how) {
+      const boxes = inline.label?.(raw, font, measurer, how);
+      if (boxes || how.markup !== 'markdown') return boxes;
+      const source = writeEmphasis(raw);
+      if (source === raw) return undefined;
+      return this.extract(source, font, measurer) ?? { source, boxes: [] };
+    },
+  };
+}
+
+/** The contexts handed to a diagram, by mermaid's own, so that its layout and its drawing share one. */
+const contexts = new WeakMap<RenderContext, RenderContext>();
+
+/** The context of a drawing with the reading of its labels changed; the rest stays as it is, unread. */
+function withEmphasis(context: RenderContext): RenderContext {
+  if (!context.inline) return context;
+  let changed = contexts.get(context);
+  if (!changed) {
+    changed = Object.defineProperties(
+      { ...context },
+      { ...Object.getOwnPropertyDescriptors(context), inline: { value: readingEmphasis(context.inline), enumerable: true } },
+    );
+    contexts.set(context, changed);
+  }
+  return changed;
+}
+
+/** A diagram of mermaid that keeps the plain asterisks and underscores of its labels. */
+function keepingMarks<Model, Layout>(plugin: DiagramPlugin<Model, Layout>): DiagramPlugin<Model, Layout> {
+  const { layout, render } = plugin;
   return {
     ...plugin,
-    parse(text: string, context: Context): Result {
+    ...(layout && { layout: (model: Model, context: RenderContext) => layout.call(plugin, model, withEmphasis(context)) }),
+    render: (model, laidOut, context, writer) => render.call(plugin, model, laidOut, withEmphasis(context), writer),
+  };
+}
+
+/** A diagram of mermaid without its icons. */
+function withoutIcons<Model, Layout>(plugin: DiagramPlugin<Model, Layout>): DiagramPlugin<Model, Layout> {
+  return {
+    ...plugin,
+    parse(text, context) {
       const result = plugin.parse(text, context);
-      change(result.model);
+      dropIcons(result.model);
       return result;
     },
   };
 }
 
 /**
- * The diagrams that are changed, each loaded on first use. The detectors are mermaid's own: they get the
- * text without front matter, directives and comments.
+ * The diagrams besides flowcharts that read Markdown, each loaded on first use. The detectors are mermaid's
+ * own: they get the text without front matter, directives and comments.
  */
 const DIAGRAMS: ExternalDiagram[] = [
   {
@@ -64,10 +84,7 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*mindmap/.test(text),
     loader: async () => {
       const { mindmap } = await import('@mermaid-js/diagram-mindmap');
-      return adapted(mindmap, (model) => {
-        dropIcons(model);
-        keepAsterisks(model, ['label']);
-      });
+      return keepingMarks(withoutIcons(mindmap));
     },
   },
   {
@@ -75,10 +92,7 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*kanban/.test(text),
     loader: async () => {
       const { kanban } = await import('@mermaid-js/diagram-kanban');
-      return adapted(kanban, (model) => {
-        dropIcons(model);
-        keepAsterisks(model, ['label', 'ticket', 'assigned']);
-      });
+      return keepingMarks(withoutIcons(kanban));
     },
   },
   {
@@ -86,9 +100,7 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*classDiagram/.test(text),
     loader: async () => {
       const { classDiagram } = await import('@mermaid-js/diagram-class');
-      return adapted(classDiagram, (model) => {
-        keepAsterisks(model, ['label', 'text', 'multiplicity', 'name', 'parameters', 'returnType']);
-      });
+      return keepingMarks(classDiagram);
     },
   },
   {
@@ -96,7 +108,7 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*stateDiagram/.test(text),
     loader: async () => {
       const { state } = await import('@mermaid-js/diagram-state');
-      return adapted(state, (model) => keepAsterisks(model, ['label', 'text', 'descriptions']));
+      return keepingMarks(state);
     },
   },
   {
@@ -104,7 +116,7 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*erDiagram/.test(text),
     loader: async () => {
       const { er } = await import('@mermaid-js/diagram-er');
-      return adapted(er, (model) => keepAsterisks(model, ['label', 'alias', 'comment', 'name']));
+      return keepingMarks(er);
     },
   },
   {
@@ -112,12 +124,30 @@ const DIAGRAMS: ExternalDiagram[] = [
     detector: (text) => /^\s*requirement(Diagram)?/.test(text),
     loader: async () => {
       const { requirement } = await import('@mermaid-js/diagram-requirement');
-      return adapted(requirement, (model) => {
-        keepAsterisks(model, ['text', 'requirementId', 'docRef', 'type', 'name', 'src', 'dst']);
-      });
+      return keepingMarks(requirement);
+    },
+  },
+  {
+    id: 'architecture',
+    detector: (text) => /^\s*architecture/.test(text),
+    loader: async () => {
+      const { architecture } = await import('@mermaid-js/diagram-architecture');
+      return keepingMarks(architecture);
     },
   },
 ];
+
+/**
+ * Changes the diagrams of a newly loaded mermaid. The one for flowcharts is changed in place, because mermaid
+ * draws swimlanes with it too, by settings and a layout that a diagram put in its place would lose.
+ */
+async function adapt(mermaid: Mermaid): Promise<void> {
+  const [{ flowchart }] = await Promise.all([
+    import('@mermaid-js/diagram-flowchart'),
+    mermaid.registerPlugins(DIAGRAMS, { replace: true }),
+  ]);
+  Object.assign(flowchart, keepingMarks(flowchart));
+}
 
 let setup: { readonly mermaid: Mermaid; readonly done: Promise<void> } | undefined;
 
@@ -131,7 +161,7 @@ let setup: { readonly mermaid: Mermaid; readonly done: Promise<void> } | undefin
 export async function loadMermaid(): Promise<Mermaid> {
   const { default: mermaid } = await import('mermaid');
   if (setup?.mermaid !== mermaid) {
-    setup = { mermaid, done: mermaid.registerPlugins(DIAGRAMS, { replace: true }) };
+    setup = { mermaid, done: adapt(mermaid) };
   }
   try {
     await setup.done;
