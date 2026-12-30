@@ -9,7 +9,7 @@
   ],
   "jest": {
     "projectType": "custom",
-    "configFile": "jest.config.cjs",
+    "configFile": "jest.stryker.config.cjs",
     "enableFindRelatedTests": false
   },
   "timeoutMS": 30000,
