@@ -24,6 +24,11 @@ old one may finish, but neither its write (`PrismaSessionStore.set`) nor the coo
 (`settleSessionCookie` in `plugins/auth.ts`) counts. Never keep a right in the session that can be taken away:
 `requireAdmin` and `/auth/session-status` read the stored user.
 
+**Answers say nothing about other accounts.** Registration, password reset and email change answer in the same words
+and after the same time whether or not an address has an account. Mail that only some of these requests send therefore
+goes through `BackgroundEmailSender` (`di/services.ts`), which does not wait for the delivery; closing the server does.
+Refusals that do not depend on the address, such as a weak password, come before the address is looked up.
+
 **Project cloning — membership is the commit point.** `POST /api/projects/:projectId/clone`
 (`apps/api/src/routes/projects/clone.ts`, rate-limited by `project.clone.*`) copies a project any
 member can reach into a new one the caller owns, via `CloneProjectUseCase`.

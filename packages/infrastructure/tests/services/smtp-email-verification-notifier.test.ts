@@ -38,7 +38,7 @@ function resendRenderedFor(token: string): string {
 
 function createNotifier(emailSender: EmailSender): SmtpEmailVerificationNotifier {
   return new SmtpEmailVerificationNotifier(
-    emailSender,
+    { verification: emailSender, resend: emailSender },
     VERIFY_SUBJECT,
     VERIFY_TEMPLATE,
     RESEND_SUBJECT,
@@ -226,7 +226,7 @@ describe('SmtpEmailVerificationNotifier', () => {
     test('templates without placeholders pass through unchanged and unswapped', async () => {
       const emailSender = createEmailSender();
       const notifier = new SmtpEmailVerificationNotifier(
-        emailSender,
+        { verification: emailSender, resend: emailSender },
         VERIFY_SUBJECT,
         '<p>verify body</p>',
         RESEND_SUBJECT,
@@ -240,5 +240,17 @@ describe('SmtpEmailVerificationNotifier', () => {
       expect(emailSender.send.mock.calls[0][2]).toBe('<p>verify body</p>');
       expect(emailSender.send.mock.calls[1][2]).toBe('<p>resend body</p>');
     });
+  });
+
+  test('sends the first mail and a later one each through its own sender', async () => {
+    const verification = createEmailSender();
+    const resend = createEmailSender();
+    const notifier = new SmtpEmailVerificationNotifier({ verification, resend }, 'first', '{token}', 'later', '{token}');
+
+    await notifier.sendVerificationEmail(Email.create('ana@example.com'), 'one');
+    await notifier.sendResendVerificationEmail(Email.create('ana@example.com'), 'two');
+
+    expect(verification.send.mock.calls).toEqual([['ana@example.com', 'first', 'one']]);
+    expect(resend.send.mock.calls).toEqual([['ana@example.com', 'later', 'two']]);
   });
 });

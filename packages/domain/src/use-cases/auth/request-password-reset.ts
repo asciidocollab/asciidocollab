@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto';
 import { TokenGenerator } from '../../services/token-generator';
 import { PasswordResetNotifier } from '../../services/password-reset-notifier';
 import { PASSWORD_RESET_DELAY_MS } from '../../constants';
+import { waitOutDelay } from './answer-evenly';
 import { RecordPasswordResetRequestUseCase } from './record-password-reset-request';
 
 /**
@@ -116,11 +117,7 @@ export class RequestPasswordResetUseCase {
       }
     }
 
-    const elapsed = Date.now() - startTime;
-    const remaining = PASSWORD_RESET_DELAY_MS - elapsed;
-    if (remaining > 0) {
-      await new Promise((resolve) => setTimeout(resolve, remaining));
-    }
+    await waitOutDelay(startTime, PASSWORD_RESET_DELAY_MS);
 
     return { success: true, value: undefined };
   }

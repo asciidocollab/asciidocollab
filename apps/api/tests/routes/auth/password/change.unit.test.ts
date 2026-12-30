@@ -40,11 +40,6 @@ function buildTestServer(stubs: MailStubs = {}) {
   return { app, logLines };
 }
 
-/** Lets everything run that is not waiting for a timer. */
-async function settle() {
-  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-}
-
 function change(app: ReturnType<typeof buildTestServer>['app']) {
   return app.inject({
     method: 'POST',
@@ -119,47 +114,6 @@ describe('POST /auth/password/change (unit)', () => {
       expect(JSON.parse(logLines[0])).toMatchObject({
         err: { message: 'connect ECONNREFUSED' },
         userId: '550e8400-e29b-41d4-a716-446655440001',
-      });
-    });
-
-    describe('with a mail server that takes its time', () => {
-      beforeEach(() => {
-        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
-      });
-      afterEach(() => {
-        jest.useRealTimers();
-      });
-
-      it('answers after five seconds when it does not respond', async () => {
-        const send = jest.fn(() => new Promise<void>(() => {}));
-        const { app } = buildTestServer({ findById: jest.fn().mockResolvedValue(storedUser), send });
-        const answered = jest.fn();
-        const response = change(app).then((answer) => {
-          answered(answer.statusCode);
-        });
-
-        await settle();
-        jest.advanceTimersByTime(4999);
-        await settle();
-        expect(send).toHaveBeenCalledTimes(1);
-        expect(answered).not.toHaveBeenCalled();
-
-        jest.advanceTimersByTime(1);
-        await response;
-        expect(answered).toHaveBeenCalledWith(200);
-      });
-
-      it('answers as soon as the mail is sent', async () => {
-        const waiting: (() => void)[] = [];
-        const send = jest.fn(() => new Promise<void>((resolve) => { waiting.push(resolve); }));
-        const { app } = buildTestServer({ findById: jest.fn().mockResolvedValue(storedUser), send });
-        const response = change(app).then((answer) => answer.statusCode);
-
-        await settle();
-        expect(waiting).toHaveLength(1);
-        waiting[0]();
-        expect(await response).toBe(200);
-        expect(jest.getTimerCount()).toBe(0);
       });
     });
 

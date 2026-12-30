@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import path from 'path';
 import { PrismaClient } from '@prisma/client';
 import type {
+  BackgroundEmailSender,
   SessionEncryption,
   PrismaSessionStore,
   GitWorkerClient,
@@ -52,7 +53,6 @@ import type {
   PasswordHasher,
   BreachChecker,
   CommonPasswordChecker,
-  EmailSender,
   TokenGenerator,
   PasswordResetNotifier,
   EmailChangeNotifier,
@@ -166,7 +166,7 @@ export interface AppContainer {
     /** Service for checking passwords against a common-password list. */
     commonPasswordChecker: CommonPasswordChecker;
     /** Service for sending transactional emails. */
-    emailSender: EmailSender;
+    emailSender: Pick<BackgroundEmailSender, 'send' | 'settled'>;
     /** Service for generating cryptographic tokens. */
     tokenGenerator: TokenGenerator;
     /** Service for encrypting and decrypting session data. */
@@ -268,14 +268,14 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
   if (overrides?.services) {
     app.decorate('services', overrides.services);
   } else {
-    app.decorate(
-      'services',
-      createServices({
-        appConfig,
-        prisma: app.prisma,
-        commonPasswordsPath: path.join(__dirname, '..', 'data', 'common-passwords.txt'),
-      }),
-    );
+    const services = createServices({
+      appConfig,
+      prisma: app.prisma,
+      commonPasswordsPath: path.join(__dirname, '..', 'data', 'common-passwords.txt'),
+    });
+    app.decorate('services', services);
+    // The requests that sent it are already answered, so nothing else would wait for it.
+    app.addHook('onClose', () => services.emailSender.settled());
   }
 
   await registerPlugins(app);
@@ -450,7 +450,7 @@ declare module 'fastify' {
       passwordHasher: PasswordHasher;
       breachChecker: BreachChecker;
       commonPasswordChecker: CommonPasswordChecker;
-      emailSender: EmailSender;
+      emailSender: Pick<BackgroundEmailSender, 'send' | 'settled'>;
       tokenGenerator: TokenGenerator;
       sessionEncryption: SessionEncryption;
       prismaSessionStore: PrismaSessionStore | undefined;

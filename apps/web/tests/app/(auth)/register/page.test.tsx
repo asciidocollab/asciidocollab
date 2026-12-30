@@ -191,6 +191,10 @@ describe('RegisterForm (first-run setup)', () => {
       expect(screen.getByText(/check your email/i)).toBeInTheDocument();
     });
     expect(screen.getByText('admin@example.com')).toBeInTheDocument();
+    // The server does not say whether the address has an account, so the page says what to do if it has.
+    expect(screen.getByText(/is not registered yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: /reset your password/i })).toHaveAttribute('href', '/forgot-password');
   });
 
   test('shows "Registration is closed" for a 403 REGISTRATION_CLOSED error', async () => {

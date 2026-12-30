@@ -1,4 +1,5 @@
-import { UserId } from '@asciidocollab/domain';
+import { Email, UserId } from '@asciidocollab/domain';
+import { StubEmailSender } from '@asciidocollab/infrastructure';
 import { buildServer } from '../../src/index';
 import { setupTestEnvironment } from '../helpers/test-environment';
 
@@ -92,5 +93,53 @@ describe('active-clone registry wiring', () => {
 
     await first.close();
     await second.close();
+  });
+});
+
+describe('mail wiring', () => {
+  const address = 'ana@example.com';
+  type Services = Awaited<ReturnType<typeof buildServer>>['services'];
+
+  beforeAll(() => {
+    setupTestEnvironment();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each<[string, (services: Services) => Promise<void>]>([
+    ['a password reset', ({ passwordResetNotifier }) => passwordResetNotifier.sendResetEmail(address, 'token')],
+    ['an email change', ({ emailChangeNotifier }) => emailChangeNotifier.sendConfirmationEmail(address, 'token')],
+    ['a new account', ({ emailVerificationNotifier }) =>
+      emailVerificationNotifier.sendVerificationEmail(Email.create(address), 'token')],
+    ['a changed password', ({ emailSender }) => emailSender.send(address, 'subject', 'html')],
+  ])('does not wait for the mail about %s, but closing the server does', async (_what, send) => {
+    const deliveries: (() => void)[] = [];
+    jest.spyOn(StubEmailSender.prototype, 'send').mockImplementation(
+      () => new Promise((resolve) => { deliveries.push(resolve); }),
+    );
+    const app = await buildServer();
+    await app.ready();
+
+    await send(app.services);
+
+    expect(deliveries).toHaveLength(1);
+    const closed = jest.fn();
+    const closing = app.close().then(closed);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(closed).not.toHaveBeenCalled();
+    deliveries[0]();
+    await closing;
+  });
+
+  it('reports a resent verification mail that cannot be delivered', async () => {
+    jest.spyOn(StubEmailSender.prototype, 'send').mockRejectedValue(new Error('no server'));
+    const app = await buildServer();
+
+    await expect(
+      app.services.emailVerificationNotifier.sendResendVerificationEmail(Email.create(address), 'token'),
+    ).rejects.toThrow('no server');
+
+    await app.close();
   });
 });

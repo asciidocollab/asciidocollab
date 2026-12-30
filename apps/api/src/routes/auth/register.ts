@@ -80,13 +80,11 @@ export async function registerRoute(app: FastifyInstance): Promise<void> {
       return reply.status(201).send({ message: 'Account created' } satisfies AuthSuccessResponseDto);
     }
 
-    if (result.value.emailSent) {
-      // New self-registered user: verification email was dispatched
-      return reply.status(202).send({ message: 'Check your email to verify your account', requiresEmailVerification: true });
-    }
-
-    // Anti-enumeration: duplicate email — no email sent; do not tell the frontend
-    // to "check your email" for a message that will never arrive.
-    return reply.status(202).send({ message: 'If this address is not yet registered, you will receive a verification link.' });
+    // The same for an address that already has an account, to which nothing was sent. The page asks the
+    // person to look for the mail, and tells them what to do when none comes.
+    return reply.status(202).send({
+      message: 'If this address is not yet registered, you will receive a verification link.',
+      requiresEmailVerification: true,
+    });
   });
 }

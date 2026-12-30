@@ -6,39 +6,26 @@ import { requestLogger } from '../../../lib/request-logger';
 import '../../../types/session';
 import type { ChangePasswordDto, AuthSuccessResponseDto, AuthErrorResponseDto } from '@asciidocollab/shared';
 
-/** How long the answer to a password change waits for the mail about it. */
-const MAIL_WAIT_MS = 5000;
-
 /**
- * Mails the user that their password was changed. The change is already stored, so a mail server that
- * fails is only logged, and one that does not respond is waited for only briefly: answering with an
- * error, or not at all, would make the user try again with a password that no longer works. It is waited
- * for at all because the server stops only once every request is answered, so the mail still goes out.
+ * Mails the user that their password was changed. The change is already stored, so a mail that cannot be
+ * sent is only logged: answering with an error would make the user try again with a password that no
+ * longer works.
  *
  * @param request - The request that changed the password.
  * @param userId - Whose password was changed.
  */
 async function announcePasswordChange(request: FastifyRequest, userId: UserId): Promise<void> {
   const { repos, services, config } = request.server;
-  const logFailure = (error: unknown) => {
-    request.log.error(
-      { err: error, userId: userId.value },
-      'The password was changed, but the mail that says so could not be sent.',
-    );
-  };
   try {
     const user = await repos.user.findById(userId);
     if (!user) return;
     const { subject, html } = config.auth.email.templates.passwordChanged;
-    const sent = services.emailSender.send(user.email.value, subject, html).catch(logFailure);
-    let timer: NodeJS.Timeout | undefined;
-    const waitedLongEnough = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, MAIL_WAIT_MS);
-    });
-    await Promise.race([sent, waitedLongEnough]);
-    clearTimeout(timer);
+    await services.emailSender.send(user.email.value, subject, html);
   } catch (error) {
-    logFailure(error);
+    request.log.error(
+      { err: error, userId: userId.value },
+      'The password was changed, but the mail that says so could not be sent.',
+    );
   }
 }
 

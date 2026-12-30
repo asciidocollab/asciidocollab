@@ -26,16 +26,11 @@ function buildTestServer() {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('POST /auth/register — email verification paths', () => {
-  it('returns 202 with requiresEmailVerification:true when emailSent=true', async () => {
+describe('POST /auth/register — self-registration', () => {
+  it('returns 202 and asks to look for the mail, without saying whether there is one', async () => {
     jest.spyOn(RegisterUseCase.prototype, 'execute').mockResolvedValue({
       success: true,
-      value: {
-        userId: { value: 'user-id-123' } as never,
-        isFirstUser: false,
-        emailSent: true,
-        passwordHash: 'hash',
-      },
+      value: { isFirstUser: false },
     });
 
     const app = buildTestServer();
@@ -46,32 +41,9 @@ describe('POST /auth/register — email verification paths', () => {
     });
 
     expect(response.statusCode).toBe(202);
-    const body = JSON.parse(response.body);
-    expect(body.requiresEmailVerification).toBe(true);
-    expect(body.message).toMatch(/check your email/i);
-  });
-
-  it('returns 202 with anti-enumeration message when emailSent=false', async () => {
-    jest.spyOn(RegisterUseCase.prototype, 'execute').mockResolvedValue({
-      success: true,
-      value: {
-        userId: { value: 'user-id-456' } as never,
-        isFirstUser: false,
-        emailSent: false,
-        passwordHash: null,
-      },
+    expect(JSON.parse(response.body)).toEqual({
+      message: 'If this address is not yet registered, you will receive a verification link.',
+      requiresEmailVerification: true,
     });
-
-    const app = buildTestServer();
-    const response = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: 'duplicate@example.com', password: 'Password1!', displayName: 'Test' },
-    });
-
-    expect(response.statusCode).toBe(202);
-    const body = JSON.parse(response.body);
-    expect(body.requiresEmailVerification).toBeUndefined();
-    expect(body.message).toMatch(/if this address/i);
   });
 });

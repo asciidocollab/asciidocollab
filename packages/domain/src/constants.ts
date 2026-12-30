@@ -4,6 +4,9 @@ export const LOGIN_DELAY_MS = 500;
 /** Delay in milliseconds applied to password reset requests to prevent email enumeration. */
 export const PASSWORD_RESET_DELAY_MS = 500;
 
+/** Delay in milliseconds applied to registrations and email change requests, whether or not the address is taken. */
+export const ADDRESS_CHECK_DELAY_MS = 500;
+
 /** Invitation token TTL: 72 hours. */
 export const INVITATION_TOKEN_EXPIRY_MS = 72 * 60 * 60 * 1000;
 

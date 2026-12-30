@@ -7,7 +7,8 @@ export interface EmailVerificationNotifier {
    *
    * @param recipientEmail - The recipient's email address.
    * @param rawToken - The raw (unhashed) verification token to embed in the link.
-   * @returns A promise that resolves when the email is sent.
+   * @returns A promise that resolves once the mail is on its way. It must not wait for the delivery: only
+   *   a new address gets one, so the wait would show in the answer.
    */
   sendVerificationEmail(recipientEmail: Email, rawToken: string): Promise<void>;
   /**

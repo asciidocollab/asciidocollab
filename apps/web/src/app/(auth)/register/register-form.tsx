@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -116,9 +118,17 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
         <CardHeader>
           <CardTitle>Check your email</CardTitle>
           <CardDescription>
-            We sent a verification link to <strong>{email}</strong>. Click the link to activate your account.
+            If <strong>{email}</strong> is not registered yet, we sent a verification link to it. Click the link to
+            activate your account.
           </CardDescription>
         </CardHeader>
+        <CardFooter className="flex flex-col items-start gap-1 text-sm text-muted-foreground">
+          <p>No email? You may already have an account.</p>
+          <p>
+            <Link href="/login" className="underline">Sign in</Link> or{" "}
+            <Link href="/forgot-password" className="underline">reset your password</Link>.
+          </p>
+        </CardFooter>
       </Card>
     );
   }

@@ -7,6 +7,7 @@ import { PasswordHasher } from '../../services/password-hasher';
 import { RequestContext } from '../../types/request-context';
 import { Logger } from '../../ports/observability/logger';
 import { LOGIN_DELAY_MS } from '../../constants';
+import { waitOutDelay } from './answer-evenly';
 import { AUDIT_AUTH_SIGNED_IN } from '../../audit-actions';
 import { RecordAuditEventUseCase } from './record-audit-event';
 import { RecordFailedSignInUseCase } from './record-failed-sign-in';
@@ -107,10 +108,7 @@ export class LoginUseCase {
     }
 
     // Constant-time padding AFTER recording, so the write time is absorbed.
-    const remaining = LOGIN_DELAY_MS - (Date.now() - startTime);
-    if (remaining > 0) {
-      await new Promise((resolve) => setTimeout(resolve, remaining));
-    }
+    await waitOutDelay(startTime, LOGIN_DELAY_MS);
 
     if (!success || !user) {
       return { success: false, error: new Error('Invalid email or password') };

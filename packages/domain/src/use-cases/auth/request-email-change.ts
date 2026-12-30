@@ -9,6 +9,8 @@ import { EmailChangeNotifier } from '../../services/email-change-notifier';
 import { Result } from '../../types/result';
 import { NotificationDeliveryError } from '../../errors/common/notification-delivery';
 import { randomUUID } from 'crypto';
+import { ADDRESS_CHECK_DELAY_MS } from '../../constants';
+import { waitOutDelay } from './answer-evenly';
 
 /** Initiates an email address change by issuing a confirmation token and notifying the user. */
 export class RequestEmailChangeUseCase {
@@ -26,29 +28,40 @@ export class RequestEmailChangeUseCase {
   ) {}
 
   /**
-   * Validates the new email and creates a confirmation token if available.
+   * Validates the new email and creates a confirmation token if available. Takes the same time when it is not.
    *
    * @param userId - The authenticated user requesting the change.
    * @param newEmail - The desired new email address.
    * @returns Always returns success to prevent enumeration.
+   * @throws {NotificationDeliveryError} When the notifier refuses the confirmation message.
    */
   async execute(userId: UserId, newEmail: string): Promise<Result<undefined, Error>> {
     const currentUser = await this.userRepo.findById(userId);
 
     if (!currentUser) return { success: true, value: undefined };
 
-    if (currentUser.email.value === newEmail) {
+    const address = Email.create(newEmail);
+    if (currentUser.email.equals(address)) {
       return { success: true, value: undefined };
     }
 
-    // Enumeration prevention — always return success if email is taken
-    const existingUser = await this.userRepo.findByEmail(Email.create(newEmail));
-    if (existingUser) {
-      return { success: true, value: undefined };
+    const startedAt = Date.now();
+    try {
+      await this.issueToken(userId, address, newEmail);
+    } finally {
+      await waitOutDelay(startedAt, ADDRESS_CHECK_DELAY_MS);
     }
+    return { success: true, value: undefined };
+  }
 
-    // Supersede any existing active token
+  /** Sends a confirmation link to the new address, or does nothing when somebody has it already. */
+  private async issueToken(userId: UserId, address: Email, newEmail: string): Promise<void> {
+    // Supersede any existing active token. Also when the address is taken: whether an earlier link still
+    // works would tell.
     await this.tokenRepo.deleteByUserId(userId);
+
+    const existingUser = await this.userRepo.findByEmail(address);
+    if (existingUser) return;
 
     const tokenData = this.tokenGenerator.generatePasswordResetToken();
     const token = new EmailChangeToken(
@@ -66,7 +79,5 @@ export class RequestEmailChangeUseCase {
     } catch (error) {
       throw new NotificationDeliveryError(error instanceof Error ? error : undefined);
     }
-
-    return { success: true, value: undefined };
   }
 }

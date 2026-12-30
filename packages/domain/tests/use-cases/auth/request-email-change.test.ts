@@ -48,6 +48,20 @@ function makeNotifier(): jest.Mocked<EmailChangeNotifier> {
   return { sendConfirmationEmail: jest.fn().mockResolvedValue(undefined) };
 }
 
+/** Runs the use case to its end without waiting for real time to pass. */
+async function run<Arguments extends unknown[], Outcome>(
+  target: { execute(...callArguments: Arguments): Promise<Outcome> },
+  ...callArguments: Arguments
+): Promise<Outcome> {
+  const outcome = target.execute(...callArguments);
+  outcome.catch(() => {}); // Handled by the caller, who gets it only after the timers.
+  await jest.runAllTimersAsync();
+  return outcome;
+}
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
 describe('RequestEmailChangeUseCase', () => {
   let tokenRepo: InMemoryEmailChangeTokenRepository;
   let userRepo: UserRepository;
@@ -70,7 +84,7 @@ describe('RequestEmailChangeUseCase', () => {
   });
 
   test('happy path: creates token and sends confirmation email', async () => {
-    const result = await useCase.execute(USER_ID, 'new@example.com');
+    const result = await run(useCase, USER_ID, 'new@example.com');
     expect(result.success).toBe(true);
     const active = await tokenRepo.findActiveByUserId(USER_ID);
     expect(active).not.toBeNull();
@@ -89,7 +103,7 @@ describe('RequestEmailChangeUseCase', () => {
     );
     await tokenRepo.save(oldToken);
 
-    const result = await useCase.execute(USER_ID, 'newer@example.com');
+    const result = await run(useCase, USER_ID, 'newer@example.com');
     expect(result.success).toBe(true);
 
     const byOldHash = await tokenRepo.findByTokenHash('old-hash');
@@ -102,15 +116,36 @@ describe('RequestEmailChangeUseCase', () => {
 
   test('email already registered: returns success, notifier not called (enumeration prevention)', async () => {
     (userRepo.findByEmail as jest.Mock).mockResolvedValue(createTestUser('new@example.com'));
-    const result = await useCase.execute(USER_ID, 'new@example.com');
+    const result = await run(useCase, USER_ID, 'new@example.com');
     expect(result.success).toBe(true);
     const active = await tokenRepo.findActiveByUserId(USER_ID);
     expect(active).toBeNull();
     expect(notifier.sendConfirmationEmail).not.toHaveBeenCalled();
   });
 
+  test('an earlier link stops working whether or not the address is taken', async () => {
+    await run(useCase, USER_ID, 'mine@example.com');
+    expect(await tokenRepo.findActiveByUserId(USER_ID)).not.toBeNull();
+    (userRepo.findByEmail as jest.Mock).mockResolvedValue(createTestUser('new@example.com'));
+
+    await run(useCase, USER_ID, 'new@example.com');
+
+    expect(await tokenRepo.findActiveByUserId(USER_ID)).toBeNull();
+  });
+
+  test('the own address in other capitals changes nothing, and keeps an earlier link', async () => {
+    await run(useCase, USER_ID, 'mine@example.com');
+
+    const result = await run(useCase, USER_ID, CURRENT_EMAIL.toUpperCase());
+
+    expect(result.success).toBe(true);
+    const active = await tokenRepo.findActiveByUserId(USER_ID);
+    expect(active?.pendingEmail).toBe('mine@example.com');
+    expect(notifier.sendConfirmationEmail).toHaveBeenCalledTimes(1);
+  });
+
   test('newEmail equals current email: returns success, notifier not called (noop)', async () => {
-    const result = await useCase.execute(USER_ID, CURRENT_EMAIL);
+    const result = await run(useCase, USER_ID, CURRENT_EMAIL);
     expect(result.success).toBe(true);
     const active = await tokenRepo.findActiveByUserId(USER_ID);
     expect(active).toBeNull();
@@ -119,13 +154,13 @@ describe('RequestEmailChangeUseCase', () => {
 
   test('SMTP failure: notifier throws, propagates as NotificationDeliveryError', async () => {
     notifier.sendConfirmationEmail.mockRejectedValue(new Error('SMTP down'));
-    await expect(useCase.execute(USER_ID, 'new@example.com')).rejects.toThrow(NotificationDeliveryError);
+    await expect(run(useCase, USER_ID, 'new@example.com')).rejects.toThrow(NotificationDeliveryError);
   });
 
   test('unknown requester: returns success without issuing a token or sending mail', async () => {
     (userRepo.findById as jest.Mock).mockResolvedValue(null);
 
-    const result = await useCase.execute(USER_ID, 'new@example.com');
+    const result = await run(useCase, USER_ID, 'new@example.com');
 
     expect(result.success).toBe(true);
     const active = await tokenRepo.findActiveByUserId(USER_ID);
@@ -136,9 +171,21 @@ describe('RequestEmailChangeUseCase', () => {
   test('a non-Error delivery rejection still surfaces as NotificationDeliveryError without a cause', async () => {
     notifier.sendConfirmationEmail.mockRejectedValue('smtp exploded');
 
-    const thrown = await useCase.execute(USER_ID, 'new@example.com').catch((error: unknown) => error);
+    const thrown = await run(useCase, USER_ID, 'new@example.com').catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(NotificationDeliveryError);
     expect(thrown instanceof Error ? thrown.cause : 'no error was thrown').toBeUndefined();
   });
+
+  test.each([['free', null], ['taken', createTestUser('new@example.com')]])(
+    'takes the same time when the address is %s',
+    async (_state, owner) => {
+      (userRepo.findByEmail as jest.Mock).mockResolvedValue(owner);
+      const startedAt = Date.now();
+
+      await run(useCase, USER_ID, 'new@example.com');
+
+      expect(Date.now() - startedAt).toBe(500);
+    },
+  );
 });

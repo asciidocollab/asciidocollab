@@ -6,6 +6,7 @@ import {
   CommonPasswordFileChecker,
   StubEmailSender,
   NodemailerEmailSender,
+  BackgroundEmailSender,
   CryptoTokenGenerator,
   SessionEncryption,
   PrismaSessionStore,
@@ -76,6 +77,10 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
     emailSender = new StubEmailSender();
   }
 
+  // Every mail whose delivery must not show in the answer: how long it takes, or whether one was sent at
+  // all. An invitation and a resent verification are sent directly, as they depend on the outcome.
+  const backgroundEmailSender = new BackgroundEmailSender(emailSender);
+
   const tokenGenerator = new CryptoTokenGenerator({
     tokenByteLength: appConfig.auth.passwordReset.tokenByteLength,
     tokenExpiry: appConfig.auth.passwordReset.tokenExpiry,
@@ -134,13 +139,13 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   });
 
   const passwordResetNotifier = new SmtpPasswordResetNotifier(
-    emailSender,
+    backgroundEmailSender,
     appConfig.auth.email.templates.resetRequest.subject,
     appConfig.auth.email.templates.resetRequest.html.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
   );
 
   const emailChangeNotifier = new SmtpEmailChangeNotifier(
-    emailSender,
+    backgroundEmailSender,
     appConfig.auth.email.templates.emailChangeRequest.subject,
     appConfig.auth.email.templates.emailChangeRequest.html.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
   );
@@ -152,7 +157,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   );
 
   const emailVerificationNotifier = new SmtpEmailVerificationNotifier(
-    emailSender,
+    { verification: backgroundEmailSender, resend: emailSender },
     appConfig.auth.emailVerification.subject,
     appConfig.auth.emailVerification.htmlTemplate.replaceAll('{frontendUrl}', appConfig.api.frontendUrl),
     appConfig.auth.emailVerification.resendSubject,
@@ -179,7 +184,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
     uploadChecks,
     breachChecker,
     commonPasswordChecker,
-    emailSender,
+    emailSender: backgroundEmailSender,
     tokenGenerator,
     sessionEncryption,
     prismaSessionStore,
