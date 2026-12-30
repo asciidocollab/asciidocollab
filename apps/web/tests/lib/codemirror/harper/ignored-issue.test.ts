@@ -129,6 +129,27 @@ describe('indexIgnoredIssues', () => {
     expect(placesIn(emoji, describeWords(emoji, emoji))).toHaveLength(1);
   });
 
+  it.each([
+    ['She dont know.', []],
+    ['She-he dont know.', []],
+    ['He says he dont knowingly lie.', []],
+    ['Now he dont know, but she dont know either.', [['dont', 1]]],
+  ])('does not count the saved words within longer ones, as in "%s"', (passage, expected) => {
+    expect(placesIn(passage, describeWords('he dont know', 'dont'))).toEqual(expected);
+  });
+
+  it('counts a sign with text right against it', () => {
+    expect(placesIn('We agree ,and leave', describeWords('We agree ,', ','))).toEqual([[',', 1]]);
+    expect(placesIn('Yes( we agree', describeWords('( we agree', '('))).toEqual([['(', 1]]);
+  });
+
+  it('finds words around an issue that were cut because they are long', () => {
+    const passage = `x${'y'.repeat(150)} grammer ${'z'.repeat(150)}`;
+    expect(placesIn(passage, describeWords(passage, 'grammer'))).toEqual([['grammer', 1]]);
+    const pairs = `x${'😀'.repeat(80)}y grammer y${'😀'.repeat(80)}`;
+    expect(placesIn(pairs, describeWords(pairs, 'grammer'))).toEqual([['grammer', 1]]);
+  });
+
   it('finds nothing for an issue without any words', () => {
     expect(placesIn('Some text', { rule: 'Spaces', text: '', before: '', after: '' })).toEqual([]);
   });

@@ -155,28 +155,72 @@ function savedWords({ before, text, after }: IgnoredIssue): string {
   return compact(text.length < LONG_TEXT_END ? before + text + after : before + firstCharacters(text, LONG_TEXT_END - 1));
 }
 
+/** An ignored issue, prepared for looking up. */
+interface SavedIssue {
+  readonly issue: IgnoredIssue;
+  /** Its saved words, without white space. */
+  readonly words: string;
+  /** Whether they begin with a whole word, and not with a sign or a word that was cut. */
+  readonly wordFirst: boolean;
+  /** Whether they end with a whole word. */
+  readonly wordLast: boolean;
+}
+
+/** Prepares an ignored issue. A side as long as the limit counts as cut, less one for a character pair on the cut. */
+function prepare(issue: IgnoredIssue): SavedIssue {
+  const words = savedWords(issue);
+  const cutStart = issue.before.length >= IGNORED_ISSUE_CONTEXT_MAX_LEN - 1;
+  const cutEnd = issue.after.length >= IGNORED_ISSUE_CONTEXT_MAX_LEN - 1 || issue.text.length >= LONG_TEXT_END;
+  return {
+    issue,
+    words,
+    wordFirst: !cutStart && /^[\p{L}\p{N}\p{M}]/u.test(words),
+    wordLast: !cutEnd && /[\p{L}\p{N}\p{M}]$/u.test(words),
+  };
+}
+
+/** How many characters around a place tell whether a word goes on there: a sign and a character pair. */
+const WORD_EDGE = 3;
+
 /**
  * Prepares a file's ignored issues for looking up. A long book has thousands of passages, and may have
  * thousands of ignored issues, so a passage is not compared with each: every position in it is looked up.
  *
  * @param ignored - The reader's ignored issues in the file.
- * @returns A function that finds those whose saved words stand in a passage. No other could match there.
+ * @returns A function that finds those whose saved words stand in a passage, as whole words. No other could match
+ * there.
  */
 export function indexIgnoredIssues(ignored: readonly IgnoredIssue[]): (passage: string) => IgnoredIssuePlaces[] {
-  const saved = ignored
-    .map((issue) => ({ issue, words: savedWords(issue) }))
+  const prepared = ignored
+    .map((issue) => prepare(issue))
     .filter(({ words }) => words !== '');
-  const byStart = groupBy(saved, ({ words }) => words.slice(0, LOOKUP_LENGTH));
-  const lengths = new Set(saved.map(({ words }) => Math.min(words.length, LOOKUP_LENGTH)));
+  const byStart = groupBy(prepared, ({ words }) => words.slice(0, LOOKUP_LENGTH));
+  const lengths = new Set(prepared.map(({ words }) => Math.min(words.length, LOOKUP_LENGTH)));
 
   return (passage) => {
-    const text = compact(passage);
+    const written = normalise(passage);
+    // Where each character that is not white space stands in the passage.
+    const origins: number[] = [];
+    for (let index = 0; index < written.length; index++) if (written[index] !== ' ') origins.push(index);
+    const text = written.replaceAll(' ', '');
+
+    /** Whether the words, found at a position, are whole ones there. */
+    const areWhole = ({ words, wordFirst, wordLast }: SavedIssue, position: number): boolean => {
+      const start = origins[position];
+      const end = origins[position + words.length - 1] + 1;
+      return (
+        (!wordFirst || !WORD_BEGAN_BEFORE.test(written.slice(Math.max(0, start - WORD_EDGE), start))) &&
+        (!wordLast || !WORD_GOES_ON.test(written.slice(end, end + WORD_EDGE)))
+      );
+    };
+
     const places = new Map<IgnoredIssue, number>();
     for (let position = 0; position < text.length; position++) {
       for (const length of lengths) {
         if (position + length > text.length) continue;
-        for (const { issue, words } of byStart.get(text.slice(position, position + length)) ?? []) {
-          if (text.startsWith(words, position)) places.set(issue, (places.get(issue) ?? 0) + 1);
+        for (const saved of byStart.get(text.slice(position, position + length)) ?? []) {
+          if (!text.startsWith(saved.words, position) || !areWhole(saved, position)) continue;
+          places.set(saved.issue, (places.get(saved.issue) ?? 0) + 1);
         }
       }
     }
