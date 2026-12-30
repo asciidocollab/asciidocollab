@@ -68,6 +68,15 @@ describe('pictures in a flowchart', () => {
     );
   });
 
+  it('measures the pictures of the diagrams that a flowchart holds', async () => {
+    const markup = await draw(
+      ['flowchart LR', 'A@{ img: "https://x.test/outer.png" }', ...['one', 'two'].map((name) => `mermaid ${name} {\nflowchart LR\n  B@{ img: "https://x.test/${name}.png" }\n}`)].join('\n'),
+    );
+
+    for (const name of ['outer', 'one', 'two']) expect(markup).toContain(`href="https://x.test/${name}.png"`);
+    expect(decode).toHaveBeenCalledTimes(3);
+  });
+
   it('leaves another fault for the drawing to report', async () => {
     await expect(draw('flowchart LR\n  A[img')).rejects.toThrow();
     expect(decode).not.toHaveBeenCalled();

@@ -184,6 +184,16 @@ describe('detectRenderableBlocks', () => {
     ['[theme=forest]\ntext\n\n', 'mermaid', 'dark'],
     ['', 'mermaid,title="a, theme=neo"', 'dark'],
     ['', 'mermaid,theme="{own}"', 'base'],
+    ['', "mermaid,title=Bob's flow,theme=neo,alt=Ann's", 'neo'],
+    ['', String.raw`mermaid,title="a \", b",theme=neo`, 'neo'],
+    ['[theme=forest]\n:foo: bar\n:!gone:\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n:foo: one \\\n  two\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n////\ntext\n[theme=neo]\n----\ncode\n----\n////\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n----\n////\n----\n\n', 'mermaid', 'dark'],
+    ['[theme=forest]\nifdef::backend-pdf[]\n[theme=neutral]\nendif::[]\n', 'mermaid', 'neutral'],
+    ['[theme=forest]\nifndef::backend-pdf[]\n[theme=neutral]\n----\ncode\n----\nendif::[]\n', 'mermaid', 'forest'],
+    ['[theme=forest]\nifdef::backend-pdf[[theme=neutral]]\n', 'mermaid', 'neutral'],
+    ['[theme=forest]\nifdef::backend-html5[[theme=neutral]]\n', 'mermaid', 'forest'],
   ])('reads the theme from all the attribute lines of a block: %j before [%s]', (before, attributes, theme) => {
     const text = `:own: base\n:mermaid-theme: dark\n\n${before}${block(attributes)}`;
 

@@ -113,12 +113,12 @@ test.describe('preview diagram (mermaid) rendering', () => {
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output .node:first-child rect');
+    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
     await expect(nodes).toHaveCount(4, { timeout: 45_000 });
     const fills = await nodes.evaluateAll((all) => all.map((node) => node.getAttribute('fill')));
     expect(fills.slice(1, 3)).toEqual(['#cde498', '#eeeeee']);
     expect(new Set(fills).size).toBe(4);
     // A dark theme brings the background that its light lines need.
-    await expect(page.getByTestId('asciidoc-output').locator('.adc-backdrop')).toHaveCount(1);
+    await expect(page.getByTestId('asciidoc-output').locator('.adc-diagram-output > svg > rect:first-child')).toHaveCount(1);
   });
 });

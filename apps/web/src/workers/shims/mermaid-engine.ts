@@ -42,9 +42,9 @@ const EMPHASIS: ExtensionPlugin = {
 /** Marks the background of a dark theme. */
 const BACKDROP = 'adc-backdrop';
 
-const BACKDROP_RE = new RegExp(String.raw`^(<svg\b[^>]*>)([^]*)(<rect class="${BACKDROP}"[^>]*>)(</svg>)$`);
+const BACKDROP_RE = new RegExp(`<rect class="${BACKDROP}"[^>]*>`, 'g');
 
-/** Adds the background of a dark theme. It lands on top, as the hook can only add at the end. */
+/** Adds the background of a dark theme, on top because the hook can only add at the end: `placeBackdrop` moves it. */
 const DARK_BACKGROUND: ExtensionPlugin = {
   id: 'dark-background',
   postRender(tree, { theme }) {
@@ -55,6 +55,16 @@ const DARK_BACKGROUND: ExtensionPlugin = {
     }
   },
 };
+
+/**
+ * Puts the background behind the whole drawing. The diagrams that a diagram holds have one too, before
+ * that of the drawing itself. They share its theme, and need none of their own.
+ */
+function placeBackdrop(svg: string): string {
+  const backdrop = svg.match(BACKDROP_RE)?.at(-1);
+  if (backdrop === undefined) return svg;
+  return svg.replaceAll(BACKDROP_RE, '').replace(/^<svg\b[^>]*>/, (start) => start + backdrop);
+}
 
 /** Every object in a parsed diagram, the ones that hold others first. */
 function* partsOf(value: unknown): Generator<object> {
@@ -167,5 +177,5 @@ export async function drawMermaid(id: string, source: string, config: Initialize
   // The settings are those of the page: another diagram may set its own whenever this one waits.
   mermaid.initialize(config);
   const { svg } = await mermaid.render(id, source);
-  return showPictures(svg).replace(BACKDROP_RE, '$1$3$2$4');
+  return showPictures(placeBackdrop(svg));
 }

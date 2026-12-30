@@ -173,6 +173,17 @@ describe('drawMermaid', () => {
     expect(markup.match(/adc-backdrop/g)).toHaveLength(1);
   });
 
+  it.each([
+    ['one', 'mermaid inner["Detail"] {\nsequenceDiagram\n  A->>B: hi\n}'],
+    ['one in another', 'mermaid inner {\nflowchart LR\n  Y\n  mermaid deep {\n  sequenceDiagram\n    A->>B: hi\n  }\n}'],
+  ])('keeps a dark background behind everything when the diagram holds %s', async (_name, inner) => {
+    const markup = await drawMermaid('test', `flowchart LR\n  X --> inner\n${inner}`, buildPreviewMermaidConfig('dark'));
+
+    expect(markup).toContain('>hi<');
+    expect(markup).toMatch(/^<svg[^>]*><rect class="adc-backdrop"/);
+    expect(markup.match(/adc-backdrop/g)).toHaveLength(1);
+  });
+
   it.each(['default', 'forest', 'neutral'])('leaves the page behind the %s theme', async (theme) => {
     const { markup } = await draw(`---\nconfig:\n  theme: ${theme}\n---\nsequenceDiagram\n  A->>B: x`);
 

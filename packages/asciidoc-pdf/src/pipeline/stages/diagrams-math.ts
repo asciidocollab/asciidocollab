@@ -21,7 +21,9 @@ import {
   apiAttributeSeed,
   mermaidThemes,
   PDF_RENDER_INTRINSIC_ATTRIBUTES,
+  renderedLines,
   renderGatingAttributes,
+  type MermaidBlock,
 } from '@asciidocollab/asciidoc-core';
 
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
@@ -370,22 +372,51 @@ interface BlockAttributes {
   readonly params: Record<string, string>;
 }
 
-/** The attributes of a list, without the blanks around them. A comma in quotes separates nothing. */
+/** One attribute of a list. Quotes hold a comma only where they begin the value, as in Asciidoctor. */
+const ATTRIBUTE_RE = /(?:[^,="']*=)?\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')[^,]*|[^,]+/g;
+
+/** The attributes of a list, without the blanks around them. */
 function splitAttributes(list: string): string[] {
-  return (list.match(/(?:"[^"]*"|'[^']*'|[^,])+/g) ?? []).map((part) => part.trim()).filter((part) => part.length > 0);
+  return (list.match(ATTRIBUTE_RE) ?? []).map((part) => part.trim()).filter((part) => part.length > 0);
 }
 
-/** What may stand between a block and an attribute line above it: a title, a comment, a blank line or an attribute line. */
+/** What may stand among the attribute lines above a block: a title, a comment or a blank line. */
 const BLOCK_METADATA_RE = /^(?:\.[^.\s].*|\/\/(?!\/).*|\[.*\]\s*|\s*)$/;
 
-/** The `theme` of the block whose own attribute line is at `index`: the last one that it or a line above it gives. */
-function writtenTheme(lines: readonly string[], index: number): string | undefined {
-  for (let at = index; at >= 0 && BLOCK_METADATA_RE.test(lines[at]); at -= 1) {
-    const list = BLOCK_ATTR_RE.exec(lines[at])?.[1] ?? '';
-    const theme = splitAttributes(list).findLast((part) => /^theme\s*=/.test(part));
-    if (theme !== undefined) return theme.slice(theme.indexOf('=') + 1).trim();
+/** The line at both ends of a comment block. */
+const COMMENT_FENCE_RE = /^\/{4,}\s*$/;
+
+/** A line that sets or unsets a document attribute. */
+const ATTRIBUTE_ENTRY_RE = /^:!?\w[^:]*:(?:\s|$)/;
+
+/** Reads a document line by line, and keeps the theme that the attribute lines so far give the block that follows. */
+class ThemeAbove {
+  /** The value of the last `theme` attribute, as written. */
+  theme: string | undefined;
+  private comment: string | undefined;
+  private isInEntry = false;
+
+  /** Reads a line outside every other block, or `undefined` for one that the renderer leaves out. */
+  read(line: string | undefined): void {
+    if (line === undefined) return;
+    if (this.comment !== undefined) {
+      if (line.trimEnd() === this.comment) this.comment = undefined;
+    } else if (this.isInEntry || ATTRIBUTE_ENTRY_RE.test(line)) {
+      this.isInEntry = line.endsWith(' \\');
+    } else if (COMMENT_FENCE_RE.test(line)) {
+      this.comment = line.trimEnd();
+    } else if (BLOCK_METADATA_RE.test(line)) {
+      const own = splitAttributes(BLOCK_ATTR_RE.exec(line)?.[1] ?? '').findLast((part) => /^theme\s*=/.test(part));
+      if (own !== undefined) this.theme = own.slice(own.indexOf('=') + 1).trim();
+    } else {
+      this.theme = undefined;
+    }
   }
-  return undefined;
+
+  /** Passes over a block that starts with this line. */
+  pass(line: string | undefined): void {
+    if (line !== undefined && this.comment === undefined) this.theme = undefined;
+  }
 }
 
 function parseAttributeLine(line: string): BlockAttributes | null {
@@ -567,12 +598,29 @@ function* scanLines(text: string): Generator<ScanEvent> {
  */
 function scanDocument(text: string, attributes: Readonly<Record<string, string>>): ScanEvent[] {
   const events = [...scanLines(text)];
-  const lines = text.split('\n');
-  const mermaid = events.flatMap((event) => (event.kind === 'block' && event.block.notation === MERMAID_NOTATION ? [event.block] : []));
+  if (!events.some((event) => event.kind === 'block' && event.block.notation === MERMAID_NOTATION)) return events;
+
   const start = renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes));
-  const themes = mermaidThemes(text, start, mermaid.map(({ line }) => ({ line, theme: writtenTheme(lines, line - 1) })));
-  for (const [index, { params }] of mermaid.entries()) {
-    const theme = themes[index];
+  const lines = renderedLines(text, start);
+  const above = new ThemeAbove();
+  const mermaid: Array<MermaidBlock & Pick<ScannedBlock, 'params'>> = [];
+  let index = 0;
+  for (const event of events) {
+    if (event.kind === 'prose') {
+      above.read(lines[index]);
+      index += 1;
+      continue;
+    }
+    if (event.kind === 'block' && event.block.notation === MERMAID_NOTATION) {
+      above.read(lines[index]);
+      mermaid.push({ line: event.block.line, theme: above.theme, params: event.block.params });
+    }
+    above.pass(lines[index]);
+    index += event.kind === 'block' ? event.block.originalBlock.length : event.lines.length;
+  }
+  const themes = mermaidThemes(text, start, mermaid);
+  for (const [position, { params }] of mermaid.entries()) {
+    const theme = themes[position];
     if (theme !== undefined) params.theme = theme;
   }
   return events;

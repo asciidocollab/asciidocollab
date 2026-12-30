@@ -1,4 +1,4 @@
-import { assembleIncludes, mermaidThemes } from '../src';
+import { assembleIncludes, mermaidThemes, renderedLines } from '../src';
 
 /** The theme of one block, or of one with that `theme` attribute. */
 function themeAt(content: string, line: number, theme?: string, start: ReadonlyMap<string, string> = new Map()): string | undefined {
@@ -89,5 +89,39 @@ describe('mermaidThemes', () => {
     const blocks = Array.from({ length: count }, (_value, index) => ({ line: index + 2, theme: '{t}' }));
 
     expect(new Set(mermaidThemes(content, new Map(), blocks))).toEqual(new Set(['neo']));
+  });
+});
+
+describe('renderedLines', () => {
+  it('keeps the lines of a document without conditions', () => {
+    expect(renderedLines('a\n\nb', new Map())).toEqual(['a', '', 'b']);
+  });
+
+  it('leaves out the directives and what they exclude, each in its place', () => {
+    const lines: Array<[string, string | undefined]> = [
+      [':one: 1', ':one: 1'],
+      ['ifdef::one[]', undefined],
+      ['in', 'in'],
+      ['ifdef::two[]', undefined],
+      ['out', undefined],
+      ['ifdef::one[out]', undefined],
+      ['endif::two[]', undefined],
+      ['in again', 'in again'],
+      ['endif::[]', undefined],
+      ['ifdef::one[[theme=neo]]', '[theme=neo]'],
+      ['ifndef::one[text]', undefined],
+      ['ifeval::["{one}" == "1"]', undefined],
+      ['equal', 'equal'],
+      ['endif::[]', undefined],
+      ['ifdef::given[]', undefined],
+      ['given', 'given'],
+      ['endif::[]', undefined],
+    ];
+
+    expect(renderedLines(lines.map(([line]) => line).join('\n'), new Map([['given', '']]))).toEqual(lines.map(([, rendered]) => rendered));
+  });
+
+  it('leaves out an end without a beginning', () => {
+    expect(renderedLines('a\nendif::[]\nb', new Map())).toEqual(['a', undefined, 'b']);
   });
 });

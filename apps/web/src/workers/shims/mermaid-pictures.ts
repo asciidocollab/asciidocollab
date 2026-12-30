@@ -76,7 +76,14 @@ async function unmeasured(mermaid: Mermaid, source: string): Promise<Iterable<st
  */
 export async function loadPictures(mermaid: Mermaid, source: string): Promise<void> {
   if (!source.includes('img')) return;
-  await Promise.all(Array.from(await unmeasured(mermaid, source), measure));
+  const tried = new Set<string>();
+  // The reading stops at the first flowchart with such pictures, and the diagram may hold more flowcharts.
+  for (;;) {
+    const untried = [...(await unmeasured(mermaid, source))].filter((address) => !tried.has(address));
+    if (untried.length === 0) return;
+    for (const address of untried) tried.add(address);
+    await Promise.all(untried.map(measure));
+  }
 }
 
 /** A side that the author gave, if it is one. */
