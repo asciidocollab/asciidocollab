@@ -134,6 +134,15 @@ describe('loadMermaid', () => {
     expect(markup).toContain('a *b, *c');
   });
 
+  it('draws the hand-drawn look where a diagram asks for it', async () => {
+    const { markup } = await draw('flowchart LR\n  A --> B');
+    const { markup: sketched } = await draw('---\nconfig:\n  look: handDrawn\n---\nflowchart LR\n  A --> B');
+
+    expect(markup.match(/<rect/g)).toHaveLength(2);
+    expect(sketched).not.toContain('<rect');
+    expect(sketched.length).toBeGreaterThan(2 * markup.length);
+  });
+
   it('hands out the same engine every time', async () => {
     expect(await loadMermaid()).toBe(await loadMermaid());
   });

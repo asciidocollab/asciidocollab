@@ -140,7 +140,8 @@ let svgPurifier: ReturnType<typeof createDOMPurify> | undefined;
  * own instance, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
  * touched, weakened, or widened here. The svg + svgFilters profiles keep vector markup while dropping
  * scripts, event handlers, and any HTML the engines should never emit. The one animation let through is
- * the moving dashes of an animated edge: any other could change an attribute after it was checked.
+ * the moving dashes of an animated edge: any other could change an attribute after it was checked. Class
+ * names go too: no engine draws with them, and one such as `title` would take the style of a caption.
  */
 function defaultSanitizeSvg(svg: string): string {
   if (!svgPurifier) {
@@ -153,6 +154,7 @@ function defaultSanitizeSvg(svg: string): string {
   return svgPurifier.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ['animate'],
+    FORBID_ATTR: ['class'],
     ADD_ATTR: (name, tag) => tag === 'animate' && (name === 'from' || name === 'to'),
   });
 }

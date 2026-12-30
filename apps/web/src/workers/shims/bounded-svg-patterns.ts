@@ -42,7 +42,7 @@ export const LABEL_LINK_RE = /<\/?a\b[^<>]*>|<title>[^<]*<\/title>/g;
  * Matches one line of a mermaid label that is written in several styles: a tspan with a position, and the
  * tspans without one that go on where it ends. Each holds text only, so a match stays inside its line.
  */
-export const STYLED_LINE_RE = /<tspan( x="[^"]*" y="[^"]*")[^>]*>([^<]*)<\/tspan>((?:<tspan(?! x=)[^>]*>[^<]*<\/tspan>)+)/g;
+export const STYLED_LINE_RE = /<tspan( x="[^"]*" y="[^"]*")[^>]*>[^<]*<\/tspan>(?:<tspan(?! x=)[^>]*>[^<]*<\/tspan>)+/g;
 
 /**
  * Matches the places a mermaid SVG writes colours: a whole `<style>` element (mermaid's CSS holds no

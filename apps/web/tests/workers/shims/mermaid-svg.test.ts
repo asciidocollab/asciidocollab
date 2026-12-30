@@ -71,6 +71,20 @@ describe('plainLabels', () => {
     expect(joined).toContain('<tspan x="0" y="17" font-style="italic">');
   });
 
+  it.each([
+    ['a superscript', '<tspan x="0" y="1">10</tspan><tspan font-size="9" dy="-5">6</tspan><tspan dy="5"> users</tspan>', '10^6 users'],
+    ['a subscript', '<tspan x="0" y="1">H</tspan><tspan font-size="9" dy="4">2</tspan><tspan dy="-4">O</tspan>', 'H_2O'],
+    ['one before a digit', '<tspan x="0" y="1">x</tspan><tspan font-size="9" dy="-5">2</tspan><tspan dy="5">3</tspan>', 'x^(2)3'],
+    ['one before a letter', '<tspan x="0" y="1">a</tspan><tspan font-size="9" dy="4">max</tspan><tspan dy="-4">b</tspan>', 'a_(max)b'],
+    ['one of several words', '<tspan x="0" y="1">x</tspan><tspan font-size="9" dy="-5">n + 1</tspan>', 'x^(n + 1)'],
+    ['one at the start', '<tspan x="0" y="1" font-size="9" dy="-5">a</tspan><tspan dy="5"> b</tspan>', '^a b'],
+    ['one with a bold part', '<tspan x="0" y="1">x</tspan><tspan font-size="9" dy="-5">2</tspan><tspan font-size="9" font-weight="bold">3</tspan><tspan font-size="9" dy="9">i</tspan>', 'x^23_i'],
+  ])('keeps %s apart from the text around it', (_name, line, text) => {
+    expect(plainLabels(svg(`<text text-anchor="middle">${line}</text>`))).toBe(
+      svg(`<text text-anchor="middle"><tspan x="0" y="1">${text}</tspan></text>`),
+    );
+  });
+
   it('leaves text that starts at its position alone', () => {
     const label = svg('<text text-anchor="start"><tspan x="0" y="1">Text: </tspan><tspan font-weight="bold">bold</tspan></text>');
 

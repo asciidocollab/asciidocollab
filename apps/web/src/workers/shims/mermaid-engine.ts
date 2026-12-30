@@ -5,8 +5,10 @@
  * - In Markdown labels mermaid takes some asterisks and underscores for emphasis that are plain text, and
  *   drops them. The emphasis is worked out here instead, where the labels of every diagram pass on their
  *   way to the drawing, already known to be Markdown or not.
+ * - The hand-drawn look, which a diagram asks for with `look: handDrawn`, is an extension since version 13.
  */
 
+import { handDrawnLoader } from '@mermaid-js/plugin-hand-drawn/loader';
 import type { DiagramPlugin, ExtensionPlugin, ExternalDiagram, Mermaid } from 'mermaid';
 
 import { writeEmphasis } from './markdown-emphasis';
@@ -107,7 +109,7 @@ let setup: { readonly mermaid: Mermaid; readonly done: Promise<void> } | undefin
 export async function loadMermaid(): Promise<Mermaid> {
   const { default: mermaid } = await import('mermaid');
   if (setup?.mermaid !== mermaid) {
-    setup = { mermaid, done: mermaid.registerPlugins([EMPHASIS, ...DIAGRAMS], { replace: true }) };
+    setup = { mermaid, done: mermaid.registerPlugins([EMPHASIS, handDrawnLoader, ...DIAGRAMS], { replace: true }) };
   }
   try {
     await setup.done;

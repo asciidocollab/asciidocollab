@@ -9,9 +9,35 @@
 
 import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, POSITIONED_LINE_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
 
-/** The text of a part of a line, with a blank where the parts are moved apart. */
+/** A tag of a line with its attributes, or the text between two tags. */
+const LINE_PART_RE = /<tspan([^<>]*)>|<\/tspan>|([^<]+)/g;
+
+/** Writes raised or lowered text with its mark, in brackets where it would run into what follows. */
+function shifted(mark: string, text: string, next: string): string {
+  const alone = /^\p{N}+$/u.test(text) ? !/^\p{N}/u.test(next) : /^\p{L}+$/u.test(text) && !/^\p{L}/u.test(next);
+  return alone ? mark + text : `${mark}(${text})`;
+}
+
+/**
+ * The text of a line in several parts, with a blank where they are moved apart. A superscript is written as
+ * in `10^6` and a subscript as in `H_2O`: as plain digits they would say something else.
+ */
 function textOf(parts: string): string {
-  return parts.replaceAll(/<tspan dx=[^<>]*>/g, ' ').replaceAll(/<[^<>]*>/g, '');
+  const runs: { mark: string; text: string }[] = [];
+  let mark = '';
+  for (const [, attributes, text] of parts.matchAll(LINE_PART_RE)) {
+    if (attributes !== undefined) {
+      if (attributes.startsWith(' dx=')) runs.push({ mark: '', text: ' ' });
+      const shift = /(?<= dy=")[^"]*/.exec(attributes)?.[0];
+      if (!attributes.includes(' font-size=')) mark = '';
+      else if (shift) mark = shift.startsWith('-') ? '^' : '_';
+    }
+    if (text === undefined) continue;
+    const last = runs.at(-1);
+    if (last?.mark === mark) last.text += text;
+    else runs.push({ mark, text });
+  }
+  return runs.map((run, index) => (run.mark ? shifted(run.mark, run.text, runs[index + 1]?.text ?? '') : run.text)).join('');
 }
 
 /** Writes each line of a label as one run of text, without the styles inside it. */
@@ -20,7 +46,7 @@ function joinRuns(element: string): string {
     .replace(POSITIONED_LINE_RE, (_element, open: string, parts: string, close: string) => open + textOf(parts) + close)
     .replaceAll(
       STYLED_LINE_RE,
-      (_line, position: string, first: string, rest: string) => `<tspan${position}>${first}${textOf(rest)}</tspan>`,
+      (line, position: string) => `<tspan${position}>${textOf(line)}</tspan>`,
     );
 }
 

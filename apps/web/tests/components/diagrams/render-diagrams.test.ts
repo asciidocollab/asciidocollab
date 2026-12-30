@@ -212,6 +212,15 @@ describe('renderDiagrams', () => {
     expect(container.querySelector('svg a')?.innerHTML).toBe('');
   });
 
+  it('leaves out the class names of a drawing, which our own styles could match', async () => {
+    const container = makePlaceholder('mermaid', 'classDiagram\n class Order');
+    const renderMermaid = jest.fn().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg" class="hidden"><text class="title" font-size="14">Order</text></svg>');
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.outerHTML).toBe('<svg xmlns="http://www.w3.org/2000/svg"><text font-size="14">Order</text></svg>');
+  });
+
   it('routes the injected sanitizeSvg seam (a separate call from the shared preview sanitizer)', async () => {
     const container = makePlaceholder('mermaid', 'graph TD; A-->B');
     const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));
