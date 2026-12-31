@@ -22,7 +22,8 @@ const NAMES: ReadonlySet<string> = new Set([
   'source-highlighter source-language source-indent highlightjsdir highlightjs-languages highlightjs-mode highlightjs-stylesheet highlightjs-theme prettifydir prettify-theme',
   // The pages of a PDF.
   'title-page title-logo-image front-cover-image back-cover-image page-count page-layout page-number pagenums index-pagenum-sequence-style media text-align hyphens scripts optimize compress',
-  // What this app adds: the lists of a bibliography, and the extensions of the PDF.
+  // What this app adds: the look of the diagrams, the lists of a bibliography, and the extensions of the PDF.
+  'mermaid-theme mermaid-config',
   'bibtex-file bibtex-style bibtex-order colophon-placement per-chapter-toc per-chapter-toclevels',
   // Characters that a document can only write by a name.
   'amp apos asterisk backslash backtick blank brvbar caret cpp cxx deg empty endsb gt ldquo lsquo lt nbsp plus pp quot rdquo rsquo sp startsb tilde two-colons two-semicolons vbar wj zwsp',

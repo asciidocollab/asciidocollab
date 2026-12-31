@@ -73,10 +73,29 @@ describe('mermaidSettings', () => {
     expect([themeAt(content, 1), themeAt(content, lines.lastIndexOf('[mermaid]') + 1)]).toEqual([undefined, 'neo']);
   });
 
-  it('sets nothing from an include that is still there', () => {
-    const content = ':mermaid-theme: base\n\ninclude::missing.adoc[]\n:mermaid-theme: neo\n\n[mermaid]';
+  it('takes an include that is still there for the text that the renderer makes of it', () => {
+    const content = ':mermaid-theme: base\n\ninclude::missing.adoc[]\n:mermaid-theme: neo\n\n[mermaid]\n\n:mermaid-theme: forest\n\n[mermaid]';
 
-    expect(themeAt(content, 6)).toBe('neo');
+    expect([themeAt(content, 6), themeAt(content, 10)]).toEqual(['base', 'forest']);
+  });
+
+  it('finds the settings of a block in a list item and in a cell, where the lines around it are read first', () => {
+    const inList = '* item\n+\n:mermaid-theme: neo\n+\n[mermaid]';
+    const inCell = '|===\na|\n:mermaid-theme: neo\n\n[mermaid]\n|===';
+
+    expect([themeAt(inList, 5), themeAt(inCell, 5)]).toEqual(['neo', 'neo']);
+  });
+
+  it('gives a block at the start of a cell what the cell starts with, not what the text above the table has set', () => {
+    const content = ':mermaid-theme: base\n\n{set:mermaid-theme:neo}\n\n|===\na|\n[mermaid]\n|===\n\n[mermaid]';
+
+    expect([themeAt(content, 7), themeAt(content, 10)]).toEqual(['base', 'neo']);
+  });
+
+  it('gives a block that the renderer leaves out what the document starts with', () => {
+    const content = ':mermaid-theme: neo\n\nifdef::missing[]\n[mermaid]\nendif::[]';
+
+    expect(themeAt(content, 4, undefined, new Map([['mermaid-theme', 'dark']]))).toBe('dark');
   });
 
   it('gives no theme where nothing asks for one', () => {

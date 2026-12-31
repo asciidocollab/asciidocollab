@@ -2,7 +2,7 @@ import { countsOnlyInHeader, hasMeaningOfItsOwn } from '../src';
 
 describe('hasMeaningOfItsOwn', () => {
   it.each([
-    'toc', 'sectnums', 'TOC', 'hide-uri-scheme', 'cellbgcolor', 'caption', 'nbsp', 'per-chapter-toc', 'bibtex-file', 'mermaid-config',
+    'toc', 'sectnums', 'TOC', 'hide-uri-scheme', 'cellbgcolor', 'caption', 'nbsp', 'per-chapter-toc', 'bibtex-file', 'mermaid-theme', 'mermaid-config',
     'table-caption', 'hardbreaks-option', 'section-refsig', 'pdf-theme', 'backend-html5', 'basebackend-html-doctype-book', 'doctype-book', 'filetype-pdf', 'safe-mode-safe', 'author_2',
   ])('is true for %s, which the page or the PDF depends on', (name) => {
     expect(hasMeaningOfItsOwn(name)).toBe(true);
@@ -19,7 +19,7 @@ describe('countsOnlyInHeader', () => {
     expect(hasMeaningOfItsOwn(name)).toBe(true);
   });
 
-  it.each(['icons', 'sectnums', 'imagesdir', 'author', 'stem', 'toclevels', 'toc-title', 'product'])('is false for %s, which has an effect on the text below it', (name) => {
+  it.each(['icons', 'sectnums', 'imagesdir', 'author', 'stem', 'toclevels', 'toc-title', 'mermaid-theme', 'product'])('is false for %s, which has an effect on the text below it', (name) => {
     expect(countsOnlyInHeader(name)).toBe(false);
   });
 });

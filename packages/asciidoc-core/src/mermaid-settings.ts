@@ -4,8 +4,9 @@
  * diagram looks alike in both.
  */
 import { substitutePathAttributes } from './attribute-substitution';
-import { conditionalLineKind, ConditionalRegionStack, evaluateConditional, parseConditional } from './conditional-regions';
-import { resolveRenderedAttributeScopesAt } from './extraction';
+import { singleLineConditional } from './conditional-regions';
+import { DocumentReadings, readStructure, type IncludeResolver, type LineKind } from './reader';
+import { kindsIn } from './reader/read-structure';
 
 /** What a block can ask for: the names of its attributes. */
 const SETTINGS = ['theme', 'config'] as const;
@@ -21,23 +22,29 @@ export interface MermaidBlock {
   readonly settings: MermaidSettings;
 }
 
-/** Reads or finds no file. */
-function nothing(): null {
-  return null;
+/** The name the document is read under, and the start of the names of the files that are put into it to ask at their place. */
+const DOCUMENT = '';
+const PLACE = 'mermaid-block-';
+
+/** Gives the text of a place. The other includes are in place already; one that is left names a file that cannot be read. */
+const resolveInclude: IncludeResolver = (target) => (target.startsWith(PLACE) ? { file: target, content: `:${target}:` } : 'missing');
+
+/**
+ * The attributes in effect where some blocks start, by their lines. Above each block the document gets an include of an
+ * entry, which can stand wherever a block starts: the reader knows what holds where a file starts.
+ */
+function scopesAt(content: string, starts: ReadonlySet<number>, start: ReadonlyMap<string, string>): (line: number) => ReadonlyMap<string, string> {
+  if (starts.size === 0) return () => start;
+  const asked = content.split('\n').flatMap((text, index) => (starts.has(index + 1) ? [`include::${PLACE}${index + 1}[]`, text] : [text]));
+  const readings = new DocumentReadings(asked.join('\n'), { file: DOCUMENT, attributes: start, resolveInclude });
+  return (line) => readings.startOf(`${PLACE}${line}`)?.text ?? start;
 }
 
-/** The attributes in effect at each of these offsets of a document that starts with `start`. */
-function scopesAt(content: string, offsets: readonly number[], start: ReadonlyMap<string, string>): ReadonlyArray<ReadonlyMap<string, string>> {
-  // The includes are in place already; one that is left names a file that cannot be read.
-  const includes = { fileId: '', readContent: nothing, resolveInclude: nothing, seedAttributes: start };
-  return resolveRenderedAttributeScopesAt(content, offsets, { projectDefaults: start, includes });
-}
+/** What starts a line that decides which others are read. */
+const CONDITION = /^(?:ifn?def|ifeval|endif)::/m;
 
-/** The offset at which each line of a document starts. */
-function lineStarts(lines: readonly string[]): number[] {
-  let next = 0;
-  return [0, ...lines.map((line) => (next += line.length + 1))];
-}
+/** What a line is that is gone before any block is read. */
+const NOT_RENDERED: ReadonlySet<LineKind | undefined> = new Set(['directive', 'skipped']);
 
 /**
  * Reads the lines of a document as the renderer does: without the conditional directives, and without what
@@ -49,21 +56,10 @@ function lineStarts(lines: readonly string[]): number[] {
  */
 export function renderedLines(content: string, start: ReadonlyMap<string, string>): Array<string | undefined> {
   const lines = content.split('\n');
-  const directives = [...lines.keys()].filter((index) => conditionalLineKind(lines[index]) !== null || parseConditional(lines[index]) !== null);
-  if (directives.length === 0) return lines;
-
-  const starts = lineStarts(lines);
-  const scopes = scopesAt(content, directives.map((index) => starts[index]), start);
-  const scopeOf = new Map(directives.map((index, position) => [index, scopes[position]]));
-  const regions = new ConditionalRegionStack();
-  return lines.map((line, index) => {
-    const scope = scopeOf.get(index);
-    if (scope === undefined) return regions.isActive() ? line : undefined;
-    if (regions.applyLine(line, scope) !== null || !regions.isActive()) return undefined;
-    // What is left holds its text itself: `ifdef::name[text]`.
-    const condition = parseConditional(line);
-    return condition !== null && evaluateConditional(condition, scope) ? line.slice(line.indexOf('[') + 1, line.lastIndexOf(']')) : undefined;
-  });
+  if (!CONDITION.test(content)) return lines;
+  const kinds = kindsIn(readStructure(content, { file: DOCUMENT, attributes: start }), DOCUMENT);
+  // What is left of a condition holds its text itself: `ifdef::name[text]`.
+  return lines.map((line, index) => (NOT_RENDERED.has(kinds[index]) ? undefined : singleLineConditional(line)?.text ?? line));
 }
 
 /**
@@ -81,15 +77,13 @@ export function mermaidSettings(
 ): MermaidSettings[] {
   const inDocument = content.toLowerCase().includes('mermaid-');
   // The other blocks need nothing of what the document sets.
-  const depending = [...blocks.entries()].filter(([, { settings }]) =>
+  const depending = blocks.filter(({ settings }) =>
     SETTINGS.some((name) => (settings[name] === undefined ? inDocument : settings[name].includes('{'))),
   );
-  const starts = depending.length === 0 ? [] : lineStarts(content.split('\n'));
-  const scopes = depending.length === 0 ? [] : scopesAt(content, depending.map(([, { line }]) => starts[line - 1]), start);
-  const scopeOf = new Map(depending.map(([index], position) => [index, scopes[position]]));
+  const scopeAt = scopesAt(content, new Set(depending.map(({ line }) => line)), start);
 
-  return blocks.map(({ settings }, index) => {
-    const scope = scopeOf.get(index) ?? start;
+  return blocks.map(({ line, settings }) => {
+    const scope = scopeAt(line);
     const found: MermaidSettings = {};
     for (const name of SETTINGS) {
       const own = settings[name]?.replace(/^(["'])(.*)\1$/, '$2');
