@@ -282,6 +282,12 @@ describe('FilesystemProjectFileStore', () => {
   });
 
   describe('path traversal protection', () => {
+    it('takes a name that only begins with two dots', async () => {
+      const named = FilePath.create('/..notes.adoc');
+      await store.write(projectId, named, content);
+      expect(await store.read(projectId, named)).toEqual(content);
+    });
+
     it('rejects path traversal in FilePath', () => {
       expect(() => FilePath.create('/../etc/passwd')).toThrow();
     });

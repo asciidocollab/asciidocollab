@@ -26,20 +26,16 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
   constructor(private readonly storageRoot: string) {}
 
   private projectDirectory(projectId: ProjectId): string {
-    return path.resolve(this.storageRoot, projectId.value);
+    return pathWithin(this.storageRoot, projectId.value);
   }
 
   private resolveSafe(projectId: ProjectId, filePath: FilePath): string {
     const projectDirectory = this.projectDirectory(projectId);
-    const resolved = path.resolve(projectDirectory, filePath.value.slice(1));
-    if (!resolved.startsWith(projectDirectory + '/') && resolved !== projectDirectory) {
-      throw new Error(`Path traversal detected: ${filePath.value}`);
-    }
+    const resolved = pathWithin(projectDirectory, filePath.value.slice(1), filePath.value);
     // .git (working-tree metadata) and .collab (Yjs blob store) are internal siblings of the
     // tracked project tree, not project content — reject any path that resolves into either of
     // them, however the name is written (see `isReservedMetadataName`).
-    const relative = path.relative(projectDirectory, resolved);
-    if (hasReservedMetadataSegment(relative)) {
+    if (hasReservedMetadataSegment(path.relative(projectDirectory, resolved))) {
       throw new Error(`Path traversal detected: ${filePath.value}`);
     }
     return resolved;
@@ -291,6 +287,14 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
       throw error;
     }
   }
+}
+
+/** Follows a path from a directory, and throws where that leads out of it. The error names the path as `given`. */
+function pathWithin(directory: string, target: string, given = target): string {
+  const resolved = path.resolve(directory, target);
+  const relative = path.relative(directory, resolved);
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error(`Path traversal detected: ${given}`);
+  return resolved;
 }
 
 function hasCode(error: unknown): error is { code: string } {
