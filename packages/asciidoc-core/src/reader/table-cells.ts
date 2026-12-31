@@ -438,7 +438,9 @@ class TableScanner {
   }
 
   private closeRow(isShown: boolean): void {
-    if (!isShown) for (const cell of this.row) cell.isShown = false;
+    if (!isShown) {
+      for (const cell of this.row) cell.isShown = false;
+    }
     this.hasRow ||= isShown;
     if (this.width === -1) this.width = this.filled;
     this.rows.push(this.row);
@@ -457,4 +459,8 @@ class TableScanner {
  * @param pace - Says when to pause.
  * @returns The cells, in order.
  */
-export const readTableCells = (lines: readonly SourceLine[], table: TableFormat, pace: Pace): Generator<void, TableCell[]> => new TableScanner(lines, table).read(pace);
+export const readTableCells = (
+  lines: readonly SourceLine[],
+  table: TableFormat,
+  pace: Pace,
+): Generator<void, TableCell[]> => new TableScanner(lines, table).read(pace);

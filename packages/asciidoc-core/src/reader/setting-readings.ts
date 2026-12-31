@@ -58,7 +58,12 @@ export class SettingReadings {
    * @param older - By key, what the readings of an older text have left.
    * @param keep - Takes out of a part of the document what nobody needs.
    */
-  constructor(document: ReadPieces, private readonly options: ReadOptions, private readonly older: ReadonlyMap<string, KnownSteps>, private readonly keep: KeepOfPart) {
+  constructor(
+    document: ReadPieces,
+    private readonly options: ReadOptions,
+    private readonly older: ReadonlyMap<string, KnownSteps>,
+    private readonly keep: KeepOfPart,
+  ) {
     this.track = new DocumentTrack(document, options);
   }
 

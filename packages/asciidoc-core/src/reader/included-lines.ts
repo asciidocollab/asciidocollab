@@ -14,8 +14,12 @@ const countedLines = (content: string, file: string, files: FileLines): readonly
   const counted: SourceLine[] = [];
   for (const line of all) {
     const above = counted.at(-1);
-    if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: ownText(content.slice(above.from, line.from + line.text.length)) };
-    else counted.push(line);
+    if (above !== undefined && content[line.from - 1] === '\r') {
+      const text = ownText(content.slice(above.from, line.from + line.text.length));
+      counted[counted.length - 1] = { ...above, text };
+    } else {
+      counted.push(line);
+    }
   }
   if (counted.at(-1)?.text === '') counted.pop();
   return counted;
@@ -46,7 +50,11 @@ export function asksForPart(attributes: ListedAttributes): boolean {
 function selectedLines(content: string, file: string, attributes: ListedAttributes, files: FileLines): readonly SourceLine[] | null {
   const numbers = textOf(attributes, 'lines');
   // A selection by number that names none still keeps one by tag from being asked for.
-  if (numbers !== undefined) return files.once(JSON.stringify(['lines', numbers, file]), content, () => selectNumberedLines(countedLines(content, file, files), numbers));
+  if (numbers !== undefined) {
+    return files.once(JSON.stringify(['lines', numbers, file]), content, () =>
+      selectNumberedLines(countedLines(content, file, files), numbers),
+    );
+  }
   const names = namedTags(attributes);
   if (names.length === 0) return null;
   return files.once(JSON.stringify(['tags', names, file]), content, () => selectTaggedLines(countedLines(content, file, files), names));

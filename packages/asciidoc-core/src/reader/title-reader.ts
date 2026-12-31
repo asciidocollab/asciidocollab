@@ -55,6 +55,10 @@ const CAN_SET = /\{|footnote/;
 
 type Anchor = NonNullable<ReturnType<typeof anchorAtEndOf>>;
 
+/** The anchor at the end of a title. The render takes it off the title of a document, but gives nothing the id. */
+const anchorOf = ({ text }: TitleAhead, { id }: BlockAttributes, { role }: TitleUse): Anchor | null =>
+  id === null || role === 'document' ? anchorAtEndOf(text) : null;
+
 /** Takes the titles of documents, sections and blocks, and notes the headings. */
 export class TitleReader {
   /**
@@ -107,8 +111,7 @@ export class TitleReader {
     const { recorder, isNested } = this.context;
     recorder.mark(reader.take(), 'title');
     if (title.isUnderlined) recorder.mark(reader.take(), 'underline');
-    // The render takes the anchor off the title of a document, but gives nothing the id.
-    const anchor = above.id === null || use.role === 'document' ? anchorAtEndOf(title.text) : null;
+    const anchor = anchorOf(title, above, use);
     const text = anchor?.title ?? title.text;
     const place = placeOf(title.line, title.start, title.start + text.length);
     const written = [partOf(title.line, title.start, title.start + text.length)];

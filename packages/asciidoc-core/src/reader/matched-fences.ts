@@ -81,7 +81,9 @@ export class MatchedFences {
     // Where the render leaves a block open as well, a region is no better explanation than what is wrong there.
     const isSound = render.reading.blocks.every(({ closing }) => closing !== null);
     // A block that ends where one of the render does starts with another fence there, and neither is too many.
-    const openings = above.flatMap(({ block, isOpening }) => (isOpening && isSound && isOpenAlone(block.opening) && !render.closesAt(block.closing) ? [block] : []));
+    const openings = above.flatMap(({ block, isOpening }) =>
+      isOpening && isSound && isOpenAlone(block.opening) && !render.closesAt(block.closing) ? [block] : [],
+    );
     const others = [open, ...openings].map(({ opening, terminator }) => ({ place: opening, terminator }));
     const culprits = [...(cause === null ? [] : [cause]), ...others].filter(({ place }) => !render.reads({ place, path: this.pathOf(place) }));
     return [...culprits.filter(({ place }) => isOpenAlone(place)), ...culprits.filter(({ place }) => !isOpenAlone(place))];
@@ -97,7 +99,11 @@ export class MatchedFences {
    */
   causeAbove(open: FencedBlock, aloneIn: (file: string) => MatchedFences | null): Culprit | null {
     if (aloneIn(open.opening.file) === null) return null;
-    const changed = this.fences.find(({ place, isOpening }) => !isOpening && aloneIn(place.file)?.fences.every((fence) => fence.isOpening || fence.place.from !== place.from) === true);
+    const changed = this.fences.find(
+      ({ place, isOpening }) =>
+        !isOpening &&
+        aloneIn(place.file)?.fences.every((fence) => fence.isOpening || fence.place.from !== place.from) === true,
+    );
     return changed === undefined ? null : { place: changed.block.opening, terminator: changed.block.terminator };
   }
 

@@ -1,5 +1,22 @@
 import { isPlainText } from './paragraph-scope';
-import { ALL_LISTS, blockMacroOf, blockTitleOf, entryOf, isAnyItem, isAttributeLine, isIndented, isLineComment, isLiteralInItem, itemOf, NESTABLE_LISTS, siblingItem, type ItemLine } from '../reader/line-grammar';
+import {
+  ALL_LISTS,
+  blockMacroOf,
+  blockTitleOf,
+  entryOf,
+  isAnyItem,
+  isAttributeLine,
+  isIndented,
+  isLineComment,
+  isLiteralInItem,
+  itemOf,
+  NESTABLE_LISTS,
+  siblingItem,
+  type ItemLine,
+} from '../reader/line-grammar';
+
+/** What of a text a line of an item is. */
+type TextLine = 'none' | 'first' | 'attributed' | 'more' | 'term' | 'bare';
 
 /**
  * Follows the outermost item of a list line by line, for as long as Asciidoctor reads lines for it before it parses any
@@ -16,10 +33,11 @@ export class OpenItem {
   /** The last line belongs to an indented paragraph, which holds any line up to a blank one or a `+`. */
   private isIndented = false;
   /**
-   * What of a text the last line is, comments aside: its `first` line, which goes on below attributes and is
-   * `attributed` there; another line, up to attributes; the text of a `term`, below which a block may start; or a `bare` term, which waits for its text.
+   * What the last line is, comments aside: the `first` line of a text, which goes on below attributes and is
+   * `attributed` there; another line, up to attributes; the text of a `term`, below which a block may start; or a
+   * `bare` term, which waits for its text.
    */
-  private text: 'none' | 'first' | 'attributed' | 'more' | 'term' | 'bare';
+  private text: TextLine;
   /** The item is a term or holds one, whose items block attributes end with it. */
   private hasTerm: boolean;
   /** The line that closes the delimited block joined to the item that the next line stands in. */
@@ -69,17 +87,21 @@ export class OpenItem {
       if (line === this.closing) this.closing = null;
       return this;
     }
-    this.followText(line, closing !== null);
+    if (!isLineComment(line)) this.text = this.textBelow(line, closing !== null);
     const isInIndented = this.isIndented && line !== '' && line !== '+';
     const next = isInIndented && this.item.type !== 'dlist' ? null : siblingItem(line, this.item.type, this.item.marker);
     if (next !== null) return new OpenItem(next, this.isPdf);
     if (isInIndented) return this;
     this.isIndented = false;
-    if (this.isHeld) {
-      if (line === '' || isAttributeLine(line)) return this.goOn(line);
-      if (closing !== null || !isAnyItem(line)) return null;
-      this.isHeld = false;
-    }
+    if (!this.isHeld) return this.readOn(line, closing);
+    if (line === '' || isAttributeLine(line)) return this.goOn(line);
+    if (closing !== null || !isAnyItem(line)) return null;
+    this.isHeld = false;
+    return this.readOn(line, closing);
+  }
+
+  /** Moves past a line that is not held back by what stands above it, and starts no item of this list. */
+  private readOn(line: string, closing: string | null): OpenItem | null {
     if (this.above === 'joint') {
       if (this.continuation === 'none') this.continuation = 'joins';
       this.hasText = true;
@@ -91,19 +113,25 @@ export class OpenItem {
     // A second blank line undoes a `+`, but only for the line that comes next.
     if (this.above === 'blanks' && line !== '') return this.readBelowBlank(line);
     const isJoined = this.continuation === 'joins';
-    if (closing !== null) {
-      if (!isJoined) return null;
-      this.closing = closing;
-      this.continuation = 'none';
+    if (closing !== null) return isJoined ? this.openJoined(line, closing) : null;
+    if (line === '') return this.goOn(line);
+    return isJoined ? this.readJoined(line) : this.readText(line);
+  }
+
+  private openJoined(line: string, closing: string): OpenItem {
+    this.closing = closing;
+    this.continuation = 'none';
+    return this.goOn(line);
+  }
+
+  private readText(line: string): OpenItem | null {
+    if (this.item.type === 'dlist' && isAttributeLine(line)) {
+      this.isHeld = true;
       return this.goOn(line);
     }
-    if (isJoined && line !== '') return this.readJoined(line);
-    if (this.item.type === 'dlist' && isAttributeLine(line)) this.isHeld = true;
-    else if (this.above === 'blank' && line !== '') return this.readBelowBlank(line);
-    else if (line !== '') {
-      this.hasText = true;
-      this.noteNestedList(line);
-    }
+    if (this.above === 'blank') return this.readBelowBlank(line);
+    this.hasText = true;
+    this.noteNestedList(line);
     return this.goOn(line);
   }
 
@@ -114,17 +142,16 @@ export class OpenItem {
     return item.start === -1 ? 'bare' : 'term';
   }
 
-  private followText(line: string, isFence: boolean): void {
-    if (isLineComment(line)) return;
+  private textBelow(line: string, isFence: boolean): TextLine {
     const item = itemOf(line, ALL_LISTS);
+    if (item !== null) return this.textOf(item);
+    if (line === '') return this.text === 'bare' ? 'bare' : 'none';
+    if (isAttributeLine(line)) return this.text === 'first' || this.text === 'attributed' ? 'attributed' : 'none';
     // A second `+` in a row is text.
-    const isJoint = isFence || (line === '+' && this.above !== 'joint' && this.text !== 'attributed');
+    const isJoint = line === '+' && this.above !== 'joint' && this.text !== 'attributed';
     const isMacro = this.text !== 'more' && blockMacroOf(line) !== null;
-    if (item) this.text = this.textOf(item);
-    else if (line === '') this.text = this.text === 'bare' ? 'bare' : 'none';
-    else if (isAttributeLine(line)) this.text = this.text === 'first' || this.text === 'attributed' ? 'attributed' : 'none';
-    else if (isJoint || isMacro) this.text = 'none';
-    else this.text = isPlainText(line) || this.isInText() ? 'more' : 'none';
+    if (isFence || isJoint || isMacro) return 'none';
+    return isPlainText(line) || this.isInText() ? 'more' : 'none';
   }
 
   private goOn(line: string): OpenItem {

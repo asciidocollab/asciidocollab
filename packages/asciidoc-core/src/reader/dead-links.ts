@@ -85,7 +85,8 @@ interface ReadLink {
 /** A text that is no id, but can be a title. */
 const mayBeTitle = (id: string): boolean => id.includes(' ') || id.toLowerCase() !== id;
 
-const leadsTo = ({ ids, canNameTitle }: ReadLink, names: NamesOnPage): boolean => ids.some((id) => names.has(id) || (canNameTitle && mayBeTitle(id) && names.hasTitle(asShown(id))));
+const leadsTo = ({ ids, canNameTitle }: ReadLink, names: NamesOnPage): boolean =>
+  ids.some((id) => names.has(id) || (canNameTitle && mayBeTitle(id) && names.hasTitle(asShown(id))));
 
 /** Finds the cross references in one file that lead nowhere. */
 class LinkJudge {
@@ -94,7 +95,14 @@ class LinkJudge {
   private before: ReadingCost;
   private readonly paths: ReadonlySet<string>;
 
-  constructor(private readonly judged: JudgedDocument, private readonly ofDocument: IdsOfReading, private readonly texts: FileTexts, private readonly file: string, private readonly isNamed: IsNamed, start: ReadOptions['start']) {
+  constructor(
+    private readonly judged: JudgedDocument,
+    private readonly ofDocument: IdsOfReading,
+    private readonly texts: FileTexts,
+    private readonly file: string,
+    private readonly isNamed: IsNamed,
+    start: ReadOptions['start'],
+  ) {
     this.names = new NamesInSettings(judged, texts, start);
     this.before = { ...judged.settings.cost };
     this.paths = pathsOfPage(judged.read.text.file, judged.reading.events);
@@ -110,7 +118,9 @@ class LinkJudge {
       const names = this.namesFor(setting, links);
       // The page of a reading can include the file of a cross reference further down.
       const isElsewhere = (one: ReadLink): boolean => one.ids.length === 0 && (this.isInProject(one) || setting === null || hashIn(one.target) < 1);
-      for (const one of links) if (isElsewhere(one) && !this.isInProject(one)) dead.push(one.link);
+      for (const one of links) {
+        if (isElsewhere(one) && !this.isInProject(one)) dead.push(one.link);
+      }
       const left = links.filter((one) => !isElsewhere(one) && !leadsTo(one, names));
       // What stands in no text is in no reading either, so that there is nothing to look for further down.
       if (setting === null) for (const { link } of left) dead.push(link);
@@ -165,9 +175,21 @@ class LinkJudge {
 
   /** The dead ones in lines nobody knows a reading of, by their text alone. */
   private deadAsWritten(lines: ReadonlySet<number>): Link[] {
-    return linesOf(this.texts.of(this.file), this.file).flatMap(({ text, number, from }) => (lines.has(number) ? referencesWritten(text) : []).flatMap(({ index, text: written, name }): Link[] => (
-      this.isNamed(name) ? [] : [{ kind: 'xref', target: name, fileId: this.file, line: number, range: { from: from + index, to: from + index + written.length } }]
-    )));
+    return linesOf(this.texts.of(this.file), this.file).flatMap(({ text, number, from }) =>
+      (lines.has(number) ? referencesWritten(text) : []).flatMap(({ index, text: written, name }): Link[] =>
+        this.isNamed(name)
+          ? []
+          : [
+              {
+                kind: 'xref',
+                target: name,
+                fileId: this.file,
+                line: number,
+                range: { from: from + index, to: from + index + written.length },
+              },
+            ],
+      ),
+    );
   }
 
   /** Finds the links that lead nowhere in any reading that shows them, as far as the limits let it look. */
@@ -201,7 +223,11 @@ class LinkJudge {
     const { read, parts } = this.judged;
     const events = setting.way.flatMap((one) => ('piece' in one ? [one.piece.found] : parts.slice(one.from, one.to))).flatMap((part) => part.events);
     const reading = structureOfSteps(setting, setting.steps, this.judged);
-    return new Set(this.linksIn({ setting, reading, lines }, pathsOfPage(read.text.file, events)).filter((one) => leadsTo(one, names)).map(({ link }) => link.range.from));
+    return new Set(
+      this.linksIn({ setting, reading, lines }, pathsOfPage(read.text.file, events))
+        .filter((one) => leadsTo(one, names))
+        .map(({ link }) => link.range.from),
+    );
   }
 
   /**
@@ -245,6 +271,15 @@ class LinkJudge {
  * @param isNamed - Says what the texts of the project have.
  * @returns The links with their places.
  */
-export function deadLinksInSteps(file: string, document: { readonly judged: JudgedDocument; readonly ids: IdsOfReading; readonly texts: FileTexts; readonly start: ReadOptions['start'] }, isNamed: IsNamed): Generator<void, DeadLinks> {
+export function deadLinksInSteps(
+  file: string,
+  document: {
+    readonly judged: JudgedDocument;
+    readonly ids: IdsOfReading;
+    readonly texts: FileTexts;
+    readonly start: ReadOptions['start'];
+  },
+  isNamed: IsNamed,
+): Generator<void, DeadLinks> {
   return new LinkJudge(document.judged, document.ids, document.texts, file, isNamed, document.start).judge();
 }

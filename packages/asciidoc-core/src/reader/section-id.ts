@@ -216,7 +216,9 @@ class TitleText {
 
   private after(text: string, steps: readonly Substitution[]): string {
     let shown = text;
-    for (const step of steps) if (shown.length <= MAX_QUOTED_LENGTH) shown = this.afterStep(shown, step);
+    for (const step of steps) {
+      if (shown.length <= MAX_QUOTED_LENGTH) shown = this.afterStep(shown, step);
+    }
     return shown;
   }
 
@@ -259,7 +261,11 @@ class TitleText {
   private withReplacements(text: string): string {
     if (!REPLACEABLE.test(text)) return text;
     let shown = text;
-    for (const [pattern, by] of REPLACED) shown = shown.replaceAll(pattern, (match: string, before: string) => (match.includes('\\') ? match.replaceAll('\\', '') : before + by));
+    for (const [pattern, by] of REPLACED) {
+      shown = shown.replaceAll(pattern, (match: string, before: string) =>
+        match.includes('\\') ? match.replaceAll('\\', '') : before + by,
+      );
+    }
     return shown.replaceAll(ENTITY, '&');
   }
 

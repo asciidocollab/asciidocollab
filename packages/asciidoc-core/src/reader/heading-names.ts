@@ -259,7 +259,11 @@ class HeadingsInSetting implements SettingHeadings {
       if (taken.isLikeDocument(counts[one.from])) {
         taken.startAt(counts[one.to]);
         this.shared.push(one);
-      } else for (const part of parts.slice(one.from, one.to)) for (const named of taken.read(part)) this.renamed.push(named);
+        continue;
+      }
+      for (const part of parts.slice(one.from, one.to)) {
+        for (const named of taken.read(part)) this.renamed.push(named);
+      }
     }
     this.count = way.length;
     this.last = way.at(-1) ?? null;

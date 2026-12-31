@@ -144,7 +144,9 @@ export class FilePlaces {
     const all = [...this.places.values()].flatMap((places) => Object.values(places).filter((place) => place !== undefined));
     this.places.clear();
     this.opened.length = 0;
-    for (const { file, repeat } of all) if (isOpen(file, repeat)) this.goOnIn(file, repeat);
+    for (const { file, repeat } of all) {
+      if (isOpen(file, repeat)) this.goOnIn(file, repeat);
+    }
     return all.filter(({ kinds, atFirst }) => atFirst !== null || kinds.length > 0);
   }
 }
@@ -169,10 +171,13 @@ const SHOWN_AS_WRITTEN: ReadonlySet<LineKind | undefined> = new Set(['verbatim',
 const SAYS_NOTHING: ReadonlySet<LineKind | undefined> = new Set(['blank', 'directive', 'include', 'skipped', 'unread', undefined]);
 
 /** Whether a file is a sample of text in one place, such as one a listing shows. */
-const isSample = (kinds: ReadonlyArray<LineKind | undefined>): boolean => kinds.every((kind) => SHOWN_AS_WRITTEN.has(kind) || SAYS_NOTHING.has(kind)) && kinds.some((kind) => SHOWN_AS_WRITTEN.has(kind));
+const isSample = (kinds: ReadonlyArray<LineKind | undefined>): boolean =>
+  kinds.every((kind) => SHOWN_AS_WRITTEN.has(kind) || SAYS_NOTHING.has(kind)) &&
+  kinds.some((kind) => SHOWN_AS_WRITTEN.has(kind));
 
 /** Whether a file is a comment in one place, as an include within a comment is one that an example block has around it. */
-const isComment = (kinds: ReadonlyArray<LineKind | undefined>): boolean => kinds.every((kind) => kind === 'comment' || SAYS_NOTHING.has(kind)) && kinds.includes('comment');
+const isComment = (kinds: ReadonlyArray<LineKind | undefined>): boolean =>
+  kinds.every((kind) => kind === 'comment' || SAYS_NOTHING.has(kind)) && kinds.includes('comment');
 
 /** Whether some places show a file as a sample alone. What a block shows as it is written is all in the part with the block. */
 export function areSamples(places: readonly PlacePart[]): boolean {
@@ -186,8 +191,23 @@ const lastOf = (places: Iterable<FilePlace>): FilePlace => [...places].toSorted(
 /** What the lines of a file are in one place. Those that nothing says anything about are left out where only some parts are known. */
 function allKinds({ atFirst, from, kinds }: FilePlace): LineKind[] {
   const all = [...(atFirst ?? [])];
-  for (const [at, kind] of kinds.entries()) if (kind !== undefined) all[from + at] = kind;
+  for (const [at, kind] of kinds.entries()) {
+    if (kind !== undefined) all[from + at] = kind;
+  }
   return all;
+}
+
+/** By line, the first place that reads it, for the lines that are blank: such a line is one before anything reads it. */
+function readBlankLines(inOrder: readonly FilePlace[]): Array<FilePlace | undefined> {
+  const kinds = inOrder.at(0)?.atFirst ?? [];
+  const readerOf = (index: number): FilePlace | undefined => inOrder.find((place) => isShown(kindAt(place, index)));
+  return kinds.map((kind, index) => (kind === 'blank' ? readerOf(index) : undefined));
+}
+
+/** Whether a kind says more of a line than the place that decided so far: the first title does, or else the first text. */
+function decidesOver(before: FilePlace | undefined, index: number, kind: LineKind | undefined): boolean {
+  if (before === undefined) return isShown(kind);
+  return isOfTitle(kind) && !isOfTitle(kindAt(before, index));
 }
 
 /** What the lines of the files are, put together from the parts of a document. */
@@ -217,7 +237,9 @@ export class JoinedPlaces {
     const place = places.get(repeat) ?? newPlace(file, repeat, atFirst);
     this.files.set(file, places.set(repeat, place));
     const end = (place.atFirst?.length ?? Infinity) - from;
-    for (const [index, kind] of kinds.entries()) if (kind !== undefined && index < end) note(place, from + index, kind);
+    for (const [index, kind] of kinds.entries()) {
+      if (kind !== undefined && index < end) note(place, from + index, kind);
+    }
   }
 
   /**
@@ -249,17 +271,11 @@ export class JoinedPlaces {
     const known = this.deciding.get(file);
     if (known !== undefined) return known;
     const inOrder = this.inOrder(file);
-    const kindsAtFirst = inOrder.at(0)?.atFirst ?? [];
-    // A blank line is one before anything reads it.
-    const blankLines = kindsAtFirst.map((kind, index) => (kind === 'blank' ? inOrder.find((place) => isShown(kindAt(place, index))) : undefined));
-    const all: Array<FilePlace | undefined> = blankLines;
+    const all = readBlankLines(inOrder);
     for (const place of inOrder) {
       for (const [at, kind] of place.kinds.entries()) {
         const index = place.from + at;
-        const before = all[index];
-        const isFirst = before === undefined && isShown(kind);
-        const isFirstTitle = isOfTitle(kind) && (before === undefined || !isOfTitle(kindAt(before, index)));
-        if (isFirst || isFirstTitle) all[index] = place;
+        if (decidesOver(all[index], index, kind)) all[index] = place;
       }
     }
     this.deciding.set(file, all);

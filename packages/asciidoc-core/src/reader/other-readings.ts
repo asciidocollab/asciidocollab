@@ -66,9 +66,17 @@ export class OtherReadings {
    * @param included - The texts of the files it includes.
    * @param readings - Those that together see its regions.
    */
-  constructor(private readonly options: ReadOptions, private readonly content: string, private readonly included: ReadonlyMap<string, string>, private readonly readings: readonly Reading[]) {
+  constructor(
+    private readonly options: ReadOptions,
+    private readonly content: string,
+    private readonly included: ReadonlyMap<string, string>,
+    private readonly readings: readonly Reading[],
+  ) {
     this.known = new Map(readings.map((reading) => [keyOf(reading.answers), reading]));
-    this.openings = readings.map((reading) => ({ reading, offsets: new Set(reading.blocks.map(({ opening }) => offsetKeyOf(opening))) }));
+    this.openings = readings.map((reading) => ({
+      reading,
+      offsets: new Set(reading.blocks.map(({ opening }) => offsetKeyOf(opening))),
+    }));
   }
 
   /**
@@ -83,7 +91,8 @@ export class OtherReadings {
   leaveOpen({ place, terminator }: Culprit, open: FencedBlock, reading: Reading, certain: readonly FencedBlock[]): boolean {
     const terminators = [...new Set([terminator, open.terminator])];
     // A block of another kind is open because of the same fence where what opens it does not do so elsewhere.
-    const isAnother = (block: FencedBlock): boolean => !isAmong(block, certain) && (terminators.includes(block.terminator) || this.isNoOpeningElsewhere(block.opening));
+    const isAnother = (block: FencedBlock): boolean =>
+      !isAmong(block, certain) && (terminators.includes(block.terminator) || this.isNoOpeningElsewhere(block.opening));
     for (const answers of this.answersFor(terminators, reading)) {
       const other = this.read(answers);
       if (other === null) return false;
@@ -93,7 +102,10 @@ export class OtherReadings {
   }
 
   private isNoOpeningElsewhere(place: Place): boolean {
-    return this.openings.some(({ reading, offsets }) => reading.lines.has(place.file) && readsLine(reading, place.file, place.line) && !offsets.has(offsetKeyOf(place)));
+    return this.openings.some(
+      ({ reading, offsets }) =>
+        reading.lines.has(place.file) && readsLine(reading, place.file, place.line) && !offsets.has(offsetKeyOf(place)),
+    );
   }
 
   /**
@@ -125,7 +137,13 @@ export class OtherReadings {
     const [render] = this.readings;
     // One that the render reads as well has a fence too many because the document has the other one.
     const isNew = (included: string): boolean => reading === render || !render.lines.has(included);
-    const documents = new Set(reading.events.flatMap((event) => (event.type === 'include' && event.file !== null && isAsciiDocument(event.target) && isNew(event.file) ? [event.file] : [])));
+    const documents = new Set(
+      reading.events.flatMap((event) =>
+        event.type === 'include' && event.file !== null && isAsciiDocument(event.target) && isNew(event.file)
+          ? [event.file]
+          : [],
+      ),
+    );
     return [...documents].some((file) => openIn(this.readAlone(file, reading)).length > 0);
   }
 
@@ -153,8 +171,14 @@ export class OtherReadings {
 
   /** The answers that add a region with such a fence to a reading, or take one away. */
   private *answersFor(terminators: readonly string[], reading: Reading): Generator<ConditionAnswers> {
-    for (const other of this.readings) if (other !== reading && this.addsFence(terminators, reading, other)) yield new Map([...other.answers, ...reading.answers]);
-    for (const region of reading.readRegions) if (!this.isWhole(region, reading.answers)) yield new Map([...reading.answers, ...region.opposite]);
+    for (const other of this.readings) {
+      if (other !== reading && this.addsFence(terminators, reading, other)) {
+        yield new Map([...other.answers, ...reading.answers]);
+      }
+    }
+    for (const region of reading.readRegions) {
+      if (!this.isWhole(region, reading.answers)) yield new Map([...reading.answers, ...region.opposite]);
+    }
     for (const region of reading.skippedRegions) {
       const answers = new Map([...reading.answers, ...region.needs]);
       if (this.mayHoldFence(terminators, region.place, reading) && !this.isWhole(region, answers)) yield answers;
@@ -188,7 +212,9 @@ export class OtherReadings {
     // The text of a condition stands between its brackets.
     const start = end.from === from ? content.indexOf('[', from) + 1 : to;
     const text = content.slice(start, end.from === from ? to - 1 : end.from);
-    const open = openIn(readWith(answers, text, { ...this.options, file, start: 'chapter' })).flatMap(({ opening }) => (opening.file === file ? [start + opening.from] : [start]));
+    const open = openIn(readWith(answers, text, { ...this.options, file, start: 'chapter' })).flatMap(({ opening }) =>
+      opening.file === file ? [start + opening.from] : [start],
+    );
     this.openInRegions.set(key, open);
     return open;
   }

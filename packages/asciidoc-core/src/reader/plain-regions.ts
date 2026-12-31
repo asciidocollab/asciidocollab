@@ -36,18 +36,44 @@ function isPlain({ place, end }: Region, lines: readonly SourceLine[]): boolean 
  * @param known - The pieces for which this is so. Nobody looks at them.
  * @returns False as well where that takes a closer look.
  */
-export function hasOnlyOtherText(pieces: readonly Piece[], linesOf: (file: string) => readonly SourceLine[], isMeant: (name: string) => boolean, known: ReadonlySet<Piece>): boolean {
+export function hasOnlyOtherText(
+  pieces: readonly Piece[],
+  linesOf: (file: string) => readonly SourceLine[],
+  isMeant: (name: string) => boolean,
+  known: ReadonlySet<Piece>,
+): boolean {
   const asksIn = (text: string): boolean => [...text.matchAll(NAME_OR_VALUE)].some(([, name]) => isMeant(name));
   // A region over several pieces is more than a text or two, and stands in the last of them.
-  const isMeantBy = ({ noted }: OpenRegion): boolean => noted !== null && 'opposite' in noted && [...noted.opposite.keys()].some((name) => isMeant(name));
-  const startsWithin = (piece: Piece | undefined): boolean => piece?.start?.regions.some((region) => isMeantBy(region)) === true;
+  const isMeantBy = ({ noted }: OpenRegion): boolean =>
+    noted !== null && 'opposite' in noted && [...noted.opposite.keys()].some((name) => isMeant(name));
+  const startsWithin = (piece: Piece | undefined): boolean =>
+    piece?.start?.regions.some((region) => isMeantBy(region)) === true;
   return pieces.every((piece, index) => {
     if (known.has(piece)) return true;
-    const { looked, found: { places, skippedRegions, forgotten, readRegions } } = piece;
+    const {
+      looked,
+      found: { places, skippedRegions, forgotten, readRegions },
+    } = piece;
     if (startsWithin(piece) || startsWithin(pieces.at(index + 1))) return false;
     if (![...looked].some((name) => isMeant(name))) return true;
-    if (places.some(({ file, from, kinds }) => linesOf(file).slice(from, from + kinds.length).some(({ text }) => asksIn(text)))) return false;
-    const regions = [...skippedRegions, ...forgotten, ...readRegions.map(({ opposite, ...region }) => ({ ...region, ways: [opposite] }))];
-    return regions.every((region) => !region.ways.some((way) => [...way.keys()].some((name) => isMeant(name))) || isPlain(region, linesOf(region.place.file)));
+    if (
+      places.some(({ file, from, kinds }) =>
+        linesOf(file)
+          .slice(from, from + kinds.length)
+          .some(({ text }) => asksIn(text)),
+      )
+    ) {
+      return false;
+    }
+    const regions = [
+      ...skippedRegions,
+      ...forgotten,
+      ...readRegions.map(({ opposite, ...region }) => ({ ...region, ways: [opposite] })),
+    ];
+    return regions.every(
+      (region) =>
+        !region.ways.some((way) => [...way.keys()].some((name) => isMeant(name))) ||
+        isPlain(region, linesOf(region.place.file)),
+    );
   });
 }

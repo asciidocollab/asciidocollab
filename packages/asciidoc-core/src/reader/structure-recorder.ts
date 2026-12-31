@@ -11,7 +11,18 @@ import type { OpenRegion } from './preprocessor';
 import type { SourceLine } from './source-line';
 import { keepsValues, type Spent } from './spent';
 import type { Pace } from './steps';
-import type { AnchorEvent, Changeable, FencedBlock, HeadingEvent, LineKind, MarkupText, ReadRegion, SkippedRegion, StructureEvent, UseEvent } from './structure';
+import type {
+  AnchorEvent,
+  Changeable,
+  FencedBlock,
+  HeadingEvent,
+  LineKind,
+  MarkupText,
+  ReadRegion,
+  SkippedRegion,
+  StructureEvent,
+  UseEvent,
+} from './structure';
 import { readsMarkup, type Substitution } from './substitutions';
 import { UnknownIncludes, type KnownOfIncludes } from './unknown-includes';
 import { usesOfCopy } from './uses-of-copy';
@@ -181,7 +192,12 @@ export class StructureRecorder {
    * @param inPdf - What they see in the PDF, where that is something else.
    * @returns What there is of it, and the lines that are shown.
    */
-  usesIn(lines: readonly SourceLine[], attributes: DocumentAttributes, substitutions: readonly Substitution[] = ['attributes'], inPdf: DocumentAttributes | null = null): UsesOfText & Pick<TextToNote, 'lines'> {
+  usesIn(
+    lines: readonly SourceLine[],
+    attributes: DocumentAttributes,
+    substitutions: readonly Substitution[] = ['attributes'],
+    inPdf: DocumentAttributes | null = null,
+  ): UsesOfText & Pick<TextToNote, 'lines'> {
     const noted = this.usesToNote(inPdf);
     const after = lines.some(({ text }) => text.includes('{')) ? attributes.copy() : attributes;
     const shown = after.carryOut(lines, substitutions, noted);

@@ -359,7 +359,12 @@ export class LineTaking implements TakenLines {
     for (let count = 0; count < LINES_IN_STEP; count++) {
       if (!reader.isReady()) return false;
       const line = reader.take();
-      if (line === undefined || (limit.terminator === undefined ? this.stopsAt(line, limit, lines.length > 0) : line.text === limit.terminator && !line.isJoint)) {
+      if (
+        line === undefined ||
+        (limit.terminator === undefined
+          ? this.stopsAt(line, limit, lines.length > 0)
+          : line.text === limit.terminator && !line.isJoint)
+      ) {
         this.last = line;
         this.finish(line);
         return true;

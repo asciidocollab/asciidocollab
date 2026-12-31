@@ -190,11 +190,26 @@ export class UseCollector {
 const inOrder = (uses: ReadonlyMap<number, FoundUse>): FoundUse[] =>
   [...uses.values()].toSorted((one, other) => one.place.from - other.place.from);
 
-const KINDS: Readonly<Record<AttributeUse['kind'], FoundUse['kind']>> = { reference: 'reference', set: 'definition', counter: 'definition', condition: 'condition' };
+const KINDS: Readonly<Record<AttributeUse['kind'], FoundUse['kind']>> = {
+  reference: 'reference',
+  set: 'definition',
+  counter: 'definition',
+  condition: 'condition',
+};
 
 /** The images in a stretch of a file as it is written, which starts at an offset. */
 function* imagesIn(text: string, start: number): Generator<Pick<FoundUse, 'kind' | 'name' | 'whole' | 'place'>> {
-  for (const { whole: [from, to], target } of imagesWritten(text)) yield { kind: 'image', name: text.slice(...target), whole: { from: start + from, to: start + to }, place: { from: start + target[0], to: start + target[1] } };
+  for (const {
+    whole: [from, to],
+    target,
+  } of imagesWritten(text)) {
+    yield {
+      kind: 'image',
+      name: text.slice(...target),
+      whole: { from: start + from, to: start + to },
+      place: { from: start + target[0], to: start + target[1] },
+    };
+  }
 }
 
 /**
@@ -411,13 +426,23 @@ export function* usesWritten(line: SourceLine, file: string): Generator<FoundUse
   }
   for (const use of attributesWritten(line)) yield { ...all, ...use };
   const macro = blockMacroOf(text);
-  if (macro?.name === 'image') yield { ...all, kind: 'image', name: macro.target, whole, place: { from: start + macro.start - 1 - macro.target.length, to: start + macro.start - 1 } };
+  if (macro?.name === 'image') {
+    yield {
+      ...all,
+      kind: 'image',
+      name: macro.target,
+      whole,
+      place: { from: start + macro.start - 1 - macro.target.length, to: start + macro.start - 1 },
+    };
+  }
   for (const image of imagesIn(text, start)) yield { ...all, ...image };
 }
 
 /** Adds what lines of a file use that no reading shows. */
 function addWritten(collector: UseCollector, lines: readonly SourceLine[], file: string): void {
-  for (const line of lines) for (const use of usesWritten(line, file)) collector.add(use);
+  for (const line of lines) {
+    for (const use of usesWritten(line, file)) collector.add(use);
+  }
 }
 
 /** What a PDF says of its format. */

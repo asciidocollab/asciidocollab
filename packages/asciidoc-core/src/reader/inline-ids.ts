@@ -34,12 +34,24 @@ interface Named {
   readonly name: string;
 }
 
+/** The name of an anchor, and the label or the reference behind it. */
+const NAME = String.raw`([\p{L}_:][\p{L}\p{N}_:.-]*)`;
+const LABEL = String.raw`(?:,(?:[^[\]\n]|\[(?!\[)|\](?!\]))*)?`;
+
+/** The forms of an anchor, each with its name in a group. */
+const ANCHOR_FORMS = [
+  String.raw`\[\[\[${NAME}${LABEL}\]\]\]`,
+  String.raw`\[\[${NAME}${LABEL}\]\]`,
+  String.raw`\[#${NAME}\]`,
+  String.raw`anchor:([\p{L}_:](?:(?!anchor:)[\p{L}\p{N}_:.-])*)\[`,
+];
+
 /**
  * An anchor: an entry of a bibliography `[[[id,label]]]`, `[[id,reference]]`, `[#id]` or `anchor:id[]`. The first form
  * stands in front, so that its id is found from its own bracket. A label may hold single brackets, and ends at the first
  * two that close; no match goes on past the start of the next anchor.
  */
-export const ANCHOR_RE = /\[\[\[([\p{L}_:][\p{L}\p{N}_:.-]*)(?:,(?:[^[\]\n]|\[(?!\[)|\](?!\]))*)?\]\]\]|\[\[([\p{L}_:][\p{L}\p{N}_:.-]*)(?:,(?:[^[\]\n]|\[(?!\[)|\](?!\]))*)?\]\]|\[#([\p{L}_:][\p{L}\p{N}_:.-]*)\]|anchor:([\p{L}_:](?:(?!anchor:)[\p{L}\p{N}_:.-])*)\[/gu;
+export const ANCHOR_RE = new RegExp(ANCHOR_FORMS.join('|'), 'gu');
 
 /**
  * Finds the id of an anchor, whichever of the four forms it has.
@@ -88,7 +100,8 @@ const REFERENCE = /\{([\w-]+)\}/g;
  * @param values - What the attributes stand for.
  * @returns The text the next step gets.
  */
-export const withValues = (text: string, values: ReadonlyMap<string, string>): string => text.replaceAll(REFERENCE, (reference, name: string) => values.get(name.toLowerCase()) ?? reference);
+export const withValues = (text: string, values: ReadonlyMap<string, string>): string =>
+  text.replaceAll(REFERENCE, (reference, name: string) => values.get(name.toLowerCase()) ?? reference);
 
 /** How long an id is as it is written, and all together with the values in them. More would be there only to take time. */
 const MAX_WRITTEN_ID = 1000;
@@ -102,10 +115,17 @@ const isEscaped = (text: string, index: number): boolean => text[index - 1] === 
  * @param text - Where they stand.
  * @returns All that look like one, but for those behind a backslash.
  */
-export const anchorsWritten = (text: string): Named[] => [ANCHOR_RE, ANCHOR_WITH_BLANK, ID_OF_MARKED].flatMap((pattern) => [...text.matchAll(pattern)].flatMap((match) => {
-  const name = pattern === ID_OF_MARKED ? match[1].trim() : anchorId(match);
-  return name === undefined || (match[0].startsWith('[#') && pattern !== ID_OF_MARKED) || isEscaped(text, match.index) ? [] : [{ index: match.index, text: match[0], name }];
-}));
+export const anchorsWritten = (text: string): Named[] =>
+  [ANCHOR_RE, ANCHOR_WITH_BLANK, ID_OF_MARKED].flatMap((pattern) =>
+    [...text.matchAll(pattern)].flatMap((match) => {
+      const name = pattern === ID_OF_MARKED ? match[1].trim() : anchorId(match);
+      return name === undefined ||
+        (match[0].startsWith('[#') && pattern !== ID_OF_MARKED) ||
+        isEscaped(text, match.index)
+        ? []
+        : [{ index: match.index, text: match[0], name }];
+    }),
+  );
 
 /**
  * The cross references in a text, wherever it stands.
@@ -184,7 +204,14 @@ function findInlineIds(text: MarkupText, isCompatible: boolean, isParagraph: boo
     const line = rangeAt(ranges, index);
     const from = index - ranges[line][0];
     const values = name.includes('{') ? valuesIn(text.lines[line], from, written) : null;
-    return { kind, name, ...(values && { values }), place: placeIn(text.lines[line], from, from + written.length), isMade: kind === 'xref' || text.substitutions.includes(stepOf(written)), isListed: false };
+    return {
+      kind,
+      name,
+      ...(values && { values }),
+      place: placeIn(text.lines[line], from, from + written.length),
+      isMade: kind === 'xref' || text.substitutions.includes(stepOf(written)),
+      isListed: false,
+    };
   };
   const readRanges = read.map(({ range }) => range);
   const anchors = anchorsWritten(whole).filter(({ index, text: written }) => (
@@ -195,7 +222,11 @@ function findInlineIds(text: MarkupText, isCompatible: boolean, isParagraph: boo
     return written.startsWith('<<') ? readsCrossReferences(steps) : steps.includes('macros');
   });
   const listed = text.substitutions.includes('macros') ? idsInLists(whole, isCompatible).filter(({ index }) => rangeAt(all, index) === -1) : [];
-  return [...anchors.map((anchor) => found('anchor', anchor)), ...listed.map((id) => ({ ...found('anchor', id), isMade: true, isListed: true })), ...references.map((reference) => found('xref', reference))];
+  return [
+    ...anchors.map((anchor) => found('anchor', anchor)),
+    ...listed.map((id) => ({ ...found('anchor', id), isMade: true, isListed: true })),
+    ...references.map((reference) => found('xref', reference)),
+  ];
 }
 
 /** What was found in the texts so far. Readings share those of the pieces they have in common. */
@@ -242,7 +273,9 @@ function* idsWithReference(line: string): Generator<string> {
  * @returns The ids as they are written.
  */
 export const idsToFill = ({ lines, substitutions }: MarkupText): string[] =>
-  substitutions.includes('attributes') && substitutions.includes('macros') ? lines.flatMap(({ text }) => (text.includes('{') ? [...idsWithReference(text)] : [])) : [];
+  substitutions.includes('attributes') && substitutions.includes('macros')
+    ? lines.flatMap(({ text }) => (text.includes('{') ? [...idsWithReference(text)] : []))
+    : [];
 
 /**
  * The ids of the anchors whose names an attribute gives. No rename can change them.
@@ -250,7 +283,8 @@ export const idsToFill = ({ lines, substitutions }: MarkupText): string[] =>
  * @param reading - Of the document they stand in.
  * @returns The ids with each value the attribute has in the document.
  */
-export const idsByAttribute = (reading: Pick<Reading, 'markup' | 'events' | 'shownAttributes'>): ReadonlySet<string> => idsWithValues(new Set(reading.markup.flatMap((text) => idsToFill(text))), reading);
+export const idsByAttribute = (reading: Pick<Reading, 'markup' | 'events' | 'shownAttributes'>): ReadonlySet<string> =>
+  idsWithValues(new Set(reading.markup.flatMap((text) => idsToFill(text))), reading);
 
 /**
  * Puts the values of attributes into ids.
@@ -264,13 +298,21 @@ export function idsWithValues(written: ReadonlySet<string>, { events, shownAttri
   if (written.size === 0) return ids;
   let length = 0;
   const values = new Map<string, Set<string>>();
-  for (const event of events) if (event.type === 'entry' && event.value !== null) values.set(event.name, (values.get(event.name) ?? new Set()).add(event.value));
+  for (const event of events) {
+    if (event.type === 'entry' && event.value !== null) {
+      values.set(event.name, (values.get(event.name) ?? new Set()).add(event.value));
+    }
+  }
   const valueAtEnd = (name: string): string | undefined => {
     const value = shownAttributes.get(name);
     return value === undefined ? builtInCharacterAttribute(name) : asShown(value);
   };
   for (const id of written) {
-    const filled = (name?: string, value?: string): string => id.replaceAll(REFERENCE, (reference, one: string) => (one.toLowerCase() === name ? value : valueAtEnd(one.toLowerCase())) ?? reference);
+    const filled = (name?: string, value?: string): string =>
+      id.replaceAll(
+        REFERENCE,
+        (reference, one: string) => (one.toLowerCase() === name ? value : valueAtEnd(one.toLowerCase())) ?? reference,
+      );
     const shown = filled();
     length += shown.length;
     ids.add(shown);

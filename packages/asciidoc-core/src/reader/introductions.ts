@@ -33,7 +33,14 @@ export class Introductions {
 
   /** Whether both go on in the same way. */
   isSameAs(other: Introductions): boolean {
-    return this.isBook === other.isBook && this.hasTitle === other.hasTitle && this.part === other.part && this.hasLooseStart === other.hasLooseStart && this.isAtStart === other.isAtStart && this.isBibliography === other.isBibliography;
+    return (
+      this.isBook === other.isBook &&
+      this.hasTitle === other.hasTitle &&
+      this.part === other.part &&
+      this.hasLooseStart === other.hasLooseStart &&
+      this.isAtStart === other.isAtStart &&
+      this.isBibliography === other.isBibliography
+    );
   }
 
   /**

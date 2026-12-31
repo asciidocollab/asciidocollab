@@ -178,7 +178,9 @@ export class AttributeValues {
     while (common < this.layers.length && this.layers[common] === other.layers[common]) common++;
     // What stands in a layer both have is the same, unless a layer above it says something else.
     return [...this.layers.slice(common), this.changed, ...other.layers.slice(common), other.changed].every((layer) => {
-      for (const name of layer.keys()) if (this.get(name) !== other.get(name)) return false;
+      for (const name of layer.keys()) {
+        if (this.get(name) !== other.get(name)) return false;
+      }
       return true;
     });
   }

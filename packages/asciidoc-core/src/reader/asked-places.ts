@@ -93,7 +93,9 @@ export function placesOfAttributes(isAsked: (name: string) => boolean): PlacesIn
   };
   return (content) => {
     const places: number[] = [];
-    for (const { index, 0: whole, 1: name } of content.matchAll(IN_BRACES)) if (isMeant(name)) places.push(index + whole.length - name.length);
+    for (const { index, 0: whole, 1: name } of content.matchAll(IN_BRACES)) {
+      if (isMeant(name)) places.push(index + whole.length - name.length);
+    }
     for (const { index, 0: whole, 1: names } of content.matchAll(CONDITION)) {
       let from = index + whole.length - names.length;
       for (const name of names.split(/[+,]/)) {
@@ -101,7 +103,9 @@ export function placesOfAttributes(isAsked: (name: string) => boolean): PlacesIn
         from += name.length + 1;
       }
     }
-    for (const { index, 1: written } of content.matchAll(ENTRY)) if (isMeant(readEntryName(written).name)) places.push(index + (written.startsWith('!') ? 2 : 1));
+    for (const { index, 1: written } of content.matchAll(ENTRY)) {
+      if (isMeant(readEntryName(written).name)) places.push(index + (written.startsWith('!') ? 2 : 1));
+    }
     return places;
   };
 }
@@ -112,11 +116,19 @@ export function placesOfAttributes(isAsked: (name: string) => boolean): PlacesIn
  */
 const MARKED = /(?<![^\n])ifeval::[^\n]*|(?<![=#])[=#]{1,6}[ \t]+([^|!,;:¦§\t\n]*)/g;
 
+/** The start of a line that can be a title for the one below: no comment, directive or title with a marker. */
+const TITLE_LINE = String.raw`(?<![^\n])\uFEFF?(?!\/\/|(?:ifn?def|ifeval|endif|include)::|[=#]{1,6}[ \t])(\S[^\n]*)`;
+const COMMENTS_AND_CONDITIONS = String.raw`(?:\n(?:\/\/|(?:ifn?def|ifeval|endif)::)[^\n]*)*`;
+const UNDERLINE = String.raw`(={2,}|-{2,}|~{2,}|\^{2,}|\+{2,})[ \t\r]*(?![^\n])`;
+
 /**
  * A line with one below that underlines it. The render takes comments and conditions out before it looks for that, and the
  * underline can also stand in the file that is included next, or in the one around this one. Only a line feed ends a line.
  */
-const UNDERLINED = /(?<![^\n])\uFEFF?(?!\/\/|(?:ifn?def|ifeval|endif|include)::|[=#]{1,6}[ \t])(\S[^\n]*)(?:\n(?:\/\/|(?:ifn?def|ifeval|endif)::)[^\n]*)*(?:\n(?:include::|(={2,}|-{2,}|~{2,}|\^{2,}|\+{2,})[ \t\r]*(?![^\n]))|\n?(?![\s\S]))/g;
+const UNDERLINED = new RegExp(
+  String.raw`${TITLE_LINE}${COMMENTS_AND_CONDITIONS}(?:\n(?:include::|${UNDERLINE})|\n?(?![\s\S]))`,
+  'g',
+);
 
 /** What makes another text of a title than its words: macros, links, lists of attributes, characters by name, index terms, `(C)`. */
 const MADE_OTHERWISE = /[[\]<&\\$|]|\p{L}:\S|\(\(|\((?:C|R|TM)\)/u;

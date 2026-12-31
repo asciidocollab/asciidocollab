@@ -1,4 +1,17 @@
-import { blockTitleOf, entryOf, fenceOf, isAnyItem, isAttributeLine, isLiteralInItem, itemOf, NESTABLE_LISTS, siblingItem, type Fence, type ItemLine, type ListType } from './line-grammar';
+import {
+  blockTitleOf,
+  entryOf,
+  fenceOf,
+  isAnyItem,
+  isAttributeLine,
+  isLiteralInItem,
+  itemOf,
+  NESTABLE_LISTS,
+  siblingItem,
+  type Fence,
+  type ItemLine,
+  type ListType,
+} from './line-grammar';
 import type { LineReader } from './line-reader';
 import { isBlank, type SourceLine } from './source-line';
 import type { Pace } from './steps';
@@ -198,4 +211,9 @@ class ItemLines {
  * @param pace - Says when it is time for a pause.
  * @returns The lines, with the `+` of the item itself emptied.
  */
-export const takeItemLines = (reader: LineReader, item: ItemLine, recorder: StructureRecorder, pace: Pace): Generator<void, readonly SourceLine[]> => new ItemLines(reader, item, recorder).read(pace);
+export const takeItemLines = (
+  reader: LineReader,
+  item: ItemLine,
+  recorder: StructureRecorder,
+  pace: Pace,
+): Generator<void, readonly SourceLine[]> => new ItemLines(reader, item, recorder).read(pace);

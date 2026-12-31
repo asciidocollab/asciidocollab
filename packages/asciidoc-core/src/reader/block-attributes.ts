@@ -61,7 +61,10 @@ export class BlockAttributes {
    * @returns The lines, for a value in single quotes each.
    */
   attribution(hasPlaces: boolean): readonly SourceLine[] {
-    return [['2', 'attribution'], ['3', 'citetitle']].flatMap(([place, name]) => this.markup.get(hasPlaces && this.get(place) !== undefined ? place : name) ?? []);
+    return [
+      ['2', 'attribution'],
+      ['3', 'citetitle'],
+    ].flatMap(([place, name]) => this.markup.get(hasPlaces && this.get(place) !== undefined ? place : name) ?? []);
   }
 
   /** Forgets all but the entries, as after a comment block. */

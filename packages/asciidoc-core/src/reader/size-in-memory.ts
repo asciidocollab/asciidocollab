@@ -65,7 +65,9 @@ export function heldBy(readings: readonly KnownPieces[]): number {
       counter.add(piece, sizeOfPiece);
       counter.add(piece.found, sizeOfPart);
       if (piece.start === null) continue;
-      for (const { shared } of [piece.start.attributes, piece.start.shown]) for (const layer of shared) counter.add(layer, sizeOfLayer);
+      for (const { shared } of [piece.start.attributes, piece.start.shown]) {
+        for (const layer of shared) counter.add(layer, sizeOfLayer);
+      }
       for (const { lines } of piece.start.files) counter.add(lines, sizeOfLines);
     }
   }

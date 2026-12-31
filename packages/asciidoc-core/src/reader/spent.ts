@@ -47,7 +47,17 @@ export const MAX_COPIED_LINES = 100_000;
 const MAX_GROWN_CHARACTERS = 4_000_000;
 
 /** Starts to count. */
-export const nothingSpent = (): Spent => ({ includes: 0, characters: 0, searched: 0, refused: 0, taken: 0, copiedCells: 0, copiedLines: 0, grownCharacters: 0, ids: 0 });
+export const nothingSpent = (): Spent => ({
+  includes: 0,
+  characters: 0,
+  searched: 0,
+  refused: 0,
+  taken: 0,
+  copiedCells: 0,
+  copiedLines: 0,
+  grownCharacters: 0,
+  ids: 0,
+});
 
 /**
  * Whether the places read next keep their values.
@@ -63,7 +73,8 @@ export const keepsValues = ({ grownCharacters }: Pick<Spent, 'grownCharacters'>)
  * @param size - How many characters it has.
  * @returns False where there are too many files, or too many characters in them with this one. A smaller file still can be.
  */
-export const canInclude = ({ includes, characters }: Spent, size = 0): boolean => includes < MAX_INCLUDE_EXPANSIONS && characters + size <= MAX_INCLUDED_CHARACTERS;
+export const canInclude = ({ includes, characters }: Spent, size = 0): boolean =>
+  includes < MAX_INCLUDE_EXPANSIONS && characters + size <= MAX_INCLUDED_CHARACTERS;
 
 /**
  * Whether a limit is reached. What it leaves out depends on all that stands above.
@@ -72,7 +83,12 @@ export const canInclude = ({ includes, characters }: Spent, size = 0): boolean =
  * @returns True where some of the document may be missing for it.
  */
 export const isAtLimit = (spent: Spent): boolean =>
-  spent.refused > 0 || spent.includes > MAX_INCLUDE_EXPANSIONS || spent.characters > MAX_INCLUDED_CHARACTERS || spent.searched > MAX_SEARCHED_CHARACTERS || spent.copiedCells >= MAX_COPIED_CELLS || spent.copiedLines >= MAX_COPIED_LINES;
+  spent.refused > 0 ||
+  spent.includes > MAX_INCLUDE_EXPANSIONS ||
+  spent.characters > MAX_INCLUDED_CHARACTERS ||
+  spent.searched > MAX_SEARCHED_CHARACTERS ||
+  spent.copiedCells >= MAX_COPIED_CELLS ||
+  spent.copiedLines >= MAX_COPIED_LINES;
 
 /**
  * Adds what a piece uses of the limits.
@@ -94,5 +110,13 @@ export function addSpent(sum: Spent, spent: Spent): void {
 
 /** What was used between two places. */
 export const differenceOf = (now: Spent, before: Spent): Spent => ({
-  includes: now.includes - before.includes, characters: now.characters - before.characters, searched: now.searched - before.searched, refused: now.refused - before.refused, taken: now.taken - before.taken, copiedCells: now.copiedCells - before.copiedCells, copiedLines: now.copiedLines - before.copiedLines, grownCharacters: now.grownCharacters - before.grownCharacters, ids: now.ids - before.ids,
+  includes: now.includes - before.includes,
+  characters: now.characters - before.characters,
+  searched: now.searched - before.searched,
+  refused: now.refused - before.refused,
+  taken: now.taken - before.taken,
+  copiedCells: now.copiedCells - before.copiedCells,
+  copiedLines: now.copiedLines - before.copiedLines,
+  grownCharacters: now.grownCharacters - before.grownCharacters,
+  ids: now.ids - before.ids,
 });

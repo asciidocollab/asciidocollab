@@ -40,7 +40,10 @@ export interface RunPlace extends SourcePlace {
 }
 
 /** The attributes before the first line. */
-const attributesOf = ({ attributes = new Map(), locked = new Set(), unset = new Set(), startInText }: ReadOptions, answers?: AnswerSource): DocumentAttributes =>
+const attributesOf = (
+  { attributes = new Map(), locked = new Set(), unset = new Set(), startInText }: ReadOptions,
+  answers?: AnswerSource,
+): DocumentAttributes =>
   DocumentAttributes.ofDocument(attributes, locked, unset, { answers, isPart: startInText !== undefined });
 
 /**
@@ -76,7 +79,19 @@ export class ReadingRun {
     this.recorder = new StructureRecorder(text.file, spent, starts);
     this.context = {
       attributes: mark === null ? attributesOf(options, inText) : mark.attributes.copy(inText),
-      recorder: this.recorder, resolveInclude, files: options.onlyEffects ?? text.files, areShort: options.onlyEffects !== undefined, spent, mostTaken: options.mostTaken, pace, included: new IncludedFiles(mark?.included), answers: { get: (name) => find(name, true) }, isNested: false, depth: 0, ahead, startInText: options.startInText,
+      recorder: this.recorder,
+      resolveInclude,
+      files: options.onlyEffects ?? text.files,
+      areShort: options.onlyEffects !== undefined,
+      spent,
+      mostTaken: options.mostTaken,
+      pace,
+      included: new IncludedFiles(mark?.included),
+      answers: { get: (name) => find(name, true) },
+      isNested: false,
+      depth: 0,
+      ahead,
+      startInText: options.startInText,
     };
     this.source = new Preprocessor(text.lines, this.context);
     this.reader = new LineReader(this.source);
@@ -102,7 +117,9 @@ export class ReadingRun {
    */
   *read(isEnd?: StopCheck): Generator<void, Pick<BodyState, 'shown'> & Pick<Mark, 'attributes'>> {
     const blocks = new BlockReader(this.context);
-    const shown = yield* this.mark === null ? blocks.readDocument(this.reader, this.options.start !== 'chapter', isEnd) : blocks.goOn(this.reader, this.mark, isEnd);
+    const shown = yield* this.mark === null
+      ? blocks.readDocument(this.reader, this.options.start !== 'chapter', isEnd)
+      : blocks.goOn(this.reader, this.mark, isEnd);
     return { attributes: this.context.attributes, shown };
   }
 

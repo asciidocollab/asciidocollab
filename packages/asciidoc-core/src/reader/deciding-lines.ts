@@ -41,7 +41,9 @@ const namesUsedIn = (text: string): string[] => (text.includes('{') ? [...text.m
  * @param names - The attributes, in small letters.
  */
 export function setsAny(content: string, names: ReadonlySet<string>): boolean {
-  for (const match of content.matchAll(SETTING)) if (names.has(nameOf(match))) return true;
+  for (const match of content.matchAll(SETTING)) {
+    if (names.has(nameOf(match))) return true;
+  }
   return false;
 }
 
@@ -64,7 +66,9 @@ function findIn(lines: readonly SourceLine[]): readonly DecidingLine[] {
     const at = text.indexOf(INCLUDE);
     const sets = namesSetIn(text);
     const isDeciding = at !== -1 || sets.length > 0;
-    if (isDeciding || isBelow || isOpen) for (const name of namesUsedIn(text)) uses.push(name);
+    if (isDeciding || isBelow || isOpen) {
+      for (const name of namesUsedIn(text)) uses.push(name);
+    }
     if (isDeciding) found.push({ number, target: at === -1 ? null : text.slice(at + INCLUDE.length).split('[', 1)[0], sets, uses });
   }
   return found;

@@ -128,7 +128,15 @@ export class NotedUses implements UseTaker {
     const namePlace = ownPlaceOf(line, nameFrom, nameFrom + name.length);
     if (place === null || namePlace === null) return;
     const isSetInPdf = kind === 'reference' && value === undefined && !this.changed.has(key) && this.inPdf?.getInPdf(key) !== undefined;
-    this.all.push({ kind, name, place, namePlace, ...(this.keepsValues && { value: value ?? null }), ...(isSetInPdf && { isSetInPdf }), ...(isLeftOut && { isLeftOut }) });
+    this.all.push({
+      kind,
+      name,
+      place,
+      namePlace,
+      ...(this.keepsValues && { value: value ?? null }),
+      ...(isSetInPdf && { isSetInPdf }),
+      ...(isLeftOut && { isLeftOut }),
+    });
   };
 
   /** @inheritdoc */
@@ -147,7 +155,9 @@ export class NotedUses implements UseTaker {
     if (!lines.some((line) => mayHoldImage(line))) return { ...uses };
     const foldersInPassed = this.foldersAfter(after);
     const { folders } = this;
-    return folders === null || (folders.html === foldersInPassed.html && folders.pdf === foldersInPassed.pdf) ? { ...uses, folders: foldersInPassed } : { ...uses, folders, foldersInPassed };
+    return folders === null || (folders.html === foldersInPassed.html && folders.pdf === foldersInPassed.pdf)
+      ? { ...uses, folders: foldersInPassed }
+      : { ...uses, folders, foldersInPassed };
   }
 
   private foldersAfter(after: Values): ImageFolders {

@@ -43,11 +43,17 @@ export function* usesOfLines(judged: JudgedDocument, texts: FileTexts, { files, 
         yield* new ReadingUses(reading, texts.all, (use) => wanted.has(use.file) && uses.push([use.file, { ...use, isInDocument: false }]), kinds).read(pace);
         found.set(reading, listsByKey(uses));
       }
-      for (const use of found.get(reading)?.get(file) ?? []) if (lines.has(use.line)) collector.add(use);
+      for (const use of found.get(reading)?.get(file) ?? []) {
+        if (lines.has(use.line)) collector.add(use);
+      }
     }
     if (leftOut.size === 0) continue;
     yield* inParts(linesOf(texts.of(file), file).filter(({ number }) => leftOut.has(number)), pace, (lines) => {
-      for (const line of lines) for (const use of usesWritten(line, file)) if (kinds.has(use.kind)) collector.add(use);
+      for (const line of lines) {
+        for (const use of usesWritten(line, file)) {
+          if (kinds.has(use.kind)) collector.add(use);
+        }
+      }
     });
   }
   return collector.byFile;

@@ -2,7 +2,13 @@
  * Which lines go on with a paragraph. Asciidoctor reads attribute entries only between blocks, so a line
  * like `:name: value` right under text is text too.
  */
-import { BLOCK_ATTRIBUTES_RE, IN_ANY_HEADER_RE, UNSTYLED_ATTRIBUTES_RE, VALUE_CONTINUATION_RE, isTermLine } from './line-patterns';
+import {
+  BLOCK_ATTRIBUTES_RE,
+  IN_ANY_HEADER_RE,
+  UNSTYLED_ATTRIBUTES_RE,
+  VALUE_CONTINUATION_RE,
+  isTermLine,
+} from './line-patterns';
 import { setextTitleLevel } from '../titles';
 
 /** The opening fence of a block whose lines are no text of the document; group 1 is its closing one, but for Markdown code. */
@@ -109,15 +115,7 @@ export class ParagraphScope {
    */
   read(text: string): void {
     const line = text.trimEnd();
-    if (this.closing !== null) {
-      if (line === this.closing) this.closing = null;
-      return;
-    }
-    if (this.isWrapped) {
-      this.isWrapped = VALUE_CONTINUATION_RE.test(line);
-      this.isHeaderValueNext = this.isWrapped;
-      return;
-    }
+    if (this.passesInside(line)) return;
     const underlined = this.place === 'start' ? null : setextTitleLevel(this.lastText, line);
     // An underlined title turns the old markup on by itself, so below it every entry counts as it always did.
     if (underlined === 0 && this.isFirstText && !this.isTitleStyled) this.isUnderlined = true;
@@ -132,13 +130,33 @@ export class ParagraphScope {
       return;
     }
     if (line === '') this.place = 'start';
-    else if (this.place === 'unknown') return;
-    else if (underlined === 0) this.place = 'unknown';
-    else if (underlined !== null || (FENCE_RE.test(line) && (this.hasTildeFence || !line.startsWith('~')))) this.place = 'start';
+    else if (this.place !== 'unknown') this.followText(line, underlined);
+  }
+
+  /** Moves past a line in a block whose lines are no text, or in the value of an entry. */
+  private passesInside(line: string): boolean {
+    if (this.closing !== null) {
+      if (line === this.closing) this.closing = null;
+      return true;
+    }
+    if (!this.isWrapped) return false;
+    this.isWrapped = VALUE_CONTINUATION_RE.test(line);
+    this.isHeaderValueNext = this.isWrapped;
+    return true;
+  }
+
+  /** Follows a line where it is certain whether a paragraph goes on; it underlines a title of a level, or none. */
+  private followText(line: string, underlined: number | null): void {
+    if (underlined !== null) this.place = underlined === 0 ? 'unknown' : 'start';
+    else if (this.isFence(line)) this.place = 'start';
     else if (this.place === 'start') this.startBlock(line);
     else if (BLOCK_ATTRIBUTES_RE.test(line)) this.place = 'start';
     // In a list item, a block of its own, under which an entry counts.
     else if (BLOCK_MACRO_RE.test(line) || mayEndInBlockStart(line)) this.place = 'unknown';
+  }
+
+  private isFence(line: string): boolean {
+    return FENCE_RE.test(line) && (this.hasTildeFence || !line.startsWith('~'));
   }
 
   /** Follows the header, which ends at a blank line below the title, and at the first other line without one. */

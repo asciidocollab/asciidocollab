@@ -18,8 +18,9 @@ function firstInked(text: string, from = 0): number {
 
 /** Whether a text is one character over and over. */
 function isUniform(text: string, character: string | undefined): boolean {
-  for (let index = 0; index < text.length; index++) if (text[index] !== character) return false;
-  return true;
+  let at = 0;
+  while (at < text.length && text[at] === character) at++;
+  return at === text.length;
 }
 
 // ── Fences ──────────────────────────────────────────────────────────────────
@@ -178,7 +179,14 @@ export function anchorAtEndOf(title: string): TitleAnchor | null {
     const end = match.index + match[0].length;
     if (match[3] === ',' ? end + 1 < close : end === close) {
       const id = match[2];
-      return match[1] === undefined ? { id, reference: title.slice(end + 1, close).trimStart(), start: end - id.length, title: title.slice(0, match.index) } : null;
+      return match[1] === undefined
+        ? {
+            id,
+            reference: title.slice(end + 1, close).trimStart(),
+            start: end - id.length,
+            title: title.slice(0, match.index),
+          }
+        : null;
     }
   }
   return null;

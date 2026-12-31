@@ -49,7 +49,13 @@ export class FileOffsets {
     const waiting = new Set<FileOffset>();
     for (const { name, repeat } of open) {
       // A document that includes itself is around itself.
-      for (let top = this.offsets.get(placeKey(name, repeat)); top?.isReached === false && !waiting.has(top); top = this.offsets.get(top.around)) waiting.add(top);
+      for (
+        let top = this.offsets.get(placeKey(name, repeat));
+        top?.isReached === false && !waiting.has(top);
+        top = this.offsets.get(top.around)
+      ) {
+        waiting.add(top);
+      }
     }
     return [...waiting];
   }

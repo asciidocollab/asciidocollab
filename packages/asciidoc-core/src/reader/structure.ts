@@ -307,7 +307,8 @@ export interface DocumentStructure {
  * @param structure - The reading the place is from.
  * @param place - Where something was found.
  */
-export const isFirstTime = ({ firstTimes }: DocumentStructure, { file, line, repeat = 0 }: Place): boolean => (firstTimes.get(file)?.[line - 1] ?? 0) === repeat;
+export const isFirstTime = ({ firstTimes }: DocumentStructure, { file, line, repeat = 0 }: Place): boolean =>
+  (firstTimes.get(file)?.[line - 1] ?? 0) === repeat;
 
 /** What the reader may still change of what it has noted. */
 export type Changeable<Item> = { -readonly [Key in keyof Item]: Item[Key] };

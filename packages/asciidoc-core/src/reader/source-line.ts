@@ -134,7 +134,8 @@ export class FileLines {
  */
 export const ownText = (text: string): string => ` ${text}`.slice(1);
 
-const areSameGaps = (one: readonly number[] = [], other: readonly number[] = []): boolean => one.length === other.length && one.every((gap, index) => gap === other[index]);
+const areSameGaps = (one: readonly number[] = [], other: readonly number[] = []): boolean =>
+  one.length === other.length && one.every((gap, index) => gap === other[index]);
 
 /**
  * Whether two lines are the same in all that is read from them.
@@ -145,7 +146,17 @@ const areSameGaps = (one: readonly number[] = [], other: readonly number[] = [])
  */
 export function isSameLine(one: SourceLine | null, other: SourceLine | null): boolean {
   if (one === other) return true;
-  if (one === null || other === null || one.text !== other.text || one.file !== other.file || one.repeat !== other.repeat || one.within !== other.within || one.isJoint !== other.isJoint) return false;
+  if (
+    one === null ||
+    other === null ||
+    one.text !== other.text ||
+    one.file !== other.file ||
+    one.repeat !== other.repeat ||
+    one.within !== other.within ||
+    one.isJoint !== other.isJoint
+  ) {
+    return false;
+  }
   // One the reader put in itself stands nowhere.
   if (one.file === null) return true;
   return one.number === other.number && one.from === other.from && one.span === other.span && one.added === other.added && areSameGaps(one.gaps, other.gaps);
@@ -201,7 +212,19 @@ export function partOf(line: SourceLine, start: number, end = line.text.length):
   const { file, number, repeat, span } = line;
   const text = line.text.slice(start, end);
   const own = { text, file, number, ...(repeat !== undefined && { repeat }) };
-  if (span !== undefined) return { ...own, from: line.from, span, ...(line.kept && { kept: { index: Math.max(0, line.kept.index - start), from: line.kept.from + Math.max(0, start - line.kept.index) } }) };
+  if (span !== undefined) {
+    return {
+      ...own,
+      from: line.from,
+      span,
+      ...(line.kept && {
+        kept: {
+          index: Math.max(0, line.kept.index - start),
+          from: line.kept.from + Math.max(0, start - line.kept.index),
+        },
+      }),
+    };
+  }
   const part = { ...own, from: offsetIn(line, start) };
   const added = Math.min(part.text.length, Math.max(0, (line.added ?? 0) - start));
   const gaps = line.gaps?.slice(gapsUpTo(line.gaps, start), gapsUpTo(line.gaps, end - 1)).map((gap) => gap - start) ?? [];
@@ -219,7 +242,15 @@ export function partOf(line: SourceLine, start: number, end = line.text.length):
 export function withText(line: SourceLine, text: string, end = line.text.length): SourceLine {
   const { file, number, from, repeat } = line;
   const { length } = line.text;
-  return { text, file, number, from, span: length, ...(repeat !== undefined && { repeat }), ...(end < length && { kept: { index: text.length - (length - end), from: offsetIn(line, end) } }) };
+  return {
+    text,
+    file,
+    number,
+    from,
+    span: length,
+    ...(repeat !== undefined && { repeat }),
+    ...(end < length && { kept: { index: text.length - (length - end), from: offsetIn(line, end) } }),
+  };
 }
 
 /** The end of some parts of a line that stands in the file as it is, and in one piece. */
