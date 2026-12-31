@@ -1,11 +1,12 @@
 import { NO_ANSWERS } from './conditions';
 import type { DocumentPart } from './document-parts';
 import { DocumentText } from './document-text';
-import { JudgedDocument, withoutShared, type OwnReading } from './own-readings';
+import { JudgedDocument, type OwnReading } from './own-readings';
+import { withoutShared } from './shared-parts';
 import { readPiecesInSteps, structureOf, type ReadPieces } from './pieces';
 import type { ReadOptions } from './read-options';
 import { skipsFrontMatter } from './reading-run';
-import type { KnownSteps } from './setting-readings';
+import type { KnownSteps } from './step-sources';
 import { heldBy } from './size-in-memory';
 import { inOneGo } from './steps';
 

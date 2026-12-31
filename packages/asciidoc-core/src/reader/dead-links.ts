@@ -4,9 +4,10 @@ import { isShown, kindIn } from './file-places';
 import { holdsDirectives } from './include-selection';
 import { EXTENSION, hashIn, idsWithValues, leadsToFile, referencesWritten, withValues } from './inline-ids';
 import { filesIncluded, NamesInSettings, type NamesOnPage } from './names-in-settings';
-import { placesIn, structureOfSteps, type JudgedDocument, type JudgedLines } from './own-readings';
+import { structureOfSteps, type JudgedDocument, type JudgedLines } from './own-readings';
+import { placesIn } from './shared-parts';
 import type { ReadOptions } from './read-options';
-import type { ReadingCost, SettingReading } from './setting-readings';
+import type { ReadingCost, SettingReading } from './setting-reading';
 import { linesOf } from './source-line';
 import type { StructureEvent } from './structure';
 

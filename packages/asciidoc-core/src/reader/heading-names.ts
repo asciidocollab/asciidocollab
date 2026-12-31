@@ -1,6 +1,6 @@
 import type { DocumentPart } from './document-parts';
 import type { SharedPieces } from './reading-way';
-import type { SettingReading } from './setting-readings';
+import type { SettingReading } from './setting-reading';
 import { firstThat, listsByKey } from './sorted';
 import type { HeadingEvent } from './structure';
 

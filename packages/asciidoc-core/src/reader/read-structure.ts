@@ -60,13 +60,14 @@ export const kindsIn = ({ lines }: DocumentStructure, file: string): readonly Li
 /**
  * Finds answers with which many regions are read at once.
  *
- * @param regions - The regions that wait.
+ * @param waiting - What each of the regions needs that wait, or each of some lines.
  * @returns What opens the first of them and all others that do not need an opposite answer.
  */
-export function needsTogether(regions: readonly Pick<SkippedRegion, 'needs'>[]): ConditionAnswers {
+export function needsTogether(waiting: Iterable<ConditionAnswers>): ConditionAnswers {
   const together = new Map<string, boolean | string>();
-  for (const { needs } of regions) {
-    if ([...needs].some(([name, answer]) => (together.get(name) ?? answer) !== answer)) continue;
+  for (const needs of waiting) {
+    const isOpposite = [...needs].some(([name, answer]) => (together.get(name) ?? answer) !== answer);
+    if (isOpposite) continue;
     for (const [name, answer] of needs) together.set(name, answer);
   }
   return together;
@@ -132,7 +133,8 @@ export function* readRegionsInSteps({ file, answers: start = NO_ANSWERS }: Pick<
   // Then on with as many of the regions left at once as go together, a few times, as those can have others in them.
   let last = first;
   for (let count = 0; count < MAX_READINGS_TOGETHER && linesRead <= MAX_LINES_READ_TOGETHER; count++) {
-    const needs = needsTogether(last.skippedRegions.filter((region) => mayHelp(region)));
+    const waiting = last.skippedRegions.filter((region) => mayHelp(region));
+    const needs = needsTogether(waiting.map((region) => region.needs));
     if (needs.size === 0) break;
     last = yield* read(new Map([...last.answers, ...needs]));
     add(last);

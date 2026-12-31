@@ -5,7 +5,7 @@ import { idsToFill, idsWithValues } from './inline-ids';
 import type { JudgedDocument } from './own-readings';
 import type { ReadOptions } from './read-options';
 import type { SharedPieces } from './reading-way';
-import type { SettingReading } from './setting-readings';
+import type { SettingReading } from './setting-reading';
 import { firstThat, numbersByName, type NumbersByName } from './sorted';
 import type { DocumentStructure } from './structure';
 

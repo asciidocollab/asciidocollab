@@ -16,7 +16,7 @@ import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { KnownReadings, Reading, ReadOptions } from './read-options';
 import { keyOf } from './read-structure';
 import { skipsFrontMatter } from './reading-run';
-import type { KnownSteps } from './setting-readings';
+import type { KnownSteps } from './step-sources';
 import type { SourceLine } from './source-line';
 import { ASKED_FOR_ID, nothingSpent } from './spent';
 import { inOneGo } from './steps';
