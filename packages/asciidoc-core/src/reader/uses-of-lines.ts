@@ -1,4 +1,6 @@
-import { ReadingUses, sureLinesOf, UseCollector, usesWritten, type FoundUse, type KindOfUse, type UsesByFile } from './found-uses';
+import { ReadingUses, sureLinesOf } from './reading-uses';
+import { UseCollector, type FoundUse, type KindOfUse, type UsesByFile } from './use-collector';
+import { usesWritten } from './uses-written';
 import type { FileTexts } from './ids-of-reading';
 import { linesWith } from './lines-wanted';
 import type { JudgedDocument } from './own-readings';
