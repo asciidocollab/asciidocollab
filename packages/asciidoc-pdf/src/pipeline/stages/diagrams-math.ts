@@ -375,8 +375,17 @@ interface BlockAttributes {
   readonly params: Record<string, string>;
 }
 
-/** What is in quotes, with the quotes. */
-const QUOTED_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/y;
+/** Where the quote that opens at `open` is closed, or `open` itself when it never is. A backslash escapes the next character. */
+function closingQuote(list: string, open: number): number {
+  for (let at = open + 1; at < list.length; at += 1) {
+    if (list[at] === '\\') {
+      at += 1;
+    } else if (list[at] === list[open]) {
+      return at;
+    }
+  }
+  return open;
+}
 
 /** The attributes of a list, without the blanks around them. Quotes hold a comma only where they begin a value, as in Asciidoctor. */
 function splitAttributes(list: string): string[] {
@@ -396,8 +405,7 @@ function splitAttributes(list: string): string[] {
       isBeginning = true;
       hasName = true;
     } else if (isBeginning && (character === '"' || character === "'")) {
-      QUOTED_RE.lastIndex = at;
-      at += (QUOTED_RE.exec(list)?.[0].length ?? 1) - 1;
+      at = closingQuote(list, at);
       isBeginning = false;
     } else if (character.trim() !== '') {
       isBeginning = false;

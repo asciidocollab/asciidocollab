@@ -1,12 +1,20 @@
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
 import { drawMermaid } from '@/workers/shims/mermaid-engine';
 
+/** The text between the tags. */
+function withoutTags(markup: string): string {
+  return markup
+    .split('<')
+    .map((piece, index) => (index === 0 ? piece : piece.slice(piece.indexOf('>') + 1)))
+    .join('');
+}
+
 /** What the real engine draws: the texts of the diagram, and how wide it is. */
 async function draw(source: string): Promise<{ texts: string[]; width: number; markup: string }> {
   const svg = await drawMermaid('test', source, buildPreviewMermaidConfig());
   const width = Number(/viewBox="\S+ \S+ (\S+)/.exec(svg)?.[1]);
   const texts = [...svg.matchAll(/<text\b[^>]*>([\S\s]*?)<\/text>/g)].map(([, text]) =>
-    text.replaceAll('</tspan><tspan', '</tspan> <tspan').replaceAll(/<[^>]*>/g, ''),
+    withoutTags(text.replaceAll('</tspan><tspan', '</tspan> <tspan')),
   );
   return { texts, width, markup: svg };
 }

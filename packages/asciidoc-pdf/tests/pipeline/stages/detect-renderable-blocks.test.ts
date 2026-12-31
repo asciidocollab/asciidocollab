@@ -186,6 +186,7 @@ describe('detectRenderableBlocks', () => {
     ['', 'mermaid,theme="{own}"', 'base'],
     ['', "mermaid,title=Bob's flow,theme=neo,alt=Ann's", 'neo'],
     ['', String.raw`mermaid,title="a \", b",theme=neo`, 'neo'],
+    ['', 'mermaid,title="never closed,theme=neo', 'neo'],
     ['[theme=forest]\n:foo: bar\n:!gone:\n', 'mermaid', 'forest'],
     ['[theme=forest]\n:foo: one \\\n  two\n', 'mermaid', 'forest'],
     ['[theme=forest]\n////\ntext\n[theme=neo]\n----\ncode\n----\n////\n', 'mermaid', 'forest'],
