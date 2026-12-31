@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import type { Diagnostic } from '@codemirror/lint';
+import { documentReading } from './document-reading';
 import { hasDictionary } from './spellcheck-languages';
 import { extractProseSegments, spanToDocumentRange } from './prose-segments';
 
@@ -144,7 +145,7 @@ export function asciidocSpellcheckSource(
     // offsets back to document offsets (a word reconstructed across dropped markup spans those
     // delimiters, so the underline includes them).
     const ignore = getIgnore();
-    for (const segment of extractProseSegments(tree, text, getDefinedAttributeNames?.())) {
+    for (const segment of extractProseSegments(tree, text, documentReading(view.state), getDefinedAttributeNames?.())) {
       // A placeholder noun stands for a construct, not a word the author wrote, and need not be in the
       // dictionary of the language being checked. A word that merely holds a built-in character
       // (`teh{apos}s`) is still the author's, so only a token lying wholly inside one is skipped.

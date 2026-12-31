@@ -1,4 +1,4 @@
-import { headerOf, themePathOf } from '@/lib/pdf/document-theme';
+import { headerOf, missingThemeOf, themePathOf } from '@/lib/pdf/document-theme';
 import { pdfOf } from './helpers/pdf-of';
 
 const FILES = ['main.adoc', 'b-theme.yml', 'a-theme.yml', 'themes/corp-theme.yml', 'themes/print.yaml'];
@@ -45,6 +45,21 @@ describe('the theme of a document', () => {
     ['= Book\nifdef::backend-html5[]\n:pdf-theme: b-theme.yml\nendif::[]\n', 'a-theme.yml'],
   ])('is what the header of the PDF says: %j', (main, path) => {
     expect(themePathOf(pdfOf({ 'main.adoc': main }).header, FILES)).toBe(path);
+  });
+});
+
+describe('a theme that is not there', () => {
+  it.each([
+    ['a file that the project does not have', { 'pdf-theme': 'gone-theme.yml' }, 'gone-theme.yml'],
+    ['a name that does not come with the engine', { 'pdf-theme': 'corp' }, 'corp'],
+    ['a name that the folder of the themes does not have', { 'pdf-theme': 'default', 'pdf-themesdir': 'themes' }, 'default'],
+    ['a file outside of the project', { 'pdf-theme': '../a-theme.yml' }, '../a-theme.yml'],
+    ['none, for a file of the project', { 'pdf-theme': 'b-theme.yml' }, undefined],
+    ['none, for one that comes with the engine', { 'pdf-theme': 'default-sans' }, undefined],
+    ['none, where the document leaves the choice', { 'pdf-theme': '' }, undefined],
+    ['none, where the document wants no theme', {}, undefined],
+  ])('is %s', (_what, header, name) => {
+    expect(missingThemeOf(new Map(Object.entries(header)), FILES)).toBe(name);
   });
 });
 

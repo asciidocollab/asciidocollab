@@ -32,7 +32,7 @@ export { RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES, renderGat
 export { readsAsUri, startsLikeUriScheme } from './uri-target';
 export { mermaidSettings, renderedLines, type MermaidBlock, type MermaidSettings } from './mermaid-settings';
 export { readMermaidConfig } from './mermaid-config';
-export { hasMeaningOfItsOwn } from './known-attributes';
+export { countsOnlyInHeader, hasMeaningOfItsOwn } from './known-attributes';
 export { isThemeFilePath, themeFilePaths, THEME_FILENAME_CONVENTION } from './theme-file';
 export { singleLineConditional } from './conditional-regions';
 // The reference/symbol/include-graph extraction engine (its own barrel + concern sub-modules).

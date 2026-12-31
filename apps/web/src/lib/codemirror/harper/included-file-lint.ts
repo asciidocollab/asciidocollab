@@ -1,4 +1,5 @@
 import type { Tree } from '@lezer/common';
+import { hasSameProse, type FileReading } from '../file-reading';
 import { extractProseSegments, spanToDocumentRange, type ProseSegment } from '../prose-segments';
 import { categoryForLintKind, type GrammarCategory } from './category-colors';
 import { isReportableLint } from './lint-to-diagnostic';
@@ -74,6 +75,13 @@ export interface IncludedFileLintRun {
    * @returns The ignored issues of that file.
    */
   readonly getIgnoredIssues?: (fileId: string) => readonly IgnoredIssue[] | undefined;
+  /**
+   * Says what the lines of a file are in the document around it.
+   *
+   * @param file - One of those to check.
+   * @returns Which of them are no prose, or null once the pass should stop.
+   */
+  readonly readLines: (file: IncludedFile) => Promise<FileReading | null>;
   /** Returns true once the pass should stop (the scope changed, or the editor unmounted). */
   readonly isCancelled?: () => boolean;
   /** Awaited between files so a large include tree never blocks the UI in one go. */
@@ -117,6 +125,8 @@ interface ParsedFile {
   readonly content: string;
   /** The include tree's attribute names the segments were computed with. */
   readonly names: ReadonlySet<string> | undefined;
+  /** What its lines were then: a fence in a file above can change that. */
+  readonly reading: FileReading;
   /** The file's prose segments. */
   readonly segments: ProseSegment[];
   /** Offset of the first character of each line, ascending (index 0 is line 1). */
@@ -167,7 +177,7 @@ function defaultYieldToUi(): Promise<void> {
 
 /**
  * Create the cross-file checker. The returned linter memoizes each file's parse against its exact
- * content, so re-checking an unchanged include tree costs a map lookup per file instead of a full
+ * content, so re-checking an unchanged include tree costs a look at the kept readings per file instead of a full
  * re-parse — which is what makes it affordable to re-run the pass whenever the tree changes.
  *
  * @param options - The parse function to derive prose with.
@@ -176,15 +186,16 @@ function defaultYieldToUi(): Promise<void> {
 export function createIncludedFileLinter(options: IncludedFileLinterOptions): IncludedFileLinter {
   const parsed = new Map<string, ParsedFile>();
 
-  /** Return a file's prose segments and line index, parsing (and caching) only when the content changed. */
-  function parseFile(file: IncludedFile): ParsedFile {
+  /** Return a file's prose segments and line index, parsing (and caching) only when something of it changed. */
+  function parseFile(file: IncludedFile, reading: FileReading): ParsedFile {
     const cached = parsed.get(file.path);
     const names = options.getDefinedAttributeNames?.();
-    if (cached && cached.content === file.content && cached.names === names) return cached;
+    if (cached && cached.content === file.content && cached.names === names && hasSameProse(cached.reading, reading)) return cached;
     const entry: ParsedFile = {
       content: file.content,
       names,
-      segments: extractProseSegments(options.parse(file.content), file.content, names),
+      reading,
+      segments: extractProseSegments(options.parse(file.content), file.content, reading, names),
       lineStarts: computeLineStarts(file.content),
     };
     parsed.set(file.path, entry);
@@ -201,7 +212,9 @@ export function createIncludedFileLinter(options: IncludedFileLinterOptions): In
       const yieldToUi = run.yieldToUi ?? defaultYieldToUi;
       for (const file of files) {
         if (run.isCancelled?.()) return { issues, completed: false };
-        const { segments, lineStarts } = parseFile(file);
+        const reading = await run.readLines(file);
+        if (reading === null) return { issues, completed: false };
+        const { segments, lineStarts } = parseFile(file, reading);
         if (segments.length === 0) continue;
         const ignored = run.getIgnoredIssues?.(file.fileId);
         const results = await run.client.lint(

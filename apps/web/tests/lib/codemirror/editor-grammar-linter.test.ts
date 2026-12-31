@@ -22,6 +22,8 @@ import {
 } from '@/lib/codemirror/harper/harper-worker-client';
 import type { EngineLint, HarperEngine } from '@/lib/codemirror/harper/harper-engine';
 import type { IgnoredIssue } from '@/lib/codemirror/harper/ignored-issue';
+import { documentReadingField, projectIndexFacet, refreshDocumentReadingEffect } from '@/lib/codemirror/document-reading';
+import { projectOf } from './helpers/project-of';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
@@ -80,6 +82,27 @@ describe('grammar lint refresh', () => {
   test('dispatching the refresh effect re-runs the lint source without a document change', () => {
     view.dispatch({ effects: grammarRefreshEffect.of(null) });
     jest.advanceTimersByTime(PAST_THE_DEBOUNCE_MS);
+    expect(runs).toBe(1);
+  });
+
+  test('a line that turns out to be no code re-runs the lint source', () => {
+    view.destroy();
+    let isInBook = true;
+    const index = projectOf({ 'book.adoc': '[listing]\ninclude::open.adoc[]\n', 'open.adoc': 'The wrold turns.\n' }, { open: 'open.adoc' });
+    view = new EditorView({
+      state: EditorState.create({
+        doc: 'The wrold turns.\n',
+        extensions: [langExtension, projectIndexFacet.of(() => (isInBook ? index : null)), documentReadingField, createGrammarLinter(countingDeps(() => { runs += 1; }))],
+      }),
+    });
+    forceLinting(view);
+    runs = 0;
+    view.dispatch({ effects: refreshDocumentReadingEffect.of(null) });
+    forceLinting(view);
+    expect(runs).toBe(0);
+    isInBook = false;
+    view.dispatch({ effects: refreshDocumentReadingEffect.of(null) });
+    forceLinting(view);
     expect(runs).toBe(1);
   });
 

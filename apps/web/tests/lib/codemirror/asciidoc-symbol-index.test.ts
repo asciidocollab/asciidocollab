@@ -47,7 +47,7 @@ describe('buildProjectSymbolIndex', () => {
     const content = Array.from({ length: 200_000 }, (_, index) => `[[a${index}]]{a}`).join('\n');
     const index = indexOf('main', (id) => (id === 'main' ? content : null), resolveInclude);
     expect(index.resolveXref('a199999')).toMatchObject({ kind: 'anchor' });
-    expect(inOneGo(index.book.referencesInSteps('main', content))).toHaveLength(200_000);
+    expect(inOneGo(index.book.attributesInSteps({ file: 'main', content }))).toHaveLength(200_000);
   });
 
   test('has no title of a table row that the page drops, as no link leads there', () => {

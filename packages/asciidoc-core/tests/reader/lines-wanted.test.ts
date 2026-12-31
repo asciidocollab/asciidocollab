@@ -71,7 +71,8 @@ describe('the lines that are worth a reading of their own', () => {
 
 describe('a document that is made for the page and for a PDF', () => {
   const RENDER = { backend: 'html5', 'backend-html5': '', basebackend: 'html', 'basebackend-html': '' };
-  const hasSameFiles = (text: string, files?: Record<string, string>): boolean => new DocumentReadings(text, optionsFor({ attributes: RENDER, files })).hasSameFilesFor(differsByRender);
+  const readingsOf = (text: string, files?: Record<string, string>, before?: DocumentReadings): DocumentReadings => new DocumentReadings(text, optionsFor({ attributes: RENDER, files }), before);
+  const hasSameFiles = (text: string, files?: Record<string, string>): boolean => readingsOf(text, files).hasSameFilesFor(differsByRender);
 
   test.each([
     ['no word of either', 'Text\n\n== Title'],
@@ -100,6 +101,15 @@ describe('a document that is made for the page and for a PDF', () => {
     ['its name in a condition', 'ifeval::["{backend}" == "pdf"]\n== Print\nendif::[]\n'],
   ])('is read for both of them with %s', (_, text) => {
     expect(hasSameFiles(`${text}\n`, { 'a.adoc': 'a' })).toBe(false);
+  });
+
+  test('is judged by what is new in it, where this is known of the text before', () => {
+    const chapters = Array.from({ length: 40 }, (_, index) => `== Title ${index}\n\n${'Text\n\n'.repeat(30)}`).join('');
+    const before = readingsOf(`ifdef::backend-pdf[]\n:a: b\nendif::[]\n\n${chapters}`);
+    expect(before.hasSameFilesFor(differsByRender)).toBe(false);
+    const answers = ['More', '== Title', 'ifdef::backend-pdf[]\nPrint\nendif::[]', 'ifdef::backend-pdf[]\n== Print\nendif::[]', 'For {backend}']
+      .map((typed) => readingsOf(`ifdef::backend-pdf[]\n:a: b\nendif::[]\n\n${chapters}${typed}\n`, {}, before).hasSameFilesFor(differsByRender, before));
+    expect(answers).toEqual([true, true, true, false, false]);
   });
 
   test('is judged by the text of the file that has the condition', () => {

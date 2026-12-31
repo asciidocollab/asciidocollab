@@ -145,6 +145,7 @@ export interface Diagnostic {
     | 'unknown-xref'
     | 'duplicate-id'
     | 'undefined-attribute'
+    | 'attribute-without-effect'
     | 'unresolved-include';
 }
 

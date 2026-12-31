@@ -1,4 +1,5 @@
 import { themeFilePaths } from '@asciidocollab/asciidoc-core';
+import { BUNDLED_THEMES } from '@asciidocollab/shared/theme';
 import { resolveSandboxedPath } from '@/lib/asciidoc/sandbox-path';
 
 /** How the name of a file ends. Asciidoctor PDF takes any other name for that of a theme. */
@@ -26,6 +27,19 @@ export function themePathOf(header: ReadonlyMap<string, string>, paths: readonly
   const file = THEME_FILE.test(name) ? name : `${name}-theme.yml`;
   const path = resolveSandboxedPath('', folder && !DOCUMENT_FOLDER.test(file) ? `${folder}/${file}` : file.replace(DOCUMENT_FOLDER, ''));
   return path.ok && paths.includes(path.path) ? path.path : undefined;
+}
+
+/**
+ * Finds the theme a document asks for in vain. Asciidoctor PDF takes its default one then.
+ *
+ * @param header - The attributes at the end of the header.
+ * @param paths - All files of the project.
+ * @returns The name of the theme as the document has it, or undefined where the theme is there or none is asked for.
+ */
+export function missingThemeOf(header: ReadonlyMap<string, string>, paths: readonly string[]): string | undefined {
+  const name = header.get('pdf-theme')?.trim();
+  if (name === undefined || name === '' || themePathOf(header, paths) !== undefined) return undefined;
+  return BUNDLED_THEMES.has(name) && !header.has('pdf-themesdir') ? undefined : name;
 }
 
 /**

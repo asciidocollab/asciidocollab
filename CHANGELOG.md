@@ -70,6 +70,12 @@ The preview differs from that of an older source build:
 - `:pdf-theme:` in the header of a document can name a theme by its path (`themes/corp-theme.yml`), and `pdf-themesdir`
   is obeyed. The PDF of a document whose theme does not exist still has the default theme, but the export and the
   preview now say so.
+- The editor shows each attribute with the value it has on the page at its line, and marks it as known only where text
+  shows it. Where one has no value, a warning or a hint says why: it is set further down, a later chapter sets it, it
+  needs a condition, or only the PDF has a value there. A setting below the header that counts only in the header
+  (`:toc:`, `:doctype:`) gets a hint.
+- The spelling and grammar checks leave out what the document does not show as text, also where an include or a
+  condition decides about it.
 - The PDF finds the pictures of a chapter that sets its own picture folder, or whose names hold an attribute with a
   different value in each chapter.
 - The preview of a chapter tells apart what a condition sees and what the text sees, so an attribute set inside a

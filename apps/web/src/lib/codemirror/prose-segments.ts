@@ -1,8 +1,8 @@
 import type { SyntaxNode, SyntaxNodeRef, Tree } from '@lezer/common';
 import { footnoteTextRange, isQuotedDataCell, labelRange } from './asciidoc-inline-nesting';
 import { dataCellTextRange } from './asciidoc-data-table';
-import { attributeEntryLineRanges, builtInCharacterAttribute, verbatimRanges } from '@asciidocollab/asciidoc-core';
-import { isRevisionLineText } from './asciidoc-block-token-helpers';
+import { builtInCharacterAttribute } from '@asciidocollab/asciidoc-core';
+import { NOTHING_READ, type FileReading } from './file-reading';
 
 /**
  * Prose extraction + offset mapping — the shared "what is prose" model reused by both the nspell
@@ -11,8 +11,7 @@ import { isRevisionLineText } from './asciidoc-block-token-helpers';
  *
  * This module owns the single authority for the classification (verbatim blocks, macros, attributes,
  * URLs, role-span markup, header metadata) via the KEEP/DROP/BOUNDARY logic — by syntax-tree node
- * name, plus one construct the tree cannot answer for, which is excluded by POSITION instead (the
- * attribute entries a header paragraph absorbs when the byline is declined). The one addition grammar
+ * name, plus the lines that the reading of the document knows to be no prose. The one addition grammar
  * needs over spelling is **segmentation at block boundaries** —
  * each contiguous prose block is its own segment, so grammar rules never see the end of one paragraph
  * glued to the start of the next across a skipped code block (which would manufacture false positives).
@@ -78,11 +77,11 @@ const DATA_CELL_NODES = new Set([
   'DataCell', 'HeaderDataCell', 'HeaderStyleDataCell', 'StrongDataCell', 'EmphasisDataCell', 'AsciidocDataCell',
 ]);
 
-/** The name an attribute entry line sets or unsets (`:name: value`, `:name!:`, `:!name:`). */
-const ATTRIBUTE_ENTRY_NAME_RE = /^:!?([A-Za-z0-9][\w-]*)!?:/gm;
-
-// No attribute names defined outside the text.
 const NO_NAMES: ReadonlySet<string> = new Set();
+
+const LINE_BREAK = /\r\n|\n|\r/;
+
+type LinesOfProse = Pick<FileReading, 'uses' | 'noProse'>;
 
 /** Inline formatting whose delimiters are markup and whose text is prose. */
 const INLINE_FORMAT_MARKS: Readonly<Record<string, string>> = {
@@ -285,14 +284,14 @@ function passedTags(source: string): number | null {
 }
 
 /** Classify every document character as KEEP (prose), DROP (removed markup), or BOUNDARY (skipped). */
-function classify(tree: Tree | SyntaxNode, text: string, definedElsewhere: ReadonlySet<string>): Classification {
+function classify(tree: Tree | SyntaxNode, text: string, { uses, noProse }: LinesOfProse, definedElsewhere: ReadonlySet<string>): Classification {
   const cls = new Uint8Array(text.length); // 0 = KEEP by default
   const segmentStarts = new Map<number, boolean>();
   const placeholderEnds = new Map<number, number>();
   const blockPlaceholders = new Set<number>();
   const substitutions = new Map<number, { end: number; text: string }>();
   const footnotes: Footnote[] = [];
-  const redefined = new Set([...definedElsewhere, ...Array.from(text.matchAll(ATTRIBUTE_ENTRY_NAME_RE), (match) => match[1].toLowerCase())]);
+  const redefined = new Set([...definedElsewhere, ...uses.flatMap(({ kind, name }) => (kind === 'definition' ? [name.toLowerCase()] : []))]);
   const resumedParagraphs = new Set<number>();
   const startSegment = (offset: number, fragment: boolean): void => {
     segmentStarts.set(offset, (segmentStarts.get(offset) ?? false) || fragment);
@@ -542,123 +541,29 @@ function classify(tree: Tree | SyntaxNode, text: string, definedElsewhere: Reado
   };
   tree.cursor().iterate(visit);
 
-  // Verbatim regions (listing / literal / passthrough / comment blocks, fences included, plus `//`
-  // line comments) are code samples, never prose. The node rules above already skip a TOP-LEVEL
-  // `ListingBlock`, but the grammar models every delimited block's body as flat raw lines, so a
-  // listing NESTED inside an example/sidebar/quote/admonition block produces no node at all and its
-  // code would be spell- and grammar-checked as the outer block's prose — false positives on a very
-  // common AsciiDoc shape, and ones the author cannot act on. `verbatimRanges` answers this from the
-  // text, matching each fence to the delimiter that opened it, and is the SAME authority the preview
-  // and reference-extraction layers use to decide what is a code sample.
-  for (const { from, to } of verbatimRanges(text)) {
-    for (let index = from; index < Math.min(to, text.length); index++) cls[index] = BOUNDARY;
-  }
-
-  // Attribute entries (`:toc: left`, `:product-name: AsciiDoCollab`, `:sectnums!:`, a `\`-wrapped
-  // value) are configuration, not writing: the name is an AsciiDoc syntax identifier and the value is
-  // overwhelmingly a token, path, version, or brand word. At a block boundary they parse as
-  // `AttributeEntry` and are already skipped by node.
-  //
-  // Restricted to the DOCUMENT HEADER, and only as a safety net for it. Elsewhere an attribute-shaped
-  // line is NOT an attribute entry: Asciidoctor recognises entries only at a block boundary, so
-  // `:note: the ratio was mesured wrong` sitting inside a paragraph is ordinary prose — and the
-  // tokenizer agrees, parsing it as paragraph continuation. Masking it document-wide silently dropped
-  // that line from checking, hiding real typos in real sentences, which is a worse failure than the
-  // false positives this exists to prevent. In the header the risk is the other way round: the byline
-  // predicates are deliberately conservative, and a declined author line reopens the paragraph
-  // absorption that swallows every entry under it, so the net stays.
-  const entryRanges = attributeEntryLineRanges(text);
-  const headerEnd = documentHeaderEnd(text, entryRanges);
-  for (const { from, to } of entryRanges) {
-    if (from >= headerEnd) break; // ranges are ascending — past the header, nothing else qualifies
-    for (let index = from; index < Math.min(to, text.length); index++) cls[index] = BOUNDARY;
-  }
+  // Code samples, comments and attribute entries are no writing. The node rules above skip most of them, but the body
+  // of a block is flat raw lines in the tree, so that a listing inside an example has no node, nor has an entry below a
+  // byline that the tokenizer takes for a paragraph. The reading of the document knows what each line is, as Asciidoctor
+  // has it: `:note: …` within a paragraph is a sentence and stays.
+  for (const { from, to } of rangesOfLines(text, noProse)) cls.fill(BOUNDARY, from, to);
   return { cls, segmentStarts, placeholderEnds, blockPlaceholders, footnotes, substitutions };
 }
 
-/**
- * Offset at which the AsciiDoc document header ends. Everything from there on is body, where a
- * construct is only a construct at a block boundary and the syntax tree is the authority.
- *
- * A header exists only when the document reaches a level-0 title (`= `) across nothing but the lines
- * Asciidoctor lets precede one — blank lines, comment lines, attribute entries and block-attribute
- * lines, the same set `blockContext`'s HEADER_START admits. It is the only shape in which the byline
- * can absorb the entries beneath it. Without such a title, there is no header and the answer is 0: a
- * document that opens with prose or a list has none, so an attribute-shaped line anywhere in it is
- * body text. Requiring the title on line ONE was the earlier bug: a licence comment or a stray leading
- * newline turned the safety net off for exactly the documents that carry a full header.
- *
- * The walk mirrors Asciidoctor's `parse_header_metadata` (parser.rb), which is what decides whether a
- * line renders as configuration or as writing: attribute entries (comment lines discarded with them)
- * are consumed BEFORE the author line, again BETWEEN the author and revision lines, and again after —
- * and the author line itself is read UNCONDITIONALLY, whatever its shape, while the revision line is
- * taken only if it matches. So the header is
- * `title, entry*, [any one line], entry*, [revision], entry*`, and it ends at the first line that
- * sequence does not reach.
- *
- * Mirroring it (rather than requiring the byline to sit directly under the title, as the GRAMMAR does)
- * is what keeps the mask a working safety net: with `= T\n:a: 1\nJoao Leal\n:b: 2\n\nBody.` the
- * tokenizer declines the byline — an entry precedes it — so `Joao Leal` opens a paragraph that absorbs
- * `:b: 2`, no `AttributeEntry` node is emitted for it, and stopping the header at the declined byline
- * left that entry to be spell-checked as prose. Stopping at the first BLANK line is the other failure:
- * a header that ends at a body line (`= T\nAda Zyxwv\nv1.0\nBody line.\n:note: a real sentence`) would
- * mask the `:note:` paragraph continuation under it, hiding a genuine typo.
- *
- * @param text - The full document text.
- * @param entryRanges - The document's attribute-entry spans, ascending (each starts at a line start
- *   and covers any `\`-continuation lines), so the walk agrees with the mask that uses them.
- * @returns The exclusive end offset of the header region (0 when the document has no header).
- */
-function documentHeaderEnd(text: string, entryRanges: ReadonlyArray<{ from: number; to: number }>): number {
-  const entryEnds = new Map(entryRanges.map(({ from, to }) => [from, to]));
-  const lineEndAt = (start: number): number => {
-    const nextBreak = text.indexOf('\n', start);
-    return nextBreak === -1 ? text.length : nextBreak;
-  };
-  const nextLineAt = (start: number): number => Math.min(lineEndAt(start) + 1, text.length);
-  /** Advance over the run of attribute entries and comment lines Asciidoctor consumes at this point. */
-  const skipEntriesAndComments = (start: number): number => {
-    let position = start;
-    while (position < text.length) {
-      const entryEnd = entryEnds.get(position);
-      if (entryEnd !== undefined) {
-        position = Math.min(entryEnd, text.length); // an entry owns its `\`-continuation lines
-        continue;
-      }
-      if (!text.startsWith('//', position)) return position;
-      position = nextLineAt(position);
-    }
-    return position;
-  };
-  /** True at the end of the document or on a blank line, both of which close the header. */
-  const isBlankAt = (position: number): boolean =>
-    position >= text.length || text.slice(position, lineEndAt(position)).trim() === '';
-
-  // Find the document title across the lines that may precede it. `==`+ is a section heading, not a
-  // level-0 title, so require exactly one `=`; anything that is not blank, a comment, an entry or a
-  // block-attribute line is body, and a body line before the title means the document has no header.
-  // A block TITLE (`.Caption`) is body here for the same reason it is in the context tracker:
-  // Asciidoctor abandons header parsing when one sits above the doctitle.
-  let titleStart = 0;
-  for (;;) {
-    titleStart = skipEntriesAndComments(titleStart);
-    if (titleStart >= text.length) return 0;
-    const line = text.slice(titleStart, lineEndAt(titleStart));
-    if (/^=[ \t]/.test(line)) break;
-    // Blank and block-attribute lines are transparent above the title; anything else ends the search.
-    if (line.trim() !== '' && !/^\[.*\][ \t]*$/.test(line)) return 0;
-    titleStart = nextLineAt(titleStart);
+/** Where runs of lines stand, each without the break behind its last line. */
+function rangesOfLines(text: string, numbers: ReadonlySet<number>): Array<{ from: number; to: number }> {
+  const ranges: Array<{ from: number; to: number }> = [];
+  if (numbers.size === 0) return ranges;
+  let from = 0;
+  let isInRun = false;
+  for (const [index, line] of text.split(LINE_BREAK).entries()) {
+    const to = from + line.length;
+    const run = isInRun ? ranges.at(-1) : undefined;
+    isInRun = numbers.has(index + 1);
+    if (isInRun && run !== undefined) run.to = to;
+    else if (isInRun) ranges.push({ from, to });
+    from = to + (text.startsWith('\r\n', to) ? 2 : 1);
   }
-  const firstBreak = text.indexOf('\n', titleStart);
-  if (firstBreak === -1) return text.length; // a title and nothing else
-
-  let position = skipEntriesAndComments(firstBreak + 1);
-  if (isBlankAt(position)) return position;
-  position = skipEntriesAndComments(nextLineAt(position)); // the author line, whatever it says
-  if (!isBlankAt(position) && isRevisionLineText(text.slice(position, lineEndAt(position)))) {
-    position = skipEntriesAndComments(nextLineAt(position));
-  }
-  return position;
+  return ranges;
 }
 
 /** True for a letter or digit, which glues onto an adjacent placeholder as part of one word. */
@@ -719,6 +624,7 @@ function isSpace(char: string): boolean {
  *
  * @param tree - The document's syntax tree, or the node to extract from.
  * @param text - The full document text.
+ * @param reading - Which of its lines are no prose, and the attributes it sets; by default the tree alone decides.
  * @param definedElsewhere - Lowercase attribute names the include tree defines; a built-in one among
  *   them no longer reads as its built-in value.
  * @returns The segments in document order.
@@ -726,9 +632,10 @@ function isSpace(char: string): boolean {
 export function extractProseSegments(
   tree: Tree | SyntaxNode,
   text: string,
+  reading: LinesOfProse = NOTHING_READ,
   definedElsewhere: ReadonlySet<string> = NO_NAMES,
 ): ProseSegment[] {
-  const classification = classify(tree, text, definedElsewhere);
+  const classification = classify(tree, text, reading, definedElsewhere);
   const { footnotes } = classification;
   if (footnotes.length === 0) return segmentsBetween(text, classification, 0, text.length);
   // The sentence around a footnote reads on past it, and the footnote's text is read on its own.

@@ -15,6 +15,8 @@
 
 /** What kind of appearance problem was found. */
 export type AppearanceDiagnosticCode =
+  /** The document asks for a theme that is not there, so the page has the default one. */
+  | 'theme-missing'
   /** The theme document could not be read at all, so none of it was applied. */
   | 'theme-unparseable'
   /** One value did not match what its key accepts, so that key alone fell back to its default. */
@@ -84,7 +86,7 @@ export interface AppearanceDiagnostic {
    * exception cannot tell a second exception from a leak.
    */
   readonly themeKey?: string;
-  /** What the problem is about: the theme document's path, or a font family name. */
+  /** What the problem is about: the theme document's path, the name of a theme that is not there, or a font family name. */
   readonly resource: string;
   /** Where it was found, where that is known — this is what a reveal-in-editor control needs. */
   readonly location?: AppearanceLocation;

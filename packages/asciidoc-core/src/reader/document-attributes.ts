@@ -339,7 +339,8 @@ export function withAnswers(attributes: ReadonlyMap<string, string>, answers: Co
 export class DocumentAttributes implements ValuesInPdf {
   /** The counts of locked attributes, which go on although the attributes stay as they are. */
   private lockedCounts = new AttributeValues();
-  private isInHeader = true;
+  /** Whether the header of the document goes on. */
+  isInHeader = true;
   /** For the attributes the text sees, what it starts with. */
   private body: TextBody | null = null;
   private currentDoctype: string;

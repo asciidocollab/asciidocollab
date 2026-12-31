@@ -1,5 +1,6 @@
 import { DocumentReadings } from '@asciidocollab/asciidoc-core';
 import { inOneGo } from '@/lib/steps';
+import { diagnosticsInSteps } from '@/lib/codemirror/asciidoc-diagnostics';
 import { projectSymbolIndexInSteps, type IndexedProject, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { FileReading } from '@/lib/codemirror/file-reading';
 import { projectOf } from './helpers/project-of';
@@ -87,6 +88,14 @@ describe('the titles of a file as its document has them', () => {
   });
 });
 
+describe('lines that an include does not take', () => {
+  it('are what they are in the file by itself, in the order of the file', () => {
+    const index = projectOf({ [MAIN]: 'include::c.adoc[tag=t]', [CHAPTER]: '{one}\n\n----\ncode\n----\n\n// tag::t[]\n{two}\n\n////\nnote\n////\n// end::t[]\n\n{three}\n' });
+    const { uses, noProse } = readingOf(index, CHAPTER);
+    expect([uses.map(({ name }) => name), [...noProse].toSorted((one, other) => one - other)]).toEqual([['one', 'two', 'three'], [3, 4, 5, 7, 10, 11, 12, 13]]);
+  });
+});
+
 describe('lines that a condition leaves out', () => {
   it('are read with what the condition needs, and only them', () => {
     const index = projectOf({ [MAIN]: 'ifdef::web,print[]\nifndef::web[]\n== Print only\nendif::[]\nendif::[]\n\n== All' });
@@ -107,6 +116,13 @@ describe('lines that a condition leaves out', () => {
     const index = projectOf({ [MAIN]: `ifdef::more[]\n${include}\nendif::[]`, [CHAPTER]: '== More' });
     expect(titlesIn(index, CHAPTER)).toEqual(['1 h2 _more']);
     expect(titlesIn(index, CHAPTER, '== More of it\n\n=== Part')).toEqual(['1 h2 _more_of_it', '3 h3 _part']);
+  });
+
+  it.each([[MAIN, 2], [CHAPTER, 3], ['other.adoc', 1]])('are the same in the text that was indexed: %s', (file, count) => {
+    const index = projectOf({ [MAIN]: '== Main\n\ninclude::c.adoc[tag=t]\n\nifdef::x[]\n== More\nendif::[]', [CHAPTER]: '== Not taken\n\n// tag::t[]\n== In\n\nifdef::x[]\n== Left out\nendif::[]\n// end::t[]', 'other.adoc': '== Other' });
+    const indexed = inOneGo(index.book.linesAsIndexedInSteps(file));
+    expect(indexed.titles).toHaveLength(count);
+    expect(indexed).toEqual(readingOf(index, file));
   });
 
   it('are said first without what their conditions need, while that is still to come', () => {
@@ -181,6 +197,16 @@ describe('the outline of the whole document', () => {
     expect(linesOf(index, MAIN)?.map(([, title]) => title)).toEqual(['Guide', 'Start']);
   });
 
+  it.each([
+    ['a title for it alone', '== Start\n\nifdef::backend-pdf[]\n== Print\nendif::[]', ['Guide', 'Start', 'Print', 'End']],
+    ['a title that shows the format', '== Start for {backend}', ['Guide', 'Start for pdf', 'End']],
+    ['a text for it alone', '== Start\n\nifdef::backend-pdf[]\nPrint\nendif::[]', ['Guide', 'Start', 'End']],
+  ])('is another one for the PDF as soon as somebody has typed %s', (_, typed, titles) => {
+    const { book } = projectOf({ [MAIN]: `= Guide\n\nifdef::backend-pdf[]\nText\nendif::[]\n\n${include}\n\n== End`, [CHAPTER]: '== Start' });
+    expect(book.outline(CHAPTER, typed, true)?.map(({ title }) => title)).toEqual(titles);
+    expect(book.outline(CHAPTER, '== Start', true)?.map(({ title }) => title)).toEqual(['Guide', 'Start', 'End']);
+  });
+
   it('is none for a file that the document does not have', () => {
     expect(linesOf(projectOf(files), 'other.adoc')).toBeUndefined();
   });
@@ -195,8 +221,8 @@ describe('the levels that are written in a file', () => {
 
 /** The files of the page and those of the PDF. */
 const filesOf = (files: Record<string, string>, attributes?: Record<string, string>) => {
-  const { filesOnPage, filesInPdf } = projectOf(files, { attributes }).book;
-  return { page: filesOnPage.files, pdf: filesInPdf.files };
+  const { page, pdf } = projectOf(files, { attributes }).book.filesByFormat;
+  return { page: page.files, pdf: pdf.files };
 };
 
 describe('the files a document is made of', () => {
@@ -228,6 +254,8 @@ describe('the files a document is made of', () => {
   test('takes a chapter that is only text in the PDF for a text, and one that is only shown as it is written not', () => {
     const { book } = projectOf({ [MAIN]: `${include}\n\n----\ninclude::d.adoc[]\n----\n`, [CHAPTER]: 'ifdef::backend-pdf[]\nFor print\nendif::[]\n', 'd.adoc': 'a' });
     expect(inOneGo(book.pdfInSteps()).verbatimPaths).toEqual(['d.adoc']);
+    const inExample = { [MAIN]: `====\n${include}\n====\n`, [CHAPTER]: 'ifdef::backend-pdf[]\nFor print\nendif::[]\n' };
+    expect(inOneGo(projectOf(inExample).book.pdfInSteps()).verbatimPaths).toEqual([]);
   });
 });
 
@@ -292,6 +320,9 @@ describe('an image of the open file', () => {
 
 const chapter = (index: number): string => `:x: ${index}\n\n== Part\n\n${'Text\n\n'.repeat(20)}ifdef::draft[]\nDraft\n\nendif::[]\n\nimage::a{x}.png[]\n`;
 
+/** One of them with a folder and an image written below. */
+const withFolder = (key: string): string => `${chapter(50)}\n:imagesdir: p${key}\n\nimage::a`;
+
 /** How many lines all readings have read together from which somebody has asked for uses. */
 function linesReadBy(work: () => void): number {
   const asked = jest.spyOn(DocumentReadings.prototype, 'usesOfLinesInSteps');
@@ -352,6 +383,39 @@ describe('the work in a long book', () => {
     expect(linesReadBy(() => type(`${book[file]}\nimage::a`))).toBeLessThan(500);
   });
 
+  test('for the folder of an image is that down to the end of its file, and all else still knows what is below', () => {
+    const file = 'c50.adoc';
+    const { book: made } = projectOf(book, { open: file });
+    const folderWith = (key: string): string => inOneGo(made.imageInSteps({ file, content: withFolder(key) }, { at: withFolder(key).length - 8, target: 'a', isInline: false })).folder;
+    expect(folderWith('')).toBe('p');
+    expect(linesReadBy(() => folderWith('q'))).toBeLessThan(500);
+    const usesWith = (key: string): void => void inOneGo(made.attributesInSteps({ file, content: `${chapter(50)}\n${key}` }));
+    usesWith('A');
+    folderWith('r');
+    expect(linesReadBy(() => usesWith('An'))).toBeLessThan(500);
+  });
+
+  test('for the index is that for the document, where its conditions leave out nothing with a name', () => {
+    const { book: made } = projectOf(book);
+    const lines = Object.values(book).reduce((sum, text) => sum + text.split('\n').length, 0);
+    expect(made.indexed.linesRead).toBeLessThan(1.1 * lines);
+  });
+
+  test('for the reason why a name has no value is that for each file that sets it, with a pause between them', () => {
+    const files = Object.fromEntries(names.map((name, index) => [name, `ifdef::q${index}[]\n:own: 1\nendif::[]\n\n${chapter(index)}`]));
+    const content = `${names.map((name) => `include::${name}[]\n\n`).join('')}{own}\n`;
+    const index = projectOf({ [MAIN]: content, ...files });
+    const before = index.book.indexed.linesRead;
+    expect(stepsOf(diagnosticsInSteps(index, MAIN, content))).toBeGreaterThan(CHAPTERS);
+    expect(index.book.indexed.linesRead - before).toBeLessThan(500);
+  });
+
+  test('for a folder in a long file is done in pieces', () => {
+    const content = `${'Text\n\n'.repeat(10_000)}image::a`;
+    const { book: made } = projectOf({ [MAIN]: content });
+    expect(stepsOf(made.imageInSteps({ file: MAIN, content: `= T\n\n${content}` }, { at: content.length - 3, target: 'x', isInline: false }))).toBeGreaterThan(5);
+  });
+
   test('for the pictures of a PDF is that for some lines around the changed one', () => {
     const index = projectOf(book, { open: 'c50.adoc' });
     const picturesWith = (content: string): number => inOneGo(index.book.pdfInSteps({ file: 'c50.adoc', content })).pictures.length;
@@ -392,7 +456,10 @@ describe('the work in a long book', () => {
     const all = notes.map((name) => `include::${name}[]\n`).join('\n');
     const read = jest.spyOn(DocumentReadings.prototype, 'readInSteps');
     const { book: made } = projectOf({ [MAIN]: `${include}\n\ninclude::n0.md[]\n`, [CHAPTER]: 'c', ...Object.fromEntries(notes.map((name) => [name, all])) });
-    expect(new Set(made.filesOnPage.files)).toEqual(new Set([MAIN, CHAPTER, ...notes]));
-    expect(new Set(read.mock.contexts).size).toBeLessThan(notes.length + 10);
+    expect(new Set(made.filesByFormat.page.files)).toEqual(new Set([MAIN, CHAPTER, ...notes]));
+    const readings = [...new Set(read.mock.contexts)];
+    expect(readings.length).toBeLessThan(notes.length + 10);
+    // Each has 80 lines, and none those of the others in it.
+    expect(readings.reduce((sum, one) => sum + (one instanceof DocumentReadings ? one.linesRead : 0), 0)).toBeLessThan(100 * notes.length);
   });
 });

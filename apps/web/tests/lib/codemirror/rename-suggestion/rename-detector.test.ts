@@ -2,6 +2,7 @@ import { EditorState } from '@codemirror/state';
 import { definitionAtCursor, definesInRange, nameInLine } from '@/lib/codemirror/rename-suggestion/rename-detector';
 import { projectIndexFacet } from '@/lib/codemirror/document-reading';
 import { projectOf } from '../helpers/project-of';
+import { readingOf } from '../helpers/reading-of';
 import { workInOneGo } from '../../../helpers/work-in-one-go';
 
 workInOneGo();
@@ -16,7 +17,7 @@ function stateWithCaret(document: string): EditorState {
 
 /** Like {@link stateWithCaret}, for a file that a book includes below some lines. */
 function stateInBook(lines: string, document: string): EditorState {
-  const text = document.replace('|', '');
+  const text = document.replaceAll('|', '');
   const index = projectOf({ 'book.adoc': `${lines}\n\ninclude::open.adoc[]\n`, 'open.adoc': text }, { open: 'open.adoc' });
   return EditorState.create({ doc: text, selection: { anchor: document.indexOf('|') }, extensions: projectIndexFacet.of(() => index) });
 }
@@ -76,6 +77,21 @@ describe('definitionAtCursor', () => {
 
   test('returns null on an xref reference', () => {
     expect(definitionAtCursor(stateWithCaret('See <<install-|guide>>.\n'))).toBeNull();
+  });
+
+  test('detects a counter with the cursor on its name', () => {
+    expect(definitionAtCursor(stateWithCaret('Step {counter:st|ep}.\n'))).toEqual({ kind: 'attribute', name: 'step', range: { from: 5, to: 19 } });
+    expect(definitionAtCursor(stateWithCaret('Step {coun|ter:step}.\n'))).toBeNull();
+  });
+
+  test.each([
+    ['right below a line of text', 'Text.\n:na|me: x\n'], ['in a listing', '----\n:na|me: x\n----\n'], ['in a comment', '// {set:na|me:x}\n'], ['in a listing that shows it', '----\n{set:na|me:x}\n----\n'],
+  ])('returns null for what looks like a definition %s', (_, document) => {
+    expect(definitionAtCursor(stateWithCaret(document))).toBeNull();
+  });
+
+  test('gives the name as it is written', () => {
+    expect(definitionAtCursor(stateWithCaret(':Product|Name!:\n'))).toEqual({ kind: 'attribute', name: 'ProductName', range: { from: 0, to: 14 } });
   });
 
   test('returns null when the cursor is not on any symbol', () => {
@@ -152,7 +168,7 @@ const defines = (document: string, from: number, to: number, kind: 'attribute' |
 
 describe('definesInRange', () => {
   test('finds a definition of each kind, wherever the cursor is', () => {
-    expect(defines('Text.\n:edition: 3\n', 6, 15, 'attribute', 'edition')).toBe(true);
+    expect(defines('Text.\n\n:edition: 3\n', 7, 16, 'attribute', 'edition')).toBe(true);
     expect(defines('{set:edition:3}\n', 0, 15, 'attribute', 'edition')).toBe(true);
     expect(defines('Text.\n\n== Edition\n', 7, 17, 'heading', '_edition')).toBe(true);
     expect(defines('Text.\n', 0, 40, 'attribute', 'edition')).toBe(false);
@@ -181,6 +197,12 @@ describe('nameInLine', () => {
   test('takes the definition that the given place touches, or else the next one', () => {
     expect(nameInLine(doc, null, text.indexOf('here'), 'anchor')).toBe('first');
     expect(nameInLine(doc, null, text.indexOf('ere,'), 'anchor')).toBe('second');
+  });
+
+  test('takes an attribute from what the text is read as', () => {
+    expect(nameInLine(doc, readingOf(text), 0, 'attribute')).toBe('edition');
+    expect(nameInLine(doc, readingOf(text), text.indexOf('first'), 'attribute')).toBeNull();
+    expect(nameInLine(doc, null, 0, 'attribute')).toBeNull();
   });
 
   test('finds nothing in a line without a definition, or behind the last one', () => {

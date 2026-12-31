@@ -1,28 +1,8 @@
+import { EditorState } from '@codemirror/state';
 import { symbolAtCursor } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
-import type { EditorView } from '@codemirror/view';
 
-// Minimal single-/multi-line view whose cursor (head) sits at `head`.
-function viewAt(content: string, head: number): Pick<EditorView, 'state'> {
-  return {
-    state: {
-      selection: { main: { head } },
-      doc: {
-        lineAt: (position: number) => {
-          const lines = content.split('\n');
-          let offset = 0;
-          for (const line of lines) {
-            if (offset + line.length >= position) {
-              return { from: offset, to: offset + line.length, number: 1, text: line };
-            }
-            offset += line.length + 1;
-          }
-          const last = lines.at(-1) ?? '';
-          return { from: content.length - last.length, to: content.length, number: lines.length, text: last };
-        },
-      },
-    } as unknown as EditorView['state'],
-  };
-}
+/** A text with the cursor at a place. */
+const viewAt = (content: string, head: number) => ({ state: EditorState.create({ doc: content, selection: { anchor: head } }) });
 
 describe('symbolAtCursor', () => {
   test('detects an attribute reference {attr} as the attribute kind', () => {
@@ -90,6 +70,17 @@ describe('symbolAtCursor', () => {
     // would pre-fill the refactor dialog with a symbol no file can define.
     const content = 'See << >> for details';
     expect(symbolAtCursor(viewAt(content, content.indexOf('<<') + 2))).toBeNull();
+  });
+
+  test.each([
+    ['a condition', 'ifdef::web+print[]\nx\nendif::[]', 'print'], ['a condition that compares', 'ifeval::["{edition}" == "2"]\nx\nendif::[]', 'edition'], ['a `{set:}`', 'x {set:edition:2}', 'edition'],
+    ['a counter', 'x {counter:Step}', 'Step'], ['a condition that is not met', 'ifdef::web[]\nx {Edition}\nendif::[]', 'Edition'],
+  ])('detects the name in %s', (_, content, name) => {
+    expect(symbolAtCursor(viewAt(content, content.indexOf(name) + 1))).toEqual({ kind: 'attribute', name });
+  });
+
+  test.each([['a listing', '----\n{name}\n----'], ['a comment', '// {name}'], ['a passthrough', 'x +{name}+'], ['an escaped reference', String.raw`x \{name}`], ['the value of a `{set:}`', '{set:a:name}']])('takes nothing for an attribute in %s', (_, content) => {
+    expect(symbolAtCursor(viewAt(content, content.indexOf('name') + 1))).toBeNull();
   });
 
   test('returns null when the cursor is on plain text', () => {

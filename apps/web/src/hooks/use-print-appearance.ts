@@ -38,6 +38,8 @@ export interface PrintAppearanceInput {
   readonly themePath?: string;
   /** The themes that theme is made of. It must stay the same object while no theme changes. */
   readonly themeChain?: ThemeChain;
+  /** The name of the theme the document asks for, where there is none of that name. */
+  readonly missingTheme?: string;
   /**
    * The project the theme belongs to. What was last interpretable is remembered per project, so
    * opening another one starts from its own theme rather than from the previous project's.
@@ -91,6 +93,19 @@ function describeHeldTheme(diagnostic: AppearanceDiagnostic): AppearanceDiagnost
   };
 }
 
+/**
+ * Says that a theme is not there. The name is that of the document, so it is no part of the message.
+ *
+ * @param name - The name the document asks for.
+ * @returns What the panel shows.
+ */
+const themeIsMissing = (name: string): AppearanceDiagnostic => ({
+  severity: 'warning',
+  code: 'theme-missing',
+  message: 'The document asks for this theme, but the project does not have it. The page is shown with the default theme.',
+  resource: name,
+});
+
 /** An appearance that was interpretable, and the project it was read for. */
 interface LastInterpretable {
   /** The project it belongs to; another project's theme never inherits it. */
@@ -106,7 +121,7 @@ interface LastInterpretable {
  * @returns The appearance, its CSS projection, and any problems found reading the theme.
  */
 export function usePrintAppearance(input: PrintAppearanceInput): PrintAppearance {
-  const { enabled, themeText, themePath, themeChain, projectId } = input;
+  const { enabled, themeText, themePath, themeChain, missingTheme, projectId } = input;
   const lastInterpretable = useRef<LastInterpretable | null>(null);
 
   // Resolution itself: pure, and memoised on the text it reads. Nothing here decides anything about
@@ -146,8 +161,8 @@ export function usePrintAppearance(input: PrintAppearanceInput): PrintAppearance
       };
     }
 
-    return { appearance: resolved.appearance, diagnostics: resolved.diagnostics };
-  }, [resolved, projectId]);
+    return { appearance: resolved.appearance, diagnostics: missingTheme === undefined ? resolved.diagnostics : [themeIsMissing(missingTheme), ...resolved.diagnostics] };
+  }, [resolved, projectId, missingTheme]);
 
   // Remembering is a side effect, so it happens after the render is committed rather than inside the
   // memo above. A memo may run for a render React then throws away — under StrictMode it runs twice,

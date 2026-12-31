@@ -1,8 +1,8 @@
 import { readStructure } from '@asciidocollab/asciidoc-core';
 import { inOneGo } from '@/lib/steps';
-import { openFileDiagnosticsInSteps, computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
+import { openFileDiagnosticsInSteps } from '@/lib/codemirror/asciidoc-diagnostics';
 import { makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
-import { indexOf } from './helpers/index-of';
+import { computeDiagnostics, indexOf } from './helpers/index-of';
 import { readOptionsFor } from '@/lib/codemirror/read-options';
 import { projectOf } from './helpers/project-of';
 import { valueAt } from './helpers/value-at';
@@ -118,6 +118,12 @@ describe('computeDiagnostics', () => {
     expect(computeDiagnostics(index, 'a', content).map(({ message }) => message)).toEqual([
       String.raw`Unresolved include: part.adoc. To show the directive itself, write \include::.`,
     ]);
+  });
+
+  test('an unresolved include in a file that is only shown as an example says so too', () => {
+    const files = { a: { path: 'a.adoc', content: '----\ninclude::b.adoc[]\n----\n' }, b: { path: 'b.adoc', content: 'include::part.adoc[]\n' } };
+    const index = indexFor(files, 'a');
+    expect(index.files.missing.map(({ file, isExample }) => [file, isExample])).toEqual([['b', true]]);
   });
 
   test('resolves an include whose target uses an attribute reference', () => {

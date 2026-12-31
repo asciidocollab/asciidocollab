@@ -39,6 +39,17 @@ describe('the theme of the Print preview', () => {
     expect(renderPrintTheme({ 'a-theme.yml': '' }, '').result.current).toMatchObject({ themePath: 'a-theme.yml', themeText: '' });
   });
 
+  test('names one that the project does not have, once its files are known', () => {
+    const header = headerOf(new Map([['pdf-theme', 'theme/gone-theme.yml']]));
+    const { result, rerender } = renderHook(({ paths }: { paths?: readonly string[] }) => usePrintTheme(FILES, header, paths), { initialProps: {} });
+    expect(result.current).toEqual({});
+    rerender({ paths: Object.keys(FILES) });
+    expect(result.current).toEqual({ missingTheme: 'theme/gone-theme.yml' });
+    // It is there, and its text is still to come.
+    rerender({ paths: ['theme/gone-theme.yml'] });
+    expect(result.current).toEqual({});
+  });
+
   test('stays the same object while only the document is typed', () => {
     const { result, rerender } = renderPrintTheme(FILES);
     const first = result.current;

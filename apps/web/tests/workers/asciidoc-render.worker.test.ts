@@ -2345,7 +2345,7 @@ describe('asciidoc-render.worker', () => {
       const rendered = new Set(String(mockLoad.mock.calls[0][0]).split('\n'));
       const { book } = projectOf(files, { attributes: Object.fromEntries(renderOptionAttributes(projectAttributes)) });
       expect(['A', 'B', 'C', 'D'].filter((line) => rendered.has(line))).toEqual(['A', 'C', 'D']);
-      expect(book.filesOnPage.files).toEqual(['main.adoc', 'a.adoc', 'c.adoc', 'd.adoc']);
+      expect(book.filesByFormat.page.files).toEqual(['main.adoc', 'a.adoc', 'c.adoc', 'd.adoc']);
     });
 
     it.each(['stem', 'showtitle'])('a chapter the preview includes because it sets %s inherits its scope and heading offset', async (name) => {

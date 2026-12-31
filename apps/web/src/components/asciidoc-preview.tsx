@@ -196,6 +196,8 @@ interface AsciiDocPreviewProperties {
   themePath?: string;
   /** The themes that theme is made of, with those it extends. */
   themeChain?: ThemeChain;
+  /** The name of the theme the document asks for, where the project has none of that name. */
+  missingTheme?: string;
   /**
    * Schedule background fetches for the project asset paths the Print style's fonts need. The
    * application's existing asset mechanism, passed in rather than rebuilt here.
@@ -289,6 +291,7 @@ export function AsciiDocPreview({
   themeText,
   themePath,
   themeChain,
+  missingTheme,
   ensureAssets,
   getAssetBytes,
   assetVersion,
@@ -356,6 +359,7 @@ export function AsciiDocPreview({
     ...(themeText === undefined ? {} : { themeText }),
     ...(themePath === undefined ? {} : { themePath }),
     ...(themeChain === undefined ? {} : { themeChain }),
+    ...(missingTheme === undefined ? {} : { missingTheme }),
   });
   const printFonts = usePrintFonts({
     enabled: isPrintStyle,

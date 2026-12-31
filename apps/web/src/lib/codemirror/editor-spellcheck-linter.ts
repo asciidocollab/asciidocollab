@@ -1,6 +1,7 @@
 import { linter } from '@codemirror/lint';
 import type { Extension } from '@codemirror/state';
 import { asciidocSpellcheckSource } from '@/lib/codemirror/asciidoc-spellcheck';
+import { isProseReadAnew } from '@/lib/codemirror/document-reading';
 import { grammarRefreshEffect } from '@/lib/codemirror/editor-grammar-linter';
 
 /**
@@ -23,7 +24,7 @@ export function createSpellcheckLinter(
   // A refresh request (an input outside the document changed) re-runs it too, as it does the grammar
   // check: with grammar off, nothing else would.
   return linter(asciidocSpellcheckSource(getSpellIgnore, language, enabled, getDefinedAttributeNames), {
-    needsRefresh: (update) =>
+    needsRefresh: (update) => isProseReadAnew(update) ||
       update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(grammarRefreshEffect))),
   });
 }

@@ -14,8 +14,7 @@ import { asciidocTheme } from '@/lib/codemirror/asciidoc-theme';
 import { searchPanelTheme } from '@/lib/codemirror/search-panel-theme';
 import { asciidocFold } from '@/lib/codemirror/asciidoc-fold';
 import { asciidocHeadingLevels } from '@/lib/codemirror/asciidoc-heading-levels';
-import { asciidocAttributeFold } from '@/lib/codemirror/asciidoc-attribute-fold';
-import { asciidocCrossDocumentAttributes } from '@/lib/codemirror/cross-document-attributes';
+import { asciidocAttributeReferences } from '@/lib/codemirror/asciidoc-attribute-references';
 import { asciidocConditionalDimming } from '@/lib/codemirror/conditional-dimming';
 import { asciidocBlockDecorations } from '@/lib/codemirror/asciidoc-block-decorations';
 import { asciidocSourceHighlight } from '@/lib/codemirror/asciidoc-source-highlight';
@@ -37,16 +36,12 @@ import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index'
 import type { FolderInSteps } from './image-folder';
 import { asciidocOutline } from '@/lib/codemirror/asciidoc-outline';
 import { projectIndexFacet } from '@/lib/codemirror/document-reading';
-import { withRenderGating } from '@/lib/asciidoc/region-scope';
 import { asciidocInlineStyleEmphasis } from '@/lib/codemirror/inline-style-registry';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { listContinuationKeymap } from '@/lib/codemirror/asciidoc-list-continuation';
 import { createSpellcheckLinter } from '@/lib/codemirror/editor-spellcheck-linter';
 import { createGrammarLinter } from '@/lib/codemirror/editor-grammar-linter';
 import type { HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
-
-/** Where regions start from when no project index says more: the HTML renderer's attributes alone. */
-const DEFAULT_REGION_START = withRenderGating(new Map());
 
 /** The compartments the hook reconfigures live; created once per (re)mount and passed in here. */
 export interface EditorCompartments {
@@ -136,23 +131,10 @@ export interface BuildEditorExtensionsOptions {
   /** Returns the attributes in effect at a position of the document (supplies `imagesdir` for image targets). */
   getImagesFolder: FolderInSteps;
   /**
-   * Returns the attributes the open file inherits from the documents that include it, seeding the
-   * `{attr}` collapse-to-value display so cross-document references resolve.
-   */
-  getInheritedAttributes: () => ReadonlyMap<string, string>;
-  /**
-   * Returns the names (lowercase) KNOWN ANYWHERE in the include tree — the symbol index's project-wide
-   * `attributes` view (every file's definitions unioned), used to highlight a `{name}` whose attribute
-   * is defined in a parent OR an included file as known. Deliberately broader than
-   * the position-resolved value of the `{attr}` fold, so a `{name}` can be highlighted-known yet not collapse to a value at a
-   * reference above its definition.
+   * Returns the names (lowercase) that some file of the document sets, so that the spell checker does not read a
+   * character attribute the project redefines as its built-in value.
    */
   getCrossDocumentAttributeNames: () => ReadonlySet<string>;
-  /**
-   * Returns the attributes in effect at the top of the open file: what it inherits, over the renderer's
-   * attributes and the project's render options. The HTML renderer's attributes alone when absent.
-   */
-  getRegionStartScope?: () => ReadonlyMap<string, string>;
   /** Returns the latest project symbol index (or null for current-file scope). */
   projectIndexAccessor: () => ProjectSymbolIndex | null;
   /** True on the collab path: native history is omitted (Yjs UndoManager owns undo). */
@@ -190,9 +172,7 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
     getImagePaths,
     getCurrentFilePath,
     getImagesFolder,
-    getInheritedAttributes,
     getCrossDocumentAttributeNames,
-    getRegionStartScope = () => DEFAULT_REGION_START,
     projectIndexAccessor,
     collabActive,
     collabExtension,
@@ -264,13 +244,8 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
       // What each line of the open file is, for the sizes of the titles, the outline, the folds and the dimmed lines alike.
       projectIndexFacet.of(projectIndexAccessor),
       asciidocHeadingLevels(),
-      // {attr} collapse-to-value display fold — source text unchanged. Seeded with the
-      // attributes inherited from including documents so cross-file references collapse too.
-      asciidocAttributeFold(getInheritedAttributes, getRegionStartScope),
-      // Mark `{name}` references that resolve in the file's RESOLVED cross-document scope,
-      // so the theme can distinguish known cross-document references from unknown ones. The accessor is
-      // read lazily; a refresh effect re-evaluates the marks live as the symbol index resolves values.
-      asciidocCrossDocumentAttributes(getCrossDocumentAttributeNames),
+      // Each `{name}` with its value on the page, or marked as one that is set elsewhere.
+      asciidocAttributeReferences(),
       asciidocConditionalDimming(),
       // Give role spans `[.role]#…#` with a KNOWN inline style (built-in or registered) a distinct
       // emphasis on top of the grammar's generic role-span highlight. Registering a new

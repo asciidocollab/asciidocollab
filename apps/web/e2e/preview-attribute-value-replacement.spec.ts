@@ -64,9 +64,8 @@ test.describe('attribute value replacement across current/parent/included docume
   });
 
   test('a child-included attribute is known in the parent editor and rendered in the parent preview', async ({ page }) => {
-    // child.adoc defines :edition:; main.adoc includes it then references {edition}. The definition
-    // lives in a DESCENDANT, so for the root the reference is known-anywhere but its
-    // position-aware fold does NOT collapse it — the raw `{edition}` stays and carries the known mark.
+    // child.adoc defines :edition:; main.adoc includes it then references {edition}, so the editor shows
+    // the value there, as the preview does.
     await createAdocFile(page, projectId, 'child.adoc', ':edition: Pro\n');
     await createAdocFile(
       page,
@@ -80,7 +79,11 @@ test.describe('attribute value replacement across current/parent/included docume
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    // EDITOR: {edition} is known anywhere in the tree → carries the known cross-document mark.
+    // EDITOR: the reference folds to its value; clicking reveals the raw known reference.
+    const valueWidget = page.locator('.cm-ad-attr-value', { hasText: 'Pro' });
+    await expect(valueWidget).toBeVisible({ timeout: 10_000 });
+    await valueWidget.click();
+    await expect(editorContent(page)).toContainText('{edition}');
     await expect(page.locator(KNOWN).first()).toBeVisible({ timeout: 10_000 });
 
     // PREVIEW: the assembled tree puts the child's :edition: in scope before the reference, so the

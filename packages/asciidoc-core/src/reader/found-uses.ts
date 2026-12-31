@@ -39,6 +39,8 @@ export interface FoundUse {
   readonly value?: string | null;
   /** Set where the page has no value and the PDF has one. */
   readonly isSetInPdf?: true;
+  /** Set for an entry below the header of the document. */
+  readonly isInBody?: true;
   /** False where the render drops the block it stands in, but true in a line that is only dropped for an attribute without a value. */
   readonly isShown: boolean;
   /** False where only a reading with other attributes has it, or none. */
@@ -227,7 +229,7 @@ export class ReadingUses {
         case 'entry': {
           if (!kinds.has('definition')) break;
           const { from } = event.place;
-          this.add({ kind: 'definition', name: event.name, ...placedAt(event.place, event.namePlace), whole: { from, to: endOf(event.place, event.end) }, value: event.value }, true);
+          this.add({ kind: 'definition', name: event.name, ...placedAt(event.place, event.namePlace), whole: { from, to: endOf(event.place, event.end) }, value: event.value, ...(event.isInBody && { isInBody: true }) }, true);
           break;
         }
         case 'image': {

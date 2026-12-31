@@ -1,14 +1,11 @@
 'use client';
-import { withRenderGating } from '@/lib/asciidoc/region-scope';
 import { softWrapExtensions } from '@/lib/codemirror/soft-wrap';
 import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { EditorState, Compartment, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { refreshDocumentReadingEffect } from '@/lib/codemirror/document-reading';
 import { refreshDiagnosticsEffect } from '@/lib/codemirror/asciidoc-diagnostics';
-import { refreshAttributeFoldEffect } from '@/lib/codemirror/asciidoc-attribute-fold';
 import { contentChangedRefreshEffect } from '@/lib/codemirror/rename-suggestion/rename-suggestion-effects';
-import { refreshCrossDocumentAttributesEffect } from '@/lib/codemirror/cross-document-attributes';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { createLinkHandler, type XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
 import { outlineOfOpenFile } from '@/lib/codemirror/asciidoc-outline';
@@ -55,6 +52,7 @@ import {
 } from '@/lib/codemirror/editor-dom-handlers';
 import { reportError } from '@/lib/browser-console';
 import { folderForImages } from '@/lib/codemirror/image-folder';
+import { withPauses } from '@/lib/steps';
 
 /**
  * Clamps a remembered 1-based line number to the document's valid range — the "closest
@@ -69,7 +67,6 @@ function clampToValidLine(line: number, totalLines: number): number {
 }
 
 /** Stable empty default for the inherited-attributes prop (avoids a new map identity per render). */
-const EMPTY_INHERITED_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 
 /**
  * Quiet period, in milliseconds, the selection-driven preview sync waits for after the caret settles.
@@ -193,12 +190,6 @@ interface UseEditorMountOptions {
   onOpenUrl?: (url: string) => void;
   // Navigate to a cross-reference definition resolved via the project symbol index.
   onNavigateToXref?: (target: XrefTarget) => void;
-  /**
-   * Attributes the open file inherits from the documents that include it. They seed
-   * the `{attr}` collapse-to-value display so cross-document references resolve; a change after the
-   * symbol index rebuilds re-evaluates the display without a document edit.
-   */
-  inheritedAttributes?: ReadonlyMap<string, string>;
   onLineClick?: (line: number) => void;
   /**
    * Called with the 1-based line at the top of the editor viewport as the user scrolls.
@@ -334,7 +325,6 @@ export function useEditorMount({
   onNavigateToFile,
   onOpenUrl,
   onNavigateToXref,
-  inheritedAttributes = EMPTY_INHERITED_ATTRIBUTES,
   onLineClick,
   onScrollLine,
   onSelectionLine,
@@ -436,12 +426,7 @@ export function useEditorMount({
     const index = projectIndexAccessor();
     return index ? index.pathOf(index.activeFileId) : null;
   };
-  // Attributes inherited from including documents, seeding the `{attr}` collapse-to-value display.
-  const inheritedAttributesReference = useRef(inheritedAttributes);
-  useEffect(() => { inheritedAttributesReference.current = inheritedAttributes; }, [inheritedAttributes]);
-  // Lowercase names known anywhere in the include tree, for known-vs-unknown `{name}` highlighting.
-  // A reference is "known" when some file of the document sets the attribute, above or below, under
-  // whatever condition.
+  // Lowercase names that some file of the document sets, above or below, under whatever condition.
   const knownAttributeNames = (): ReadonlySet<string> => projectIndexAccessor()?.names ?? NO_NAMES;
   const projectIndex = projectIndexAccessor();
   const crossDocumentNamesReference = useRef<ReadonlySet<string>>(knownAttributeNames());
@@ -576,12 +561,7 @@ export function useEditorMount({
         getImagePaths: () => imagePathsReference.current,
         getCurrentFilePath: currentFilePath,
         getImagesFolder: imagesFolder,
-        getInheritedAttributes: () => inheritedAttributesReference.current,
         getCrossDocumentAttributeNames: () => crossDocumentNamesReference.current,
-        getRegionStartScope: () => {
-          const index = projectIndexAccessor();
-          return index ? (index.book.startOf(index.activeFileId)?.parser ?? index.book.startOfBook) : withRenderGating(inheritedAttributesReference.current);
-        },
         projectIndexAccessor,
         collabActive,
         collabExtension,
@@ -690,20 +670,12 @@ export function useEditorMount({
     view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
   }, [revealRequest]);
 
-  // Re-evaluate the `{attr}` collapse-to-value display when the inherited attributes change (e.g. a
-  // parent file's content loaded into the index) — no document edit occurs, so nudge the plugin.
-  useEffect(() => {
-    viewReference.current?.dispatch({
-      effects: refreshAttributeFoldEffect.of(),
-    });
-  }, [inheritedAttributes]);
-
-  // What the headings, the outline, the dimming, the diagnostics and the known `{name}`s say depends on the
+  // What the headings, the outline, the dimming, the diagnostics and each `{name}` say depends on the
   // other files as well, so it can change without an edit when the index is there or was built anew.
   useEffect(() => {
     if (projectIndex === null) return;
     viewReference.current?.dispatch({
-      effects: [refreshDocumentReadingEffect.of(null), refreshCrossDocumentAttributesEffect.of(), refreshDiagnosticsEffect.of(null)],
+      effects: [refreshDocumentReadingEffect.of(null), refreshDiagnosticsEffect.of(null)],
     });
   }, [projectIndex]);
 
@@ -1027,6 +999,8 @@ export function useEditorMount({
 
     let cancelled = false;
     openFileDisplacedReference.current = true;
+    const wanted = new AbortController();
+    const readLines = ({ fileId }: IncludedFile) => withPauses(index.book.linesAsIndexedInSteps(fileId), wanted.signal);
     const linter = (includedFileLinterReference.current ??= createIncludedFileLinter({
       parse: (text) => asciidocLanguage.parser.parse(text),
       getDefinedAttributeNames: () => crossDocumentNamesReference.current,
@@ -1045,6 +1019,7 @@ export function useEditorMount({
       for (let attempt = 0; attempt < CROSS_FILE_LINT_ATTEMPTS && !cancelled; attempt++) {
         const result = await linter.lint(files, {
           client,
+          readLines,
           getIgnoredIssues: (fileId) => ignoredIssuesReference.current.get(fileId),
           isCancelled: () => cancelled,
         });
@@ -1067,6 +1042,7 @@ export function useEditorMount({
 
     return () => {
       cancelled = true;
+      wanted.abort();
     };
   }, [documentScopeWanted, includeTreeSignature, renameRefreshNonce, namesVersion, otherFilesIgnored]);
 

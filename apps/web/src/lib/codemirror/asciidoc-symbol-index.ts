@@ -1,6 +1,5 @@
-import { readsAsUri, resolveReference, type FilesOfReading, type ProjectSymbol } from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveReference, type FilesOfReading, type ProjectSymbol, type UsesByFile } from '@asciidocollab/asciidoc-core';
 import { resolveSandboxedPath } from '../asciidoc/sandbox-path';
-import { inOneGo } from '../steps';
 import { BookReadings, type BookProject } from './book-readings';
 import type { ProjectTexts } from './read-options';
 import { ReadingStore } from './reading-store';
@@ -22,6 +21,8 @@ export interface ProjectSymbolIndex extends ProjectTexts {
   readonly symbols: readonly ProjectSymbol[];
   /** The names of the attributes some file sets, in small letters, whatever condition stands around that. */
   readonly names: ReadonlySet<string>;
+  /** Where the files set attributes, by file, under whatever condition. */
+  readonly definitions: UsesByFile;
   /** What each line of the project's files is, as the main file shows it. */
   readonly book: BookReadings;
   /**
@@ -121,7 +122,7 @@ export function* projectSymbolIndexInSteps(project: IndexedProject, store: Readi
   const others = new Map([[rootFileId, book]]);
   const resolve = (kind: 'xref' | 'attributeRef', target: string): ProjectSymbol | 'unresolved' => resolveReference({ kind, target, fileId: rootFileId, range: { from: 0, to: 0 } }, symbols);
   return {
-    files, activeFileId, symbols, names, book, getContent,
+    files, activeFileId, symbols, names, definitions, book, getContent,
     documentOf: (fileId) => {
       const document = others.get(fileId) ?? new BookReadings(project, fileId);
       others.set(fileId, document);
@@ -134,11 +135,3 @@ export function* projectSymbolIndexInSteps(project: IndexedProject, store: Readi
     lineOf: (fileId, offset) => (getContent(fileId) ?? '').slice(0, offset).split('\n').length,
   };
 }
-
-/**
- * Builds the index of {@link projectSymbolIndexInSteps} without a pause.
- *
- * @param project - What that one takes.
- * @returns All that the project defines.
- */
-export const buildProjectSymbolIndex = (...project: Parameters<typeof projectSymbolIndexInSteps>): ProjectSymbolIndex => inOneGo(projectSymbolIndexInSteps(...project));

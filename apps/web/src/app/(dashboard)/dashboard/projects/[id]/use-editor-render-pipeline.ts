@@ -150,15 +150,6 @@ export function useEditorRenderPipeline({
   handleLineClick,
   pendingXrefLine,
 }: UseEditorRenderPipelineOptions) {
-  // Attributes the open file inherits from the documents that include it; empty until the
-  // index resolves them or when the file is the tree root. Seeds the `{attr}` collapse-to-value
-  // display so cross-document references render their value.
-  const editorInheritedAttributes = useMemo(() => {
-    const start = projectIndex && selectedFile ? projectIndex.book.startOf(selectedFile.nodeId) : null;
-    if (projectIndex === null || start === null) return;
-    const { startOfBook } = projectIndex.book;
-    return new Map([...start.text].filter(([name, value]) => startOfBook.get(name) !== value));
-  }, [projectIndex, selectedFile]);
   // Render the assembled main document (includes inlined) only while the open file IS the
   // configured main file. Editing an included child still previews that child standalone with exact
   // source-line scroll-sync. (When the main file itself has content after an include, scroll-sync to
@@ -207,7 +198,7 @@ export function useEditorRenderPipeline({
   // the snapshot has no theme content, and theme DISCOVERY — which filters the snapshot's own text
   // paths — cannot even see the theme's path, so the export renders unthemed.
   const auxiliaryTextCache = useProjectAuxiliaryTextCache(projectId, renameRefreshNonce, changedFileNodeId);
-  const { getAuxiliaryFiles, auxiliaryVersion, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, readAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
+  const { getAuxiliaryFiles, auxiliaryVersion, projectPaths: allPaths, whenAuxiliaryFilesLoaded, loadAuxiliaryFile, readAuxiliaryFile, loadThemeParents } = auxiliaryTextCache;
 
   // Any text file of the project, for what a render finds it needs, such as a diagram's configuration. The
   // open file and the ones it includes come from the editor, which has what is being typed.
@@ -241,7 +232,7 @@ export function useEditorRenderPipeline({
     if (!previewOpen || !mainFile || !selectedFile || !projectIndex || selectedFile.nodeId === mainFile) return false;
     const { book } = projectIndex;
     if (book.root !== mainFile || projectIndex.getContent(mainFile) === null) return false;
-    return !(previewMode === 'pdf' ? book.filesInPdf : book.filesOnPage).files.includes(selectedFile.nodeId);
+    return !book.filesByFormat[previewMode === 'pdf' ? 'pdf' : 'page'].files.includes(selectedFile.nodeId);
   }, [previewOpen, previewMode, mainFile, selectedFile, projectIndex]);
 
   // What holds at the open file's place in the main document, for a preview of that file alone.
@@ -284,7 +275,7 @@ export function useEditorRenderPipeline({
     () => (previewStyle === 'print' && previewedBook !== null ? previewedBook.pdfHeader : headerOf(projectAttributes)),
     [previewStyle, previewedBook, projectAttributes],
   );
-  const printTheme = usePrintTheme(printFiles, printHeader);
+  const printTheme = usePrintTheme(printFiles, printHeader, allPaths);
 
   // Every text file a page-formatted render reads: the document's own files, plus the theme and `.bib`
   // no include reaches. Auxiliary files first so a path the editor is also holding live (an open theme)
@@ -741,7 +732,6 @@ export function useEditorRenderPipeline({
   const showPreview = openFilePreviewable;
 
   return {
-    editorInheritedAttributes,
     previewMainPath,
     previewRootPath,
     previewOpenPath,

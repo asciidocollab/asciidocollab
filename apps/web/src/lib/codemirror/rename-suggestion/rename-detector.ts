@@ -2,8 +2,7 @@ import type { EditorState, Text } from '@codemirror/state';
 import { documentReading, projectIndexFacet } from '@/lib/codemirror/document-reading';
 import type { FileReading } from '@/lib/codemirror/file-reading';
 import { ANCHOR_RE, anchorId } from '@asciidocollab/asciidoc-core';
-import { ATTR_DEF_RE, covering } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
-import { INLINE_SET_RE } from '@/lib/codemirror/asciidoc-attribute-fold';
+import { covering, touchableRange } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
 import type { DocumentRange, SymbolKind } from './types';
 
 /**
@@ -25,13 +24,6 @@ export interface DefinitionMatch {
   range: DocumentRange;
 }
 
-// `ATTR_DEF_RE` and `covering` are the shared cursor-token primitives from
-// `asciidoc-symbol-at-cursor` (the refactor dialog's detector); `INLINE_SET_RE` is the single
-// `{set:}` grammar from `asciidoc-attribute-fold`. Reused here so the token boundaries stay in lock
-// step across every symbol detector; `ANCHOR_RE` comes from the extraction engine itself.
-// The `{set:` prefix length, used to locate the name span within an inline-set token.
-const SET_PREFIX_LENGTH = 5;
-
 /**
  * The symbol definition token under the cursor, or null when the cursor is not on one.
  *
@@ -43,7 +35,9 @@ const SET_PREFIX_LENGTH = 5;
  * @returns The definition under the cursor, or null.
  */
 export function definitionAtCursor(state: EditorState): DefinitionMatch | null {
-  return definitionAt(state, state.selection.main.head);
+  const { doc, selection: { main: { head } } } = state;
+  const reading = documentReading(state);
+  return attributesSetIn(doc, reading, { from: head, to: head }).at(0) ?? anchorAt(doc, head) ?? titleAt(doc, reading, head);
 }
 
 /**
@@ -57,32 +51,43 @@ export function definitionAtCursor(state: EditorState): DefinitionMatch | null {
  * @returns True when one of the definitions that start in the range has the name.
  */
 export function definesInRange(state: EditorState, range: DocumentRange, kind: SymbolKind, name: string): boolean {
-  const spelled = (text: string) => (kind === 'attribute' ? text.toLowerCase() : text);
-  for (let at = range.from; at <= Math.min(range.to, state.doc.length); at += 1) {
-    const definition = definitionAt(state, at);
-    // Not a neighbour that ends where the range starts, as the first of `[[a]][[b]]` does.
-    if (definition && definition.range.from >= range.from && spelled(definition.name) === spelled(name)) return true;
+  const { doc } = state;
+  const reading = documentReading(state);
+  // Not a neighbour that ends where the range starts, as the first of `[[a]][[b]]` does.
+  if (kind === 'attribute') return attributesSetIn(doc, reading, range).some((one) => one.range.from >= range.from && one.name.toLowerCase() === name.toLowerCase());
+  for (let at = range.from; at <= Math.min(range.to, doc.length); at++) {
+    const definition = anchorAt(doc, at) ?? titleAt(doc, reading, at);
+    if (definition && definition.range.from >= range.from && definition.name === name) return true;
   }
   return false;
 }
 
-/** The symbol definition that covers a position, or null when none does. */
-const definitionAt = (state: EditorState, head: number): DefinitionMatch | null => writtenDefinitionAt(state.doc, head) ?? titleAt(state.doc, documentReading(state), head);
+/** The attributes that are set where the cursor can be in a range, each with its name as it is written. */
+const attributesSetIn = (content: Text, { uses }: FileReading, { from, to }: DocumentRange): DefinitionMatch[] => uses.flatMap((use) => {
+  const { kind, whole, place } = use;
+  if (kind !== 'definition' || whole.from > to || whole.to < from) return [];
+  // Changing the value of a `{set:}` is no rename.
+  const touchable = touchableRange(content, use);
+  if (touchable.from > to || touchable.to < from) return [];
+  return [{ kind: 'attribute', name: content.sliceString(place.from, place.to), range: touchable.from < place.from ? touchable : { from: whole.from, to: whole.to } }];
+});
 
 /**
  * Finds the first definition of a kind at or behind a place in its line.
  *
  * @param content - A text of the open file.
- * @param reading - What its lines are; needed for a title only.
+ * @param reading - What its lines are; needed for all but an anchor.
  * @param from - Where to start.
  * @param kind - The kind of symbol.
  * @returns Its name, or null where the line has none.
  */
 export function nameInLine(content: Text, reading: FileReading | null, from: number, kind: SymbolKind): string | null {
   if (kind === 'heading') return reading && (titleAt(content, reading, from)?.name ?? null);
-  for (let at = from; at <= content.lineAt(from).to; at++) {
-    const definition = writtenDefinitionAt(content, at);
-    if (definition?.kind === kind) return definition.name;
+  const { to } = content.lineAt(from);
+  if (kind === 'attribute') return reading && (attributesSetIn(content, reading, { from, to }).at(0)?.name ?? null);
+  for (let at = from; at <= to; at++) {
+    const anchor = anchorAt(content, at);
+    if (anchor) return anchor.name;
   }
   return null;
 }
@@ -105,37 +110,10 @@ export function nameWithoutNumber(state: EditorState, { kind, name }: Definition
   return [start.slice(0, -1), start].find((id) => id !== '' && isTaken(id)) ?? name;
 }
 
-/** The definition token that covers a position. */
-function writtenDefinitionAt(content: Text, head: number): DefinitionMatch | null {
+function anchorAt(content: Text, head: number): DefinitionMatch | null {
   const line = content.lineAt(head);
-  const text = line.text;
+  const { text } = line;
   const pos = head - line.from;
-
-  const attribute = covering(text, pos, ATTR_DEF_RE);
-  if (attribute) {
-    const start = attribute.index ?? 0;
-    return {
-      kind: 'attribute',
-      name: attribute[1],
-      range: { from: line.from + start, to: line.from + start + attribute[0].length },
-    };
-  }
-
-  // Inline `{set:name:value}` assignment — only when the cursor is on the NAME (editing the value is
-  // not a rename). The whole token is the range so the reused rename excludes this definition itself.
-  const inlineSet = covering(text, pos, INLINE_SET_RE);
-  if (inlineSet) {
-    const start = inlineSet.index ?? 0;
-    const nameStart = start + SET_PREFIX_LENGTH;
-    const name = inlineSet[1];
-    if (pos >= nameStart && pos <= nameStart + name.length) {
-      return {
-        kind: 'attribute',
-        name,
-        range: { from: line.from + start, to: line.from + start + inlineSet[0].length },
-      };
-    }
-  }
 
   const anchor = covering(text, pos, ANCHOR_RE);
   if (anchor) {

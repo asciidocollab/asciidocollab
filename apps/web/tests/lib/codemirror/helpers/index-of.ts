@@ -1,5 +1,24 @@
-import { buildProjectSymbolIndex, type IndexedProject, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import type { Diagnostic } from '@asciidocollab/shared';
+import { diagnosticsInSteps } from '@/lib/codemirror/asciidoc-diagnostics';
+import { projectSymbolIndexInSteps, type IndexedProject, type ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { ReadingStore } from '@/lib/codemirror/reading-store';
+import { inOneGo } from '@/lib/steps';
+
+/**
+ * Builds the index of a project without a pause.
+ *
+ * @param project - What `projectSymbolIndexInSteps` takes.
+ * @returns All that the project defines.
+ */
+export const buildProjectSymbolIndex = (...project: Parameters<typeof projectSymbolIndexInSteps>): ProjectSymbolIndex => inOneGo(projectSymbolIndexInSteps(...project));
+
+/**
+ * Finds what is wrong in a file without a pause.
+ *
+ * @param file - What `diagnosticsInSteps` takes: the project, the file with its text, and how its blocks are read.
+ * @returns The errors and warnings.
+ */
+export const computeDiagnostics = (...file: Parameters<typeof diagnosticsInSteps>): Diagnostic[] => inOneGo(diagnosticsInSteps(...file));
 
 /**
  * Indexes a project of a test, of which only what matters there is said.

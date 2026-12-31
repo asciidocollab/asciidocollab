@@ -28,6 +28,18 @@ const NAMES: ReadonlySet<string> = new Set([
   'amp apos asterisk backslash backtick blank brvbar caret cpp cxx deg empty endsb gt ldquo lsquo lt nbsp plus pp quot rdquo rsquo sp startsb tilde two-colons two-semicolons vbar wj zwsp',
 ].flatMap((names) => names.split(' ')));
 
+/**
+ * What the render asks for once, with the values at the end of the header: the page of the document around its text, and
+ * how a PDF is set up. The documentation says "Header Only" of those that Asciidoctor itself has. Its other names of that
+ * kind are left out, as `author` and `stem`: an entry further down has an effect on the text below it.
+ */
+const ONLY_IN_HEADER: ReadonlySet<string> = new Set([
+  'doctype toc toc-position lang nolang source-highlighter showtitle notitle noheader title-separator',
+  'stylesheet stylesdir linkcss css-signature max-width webfonts favicon docinfo docinfodir docinfosubs',
+  'pdf-theme pdf-themesdir pdf-fontsdir pdf-page-size pdf-page-layout pdf-page-margin pdf-page-margin-rotated pdf-folio-placement pdf-version pdfmark',
+  'media optimize title-page title-logo-image front-cover-image bibtex-file bibtex-style bibtex-order',
+].flatMap((names) => names.split(' ')));
+
 /** Names that the render puts together. */
 const PATTERNS =
   /^(?:.+-(?:caption|option|refsig|number|style|css|linenums-mode|unavailable)|(?:pdf|backend|basebackend|doctype|filetype|safe-mode)-.+|(?:author|authorinitials|firstname|middlename|lastname|email)_\d+)$/;
@@ -43,3 +55,11 @@ export function hasMeaningOfItsOwn(name: string): boolean {
   const inSmallLetters = name.toLowerCase();
   return NAMES.has(inSmallLetters) || PATTERNS.test(inSmallLetters);
 }
+
+/**
+ * Whether an entry for an attribute does nothing below the header.
+ *
+ * @param name - Its name, in small letters.
+ * @returns True for one that is asked for before the text is written, and never again.
+ */
+export const countsOnlyInHeader = (name: string): boolean => ONLY_IN_HEADER.has(name);

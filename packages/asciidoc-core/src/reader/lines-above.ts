@@ -280,7 +280,7 @@ export class LinesAboveReader {
     const { name, isUnset } = readEntryName(entry.name);
     const place = placeOf(first);
     const namePlace = placeOf(first, entry.name.startsWith('!') ? 2 : 1, 1 + entry.name.length - (entry.name.endsWith('!') ? 1 : 0));
-    if (place !== null && namePlace !== null) recorder.add({ type: 'entry', name, namePlace, value: isUnset ? null : value, place, end: placeOf(last) ?? place, isNested });
+    if (place !== null && namePlace !== null) recorder.add({ type: 'entry', name, namePlace, value: isUnset ? null : value, place, end: placeOf(last) ?? place, isNested, ...(!isNested && !attributes.isInHeader && { isInBody: true }) });
     if (!isUnset) this.noteValue(written, { steps: stepsOfValue(name, value), isRead: attributes.takesEntry(readKeptName(entry.name).name) });
     const stored = attributes.store(entry.name, value);
     if (stored === null) return;

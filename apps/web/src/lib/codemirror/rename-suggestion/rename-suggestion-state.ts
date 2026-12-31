@@ -225,7 +225,7 @@ function makePlugin(config: RenameSuggestionConfig) {
       private readonly closed = new AbortController();
       /** True while an apply or undo is in flight, so a double-click cannot fire two renames. */
       private requesting = false;
-      /** The new name of the offer that was accepted before it was known whether the title still has it. */
+      /** The new name of the offer that was accepted before it was known whether the definition still has it. */
       private accepted: string | null = null;
       /** Where the definition that the request is about stands by now, as the text moves meanwhile. */
       private requestRange: DocumentRange = { from: 0, to: 0 };
@@ -419,7 +419,7 @@ function makePlugin(config: RenameSuggestionConfig) {
         if (since.isUnclear) return null;
         const { textOfOthers: text } = since;
         const place = since.placeWithoutOwn(Math.min(position, this.view.state.doc.length));
-        const reading = kind === 'heading' ? await withPauses(readingOfInSteps(this.view.state, text.toString()), this.closed.signal) : null;
+        const reading = kind === 'anchor' ? null : await withPauses(readingOfInSteps(this.view.state, text.toString()), this.closed.signal);
         return nameInLine(text, reading, place, kind);
       }
 
@@ -549,7 +549,7 @@ function makePlugin(config: RenameSuggestionConfig) {
         const projectId = config.getProjectId();
         if (!projectId) return;
         const { kind, oldName, newName, definitionFileNodeId } = suggestion.candidate;
-        if (kind === 'heading' && !isReadThrough(this.view.state)) {
+        if (kind !== 'anchor' && !isReadThrough(this.view.state)) {
           this.accepted = newName;
           return;
         }

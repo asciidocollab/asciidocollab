@@ -134,6 +134,8 @@ export interface EntryEvent {
   readonly end: Place;
   /** In an AsciiDoc cell of a table. */
   readonly isNested: boolean;
+  /** Set where it stands below the header of the document, and in no cell. */
+  readonly isInBody?: true;
 }
 
 /** An include directive that counts. */

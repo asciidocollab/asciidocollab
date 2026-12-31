@@ -310,10 +310,12 @@ export class DocumentReadings implements KnownReadings {
    * Whether the document only shows another text where some attributes are others, and still has the same files.
    *
    * @param isMeant - Says for the name of one whether it can be another one.
+   * @param known - Readings of an older text for which this is so. Only what is not in them is looked at.
    * @returns False as well where only a reading can tell.
    */
-  hasSameFilesFor(isMeant: (name: string) => boolean): boolean {
-    const { pieces } = this.piecesOf(this.readAtStart());
+  hasSameFilesFor(isMeant: (name: string) => boolean, known: DocumentReadings | null = null): boolean {
+    const before = new Set(known?.piecesOf(known.readAtStart()).pieces);
+    const pieces = this.piecesOf(this.readAtStart()).pieces.filter((piece) => !before.has(piece));
     const linesOf = (file: string): readonly SourceLine[] => (file === this.options.file ? this.text.all : this.text.files.of(this.contents.get(file) ?? '', file));
     return hasOnlyOtherText(pieces, linesOf, isMeant);
   }

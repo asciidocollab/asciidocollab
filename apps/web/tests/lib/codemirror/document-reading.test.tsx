@@ -80,6 +80,13 @@ describe('what the lines of the open file are', () => {
     expect(inShort(await settled(view))).toEqual({ titles: ['1:2 Zero', '3:1 One', '6:1 Draft (left out)', '9:1 Two'], leftOut: [6] });
   });
 
+  test('keeps the lines that are no sentences, too, where they are now', () => {
+    const view = mount(`----\ncode\n----\n\n${MUCH}`);
+    haveTime(false);
+    view.dispatch({ changes: { from: 0, insert: 'New\n\n' } });
+    expect(documentReading(view.state).noProse).toEqual(new Set([3, 4, 5]));
+  });
+
   test('says nothing of a line that is gone', () => {
     const view = mount(LONG);
     haveTime(false);
@@ -174,6 +181,11 @@ describe('what the lines of the open file are', () => {
     });
     view.dispatch({ changes: { from: 0, insert: '\n' } });
     expect(inShort(await settled(view))).toEqual({ titles: ['2:1 One', '5:1 Draft (left out)', '8:1 Two'], leftOut: [5] });
+  });
+
+  test('is whole for a state that does not keep it, also where there is no time', () => {
+    haveTime(false);
+    expect(inShort(documentReading(EditorState.create({ doc: LONG })))).toEqual(WHOLE);
   });
 
   test('is also there for a state that does not keep it', () => {

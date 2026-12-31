@@ -559,7 +559,6 @@ export function ProjectEditorLayout({
     pendingXrefLine,
   });
   const {
-    editorInheritedAttributes,
     previewMainPath,
     previewRootPath,
     previewPlace,
@@ -806,7 +805,6 @@ export function ProjectEditorLayout({
               onLineClick={previewOpen ? handleLineClick : undefined}
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}
-              inheritedAttributes={editorInheritedAttributes}
               renameRefreshNonce={renameRefreshNonce}
               revealRequest={revealRequest}
               onOpenUrl={handleOpenUrl}
@@ -892,6 +890,7 @@ export function ProjectEditorLayout({
                     themeText={printTheme.themeText}
                     themePath={printTheme.themePath}
                     themeChain={printTheme.themeChain}
+                    missingTheme={printTheme.missingTheme}
                     // The Print style's fonts come from the project through the SAME asset mechanism
                     // every image and theme font already travels — passed in, never rebuilt.
                     ensureAssets={ensureAssets}

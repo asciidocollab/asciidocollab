@@ -8,6 +8,7 @@ export { DocumentReadings } from './document-readings';
 export type { FileViews, TextStart } from './document-attributes';
 export type { AttributeUse, ImageFolders } from './attribute-uses';
 export { onlyUses, type FoundUse, type KindOfUse, type UseQuestion, type UsesByFile } from './found-uses';
+export { valueAsText } from './shown-value';
 export type { UsesOfLines } from './uses-of-lines';
 export { MAY_NAME, type LinesWanted } from './lines-wanted';
 export { firstThat } from './sorted';
@@ -26,7 +27,7 @@ export { KeptSections, type FileSection } from './sections';
 export type { Until } from './mark';
 export { unclosedBlocks } from './unclosed-blocks';
 export { isFirstTime, placeIn } from './structure';
-export type { ConditionAnswers } from './conditions';
+export { isComparison, type ConditionAnswers } from './conditions';
 export { FileLines, type SourceLine } from './source-line';
 export type { IncludeAnswer, IncludeResolver } from './preprocessor';
 export type {

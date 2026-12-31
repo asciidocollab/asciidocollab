@@ -6,6 +6,7 @@ import { createIncludedFileLinter, type IncludedFile } from '@/lib/codemirror/ha
 import type { HarperWorkerClient, SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
 import type { EngineLint } from '@/lib/codemirror/harper/harper-engine';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../../helpers/asciidoc-test-tokenizer';
+import { readingOf } from '../helpers/reading-of';
 
 // The generated parser ships as ESM the commonjs transform cannot load, so the grammar is built from
 // source — the approach every other prose-extraction suite uses. The linter takes `parse` as an input
@@ -45,6 +46,9 @@ function fakeClient(overrides: Partial<HarperWorkerClient> = {}): HarperWorkerCl
 /** Resolve immediately instead of waiting on a real macrotask between files. */
 const noYield = async (): Promise<void> => {};
 
+/** Reads each file by itself. */
+const readLines = async ({ content }: IncludedFile) => readingOf(content);
+
 function file(filePath: string, content: string): IncludedFile {
   return { fileId: `id:${filePath}`, path: filePath, content };
 }
@@ -54,7 +58,7 @@ describe('createIncludedFileLinter', () => {
     const linter = createIncludedFileLinter({ parse });
     const chapter = file('chapters/intro.adoc', '= Intro\n\nFirst line is clean.\n\nThe wrold turns.\n');
 
-    const result = await linter.lint([chapter], { client: fakeClient(), yieldToUi: noYield });
+    const result = await linter.lint([chapter], { readLines, client: fakeClient(), yieldToUi: noYield });
 
     expect(result.completed).toBe(true);
     expect(result.issues).toEqual([
@@ -82,6 +86,7 @@ describe('createIncludedFileLinter', () => {
     await createIncludedFileLinter({ parse }).lint([file('a.adoc', 'The wrold turns.\n'), file('b.adoc', 'The wrold turns.\n')], {
       client,
       yieldToUi: noYield,
+      readLines,
       getIgnoredIssues: (fileId) => (fileId === 'id:a.adoc' ? ignored : undefined),
     });
     expect(seen).toEqual([ignored, undefined]);
@@ -99,9 +104,9 @@ describe('createIncludedFileLinter', () => {
     });
     const chapter = file('chapter.adoc', 'We use {cpp} daily.\n');
 
-    await linter.lint([chapter], { client, yieldToUi: noYield });
+    await linter.lint([chapter], { readLines, client, yieldToUi: noYield });
     names = new Set();
-    await linter.lint([chapter], { client, yieldToUi: noYield });
+    await linter.lint([chapter], { readLines, client, yieldToUi: noYield });
 
     expect(sent).toEqual(['We use Code daily.', 'We use C++ daily.']);
   });
@@ -114,7 +119,7 @@ describe('createIncludedFileLinter', () => {
       file('c.adoc', 'Another wrold appears.\n'),
     ];
 
-    const result = await linter.lint(files, { client: fakeClient(), yieldToUi: noYield });
+    const result = await linter.lint(files, { readLines, client: fakeClient(), yieldToUi: noYield });
 
     expect(result.issues.map((issue) => issue.path)).toEqual(['a.adoc', 'c.adoc']);
   });
@@ -123,9 +128,25 @@ describe('createIncludedFileLinter', () => {
     const linter = createIncludedFileLinter({ parse });
     const chapter = file('chapters/code.adoc', 'Clean prose.\n\n----\nwrold_ok = 1\n----\n');
 
-    const result = await linter.lint([chapter], { client: fakeClient(), yieldToUi: noYield });
+    const result = await linter.lint([chapter], { readLines, client: fakeClient(), yieldToUi: noYield });
 
     expect(result.issues).toEqual([]);
+  });
+
+  test('takes the lines for what the document around the file makes of them, also once that changes', async () => {
+    const linter = createIncludedFileLinter({ parse });
+    const chapter = file('chapter.adoc', 'The wrold turns.\n\nAnother wrold.\n');
+    const linesOf = async (noProse: readonly number[]) => {
+      const { issues } = await linter.lint([chapter], { readLines: async (one) => ({ ...(await readLines(one)), noProse: new Set(noProse) }), client: fakeClient(), yieldToUi: noYield });
+      return issues.map(({ line }) => line);
+    };
+    expect([await linesOf([1]), await linesOf([3]), await linesOf([3]), await linesOf([])]).toEqual([[3], [1], [1], [1, 3]]);
+  });
+
+  test('ends the pass where nobody wants to know any more what the lines are', async () => {
+    const linter = createIncludedFileLinter({ parse });
+    const result = await linter.lint([file('a.adoc', 'The wrold turns.\n')], { readLines: async () => null, client: fakeClient(), yieldToUi: noYield });
+    expect(result).toEqual({ issues: [], completed: false });
   });
 
   test('a list item may begin in lowercase; a paragraph may not', async () => {
@@ -141,7 +162,7 @@ describe('createIncludedFileLinter', () => {
 
     const result = await linter.lint(
       [file('a.adoc', 'the paragraph.\n\n* the item\n')],
-      { client, yieldToUi: noYield },
+      { readLines, client, yieldToUi: noYield },
     );
 
     expect(result.issues.map((issue) => issue.line)).toEqual([1]);
@@ -163,7 +184,7 @@ describe('createIncludedFileLinter', () => {
 
     const result = await linter.lint(
       [file('a.adoc', 'The wrold turns.\n'), file('b.adoc', 'The wrold spins.\n')],
-      { client, yieldToUi: noYield },
+      { readLines, client, yieldToUi: noYield },
     );
 
     expect(result.completed).toBe(false);
@@ -182,7 +203,7 @@ describe('createIncludedFileLinter', () => {
 
     const result = await linter.lint(
       [file('a.adoc', 'One.\n'), file('b.adoc', 'The wrold turns.\n')],
-      { client, yieldToUi: noYield, isCancelled: () => cancelled },
+      { readLines, client, yieldToUi: noYield, isCancelled: () => cancelled },
     );
 
     expect(result.completed).toBe(false);
@@ -197,7 +218,7 @@ describe('createIncludedFileLinter', () => {
       },
     });
 
-    const result = await linter.lint([file('a.adoc', 'The wrold turns.\n')], { client, yieldToUi: noYield });
+    const result = await linter.lint([file('a.adoc', 'The wrold turns.\n')], { readLines, client, yieldToUi: noYield });
 
     expect(result.issues).toEqual([]);
     expect(result.completed).toBe(true);
@@ -208,7 +229,7 @@ describe('createIncludedFileLinter', () => {
 
     const result = await linter.lint(
       [file('a.adoc', 'The wrold turns.\n'), file('b.adoc', 'The wrold spins.\n')],
-      { client: fakeClient() },
+      { readLines, client: fakeClient() },
     );
 
     expect(result.issues.map((issue) => issue.path)).toEqual(['a.adoc', 'b.adoc']);
@@ -225,11 +246,11 @@ describe('createIncludedFileLinter', () => {
     const original = file('a.adoc', 'The wrold turns.\n');
     const client = fakeClient();
 
-    await linter.lint([original], { client, yieldToUi: noYield });
-    await linter.lint([original], { client, yieldToUi: noYield });
+    await linter.lint([original], { readLines, client, yieldToUi: noYield });
+    await linter.lint([original], { readLines, client, yieldToUi: noYield });
     expect(parses).toBe(1);
 
-    await linter.lint([file('a.adoc', 'The wrold turns again.\n')], { client, yieldToUi: noYield });
+    await linter.lint([file('a.adoc', 'The wrold turns again.\n')], { readLines, client, yieldToUi: noYield });
     expect(parses).toBe(2);
   });
 
@@ -244,13 +265,13 @@ describe('createIncludedFileLinter', () => {
     const first = file('f0.adoc', 'Chapter zero.\n');
     const client = fakeClient();
 
-    await linter.lint([first], { client, yieldToUi: noYield });
+    await linter.lint([first], { readLines, client, yieldToUi: noYield });
     // Enough distinct files to push the first one out of the cache.
     const rest = Array.from({ length: 200 }, (_, index) => file(`f${index + 1}.adoc`, `Chapter ${index + 1}.\n`));
-    await linter.lint(rest, { client, yieldToUi: noYield });
+    await linter.lint(rest, { readLines, client, yieldToUi: noYield });
     const afterFlood = parses;
 
-    await linter.lint([first], { client, yieldToUi: noYield });
+    await linter.lint([first], { readLines, client, yieldToUi: noYield });
     expect(parses).toBe(afterFlood + 1); // evicted, so it parses again rather than being remembered forever
   });
 });

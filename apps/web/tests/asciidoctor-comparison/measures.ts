@@ -4,8 +4,7 @@
  */
 
 import * as core from '@asciidocollab/asciidoc-core';
-import { computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
-import { buildProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { buildProjectSymbolIndex, computeDiagnostics } from '../lib/codemirror/helpers/index-of';
 import { CHAPTER, ENTRY_NAMES, WORD, type ComparisonDocument, type DocumentKind } from './documents';
 import { MARKED_IMAGE, REFERENCE_MARK } from './marked-references';
 import { answerFaults, chapterFaults, MAIN, optionsFor, unsureFaults, wrongPlaces } from './reader-checks';

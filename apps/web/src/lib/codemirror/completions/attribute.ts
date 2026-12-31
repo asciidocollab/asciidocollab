@@ -1,4 +1,6 @@
 import type { CompletionSource, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import type { EditorState } from '@codemirror/state';
+import { documentReading } from '@/lib/codemirror/document-reading';
 import { crossFileSymbolNames, type ProjectIndexGetter } from '@/lib/codemirror/completions/symbol-index';
 
 // Built-in AsciiDoc attributes
@@ -11,15 +13,8 @@ const BUILTIN_ATTRIBUTES: readonly string[] = [
   'nofooter', 'noheader', 'notitle', 'showcomments', 'experimental',
 ];
 
-function extractDocumentAttributes(state: { doc: { toString: () => string } }): string[] {
-  const text = state.doc.toString();
-  const names: string[] = [];
-  for (const line of text.split('\n')) {
-    const match = line.match(/^:([a-zA-Z0-9][a-zA-Z0-9_-]*):/);
-    if (match) names.push(match[1]);
-  }
-  return names;
-}
+/** The attributes that the open file sets, as they are written there. */
+const attributesSetIn = (state: EditorState): string[] => documentReading(state).uses.flatMap(({ kind, value, place }) => (kind === 'definition' && value !== null ? [state.sliceDoc(place.from, place.to)] : []));
 
 /**
  * Attribute completion source factory — triggers after "{". When a symbol index is
@@ -31,15 +26,17 @@ export function createAttributeCompletionSource(getIndex?: ProjectIndexGetter): 
     const match = context.matchBefore(/\{[a-zA-Z0-9_-]*/);
     if (!match) return null;
 
-    const prefix = match.text.slice(1);
-    const documentAttributes = extractDocumentAttributes(context.state);
-    const crossFile = crossFileSymbolNames(getIndex, ['attribute']);
-    const allAttributes = [...new Set([...documentAttributes, ...crossFile, ...BUILTIN_ATTRIBUTES])];
-    const filtered = allAttributes.filter((attribute) => attribute.startsWith(prefix));
+    const prefix = match.text.slice(1).toLowerCase();
+    // An attribute is the same in capitals. The first spelling stays, which is that of the open file.
+    const names = new Map<string, string>();
+    for (const name of [...attributesSetIn(context.state), ...crossFileSymbolNames(getIndex, ['attribute']), ...BUILTIN_ATTRIBUTES]) {
+      const key = name.toLowerCase();
+      if (key.startsWith(prefix) && !names.has(key)) names.set(key, name);
+    }
 
     return {
       from: match.from + 1,
-      options: filtered.map((label) => ({ label, type: 'variable' })),
+      options: [...names.values()].map((label) => ({ label, type: 'variable' })),
       filter: false,
     };
   };

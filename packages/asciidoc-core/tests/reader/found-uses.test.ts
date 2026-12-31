@@ -1,4 +1,5 @@
 import { DocumentReadings, onlyUses, type FoundUse, type KindOfUse, type UsesOfLines } from '../../src/reader';
+import { UseCollector } from '../../src/reader/found-uses';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';
 
@@ -34,6 +35,22 @@ describe('what a document defines and uses', () => {
       'definition x: :x: a \\\n  {y}', 'reference y: {y}', 'definition z: :!z:', 'reference x: {x}', 'definition v: {set:v:1}', 'definition n: {counter:n}',
       'image a.png: image::a.png[]', 'image c.png: image:c.png[{x}]', 'reference x: {x}', 'condition x: ifdef::x,y[]', 'condition y: ifdef::x,y[]',
     ]);
+  });
+
+  it.each<[string, string, string[]]>([
+    ['below the first blank line', '= T\n:a: 1\n// b\n:b: 2\n\n:c: 3', ['c']],
+    ['below a text without a title', ':a: 1\n\n:b: 2\n\nText\n\n:c: 3', ['c']],
+    ['in the text itself, which has no entry', '= T\n\n{set:a:1}', []],
+    ['and in no cell, which has a header of its own', '= T\n\n|===\na|\n:a: 1\n\n:b: 2\n|===', []],
+    ['also where a condition leaves it out', '= T\nifdef::x[]\n:a: 1\nendif::[]\n\nifdef::x[]\n:b: 2\nendif::[]', ['b']],
+  ])('tells the entries below the header: %s', (_, text, names) => {
+    expect(usesOf(text).filter(({ isInBody }) => isInBody).map(({ name }) => name)).toEqual(names);
+  });
+
+  it('tells the entries below the header in the files of the document', () => {
+    const files = { 'set.adoc': ':a: 1\n\n:b: 2', 'ch.adoc': '= C\n:c: 3' };
+    const found = inEverySetting('= T\ninclude::set.adoc[]\n\ninclude::ch.adoc[leveloffset=+1]', { files });
+    expect(Object.keys(files).map((file) => found.get(file)?.map(({ name, isInBody }) => [name, isInBody]))).toEqual([[['a', undefined], ['b', true]], [['c', true]]]);
   });
 
   it('is found in the files alone that somebody asks for', () => {
@@ -114,6 +131,25 @@ include::a.adoc[{x} \| {y}]
   });
 });
 
+describe('an image that a file shows in very many places', () => {
+  it('is put together once for each of them', () => {
+    const count = 500;
+    const place = { from: 0, to: 9 };
+    const collector = new UseCollector();
+    const add = jest.spyOn(Set.prototype, 'add');
+    for (let folder = 0; folder < count; folder++) {
+      const folders = { html: new Set([`html${folder}`]), pdf: new Set([`pdf${folder}`]) };
+      collector.add({ kind: 'image', name: 'a.png', file: MAIN, line: 1, place, whole: place, isShown: true, isInDocument: true, folders, targets: new Set([`a${folder}.png`]) });
+    }
+    const times = add.mock.calls.length;
+    add.mockRestore();
+    const [image] = collector.byFile.get(MAIN) ?? [];
+    expect([image.folders?.html.size, image.folders?.pdf.size, image.targets?.size]).toEqual([count, count, count]);
+    // Three to make each of them, and three to put it to the others.
+    expect(times).toBeLessThan(7 * count);
+  });
+});
+
 /** What is on the page for the links to it, and where these lead. */
 const idsIn = (readings: DocumentReadings) => inOneGo(readings.idsOfInSteps(readings.read(new Map(), true)));
 
@@ -132,6 +168,19 @@ describe('a document of which only the uses are kept', () => {
     const [all, kept] = [undefined, onlyUses].map((keep) => new DocumentReadings(TEXT, { ...optionsFor({ files: FILES }), keep }));
     expect([...inOneGo(kept.usesInEverySettingInSteps())]).toEqual([...inOneGo(all.usesInEverySettingInSteps())]);
     expect(idsIn(kept)).toEqual(idsIn(all));
+  });
+
+  it('still knows which text the page shows nothing of and which it leaves out, as a value is missing', () => {
+    const text = ':attribute-missing: drop-line\n\n|===\n|a |b\n\na|\n{nope}\n|===\n\n{nope} {x}';
+    const shownWith = (keep?: typeof onlyUses): unknown[] =>
+      [...inOneGo(new DocumentReadings(text, { ...optionsFor(), keep }).usesInEverySettingInSteps()).values()].flat().map(({ name, isShown }) => [name, isShown]);
+    expect(shownWith(onlyUses)).toEqual([['attribute-missing', true], ['nope', false], ['nope', true], ['x', true]]);
+    expect(shownWith(onlyUses)).toEqual(shownWith());
+  });
+
+  it('knows that of the copies of a cell as well, of which a counter makes each another one', () => {
+    const readings = new DocumentReadings(':attribute-missing: drop-line\n\n[cols="2a"]\n|===\n|b 2*|{x} {counter:n}\n', optionsFor());
+    expect(inOneGo(readings.usesOfLinesInSteps({ files: [MAIN], kinds: new Set(['reference']) })).get(MAIN)).toMatchObject([{ name: 'x', value: null, isShown: true }]);
   });
 
   it('keeps no line without one, and one text for all that have nothing else', () => {
