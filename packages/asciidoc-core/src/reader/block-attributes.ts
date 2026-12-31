@@ -2,7 +2,8 @@ import { readAttributeList, textOf, type ListedAttributes, type ListedValue } fr
 import type { DocumentAttributes, StoredAttribute } from './document-attributes';
 import type { BlockAnchor } from './line-grammar';
 import { partOf, withText, type SourceLine } from './source-line';
-import { placeOf, type NotedText, type Place } from './structure';
+import type { NotedText } from './noted-text';
+import { placeOf, type Place } from './structure';
 
 /** An id and where it stands, which is null for a line the reader made up. */
 export interface PlacedId {

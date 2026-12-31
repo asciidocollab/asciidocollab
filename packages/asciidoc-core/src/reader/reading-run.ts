@@ -11,7 +11,7 @@ import type { ReadOptions } from './read-options';
 import type { SourceLine } from './source-line';
 import type { Spent } from './spent';
 import type { Pace } from './steps';
-import { StructureRecorder } from './structure';
+import { StructureRecorder } from './structure-recorder';
 
 /** What a run through a document goes on from, and who follows it. */
 export interface RunStart {

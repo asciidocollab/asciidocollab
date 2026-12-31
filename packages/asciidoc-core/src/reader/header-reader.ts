@@ -5,7 +5,7 @@ import { withEntities } from './entities';
 import { anchorAtEndOf, INNER_BREAK } from './line-grammar';
 import type { LineReader } from './line-reader';
 import type { DocumentContext, LinesAboveReader, ReadTitle, TitleAhead } from './lines-above';
-import { noteUses } from './structure';
+import { noteUses } from './noted-text';
 import { partOf, type SourceLine } from './source-line';
 import { NORMAL_SUBSTITUTIONS } from './substitutions';
 

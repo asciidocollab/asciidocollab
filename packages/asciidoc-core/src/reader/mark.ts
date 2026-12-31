@@ -4,7 +4,7 @@ import { movedLine, movedRegion, type Shift, type UnknownInclude } from './docum
 import type { FileOffset } from './file-offsets';
 import { readRegionOf, type IncludedFile, type OpenFile, type OpenRegion } from './preprocessor';
 import { isSameLine, type SourceLine } from './source-line';
-import type { RecordedState } from './structure';
+import type { RecordedState } from './structure-recorder';
 
 /** All that decides how the lines below a place between two blocks are read. */
 export interface Mark extends BodyState {

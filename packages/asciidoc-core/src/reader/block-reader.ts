@@ -20,7 +20,8 @@ import { countFootnotes } from './section-id';
 import { isBlank, partOf, type SourceLine } from './source-line';
 import { ASKED_FOR_ID, MAX_COPIED_LINES } from './spent';
 import { inOneGo, inParts, Pace } from './steps';
-import { noteUses, placeOf, type LineKind, type TextToNote } from './structure';
+import { noteUses, type TextToNote } from './noted-text';
+import { placeOf, type LineKind } from './structure';
 import { BASIC_SUBSTITUTIONS, NORMAL_SUBSTITUTIONS, resolveSubstitutions, VERBATIM_SUBSTITUTIONS, type Substitution } from './substitutions';
 import { readTableCells, type TableCell } from './table-cells';
 

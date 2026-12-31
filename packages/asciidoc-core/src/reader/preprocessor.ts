@@ -9,7 +9,8 @@ import type { LineSource } from './line-reader';
 import { partOf, withText, type FileLines, type SourceLine } from './source-line';
 import { canInclude, CHARACTERS_SEARCHED_AS_LINE, MAX_SEARCHED_CHARACTERS, type Spent } from './spent';
 import { LINES_IN_STEP, type Pace } from './steps';
-import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion, type StructureRecorder } from './structure';
+import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion } from './structure';
+import type { StructureRecorder } from './structure-recorder';
 
 /** What the host knows about the target of an include. `file` is the name its lines are given, which can be any. */
 export type IncludeAnswer =

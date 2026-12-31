@@ -2,7 +2,7 @@ import { blockTitleOf, entryOf, fenceOf, isAnyItem, isAttributeLine, isLiteralIn
 import type { LineReader } from './line-reader';
 import { isBlank, type SourceLine } from './source-line';
 import type { Pace } from './steps';
-import type { StructureRecorder } from './structure';
+import type { StructureRecorder } from './structure-recorder';
 
 /** What the `+` above a line does: nothing, join the next block, or nothing any more because there was a second one. */
 type Continuation = 'none' | 'joins' | 'frozen';

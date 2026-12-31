@@ -7,7 +7,9 @@ import { stepsOfValue } from './entry-values';
 import { anchorAtEndOf, attributeListOf, blockAnchorOf, blockTitleOf, entryOf, isCommentFence, isLineComment, titleOf, type EntryLine, type TitleLine } from './line-grammar';
 import type { LineReader } from './line-reader';
 import { partOf, type SourceLine } from './source-line';
-import { placeOf, type Changeable, type HeadingEvent, type NotedText, type StructureRecorder, type UseEvent } from './structure';
+import type { NotedText } from './noted-text';
+import { placeOf, type Changeable, type HeadingEvent, type UseEvent } from './structure';
+import type { StructureRecorder } from './structure-recorder';
 import { plainTitle, sectionId } from './section-id';
 import { NORMAL_SUBSTITUTIONS, type Substitution } from './substitutions';
 
