@@ -31,6 +31,7 @@ describe('the settings that the controls show', () => {
       projectPaths: [],
       whenAuxiliaryFilesLoaded: async () => [],
       loadAuxiliaryFile: async () => true,
+      readAuxiliaryFile: async () => undefined,
       loadThemeParents: async () => [],
     };
     const { result } = renderHook(() => useEffectiveTheme({ ...INPUT, themeFiles }));

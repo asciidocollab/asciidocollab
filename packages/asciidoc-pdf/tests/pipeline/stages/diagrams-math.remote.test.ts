@@ -435,4 +435,19 @@ describe('createDiagramsMathStage remote-resource skipping', () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(ctx.diagnostics.all().filter((d) => d.code === 'remote-skipped')).toHaveLength(0);
   });
+
+  it('reports what a drawing leaves out, at every block that shows it', async () => {
+    const warning = { code: 'remote-skipped', message: 'Drawn without its remote pictures.' } as const;
+    const render = renderMock(async () => ({ ok: true, asset: { format: 'svg', bytes: new Uint8Array([1]), rasterFallback: false, warning } }));
+    const block = ['[mermaid]', '----', 'flowchart TD', '  A@{ img: "https://r.test/a.png" }', '----', ''].join('\n');
+    const { ctx } = makeContext(`${block}\n${block}`, [fakeShim('diagram', 'mermaid', render)]);
+
+    await createDiagramsMathStage().run(ctx);
+
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(ctx.diagnostics.all().filter(({ code }) => code === 'remote-skipped')).toEqual(
+      [1, 7].map((line) => expect.objectContaining({ severity: 'warning', message: warning.message, location: { path: ROOT_PATH, line } })),
+    );
+    expect(ctx.vfs.readText(ROOT_VFS_PATH)?.match(/image::/g)).toHaveLength(2);
+  });
 });

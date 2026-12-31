@@ -21,10 +21,10 @@ jest.mock('@/hooks/use-asciidoc-preview', () => ({
 // without running mermaid/vega/graphviz (which cannot execute in jsdom).
 const renderDiagramsMock = jest.fn<
   Promise<{ rendered: number; warnings: unknown[] }>,
-  [HTMLElement]
+  [HTMLElement, { readFile?: unknown }?]
 >(() => Promise.resolve({ rendered: 0, warnings: [] }));
 jest.mock('@/components/diagrams/render-diagrams', () => ({
-  renderDiagrams: (element: HTMLElement) => renderDiagramsMock(element),
+  renderDiagrams: (...parameters: Parameters<typeof renderDiagramsMock>) => renderDiagramsMock(...parameters),
 }));
 
 import { AsciiDocPreview } from '@/components/asciidoc-preview';
@@ -34,6 +34,7 @@ import {
   previewHookResult,
   type PreviewHookDouble,
 } from '../helpers/preview-panel';
+const readFile = async (): Promise<string> => '{}';
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
 /** Flush the microtasks the preview's dynamic `import().then(...)` schedules. */
@@ -103,6 +104,23 @@ describe('AsciiDocPreview diagram rendering', () => {
     expect(container).toBe(screen.getByTestId('asciidoc-output'));
     expect(container.classList.contains('asciidoc-preview-content')).toBe(true);
     expect(container.querySelector('.adc-diagram')).not.toBeNull();
+  });
+
+  it('hands over how to read configuration files, and runs again when one may have changed', async () => {
+    const { rerenderUncommitted } = mountShowing(diagramHtml(), { diagramsPresent: true }, { readFile, readFilesVersion: 1 });
+    await flushAsync();
+    rerenderUncommitted();
+    await flushAsync();
+    expect(renderDiagramsMock.mock.calls.map(([, deps]) => deps)).toEqual([{ readFile }]);
+
+    renderDiagramsMock.mockResolvedValue({
+      rendered: 1,
+      warnings: [{ engine: 'mermaid', sourceLine: 2, code: 'config-unusable', message: 'drawn without its configuration' }],
+    });
+    rerenderUncommitted({ readFilesVersion: 2 });
+    await flushAsync();
+    expect(renderDiagramsMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/mermaid: drawn without its configuration/)).toBeTruthy();
   });
 
   it('never loads the diagram renderer when diagramsPresent is false', async () => {

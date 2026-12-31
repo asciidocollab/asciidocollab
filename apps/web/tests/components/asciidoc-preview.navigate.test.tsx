@@ -91,4 +91,17 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     expect(onNavigateToSource).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
+
+  it('opens a link in a diagram in a new tab, so that the editor stays', () => {
+    const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
+    const { container } = renderPreview(
+      '<svg><a href="https://example.com/docs"><text id="words">docs</text></a></svg>',
+      jest.fn(),
+    );
+
+    // `fireEvent` answers false when the browser's own navigation was prevented.
+    expect(fireEvent.click(container.querySelector('#words')!)).toBe(false);
+    expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
+    openSpy.mockRestore();
+  });
 });

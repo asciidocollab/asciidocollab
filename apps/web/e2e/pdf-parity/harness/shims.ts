@@ -7,7 +7,7 @@
  */
 
 import type { Page } from '@playwright/test';
-import type { MermaidConfig } from 'mermaid';
+import type { InitializeConfig } from 'mermaid';
 import type { RenderShim } from '@asciidocollab/asciidoc-pdf';
 import { createCitationJsShim } from '../../../src/workers/shims/citation-js';
 import { createGraphvizShim } from '../../../src/workers/shims/graphviz';
@@ -42,7 +42,7 @@ function pageMermaidRenderer(page: Page, mermaidBundlePath: string): MermaidRend
     await page.setContent('<!doctype html><html><head></head><body></body></html>');
     await page.addScriptTag({ path: mermaidBundlePath });
     return page.evaluate(
-      async (payload: { cfg: MermaidConfig; src: string }) => {
+      async (payload: { cfg: InitializeConfig; src: string }) => {
         // The single interop crossing into the browser-injected, untyped mermaid engine global.
         const engine = (globalThis as unknown as { mermaid: {
           initialize(c: unknown): void;

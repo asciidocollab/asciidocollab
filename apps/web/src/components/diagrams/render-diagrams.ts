@@ -24,9 +24,12 @@
 //   drive deterministically under jsdom, so they sit behind a `deps` seam; the default wires the real
 //   engines (only exercisable in a real browser/worker, verified by e2e).
 
-import DOMPurify from 'dompurify';
+import { readMermaidConfig } from '@asciidocollab/asciidoc-core';
+import createDOMPurify from 'dompurify';
 
+import { readDiagramConfig, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
+import { drawMermaid } from '@/workers/shims/mermaid-engine';
 import { createVegaShim } from '@/workers/shims/vega';
 import { createGraphvizShim } from '@/workers/shims/graphviz';
 import type { RenderShim } from '@asciidocollab/asciidoc-pdf';
@@ -52,8 +55,8 @@ export const FAILED_ATTRIBUTE = 'data-diagram-failed';
 /** The worker-emitted placeholder for a native diagram block. */
 const PLACEHOLDER_SELECTOR = `.${PLACEHOLDER_CLASS}`;
 
-/** Why a single diagram could not be rendered natively; every code is non-fatal (skip + warn). */
-export type DiagramWarningCode = 'remote-resource-blocked' | 'render-failed' | 'unsupported-engine';
+/** What went wrong with a single diagram; every code is non-fatal. With `config-unusable` it is drawn, without its configuration file. */
+export type DiagramWarningCode = 'remote-resource-blocked' | 'render-failed' | 'unsupported-engine' | 'config-unusable';
 
 /** A per-diagram non-fatal warning surfaced to the caller (the render itself never aborts). */
 export interface DiagramWarning {
@@ -61,7 +64,7 @@ export interface DiagramWarning {
   engine: string;
   /** The block's 1-based source line (`data-source-line`), or null when absent/unparseable. */
   sourceLine: number | null;
-  /** The reason the diagram was skipped. */
+  /** What went wrong. */
   code: DiagramWarningCode;
   /** A human-readable explanation (stays in the browser — never sent anywhere). */
   message: string;
@@ -81,8 +84,11 @@ export interface RenderDiagramsResult {
   warnings: DiagramWarning[];
 }
 
-/** A native on-screen renderer for one engine: inert source string → SVG markup string. */
-export type DiagramRenderer = (source: string) => Promise<string>;
+/**
+ * A native on-screen renderer for one engine: inert source string → SVG markup string. Only mermaid has
+ * themes and configuration files, which it gets as text.
+ */
+export type DiagramRenderer = (source: string, theme?: string, config?: string) => Promise<string>;
 
 /**
  * The injectable engine seams. Each renderer turns an inert source string into an SVG string; the
@@ -103,6 +109,8 @@ export interface DiagramRenderDeps {
    * @returns The sanitized SVG markup.
    */
   sanitizeSvg: (svg: string) => string;
+  /** Reads the configuration files that diagrams ask for. Without it there are none. */
+  readFile?: ReadProjectFile;
 }
 
 /** Decode a shim's SVG asset bytes back to a string, rejecting a non-SVG or failed output. */
@@ -118,13 +126,9 @@ const MERMAID_RENDER_ID = 'adc-diagram-mermaid-render';
 let mermaidRenderSequence = 0;
 
 /** Drives the real mermaid engine with the native preview config; only runnable in a browser/worker. */
-const defaultRenderMermaid: DiagramRenderer = async (source) => {
-  const mermaidModule = await import('mermaid');
-  const mermaid = mermaidModule.default;
-  mermaid.initialize(buildPreviewMermaidConfig());
+const defaultRenderMermaid: DiagramRenderer = (source, theme, config) => {
   mermaidRenderSequence += 1;
-  const { svg } = await mermaid.render(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source);
-  return svg;
+  return drawMermaid(`${MERMAID_RENDER_ID}-${mermaidRenderSequence}`, source, buildPreviewMermaidConfig(theme, config));
 };
 
 /** Drives the real Vega engine (via its remote-blocking shim); only runnable in a browser/worker. */
@@ -133,14 +137,40 @@ const defaultRenderVega: DiagramRenderer = (source) => svgFromShim(createVegaShi
 /** Drives the real Graphviz WASM engine (via its shim); only runnable in a browser/worker. */
 const defaultRenderGraphviz: DiagramRenderer = (source) => svgFromShim(createGraphvizShim(), source);
 
+/** What mermaid animates of an edge: its moving dashes, and when a step of it shows. */
+const ANIMATED_ATTRIBUTES: ReadonlySet<string | null> = new Set(['stroke-dashoffset', 'opacity']);
+
+/** What an animation needs that DOMPurify does not know, in lower case as it asks for it. */
+const TIMING_ATTRIBUTES: ReadonlySet<string> = new Set(['from', 'to', 'calcmode']);
+
+let svgPurifier: ReturnType<typeof createDOMPurify> | undefined;
+
 /**
  * Sanitize rendered SVG markup with a SEPARATE svg-profile DOMPurify pass. This is deliberately its
- * own call, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
+ * own instance, distinct from the shared `html`-profile sanitizer in the preview hook — that one is not
  * touched, weakened, or widened here. The svg + svgFilters profiles keep vector markup while dropping
- * scripts, event handlers, and any HTML the engines should never emit.
+ * scripts, event handlers, and any HTML the engines should never emit. The animations let through are
+ * those of mermaid's edges: any other could change an attribute after it was checked. Class names go too,
+ * because one such as `title` would take the style of a caption; only those of an edge drawn step by step
+ * stay, with which a drawing stops moving for a reader who wants less motion.
  */
 function defaultSanitizeSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+  if (!svgPurifier) {
+    svgPurifier = createDOMPurify(globalThis.window);
+    svgPurifier.addHook('uponSanitizeElement', (node, { tagName }) => {
+      if (tagName !== 'animate' || !(node instanceof Element)) return;
+      if (!ANIMATED_ATTRIBUTES.has(node.getAttribute('attributeName'))) node.remove();
+    });
+    svgPurifier.addHook('uponSanitizeAttribute', (_node, attribute) => {
+      if (attribute.attrName === 'class') attribute.keepAttr = attribute.attrValue.startsWith('edge-step-');
+      if (attribute.attrName === 'cursor') attribute.keepAttr = attribute.attrValue === 'pointer';
+    });
+  }
+  return svgPurifier.sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    ADD_TAGS: ['animate'],
+    ADD_ATTR: (name, tag) => (tag.startsWith('animate') ? TIMING_ATTRIBUTES.has(name) : name === 'cursor'),
+  });
 }
 
 const DEFAULT_DEPS: DiagramRenderDeps = {
@@ -225,6 +255,23 @@ function remoteResourceOf(engine: string, source: string): string | null {
   return findRemoteUrl(spec);
 }
 
+/** The text of the configuration file that each placeholder was last drawn with, or is being drawn with. */
+const configTexts = new WeakMap<HTMLElement, string | undefined>();
+
+/** The text of a diagram's configuration file, if it asks for one that can be used, or else why it cannot. */
+async function configOf(path: string | undefined, readFile?: ReadProjectFile): Promise<{ text?: string; problem?: string }> {
+  if (path === undefined) return {};
+  let text: string | undefined;
+  try {
+    text = readFile && (await readDiagramConfig(path, readFile));
+  } catch (error) {
+    return { problem: messageOf(error) };
+  }
+  if (text === undefined) return { problem: `the project has no configuration file "${path}"` };
+  if (readMermaidConfig(text) === undefined) return { problem: `the configuration file "${path}" holds no JSON object` };
+  return { text };
+}
+
 /**
  * Whether a placeholder already holds a drawing of the source it is currently showing.
  *
@@ -239,11 +286,14 @@ function remoteResourceOf(engine: string, source: string): string | null {
  * offered to the engine again: without that, one transient failure would be frozen on screen for the
  * rest of the session.
  *
+ * The configuration file is no part of the page, so a change in it is told by its text.
+ *
  * @param placeholder - The placeholder to inspect.
+ * @param config - The text of its configuration file, if it has one.
  * @returns True when there is nothing left to draw.
  */
-function alreadyDrawn(placeholder: HTMLElement): boolean {
-  if (placeholder.hasAttribute(FAILED_ATTRIBUTE)) return false;
+function alreadyDrawn(placeholder: HTMLElement, config: string | undefined): boolean {
+  if (placeholder.hasAttribute(FAILED_ATTRIBUTE) || configTexts.get(placeholder) !== config) return false;
   return placeholder.querySelector(`.${OUTPUT_CLASS}`) !== null;
 }
 
@@ -322,12 +372,17 @@ export async function renderDiagrams(
 
   const placeholders = container.querySelectorAll<HTMLElement>(PLACEHOLDER_SELECTOR);
   for (const placeholder of placeholders) {
-    if (alreadyDrawn(placeholder)) {
+    const engine = placeholder.dataset.diagramEngine ?? '';
+    const sourceLine = sourceLineOf(placeholder);
+    const configPath = placeholder.dataset.diagramConfig;
+    const { text: config, problem } = await configOf(configPath, resolved.readFile);
+    if (problem !== undefined) {
+      warnings.push({ engine, sourceLine, code: 'config-unusable', message: `drawn without its configuration: ${problem}` });
+    }
+    if (alreadyDrawn(placeholder, config)) {
       preserved += 1;
       continue;
     }
-    const engine = placeholder.dataset.diagramEngine ?? '';
-    const sourceLine = sourceLineOf(placeholder);
     const source = readSource(placeholder);
 
     const renderer = rendererForEngine(engine, resolved);
@@ -345,11 +400,22 @@ export async function renderDiagrams(
       continue;
     }
 
+    const theme = placeholder.dataset.diagramTheme;
+    configTexts.set(placeholder, config);
+    // The document may change while a diagram is drawn. The pass that follows the change draws it then.
+    const isOutdated = (): boolean =>
+      readSource(placeholder) !== source ||
+      placeholder.dataset.diagramTheme !== theme ||
+      placeholder.dataset.diagramEngine !== engine ||
+      placeholder.dataset.diagramConfig !== configPath ||
+      configTexts.get(placeholder) !== config;
     try {
-      const svg = await renderer(source);
+      const svg = await renderer(source, theme, config);
+      if (isOutdated()) continue;
       injectRendered(placeholder, source, resolved.sanitizeSvg(svg));
       rendered += 1;
     } catch (error) {
+      if (isOutdated()) continue;
       // Fail-soft: a malformed/unsupported diagram must never break the preview — the others render.
       showSourceOnly(placeholder, source, 'render-failed');
       warnings.push({ engine, sourceLine, code: 'render-failed', message: messageOf(error) });

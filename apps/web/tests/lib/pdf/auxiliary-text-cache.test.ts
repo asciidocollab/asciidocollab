@@ -314,3 +314,45 @@ describe('one file that is asked for', () => {
     expect(cache.getFiles()).toEqual({ 'brand.yml': 'base:\n' });
   });
 });
+
+describe('readFile', () => {
+  const entry = { path: 'look/mermaid.json', fileNodeId: 'node-config' };
+
+  it('fetches a file once, and keeps it current from then on', async () => {
+    let text = '{"theme":"dark"}';
+    const fetchContent = jest.fn(async () => text);
+    const cache = createAuxiliaryTextCache(fetchContent);
+    await cache.sync([entry]);
+    expect(fetchContent).not.toHaveBeenCalled();
+
+    expect(await Promise.all([cache.readFile(entry.path), cache.readFile(entry.path)])).toEqual([text, text]);
+    expect(fetchContent).toHaveBeenCalledTimes(1);
+    expect(await cache.sync([entry])).toBe(false);
+
+    text = '{}';
+    cache.invalidate(entry.fileNodeId);
+    expect(await cache.sync([entry])).toBe(true);
+    expect(await cache.readFile(entry.path)).toBe('{}');
+    expect(fetchContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('finds nothing where the project has no such file, and holds the file once it appears', async () => {
+    const cache = createAuxiliaryTextCache(fetcherFor({ 'node-config': '{}' }));
+    expect(await cache.readFile(entry.path)).toBeUndefined();
+    await cache.sync([themeEntry]);
+    expect(await cache.readFile(entry.path)).toBeUndefined();
+
+    expect(await cache.sync([themeEntry, entry])).toBe(true);
+    expect(await cache.readFile(entry.path)).toBe('{}');
+  });
+
+  it('fails for a file that is there and cannot be loaded, and fetches it with the next sync', async () => {
+    const fetchContent = jest.fn().mockRejectedValueOnce(new Error('503')).mockResolvedValue('{}');
+    const cache = createAuxiliaryTextCache(fetchContent);
+    await cache.sync([entry]);
+
+    await expect(cache.readFile(entry.path)).rejects.toThrow('look/mermaid.json could not be loaded.');
+    expect(await cache.sync([entry])).toBe(true);
+    expect(await cache.readFile(entry.path)).toBe('{}');
+  });
+});

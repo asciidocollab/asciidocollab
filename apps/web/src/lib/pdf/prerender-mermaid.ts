@@ -11,7 +11,8 @@
  * {@link detectRenderableBlocks} detector, the exact same mermaid {@link createMermaidShim} (so both the
  * `version` fed to the hash and the emitted bytes come from one code path), and the exact same
  * {@link computeSourceHash} the stage uses — over the block's own `source` and `params` (which already
- * carry the synthetic `asciidoc-block-notation` param), untouched.
+ * carry the synthetic `asciidoc-block-notation` param), with the text of its configuration file added by the
+ * same function.
  *
  * The work is kept off the typing-critical path by design: it is idle-scheduled (one block per idle
  * slice, so it yields between blocks), coalesced (a newer invocation supersedes an in-flight one), and
@@ -24,11 +25,13 @@ import {
   computeSourceHash,
   detectRenderableBlocks,
   diagramSourceReferencesRemoteResource,
+  withDiagramConfig,
   type DiagnosticCode,
   type DiagnosticSeverity,
   type GeneratedAsset,
 } from '@asciidocollab/asciidoc-pdf';
 
+import { readDiagramConfig, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { createMermaidShim, type MermaidRenderer } from '@/workers/shims/mermaid';
 
 /** The diagram engine this pre-pass owns; every other engine renders headlessly in the worker. */
@@ -59,6 +62,8 @@ export interface MermaidPrerenderDiagnostic {
 export interface MermaidPrerenderResult {
   /** The rendered mermaid assets, content-addressed for worker cache parity. */
   readonly assets: GeneratedAsset[];
+  /** The text of each configuration file that could be read, by its path as the document writes it, for the worker to find the same diagrams. */
+  readonly configs: ReadonlyMap<string, string>;
   /** Per-block render failures (never thrown). */
   readonly diagnostics: MermaidPrerenderDiagnostic[];
   /** True when the run was superseded or its signal aborted; then `assets` is empty. */
@@ -84,6 +89,10 @@ export interface MermaidPrerendererDeps {
 export interface MermaidPrerenderRun {
   /** Aborts the run promptly at the next slice boundary; an aborted run emits nothing. */
   readonly signal?: AbortSignal;
+  /** The attributes the document starts with; the same ones the worker renders it with. */
+  readonly attributes?: Readonly<Record<string, string>>;
+  /** Reads the configuration files that diagrams ask for. The worker reports one that cannot be used. */
+  readonly readFile?: ReadProjectFile;
 }
 
 /** A coalescing mermaid pre-pass: each invocation supersedes any still-in-flight one. */
@@ -118,7 +127,19 @@ function waitForIdle(scheduleIdle: IdleScheduler): Promise<void> {
 
 /** An empty, aborted result — the single shape both supersession and cancellation return. */
 function abortedResult(): MermaidPrerenderResult {
-  return { assets: [], diagnostics: [], aborted: true };
+  return { assets: [], configs: new Map(), diagnostics: [], aborted: true };
+}
+
+/** Reads the configuration files of these paths, as far as they can be read. */
+async function readConfigs(paths: ReadonlySet<string>, readFile: ReadProjectFile): Promise<Map<string, string>> {
+  const configs = new Map<string, string>();
+  await Promise.all(
+    Array.from(paths, async (path) => {
+      const text = await readDiagramConfig(path, readFile).catch(() => {});
+      if (text !== undefined) configs.set(path, text);
+    }),
+  );
+  return configs;
 }
 
 /**
@@ -146,17 +167,21 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
     const signal = run?.signal;
     const isStale = (): boolean => token !== latestToken || signal?.aborted === true;
 
-    const blocks = detectRenderableBlocks(text).filter(
+    const blocks = detectRenderableBlocks(text, run?.attributes).filter(
       (block) => block.category === 'diagram' && block.notation === MERMAID_NOTATION,
     );
+
+    const configPaths = new Set(blocks.flatMap(({ config }) => (config === undefined ? [] : [config])));
+    const configs = run?.readFile === undefined || configPaths.size === 0 ? new Map<string, string>() : await readConfigs(configPaths, run.readFile);
 
     const assets: GeneratedAsset[] = [];
     const diagnostics: MermaidPrerenderDiagnostic[] = [];
 
     for (const block of blocks) {
-      // Parity: same source + same params (untouched, incl. `asciidoc-block-notation`) + same shim
+      const parameters = withDiagramConfig(block.params, block.config === undefined ? undefined : configs.get(block.config));
+      // Parity: same source + same params (incl. `asciidoc-block-notation` and the configuration) + same shim
       // version the stage's renderOrReuse feeds computeSourceHash.
-      const sourceHash = computeSourceHash({ source: block.source, renderParams: block.params, shimVersion: shim.version });
+      const sourceHash = computeSourceHash({ source: block.source, renderParams: parameters, shimVersion: shim.version });
       const known = drawn.get(sourceHash);
       if (known !== undefined) {
         assets.push(known);
@@ -182,7 +207,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
 
       const output = await shim.render({
         source: block.source,
-        params: block.params,
+        params: parameters,
         preferredFormat: PREFERRED_FORMAT,
       });
       if (isStale()) {
@@ -200,6 +225,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
         bytes: output.asset.bytes,
         rasterFallback: output.asset.rasterFallback,
         altText: '',
+        ...(output.asset.warning !== undefined && { warning: output.asset.warning }),
       };
       remember(sourceHash, asset);
       assets.push(asset);
@@ -208,7 +234,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
     if (isStale()) {
       return abortedResult();
     }
-    return { assets, diagnostics, aborted: false };
+    return { assets, configs, diagnostics, aborted: false };
   }
 
   return { prerender };

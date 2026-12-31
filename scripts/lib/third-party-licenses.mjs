@@ -160,6 +160,15 @@ export function unreviewed(packages) {
   });
 }
 
+/** The texts of the files in a folder whose names match, with line endings and outer blank lines normalized. */
+function textsNamed(directory, pattern) {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && pattern.test(entry.name))
+    .map((entry) => entry.name)
+    .toSorted()
+    .map((name) => readFileSync(join(directory, name), 'utf8').replaceAll('\r\n', '\n').replace(/^\s*\n|\s+$/g, ''));
+}
+
 /**
  * The license and notice files a package ships.
  *
@@ -167,11 +176,18 @@ export function unreviewed(packages) {
  * @returns {string[]} Their texts, with line endings and outer blank lines normalized.
  */
 export function licenseTexts(directory) {
-  return readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /^(?:(?:un)?licen[cs]e|copying|notice)/i.test(entry.name))
-    .map((entry) => entry.name)
-    .toSorted()
-    .map((name) => readFileSync(join(directory, name), 'utf8').replaceAll('\r\n', '\n').replace(/^\s*\n|\s+$/g, ''));
+  return textsNamed(directory, /^(?:(?:un)?licen[cs]e|copying|notice)/i);
+}
+
+/**
+ * What a package says about the code of others inside it. It is no license for the package itself, so
+ * `licenseTexts` leaves it out.
+ *
+ * @param {string} directory - The installed package.
+ * @returns {string[]} The texts of files such as `THIRD_PARTY_NOTICES`.
+ */
+export function thirdPartyTexts(directory) {
+  return textsNamed(directory, /^third[-_ ]?party[-_ ]?(?:notice|licen[cs]e)/i);
 }
 
 /**

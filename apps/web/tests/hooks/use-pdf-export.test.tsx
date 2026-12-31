@@ -7,9 +7,10 @@ import type {
   RenderResult,
 } from '@asciidocollab/asciidoc-pdf';
 import { usePdfExport, type UsePdfExportDeps } from '@/hooks/use-pdf-export';
-import type {
-  MermaidPrerenderer,
-  MermaidPrerenderResult,
+import {
+  createMermaidPrerenderer,
+  type MermaidPrerenderer,
+  type MermaidPrerenderResult,
 } from '@/lib/pdf/prerender-mermaid';
 
 // ── Worker mock ──────────────────────────────────────────────────────────────
@@ -72,6 +73,8 @@ const MERMAID_ASSET: GeneratedAsset = {
   altText: '',
 };
 
+const readFile = async (): Promise<string> => '{}';
+
 /** A deterministic pre-pass that resolves to a fixed result — no real (DOM-bound) mermaid render. */
 function fakePrerenderer(
   result: MermaidPrerenderResult,
@@ -93,6 +96,16 @@ async function exportAndSettle(
 /** Render the hook with an optional injected pre-pass factory. */
 function renderExport(deps?: UsePdfExportDeps) {
   return renderHook(() => usePdfExport(deps));
+}
+
+/** The real pre-pass, with an engine that draws an empty picture. */
+function drawingPrerenderer(): MermaidPrerenderer {
+  return createMermaidPrerenderer({ mermaidRenderer: async () => '<svg></svg>', scheduleIdle: (callback) => callback() });
+}
+
+/** Every render message the hook posted. */
+function renderMessages() {
+  return lastWorker().postMessage.mock.calls.filter(([message]) => message.type === 'render');
 }
 
 /** The render request the hook posted (skipping the leading warmup message). */
@@ -309,6 +322,7 @@ describe('usePdfExport', () => {
   it('renders the document mermaid diagrams before posting the request and attaches them as assets', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -322,9 +336,51 @@ describe('usePdfExport', () => {
     expect(lastRenderRequest().generatedAssets).toEqual([MERMAID_ASSET]);
   });
 
+  it('has the configuration files of the diagrams read, and sends their text along', async () => {
+    const configs = new Map([['a.json', '{}']]);
+    const { prerenderer, prerender } = fakePrerenderer({ assets: [], configs, diagnostics: [], aborted: false });
+    const { result } = renderExport({ createPrerenderer: () => prerenderer, readFile });
+
+    await exportAndSettle(result.current.exportPdf, SNAPSHOT);
+
+    await expect(prerender.mock.calls[0][1].readFile('look.json')).resolves.toBe('{}');
+    expect(lastRenderRequest().diagramConfigs).toBe(configs);
+  });
+
+  describe('with a configuration file', () => {
+    const snapshot = { ...SNAPSHOT, files: { 'book.adoc': '[mermaid,config=look.json]\n----\nflowchart LR\n  A\n----\n' } };
+
+    it('exports nothing when it cannot be loaded, says which, and exports once it can', async () => {
+      const readLook = jest.fn<Promise<string | undefined>, [string]>().mockRejectedValueOnce(new Error('503')).mockResolvedValue('{"theme":"dark"}');
+      const { result } = renderExport({ createPrerenderer: drawingPrerenderer, readFile: readLook });
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(renderMessages()).toHaveLength(0);
+      expect(result.current.isExporting).toBe(false);
+      expect(result.current.error?.message).toBe('look.json could not be loaded. Nothing was exported; try again.');
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(result.current.error).toBeUndefined();
+      expect(lastRenderRequest().diagramConfigs).toEqual(new Map([['look.json', '{"theme":"dark"}']]));
+      expect(lastRenderRequest().generatedAssets).toHaveLength(1);
+    });
+
+    it.each([['is not in the project', undefined], ['holds no settings', 'no JSON']])('exports when it %s', async (_name, text) => {
+      const { result } = renderExport({ createPrerenderer: drawingPrerenderer, readFile: async () => text });
+
+      await exportAndSettle(result.current.exportPdf, snapshot);
+
+      expect(renderMessages()).toHaveLength(1);
+      expect(result.current.error).toBeUndefined();
+    });
+  });
+
   it('surfaces the diagram phase for the pre-pass before the worker reports progress', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -339,6 +395,7 @@ describe('usePdfExport', () => {
   it('carries pre-pass diagnostics into the export diagnostics, ahead of the worker diagnostics', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [{ line: 7, message: 'Parse error on line 1.' }],
       aborted: false,
     });
@@ -385,6 +442,7 @@ describe('usePdfExport', () => {
   it('preserves a pre-pass remote-skip warning severity and code in the export diagnostics', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [
         {
           line: 4,
@@ -414,6 +472,7 @@ describe('usePdfExport', () => {
   it('renders the render-root file mermaid diagrams, not the open file, when they differ', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });
@@ -443,6 +502,7 @@ describe('usePdfExport', () => {
   it('scans the diagrams of included files, and reports one against the file it is written in', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [MERMAID_ASSET],
+      configs: new Map(),
       diagnostics: [{ line: 6, message: 'Parse error.' }],
       aborted: false,
     });
@@ -468,6 +528,7 @@ describe('usePdfExport', () => {
   it('records pre-pass diagnostics against the render-root path when the open file differs', async () => {
     const { prerenderer } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [{ line: 3, message: 'Parse error.' }],
       aborted: false,
     });
@@ -496,7 +557,7 @@ describe('usePdfExport', () => {
   });
 
   it('drops a superseded export result: no download, and its diagnostics never overwrite the latest', async () => {
-    const { prerenderer } = fakePrerenderer({ assets: [], diagnostics: [], aborted: false });
+    const { prerenderer } = fakePrerenderer({ assets: [], configs: new Map(), diagnostics: [], aborted: false });
     const { result } = renderExport({ createPrerenderer: () => prerenderer });
 
     await exportAndSettle(result.current.exportPdf, SNAPSHOT);
@@ -539,6 +600,7 @@ describe('usePdfExport', () => {
   it('omits generatedAssets and exports normally when the document has no mermaid diagrams', async () => {
     const { prerenderer, prerender } = fakePrerenderer({
       assets: [],
+      configs: new Map(),
       diagnostics: [],
       aborted: false,
     });

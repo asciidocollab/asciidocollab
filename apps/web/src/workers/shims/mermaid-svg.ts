@@ -1,45 +1,109 @@
 /**
  * Post-process a mermaid-rendered SVG so the downstream PDF renderer (prawn-svg, inside the Ruby wasm
- * engine) draws its text labels correctly.
+ * engine) draws its labels and colours correctly.
  *
- * Mermaid (with `htmlLabels: false`) emits each label as NESTED tspans, using one "row" tspan per
- * wrapped line, each holding one `text-inner-tspan` per word. For example, a `Square Rect` label becomes
- * a `text-outer-tspan row` tspan (carrying the `x`/`dy`/`text-anchor` position) that contains two
- * `text-inner-tspan` children, one for `Square` and one for `Rect`.
- *
- * A browser flows those inner tspans inline (so the HTML preview renders "Square Rect" correctly), but
- * prawn-svg positions every inner tspan at the row's anchor `x` instead of advancing — so the words pile
- * up at the same spot and interleave ("Square" + "Rect" → "SRqeucatre"). This is why the on-screen
- * preview looks right while the embedded PDF diagram text is mangled.
- *
- * The fix unwraps the per-word inner tspans, leaving each row tspan holding its text directly (one run
- * prawn-svg positions once). The whitespace mermaid places BETWEEN the inner tspans lives in text nodes
- * outside them, so it survives — the label still reads "Square Rect". Multi-line labels keep their
- * separate row tspans (and their `dy` line advance), so wrapped labels still stack. Vector text is
- * preserved — nothing is rasterized.
- *
- * This is a pure string transform (no DOM), so it runs identically on every path the mermaid shim takes
- * — the browser main-thread pre-pass, a worker, and the Node parity harness — which is what keeps the
- * committed reference SVG byte-identical to what the app renders. It relies only on mermaid's stable
- * emitted markup: an inner tspan is a leaf carrying its class and word text and never contains a nested
- * `<` (mermaid escapes label text), so a single non-overlapping regex removes each wrapper in linear time.
- * It runs only on the PDF path (the shim); the on-screen preview keeps mermaid's native output untouched.
+ * This is a pure string transform (no DOM), so it runs identically on every path the mermaid shim takes:
+ * the browser main-thread pre-pass, a worker, and the Node parity harness. It runs only on the PDF path
+ * (the shim); the on-screen preview keeps mermaid's native output untouched.
  */
 
-import { INNER_LABEL_TSPAN_RE, STYLE_OR_TAG_RE } from './bounded-svg-patterns';
+import { ANCHORED_TEXT_OPEN_RE, LABEL_LINK_RE, POSITIONED_LINE_RE, STYLED_BASELINE_RE, STYLED_LINE_RE, STYLE_OR_TAG_RE, TEXT_ELEMENT_RE } from './bounded-svg-patterns';
+
+/** A tag of a line with its attributes, or the text between two tags. */
+const LINE_PART_RE = /<tspan([^<>]*)>|<\/tspan>|([^<]+)/g;
+
+/** Writes raised or lowered text with its mark, in brackets where it would run into what follows. */
+function shifted(mark: string, text: string, next: string): string {
+  const alone = /^\p{N}+$/u.test(text) ? !/^\p{N}/u.test(next) : /^\p{L}+$/u.test(text) && !/^\p{L}/u.test(next);
+  return alone ? mark + text : `${mark}(${text})`;
+}
 
 /**
- * Flatten mermaid's nested per-word label tspans into one text run per row so prawn-svg lays the text
- * out correctly in the exported PDF. Returns the SVG unchanged when it carries no such inner tspans.
+ * The text of a line in several parts, with a blank where they are moved apart. A superscript is written as
+ * in `10^6` and a subscript as in `H_2O`: as plain digits they would say something else.
+ */
+function textOf(parts: string): string {
+  const runs: { mark: string; text: string }[] = [];
+  let mark = '';
+  for (const [, attributes, text] of parts.matchAll(LINE_PART_RE)) {
+    if (attributes !== undefined) {
+      if (attributes.startsWith(' dx=')) runs.push({ mark: '', text: ' ' });
+      const shift = /(?<= dy=")[^"]*/.exec(attributes)?.[0];
+      if (!attributes.includes(' font-size=')) mark = '';
+      else if (shift) mark = shift.startsWith('-') ? '^' : '_';
+    }
+    if (text === undefined) continue;
+    const last = runs.at(-1);
+    if (last?.mark === mark) last.text += text;
+    else runs.push({ mark, text });
+  }
+  return runs.map((run, index) => (run.mark ? shifted(run.mark, run.text, runs[index + 1]?.text ?? '') : run.text)).join('');
+}
+
+/** Writes each line of a label as one run of text, without the styles inside it. */
+function joinRuns(element: string): string {
+  return element
+    .replace(POSITIONED_LINE_RE, (_element, open: string, parts: string, close: string) => open + textOf(parts) + close)
+    .replaceAll(
+      STYLED_LINE_RE,
+      (line, position: string) => `<tspan${position}>${textOf(line)}</tspan>`,
+    );
+}
+
+/**
+ * Write the labels in the few forms prawn-svg reads. It leaves out what is inside a link in a text, so the
+ * words of a link are written without it. And where mermaid gives every change of style in a line, such as
+ * a bold word, a tspan of its own, a browser sets those one after the other, but prawn-svg centres each on
+ * the same point and the words lie on top of each other; such a line loses its styles and stays readable.
  *
  * @param svg - The mermaid-rendered SVG markup.
- * @returns The SVG with each label's inner per-word tspans unwrapped to their text (spacing preserved).
+ * @returns The SVG with labels that read in the PDF as they do in the preview.
  */
-export function flattenMermaidLabelTspans(svg: string): string {
-  if (!svg.includes('text-inner-tspan')) {
-    return svg;
-  }
-  return svg.replaceAll(INNER_LABEL_TSPAN_RE, (_whole, text: string) => text);
+export function plainLabels(svg: string): string {
+  return svg.replaceAll(TEXT_ELEMENT_RE, (element) => {
+    const text = element.replaceAll(LABEL_LINK_RE, '');
+    return ANCHORED_TEXT_OPEN_RE.test(text) ? joinRuns(text) : text;
+  });
+}
+
+/** How far each baseline moves a text down from its position, in font sizes, by the measures of Helvetica and Arimo. */
+const BASELINE_SHIFTS: ReadonlyMap<string, string> = new Map([
+  ['middle', '0.26em'],
+  ['central', '0.347em'],
+  ['hanging', '0.724em'],
+  ['text-before-edge', '0.905em'],
+]);
+
+/** What is between the brackets of a tag. */
+const TAG_RE = /<([^<>]*)>/g;
+
+/** A baseline in a tag, as an attribute. One in its style goes before it. */
+const BASELINE_ATTRIBUTE_RE = /\sdominant-baseline="([^"]*)"/;
+
+/**
+ * Writes the baseline of each text as a move of the text. Prawn-svg knows only `middle`, which it moves by the
+ * same distance whatever the size of the text; it draws any other as if there were none, so a name that is
+ * centred in its box came out too high. Mermaid writes no baseline in a style sheet, and none is read there.
+ *
+ * @param svg - The mermaid-rendered SVG markup.
+ * @returns The SVG with every text where the preview has it.
+ */
+export function placeBaselines(svg: string): string {
+  if (!svg.includes('dominant-baseline')) return svg;
+  const shifts: (string | undefined)[] = [];
+  return svg.replaceAll(TAG_RE, (tag, written: string) => {
+    if (written.startsWith('/')) {
+      shifts.pop();
+      return tag;
+    }
+    const own = STYLED_BASELINE_RE.exec(written) ?? BASELINE_ATTRIBUTE_RE.exec(written);
+    const shift = own === null ? shifts.at(-1) : BASELINE_SHIFTS.get(own[1]);
+    if (!written.endsWith('/')) shifts.push(shift);
+    if (shift === undefined) return tag;
+    const rest = written.replace(STYLED_BASELINE_RE, '').replace(BASELINE_ATTRIBUTE_RE, '');
+    const isPlaced = /^text\b/.test(rest) || (/^tspan\b/.test(rest) && rest.includes(' y="'));
+    return `<${isPlaced ? rest.replace(/^\w+/, (name) => `${name} dy="${shift}"`) : rest}>`;
+  });
 }
 
 /**
@@ -58,6 +122,12 @@ const STROKE_OPACITY_ATTRIBUTE_RE = /(?<=\s)stroke-opacity="([^"]*)"/;
 
 /** Any other colour written with such a function. */
 const COLOR_FUNCTION_RE = /\b(rgba|hsla?)\(([^()]*)\)/g;
+
+/** A fill or stroke that paints nothing, which prawn-svg knows only as `none`. */
+const TRANSPARENT_PAINT_RE = /(?<![\w-])(fill|stroke)(="|:[ \t]*)transparent\b/g;
+
+/** A colour in hexadecimal digits that has an alpha of its own, in one or two digits. */
+const HEX_ALPHA_RE = /(?<=\b(?:fill|stroke|color)(?:="|:[ \t]*))#([\da-f]{8}|[\da-f]{4})\b/gi;
 
 /** A colour as `#rrggbb` and the alpha it was written with (1 when none). */
 interface ReadColor {
@@ -102,7 +172,8 @@ function readColor(name: string, list: string): ReadColor | null {
 }
 
 /**
- * Write mermaid's `rgba(…)`, `hsl(…)` and `hsla(…)` colours as `#rrggbb` for the exported PDF.
+ * Write mermaid's `rgba(…)`, `hsl(…)`, `hsla(…)` and `#rrggbbaa` colours as `#rrggbb` for the exported PDF, and
+ * `transparent` as `none`.
  *
  * Prawn-svg reads none of these forms and paints a colour it cannot read black, so the pale box behind
  * the text on an arrow came out black with the text hidden in it. A translucent fill or stroke keeps its
@@ -132,8 +203,18 @@ function solidifyPaintAttribute(tag: string, property: string, paint: RegExp, op
   return tag.replace(paint, `${property}="${color.hex}"`).replace(opacity, `${property}-opacity="${combined}"`);
 }
 
+/** Writes the digits of a colour such as `#ff000080` as `rgba(…)`. */
+function spellOut(digits: string): string {
+  const pairs = digits.length === 4 ? [...digits].map((digit) => digit + digit) : (digits.match(/../g) ?? []);
+  const [red, green, blue, alpha] = pairs.map((pair) => Number.parseInt(pair, 16));
+  return `rgba(${red}, ${green}, ${blue}, ${Number((alpha / 255).toFixed(3))})`;
+}
+
 /** Writes the colours of one `<style>` element or tag as `#rrggbb`. */
-function solidifyColorsIn(markup: string): string {
+function solidifyColorsIn(written: string): string {
+  const markup = written
+    .replaceAll(TRANSPARENT_PAINT_RE, '$1$2none')
+    .replaceAll(HEX_ALPHA_RE, (_color, digits: string) => spellOut(digits));
   const css = markup.replaceAll(CSS_PAINT_RE, (paint, property: string, separator: string, name: string, list: string, important: string | undefined) => {
     const color = readColor(name, list);
     if (color === null) return paint;
@@ -149,9 +230,9 @@ function solidifyColorsIn(markup: string): string {
       STROKE_ATTRIBUTE_RE,
       STROKE_OPACITY_ATTRIBUTE_RE,
     );
-  return painted.replaceAll(COLOR_FUNCTION_RE, (written, name: string, list: string) => {
+  return painted.replaceAll(COLOR_FUNCTION_RE, (paint, name: string, list: string) => {
     const color = readColor(name, list);
-    if (color === null) return written;
+    if (color === null) return paint;
     if (color.alpha === 1) return color.hex;
     const channels = [1, 3, 5].map((start) => Number.parseInt(color.hex.slice(start, start + 2), 16));
     return toHex(channels.map((channel) => channel * color.alpha + 255 * (1 - color.alpha)));

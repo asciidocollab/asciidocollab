@@ -13,8 +13,8 @@ import { requirePrerequisite } from './helpers/prerequisites';
 //   1. A root document in a subfolder rewrote its diagram to `../.gen/…`, which escaped the pinned
 //      base_dir and failed to embed (Asciidoctor renders a missing image as the literal text
 //      "[alt] | <target>", so the `.gen` path appears in the PDF text only when the embed FAILED).
-//   2. prawn-svg mangled mermaid's nested per-word label tspans, interleaving words
-//      ("Square" + "Rect" → "SRqeucatre"); the shim now flattens them so the labels read cleanly.
+//   2. prawn-svg mangled the nested per-word label tspans mermaid drew until version 13, interleaving
+//      words ("Square" + "Rect" → "SRqeucatre"); a label has to stay one readable run.
 // Runs against the real vendored wasm engine, so the whole pre-pass → snapshot → convert → embed chain
 // is exercised. The document lives in a subfolder to also guard the base_dir/`.gen` regression.
 
@@ -34,6 +34,7 @@ const DOC = [
   'graph LR',
   '  A[Square Rect] --> B((Circle))',
   '  A --> C(Round Rect)',
+  '  C --> D["`Partly **bold** label`"]',
   '----',
   '',
   'And some math: stem:[sqrt(4) = 2].',
@@ -74,10 +75,11 @@ test.describe('PDF diagram rendering', () => {
       expect(pdfText).not.toContain('.gen/');
       expect(pdfText).not.toContain('mermaid diagram |');
 
-      // The labels are readable, un-mangled runs — the flatten fix. Each multi-word label appears as a
+      // The labels are readable, un-mangled runs. Each multi-word label appears as a
       // contiguous string, and the interleaved-word artifact never does.
       expect(pdfText).toContain('Square Rect');
       expect(pdfText).toContain('Round Rect');
+      expect(pdfText).toContain('Partly bold label');
       expect(pdfText).toContain('Circle');
       expect(pdfText).not.toMatch(/SRqeucatre|RReocutnd/);
 

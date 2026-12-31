@@ -1,6 +1,7 @@
 import {
   computeSourceHash,
   detectRenderableBlocks,
+  withDiagramConfig,
   type RenderableBlock,
 } from '@asciidocollab/asciidoc-pdf';
 
@@ -87,6 +88,50 @@ describe('createMermaidPrerenderer', () => {
       shimVersion: createMermaidShim().version,
     });
     expect(result.assets[0].sourceHash).toBe(expectedHash);
+  });
+
+  it('draws a diagram with the theme that the document starts with', async () => {
+    const themes: unknown[] = [];
+    const mermaidRenderer: MermaidRenderer = async ({ theme }) => {
+      themes.push(theme);
+      return '<svg></svg>';
+    };
+    const prerenderer = createMermaidPrerenderer({ mermaidRenderer, scheduleIdle: runNow });
+    const attributes = { 'mermaid-theme': 'forest' };
+
+    const { assets } = await prerenderer.prerender(MIXED_DOCUMENT, { attributes });
+    const plain = await prerenderer.prerender(MIXED_DOCUMENT);
+
+    expect(themes).toEqual(['forest', undefined]);
+    expect(assets[0].sourceHash).not.toBe(plain.assets[0].sourceHash);
+  });
+
+  it('draws with the configuration files of the diagrams, whose text the worker gets for the same hash', async () => {
+    const themes: unknown[] = [];
+    const mermaidRenderer: MermaidRenderer = async ({ theme }) => {
+      themes.push(theme);
+      return '<svg></svg>';
+    };
+    const prerenderer = createMermaidPrerenderer({ mermaidRenderer, scheduleIdle: runNow });
+    const text = ['./a.json', './a.json', 'gone.json', 'broken.json', '../b.json'].map((config) => `[mermaid,config=${config}]\n----\nA\n----\n`).join('\n');
+    const files = new Map([['a.json', '{"theme":"dark"}']]);
+    const readFile = jest.fn(async (path: string) => {
+      if (path === 'broken.json') throw new Error('503');
+      return files.get(path);
+    });
+
+    const first = await prerenderer.prerender(text, { readFile });
+    files.set('a.json', '{"theme":"neo"}');
+    const second = await prerenderer.prerender(text, { readFile });
+    const without = await prerenderer.prerender(text);
+
+    expect(readFile.mock.calls).toEqual([['a.json'], ['gone.json'], ['broken.json'], ['a.json'], ['gone.json'], ['broken.json']]);
+    expect(first.configs).toEqual(new Map([['./a.json', '{"theme":"dark"}']]));
+    expect(themes).toEqual(['dark', undefined, 'neo']);
+    const [block] = detectRenderableBlocks(text);
+    const hashWith = (config: string | undefined): string =>
+      computeSourceHash({ source: block.source, renderParams: withDiagramConfig(block.params, config), shimVersion: createMermaidShim().version });
+    expect([first, second, without].map(({ assets }) => assets[0].sourceHash)).toEqual([hashWith('{"theme":"dark"}'), hashWith('{"theme":"neo"}'), hashWith(undefined)]);
   });
 
   it('renders deterministically: identical source yields byte-identical assets', async () => {

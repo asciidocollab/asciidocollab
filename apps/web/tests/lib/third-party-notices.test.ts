@@ -65,8 +65,14 @@ describe('the notices of the software in the web app', () => {
   });
 
   test('name the software inside other packages', () => {
-    for (const name of ['path-to-regexp', '@edge-runtime/cookies', 'Ariya Hidayat', 'Jason Davies', 'ammonia 4', 'cssparser 0', 'hash.js', '@modelcontextprotocol/sdk', 'image-size', 'Koen Bok', 'Luc Thevenard', 'Harry Stevens', 'Expat maintainers', 'Universite catholique de Louvain', 'Undici contributors', 'Jeremiah Senkpiel']) {
+    for (const name of ['path-to-regexp', '@edge-runtime/cookies', 'Ariya Hidayat', 'Jason Davies', 'ammonia 4', 'cssparser 0', 'hash.js', '@modelcontextprotocol/sdk', 'image-size', 'Christopher Jeffrey', 'Luc Thevenard', 'Harry Stevens', 'Expat maintainers', 'Universite catholique de Louvain', 'Undici contributors', 'Jeremiah Senkpiel']) {
       expect(notices).toContain(name);
+    }
+  });
+
+  test('pass on what a package says about the code of others inside it', () => {
+    for (const holder of ['Braintree', 'Alexander Grooff', 'Mike Bostock', 'Ben Frederickson', 'Samuel Gratzl', 'Peng Xiao']) {
+      expect(notices).toContain(holder);
     }
   });
 

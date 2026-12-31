@@ -42,6 +42,8 @@ export interface ShimAsset {
   readonly bytes: Uint8Array;
   /** True when the preferred SVG output hit an unsupported feature and PNG was produced instead. */
   readonly rasterFallback: boolean;
+  /** What the drawing leaves out, for the author to know. */
+  readonly warning?: ShimDiagnostic;
 }
 
 /** The non-fatal diagnostic a shim returns for malformed or remote-referencing source. */

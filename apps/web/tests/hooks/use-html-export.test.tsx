@@ -9,7 +9,10 @@ jest.mock('@/lib/spawn-render-worker', () => ({ spawnRenderWorker: jest.fn() }))
 // test runtime cannot load. This stands in for them by producing what they produce — an inline `<svg>`
 // in the placeholder's output slot — so the packaging decision downstream is exercised for real.
 jest.mock('@/components/diagrams/render-diagrams', () => ({
-  renderDiagrams: async (container: HTMLElement) => {
+  renderDiagrams: async (container: HTMLElement, { readFile }: { readFile?: (path: string) => Promise<string | undefined> } = {}) => {
+    for (const { dataset } of container.querySelectorAll<HTMLElement>('[data-diagram-config]')) {
+      await readFile?.(dataset.diagramConfig ?? '').catch(() => {});
+    }
     for (const output of container.querySelectorAll('.adc-diagram-output')) {
       output.innerHTML = '<svg width="120" height="60"><rect/></svg>';
     }
@@ -123,6 +126,29 @@ async function finish(view: ReturnType<typeof setup>['view'], reply: Partial<Wor
   });
   await waitFor(() => expect(view.result.current.isExporting).toBe(false));
 }
+
+describe('useHtmlExport — configuration files of diagrams', () => {
+  const html = '<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-config="look.json"><div class="adc-diagram-output"></div></div>';
+
+  test.each([['there', '{}'], ['not in the project', undefined]])('exports with a file that is %s', async (_name, text) => {
+    const { view, downloads } = setup();
+    const readFile = jest.fn(async () => text);
+    await start(view, { ...REQUEST, readFile });
+    await finish(view, { html, diagramsPresent: true });
+
+    expect(readFile).toHaveBeenCalledWith('look.json');
+    expect(downloads).toHaveLength(1);
+  });
+
+  test('exports nothing when a file cannot be loaded, and says which', async () => {
+    const { view, downloads } = setup();
+    await start(view, { ...REQUEST, readFile: async () => { throw new Error('503'); } });
+    await finish(view, { html, diagramsPresent: true });
+
+    expect(view.result.current.error).toBe('look.json could not be loaded. Nothing was exported; try again.');
+    expect(downloads).toHaveLength(0);
+  });
+});
 
 describe('useHtmlExport — what it renders', () => {
   test('renders the whole document rooted at the main file, with includes expanded', async () => {

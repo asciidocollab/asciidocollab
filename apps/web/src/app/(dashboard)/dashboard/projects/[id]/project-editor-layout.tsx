@@ -564,6 +564,7 @@ export function ProjectEditorLayout({
     openFileOutsideMainTree,
     assetCache,
     auxiliaryTextCache,
+    readProjectFile,
     ensureAssets,
     getAssetBytes,
     assetsSettled,
@@ -891,6 +892,8 @@ export function ProjectEditorLayout({
                     onOpenInclude={handleNavigateToFile}
                     onNavigateToSource={handlePreviewSourceNavigate}
                     onShowIncludedFilesChange={setShowIncludedFiles}
+                    readFile={readProjectFile}
+                    readFilesVersion={auxiliaryTextCache.auxiliaryVersion}
                     previewMode={previewMode}
                     onPreviewModeChange={setPreviewMode}
                   />

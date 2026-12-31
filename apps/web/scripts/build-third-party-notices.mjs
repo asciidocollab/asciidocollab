@@ -15,7 +15,7 @@ import { copyFileSync, globSync, mkdirSync, readFileSync, statSync, writeFileSyn
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { APPROVED, licenseTexts, matches, productionPackages, reviewOf, unreviewed } from '../../../scripts/lib/third-party-licenses.mjs';
+import { APPROVED, licenseTexts, matches, productionPackages, reviewOf, thirdPartyTexts, unreviewed } from '../../../scripts/lib/third-party-licenses.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({ options: { out: { type: 'string' } } });
@@ -102,13 +102,6 @@ const EMBEDDED = [
       'Copyright © 2011 W3C® (MIT, ERCIM, Keio), All Rights Reserved. ' +
       'http://www.w3.org/Consortium/Legal/2002/copyright-documents-20021231',
   },
-  {
-    package: 'katex',
-    title: 'Glyphs of the KaTeX fonts',
-    terms:
-      'Copyright (c) 2009-2010, Design Science, Inc. (www.mathjax.org). Copyright (c) 2014-2017 Khan Academy ' +
-      '(www.khanacademy.org). SIL Open Font License 1.1, the text under the fonts of the app above.',
-  },
   { package: 'citeproc', title: 'License text for citeproc', terms: 'See citeproc below.', texts: ['citeproc-CPAL-1.0'] },
 ];
 
@@ -120,14 +113,10 @@ const TAKEN_OVER = {
   MIT: [
     ['@hpcc-js/wasm', 'Expat, inside Graphviz', '(c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper, (c) 2001-2026 Expat maintainers'],
     ['@mathjax/src', 'ASCIIMathML', '(c) 2014 Peter Jipsen and other ASCIIMathML.js contributors'],
+    ['@mixmark-io/domino', 'Zest', '(c) 2011-2012, Christopher Jeffrey'],
     ['@mixmark-io/domino', 'the style parser of Angular', '(c) 2010-2026 Google LLC'],
     ['@radix-ui/primitive', 'Ariakit', '(c) AriaKit'],
-    ['cytoscape', 'Thenable', '(c) 2013-2014 Ralf S. Engelschall, http://engelschall.com'],
-    ['cytoscape', 'the spring physics of Framer.js', '(c) 2014 Koen Bok'],
-    ['cytoscape', 'a generator of Bezier curves', 'Gaetan Renaudeau'],
-    ['cytoscape', 'the event object of jQuery', 'OpenJS Foundation and other contributors, https://openjsf.org/'],
     ['highlight.js', 'the WebAssembly language of Prism', '(c) 2012 Lea Verou'],
-    ['layout-base', 'layout-base', '2007-present i-Vis Research Group, Bilkent University'],
     ['react-dom', 'MurmurHash3', '(c) 2011 Gary Court'],
     ['styled-jsx', 'big number arithmetic', '(c) 2018 Michael Mclaughlin <M8ch88l@gmail.com>'],
     ['turndown', 'collapse-whitespace', '(c) 2014 Luc Thevenard <lucthevenard@gmail.com>'],
@@ -150,7 +139,6 @@ const TAKEN_OVER = {
     ['@opentelemetry/api', 'OpenTelemetry', 'The OpenTelemetry Authors'],
     ['@mathjax/src', 'MathJax', '(c) 2009-2026 The MathJax Consortium, (c) 2018-2026 Omar Al-Ithawi, 2025 Volker Sorge'],
     ['dompurify', 'DOMPurify', '(c) Cure53 and other contributors'],
-    ['katex', 'the escaping of React', 'Facebook, Inc.'],
     ['mhchemparser', 'mhchem', '(c) 2015-2023 Martin Hensel'],
     ['sharp', 'its type definitions', '2017 François Nguyen and others'],
     ['vega-statistics', 'the inverse error function of Apache Commons Math', 'The Apache Software Foundation'],
@@ -376,7 +364,8 @@ for (const shipped of packages) {
   // A dictionary's texts are beside it, in dictionaries/.
   const body = shipped.name.startsWith('dictionary-') ? '' : texts.join('\n\n');
   const terms = review?.terms ?? '';
-  const text = [terms, body || (terms === '' ? standardText(shipped) : '')].filter(Boolean).join('\n\n');
+  const license = body || (terms === '' ? standardText(shipped) : '');
+  const text = [terms, license, ...thirdPartyTexts(shipped.directory)].filter(Boolean).join('\n\n');
   groups.set(text, [...(groups.get(text) ?? []), `${shipped.name} ${shipped.version} (${shipped.license})`]);
 }
 

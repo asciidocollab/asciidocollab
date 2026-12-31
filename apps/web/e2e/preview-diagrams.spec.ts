@@ -20,6 +20,11 @@ async function fileId(page: import('@playwright/test').Page, projectId: string, 
   return node.id;
 }
 
+/** The lines of a small mermaid diagram with these block attributes. */
+function diagram(attributes: string): string[] {
+  return [`[${attributes}]`, '----', 'graph LR', '  A --> B', '----', ''];
+}
+
 test.describe('preview diagram (mermaid) rendering', () => {
   // The heavy diagram engine is lazy-imported and renders on the main thread; give headroom under CI load.
   test.describe.configure({ timeout: 90_000 });
@@ -92,5 +97,45 @@ test.describe('preview diagram (mermaid) rendering', () => {
 
     // The math block typesets alongside the diagram (native MathML in Chromium).
     await expect(output.locator('math').first()).toBeVisible({ timeout: 45_000 });
+  });
+
+  test('draws each mermaid diagram with the theme that its block or the document names', async ({ page }) => {
+    await createAdocFile(
+      page,
+      projectId,
+      'themes.adoc',
+      ['= Themes', '', ...diagram('mermaid'), ':mermaid-theme: forest', '', ...diagram('mermaid'), ...diagram('mermaid,theme="neutral"'), ...diagram('mermaid,theme=dark')].join('\n'),
+    );
+    await setMainFile(page, projectId, await fileId(page, projectId, 'themes.adoc'));
+
+    await openProject(page, projectId);
+    await openFile(page, 'themes.adoc');
+    await waitCollabSynced(page);
+    await expandPreview(page);
+
+    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
+    await expect(nodes).toHaveCount(4, { timeout: 45_000 });
+    const fills = await nodes.evaluateAll((all) => all.map((node) => node.getAttribute('fill')));
+    expect(fills.slice(1, 3)).toEqual(['#cde498', '#eeeeee']);
+    expect(new Set(fills).size).toBe(4);
+    // A dark theme brings the background that its light lines need.
+    await expect(page.getByTestId('asciidoc-output').locator('.adc-diagram-output > svg > rect:first-child')).toHaveCount(1);
+  });
+
+  test('draws a mermaid diagram with its configuration file, and says when there is none', async ({ page }) => {
+    await createAdocFile(page, projectId, 'look.json', '{"theme": "base", "themeVariables": {"primaryColor": "#fedcba"}}');
+    await createAdocFile(page, projectId, 'configs.adoc', ['= Configs', '', ...diagram('mermaid,config=look.json'), ...diagram('mermaid,config=gone.json')].join('\n'));
+    await setMainFile(page, projectId, await fileId(page, projectId, 'configs.adoc'));
+
+    await openProject(page, projectId);
+    await openFile(page, 'configs.adoc');
+    await waitCollabSynced(page);
+    await expandPreview(page);
+
+    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
+    await expect(nodes).toHaveCount(2, { timeout: 45_000 });
+    await expect(nodes.first()).toHaveAttribute('fill', '#fedcba');
+    await expect(nodes.last()).not.toHaveAttribute('fill', '#fedcba');
+    await expect(page.getByText(/no configuration file "gone\.json"/)).toBeVisible();
   });
 });

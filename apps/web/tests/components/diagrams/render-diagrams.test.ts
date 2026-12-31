@@ -32,6 +32,13 @@ function makePlaceholder(engine: string, source: string, line = 1): HTMLElement 
 
 const okSvg = (label: string): string => `<svg xmlns="http://www.w3.org/2000/svg"><g>${label}</g></svg>`;
 
+/** A mermaid placeholder that asks for this configuration file. */
+function configured(path: string): HTMLElement {
+  const container = document.createElement('div');
+  container.innerHTML = `<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-config="${path}" data-source-line="3">graph TD; A</div>`;
+  return container;
+}
+
 describe('renderDiagrams', () => {
   it('renders a mermaid placeholder to sanitized SVG and preserves the inert source', async () => {
     const container = makePlaceholder('mermaid', 'graph TD; A-->B');
@@ -39,7 +46,7 @@ describe('renderDiagrams', () => {
 
     const result = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B');
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B', undefined, undefined);
     expect(result.rendered).toBe(1);
     expect(result.warnings).toHaveLength(0);
 
@@ -49,13 +56,95 @@ describe('renderDiagrams', () => {
     expect(placeholder.querySelector('.adc-diagram-source')?.textContent).toBe('graph TD; A-->B');
   });
 
+  it('hands over the theme that a diagram asks for', async () => {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-theme="forest">graph TD; A</div>';
+    const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A', 'forest', undefined);
+  });
+
+  describe('with a configuration file', () => {
+    it('hands over its text, and draws again only when the text changes', async () => {
+      const container = configured('look/./a.json');
+      const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));
+      const readFile = jest.fn().mockResolvedValueOnce('{"theme":"dark"}').mockResolvedValueOnce('{"theme":"dark"}').mockResolvedValue('{}');
+
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toMatchObject({ rendered: 1 });
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toMatchObject({ preserved: 1 });
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toMatchObject({ rendered: 1 });
+
+      expect(readFile).toHaveBeenCalledWith('look/a.json');
+      expect(renderMermaid.mock.calls).toEqual([
+        ['graph TD; A', undefined, '{"theme":"dark"}'],
+        ['graph TD; A', undefined, '{}'],
+      ]);
+    });
+
+    it.each([
+      ['is not there', 'a.json', async () => undefined, 'the project has no configuration file "a.json"'],
+      ['is outside the project', '../a.json', async () => '{}', 'the project has no configuration file "../a.json"'],
+      ['cannot be loaded', 'a.json', async () => { throw new Error('a.json could not be loaded.'); }, 'a.json could not be loaded.'],
+      ['holds no settings', 'a.json', async () => 'theme: dark', 'the configuration file "a.json" holds no JSON object'],
+    ])('says each time that the file %s, and draws the diagram without it', async (_name, path, readFile, problem) => {
+      const container = configured(path);
+      const renderMermaid = jest.fn().mockResolvedValue(okSvg('mermaid'));
+      const warnings = [{ engine: 'mermaid', sourceLine: 3, code: 'config-unusable', message: `drawn without its configuration: ${problem}` }];
+
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toEqual({ rendered: 1, preserved: 0, warnings });
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toEqual({ rendered: 0, preserved: 1, warnings });
+      expect(renderMermaid).toHaveBeenCalledWith('graph TD; A', undefined, undefined);
+    });
+
+    it('leaves out a drawing that was made with an older text', async () => {
+      const container = configured('a.json');
+      const old = Promise.withResolvers<string>();
+      const renderMermaid = jest.fn().mockReturnValueOnce(old.promise).mockResolvedValue(okSvg('new'));
+      const readFile = jest.fn().mockResolvedValueOnce('{"theme":"dark"}').mockResolvedValue('{}');
+
+      const first = renderDiagrams(container, { renderMermaid, readFile });
+      while (renderMermaid.mock.calls.length === 0) await Promise.resolve();
+      expect(await renderDiagrams(container, { renderMermaid, readFile })).toMatchObject({ rendered: 1 });
+      old.resolve(okSvg('old'));
+
+      expect(await first).toMatchObject({ rendered: 0 });
+      expect(container.querySelector('svg')?.outerHTML).toContain('new');
+    });
+  });
+
+  it.each([
+    ['theme', (placeholder: HTMLElement) => { placeholder.dataset.diagramTheme = 'forest'; }],
+    ['source', (placeholder: HTMLElement) => { placeholder.textContent = 'graph TD; B'; }],
+    ['configuration file', (placeholder: HTMLElement) => { placeholder.dataset.diagramConfig = 'a.json'; }],
+    ['engine', (placeholder: HTMLElement) => { placeholder.dataset.diagramEngine = 'graphviz'; }],
+  ])('leaves a diagram whose %s changed while it was drawn to the next pass', async (_name, change) => {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="adc-diagram" data-diagram-engine="mermaid" data-diagram-theme="dark">graph TD; A</div>';
+    const [placeholder] = container.querySelectorAll<HTMLElement>('.adc-diagram');
+    const drawing = jest.fn().mockImplementationOnce(async () => {
+      change(placeholder);
+      return okSvg('outdated');
+    }).mockImplementationOnce(async () => {
+      placeholder.dataset.diagramTheme = 'neo';
+      throw new Error('outdated');
+    }).mockResolvedValue(okSvg('current'));
+    const deps = { renderMermaid: drawing, renderGraphviz: drawing, readFile: async () => '{}' };
+
+    expect(await renderDiagrams(container, deps)).toEqual({ rendered: 0, preserved: 0, warnings: [] });
+    expect(await renderDiagrams(container, deps)).toEqual({ rendered: 0, preserved: 0, warnings: [] });
+    expect(container.querySelector('svg')).toBeNull();
+    expect(await renderDiagrams(container, deps)).toMatchObject({ rendered: 1 });
+  });
+
   it('renders a graphviz placeholder to SVG', async () => {
     const container = makePlaceholder('graphviz', 'digraph { a -> b }');
     const renderGraphviz = jest.fn().mockResolvedValue(okSvg('graphviz'));
 
     const result = await renderDiagrams(container, { renderGraphviz });
 
-    expect(renderGraphviz).toHaveBeenCalledWith('digraph { a -> b }');
+    expect(renderGraphviz).toHaveBeenCalledWith('digraph { a -> b }', undefined, undefined);
     expect(result.rendered).toBe(1);
     expect(container.querySelector('.adc-diagram svg')).not.toBeNull();
   });
@@ -117,7 +206,7 @@ describe('renderDiagrams', () => {
     placeholder.textContent = 'graph TD; A-->C'; // what patching an edited diagram leaves behind
     const second = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenNthCalledWith(2, 'graph TD; A-->C');
+    expect(renderMermaid).toHaveBeenNthCalledWith(2, 'graph TD; A-->C', undefined, undefined);
     expect(second).toMatchObject({ rendered: 1, preserved: 0 });
     expect(placeholder.querySelectorAll('svg')).toHaveLength(1);
   });
@@ -194,6 +283,55 @@ describe('renderDiagrams', () => {
     const placeholder = container.querySelector<HTMLElement>('.adc-diagram')!;
     expect(placeholder.dataset.diagramFailed).toBeUndefined();
     expect(placeholder.querySelector('svg')).not.toBeNull();
+  });
+
+  it('keeps the moving dashes of an animated edge, and no other animation', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A e1@--> B\n e1@{ animate: true }');
+    const dashes = '<animate attributeName="stroke-dashoffset" from="900" to="0" dur="20" repeatCount="indefinite"></animate>';
+    const others = ['href', 'xlink:href', 'fill', 'onclick']
+      .map((name) => `<animate attributeName="${name}" values="javascript:alert(1)" to="javascript:alert(1)"/>`)
+      .join('');
+    const renderMermaid = jest
+      .fn()
+      .mockResolvedValue(`<svg xmlns="http://www.w3.org/2000/svg"><g from="1">${dashes}</g><a href="#x">${others}<animate to="1"/><set attributeName="href" to="javascript:alert(1)"/></a></svg>`);
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg g')?.outerHTML).toBe(`<g>${dashes}</g>`);
+    expect(container.querySelector('svg a')?.innerHTML).toBe('');
+  });
+
+  it('keeps what shows the steps of an edge, and stops them for a reader who wants less motion', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A e1@--> B\n e1@{ step: 1 }');
+    const style = '<style>@media (prefers-reduced-motion:reduce){.edge-step-dot{display:none}}</style>';
+    const dot =
+      '<circle class="edge-step-dot" r="4" opacity="0"><animateMotion path="M0,0L36,0" keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" dur="2" repeatCount="indefinite"></animateMotion>' +
+      '<animate attributeName="opacity" values="1;0" keyTimes="0;0.5" calcMode="discrete" dur="2" repeatCount="indefinite"></animate></circle>';
+    const renderMermaid = jest.fn().mockResolvedValue(`<svg xmlns="http://www.w3.org/2000/svg">${style}${dot}</svg>`);
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.innerHTML).toBe(style + dot);
+  });
+
+  it('keeps the pointer over a node with a link, and no other cursor', async () => {
+    const container = makePlaceholder('mermaid', 'flowchart LR\n A');
+    const renderMermaid = jest
+      .fn()
+      .mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"><g cursor="pointer"></g><g cursor="url(https://x.test/a.cur), auto"></g></svg>');
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.innerHTML).toBe('<g cursor="pointer"></g><g></g>');
+  });
+
+  it('leaves out the class names of a drawing, which our own styles could match', async () => {
+    const container = makePlaceholder('mermaid', 'classDiagram\n class Order');
+    const renderMermaid = jest.fn().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg" class="hidden"><text class="title" font-size="14">Order</text></svg>');
+
+    await renderDiagrams(container, { renderMermaid });
+
+    expect(container.querySelector('svg')?.outerHTML).toBe('<svg xmlns="http://www.w3.org/2000/svg"><text font-size="14">Order</text></svg>');
   });
 
   it('routes the injected sanitizeSvg seam (a separate call from the shared preview sanitizer)', async () => {
@@ -322,7 +460,7 @@ describe('renderDiagrams', () => {
 
     const result = await renderDiagrams(container, { renderMermaid });
 
-    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B');
+    expect(renderMermaid).toHaveBeenCalledWith('graph TD; A-->B', undefined, undefined);
     expect(result.rendered).toBe(1);
     expect(placeholder.dataset.diagramFailed).toBeUndefined();
   });
@@ -357,6 +495,7 @@ describe('renderDiagrams — bundled engines', () => {
     jest.doMock('mermaid', () => ({
       __esModule: true,
       default: {
+        registerPlugins: () => undefined,
         initialize: () => undefined,
         render: async () => ({
           svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><g>drawn</g></svg>',

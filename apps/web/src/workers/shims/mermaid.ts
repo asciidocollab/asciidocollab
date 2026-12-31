@@ -2,17 +2,17 @@
  * Browser/worker shim that turns a mermaid diagram source into a prawn-svg-friendly SVG asset.
  *
  * The diagram source is treated as INERT DATA: mermaid runs in its most restrictive mode
- * (`securityLevel: 'strict'`) and is forced to emit real `<text>` labels instead of
- * `<foreignObject>` HTML (the global `htmlLabels: false`, which mermaid 11 reads ahead of the
- * deprecated per-diagram `flowchart.htmlLabels`; setting that one too only adds a deprecation warning),
- * because the downstream Ruby PDF renderer (prawn-svg) cannot draw `<foreignObject>`.
+ * (`securityLevel: 'strict'`), which a diagram's own text cannot change. Labels are always SVG `<text>`.
+ * Colours are written out (`output.cssVariables: false`), because the downstream Ruby PDF renderer
+ * (prawn-svg) reads no CSS variables and no computed colours.
  *
  * The actual mermaid call sits behind the {@link MermaidRenderer} seam so the contract and the
  * security configuration are unit-testable without a real DOM; the default renderer is only
  * exercisable in a real browser/worker (verified by e2e).
  */
 
-import type { MermaidConfig } from 'mermaid';
+import { readMermaidConfig } from '@asciidocollab/asciidoc-core';
+import type { InitializeConfig } from 'mermaid';
 
 import type {
   DiagnosticCode,
@@ -23,72 +23,104 @@ import type {
   ShimOutput,
 } from '@asciidocollab/asciidoc-pdf';
 
-import { flattenMermaidLabelTspans, solidifyMermaidColors } from './mermaid-svg';
+import { drawMermaid } from './mermaid-engine';
+import { placeBaselines, plainLabels, solidifyMermaidColors } from './mermaid-svg';
 
 const DIAGRAM_KIND: ShimKind = 'diagram';
 const SVG_FORMAT: ShimAssetFormat = 'svg';
 const MALFORMED_CODE: DiagnosticCode = 'malformed-diagram';
+const REMOTE_CODE: DiagnosticCode = 'remote-skipped';
 
 const ENGINE_NAME = 'mermaid';
-const ENGINE_VERSION = '11.16.0';
+const ENGINE_VERSION = '13.0.0';
 
-/** The container id mermaid renders into; fixed (with deterministic ids) so output stays stable. */
+/** The id of the drawn SVG, and the prefix of the ids in it; fixed so output stays stable. */
 const RENDER_TARGET_ID = 'adc-mermaid-render';
 
-const SECURITY_LEVEL: NonNullable<MermaidConfig['securityLevel']> = 'strict';
+const SECURITY_LEVEL: NonNullable<InitializeConfig['securityLevel']> = 'strict';
 
 /**
- * The seam over the real (DOM-bound) mermaid engine: apply {@link MermaidConfig} and render one
- * source string to an SVG string. Unit tests inject a fake; the default drives real mermaid.
+ * The seam over the real (DOM-bound) mermaid engine: apply {@link InitializeConfig} and render one
+ * source string to an SVG string, without the pictures on another server, whose addresses it names.
+ * Unit tests inject a fake; the default drives real mermaid.
  */
-export type MermaidRenderer = (config: MermaidConfig, source: string) => Promise<string>;
+export type MermaidRenderer = (config: InitializeConfig, source: string, skipRemotePicture: (address: string) => void) => Promise<string>;
 
-/** The strict, foreignObject-free, deterministic configuration applied to every render. */
-function buildMermaidConfig(): MermaidConfig {
+/** Every theme of mermaid. */
+const THEMES: Readonly<Record<Exclude<NonNullable<InitializeConfig['theme']>, 'auto' | 'null'>, true>> = {
+  default: true,
+  base: true,
+  dark: true,
+  forest: true,
+  neutral: true,
+  neo: true,
+  'neo-dark': true,
+  redux: true,
+  'redux-dark': true,
+  'redux-color': true,
+  'redux-dark-color': true,
+  classic: true,
+  'classic-dark': true,
+};
+
+/** Whether mermaid has a theme of that name; it draws with its default one otherwise. */
+function isMermaidTheme(name: string): name is keyof typeof THEMES {
+  return Object.hasOwn(THEMES, name);
+}
+
+/**
+ * The strict configuration, with plain colours, applied to every render. What the configuration file says goes
+ * before the theme of the block, as in Asciidoctor Diagram. One without settings that can be read changes nothing.
+ */
+function buildMermaidConfig(theme?: string, configText?: string): InitializeConfig {
+  const file: InitializeConfig = configText === undefined ? {} : { ...readMermaidConfig(configText) };
+  // These two read Markdown in every label until version 13; the types that still do need no setting.
+  const markdownAlwaysOn = file.markdownAlwaysOn ?? true;
   return {
+    ...(theme !== undefined && isMermaidTheme(theme) && { theme }),
+    ...file,
     startOnLoad: false,
     securityLevel: SECURITY_LEVEL,
-    deterministicIds: true,
-    htmlLabels: false,
-    // On a parse error mermaid otherwise draws its "Syntax error" bomb graphic into a throwaway element
-    // it appends to the document and leaves behind. Suppress it so a malformed diagram throws cleanly
-    // (the shim/caller then fails soft) and no bomb is ever injected or embedded.
-    suppressErrorRendering: true,
+    output: { cssVariables: false },
+    class: { markdownAlwaysOn, ...file.class },
+    swimlane: { markdownAlwaysOn, ...file.swimlane },
   };
 }
 
 /**
- * The strict, deterministic configuration for the NATIVE on-screen preview render (main thread).
+ * The configuration for the on-screen preview render (main thread): the same as for the PDF, so a diagram
+ * looks alike in both. Kept as a named seam for the preview call site and its tests.
  *
- * Identical to {@link buildMermaidConfig}: although a browser CAN paint mermaid's default
- * `<foreignObject>` HTML labels, the rendered preview SVG is passed through the svg-profile DOMPurify
- * sanitizer, which strips `<foreignObject>` and its HTML children — leaving shapes with empty labels.
- * Forcing native `<text>` labels (`htmlLabels: false`) makes the labels survive that sanitize, exactly
- * as the downstream prawn-svg PDF path requires. Error suppression and the security-critical bits
- * (`securityLevel: 'strict'`, `deterministicIds`) are shared too, so the preview stays safe, labelled,
- * and reproducible. Kept as a named seam for the preview call site and its tests.
+ * @param theme - The theme the block asks for, which a theme in the diagram itself replaces.
+ * @param configText - The text of the configuration file the block asks for.
+ * @returns The configuration to initialize mermaid with.
  */
-export function buildPreviewMermaidConfig(): MermaidConfig {
-  return buildMermaidConfig();
+export function buildPreviewMermaidConfig(theme?: string, configText?: string): InitializeConfig {
+  return buildMermaidConfig(theme, configText);
 }
 
 /** Drives the real mermaid engine; only runnable in a browser/worker (DOM-dependent). */
-const defaultMermaidRenderer: MermaidRenderer = async (config, source) => {
-  const mermaidModule = await import('mermaid');
-  const mermaid = mermaidModule.default;
-  mermaid.initialize(config);
-  const { svg } = await mermaid.render(RENDER_TARGET_ID, source);
-  return svg;
-};
+const defaultMermaidRenderer: MermaidRenderer = (config, source, skipRemotePicture) =>
+  drawMermaid(RENDER_TARGET_ID, source, config, skipRemotePicture);
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function succeed(svg: string): ShimOutput {
+function succeed(svg: string, skippedPictures: ReadonlySet<string>): ShimOutput {
   return {
     ok: true,
-    asset: { format: SVG_FORMAT, bytes: new TextEncoder().encode(svg), rasterFallback: false },
+    asset: {
+      format: SVG_FORMAT,
+      bytes: new TextEncoder().encode(svg),
+      rasterFallback: false,
+      ...(skippedPictures.size > 0 && {
+        warning: {
+          code: REMOTE_CODE,
+          message: `This mermaid diagram is drawn without its remote pictures, which are never fetched during export: ${[...skippedPictures].join(', ').slice(0, 200)}`,
+        },
+      }),
+    },
   };
 }
 
@@ -104,10 +136,10 @@ export function createMermaidShim(renderer: MermaidRenderer = defaultMermaidRend
     version: ENGINE_VERSION,
     async render(input: ShimInput): Promise<ShimOutput> {
       try {
-        const svg = await renderer(buildMermaidConfig(), input.source);
-        // Flatten mermaid's nested per-word label tspans so prawn-svg lays the text out correctly in the
-        // exported PDF, and write its colours in a form prawn-svg reads (this is the PDF render path; the on-screen preview uses mermaid's output as-is).
-        return succeed(solidifyMermaidColors(flattenMermaidLabelTspans(svg)));
+        const skipped = new Set<string>();
+        const svg = await renderer(buildMermaidConfig(input.params.theme, input.params.config), input.source, (address) => skipped.add(address));
+        // A few diagram types still write rgba(…), which prawn-svg paints black.
+        return succeed(solidifyMermaidColors(placeBaselines(plainLabels(svg))), skipped);
       } catch (error) {
         return fail(error);
       }

@@ -164,7 +164,52 @@ function shimVersionFor(block: RenderableBlock): string {
   return block.category === 'diagram' ? DIAGRAM_SHIM_VERSION : MATH_SHIM_VERSION;
 }
 
+/** A diagram block with these attributes. */
+function block(attributes: string): string {
+  return `[${attributes}]\n----\nA\n----\n`;
+}
+
 describe('detectRenderableBlocks', () => {
+  it('tells a mermaid diagram its theme: its own, the one the document sets, or the one it starts with', () => {
+    const text = [block('mermaid'), ':mermaid-theme: forest\n', block('mermaid'), block('mermaid, theme="neo-dark"'), block('graphviz')].join('\n');
+
+    expect(detectRenderableBlocks(text, { 'mermaid-theme': 'base@' }).map(({ params }) => params.theme)).toEqual(['base', 'forest', 'neo-dark', undefined]);
+    expect(detectRenderableBlocks(block('mermaid'))[0].params).not.toHaveProperty('theme');
+  });
+
+  it.each([
+    ['[theme=forest]\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n// why\n.Title\n\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n', 'mermaid,theme=neo', 'neo'],
+    ['[theme=forest]\ntext\n\n', 'mermaid', 'dark'],
+    ['', 'mermaid,title="a, theme=neo"', 'dark'],
+    ['', 'mermaid,theme="{own}"', 'base'],
+    ['', "mermaid,title=Bob's flow,theme=neo,alt=Ann's", 'neo'],
+    ['', String.raw`mermaid,title="a \", b",theme=neo`, 'neo'],
+    ['', 'mermaid,title="never closed,theme=neo', 'neo'],
+    ['[theme=forest]\n:foo: bar\n:!gone:\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n:foo: one \\\n  two\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n////\ntext\n[theme=neo]\n----\ncode\n----\n////\n', 'mermaid', 'forest'],
+    ['[theme=forest]\n----\n////\n----\n\n', 'mermaid', 'dark'],
+    ['[theme=forest]\nifdef::backend-pdf[]\n[theme=neutral]\nendif::[]\n', 'mermaid', 'neutral'],
+    ['[theme=forest]\nifndef::backend-pdf[]\n[theme=neutral]\n----\ncode\n----\nendif::[]\n', 'mermaid', 'forest'],
+    ['[theme=forest]\nifdef::backend-pdf[[theme=neutral]]\n', 'mermaid', 'neutral'],
+    ['[theme=forest]\nifdef::backend-html5[[theme=neutral]]\n', 'mermaid', 'forest'],
+  ])('reads the theme from all the attribute lines of a block: %j before [%s]', (before, attributes, theme) => {
+    const text = `:own: base\n:mermaid-theme: dark\n\n${before}${block(attributes)}`;
+
+    expect(detectRenderableBlocks(text)[0].params.theme).toBe(theme);
+  });
+
+  it('names the configuration file of a mermaid diagram, which is no part of its params', () => {
+    const text = [':mermaid-config: all.json\n', block('mermaid'), `[config=above.json]\n${block('mermaid')}`, block('mermaid,config="own, too.json"'), block('mermaid,config=')].join('\n');
+    const blocks = detectRenderableBlocks(text);
+
+    expect(blocks.map(({ config }) => config)).toEqual(['all.json', 'above.json', 'own, too.json', undefined]);
+    for (const { params } of blocks) expect(params).not.toHaveProperty('config');
+    expect(detectRenderableBlocks(block('graphviz,config=a.json'))[0]).toMatchObject({ params: { config: 'a.json' } });
+  });
+
   it('returns block and inline renderables in document order, excluding unsupported and verbatim', () => {
     const blocks = detectRenderableBlocks(REPRESENTATIVE_DOCUMENT);
 

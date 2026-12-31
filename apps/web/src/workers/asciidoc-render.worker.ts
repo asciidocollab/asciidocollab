@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes } from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidSettings, type MermaidSettings } from '@asciidocollab/asciidoc-core';
 import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
 import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
 import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
@@ -136,6 +136,10 @@ interface DiagramBlock {
   /** The file the diagram block was written in, and its line THERE (not in the assembled document). */
   origin: { path: string; line: number };
   source: string;
+  /** The block's line in the assembled document. */
+  line: number;
+  /** How a mermaid diagram is to be drawn: what the block's attributes ask for, or else the document's. */
+  settings: MermaidSettings;
 }
 
 /** Escape a raw diagram source for inert placement as element text content. */
@@ -178,7 +182,10 @@ function escapeHtmlAttribute(value: string): string {
  * source is preserved (escaped text) so a later re-render re-derives the SVG rather than nesting.
  */
 function buildDiagramPlaceholder(diagram: DiagramBlock): string {
-  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}>${escapeHtmlText(diagram.source)}</div>`;
+  const { theme, config } = diagram.settings;
+  const settings =
+    (theme ? ` data-diagram-theme="${escapeHtmlAttribute(theme)}"` : '') + (config ? ` data-diagram-config="${escapeHtmlAttribute(config)}"` : '');
+  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}${settings}>${escapeHtmlText(diagram.source)}</div>`;
 }
 
 /**
@@ -1170,9 +1177,16 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         // `getSource` is a Block (listing/literal) method, not on the AbstractBlock the walk is typed as.
         const rawSource: unknown =
           'getSource' in block && typeof block.getSource === 'function' ? block.getSource() : '';
+        const settings: MermaidSettings = {};
+        for (const name of engine === 'mermaid' ? (['theme', 'config'] as const) : []) {
+          const value: unknown = block.getAttribute(name);
+          if (typeof value === 'string') settings[name] = value;
+        }
         diagramBlocks.push({
           id: diagramId,
           engine,
+          line: lineNumber,
+          settings,
           origin: originOf(startLine),
           source: typeof rawSource === 'string' ? rawSource : String(rawSource ?? ''),
         });
@@ -1230,6 +1244,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Swap each native-diagram block's rendered listing for its inert placeholder (`html`-profile-safe
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's
     // own `data-source-line` is authoritative and no leftover diagram id is decorated.
+    const mermaidBlocks = diagramBlocks.filter(({ engine }) => engine === 'mermaid');
+    const settings = mermaidSettings(source, buildAssemblerSeed(attributes), mermaidBlocks);
+    for (const [index, block] of mermaidBlocks.entries()) block.settings = settings[index];
     for (const diagram of diagramBlocks) {
       html = replaceElementById(html, diagram.id, buildDiagramPlaceholder(diagram));
     }

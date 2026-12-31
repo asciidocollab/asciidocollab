@@ -69,6 +69,15 @@ export interface AuxiliaryTextCache {
    */
   loadFile: (path: string) => Promise<boolean>;
   /**
+   * Reads one file, fetching it when it is not held. From then on it is kept current like the others, and
+   * one that the project does not have is held as soon as it appears.
+   *
+   * @param path - Its project path.
+   * @returns Its text, or `undefined` when the project has no such file.
+   * @throws {Error} When the file is there and cannot be loaded.
+   */
+  readFile: (path: string) => Promise<string | undefined>;
+  /**
    * Fetch the files a theme extends, from its text as it is being typed. The stored themes need no such
    * call, because {@link sync} follows them.
    *
@@ -117,6 +126,8 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
   let entryByPath: ReadonlyMap<string, AuxiliaryFileEntry> | undefined;
   /** The files that are held whatever their name, because a theme extends them or they were asked for. */
   const wantedById = new Set<string>();
+  /** The paths that were read and that the project does not have. */
+  const awaited = new Set<string>();
   /** The paths a held theme extends that could not be read. */
   let missing: readonly string[] = [];
   /** Files held but known to be out of date, so the next sync refetches them. */
@@ -226,6 +237,12 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
     async sync(entries: readonly AuxiliaryFileEntry[]): Promise<boolean> {
       const byPath = new Map(entries.map((entry) => [entry.path, entry]));
       entryByPath = byPath;
+      for (const path of awaited) {
+        const entry = byPath.get(path);
+        if (entry === undefined) continue;
+        awaited.delete(path);
+        wantedById.add(entry.fileNodeId);
+      }
       const auxiliary = entries.filter((entry) => isAuxiliaryTextPath(entry.path) || wantedById.has(entry.fileNodeId));
       const present = new Set(auxiliary.map((entry) => entry.fileNodeId));
 
@@ -268,6 +285,20 @@ export function createAuxiliaryTextCache(fetchContent: FetchAuxiliaryText): Auxi
       wantedById.add(entry.fileNodeId);
       pathById.set(entry.fileNodeId, path);
       return fetchInto([entry]);
+    },
+
+    async readFile(path: string) {
+      const entry = entryByPath?.get(path);
+      if (entry === undefined) {
+        awaited.add(path);
+        return undefined;
+      }
+      wantedById.add(entry.fileNodeId);
+      pathById.set(entry.fileNodeId, path);
+      if (!contentById.has(entry.fileNodeId)) await fetchInto([entry]);
+      const text = contentById.get(entry.fileNodeId);
+      if (text === undefined) throw new Error(`${path} could not be loaded.`);
+      return text;
     },
 
     async loadParents(path: string, text: string) {
