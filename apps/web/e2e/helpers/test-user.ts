@@ -78,6 +78,17 @@ export async function isConfigured(): Promise<boolean> {
 }
 
 /**
+ * Signs a page out by forgetting its cookies, after leaving the page it is on. Every answer of the API renews the
+ * session cookie, so one still on its way to the open page would sign it in again right after the cookies are gone.
+ *
+ * @param page - The page to sign out; it is blank afterwards.
+ */
+export async function forgetSession(page: Page): Promise<void> {
+  await page.goto('about:blank');
+  await page.context().clearCookies();
+}
+
+/**
  * Logs in as the admin user via API. Sets the session cookie on `page`
  * without navigating anywhere. Safe to call in beforeEach/afterEach.
  */
