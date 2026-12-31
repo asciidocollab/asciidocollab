@@ -40,11 +40,11 @@ overrides:
   zod@<4.6.6: ^4.6.7
   parse5@>=7.0.0 <8.1.1: ^8.1.1
   # Medium advisories with no fix inside the parents' ranges, and no newer parent to move to:
-  #   glob — jest 30.5.2 asks for ^13.0.6, and its coverage plugin (test-exclude 7) for ^10; fixed in 14.0.6.
+  #   glob — jest 30.5.2 asks for ^13.0.6, and its coverage plugin (test-exclude 7) for ^10; fixed in 15.0.14.
   #   minimatch — @stryker-mutator/core 10.3.0, test-exclude 7 and archiver 8 (via readdir-glob 3, the project
   #     ZIP download) ask for 10.x, which is never fixed; fixed in 11.0.25. The 3.x that the ESLint plugins
   #     use is not affected, and stays.
-  glob@<14.0.6: ^14.0.6
+  glob@<15.0.14: ^15.0.14
   minimatch@>=7.0.0 <11.0.25: ^11.0.25
 allowBuilds:
   # Optional dependency of jest-haste-map, pulled into the db image's dev-inclusive deploy. It ships
