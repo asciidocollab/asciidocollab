@@ -3,6 +3,7 @@ jest.mock('../../../src/plugins/require-auth', () => ({
   getAuthenticatedUserId: jest.fn(() => '550e8400-e29b-41d4-a716-446655440001'),
 }));
 
+import { ProjectId } from '@asciidocollab/domain';
 import {
   buildServer,
   emitMock,
@@ -41,6 +42,24 @@ describe('review CRUD happy paths', () => {
         type: 'review-items-changed',
         documentId: DOCUMENT_ID,
       });
+      await app.close();
+    });
+
+    test('404 — a document of another project is not found and keeps no comment', async () => {
+      const create = jest.fn();
+      const app = await buildServer({
+        reviewComment: { create },
+        fileNode: { findById: jest.fn(async () => ({ projectId: ProjectId.create(ACTOR_ID), name: FILE_NODE_NAME })) },
+      });
+      const response = await app.inject({
+        method: 'POST',
+        url: documentItemsUrl,
+        payload: { kind: 'comment', body: 'looks good', anchor: validAnchor },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json().error.code).toBe('NOT_FOUND');
+      expect(create).not.toHaveBeenCalled();
+      expect(emitMock(app)).not.toHaveBeenCalled();
       await app.close();
     });
 
@@ -244,6 +263,19 @@ describe('review CRUD happy paths', () => {
       const app = await buildServer({
         reviewComment: { listByProject: jest.fn(async () => [comment()]) },
         document: { findById: jest.fn(async () => null) },
+      });
+      const response = await app.inject({ method: 'GET', url: projectItemsUrl });
+      expect(response.statusCode).toBe(200);
+      const { items } = response.json().data;
+      expect(items[0].fileNodeId).toBeUndefined();
+      expect(items[0].fileName).toBeUndefined();
+      await app.close();
+    });
+
+    test('200 — an item whose file is in another project omits the file fields', async () => {
+      const app = await buildServer({
+        reviewComment: { listByProject: jest.fn(async () => [comment()]) },
+        fileNode: { findById: jest.fn(async () => ({ projectId: ProjectId.create(ACTOR_ID), name: FILE_NODE_NAME })) },
       });
       const response = await app.inject({ method: 'GET', url: projectItemsUrl });
       expect(response.statusCode).toBe(200);

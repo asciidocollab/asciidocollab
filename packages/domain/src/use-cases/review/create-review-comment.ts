@@ -9,11 +9,14 @@ import { ReviewAnchor, AnchorQuote } from '../../value-objects/review/review-anc
 import { DiscussionItemKind, REVIEW_BODY_MAX_LEN } from '../../constants/review';
 import { ReviewCommentRepository } from '../../ports/review/review-comment.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
+import { DocumentRepository } from '../../ports/file-tree/document.repository';
+import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { Logger } from '../../ports/observability/logger';
 import { RequestContext } from '../../types/request-context';
 import { DomainError } from '../../errors/domain-error';
 import { ValidationError } from '../../errors/common/validation-error';
+import { ContentNotFoundError } from '../../errors/content/content-not-found';
 import { AnchorInvalidError } from '../../errors/review/anchor-invalid';
 import { AUDIT_REVIEW_ITEM_CREATED } from '../../audit-actions';
 import { recordAuditSuccess } from '../audit-recording';
@@ -50,9 +53,17 @@ export interface CreateReviewItemResult {
   item: ReviewComment;
 }
 
+/** Where a commented document and its file are looked up. */
+export interface CommentedFiles {
+  /** Finds the document. */
+  readonly documents: Pick<DocumentRepository, 'findById'>;
+  /** Finds its file, which names the project. */
+  readonly fileNodes: Pick<FileNodeRepository, 'findById'>;
+}
+
 /**
  * Creates a root comment or task on a document passage. Enforces editor/owner
- * RBAC (audited denial), a non-empty body within {@link REVIEW_BODY_MAX_LEN}, and
+ * RBAC (audited denial), a document of the same project, a non-empty body within {@link REVIEW_BODY_MAX_LEN}, and
  * a valid anchor; persists the item and records a success audit entry.
  */
 export class CreateReviewCommentUseCase {
@@ -62,6 +73,7 @@ export class CreateReviewCommentUseCase {
     private readonly projectMemberRepo: ProjectMemberRepository,
     private readonly auditLogRepo: AuditLogRepository,
     private readonly addressees: AddressReviewItem,
+    private readonly files: CommentedFiles,
     private readonly logger?: Logger,
   ) {}
 
@@ -96,6 +108,10 @@ export class CreateReviewCommentUseCase {
     }
     if (command.anchor.quote.exact.trim().length === 0) {
       return { success: false, error: new AnchorInvalidError('anchor quote.exact is required') };
+    }
+
+    if (!(await this.isInProject(projectId, documentId))) {
+      return { success: false, error: new ContentNotFoundError(documentId.value) };
     }
 
     const mentions = command.mentions ?? NO_MENTIONS;
@@ -141,5 +157,12 @@ export class CreateReviewCommentUseCase {
     );
     await this.addressees.mention(item, { userId: actorId, agentName: null }, mentions, context);
     return { success: true, value: { item } };
+  }
+
+  /** Tells whether a document is there and its file is in the project. */
+  private async isInProject(projectId: ProjectId, documentId: DocumentId): Promise<boolean> {
+    const document = await this.files.documents.findById(documentId);
+    const file = document === null ? null : await this.files.fileNodes.findById(document.fileNodeId);
+    return file?.projectId.equals(projectId) === true;
   }
 }

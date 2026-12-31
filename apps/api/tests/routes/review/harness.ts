@@ -178,7 +178,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     ...options.document,
   };
   const fileNode = {
-    findById: jest.fn(async () => ({ id: FileNodeId.create(FILE_NODE_ID), name: FILE_NODE_NAME })),
+    findById: jest.fn(async () => ({ id: FileNodeId.create(FILE_NODE_ID), projectId: ProjectId.create(PROJECT_ID), name: FILE_NODE_NAME })),
     ...options.fileNode,
   };
 

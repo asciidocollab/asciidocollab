@@ -121,11 +121,12 @@ function actorOf(request: FastifyRequest): UserId {
 /**
  * Resolves the backing file (id + display name) for each document referenced by `items`, keyed by
  * document id. Fetches once per distinct document so the project-wide list can label items by file
- * and open them. A document (or its file node) that no longer resolves is simply left out — the
+ * and open them. A document (or its file node) that no longer resolves, or is in another project, is simply left out — the
  * client falls back to showing the item without a file jump.
  */
 async function buildDocumentFileReferences(
   request: FastifyRequest,
+  projectId: ProjectId,
   items: ReviewComment[],
 ): Promise<Map<string, ReviewItemFileReference>> {
   const references = new Map<string, ReviewItemFileReference>();
@@ -135,7 +136,7 @@ async function buildDocumentFileReferences(
       const document = await request.server.repos.document.findById(DocumentId.create(documentId));
       if (!document) return;
       const fileNode = await request.server.repos.fileNode.findById(document.fileNodeId);
-      if (!fileNode) return;
+      if (fileNode?.projectId.value !== projectId.value) return;
       references.set(documentId, { fileNodeId: document.fileNodeId.value, fileName: fileNode.name });
     }),
   );
@@ -204,6 +205,7 @@ export async function reviewRoutes(app: FastifyInstance): Promise<void> {
         request.server.repos.projectMember,
         request.server.repos.auditLog,
         request.server.agent.addressees,
+        { documents: request.server.repos.document, fileNodes: request.server.repos.fileNode },
       );
       const result = await useCase.execute(
         actorOf(request),
@@ -540,7 +542,7 @@ export async function reviewRoutes(app: FastifyInstance): Promise<void> {
       const lookup = await buildUserLookup(request.server.repos.user, collectUserIds(items, []));
       // The list spans documents, so resolve each item's backing file (id + name) once per distinct
       // document, letting the cross-document view label items by file and open them.
-      const fileReferenceByDocumentId = await buildDocumentFileReferences(request, items);
+      const fileReferenceByDocumentId = await buildDocumentFileReferences(request, projectId, items);
       const addressees = await request.server.agent.describeAddressees(items);
       return reply.status(200).send({
         data: {
