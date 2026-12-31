@@ -151,6 +151,8 @@ describe('UploadAssetUseCase', () => {
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    const entries = await auditLogRepo.findAll();
+    expect(entries.map((entry) => [entry.action, entry.metadata.reason])).toEqual([['authz.denied', 'not_a_project_member']]);
   });
 
   it('rejects a viewer with PermissionDeniedError', async () => {
@@ -161,6 +163,8 @@ describe('UploadAssetUseCase', () => {
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    const entries = await auditLogRepo.findAll();
+    expect(entries.map((entry) => [entry.action, entry.metadata.reason])).toEqual([['authz.denied', 'insufficient_role']]);
   });
 
   it('rejects conflict with FileConflictError', async () => {
