@@ -205,6 +205,24 @@ it, even if they are signed in. Until then they cannot open documents, and their
 assistants keep their access and continue once the address is verified. Restart the collaboration server together with the API: documents that are already open stay open
 until then.
 
+## Limits per person
+
+These limits count each signed-in person on their own, wherever they connect from. Whoever asks more often gets HTTP 429
+until the window is over. Every value is a whole number from 1, and windows are in milliseconds.
+
+| Variable                                              | Default   | What it limits                                                                |
+|-------------------------------------------------------|-----------|-------------------------------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_MAX`       | `30`      | Searches for people to add to a project                                       |
+| `ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_WINDOW`    | `60000`   | The window for them                                                           |
+| `ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_MAX`     | `60`      | People added to projects, refused attempts included                           |
+| `ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_WINDOW`  | `3600000` | The window for them                                                           |
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX`    | `30`      | Audit entries for opening administration pages without being an administrator |
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW` | `60000`   | The window for them                                                           |
+
+An owner finds people to add by any part of their name, or by their whole email address. The results show the address
+shortened, such as `a•••@example.com`. Accounts whose address is still to be verified are neither found nor added, unless
+[verification is turned off](#verifying-email-addresses).
+
 ## PDF converter extensions
 
 Projects can enable converter extensions that change how their PDF is produced —
@@ -1185,6 +1203,7 @@ The API deletes records nobody needs any more, once an hour. Each kind is kept f
 | `ASCIIDOCOLLAB_CLEAN_UP_UNAPPROVED_AGENT_CLIENTS_DAYS` | `30`    | Programs that asked to be let in and got no answer             |
 | `ASCIIDOCOLLAB_CLEAN_UP_INVITATIONS_DAYS`              | `90`    | Invitations, counted from when they expired                    |
 | `ASCIIDOCOLLAB_CLEAN_UP_GIT_OPERATIONS_DAYS`           | `90`    | Finished git operations                                        |
+| `ASCIIDOCOLLAB_CLEAN_UP_UNFINISHED_PROJECTS_DAYS`      | `7`     | Projects nobody got because their import or creation failed    |
 
 | Variable                                  | Default | Purpose                                      |
 |-------------------------------------------|---------|----------------------------------------------|
@@ -1196,6 +1215,8 @@ Every value is a whole number from 1. To keep something for good, set a very lar
 - **Never deleted:** changes, decisions and refusals in the audit log, and everything people did there.
 - **Deleted as soon as they expire:** sign-in sessions, and the links that reset a password, change an email address or
   verify one.
+- **Failed imports:** the access token of an import that failed is deleted at once, that of one that never started after
+  an hour, and the project it was for after the days above. A project that has members, or on which something still runs, is never deleted.
 - **Git operations:** the newest 20 of each kind in each project stay, because undoing a pull needs them.
 
 Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_DAYS` (90 days).

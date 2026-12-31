@@ -8,6 +8,7 @@ import { BaseVersionRequiredError } from '../../errors/content/base-version-requ
 import { BinaryVersionMismatchError } from '../../errors/content/binary-version-mismatch';
 import { UnsupportedMediaTypeError } from '../../errors/content/unsupported-media-type';
 import { UploadTooLargeError } from '../../errors/content/upload-too-large';
+import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { FileConflictError } from '../../errors/file-tree/file-conflict';
 import type { DomainError } from '../../errors/domain-error';
 import type { AgentAuthorizationAllowed } from '../../services/agent-authorizer';
@@ -206,9 +207,11 @@ export class AgentUploadAsset {
           effects: [`Uploads ${relative} (${mediaType.value.value}, ${bytes.length} bytes)`],
         }),
       });
-    return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, (again) =>
-      uploadFile(this.dependencies, { ...input, mediaType: mediaType.value, named: named.value, folder, grant: again.grant, approval: null, ...contextOf(request) }),
-    );
+    return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, async ({ grant }) => {
+      const uploaded = await uploadFile(this.dependencies, { ...input, mediaType: mediaType.value, named: named.value, folder, grant, approval: null, ...contextOf(request) });
+      // The folder is no longer where the agent may write: the same answer as for a folder that is not there.
+      return !uploaded.success && uploaded.error instanceof FileNodeNotFoundError ? notFound() : uploaded;
+    });
   }
 }
 
@@ -381,7 +384,7 @@ export interface UploadWrite extends BinaryWriteOrigin {
  */
 export async function uploadFile(dependencies: AgentFileDependencies, write: UploadWrite): Promise<Result<AgentFileWriteResult<WrittenBinary>, DomainError>> {
   const { grant, projectId, named, folder, mediaType, bytes } = write;
-  const uploaded = await dependencies.fileTree.uploads.execute(grant.userId, projectId, folder.id, named.name, mediaType, bytes, write.context);
+  const uploaded = await dependencies.fileTree.uploads.execute(grant.userId, projectId, folder.id, named.name, mediaType, bytes, write.context, folder.path);
   if (!uploaded.success) return uploaded;
   const { fileNodeId } = uploaded.value;
   const record = {

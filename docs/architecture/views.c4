@@ -908,7 +908,7 @@ views {
       what expired. The sweeps also take the clock.
     '''
     include asciidocollab.domain.ucSweeps
-    include asciidocollab.domain.agentRepos, asciidocollab.domain.reviewRepos, asciidocollab.domain.stagedStore, asciidocollab.domain.eventPorts, asciidocollab.domain.adminRepos
+    include asciidocollab.domain.agentRepos, asciidocollab.domain.reviewRepos, asciidocollab.domain.stagedStore, asciidocollab.domain.eventPorts, asciidocollab.domain.adminRepos, asciidocollab.domain.projectRepos, asciidocollab.domain.fileStore
     autoLayout LeftRight 220 24
   }
 

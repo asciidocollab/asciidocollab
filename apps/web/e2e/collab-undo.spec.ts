@@ -1,12 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
-import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
+import { addMemberByAddress, signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 
 // Per-user undo. With interleaved edits from A and B,
 // A's undo reverts only A's own edits — never B's — and redo restores them; all
 // clients converge. Requires apps/api AND apps/collab running.
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const UNDO = process.platform === 'darwin' ? 'Meta+z' : 'Control+z';
 const REDO = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y';
 
@@ -14,12 +13,7 @@ async function createEditorInProject(page: Page, projectId: string): Promise<{ e
   const email = `undo-${Date.now()}@example.com`;
   const password = 'EditorP@ssw0rd123!';
   await createInvitedUser(page, email, password, 'Undo Editor');
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role: 'editor' },
-  });
-  if (!response.ok()) {
-    throw new Error(`createEditorInProject failed: ${response.status()} ${await response.text()}`);
-  }
+  await addMemberByAddress(page, projectId, email, 'editor');
   return { email, password };
 }
 

@@ -6,10 +6,14 @@ import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
+import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
+import { Logger } from '../../ports/observability/logger';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { ProjectNotFoundError } from '../../errors/project/project-not-found';
 import { DomainError } from '../../errors/domain-error';
+import { RequestContext } from '../../types/request-context';
 import { Result } from '../../types/result';
+import { recordAuthorizationDenial } from '../audit-recording';
 
 /** A single node in the project file tree, with nested children for folders. */
 export interface FileTreeNode {
@@ -55,6 +59,8 @@ export class GetProjectTreeUseCase {
     private readonly fileNodeRepo: FileNodeRepository,
     private readonly documentRepo: DocumentRepository,
     private readonly projectRepo: ProjectRepository,
+    private readonly auditLogRepo: AuditLogRepository,
+    private readonly logger?: Logger,
   ) {}
 
   /**
@@ -62,6 +68,7 @@ export class GetProjectTreeUseCase {
    *
    * @param actorId - The user requesting the file tree.
    * @param projectId - The project whose file tree to retrieve.
+   * @param context - Where the request came from, for the record of a refusal.
    * @returns The root folder and its nested children.
    * On failure returns `ProjectNotFoundError` if the project does not exist,
    * or `PermissionDeniedError` if `actorId` is not a project member.
@@ -69,6 +76,7 @@ export class GetProjectTreeUseCase {
   async execute(
     actorId: UserId,
     projectId: ProjectId,
+    context?: RequestContext,
   ): Promise<Result<{ root: FileTreeNode }, DomainError>> {
     const project = await this.projectRepo.findById(projectId);
     if (!project) {
@@ -77,6 +85,11 @@ export class GetProjectTreeUseCase {
 
     const member = await this.projectMemberRepo.findByCompositeKey(projectId, actorId);
     if (!member) {
+      await recordAuthorizationDenial(
+        this.auditLogRepo,
+        { actorId, projectId, resourceType: 'Project', resourceId: projectId.value, reason: 'not_a_project_member', context },
+        this.logger,
+      );
       return { success: false, error: new PermissionDeniedError() };
     }
 

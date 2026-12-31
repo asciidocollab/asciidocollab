@@ -97,11 +97,11 @@ describe('DELETE /api/projects/:id', () => {
     const editorCookie = await createUserAndLogin(`editor-nd-${timestamp}@example.com`, 'Editor');
     const projectId = await createProject(ownerCookie, `No Delete ${timestamp}`);
 
-    const editorEmail = `editor-nd-${timestamp}@example.com`;
+    const editor = await testContext.client.user.findUniqueOrThrow({ where: { email: `editor-nd-${timestamp}@example.com` } });
     await app.inject({
       method: 'POST', url: `/api/projects/${projectId}/members`,
       headers: { cookie: ownerCookie },
-      payload: { email: editorEmail, role: 'editor' },
+      payload: { userId: editor.id, role: 'editor' },
     });
 
     const response = await app.inject({

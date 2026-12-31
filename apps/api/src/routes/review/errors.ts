@@ -3,6 +3,7 @@ import {
   DomainError,
   PermissionDeniedError,
   ValidationError,
+  ContentNotFoundError,
   ReviewItemNotFoundError,
   AnchorInvalidError,
   ReviewOperationInvalidError,
@@ -28,7 +29,7 @@ interface MappedReviewError {
  */
 export function mapReviewError(error: DomainError): MappedReviewError {
   if (error instanceof PermissionDeniedError) return { status: 403, code: 'FORBIDDEN' };
-  if (error instanceof ReviewItemNotFoundError) return { status: 404, code: 'NOT_FOUND' };
+  if (error instanceof ReviewItemNotFoundError || error instanceof ContentNotFoundError) return { status: 404, code: 'NOT_FOUND' };
   if (error instanceof AnchorInvalidError) return { status: 400, code: 'ANCHOR_INVALID' };
   if (error instanceof ValidationError) return { status: 400, code: 'VALIDATION_ERROR' };
   if (error instanceof ReviewCountConflictError) return { status: 409, code: 'COUNT_CONFLICT' };

@@ -39,6 +39,15 @@ auth:
     rateLimitMax: 10000
     rateLimitWindow: 60000
 
+  userSearch:
+    rateLimitMax: 10000
+    rateLimitWindow: 60000
+
+project:
+  memberAdd:
+    rateLimitMax: 10000
+    rateLimitWindow: 60000
+
 admin:
   invite:
     rateLimitMax: 10000
@@ -47,6 +56,9 @@ admin:
     rateLimitMax: 10000
     rateLimitWindow: 60000
   auditLog:
+    rateLimitMax: 10000
+    rateLimitWindow: 60000
+  accessDenied:
     rateLimitMax: 10000
     rateLimitWindow: 60000
 

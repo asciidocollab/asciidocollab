@@ -29,6 +29,7 @@ function buildTestServer() {
     },
     auditLog,
   });
+  decorateApp(app, 'config', { project: { memberAdd: { rateLimitMax: 100, rateLimitWindow: 60_000 } } });
   app.register(memberRoutes);
   return { app, auditLog };
 }

@@ -16,7 +16,7 @@ function create(world: PeopleWorld, mentions: ReviewMentionTargets, actor: UserI
     anchor: { relPos: null, quote: { prefix: '', exact: 'Hello', suffix: '' }, lineHint: 1, sectionId: null },
     mentions,
   };
-  return new CreateReviewCommentUseCase(world.reviews, world.members, world.audit, world.addressees).execute(actor, PROJECT, world.document, command);
+  return new CreateReviewCommentUseCase(world.reviews, world.members, world.audit, world.addressees, world).execute(actor, PROJECT, world.document, command);
 }
 
 function assign(

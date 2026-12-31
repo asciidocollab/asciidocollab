@@ -1,51 +1,59 @@
 import type { FastifyInstance } from 'fastify';
-import { ProjectId } from '@asciidocollab/domain';
+import { FindUsersToAddUseCase, ProjectId, UserId } from '@asciidocollab/domain';
+import type { UserSearchResultDto } from '@asciidocollab/shared';
+import { limitPerPerson } from '../../lib/limit-per-person';
+import { requestContextFrom } from '../../lib/request-context';
+import { requestLogger } from '../../lib/request-logger';
+import { UUID_V4 } from '../../lib/uuid-v4';
 import { getAuthenticatedUserId } from '../../plugins/require-auth';
 
+/** Longest text a search takes: the longest address there is. */
+const TEXT_MAX_LENGTH = 254;
+
 /**
- * Registers the user search route.
+ * Registers `GET /api/users/search?q=&projectId=`: an owner looks for somebody to add to that project. A name
+ * matches by any part of it, an address only as a whole, and the answer shows addresses masked.
  *
- * GET /api/users/search?q=query&excludeProjectId=id.
+ * @param app - The verified-session scope the route joins.
  */
 export async function usersSearchRoute(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { q?: string; excludeProjectId?: string } }>('/api/users/search', {
-    config: {
-      rateLimit: {
-        max: app.config.auth.userSearch.rateLimitMax,
-        timeWindow: app.config.auth.userSearch.rateLimitWindow,
-      },
-    },
+  app.get<{ Querystring: { q: string; projectId: string } }>('/api/users/search', {
+    config: { rateLimit: limitPerPerson(app.config.auth.userSearch) },
     schema: {
       querystring: {
         type: 'object',
+        required: ['q', 'projectId'],
         properties: {
-          q: { type: 'string' },
-          excludeProjectId: { type: 'string' },
+          // Two characters at least, not counting blanks around them.
+          q: { type: 'string', maxLength: TEXT_MAX_LENGTH, pattern: String.raw`\S.*\S` },
+          projectId: { type: 'string', pattern: UUID_V4.source },
         },
       },
     },
   }, async (request, reply) => {
-    getAuthenticatedUserId(request); // asserts session is valid; result unused here
-
-    const { q, excludeProjectId } = request.query;
-
-    if (!q || q.length < 2) {
-      return reply.status(400).send({
-        error: { code: 'VALIDATION_ERROR', message: 'Query parameter "q" must be at least 2 characters' },
-      });
+    const { repos } = request.server;
+    const useCase = new FindUsersToAddUseCase(
+      repos.user,
+      repos.projectMember,
+      repos.auditLog,
+      app.config.auth.emailVerification,
+      requestLogger(request),
+    );
+    const found = await useCase.execute({
+      actorId: UserId.create(getAuthenticatedUserId(request)),
+      projectId: ProjectId.create(request.query.projectId),
+      text: request.query.q.trim(),
+      context: requestContextFrom(request),
+    });
+    if (!found.success) {
+      return reply.status(403).send({ error: { code: 'FORBIDDEN', message: found.error.message } });
     }
 
-    const projectIdValue = excludeProjectId ? ProjectId.create(excludeProjectId) : undefined;
-    const users = await request.server.repos.user.search(q, projectIdValue);
-
-    return reply.status(200).send({
-      data: {
-        users: users.map((u) => ({
-          userId: u.id.value,
-          displayName: u.displayName,
-          email: u.email.value,
-        })),
-      },
-    });
+    const users: UserSearchResultDto[] = found.value.map((user) => ({
+      userId: user.id.value,
+      displayName: user.displayName,
+      maskedEmail: user.email.masked,
+    }));
+    return reply.status(200).send({ data: { users } });
   });
 }

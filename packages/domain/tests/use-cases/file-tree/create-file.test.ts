@@ -89,6 +89,18 @@ describe('CreateFileUseCase', () => {
     }
   });
 
+  it('creates nothing in a folder of a different project', async () => {
+    const otherProjectId = ProjectId.create('ff0e8400-e29b-41d4-a716-446655440099');
+    const otherFolderId = FileNodeId.create('ee0e8400-e29b-41d4-a716-446655440012');
+    await fileNodeRepo.save(new FileNode(otherFolderId, otherProjectId, null, 'Other', FileNodeType.create('folder'), FilePath.create('/')));
+
+    const result = await useCase.execute(actorId, projectId, otherFolderId, 'newfile.adoc', mimeType, initialContent);
+
+    expect(result.success ? null : result.error).toBeInstanceOf(FileNodeNotFoundError);
+    expect(await fileNodeRepo.findByParentId(otherFolderId)).toEqual([]);
+    expect(await auditLogRepo.findAll()).toEqual([]);
+  });
+
   it('returns PermissionDeniedError for non-member', async () => {
     const result = await useCase.execute(nonMemberId, projectId, rootFolderId, 'test.adoc', mimeType, initialContent);
     expect(result.success).toBe(false);

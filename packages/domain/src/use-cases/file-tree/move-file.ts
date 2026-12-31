@@ -23,7 +23,7 @@ import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { FileNode } from '../../entities/file-node';
 import { Timestamps } from '../../value-objects/common/timestamps';
-import { cascadePathUpdate, buildParentPath, pathForNewName } from './file-tree-helpers';
+import { cascadePathUpdate, buildParentPath, isStillAt, pathForNewName } from './file-tree-helpers';
 import {
   rewriteReferencesForPathChanges,
   capturePathChanges,
@@ -31,6 +31,14 @@ import {
   type RenderAttributesOf,
   type ReferenceWarning,
 } from './reference-rewrite';
+
+/** Where a caller found what it moves. Nothing is moved once either is somewhere else. */
+export interface ExpectedMovePaths {
+  /** The path of the file or folder that is moved. */
+  readonly node: FilePath;
+  /** The path of the folder it goes into. */
+  readonly folder: FilePath;
+}
 
 /** Moves a file or folder to a different parent folder within the same project. */
 export class MoveFileUseCase {
@@ -65,6 +73,7 @@ export class MoveFileUseCase {
    * @param newParentId - The folder it goes into.
    * @param context - The request origin.
    * @param newName - Its name there; left out, it keeps its own.
+   * @param expected - Where both have to be; left out, they may be anywhere in the project.
    * @returns Where it is now and what references could not be rewritten, or why it did not move.
    * @throws {Error} Only on a storage failure.
    */
@@ -75,6 +84,7 @@ export class MoveFileUseCase {
     newParentId: FileNodeId,
     context?: RequestContext,
     newName?: string,
+    expected?: ExpectedMovePaths,
   ): Promise<Result<{ fileNodeId: FileNodeId; newPath: FilePath; mainFileCleared: boolean; referenceWarnings: ReferenceWarning[] }, DomainError>> {
     // Moving a file mutates the project's structure, so it requires write access
     // (editor or owner). A viewer — including every member of a read-only shared
@@ -94,7 +104,7 @@ export class MoveFileUseCase {
     }
 
     const fileNode = await this.fileNodeRepo.findById(fileNodeId);
-    if (!fileNode || fileNode.projectId.value !== projectId.value) {
+    if (!fileNode || fileNode.projectId.value !== projectId.value || !isStillAt(fileNode, expected?.node)) {
       return { success: false, error: new FileNodeNotFoundError(fileNodeId.value) };
     }
 
@@ -103,7 +113,7 @@ export class MoveFileUseCase {
     }
 
     const newParent = await this.fileNodeRepo.findById(newParentId);
-    if (!newParent || newParent.type.value !== 'folder' || newParent.projectId.value !== projectId.value) {
+    if (!newParent || newParent.type.value !== 'folder' || newParent.projectId.value !== projectId.value || !isStillAt(newParent, expected?.folder)) {
       return { success: false, error: new FileNodeNotFoundError(newParentId.value) };
     }
 

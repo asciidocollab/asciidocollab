@@ -1,6 +1,7 @@
 /**
  * Project membership API client (invite / list / update-role / remove).
  */
+import type { AddMemberDto } from '@asciidocollab/shared';
 import { apiRequest } from '@/lib/api/transport';
 import type { ProjectMemberRole } from '@/lib/api/projects';
 
@@ -29,9 +30,7 @@ export const membersApi = {
 
   async invite(
     projectId: string,
-    data: { /** Email address of the user to invite. */
-    email: string; /** Role to assign to the invited user. */
-    role: ProjectMemberRole },
+    data: AddMemberDto,
   ): Promise<{ /** The newly created membership record. */
   data: ProjectMember }> {
     return apiRequest(`/api/projects/${projectId}/members`, {

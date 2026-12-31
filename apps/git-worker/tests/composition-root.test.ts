@@ -602,7 +602,7 @@ class EmptyUserRepository implements UserRepository {
     return false;
   }
 
-  async search(): Promise<User[]> {
+  async searchByName(): Promise<User[]> {
     return [];
   }
 

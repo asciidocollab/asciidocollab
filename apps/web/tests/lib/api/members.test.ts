@@ -78,14 +78,14 @@ describe('membersApi.invite', () => {
   test('POSTs the invitation payload to the project members collection', async () => {
     okOnce({ data: member });
 
-    await membersApi.invite('p1', { email: 'alice@example.com', role: 'viewer' });
+    await membersApi.invite('p1', { userId: 'u1', role: 'viewer' });
 
     // The exact collection URL, not just the method: the invite POST and the list GET
     // must address the same endpoint.
     expect(requestUrl()).toBe(`${API_BASE_URL}/api/projects/p1/members`);
     expect(requestInit().method).toBe('POST');
-    expect(requestInit().body).toBe(JSON.stringify({ email: 'alice@example.com', role: 'viewer' }));
-    expect(requestBody()).toEqual({ email: 'alice@example.com', role: 'viewer' });
+    expect(requestInit().body).toBe(JSON.stringify({ userId: 'u1', role: 'viewer' }));
+    expect(requestBody()).toEqual({ userId: 'u1', role: 'viewer' });
     expect((requestInit().headers as Record<string, string>)['Content-Type']).toBe('application/json');
     expect(requestInit().credentials).toBe('include');
   });
@@ -93,7 +93,7 @@ describe('membersApi.invite', () => {
   test('carries the project id into the URL', async () => {
     okOnce({ data: member });
 
-    await membersApi.invite('other-project', { email: 'bob@example.com', role: 'editor' });
+    await membersApi.invite('other-project', { userId: 'u2', role: 'editor' });
 
     expect(requestUrl()).toBe(`${API_BASE_URL}/api/projects/other-project/members`);
   });
@@ -101,7 +101,7 @@ describe('membersApi.invite', () => {
   test('surfaces an unknown-user rejection', async () => {
     failOnce(404, { error: { code: 'USER_NOT_FOUND', message: 'User not found' } });
 
-    await expect(membersApi.invite('p1', { email: 'nobody@example.com', role: 'viewer' })).rejects.toMatchObject({
+    await expect(membersApi.invite('p1', { userId: 'u9', role: 'viewer' })).rejects.toMatchObject({
       status: 404,
       code: 'USER_NOT_FOUND',
       message: 'User not found',

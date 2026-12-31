@@ -115,23 +115,53 @@ describe('PrismaUserRepository', () => {
     expect(await repo.countAdmins()).toBe(1);
   });
 
-  it('search matches by display name or email', async () => {
-    await repo.save(createTestUser({ email: Email.create('alice@example.com'), displayName: 'Alice Cooper' }));
-    await repo.save(createTestUser({ email: Email.create('bob@example.com'), displayName: 'Bob Dylan' }));
+  describe('searchByName', () => {
+    const PROJECT = ProjectId.create('00000000-0000-4000-8000-0000000000aa');
+    const names = async (part: string, verifiedOnly = false) => {
+      const found = await repo.searchByName(part, { notInProject: PROJECT, verifiedOnly });
+      return found.map((user) => user.displayName);
+    };
 
-    const byName = await repo.search('cooper');
-    expect(byName.map((u) => u.email.value)).toContain('alice@example.com');
+    it('matches a part of the name in any case, in the order of the names, and never the address', async () => {
+      await repo.save(createTestUser({ email: Email.create('zoe@example.com'), displayName: 'Zoe Coopersmith' }));
+      await repo.save(createTestUser({ email: Email.create('alice@example.com'), displayName: 'Alice Cooper' }));
+      await repo.save(createTestUser({ email: Email.create('cooper@example.com'), displayName: 'Bob Dylan' }));
 
-    const byEmail = await repo.search('bob@example.com');
-    expect(byEmail.map((u) => u.email.value)).toContain('bob@example.com');
-  });
+      expect(await names('cOOper')).toEqual(['Alice Cooper', 'Zoe Coopersmith']);
+      expect(await names('alice@example.com')).toEqual([]);
+    });
 
-  it('search can exclude members of a given project', async () => {
-    await repo.save(createTestUser({ email: Email.create('searchexclude@example.com'), displayName: 'Searchable' }));
-    // No memberships exist for this throwaway project id, so nothing is excluded —
-    // this exercises the excludeProjectId branch of the query builder.
-    const results = await repo.search('searchable', ProjectId.create('00000000-0000-4000-8000-0000000000aa'));
-    expect(results.map((u) => u.email.value)).toContain('searchexclude@example.com');
+    it.each(['%', '_', '\\'])('takes %s for the character itself', async (character) => {
+      await repo.save(createTestUser({ email: Email.create('wildcard-one@example.com'), displayName: `Wild${character}card` }));
+      await repo.save(createTestUser({ email: Email.create('wildcard-two@example.com'), displayName: 'Wildxcard' }));
+
+      expect(await names(`d${character}c`)).toEqual([`Wild${character}card`]);
+    });
+
+    it('leaves out the members of the project', async () => {
+      const inside = createTestUser({ email: Email.create('inside@example.com'), displayName: 'Searchable Inside' });
+      await repo.save(inside);
+      await repo.save(createTestUser({ email: Email.create('outside@example.com'), displayName: 'Searchable Outside' }));
+      await client.project.create({ data: { id: PROJECT.value, name: 'Search', members: { create: { userId: inside.id.value, role: 'VIEWER' } } } });
+
+      expect(await names('searchable')).toEqual(['Searchable Outside']);
+      await client.project.delete({ where: { id: PROJECT.value } });
+    });
+
+    it('leaves out unverified addresses only when asked to', async () => {
+      await repo.save(createTestUser({ email: Email.create('unproven@example.com'), displayName: 'Provable One' }).with({ emailVerified: false }));
+      await repo.save(createTestUser({ email: Email.create('proven@example.com'), displayName: 'Provable Two' }).with({ emailVerified: true }));
+
+      expect(await names('provable', true)).toEqual(['Provable Two']);
+      expect(await names('provable', false)).toEqual(['Provable One', 'Provable Two']);
+    });
+
+    it('finds ten at most', async () => {
+      for (let index = 0; index < 11; index += 1) {
+        await repo.save(createTestUser({ email: Email.create(`many-${index}@example.com`), displayName: `Many ${index}` }));
+      }
+      expect(await names('many')).toHaveLength(10);
+    });
   });
 
   describe('saveChanges', () => {

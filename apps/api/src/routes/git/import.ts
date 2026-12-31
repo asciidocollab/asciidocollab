@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { GIT_ACCOUNT_USERNAME_MAX_LENGTH } from '@asciidocollab/shared';
 import { randomUUID } from 'crypto';
 import {
@@ -75,6 +75,22 @@ function deriveProjectName(remoteUrl: string): ProjectName {
 }
 
 /**
+ * Deletes the project of an import that could not be started. It stays when the operation was recorded after
+ * all, because the worker imports into it then. A failure is only logged: the clean-up of old records comes
+ * past it later.
+ *
+ * @param request - The request that could not be served.
+ * @param projectId - The project it had created.
+ */
+async function discardProject(request: FastifyRequest, projectId: ProjectId): Promise<void> {
+  try {
+    await request.server.repos.unfinishedProjects.discard(projectId);
+  } catch (error) {
+    request.log.warn({ err: error, projectId: projectId.value }, 'Could not delete the project of an import that did not start');
+  }
+}
+
+/**
  * Registers `POST /api/git/import`, which starts importing a remote git repository as a brand new
  * project: any authenticated user may call it, since — unlike every other git route — there is no
  * pre-existing project to hold a membership/role check against. Importing is what grants the
@@ -88,9 +104,9 @@ function deriveProjectName(remoteUrl: string): ProjectName {
  * rows this handler writes.
  *
  * There is no persistence transaction wrapping these writes (the persistence layer exposes none),
- * so they are ordered so that a mid-way failure leaves at most the invisible `Project` row behind —
- * never a membership, and so never a project any read path can reach. Every failure past that point
- * is answered with a generic, safe 500: nothing about a persistence failure, and never the token, is
+ * so they are ordered so that a mid-way failure never leaves a membership, and so never a project any
+ * read path can reach. The project is deleted again then, and its link and credential with it. Every
+ * failure past that point is answered with a generic, safe 500: nothing about a persistence failure, and never the token, is
  * echoed back or logged.
  *
  * @param app - The Fastify instance the endpoint is registered on.
@@ -226,6 +242,7 @@ export async function gitImportRoutes(app: FastifyInstance): Promise<void> {
           { err: error instanceof Error ? error.message : String(error), projectId: projectId.value },
           'Could not start the git import',
         );
+        await discardProject(request, projectId);
         return reply.status(500).send({
           error: { code: 'GIT_IMPORT_FAILED', message: 'The import could not be started' },
         });

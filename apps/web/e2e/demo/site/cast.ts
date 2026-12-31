@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, request, type Browser, type Page } from '@playwright/test';
 import { importViaUi } from '../../helpers/git';
 import { extractInvitationToken, waitForEmail } from '../../helpers/mailpit';
+import { addMemberByAddress } from '../../helpers/test-project';
 import { TEST_USER, ensureTestUser } from '../../helpers/test-user';
 import { VIDEO_ROOT } from './recorder';
 
@@ -223,8 +224,7 @@ export async function stageProject(page: Page, members: readonly { person: Perso
  * @param role - Their role in it.
  */
 export async function addMember(page: Page, projectId: string, person: Person, role: 'owner' | 'editor' | 'viewer'): Promise<void> {
-  const added = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, { data: { email: person.email, role } });
-  if (!added.ok()) throw new Error(`Adding ${person.name} failed: ${added.status()} ${await added.text()}`);
+  await addMemberByAddress(page, projectId, person.email, role);
 }
 
 /**

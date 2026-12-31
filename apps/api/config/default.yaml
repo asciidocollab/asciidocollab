@@ -87,6 +87,9 @@ admin:
   auditLog:
     rateLimitMax: 120
     rateLimitWindow: 60000
+  accessDenied:
+    rateLimitMax: 30
+    rateLimitWindow: 60000
 
 downloads:
   zip:
@@ -97,6 +100,9 @@ downloads:
     rateLimitWindow: 60000
 
 project:
+  memberAdd:
+    rateLimitMax: 60
+    rateLimitWindow: 3600000    # 1 hour
   # Project-wide find/replace. Both routes fan out over every text-decodable
   # file, so both are rate-limited and budget-bounded. Every field is
   # overridable via its ASCIIDOCOLLAB_PROJECT_SEARCH_* environment variable.

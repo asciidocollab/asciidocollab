@@ -15,6 +15,7 @@ import {
   ProjectAlreadyArchivedError,
   ProjectNotArchivedError,
   InvalidProjectNameError,
+  recordAuthorizationDenial,
 } from "@asciidocollab/domain";
 import { getAuthenticatedUserId } from "../plugins/require-auth";
 import { requestContextFrom } from "../lib/request-context";
@@ -156,6 +157,18 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const members = await request.server.repos.projectMember.findByProjectId(ProjectId.create(id));
     const userMembership = members.find((m) => m.userId.value === userId);
     if (!userMembership) {
+      await recordAuthorizationDenial(
+        request.server.repos.auditLog,
+        {
+          actorId: UserId.create(userId),
+          projectId: project.id,
+          resourceType: 'Project',
+          resourceId: project.id.value,
+          reason: 'not_a_project_member',
+          context: requestContextFrom(request),
+        },
+        requestLogger(request),
+      );
       return reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'Not a member of this project' } });
     }
     const ownerMembers = members.filter((m) => m.role.value === 'owner');

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
 import {
+  addMemberByAddress,
   signIn,
   createProject,
   cleanupProject,
@@ -400,10 +401,7 @@ test.describe('Editor left panel: Outline view (028)', () => {
     const email = `outline-presence-${Date.now()}@example.com`;
     const password = 'EditorP@ssw0rd123!';
     await createInvitedUser(page, email, password, 'Collaborator B');
-    const addMemberResp = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-      data: { email, role: 'editor' },
-    });
-    if (!addMemberResp.ok()) throw new Error(`addMember failed: ${addMemberResp.status()}`);
+    await addMemberByAddress(page, projectId, email, 'editor');
 
     // Create a main doc + included file with distinct sections.
     const mainId = await createTestFile(page, projectId, null, 'main-presence.adoc');

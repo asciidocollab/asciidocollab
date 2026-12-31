@@ -65,6 +65,14 @@ describe('Value Objects', () => {
       expect(email.value).toBe('user@example.com');
     });
 
+    test.each([
+      ['ana@example.com', 'a•••@example.com'],
+      ['a@example.com', 'a•••@example.com'],
+      ['😀smile@example.com', '😀•••@example.com'],
+    ])('masks %s as %s', (address, masked) => {
+      expect(Email.create(address).masked).toBe(masked);
+    });
+
     test('rejects invalid email', () => {
       expect(() => Email.create('not-an-email')).toThrow();
       expect(() => Email.create('')).toThrow();

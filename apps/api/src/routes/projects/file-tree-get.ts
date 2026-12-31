@@ -7,6 +7,8 @@ import {
   ProjectNotFoundError,
   isReservedMetadataName,
 } from '@asciidocollab/domain';
+import { requestContextFrom } from '../../lib/request-context';
+import { requestLogger } from '../../lib/request-logger';
 import { getAuthenticatedUserId } from '../../plugins/require-auth';
 
 /** Registers GET /projects/:projectId/files — returns the full file tree rooted at the project root folder. */
@@ -22,9 +24,11 @@ export async function fileTreeGetRoutes(app: FastifyInstance): Promise<void> {
         request.server.repos.fileNode,
         request.server.repos.document,
         request.server.repos.project,
+        request.server.repos.auditLog,
+        requestLogger(request),
       );
 
-      const result = await useCase.execute(actorId, projectId);
+      const result = await useCase.execute(actorId, projectId, requestContextFrom(request));
 
       if (!result.success) {
         if (result.error instanceof ProjectNotFoundError) {

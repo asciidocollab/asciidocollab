@@ -11,6 +11,8 @@ export interface CleanUpConfig {
   retentionDays: RecordRetentionDays;
   /** Days the marks on text that agents changed are kept. */
   agentChangeMarkerDays: number;
+  /** Days a project that nobody got is kept. */
+  unfinishedProjectDays: number;
 }
 
 /**
@@ -41,4 +43,5 @@ export const cleanUpSchema: convict.Schema<CleanUpConfig> = {
     gitOperations: positive('GIT_OPERATIONS_DAYS', "Days a finished git operation is kept, beyond a project's newest ones.", 90),
   },
   agentChangeMarkerDays: positive('AGENT_CHANGE_MARKERS_DAYS', 'Days the marks on text that agents changed are kept.', 30),
+  unfinishedProjectDays: positive('UNFINISHED_PROJECTS_DAYS', 'Days a project whose import or creation failed is kept.', 7),
 };

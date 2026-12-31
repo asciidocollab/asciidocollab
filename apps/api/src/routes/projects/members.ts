@@ -1,11 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import {
-  InviteUserUseCase,
+  AddMemberUseCase,
   ChangeMemberRoleUseCase,
   RemoveMemberUseCase,
   UserId,
   ProjectId,
-  Email,
   Role,
   DomainError,
   PermissionDeniedError,
@@ -15,9 +14,13 @@ import {
   MemberNotFoundError,
   CannotRemoveLastOwnerError,
 } from "@asciidocollab/domain";
+import type { AddMemberDto } from "@asciidocollab/shared";
 import { getAuthenticatedUserId } from "../../plugins/require-auth";
+import { limitPerPerson } from "../../lib/limit-per-person";
+import { requireProjectMembership } from "../../lib/git-write-lock";
 import { requestContextFrom } from "../../lib/request-context";
 import { requestLogger } from "../../lib/request-logger";
+import { UUID_V4 } from "../../lib/uuid-v4";
 
 function mapMemberError(error: DomainError): { status: number; code: string } {
   if (error instanceof PermissionDeniedError) return { status: 403, code: "FORBIDDEN" };
@@ -51,11 +54,8 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
     const sessionUserId = getAuthenticatedUserId(request);
 
     try {
-      const callerMembership = await request.server.repos.projectMember.findByCompositeKey(
-        ProjectId.create(id),
-        UserId.create(sessionUserId),
-      );
-      if (!callerMembership) {
+      const membership = await requireProjectMembership(request, UserId.create(sessionUserId), ProjectId.create(id));
+      if (!membership.success) {
         return reply.status(403).send({ error: { code: "FORBIDDEN", message: "Not a member of this project" } });
       }
 
@@ -93,9 +93,10 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
-   * POST /api/projects/:id/members - Invite a user to a project.
+   * POST /api/projects/:id/members - Add somebody the user search found to a project.
    */
-  app.post<{ Params: { id: string }; Body: { email: string; role: "viewer" | "editor" | "owner" } }>("/api/projects/:id/members", {
+  app.post<{ Params: { id: string }; Body: AddMemberDto }>("/api/projects/:id/members", {
+    config: { rateLimit: limitPerPerson(app.config.project.memberAdd) },
     schema: {
       params: {
         type: "object",
@@ -104,45 +105,49 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
       },
       body: {
         type: "object",
-        required: ["email", "role"],
+        required: ["userId", "role"],
         properties: {
-          email: { type: "string", format: "email" },
+          userId: { type: "string", pattern: UUID_V4.source },
           role: { type: "string", enum: ["viewer", "editor", "owner"] },
         },
       },
     },
   }, async (request, reply) => {
     const { id } = request.params;
-    const { email, role } = request.body;
+    const { userId, role } = request.body;
 
     const sessionUserId = getAuthenticatedUserId(request);
 
-    const useCase = new InviteUserUseCase(
+    const useCase = new AddMemberUseCase(
       request.server.repos.user,
       request.server.repos.projectMember,
       request.server.repos.auditLog,
+      app.config.auth.emailVerification,
+      requestLogger(request),
     );
 
-    const result = await useCase.execute(
-      UserId.create(sessionUserId),
-      ProjectId.create(id),
-      Email.create(email),
-      Role.create(role),
-    );
+    const result = await useCase.execute({
+      actorId: UserId.create(sessionUserId),
+      projectId: ProjectId.create(id),
+      userId: UserId.create(userId),
+      role: Role.create(role),
+      context: requestContextFrom(request),
+    });
 
     if (!result.success) {
       const { status, code } = mapMemberError(result.error);
-      return reply.status(status).send({ error: { code, message: result.error.message } });
+      const message = result.error instanceof UserNotFoundError ? "There is no account to add for this person" : result.error.message;
+      return reply.status(status).send({ error: { code, message } });
     }
 
-    const { member, user: invitedUser } = result.value;
+    const { member, user: addedUser } = result.value;
 
     return reply.status(201).send({
       data: {
-        userId: invitedUser.id.value,
-        email: invitedUser.email.value,
-        displayName: invitedUser.displayName,
-        avatarKey: invitedUser.avatarKey ?? null,
+        userId: addedUser.id.value,
+        email: addedUser.email.value,
+        displayName: addedUser.displayName,
+        avatarKey: addedUser.avatarKey ?? null,
         role: role,
         joinedAt: member.joinedAt.toISOString(),
       },

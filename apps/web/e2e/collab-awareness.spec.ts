@@ -1,12 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
-import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
+import { addMemberByAddress, signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 
 // Collaborators see each other's cursor, selection, and name;
 // a user never sees their own overlay. The presence bar lists the other
 // participants. Requires apps/api AND apps/collab running.
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 async function createEditorInProject(
   page: Page,
@@ -16,12 +14,7 @@ async function createEditorInProject(
   const email = `aware-${Date.now()}@example.com`;
   const password = 'EditorP@ssw0rd123!';
   await createInvitedUser(page, email, password, displayName);
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role: 'editor' },
-  });
-  if (!response.ok()) {
-    throw new Error(`createEditorInProject failed: ${response.status()} ${await response.text()}`);
-  }
+  await addMemberByAddress(page, projectId, email, 'editor');
   return { email, password };
 }
 

@@ -256,7 +256,7 @@ describe('membersApi behavior', () => {
 
   test('invite sends POST and returns new member', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse({ data: mockMember }));
-    const result = await membersApi.invite('p1', { email: 'alice@example.com', role: 'viewer' });
+    const result = await membersApi.invite('p1', { userId: 'u1', role: 'viewer' });
     expect(fetchMock.mock.calls[0][1].method).toBe('POST');
     expect(result.data.userId).toBe('u1');
   });
@@ -278,7 +278,7 @@ describe('membersApi behavior', () => {
 
   test('invite throws ApiError on non-ok response', async () => {
     fetchMock.mockReturnValueOnce(mockErrorResponse(404, { error: { code: 'USER_NOT_FOUND', message: 'User not found' } }));
-    await expect(membersApi.invite('p1', { email: 'nobody@example.com', role: 'viewer' })).rejects.toBeInstanceOf(ApiError);
+    await expect(membersApi.invite('p1', { userId: 'u9', role: 'viewer' })).rejects.toBeInstanceOf(ApiError);
   });
 });
 
@@ -295,22 +295,16 @@ describe('usersApi behavior', () => {
 
   test('search fetches /api/users/search with query param', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse({ data: { users: [] } }));
-    await usersApi.search('alice');
+    await usersApi.search('alice', 'p1');
     const url = String(fetchMock.mock.calls[0][0]);
     expect(url).toContain('/api/users/search');
     expect(url).toContain('q=alice');
   });
 
-  test('search includes excludeProjectId when provided', async () => {
+  test('search names the project somebody is to be added to', async () => {
     fetchMock.mockReturnValueOnce(mockOkResponse({ data: { users: [] } }));
     await usersApi.search('alice', 'p1');
-    expect(String(fetchMock.mock.calls[0][0])).toContain('excludeProjectId=p1');
-  });
-
-  test('search omits excludeProjectId when not provided', async () => {
-    fetchMock.mockReturnValueOnce(mockOkResponse({ data: { users: [] } }));
-    await usersApi.search('bob');
-    expect(String(fetchMock.mock.calls[0][0])).not.toContain('excludeProjectId');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('projectId=p1');
   });
 });
 

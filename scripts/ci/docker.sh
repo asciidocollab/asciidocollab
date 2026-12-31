@@ -162,14 +162,20 @@ POST /oauth/introspect 404 data" ] || die "The edge answered the internal or rem
 api_log="$(compose logs --no-log-prefix api)"
 if grep -q "not-routed-check" <<<"$api_log"; then die "The edge passed a request for an internal address to the api."; fi
 
-# An assistant's token travels in the Authorization header of every request, so no log may hold that header.
-step "Checking that no service logs an access token …"
+# An assistant's token travels in the Authorization header of every request, so no log may hold that header. What
+# somebody searches for can be a person's address, so none may hold that either.
+step "Checking that no service logs an access token or a search …"
 compose exec -T -e NODE_TLS_REJECT_UNAUTHORIZED=0 web node -e "
-  fetch('https://stack-check.internal/mcp?token-log-check', { method: 'POST', body: '{}',
+  const search = fetch('https://stack-check.internal/api/users/search?search-log-check=1&q=logged-search-marker').then(() => {}, () => {});
+  const call = fetch('https://stack-check.internal/mcp?token-log-check', { method: 'POST', body: '{}',
     headers: { authorization: 'Bearer logged-token-marker', 'content-type': 'application/json' } }).then(() => {}, () => {});
+  Promise.all([search, call]);
 " >/dev/null 2>&1 || true
 sleep 1
-grep -q "token-log-check" <<<"$(compose logs --no-log-prefix caddy)" || die "The request for the token log check never reached the edge."
+caddy_log="$(compose logs --no-log-prefix caddy)"
+grep -q "token-log-check" <<<"$caddy_log" || die "The request for the token log check never reached the edge."
+grep -q "search-log-check" <<<"$caddy_log" || die "The request for the search log check never reached the edge."
+if grep -q "logged-search-marker" <<<"$(compose logs --no-log-prefix)"; then die "A service logged what somebody searched for."; fi
 if grep -q "logged-token-marker" <<<"$(compose logs --no-log-prefix)"; then die "A service logged the access token of a request."; fi
 
 # Rate limits and the audit log use the client address, so nobody may choose it: not even a caller with a

@@ -19,7 +19,7 @@ import {
   AUDIT_AGENT_FILE_MOVED,
   AUDIT_FILE_CREATED,
 } from '../../../src/audit-actions';
-import { GRANT, NOW, PROJECT, USER } from './agent-read-world';
+import { GRANT, NOW, OTHER_PROJECT, PROJECT, USER, uuid } from './agent-read-world';
 import { fileWorld, UPLOAD_LIMIT, type FileWorld } from './agent-file-world';
 
 const REQUEST = { principal: { grantId: GRANT } };
@@ -224,6 +224,31 @@ describe('CreateAgentFile', () => {
   });
 });
 
+describe('CreateAgentFile in a folder that changes meanwhile', () => {
+  it('answers that a file is there already when somebody else stored it right before', async () => {
+    const world = await fileWorld();
+    await world.fileStore.write(PROJECT, FilePath.create('/new.adoc'), Buffer.from('a person’s'));
+    expect(await errorOf(create(world, 'new.adoc'))).toBeInstanceOf(FileConflictError);
+    const stored = await world.stored('new.adoc');
+    expect(stored?.toString()).toBe('a person’s');
+  });
+
+  it('creates nothing where the folder is now, and answers as for a folder that is not there', async () => {
+    const world = await fileWorld();
+    const notes = await world.folder('notes', 700);
+    await narrowTo(world, ['notes/**']);
+    const files = world.movingFolderWhileCharging(notes, 'private');
+
+    expect(await reasonOf(create(world, 'notes/new.adoc', '= New\n', files))).toBe('not_in_grant');
+
+    expect(await world.nodeAt('private/new.adoc')).toBeUndefined();
+    expect(await world.stored('private/new.adoc')).toBeNull();
+    expect(await world.stored('notes/new.adoc')).toBeNull();
+    expect(await actions(world)).not.toContain(AUDIT_FILE_CREATED);
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
+  });
+});
+
 describe('DeleteAgentFile', () => {
   it('keeps the delete for approval when the project wants one, changing nothing and leaving the day’s quota alone', async () => {
     const world = await fileWorld();
@@ -397,11 +422,54 @@ describe('MoveAgentFile', () => {
     expect(await errorOf(move(world, file, 'draft.adoc'))).toBeInstanceOf(ValidationError);
   });
 
+  it.each([
+    ['renamed', 'notes/b.adoc'],
+    ['moved to another folder', 'notes/drafts/b.adoc'],
+  ])('leaves a file alone that somebody moved elsewhere before it was %s', async (_what, newPath) => {
+    const world = await fileWorld({ policy: WITHOUT, grant: { pathPatterns: ['notes/**'] } });
+    await world.folder('notes', 700);
+    await world.folder('notes/drafts', 701);
+    await world.folder('private', 702);
+    const file = await world.textFile(PROJECT, 'notes/a.adoc', 'text', 800);
+    const files = world.changingWhileCharging(async () => {
+      await valueOf(world.files.fileTree.move.execute(USER, PROJECT, file, FileNodeId.create(uuid(702))));
+    });
+
+    expect(await reasonOf(move(world, file, newPath, files))).toBe('not_in_grant');
+
+    expect(await world.nodeAt('private/a.adoc')).toBeDefined();
+    expect(await world.nodeAt(newPath)).toBeUndefined();
+    expect(await actions(world)).not.toContain(AUDIT_AGENT_FILE_MOVED);
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
+  });
+
+  it('moves nothing into a folder that was moved in the meantime', async () => {
+    const world = await fileWorld({ policy: WITHOUT, grant: { pathPatterns: ['notes/**', 'a.adoc'] } });
+    const notes = await world.folder('notes', 700);
+    const file = await world.textFile(PROJECT, 'a.adoc', 'text', 800);
+
+    expect(await reasonOf(move(world, file, 'notes/a.adoc', world.movingFolderWhileCharging(notes, 'private')))).toBe('not_in_grant');
+
+    expect(await world.nodeAt('a.adoc')).toBeDefined();
+    expect(await world.nodeAt('private/a.adoc')).toBeUndefined();
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
+  });
+
   it('asks again right before moving', async () => {
     const world = await fileWorld({ policy: WITHOUT });
     const file = await world.textFile(PROJECT, 'draft.adoc', 'text', 800);
     expect(await reasonOf(move(world, file, 'final.adoc', revokeWhileCharging(world, { deleteMove: 'NEVER' })))).toBe('project_switch');
     expect(await world.nodeAt('draft.adoc')).toBeDefined();
+  });
+});
+
+describe('a file of another project', () => {
+  it('is answered as a missing one, whether an agent wants to move or to delete it', async () => {
+    const world = await fileWorld();
+    const file = await world.textFile(OTHER_PROJECT, 'draft.adoc', 'text', 800);
+    expect(await reasonOf(move(world, file, 'final.adoc'))).toBe('not_in_grant');
+    expect(await reasonOf(remove(world, file))).toBe('not_in_grant');
+    expect(await world.fileNodes.findById(file)).not.toBeNull();
   });
 });
 

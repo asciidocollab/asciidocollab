@@ -60,6 +60,7 @@ import {
   PrismaRepositoryWebhookRepository,
   PrismaPendingWebhookDeregistrationRepository,
   PrismaAuditLogRepository,
+  PrismaUnfinishedProjects,
   PrismaProjectRepository,
   PrismaFileNodeRepository,
   PrismaDocumentRepository,
@@ -1014,6 +1015,7 @@ export async function compositionRoot(options: CompositionRootOptions = {}) {
   const loop: GitWorkerLoop = createGitWorkerLoop({
     gitOperationRepository,
     auditLogRepository,
+    unfinishedProjects: new PrismaUnfinishedProjects(prisma),
     handlers,
     recoverWorkingTree: (operation) =>
       recoverInterruptedGitState(resolveWorkingTreePath(storageRoot, operation.projectId)),

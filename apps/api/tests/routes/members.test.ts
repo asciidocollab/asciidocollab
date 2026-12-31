@@ -1,6 +1,7 @@
+import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import {
-  InviteUserUseCase,
+  AddMemberUseCase,
   ChangeMemberRoleUseCase,
   RemoveMemberUseCase,
   PermissionDeniedError,
@@ -32,8 +33,12 @@ const mockUsers = [
   { id: { value: TARGET_USER_ID }, email: { value: 'editor@example.com' }, displayName: 'Editor', avatarKey: null },
 ];
 
-function buildTestServer() {
+function buildTestServer(rateLimitMax = 100) {
   const app = Fastify();
+  app.addHook('onRequest', async (request) => {
+    Object.assign(request, { session: { userId: SESSION_USER_ID } });
+  });
+  app.register(rateLimit, { global: false });
   decorateApp(app, 'repos', {
     project: { findById: jest.fn().mockResolvedValue({ id: { value: PROJECT_ID } }) },
     projectMember: {
@@ -48,6 +53,7 @@ function buildTestServer() {
     },
     auditLog: { save: jest.fn() },
   });
+  decorateApp(app, 'config', { auth: { emailVerification: { required: true } }, project: { memberAdd: { rateLimitMax, rateLimitWindow: 60_000 } } });
   decorateApp(app, 'agent', { endAgentGrant: { removeMember: jest.fn().mockResolvedValue([]) } });
   app.register(memberRoutes);
   return app;
@@ -116,7 +122,7 @@ describe('POST /api/projects/:id/members', () => {
   const mockMember = { userId: { value: TARGET_USER_ID }, role: { value: 'editor' }, joinedAt: new Date('2024-01-01') };
 
   it('returns 201 with member data on success', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: true,
       value: { member: mockMember as never, user: mockInvitedUser as never },
     });
@@ -125,7 +131,7 @@ describe('POST /api/projects/:id/members', () => {
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'invited@example.com', role: 'editor' },
+      payload: { userId: TARGET_USER_ID, role: 'editor' },
     });
 
     expect(response.statusCode).toBe(201);
@@ -137,7 +143,7 @@ describe('POST /api/projects/:id/members', () => {
   });
 
   it('returns 403 FORBIDDEN on PermissionDeniedError', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: false,
       error: new PermissionDeniedError(),
     });
@@ -146,7 +152,7 @@ describe('POST /api/projects/:id/members', () => {
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'x@example.com', role: 'viewer' },
+      payload: { userId: TARGET_USER_ID, role: 'viewer' },
     });
 
     expect(response.statusCode).toBe(403);
@@ -154,24 +160,27 @@ describe('POST /api/projects/:id/members', () => {
   });
 
   it('returns 404 on UserNotFoundError', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: false,
-      error: new UserNotFoundError('x@example.com'),
+      error: new UserNotFoundError(TARGET_USER_ID),
     });
 
     const app = buildTestServer();
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'x@example.com', role: 'viewer' },
+      payload: { userId: TARGET_USER_ID, role: 'viewer' },
     });
 
     expect(response.statusCode).toBe(404);
-    expect(JSON.parse(response.body).error.code).toBe('USER_NOT_FOUND');
+    expect(JSON.parse(response.body).error).toEqual({
+      code: 'USER_NOT_FOUND',
+      message: 'There is no account to add for this person',
+    });
   });
 
   it('returns 409 ALREADY_A_MEMBER on ProjectMemberAlreadyExistsError', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: false,
       error: new ProjectMemberAlreadyExistsError(PROJECT_ID, TARGET_USER_ID),
     });
@@ -180,7 +189,7 @@ describe('POST /api/projects/:id/members', () => {
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'x@example.com', role: 'viewer' },
+      payload: { userId: TARGET_USER_ID, role: 'viewer' },
     });
 
     expect(response.statusCode).toBe(409);
@@ -188,7 +197,7 @@ describe('POST /api/projects/:id/members', () => {
   });
 
   it('returns 404 on ProjectNotFoundError', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: false,
       error: new ProjectNotFoundError(PROJECT_ID),
     });
@@ -197,7 +206,7 @@ describe('POST /api/projects/:id/members', () => {
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'x@example.com', role: 'viewer' },
+      payload: { userId: TARGET_USER_ID, role: 'viewer' },
     });
 
     expect(response.statusCode).toBe(404);
@@ -205,7 +214,7 @@ describe('POST /api/projects/:id/members', () => {
   });
 
   it('returns 400 VALIDATION_ERROR for unrecognised error', async () => {
-    jest.spyOn(InviteUserUseCase.prototype, 'execute').mockResolvedValue({
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockResolvedValue({
       success: false,
       error: Object.assign(new Error('bad'), { name: 'UnknownError' }) as never,
     });
@@ -214,11 +223,43 @@ describe('POST /api/projects/:id/members', () => {
     const response = await app.inject({
       method: 'POST',
       url: `/api/projects/${PROJECT_ID}/members`,
-      payload: { email: 'x@example.com', role: 'viewer' },
+      payload: { userId: TARGET_USER_ID, role: 'viewer' },
     });
 
     expect(response.statusCode).toBe(400);
     expect(JSON.parse(response.body).error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('what adding a member takes', () => {
+  const url = `/api/projects/${PROJECT_ID}/members`;
+
+  beforeEach(() => {
+    jest.spyOn(AddMemberUseCase.prototype, 'execute').mockReset().mockResolvedValue({ success: false, error: new PermissionDeniedError() });
+  });
+
+  it.each([
+    { what: 'an address instead of an id', payload: { email: 'invited@example.com', role: 'editor' } },
+    { what: 'an id that is none', payload: { userId: 'invited@example.com', role: 'editor' } },
+    { what: 'no role', payload: { userId: TARGET_USER_ID } },
+    { what: 'a role that does not exist', payload: { userId: TARGET_USER_ID, role: 'king' } },
+  ])('returns 400 for $what', async ({ payload }) => {
+    const app = buildTestServer();
+    const response = await app.inject({ method: 'POST', url, payload });
+    expect(response.statusCode).toBe(400);
+    expect(AddMemberUseCase.prototype.execute).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('returns 429 to somebody who adds too many people in a time', async () => {
+    const app = buildTestServer(1);
+    const payload = { userId: TARGET_USER_ID, role: 'viewer' };
+
+    const { statusCode: first } = await app.inject({ method: 'POST', url, payload });
+    const { statusCode: second } = await app.inject({ method: 'POST', url, payload, remoteAddress: '192.0.2.8' });
+
+    expect([first, second]).toEqual([403, 429]);
+    await app.close();
   });
 });
 

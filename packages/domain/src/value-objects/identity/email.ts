@@ -31,6 +31,16 @@ export class Email {
   }
 
   /**
+   * Shortens the address for people who should recognize it but not learn it.
+   *
+   * @returns The first character and the domain, such as `a•••@example.com`.
+   */
+  get masked(): string {
+    const [first] = this._value;
+    return `${first}•••${this._value.slice(this._value.indexOf('@'))}`;
+  }
+
+  /**
    * Compares this Email with another value for equality.
    * 
    * @param other - The value to compare against.

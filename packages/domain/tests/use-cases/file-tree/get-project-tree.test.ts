@@ -3,6 +3,7 @@ import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-p
 import { InMemoryFileNodeRepository } from '../../ports/file-tree/in-memory-file-node.repository';
 import { InMemoryDocumentRepository } from '../../ports/file-tree/in-memory-document.repository';
 import { InMemoryProjectRepository } from '../../ports/project/in-memory-project.repository';
+import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
 import { Project } from '../../../src/entities/project';
 import { ProjectMember } from '../../../src/entities/project-member';
 import { FileNode } from '../../../src/entities/file-node';
@@ -24,6 +25,7 @@ describe('GetProjectTreeUseCase', () => {
   let fileNodeRepo: InMemoryFileNodeRepository;
   let projectMemberRepo: InMemoryProjectMemberRepository;
   let documentRepo: InMemoryDocumentRepository;
+  let auditLogRepo: InMemoryAuditLogRepository;
   let useCase: GetProjectTreeUseCase;
   let actorId: UserId;
   let otherUser: UserId;
@@ -38,12 +40,14 @@ describe('GetProjectTreeUseCase', () => {
     fileNodeRepo = new InMemoryFileNodeRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     documentRepo = new InMemoryDocumentRepository();
+    auditLogRepo = new InMemoryAuditLogRepository();
 
     useCase = new GetProjectTreeUseCase(
       projectMemberRepo,
       fileNodeRepo,
       documentRepo,
       projectRepo,
+      auditLogRepo,
     );
 
     actorId = UserId.create('550e8400-e29b-41d4-a716-446655440001');
@@ -164,11 +168,14 @@ describe('GetProjectTreeUseCase', () => {
   });
 
   test('non-member cannot access tree', async () => {
-    const result = await useCase.execute(otherUser, projectId);
+    const result = await useCase.execute(otherUser, projectId, { ipAddress: '192.0.2.7' });
 
     expect(result.success).toBe(false);
     if (result.success) return;
 
     expect(result.error.name).toBe('PermissionDeniedError');
+    expect(await auditLogRepo.findByProjectId(projectId)).toMatchObject([
+      { action: 'authz.denied', userId: otherUser, resourceId: projectId.value, metadata: { reason: 'not_a_project_member', origin: { ipAddress: '192.0.2.7' } } },
+    ]);
   });
 });

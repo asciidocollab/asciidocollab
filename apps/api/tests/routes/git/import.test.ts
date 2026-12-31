@@ -34,6 +34,8 @@ interface HarnessOptions {
   credentialSaveError?: Error;
   /** When set, `repos.gitOperation.enqueue` throws this — any value, not necessarily an `Error`. */
   enqueueError?: unknown;
+  /** When set, `repos.unfinishedProjects.discard` throws this. */
+  discardError?: Error;
   /** When false, `services.gitCredentialStore` itself is undefined (unconfigured). */
   credentialStoreConfigured?: boolean;
 }
@@ -49,6 +51,8 @@ interface Harness {
   savedGitRepositories: GitRepository[];
   /** Credential-store `save` calls, in call order. */
   savedCredentials: { projectId: string; token: string; provider: string; createdByUserId: string; accountUsername: string | null; serverUrl: string | null }[];
+  /** Ids of the projects the run deleted again. */
+  discardedProjects: string[];
   /** GitOperation `enqueue` calls, in call order. */
   enqueuedOperations: EnqueueGitOperationInput[];
 }
@@ -61,6 +65,7 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
     gitRepositorySaveError,
     credentialSaveError,
     enqueueError,
+    discardError,
     credentialStoreConfigured = true,
   } = options;
 
@@ -69,6 +74,7 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
   const savedGitRepositories: GitRepository[] = [];
   const savedCredentials: { projectId: string; token: string; provider: string; createdByUserId: string; accountUsername: string | null; serverUrl: string | null }[] = [];
   const enqueuedOperations: EnqueueGitOperationInput[] = [];
+  const discardedProjects: string[] = [];
 
   const app = Fastify();
   app.setErrorHandler(errorHandler);
@@ -116,6 +122,13 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
       }),
       findByProjectId: jest.fn(async () => []),
     },
+    unfinishedProjects: {
+      discard: jest.fn(async (projectId: ProjectId) => {
+        if (discardError) throw discardError;
+        discardedProjects.push(projectId.value);
+        return true;
+      }),
+    },
     gitOperation: {
       enqueue: jest.fn(async (input: EnqueueGitOperationInput) => {
         if (enqueueError) throw enqueueError;
@@ -135,7 +148,7 @@ async function buildHarness(options: HarnessOptions = {}): Promise<Harness> {
   await app.register(gitImportRoutes);
   await app.ready();
 
-  return { app, savedProjects, savedMembers, savedGitRepositories, savedCredentials, enqueuedOperations };
+  return { app, savedProjects, savedMembers, savedGitRepositories, savedCredentials, enqueuedOperations, discardedProjects };
 }
 
 function importRepo(app: FastifyInstance, payload: Record<string, unknown>) {
@@ -455,18 +468,48 @@ describe('POST /api/git/import', () => {
   });
 
   it('leaves no membership row when a mid-way persistence failure happens after the project is written', async () => {
-    const { app, savedProjects, savedMembers } = await buildHarness({
+    const { app, savedProjects, savedMembers, discardedProjects } = await buildHarness({
       gitRepositorySaveError: new Error('connection reset'),
     });
 
     const response = await importRepo(app, VALID_BODY);
 
     expect(response.statusCode).toBe(500);
-    // The invisible project row survives — it is harmless without a membership — but nothing
-    // ever makes it visible.
     expect(savedProjects).toHaveLength(1);
+    expect(discardedProjects).toEqual([savedProjects[0].id.value]);
     expect(savedMembers).toHaveLength(0);
 
+    await app.close();
+  });
+
+  it.each([
+    { what: 'the credential cannot be stored', options: { credentialSaveError: new Error('kms unavailable') } },
+    { what: 'the operation cannot be recorded', options: { enqueueError: new Error('queue unavailable') } },
+  ])('deletes the project again when $what', async ({ options }) => {
+    const { app, savedProjects, discardedProjects } = await buildHarness(options);
+
+    const response = await importRepo(app, VALID_BODY);
+
+    expect(response.statusCode).toBe(500);
+    expect(discardedProjects).toEqual([savedProjects[0].id.value]);
+    await app.close();
+  });
+
+  it('keeps the project of an import that started', async () => {
+    const { app, discardedProjects } = await buildHarness();
+    const { statusCode } = await importRepo(app, VALID_BODY);
+    expect(statusCode).toBe(202);
+    expect(discardedProjects).toEqual([]);
+    await app.close();
+  });
+
+  it('answers the same when the project cannot be deleted either', async () => {
+    const { app } = await buildHarness({ enqueueError: new Error('queue unavailable'), discardError: new Error('connection reset') });
+
+    const response = await importRepo(app, VALID_BODY);
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: { code: 'GIT_IMPORT_FAILED', message: 'The import could not be started' } });
     await app.close();
   });
 

@@ -1,4 +1,4 @@
-import { InviteUserUseCase } from '../../../src/use-cases/auth/invite-user';
+import { AddMemberUseCase } from '../../../src/use-cases/members/add-member';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
 import { InMemoryUserRepository } from '../../ports/user/in-memory-user.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
@@ -12,11 +12,11 @@ import { PermissionDeniedError } from '../../../src/errors/common/permission-den
 import { UserNotFoundError } from '../../../src/errors/auth/user-not-found';
 import { ProjectMemberAlreadyExistsError } from '../../../src/errors/members/project-member-already-exists';
 
-describe('InviteUserUseCase', () => {
+describe('AddMemberUseCase', () => {
   let userRepo: InMemoryUserRepository;
   let projectMemberRepo: InMemoryProjectMemberRepository;
   let auditLogRepo: InMemoryAuditLogRepository;
-  let useCase: InviteUserUseCase;
+  let useCase: AddMemberUseCase;
 
   const adminId = UserId.create('550e8400-e29b-41d4-a716-446655440001');
   const viewerId = UserId.create('550e8400-e29b-41d4-a716-446655440002');
@@ -31,17 +31,18 @@ describe('InviteUserUseCase', () => {
     userRepo = new InMemoryUserRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new InviteUserUseCase(
+    useCase = new AddMemberUseCase(
       userRepo,
       projectMemberRepo,
       auditLogRepo,
+      { required: true },
     );
 
     await userRepo.save(new User(adminId, adminEmail, 'Admin', 'hashed', [], null, null));
 
     await userRepo.save(new User(viewerId, viewerEmail, 'Viewer', 'hashed', [], null, null));
 
-    await userRepo.save(new User(inviteeId, inviteEmail, 'Invitee', 'hashed', [], null, null));
+    await userRepo.save(new User(inviteeId, inviteEmail, 'Invitee', 'hashed', [], null, null).with({ emailVerified: true }));
 
     await projectMemberRepo.addMember(
       new ProjectMember(projectId, adminId, Role.create('owner')),
@@ -53,7 +54,7 @@ describe('InviteUserUseCase', () => {
 
   test('admin invites user with editor role - returns member and user, persists membership, logs audit', async () => {
     const role = Role.create('editor');
-    const result = await useCase.execute(adminId, projectId, inviteEmail, role);
+    const result = await useCase.execute({ actorId: adminId, projectId, userId: inviteeId, role });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.value.member.userId.value).toBe(inviteeId.value);
@@ -79,12 +80,24 @@ describe('InviteUserUseCase', () => {
 
   test('viewer (non-admin) cannot invite - returns PermissionDeniedError', async () => {
     const role = Role.create('editor');
-    const result = await useCase.execute(viewerId, projectId, inviteEmail, role);
+    const result = await useCase.execute({ actorId: viewerId, projectId, userId: inviteeId, role });
 
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    expect(await auditLogRepo.findByProjectId(projectId)).toMatchObject([
+      { action: 'authz.denied', userId: viewerId, resourceId: projectId.value, metadata: { reason: 'insufficient_role' } },
+    ]);
+  });
+
+  test('somebody who is no member can not add anybody, and the refusal is recorded', async () => {
+    const result = await useCase.execute({ actorId: inviteeId, projectId, userId: inviteeId, role: Role.create('editor') });
+
+    expect(result).toMatchObject({ success: false, error: expect.any(PermissionDeniedError) });
+    expect(await auditLogRepo.findByProjectId(projectId)).toMatchObject([
+      { action: 'authz.denied', userId: inviteeId, metadata: { reason: 'not_a_project_member' } },
+    ]);
   });
 
   test('duplicate member rejected - returns ProjectMemberAlreadyExistsError', async () => {
@@ -93,7 +106,7 @@ describe('InviteUserUseCase', () => {
     );
 
     const role = Role.create('editor');
-    const result = await useCase.execute(adminId, projectId, inviteEmail, role);
+    const result = await useCase.execute({ actorId: adminId, projectId, userId: inviteeId, role });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -101,14 +114,26 @@ describe('InviteUserUseCase', () => {
     }
   });
 
-  test('unknown email returns UserNotFoundError', async () => {
-    const unknownEmail = Email.create('unknown@example.com');
+  test('unknown user returns UserNotFoundError', async () => {
     const role = Role.create('editor');
-    const result = await useCase.execute(adminId, projectId, unknownEmail, role);
+    const result = await useCase.execute({ actorId: adminId, projectId, userId: UserId.create('550e8400-e29b-41d4-a716-446655440009'), role });
 
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error).toBeInstanceOf(UserNotFoundError);
     }
+  });
+
+  test('an account with an unverified address is missing while verification is required, and added when it is not', async () => {
+    const pendingId = UserId.create('550e8400-e29b-41d4-a716-446655440004');
+    await userRepo.save(new User(pendingId, Email.create('pending@example.com'), 'Pending', 'hashed', [], null, null).with({ emailVerified: false }));
+    const input = { actorId: adminId, projectId, userId: pendingId, role: Role.create('viewer') };
+
+    expect(await useCase.execute(input)).toMatchObject({ success: false, error: expect.any(UserNotFoundError) });
+    expect(await projectMemberRepo.findByCompositeKey(projectId, pendingId)).toBeNull();
+
+    const relaxed = new AddMemberUseCase(userRepo, projectMemberRepo, auditLogRepo, { required: false });
+    expect(await relaxed.execute(input)).toMatchObject({ success: true });
+    expect(await projectMemberRepo.findByCompositeKey(projectId, pendingId)).not.toBeNull();
   });
 });

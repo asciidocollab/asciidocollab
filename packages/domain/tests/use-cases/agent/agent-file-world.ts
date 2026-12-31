@@ -40,6 +40,22 @@ export interface FileWorld extends EditWorld {
    */
   folder(name: string, seq: number): Promise<FileNodeId>;
   /**
+   * The dependencies of a write during which somebody moves a folder: after the access was checked, before the
+   * file is created.
+   *
+   * @param id - The folder.
+   * @param name - Its name at the top of the project from then on.
+   * @returns The dependencies.
+   */
+  movingFolderWhileCharging(id: FileNodeId, name: string): AgentFileDependencies;
+  /**
+   * Builds the dependencies of a write in whose last moment something else changes.
+   *
+   * @param change - Runs after the access was checked for the last time and before the write.
+   * @returns The dependencies.
+   */
+  changingWhileCharging(change: () => Promise<void>): AgentFileDependencies;
+  /**
    * Reads what the file store holds at a path of {@link PROJECT}.
    *
    * @param path - Without a leading slash.
@@ -94,7 +110,23 @@ export async function fileWorld(setup: ReadWorldSetup = {}): Promise<FileWorld> 
     stagedAssets,
     stagedStore,
   };
+  const place = async (id: FileNodeId, name: string) =>
+    fileNodes.save(new FileNode(id, PROJECT, PROJECT_ROOT, name, FileNodeType.create('folder'), FilePath.create(`/${name}`)));
   let policy: ProjectAgentPolicyChange = { ...DIRECT_EDITS, ...setup.policy };
+  const changingWhileCharging: FileWorld['changingWhileCharging'] = (change) => ({
+    ...files,
+    consumeQuota: {
+      charge: (command, write, applied) =>
+        files.consumeQuota.charge(
+          command,
+          async () => {
+            await change();
+            return write();
+          },
+          applied,
+        ),
+    },
+  });
   return {
     ...world,
     files,
@@ -104,9 +136,11 @@ export async function fileWorld(setup: ReadWorldSetup = {}): Promise<FileWorld> 
     svgValidator,
     async folder(name, seq) {
       const id = FileNodeId.create(uuid(seq));
-      await fileNodes.save(new FileNode(id, PROJECT, PROJECT_ROOT, name, FileNodeType.create('folder'), FilePath.create(`/${name}`)));
+      await place(id, name);
       return id;
     },
+    movingFolderWhileCharging: (id, name) => changingWhileCharging(() => place(id, name)),
+    changingWhileCharging,
     stored: (path) => fileStore.read(PROJECT, FilePath.create(`/${path}`)),
     async nodeAt(path) {
       const nodes = await fileNodes.findByProjectId(PROJECT);

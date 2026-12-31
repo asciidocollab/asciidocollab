@@ -6,6 +6,7 @@ import {
 import { getAuthenticatedUserId } from '../../plugins/require-auth';
 import { toBrowserEvent } from '../../plugins/project-event-publisher';
 import type { ProjectEventDto } from '@asciidocollab/shared';
+import { requireProjectMembership } from '../../lib/git-write-lock';
 import { browserEventStreams } from '../../lib/browser-event-stream';
 
 /**
@@ -29,7 +30,8 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
       const { repos, fileTreeEventBus, gitOperationWatcher } = request.server;
       const isMember = async (): Promise<boolean> => (await repos.projectMember.findByCompositeKey(projectId, actorId)) !== null;
 
-      if (!(await isMember())) {
+      const membership = await requireProjectMembership(request, actorId, projectId);
+      if (!membership.success) {
         return reply.status(403).send({ error: { code: 'FORBIDDEN', message: 'Not a project member' } });
       }
 

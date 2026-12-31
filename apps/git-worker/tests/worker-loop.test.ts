@@ -4,7 +4,7 @@ import type { GitOperation } from '@asciidocollab/domain';
 import { ClaimLostError, confirmClaim } from '../src/claim.js';
 import { createGitWorkerLoop } from '../src/worker-loop.js';
 import { OperationsHeldHere } from '../src/operations-held-here.js';
-import type { GitOperationHandlerRegistry } from '../src/dispatch/git-operation-dispatcher.js';
+import type { GitOperationHandlerRegistry, GitOperationOutcome } from '../src/dispatch/git-operation-dispatcher.js';
 import { InMemoryGitOperationRepository } from './helpers/in-memory-git-operation-repository.js';
 import { InMemoryAuditLogRepository } from './helpers/in-memory-audit-log-repository.js';
 import { waitUntil } from './helpers/wait-until.js';
@@ -28,14 +28,18 @@ function buildLoop(overrides: {
   staleHeartbeatAfterMs?: number;
   maxConcurrentOperations?: number;
   heldHere?: OperationsHeldHere;
+  dropCredentials?: jest.Mock;
 }) {
   const gitOperationRepository = overrides.gitOperationRepository ?? new InMemoryGitOperationRepository();
   const auditLogRepository = overrides.auditLogRepository ?? new InMemoryAuditLogRepository();
   const recoverWorkingTree = overrides.recoverWorkingTree ?? jest.fn(async () => {});
 
+  const dropCredentials = overrides.dropCredentials ?? jest.fn(async () => 1);
+
   const loop = createGitWorkerLoop({
     gitOperationRepository,
     auditLogRepository,
+    unfinishedProjects: { dropCredentials },
     handlers: overrides.handlers ?? {},
     recoverWorkingTree,
     logger,
@@ -46,7 +50,7 @@ function buildLoop(overrides: {
     ...(overrides.heldHere ? { heldHere: overrides.heldHere } : {}),
   });
 
-  return { loop, gitOperationRepository, auditLogRepository, recoverWorkingTree };
+  return { loop, gitOperationRepository, auditLogRepository, recoverWorkingTree, dropCredentials };
 }
 
 describe('git-worker run loop', () => {
@@ -756,5 +760,48 @@ describe('git-worker run loop with several projects', () => {
     }
 
     expect(claims).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the access token of an import that ended without a project', () => {
+  /** Runs one operation to its end and returns what became of it and of the token. */
+  async function run(kind: 'IMPORT' | 'PUSH', handler: () => Promise<GitOperationOutcome>, dropCredentials = jest.fn(async () => 1)) {
+    const { loop, gitOperationRepository, auditLogRepository } = buildLoop({ handlers: { [kind]: handler }, dropCredentials });
+    const { id } = await gitOperationRepository.enqueue({ projectId, kind, triggeredByUserId: user });
+    loop.start();
+    try {
+      await waitUntil(async () => {
+        const logs = await auditLogRepository.findByUserId(user);
+        return logs.length === 1;
+      });
+    } finally {
+      await loop.stop();
+    }
+    const operation = await gitOperationRepository.findById(id);
+    return { state: operation?.state, errorCode: operation?.errorCode, dropCredentials };
+  }
+
+  it.each<[string, GitOperationOutcome]>([
+    ['FAILED', { kind: 'failed', errorCode: 'authentication_failed' }],
+    ['ABORTED', { kind: 'aborted' }],
+  ])('is deleted once the import is recorded as %s, which can still be read', async (state, outcome) => {
+    const result = await run('IMPORT', async () => outcome);
+    expect(result.state).toBe(state);
+    expect(result.dropCredentials.mock.calls).toEqual([[projectId]]);
+  });
+
+  it('is kept when the import succeeded, or when another kind of operation failed', async () => {
+    const imported = await run('IMPORT', async () => ({ kind: 'succeeded' }));
+    const pushed = await run('PUSH', async () => ({ kind: 'failed', errorCode: 'authentication_failed' }));
+    expect(imported.dropCredentials).not.toHaveBeenCalled();
+    expect(pushed.dropCredentials).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing about how the import ended when it cannot be deleted', async () => {
+    const result = await run('IMPORT', async () => ({ kind: 'failed', errorCode: 'authentication_failed' }), jest.fn(async () => {
+      throw new Error('connection reset');
+    }));
+    expect(result).toMatchObject({ state: 'FAILED', errorCode: 'authentication_failed' });
+    expect(result.dropCredentials).toHaveBeenCalled();
   });
 });

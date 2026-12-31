@@ -2,6 +2,13 @@ import type convict from 'convict';
 
 /** Project-scoped rate limiting configuration. */
 export interface ProjectConfig {
+  /** Limits on adding people to projects. */
+  memberAdd: {
+    /** Maximum requests to add a member per person per window. */
+    rateLimitMax: number;
+    /** Member-add rate limit window in milliseconds. */
+    rateLimitWindow: number;
+  };
   /** Set-main-file rate limiting configuration. */
   mainFile: {
     /** Maximum set-main-file requests per user/IP per window. */
@@ -126,6 +133,20 @@ export interface ProjectConfig {
 
 /** Convict schema fragment for the project-scoped (main-file, refactoring) domain. */
 export const projectSchema: convict.Schema<ProjectConfig> = {
+  memberAdd: {
+    rateLimitMax: {
+      doc: 'Maximum requests to add a project member per person per window.',
+      format: 'positive-int',
+      default: 60,
+      env: 'ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_MAX',
+    },
+    rateLimitWindow: {
+      doc: 'Member-add rate limit window in milliseconds.',
+      format: 'positive-int',
+      default: 3_600_000,
+      env: 'ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_WINDOW',
+    },
+  },
   mainFile: {
     rateLimitMax: {
       doc: 'Maximum set-main-file requests per user/IP per window.',

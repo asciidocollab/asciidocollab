@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
-import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
+import { addMemberByAddress, signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { setMainFile, waitCollabSynced } from './helpers/editor';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -131,10 +131,7 @@ test.describe('Outline follow-ups', () => {
     const email = `outline-join-${Date.now()}@example.com`;
     const password = 'EditorP@ssw0rd123!';
     await createInvitedUser(page, email, password, 'Joiner B');
-    const addResp = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-      data: { email, role: 'editor' },
-    });
-    if (!addResp.ok()) throw new Error(`addMember failed: ${addResp.status()}`);
+    await addMemberByAddress(page, projectId, email, 'editor');
 
     const mainId = await createTestFile(page, projectId, null, 'jmain.adoc');
     const chId = await createTestFile(page, projectId, null, 'jchild.adoc');
