@@ -1,6 +1,6 @@
 import { FileNode } from '../../entities/file-node';
 import { Timestamps } from '../../value-objects/common/timestamps';
-import { cascadePathUpdate, pathForNewName } from './file-tree-helpers';
+import { cascadePathUpdate, isStillAt, pathForNewName } from './file-tree-helpers';
 import { UserId } from '../../value-objects/ids/user-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
@@ -66,10 +66,12 @@ export class RenameFileUseCase {
    * @param fileNodeId - The file or folder to rename.
    * @param newName - The new name for the file or folder.
    * @param projectId - The project containing the file or folder.
+   * @param context - The request origin.
+   * @param expectedPath - Where the file or folder has to be; left out, it may be anywhere in the project.
    * @returns The updated file node ID, new name and new path, and why any reference to it could not be
    *   rewritten (each one is left as it was).
    * On failure returns `PermissionDeniedError` if `actorId` is not a project member,
-   * or `FileNodeNotFoundError` if the file node does not exist.
+   * or `FileNodeNotFoundError` if the file node does not exist or is not at the expected path.
    */
   async execute(
     actorId: UserId,
@@ -77,6 +79,7 @@ export class RenameFileUseCase {
     newName: string,
     projectId: ProjectId,
     context?: RequestContext,
+    expectedPath?: FilePath,
   ): Promise<Result<{ fileNodeId: FileNodeId; newName: string; newPath: FilePath; mainFileCleared: boolean; referenceWarnings: ReferenceWarning[] }, DomainError>> {
     // Renaming a file mutates the project's structure, so it requires write
     // access (editor or owner). A viewer — including every member of a read-only
@@ -96,7 +99,7 @@ export class RenameFileUseCase {
     }
 
     const fileNode = await this.fileNodeRepo.findById(fileNodeId);
-    if (!fileNode || fileNode.projectId.value !== projectId.value) {
+    if (!fileNode || fileNode.projectId.value !== projectId.value || !isStillAt(fileNode, expectedPath)) {
       return { success: false, error: new FileNodeNotFoundError(fileNodeId.value) };
     }
 

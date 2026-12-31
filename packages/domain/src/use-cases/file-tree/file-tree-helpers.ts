@@ -52,6 +52,17 @@ export function buildParentPath(parentPathValue: string): string {
 }
 
 /**
+ * Tells whether a file or folder is where a caller may change something.
+ *
+ * @param node - The file or folder as it is now.
+ * @param path - The path the caller was allowed, or undefined when it may be anywhere.
+ * @returns False once it was moved or renamed away from that path.
+ */
+export function isStillAt(node: FileNode, path: FilePath | undefined): boolean {
+  return path === undefined || node.path.equals(path);
+}
+
+/**
  * The path a new or renamed node gets inside a folder, once its name is known to be one a user may pick
  * ({@link FileName}). An unsupported name is an answer for the user, not a fault, so it comes back as a
  * failure instead of an exception.

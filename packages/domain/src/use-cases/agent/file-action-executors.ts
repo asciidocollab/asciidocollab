@@ -5,6 +5,7 @@ import { BinaryVersionMismatchError } from '../../errors/content/binary-version-
 import { UnsupportedMediaTypeError } from '../../errors/content/unsupported-media-type';
 import { UploadTooLargeError } from '../../errors/content/upload-too-large';
 import type { DomainError } from '../../errors/domain-error';
+import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { FileConflictError } from '../../errors/file-tree/file-conflict';
 import { GitOperationInProgressError } from '../../errors/git/git-operation-in-progress';
 import type { GitOperationRepository } from '../../ports/git/git-operation-repository';
@@ -81,6 +82,7 @@ export async function authorizeAgain(
  */
 function failureOf(error: DomainError): string {
   if (error instanceof FileConflictError) return 'A file is at that path now. Nothing was changed.';
+  if (error instanceof FileNodeNotFoundError) return 'The file or its folder was moved, renamed or deleted in the meantime. Nothing was changed.';
   if (error instanceof BinaryVersionMismatchError) return 'The file changed after the agent asked. Nothing was changed.';
   if (error instanceof UnsupportedMediaTypeError) return `The file was refused: ${error.reasons.join('; ')}. Nothing was changed.`;
   if (error instanceof UploadTooLargeError) return 'The file is larger than uploads may be now. Nothing was changed.';
@@ -279,7 +281,7 @@ export class DirectWriteExecutor implements PendingActionExecutor {
     const { projectId } = approved.action;
     const mimeType = MimeType.create(isAsciiDocumentFileName(named.value.name) ? 'text/asciidoc' : 'text/plain');
     const content = Buffer.from(request.content, 'utf8');
-    const created = await this.dependencies.fileTree.create.execute(grant.userId, projectId, folder.value.id, named.value.name, mimeType, content, approved.context);
+    const created = await this.dependencies.fileTree.create.execute(grant.userId, projectId, folder.value.id, named.value.name, mimeType, content, approved.context, folder.value.path);
     if (!created.success) return failureOf(created.error);
     const { fileNodeId } = created.value;
     const details = { path: named.value.relative };

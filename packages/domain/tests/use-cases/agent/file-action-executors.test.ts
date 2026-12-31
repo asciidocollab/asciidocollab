@@ -334,6 +334,57 @@ describe('approving a write that waited for the instance', () => {
   });
 });
 
+/** Lets the folder move away right after it was found at the path the agent named. */
+function moveOnceFound(world: FileWorld): void {
+  const { fileNodes } = world.files;
+  const find = fileNodes.findByProjectId.bind(fileNodes);
+  let lookups = 0;
+  jest.spyOn(fileNodes, 'findByProjectId').mockImplementation(async (projectId) => {
+    const found = await find(projectId);
+    lookups += 1;
+    // The first look finds the folder, the second that the path is free.
+    if (lookups === 2) await world.folder('private', 700);
+    return found;
+  });
+}
+
+describe('approving a new file whose folder moves while it is created', () => {
+  it.each([
+    { what: 'a text file', path: 'notes/new.adoc', ask: (world: FileWorld) => new CreateAgentFile(world.files).execute(REQUEST, { projectId: PROJECT, path: 'notes/new.adoc', content: '= New\n' }) },
+    { what: 'an upload', path: 'notes/cover.png', ask: (world: FileWorld) => new AgentUploadAsset(world.files).execute(REQUEST, { projectId: PROJECT, path: 'notes/cover.png', mediaType: 'image/png', bytes: PNG }) },
+  ])('fails, creating nothing, for $what', async ({ path, ask }) => {
+    const world = await executorWorld();
+    await world.folder('notes', 700);
+    await world.settings.setMode('approval_required');
+    const actionId = await pending(ask(world));
+    moveOnceFound(world);
+
+    expect(await world.approve(actionId)).toMatchObject({ success: true, value: { state: 'FAILED' } });
+
+    const { failureReason } = await world.action(actionId);
+    expect(failureReason).toBe('The file or its folder was moved, renamed or deleted in the meantime. Nothing was changed.');
+    expect(await world.stored(path)).toBeNull();
+    expect(await world.stored(path.replace('notes', 'private'))).toBeNull();
+  });
+});
+
+describe('approving a move whose folder moves while it is made', () => {
+  it('fails and leaves the file where it is', async () => {
+    const world = await executorWorld();
+    await world.folder('notes', 700);
+    const file = await world.textFile(PROJECT, 'a.adoc', 'text', 800);
+    const actionId = await pending(new MoveAgentFile(world.files).execute(REQUEST, { projectId: PROJECT, fileNodeId: file, newPath: 'notes/a.adoc' }));
+    moveOnceFound(world);
+
+    expect(await world.approve(actionId)).toMatchObject({ success: true, value: { state: 'FAILED' } });
+
+    const { failureReason } = await world.action(actionId);
+    expect(failureReason).toBe('The file or its folder was moved, renamed or deleted in the meantime. Nothing was changed.');
+    expect(await world.nodeAt('a.adoc')).toBeDefined();
+    expect(await world.nodeAt('private/a.adoc')).toBeUndefined();
+  });
+});
+
 describe('approving a push', () => {
   it('needs the approver’s password from the last five minutes, and the action keeps waiting until then', async () => {
     const world = await executorWorld({ policy: ALLOW_PUSH });

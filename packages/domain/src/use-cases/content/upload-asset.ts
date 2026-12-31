@@ -1,7 +1,8 @@
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
-import { buildParentPath, pathForNewName } from '../file-tree/file-tree-helpers';
+import { buildParentPath, isStillAt, pathForNewName } from '../file-tree/file-tree-helpers';
+import { FilePath } from '../../value-objects/files/file-path';
 import { MimeType } from '../../value-objects/files/mime-type';
 import { FileNodeType } from '../../value-objects/files/file-node-type';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
@@ -89,6 +90,7 @@ export class UploadAssetUseCase {
    * @param mimeType - The type it was declared as.
    * @param bytes - The whole file.
    * @param context - Where the request came from, for the audit.
+   * @param folderPath - The path the folder must still have, for a caller who may write only there; any path when left out.
    * @returns The new file and its path; or a refusal, a size, type or name problem, a missing folder or a
    *   file already there.
    * @throws {Error} Only on a storage failure; the bytes are removed again then.
@@ -101,6 +103,7 @@ export class UploadAssetUseCase {
     mimeType: MimeType,
     bytes: Buffer,
     context?: RequestContext,
+    folderPath?: FilePath,
   ): Promise<Result<{ fileNodeId: FileNodeId; storagePath: string }, DomainError>> {
     // Uploading an asset adds a file to the project, so it requires write access
     // (editor or owner). A viewer — including every member of a read-only shared
@@ -119,7 +122,7 @@ export class UploadAssetUseCase {
     }
 
     const parent = await this.fileNodeRepo.findById(parentId);
-    if (!parent || parent.type.value !== 'folder' || parent.projectId.value !== projectId.value) {
+    if (!parent || parent.type.value !== 'folder' || parent.projectId.value !== projectId.value || !isStillAt(parent, folderPath)) {
       return { success: false, error: new FileNodeNotFoundError(parentId.value) };
     }
 

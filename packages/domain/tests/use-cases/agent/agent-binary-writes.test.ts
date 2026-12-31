@@ -180,6 +180,21 @@ describe('AgentUploadAsset', () => {
   });
 });
 
+describe('AgentUploadAsset into a folder that moves meanwhile', () => {
+  it('uploads nothing where the folder is now, and answers as for a folder that is not there', async () => {
+    const world = await fileWorld();
+    const images = await world.folder('images', 700);
+    const files = world.movingFolderWhileCharging(images, 'private');
+
+    expect(await reasonOf(upload(world, 'images/cover.png', PNG, 'image/png', files))).toBe('not_in_grant');
+
+    expect(await world.stored('private/cover.png')).toBeNull();
+    expect(await world.stored('images/cover.png')).toBeNull();
+    expect(await actions(world)).toEqual([]);
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
+  });
+});
+
 describe('StageAgentAsset', () => {
   it('keeps checked bytes aside for a day, outside the project', async () => {
     const world = await fileWorld();

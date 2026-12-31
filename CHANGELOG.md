@@ -32,3 +32,6 @@ the API and of Caddy no longer show what somebody searched for.
 
 The access token of a git import that failed is deleted at once, and the project it was for seven days later. This also
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
+
+When a folder moves while an AI assistant creates, uploads or moves a file into it, the assistant gets an error and no
+file appears at the folder's new place. An assistant also moves or renames a file only from where it found it.

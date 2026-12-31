@@ -2,6 +2,7 @@ import { AUDIT_AGENT_FILE_CREATED, AUDIT_AGENT_FILE_DELETED, AUDIT_AGENT_FILE_MO
 import type { FileNode } from '../../entities/file-node';
 import { ValidationError } from '../../errors/common/validation-error';
 import type { DomainError } from '../../errors/domain-error';
+import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { FileConflictError } from '../../errors/file-tree/file-conflict';
 import { UploadTooLargeError } from '../../errors/content/upload-too-large';
 import type { AgentAuthorizationAllowed } from '../../services/agent-authorizer';
@@ -138,8 +139,9 @@ export class CreateAgentFile {
   ): Promise<Result<AgentFileWriteResult<CreatedAgentFile>, DomainError>> {
     const mimeType = MimeType.create(isAsciiDocumentFileName(named.name) ? 'text/asciidoc' : 'text/plain');
     const bytes = Buffer.from(input.content, 'utf8');
-    const created = await this.dependencies.fileTree.create.execute(grant.userId, input.projectId, folder.id, named.name, mimeType, bytes, request.context);
-    if (!created.success) return created;
+    const created = await this.dependencies.fileTree.create.execute(grant.userId, input.projectId, folder.id, named.name, mimeType, bytes, request.context, folder.path);
+    // The folder is no longer where the agent may write: the same answer as for a folder that is not there.
+    if (!created.success) return created.error instanceof FileNodeNotFoundError ? notFound() : created;
     const { fileNodeId } = created.value;
     const record = { action: AUDIT_AGENT_FILE_CREATED, grant, projectId: input.projectId, fileNodeId, change: 'created' as const, details: { path: named.relative }, approval: null, ...contextOf(request) };
     await settleFileWrite(this.dependencies, record, await this.dependencies.fileNodes.findById(fileNodeId));
@@ -256,7 +258,8 @@ export class MoveAgentFile {
       });
     return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, async ({ grant }) => {
       const moved = await moveFile(this.dependencies, { grant, file, folder, named: named.value, context: request.context });
-      if (!moved.success) return moved;
+      // The file or the folder is no longer where the agent may change something.
+      if (!moved.success) return moved.error instanceof FileNodeNotFoundError ? notFound() : moved;
       const record = { action: AUDIT_AGENT_FILE_MOVED, grant, projectId, fileNodeId: file.id, change: 'moved' as const, details: { path, newPath }, approval: null, ...contextOf(request) };
       await settleFileWrite(this.dependencies, record, await this.dependencies.fileNodes.findById(file.id));
       // A warning names the file that holds the reference, which is hidden outside the grant's paths.
@@ -282,7 +285,7 @@ export interface FileMove {
 
 /**
  * Moves a file to another folder, renames it, or both at once, through the people's operations so that
- * references to it are rewritten.
+ * references to it are rewritten. Nothing moves once the file or the folder is no longer where it was found.
  *
  * @param dependencies - The people's file operations.
  * @param move - The file, where it goes and who acts.
@@ -294,7 +297,7 @@ export async function moveFile(dependencies: Pick<AgentFileDependencies, 'fileTr
   const { fileTree } = dependencies;
   const moved =
     file.parentId?.equals(folder.id) === true
-      ? await fileTree.rename.execute(grant.userId, file.id, named.name, file.projectId, context)
-      : await fileTree.move.execute(grant.userId, file.projectId, file.id, folder.id, context, named.name);
+      ? await fileTree.rename.execute(grant.userId, file.id, named.name, file.projectId, context, file.path)
+      : await fileTree.move.execute(grant.userId, file.projectId, file.id, folder.id, context, named.name, { node: file.path, folder: folder.path });
   return moved.success ? { success: true, value: moved.value.referenceWarnings } : moved;
 }

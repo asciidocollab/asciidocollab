@@ -13,7 +13,7 @@ import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { AssetRepository } from '../../ports/file-tree/asset.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
-import { buildParentPath, pathForNewName } from './file-tree-helpers';
+import { buildParentPath, isStillAt, pathForNewName } from './file-tree-helpers';
 import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
@@ -45,7 +45,20 @@ export class CreateFileUseCase {
     private readonly logger?: Logger,
   ) {}
 
-  /** Validates membership, creates the file on disk and in the database, and returns the new node's ID and path. */
+  /**
+   * Validates membership, creates the file on disk and in the database, and returns the new node's ID and path.
+   *
+   * @param actorId - Who creates it; an editor or owner.
+   * @param projectId - Where the file goes.
+   * @param parentId - The folder it goes in.
+   * @param name - Its name there.
+   * @param mimeType - The type a text file is kept as.
+   * @param initialContent - The whole file.
+   * @param context - Where the request came from, for the audit.
+   * @param folderPath - The path the folder must still have, for a caller who may write only there; any path when left out.
+   * @returns The new file; or a refusal, a missing folder, a name that cannot be used, or a file already there.
+   * @throws {Error} Only on a storage failure; the bytes are removed again then.
+   */
   async execute(
     actorId: UserId,
     projectId: ProjectId,
@@ -54,6 +67,7 @@ export class CreateFileUseCase {
     mimeType: MimeType,
     initialContent: Buffer,
     context?: RequestContext,
+    folderPath?: FilePath,
   ): Promise<Result<{ fileNodeId: FileNodeId; path: FilePath }, DomainError>> {
     // Creating a file mutates the project's structure, so it requires write
     // access (editor or owner). A viewer — including every member of a read-only
@@ -74,7 +88,7 @@ export class CreateFileUseCase {
     }
 
     const parent = await this.fileNodeRepo.findById(parentId);
-    if (!parent || parent.type.value !== 'folder') {
+    if (!parent || parent.type.value !== 'folder' || !isStillAt(parent, folderPath)) {
       return { success: false, error: new FileNodeNotFoundError(parentId.value) };
     }
 
