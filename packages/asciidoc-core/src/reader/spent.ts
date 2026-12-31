@@ -29,7 +29,10 @@ export const ASKED_FOR_ID = { first: '\tfirst id', later: '\tlater id' } as cons
 export const otherIdBelow = ({ ids }: Pick<Spent, 'ids'>): string => (ids === 0 ? ASKED_FOR_ID.later : ASKED_FOR_ID.first);
 
 /** How many characters are looked through at most for parts of files. The render has no such limit. */
-export const MAX_SEARCHED_CHARACTERS = 4 * MAX_INCLUDED_CHARACTERS;
+export const MAX_SEARCHED_CHARACTERS = 16 * MAX_INCLUDED_CHARACTERS;
+
+/** How many of these characters take about as long as a line that is read. */
+export const CHARACTERS_SEARCHED_AS_LINE = 8192;
 
 /** How many copies of cells one document can ask for. Behind that a cell stands once. */
 export const MAX_COPIED_CELLS = 100_000;
@@ -41,7 +44,7 @@ export const MAX_COPIED_LINES = 100_000;
  * By how much the values of a document may grow before they are no longer kept with the places that show them. A value
  * made of others is longer than what is written.
  */
-export const MAX_GROWN_CHARACTERS = 4_000_000;
+const MAX_GROWN_CHARACTERS = 4_000_000;
 
 /** Starts to count. */
 export const nothingSpent = (): Spent => ({ includes: 0, characters: 0, searched: 0, refused: 0, taken: 0, copiedCells: 0, copiedLines: 0, grownCharacters: 0, ids: 0 });

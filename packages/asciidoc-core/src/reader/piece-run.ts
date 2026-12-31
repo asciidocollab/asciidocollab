@@ -7,7 +7,7 @@ import type { Mark } from './mark';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { ReadOptions } from './read-options';
 import { ReadingRun, type RunPlace } from './reading-run';
-import { ASKED_FOR_ID, differenceOf, keepsValues, type Spent } from './spent';
+import { ASKED_FOR_ID, CHARACTERS_SEARCHED_AS_LINE, differenceOf, keepsValues, type Spent } from './spent';
 import { Pace } from './steps';
 
 /** How many lines a piece has at least. */
@@ -97,7 +97,7 @@ export interface EndOfRun<Reason> {
   readonly mark: Mark | null;
   /** The attributes there, without what is found in their place. */
   readonly attributes: Pick<Mark, 'attributes' | 'shown'>;
-  /** How many lines were read. */
+  /** How many lines were read, or searched for parts of files, which takes less. */
   readonly linesRead: number;
 }
 
@@ -114,6 +114,7 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
   let above = start;
   let asked: AskedInclude[] = [];
   let looked = new Set<string>();
+  const searchedBefore = spent.searched;
   let spentAbove = { ...spent };
   let linesAbove = 0;
   let reason: EndOfRun<Reason>['reason'] = 'end';
@@ -124,7 +125,7 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
   };
   const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look: (name) => looked.add(name), starts });
   const cut = (next: Mark | null): void => {
-    const found = keep(run.recorder.takePart(next?.files ?? []));
+    const found = keep(run.recorder.takePart(next?.files ?? [], next?.regions));
     // The first id stands in this very piece.
     if (spentAbove.ids === 0) looked.delete(ASKED_FOR_ID.later);
     add({ start: above, from: above?.from ?? 0, to: next === null ? Infinity : Math.max(run.source.linesSeen, next.from + 1), asked, looked, spent: differenceOf(spent, spentAbove), keepsValues: keepsValues(spent) ? 'all' : (keepsValues(spentAbove) ? 'some' : 'none'), found }, next);
@@ -155,5 +156,6 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
   // Where it has only come to that behind the last place, too.
   if (includesItself()) reason = 'itself';
   else if (reason === 'end') cut(null);
-  return { reason, mark: reason === 'end' || reason === 'itself' ? null : above, attributes, linesRead: run.source.linesTaken };
+  const linesSearched = Math.floor((spent.searched - searchedBefore) / CHARACTERS_SEARCHED_AS_LINE);
+  return { reason, mark: reason === 'end' || reason === 'itself' ? null : above, attributes, linesRead: run.source.linesTaken + linesSearched };
 }

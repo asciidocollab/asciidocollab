@@ -1,4 +1,3 @@
-import { ANCHOR_RE, anchorId, XREF_RE } from '../extraction/grammar';
 import { builtInCharacterAttribute } from '../attribute-substitution';
 import { readAttributeList } from './attribute-list';
 import type { AttributeUse } from './attribute-uses';
@@ -34,6 +33,26 @@ interface Named {
   /** The id. */
   readonly name: string;
 }
+
+/**
+ * An anchor: an entry of a bibliography `[[[id,label]]]`, `[[id,reference]]`, `[#id]` or `anchor:id[]`. The first form
+ * stands in front, so that its id is found from its own bracket. A label may hold single brackets, and ends at the first
+ * two that close; no match goes on past the start of the next anchor.
+ */
+export const ANCHOR_RE = /\[\[\[([\p{L}_:][\p{L}\p{N}_:.-]*)(?:,(?:[^[\]\n]|\[(?!\[)|\](?!\]))*)?\]\]\]|\[\[([\p{L}_:][\p{L}\p{N}_:.-]*)(?:,(?:[^[\]\n]|\[(?!\[)|\](?!\]))*)?\]\]|\[#([\p{L}_:][\p{L}\p{N}_:.-]*)\]|anchor:([\p{L}_:](?:(?!anchor:)[\p{L}\p{N}_:.-])*)\[/gu;
+
+/**
+ * Finds the id of an anchor, whichever of the four forms it has.
+ *
+ * @param match - A match of {@link ANCHOR_RE}.
+ * @returns The id, or `undefined` for a match without one.
+ */
+export function anchorId(match: RegExpMatchArray): string | undefined {
+  return match[1] ?? match[2] ?? match[3] ?? match[4];
+}
+
+/** A cross reference, short or as a macro. */
+const CROSS_REFERENCE = /<<([^,>\n<]+)(?:,[^>\n<]*)?>>|xref:((?:(?!xref:)[^[\n])+)\[/g;
 
 /** An anchor with a blank before its brackets close, which {@link ANCHOR_RE} does not know. */
 const ANCHOR_WITH_BLANK = /\[\[([\p{L}_:][\p{L}\p{N}_:.-]*) \]\]/gu;
@@ -94,7 +113,7 @@ export const anchorsWritten = (text: string): Named[] => [ANCHOR_RE, ANCHOR_WITH
  * @param text - Where they stand.
  * @returns All that look like one, but for those behind a backslash.
  */
-export const referencesWritten = (text: string): Named[] => [...text.matchAll(XREF_RE)].flatMap((match) => {
+export const referencesWritten = (text: string): Named[] => [...text.matchAll(CROSS_REFERENCE)].flatMap((match) => {
   const name = (match[1] ?? match[2]).trim();
   return name === '' || isEscaped(text, match.index) ? [] : [{ index: match.index, text: match[0], name }];
 });

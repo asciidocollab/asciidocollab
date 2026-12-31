@@ -42,6 +42,12 @@ describe('the files of a document', () => {
 const areExamples = (text: string): boolean[] => filesIn(text, { files: {} }).missing.map(({ isExample }) => isExample);
 
 describe('the includes that bring nothing', () => {
+  it('come once for each file they name, however often the file they stand in is included', () => {
+    const files = { 'a.adoc': 'include::{f}.adoc[]' };
+    const { missing } = filesIn(':f: x\n\ninclude::a.adoc[]\n\ninclude::a.adoc[]\n\n:f: y\n\ninclude::a.adoc[]', { files });
+    expect(missing.map(({ file, target }) => `${file} ${target}`)).toEqual(['a.adoc x.adoc', 'a.adoc y.adoc']);
+  });
+
   it('have their place, and what they name', () => {
     const text = ':f: gone\n\ninclude::{f}.adoc[]\n\n----\ninclude::{f}.txt[]\n----';
     const { missing } = filesIn(text, { files: {} });

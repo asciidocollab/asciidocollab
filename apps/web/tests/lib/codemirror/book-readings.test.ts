@@ -142,10 +142,12 @@ describe('links that lead nowhere', () => {
     ['a title that the document leaves out', 'See <<_in>>.\n\nifdef::x[]\n== In\nendif::[]', ['_in']],
     ['link and title under one condition', 'ifdef::x[]\n== In\n\nSee <<_in>>.\nendif::[]', []],
     ['a link that is left out to a title that is shown', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\n== In', []],
-    ['two conditions that nobody sets together', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\nifndef::x[]\n== In\nendif::[]', ['_in']],
+    ['link and title under two conditions, which the project has all the same', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\nifndef::x[]\n== In\nendif::[]', []],
     ['a contents list the page has not', '= Doc\n\n<<toc>>', ['toc']],
     ['a contents list the page has', '= Doc\n:toc:\n\n<<toc>>\n\n== A', []],
     ['an id with a blank behind it', '[[a ]]Text <<a>>', []],
+    ['a link that is left out to an id that has an attribute, which some setting can leave empty', ':a: q\n\n[[{a}b]]Text\n\nifdef::x[]\n<<b>> <<c>>\nendif::[]', ['c']],
+    ['a link that is shown to such an id', ':a: q\n\n[[{a}b]]Text <<b>>', ['b']],
   ])('%s', (_, content, dead) => {
     expect(deadLinksIn(projectOf({ [MAIN]: content }))).toEqual(dead);
   });
@@ -226,6 +228,13 @@ const filesOf = (files: Record<string, string>, attributes?: Record<string, stri
 };
 
 describe('the files a document is made of', () => {
+  it('are those of the page alone while one of these is still to come', () => {
+    const { book } = projectOf({ [MAIN]: `${include}\n\nifdef::backend-pdf[]\ninclude::b.adoc[]\nendif::[]`, [CHAPTER]: null, 'b.adoc': 'For print.' });
+    expect(inOneGo(book.filesInSteps((file) => file === CHAPTER)).files).toEqual([MAIN, CHAPTER]);
+    expect(inOneGo(book.filesInSteps((file) => file === 'b.adoc')).files).toEqual([MAIN, CHAPTER, 'b.adoc']);
+    expect(inOneGo(book.filesInSteps()).files).toEqual([MAIN, CHAPTER, 'b.adoc']);
+  });
+
   it.each([
     ['named by an include', { [MAIN]: `= Title\n\n${include}`, [CHAPTER]: '== One' }, [CHAPTER]],
     ['named by an included file', { [MAIN]: include, [CHAPTER]: 'include::b.adoc[]', 'b.adoc': 'Leaf.' }, [CHAPTER, 'b.adoc']],

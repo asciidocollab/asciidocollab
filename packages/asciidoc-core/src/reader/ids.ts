@@ -6,10 +6,10 @@ import { canReachMore } from './found-uses';
 import { FileTexts, IdCollector, type IdQuestion } from './ids-of-reading';
 import { referencesWritten } from './inline-ids';
 import { passthroughsIn, rangeAt } from './passthroughs';
-import type { Reading, ReadOptions } from './read-options';
+import type { Reading } from './read-options';
 import { kindsIn, unsureLines } from './read-structure';
 import { linesOf } from './source-line';
-import { inOneGo, Pace } from './steps';
+import { Pace } from './steps';
 
 /** The ids and cross references of a file, whatever its conditions are set to. */
 export interface FileIds {
@@ -137,14 +137,6 @@ function* readIdsIn(readings: DocumentReadings, wanted: string | null, questions
   };
 }
 
-/**
- * Finds the same without a pause.
- *
- * @param readings - Those of the document.
- * @returns What {@link readIdsInSteps} finds.
- */
-export const readIds = (readings: DocumentReadings): DocumentIds => inOneGo(readIdsInSteps(readings));
-
 const inFile = <Item extends { readonly fileId: string }>(items: readonly Item[], file: string): Item[] => items.filter(({ fileId }) => fileId === file);
 
 /** Whether a line can make the text below it something else to others who read it. */
@@ -154,22 +146,11 @@ const hasConditions = (content: string): boolean => /^(?:ifn?def|ifeval)::/m.tes
  * Finds the ids and cross references of one file of a project, for a rename. The file is read as the book has it, and by
  * itself as well: a part of a book can be a document of its own.
  *
- * @param content - The text of the file.
- * @param options - What it is read with alone: the attributes, the unset names and the level offset at its top.
- * @param book - What {@link readIds} finds in the document that includes it; null without one.
- * @returns What stands in the file.
- */
-export const idsOfFile = (content: string, options: ReadOptions, book: DocumentIds | null): FileIds =>
-  inOneGo(idsOfFileInSteps(new DocumentReadings(content, options), () => new DocumentReadings(content, { ...options, start: 'chapter' }), book));
-
-/**
- * Finds the same with a pause between two steps, in which something else may run.
- *
  * @param alone - The readings of the file by itself.
  * @param asChapter - Makes those of the file without a header, which are needed where it has a title of its own.
- * @param book - What is found in the document that includes it; null without one.
+ * @param book - What {@link readIdsInSteps} finds in the document that includes it; null without one.
  * @param questions - Which ones somebody asks for; all without it.
- * @returns What {@link idsOfFile} gives.
+ * @returns What stands in the file. Between two steps something else may run.
  */
 export function* idsOfFileInSteps(alone: DocumentReadings, asChapter: () => DocumentReadings, book: DocumentIds | null, questions?: readonly IdQuestion[]): Generator<void, FileIds> {
   const { file, start } = alone.options;

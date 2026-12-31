@@ -8,8 +8,8 @@ import { runOn, type Piece } from './piece-run';
 import { KeptPieces, namesAnsweredOtherwise, type KnownPieces, type ReadPieces } from './pieces';
 import type { ReadOptions } from './read-options';
 import { ReadingWay, type SharedDocument, type SharedPieces, type Step, type WayPart } from './reading-way';
-import type { PlacePart } from './file-places';
-import { keyOf } from './read-structure';
+import { isShown, kindIn, type PlacePart } from './file-places';
+import { keyOf, MAX_READINGS_TOGETHER, needsTogether } from './read-structure';
 import { sizeOfPart } from './size-in-memory';
 import { firstThat, listsByKey, numbersByName, type NumbersByName } from './sorted';
 import type { SourceLine } from './source-line';
@@ -649,7 +649,7 @@ export class SettingReading {
         const beside = this.track.between(piece.start, end);
         this.add({ piece: { ...piece, found: this.keep(piece.found, beside.map(({ found }) => found)) }, end, beside });
         addSpent(this.spent, piece.spent);
-        this.cost.work += (piece.spent.characters + piece.spent.searched) / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE) + workOfCells([piece.found]);
+        this.cost.work += piece.spent.characters / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE) + workOfCells([piece.found]);
         mine = end === null ? { type: 'end' } : { type: 'apart', mark: end };
         this.state = mine;
       },
@@ -714,6 +714,16 @@ export class SettingReading {
   }
 }
 
+/** Whether some places of a file show a line of it. */
+const isShownIn = (places: readonly PlacePart[], line: number): boolean => isShown(kindIn(places, line));
+
+/** A reading that has come to the end. */
+interface WholeReading {
+  readonly reading: SettingReading;
+  /** What it says by file that the document does not. */
+  readonly places: ReadonlyMap<string, readonly PlacePart[]>;
+}
+
 /** The readings of one document with other answers than its own. */
 export class SettingReadings {
   /** The document as its settings make it. */
@@ -721,6 +731,7 @@ export class SettingReadings {
   /** What they have taken so far. */
   readonly cost: ReadingCost = { linesRead: 0, work: 0, bytes: 0, pace: new Pace() };
   private readonly readings = new Map<string, SettingReading>();
+  private met: readonly WholeReading[] | null = null;
 
   /**
    * Starts without any.
@@ -773,6 +784,34 @@ export class SettingReadings {
       if (setsAny(content, names)) return true;
     }
     return false;
+  }
+
+  /**
+   * Finds readings of the whole document that show most of what it leaves out: each meets as many conditions as go
+   * together, a few times, as those can have others in them.
+   *
+   * @returns The same ones each time.
+   */
+  *together(): Generator<void, readonly WholeReading[]> {
+    if (this.met !== null) return this.met;
+    const found: WholeReading[] = [];
+    const isRead = ({ lines }: SkippedRegion): boolean => [...lines].some(([file, [first]]) =>
+      isShownIn(this.track.placesOf(file), first) || found.some(({ places }) => isShownIn(places.get(file) ?? [], first)));
+    let waiting = this.track.regionsLeftOut.all.map(({ region }) => region);
+    for (let count = 0; count < MAX_READINGS_TOGETHER; count++) {
+      const needs = needsTogether(waiting);
+      if (needs.size === 0) break;
+      const last = found.at(-1)?.reading ?? null;
+      const answersSoFar = last?.answers ?? this.track.read.answers;
+      const reading = this.with(new Map([...answersSoFar, ...needs]), last);
+      yield* reading.readTo(null);
+      const parts = reading.steps.map(({ piece }) => piece.found);
+      const places = parts.flatMap((part) => part.places);
+      found.push({ reading, places: listsByKey(places.map((place) => [place.file, place] as const)) });
+      waiting = [...waiting, ...skippedRegionsIn(parts)].filter((region) => !isRead(region));
+    }
+    this.met = found;
+    return found;
   }
 
   /** What the readings of the next text can go on from. */

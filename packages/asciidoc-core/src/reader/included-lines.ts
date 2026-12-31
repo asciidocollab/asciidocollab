@@ -86,7 +86,8 @@ export function includedLines(content: string, file: string, trims: boolean, att
   // The line break at the end of a file starts no line. One that holds only blanks is a line all the same.
   const selected = selectedLines(content, file, attributes, files);
   const all = selected ?? files.of(content, file, trims);
-  let lines = selected === null && (content === '' || /[\r\n]$/.test(content)) ? all.slice(0, -1) : all;
+  const withoutLast = (): readonly SourceLine[] => files.once(JSON.stringify(['whole', trims, file]), content, () => all.slice(0, -1)) ?? [];
+  let lines = selected === null && (content === '' || /[\r\n]$/.test(content)) ? withoutLast() : all;
   if (selected !== null && trims) lines = lines.map((line) => ({ ...line, text: withoutTrailingBlanks(line.text) }));
   const [first] = lines;
   // The mark of the encoding goes from the first line that is taken, wherever that stands in the file.

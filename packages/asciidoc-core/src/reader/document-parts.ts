@@ -3,7 +3,7 @@ import type { DocumentAttributes } from './document-attributes';
 import type { FileOffset } from './file-offsets';
 import { JoinedPlaces, type PlacePart } from './file-places';
 import type { SourceLine } from './source-line';
-import { isSamePlace, type DocumentStructure, type MarkupText, type Place, type SkippedRegion, type StructureEvent } from './structure';
+import { isSamePlace, type DocumentStructure, type MarkupText, type Place, type ReadRegion, type SkippedRegion, type StructureEvent } from './structure';
 
 /** An include in an included file whose text is not known, and the one before it. */
 export interface UnknownInclude {
@@ -39,6 +39,8 @@ export interface Shift {
   readonly lines: number;
   /** The same for characters. */
   readonly characters: number;
+  /** The index in the older text from which on all lines are the same again, further up or down by the shift. */
+  readonly below: number;
 }
 
 /** The level offset at the top of each file, where it is included first, and which time that is. */
@@ -161,9 +163,10 @@ export const movedLine = (line: SourceLine, file: string, { lines, characters }:
 class Mover {
   constructor(private readonly file: string, private readonly shift: Shift) {}
 
+  /** A region that is still open can have started above all that has moved. */
   place(place: Place): Place {
-    if (place.file !== this.file || place.repeat !== undefined) return place;
-    const { lines, characters } = this.shift;
+    const { lines, characters, below } = this.shift;
+    if (place.file !== this.file || place.repeat !== undefined || place.line <= below) return place;
     return { ...place, line: place.line + lines, from: place.from + characters, to: place.to + characters };
   }
 
@@ -211,6 +214,18 @@ class Mover {
 }
 
 /**
+ * A region with other lines above it.
+ *
+ * @param region - Where it stood before.
+ * @param file - The name of the document.
+ * @param shift - How far it has moved.
+ */
+export function movedRegion<Region extends Pick<ReadRegion, 'place' | 'end'>>(region: Region, file: string, shift: Shift): Region {
+  const mover = new Mover(file, shift);
+  return { ...region, place: mover.place(region.place), end: mover.placeOrNone(region.end) };
+}
+
+/**
  * The same part of a document with other lines above it.
  *
  * @param part - What was found when it was read.
@@ -227,7 +242,7 @@ export function movedPart(part: DocumentPart, file: string, shift: Shift): Docum
     blocks: part.blocks.map((block) => ({ ...block, opening: mover.place(block.opening), closing: mover.placeOrNone(block.closing) })),
     skippedRegions: part.skippedRegions.map((region) => mover.skipped(region)),
     forgotten: part.forgotten.map((region) => mover.skipped(region)),
-    readRegions: part.readRegions.map((region) => ({ ...region, place: mover.place(region.place), end: mover.placeOrNone(region.end) })),
+    readRegions: part.readRegions.map((region) => movedRegion(region, file, shift)),
     doubtfulLines: mover.lines(part.doubtfulLines),
     places: part.places.map((place) => (place.file === file && place.repeat === 0 ? { ...place, from: place.from + shift.lines } : place)),
   };

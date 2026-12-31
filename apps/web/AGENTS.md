@@ -66,8 +66,8 @@ the file is the only record.
 scopes cross-file resolution. The web `useProjectSymbolIndex` hook walks the cycle-guarded include graph (fetching each
 reachable file once, capped concurrency) to build a project symbol index that powers: cross-file
 diagnostics, xref go-to-definition + hover, **Go to Symbol** (Ctrl/Cmd+Shift+O), and the assembled include preview (
-rendered only while the open file *is* the main file). The AsciiDoc structural rules (reference/symbol extraction, the
-include graph, conditional regions, attribute substitution) live in `@asciidocollab/asciidoc-core`, which the web
+rendered only while the open file *is* the main file). The AsciiDoc structural rules (what each line is, titles, ids,
+attributes, includes, conditional regions) live in `@asciidocollab/asciidoc-core`, which the web
 imports directly so the editor and the server apply identical rules. The Constitution-IX sandbox path resolver is
 **domain-owned** (`resolveSandboxedPath` in `packages/domain/src/value-objects/files/sandboxed-path.ts`); since the web
 never imports `@asciidocollab/domain`, it keeps a non-authoritative copy in `apps/web/src/lib/asciidoc/sandbox-path.ts`
@@ -132,10 +132,10 @@ long book never blocks typing; until the first reading is done, the editor shows
 
 **Comparison with Asciidoctor** (`tests/asciidoctor-comparison`): whatever reads the structure of AsciiDoc, here or in
 `packages/asciidoc-core`, is compared with the installed Asciidoctor on invented documents. The short run is part of the
-suite; `known-differences.json` lists what each reader still gets wrong: `scanners` is what reads attribute entries and
-unclosed blocks today, `reader` the block reader in `packages/asciidoc-core/src/reader`, which knows titles, anchors,
-links, what conditions leave out, what stands for each attribute reference and where images are looked for. A change to
-a reader, or an upgrade of Asciidoctor, also gets a long run by hand, whose options `run.mjs` explains. What Asciidoctor
+suite, and the block reader in `packages/asciidoc-core/src/reader` gets all of its documents right: titles, anchors,
+links, attributes, what conditions leave out, what stands for each attribute reference, where images are looked for, and
+the warnings of blocks that are never closed. A change to the reader, or an upgrade of Asciidoctor, also gets a long run
+by hand, whose options `run.mjs` explains. What Asciidoctor
 keeps to itself, such as the lines its conditions leave out, is learned through calls `asciidoctor-watch.mjs` puts into
 its source, which an upgrade can move:
 `pnpm --filter @asciidocollab/web tool:compare-asciidoctor --kind=regions --seed=7 --seconds=60 --before=origin/main`.

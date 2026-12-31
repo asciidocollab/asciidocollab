@@ -13,15 +13,15 @@ import { answerFaults, chapterFaults, MAIN, optionsFor, unsureFaults, wrongPlace
 export interface Reading extends Partial<TextReading>, Partial<StructureReading> {
   /** The attributes the document has set where it ends. */
   readonly entries: readonly string[];
-  /** The same as `NAME=VALUE`, or null for a reader that is asked for the names alone. */
-  readonly values: readonly string[] | null;
-  /** The kinds of the blocks that are never closed, in order, where the render reads them; null where a reader is asked for those of all files. */
-  readonly unclosed: readonly string[] | null;
+  /** The same as `NAME=VALUE`. */
+  readonly values: readonly string[];
+  /** The kinds of the blocks that the editor says are never closed, in order, where the render reads them. */
+  readonly unclosed: readonly string[];
   /**
-   * The same with those of included files, or null for a reader of one file. Asciidoctor often names the wrong file for a
+   * The same as the reader finds them, with those of included files. Asciidoctor often names the wrong file for a
    * fence next to an include, so that only all of them together can be compared.
    */
-  readonly unclosedInAnyFile: readonly string[] | null;
+  readonly unclosedInAnyFile: readonly string[];
 }
 
 /** The titles, and what links lead to and come from. */
@@ -71,7 +71,7 @@ interface IncludeRead {
 
 export type Measure = keyof Reading;
 
-export const MEASURES: readonly Measure[] = ['headings', 'parts', 'discrete', 'anchors', 'references', 'entries', 'values', 'unclosed', 'unclosedInAnyFile', 'nested', 'words', 'skipped', 'includes', 'stored', 'replaced', 'images', 'places', 'faults'];
+const MEASURES: readonly Measure[] = ['headings', 'parts', 'discrete', 'anchors', 'references', 'entries', 'values', 'unclosed', 'unclosedInAnyFile', 'nested', 'words', 'skipped', 'includes', 'stored', 'replaced', 'images', 'places', 'faults'];
 
 /**
  * What is compared in documents of a kind. The marks in those of values stand in the way of other measures.
@@ -101,33 +101,6 @@ function fenceContext(fence: string): string {
 const INCLUDED_TITLE = /^Child/;
 
 const lineNumber = (text: string, position: number): number => text.slice(0, position).split(/\r\n|\n|\r/).length;
-
-/**
- * Reads a document with the scanners some features of the application ask today: those of attribute entries, and the
- * warnings of blocks that are never closed.
- *
- * @param document - The document.
- * @returns What they find.
- */
-export function readWithScanners(document: ComparisonDocument): Reading {
-  const { text, files } = document;
-  const inherited = new Map(Object.entries(document.attributes));
-  const resolveInclude = (_from: string, target: string): string | null => (files[target] === undefined ? null : target);
-  const readContent = (file: string): string | null => (file === MAIN ? text : (files[file] ?? null));
-  const start = { inherited, includes: { fileId: MAIN, readContent, resolveInclude, seedAttributes: core.RENDER_INTRINSIC_ATTRIBUTES } };
-  const isPlain = inherited.size === 0 && Object.keys(files).length === 0 && !/^(?:if|endif)/m.test(text);
-  const linesRead = readMain(document).lines.get(MAIN);
-  const index = buildProjectSymbolIndex({ rootFileId: MAIN, getContent: readContent, resolveInclude, pathOf: (fileId) => fileId, renderOptions: inherited });
-  const entries = core.extractOwnAttributes(text, null, isPlain ? undefined : start);
-  return {
-    entries: sorted([...entries.keys()].filter((name) => ENTRY_NAMES.includes(name))),
-    values: null,
-    unclosed: computeDiagnostics(index, MAIN, text)
-      .filter((found) => found.code === 'unterminated-block' && linesRead?.[lineNumber(text, found.range.from) - 1] !== 'skipped')
-      .map((found) => fenceContext(text.slice(found.range.from, found.range.to))),
-    unclosedInAnyFile: null,
-  };
-}
 
 /** Stands for a passthrough that is taken out, as in Asciidoctor: the marks around it still see a character. */
 const TAKEN = '\u{96}';
@@ -208,6 +181,17 @@ function valuesOf({ text, files }: ComparisonDocument, { events, markup }: core.
   return { replaced, images };
 }
 
+/** The kinds of the blocks that the editor warns of as never closed. It also reads what conditions leave out, which the render does not. */
+function warnedOf({ text, files, attributes }: ComparisonDocument, linesRead: readonly core.LineKind[]): string[] {
+  const index = buildProjectSymbolIndex({
+    rootFileId: MAIN, getContent: (file) => (file === MAIN ? text : files[file] ?? null), resolveInclude: (_from, target) => (files[target] === undefined ? null : target),
+    pathOf: (file) => file, renderOptions: new Map(Object.entries(attributes)),
+  });
+  return computeDiagnostics(index, MAIN, text)
+    .filter(({ code, range }) => code === 'unterminated-block' && linesRead[lineNumber(text, range.from) - 1] !== 'skipped')
+    .map(({ range }) => fenceContext(text.slice(range.from, range.to)));
+}
+
 /** Measures what only the block reader is asked. */
 function structureOf(document: ComparisonDocument, structure: core.DocumentStructure): StructureReading {
   const lines = document.text.split(/\r\n|\n|\r/);
@@ -248,7 +232,7 @@ export function readWithBlockReader(document: ComparisonDocument): Reading {
     references: sorted(found((inline) => core.readsCrossReferences(inline.substitutions), /<<(r[\dZ]+)/g)),
     entries: sorted([...structure.shownAttributes.keys()].filter((name) => ENTRY_NAMES.includes(name))),
     values: [...structure.shownAttributes].filter(([name]) => ENTRY_NAMES.includes(name)).map(([name, value]) => `${name}=${value.trimEnd()}`).toSorted(),
-    unclosed: null,
+    unclosed: warnedOf(document, structure.lines.get(MAIN) ?? []),
     unclosedInAnyFile: structure.events.flatMap((event) => (event.type === 'unclosed' ? [event.context] : [])),
     ...structureOf(document, structure),
   };

@@ -1,4 +1,4 @@
-import { flatGatingScope, renderGatingAttributes, RENDER_INTRINSIC_ATTRIBUTES } from '@asciidocollab/asciidoc-core';
+import { gatingScope, renderGatingAttributes, RENDER_INTRINSIC_ATTRIBUTES } from '@asciidocollab/asciidoc-core';
 import type { AgentGrant } from '../../entities/agent/agent-grant';
 import type { FileNode } from '../../entities/file-node';
 import type { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
@@ -95,7 +95,7 @@ export class AgentOutlines {
     const { projectId } = file;
     const [nodes, options] = await Promise.all([fileNodes.findByProjectId(projectId), projectRenderOptions(renderConfigs, renderAttributes, projectId)]);
     // What the preview sets decides conditions, such as `ifdef::backend-html5[]`.
-    const attributes = new Map(flatGatingScope(renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options)));
+    const attributes = new Map(gatingScope(renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options)));
     const outline = await kept.outlineOf({ projectId, file, content: text, rights: grant, nodes, attributes });
     if (!outline.success) return outline;
     const { included, unread, mayMissTitles } = outline.value;

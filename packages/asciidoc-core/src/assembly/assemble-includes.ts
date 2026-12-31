@@ -1,12 +1,12 @@
-import { VALUE_CONTINUATION_RE } from '../extraction/grammar';
-import { setextTitleLevel } from '../extraction/headings';
-import { flatGatingScope } from '../render-intrinsics';
+import { VALUE_CONTINUATION_RE } from './line-patterns';
+import { setextTitleLevel } from '../titles';
+import { gatingScope } from '../render-intrinsics';
 import { substitutePathAttributes } from '../attribute-substitution';
 import { readsAsUri } from '../uri-target';
-import { applyLevelOffsetEntry } from '../extraction/level-offset';
+import { applyLevelOffsetEntry } from './level-offset';
 import { TopLevelBlocks } from './top-level-blocks';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
-import { applyLineAttributes, wrappedValue } from '../extraction/document-order';
+import { applyLineAttributes, wrappedValue } from './line-attributes';
 import { readAttributeList, textOf } from '../reader/attribute-list';
 import { includedLines } from '../reader/included-lines';
 import { withoutTrailingBlanks, type SourceLine } from '../reader/source-line';
@@ -374,9 +374,15 @@ export function assembleIncludes(
   // and path substitution match the render; in-document entries override them in document order.
   const attributes = new Map<string, string>(options.seedAttributes);
   // What conditions read: `attributes`, with the doctype flags following the doctype in effect.
-  const conditionScope = flatGatingScope(attributes);
+  const conditionScope = gatingScope(attributes);
   // When false, hide included bodies and emit attribute-entry lines only.
   const hideMode = options.showIncludes === false;
+  // The render has these values itself: the built-in ones, those it starts with, and those with a character that it
+  // replaces in an entry. In a line of the text it would replace that once more.
+  const isLeftToRender = (name: string): boolean => {
+    const value = attributes.get(name);
+    return value === undefined || value === options.seedAttributes?.get(name) || /[&<>]/.test(value);
+  };
   // Source-map accumulator: collects one entry per assembled output line when withSourceMap is true.
   // Indexed in the same order as content.split('\n'). Null when not requested (avoids overhead).
   const withSM = options.withSourceMap === true;
@@ -579,7 +585,7 @@ export function assembleIncludes(
         // The level offset returns below the entries, whatever block the file leaves open.
         child += `\n${reset}`;
         applyLineAttributes(reset, attributes);
-        reached = applyLevelOffsetEntry(reset, reached, 0);
+        reached = applyLevelOffsetEntry(reset, reached);
       }
       // In a block it is less certain what in the file is an entry; there an entry can only lower a level by a
       // number below 0, not set it to one, so such a level is not returned to.
@@ -690,18 +696,18 @@ export function assembleIncludes(
           const isCutOff = !emit || (hideMode && INCLUDE_LINE_RE.test(texts[lineIndex + 1] ?? ''));
           out.push(isCutOff ? withoutContinuation(piece) : piece);
           applyLineAttributes(`:${setEntry[1]}: ${withoutContinuation(value)}`, attributes);
-          if (movesLevel) offset = applyLevelOffsetEntry(text, offset, 0);
+          if (movesLevel) offset = applyLevelOffsetEntry(text, offset);
           continue;
         }
         // Apply this line's attribute effects in document order so an include sees only the
-        // attributes defined ABOVE it (matching extraction / Asciidoctor): set/unset and inline
+        // attributes defined ABOVE it (as in Asciidoctor): set/unset and inline
         // `{set:}` all count, with soft-set precedence. A parent's definitions persist into its
         // includes, but an attribute defined (or unset) after an include is not in scope for it.
         if (emit) {
           if (!isShown) applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
           // Track the attribute-form `:leveloffset:` in effect so a later include's restoration knows
           // the enclosing offset to return to. The line itself is still emitted for the renderer.
-          if (movesLevel) offset = applyLevelOffsetEntry(text, offset, 0);
+          if (movesLevel) offset = applyLevelOffsetEntry(text, offset);
           // In hide mode, substitute known attribute references in prose lines so the assembled
           // content already reflects the values defined by hidden includes — the writer sees resolved
           // values in the preview rather than raw `{attr}` placeholders.
@@ -710,7 +716,7 @@ export function assembleIncludes(
           // A listing shows its lines as they are.
           const emittedLine =
             hideMode && !isShown && !ATTR_ENTRY_RE.test(text)
-              ? substitutePathAttributes(line, attributes)
+              ? substitutePathAttributes(line, attributes, isLeftToRender)
               : line;
           out.push(emittedLine);
           noteSource(lineIndex);
@@ -721,7 +727,7 @@ export function assembleIncludes(
           const isAttributeEntry = !isText && ATTR_ENTRY_RE.test(text);
           const previousSnapshot = isAttributeEntry ? null : new Map(attributes);
           applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
-          if (movesLevel) offset = applyLevelOffsetEntry(text, offset, 0);
+          if (movesLevel) offset = applyLevelOffsetEntry(text, offset);
           if (isAttributeEntry) {
             // Attribute-entry lines are always emitted so the renderer sees them in document order.
             out.push(text);

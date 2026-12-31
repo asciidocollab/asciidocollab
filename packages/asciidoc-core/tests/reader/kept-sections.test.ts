@@ -1,4 +1,5 @@
-import { KeptSections, type FileSection, type IncludeAnswer, type ReadOptions } from '../../src/reader';
+import { KeptSections, type FileSection, type ReadOptions } from '../../src/reader';
+import type { IncludeAnswer } from '../../src/reader/preprocessor';
 import { heldInMemory } from './heap';
 import { MAIN } from './reading';
 

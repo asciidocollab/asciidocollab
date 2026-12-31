@@ -121,24 +121,53 @@ const UNDERLINED = /(?<![^\n])\uFEFF?(?!\/\/|(?:ifn?def|ifeval|endif|include)::|
 /** What makes another text of a title than its words: macros, links, lists of attributes, characters by name, index terms, `(C)`. */
 const MADE_OTHERWISE = /[[\]<&\\$|]|\p{L}:\S|\(\(|\((?:C|R|TM)\)/u;
 
-/** Whether the id of a title can have other words than its text. A brace that is open at the end belongs to more than that. */
-const isMadeOtherwise = (title: string): boolean => MADE_OTHERWISE.test(title) || title.lastIndexOf('{') > title.lastIndexOf('}');
+/** The start of a title that its id has the words of. A brace that is open at the end belongs to more than that. */
+function plainStartOf(title: string): string {
+  const at = title.search(MADE_OTHERWISE);
+  const start = at === -1 ? title : title.slice(0, title.lastIndexOf(' ', at) + 1);
+  const brace = start.lastIndexOf('{');
+  return brace > start.lastIndexOf('}') ? start.slice(0, brace) : start;
+}
 
-/** Whether an id has all words of a title one after the other. */
-function hasWordsOf(title: string, id: string): boolean {
-  let from = 0;
-  for (const [word] of title.replaceAll(/\{[^{}]*\}/g, ' ').toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) {
-    const at = id.indexOf(word, from);
+const IN_WORDS = /[\p{L}\p{N}]+/gu;
+
+/**
+ * Whether an id has all words of a title one after the other, as far as these stay what they are. Behind the last one of
+ * a title that is nothing but words there can only be a number.
+ */
+function hasWordsOf(title: string, id: string, start = plainStartOf(title)): boolean {
+  const words = start.replaceAll(/\{[^{}]*\}/g, ' ').toLowerCase().match(IN_WORDS) ?? [];
+  let to = id.length;
+  for (const word of words.toReversed()) {
+    const at = to < word.length ? -1 : id.lastIndexOf(word, to - word.length);
     if (at === -1) return false;
-    from = at + word.length;
+    to = at;
   }
-  return true;
+  const last = words.at(-1) ?? '';
+  const end = last === '' ? 0 : id.lastIndexOf(last) + last.length;
+  return start !== title || title.includes('{') || !/\p{L}/u.test(id.slice(end));
 }
 
 function behindBlanks(content: string, from: number, blank = /[ \t]/): number {
   let at = from;
   while (at > 0 && blank.test(content.charAt(at - 1))) at--;
   return at;
+}
+
+/** What can stand in front of a title in the middle of a line: the end of a table cell, a quote, the mark at the top of a file. */
+const IN_FRONT = /^$|[|!,;:¦§\t\n>\uFEFF]/;
+
+/** Whether a title can start at a place, with blanks in front of it. A table can say what its cells end with. */
+function canStartAt(content: string, index: number, hasSeparator: boolean): boolean {
+  const before = content.charAt(behindBlanks(content, index) - 1);
+  return IN_FRONT.test(before) || (hasSeparator && !/[\p{L}\p{N}]/u.test(before));
+}
+
+/** What of a line another one can underline, which has about as many characters: all of it, or the start of a table cell. */
+function underlinedIn(text: string, underline: string, hasSeparator: boolean): string[] {
+  const starts = [-1, 0, 1].map((more) => text.length - underline.length + more);
+  const canStart = (start: number): boolean => start === 0 || (start > 0 && canStartAt(text, start, hasSeparator));
+  return starts.filter((start) => canStart(start)).map((start) => text.slice(start));
 }
 
 /**
@@ -148,20 +177,28 @@ function behindBlanks(content: string, from: number, blank = /[ \t]/): number {
  */
 export function placesOfTitles(id: string): PlacesIn {
   const inSmall = id.toLowerCase();
+  const isTitle = (title: string, start?: string): boolean => /[\p{L}\p{N}_]/u.test(title) && hasWordsOf(title, inSmall, start);
   return (content) => {
     const places: number[] = [];
+    const hasSeparator = content.includes('separator');
     for (const { index, 0: whole, 1: text } of content.matchAll(MARKED)) {
-      // A letter in front of the marker is no end of a cell.
-      if (text === undefined || /[\p{L}\p{N}]/u.test(content.charAt(behindBlanks(content, index) - 1))) continue;
+      if (text === undefined || !canStartAt(content, index, hasSeparator)) continue;
       const end = index + whole.length;
       const next = content.slice(end, end + 2);
       // Behind the text can be the rest of a macro, or another cell. The word in front of that can say how it is written.
-      const title = /^(?:\n|$)/.test(next) ? text : (next.startsWith(':') ? text + next : text.slice(0, text.lastIndexOf(' ') + 1));
-      if (isMadeOtherwise(title) || hasWordsOf(title, inSmall)) places.push(end - text.length);
+      const isWhole = /^(?:\n|$)/.test(next) || (!hasSeparator && /^[,;\t]/.test(next));
+      const certain = next.startsWith(':') ? text + next : text.slice(0, text.lastIndexOf(' ') + 1);
+      if (hasWordsOf(isWhole ? text : `${certain}{`, inSmall)) places.push(end - text.length);
     }
     for (const { index, 1: text, 2: underline } of content.matchAll(UNDERLINED)) {
       // What only another file could underline is mostly a line of text, so that it has to have the words.
-      if (/[\p{L}\p{N}_]/u.test(text) && ((underline !== undefined && isMadeOtherwise(text)) || hasWordsOf(text, inSmall))) places.push(index);
+      if (underline === undefined) {
+        if (isTitle(text, text)) places.push(index);
+        continue;
+      }
+      const isAttributeList = /^\[.*\]$/.test(text);
+      const titles = isAttributeList ? [] : underlinedIn(text.trimEnd(), underline, hasSeparator);
+      if (titles.some((title) => isTitle(title))) places.push(index);
     }
     return places;
   };
@@ -173,7 +210,7 @@ const OPENS_ID = /(?:<<|\[\[|xref:|anchor:|[#=])$/;
 const LONGEST_OPENER = 'anchor:'.length;
 
 /** Where an id stands that an attribute can make. */
-const MADE_ID = /(?:\[\[|anchor:|#|\bid[ \t]*=[ \t]*["']?)([^\]\n,[#]*)/g;
+const MADE_ID = /(?:\[\[|anchor:|(?<!\])#|\bid[ \t]*=[ \t]*["']?)([^\]\n,[#]*)/g;
 
 /**
  * Finds where an id is written, be it to give it or to lead there.
@@ -182,6 +219,16 @@ const MADE_ID = /(?:\[\[|anchor:|#|\bid[ \t]*=[ \t]*["']?)([^\]\n,[#]*)/g;
  */
 export function placesOfId(id: string): PlacesIn {
   const pattern = new RegExp(String.raw`${escaped(id)}(?![\p{L}\p{N}_-])`, 'gu');
+  const inSmall = id.toLowerCase();
+  const canMakeIt = (written: string): boolean => {
+    if (!written.includes('{')) return false;
+    // Of an attribute only the place counts. Behind the id can stand a role, an option or another attribute of the list.
+    const [idAlone] = written.replaceAll(/\{[^{}]*\}/g, '{}').split(/[.%"'\s]/, 1);
+    return hasWordsOf(idAlone, inSmall);
+  };
+  const placesOfMadeIds = (content: string): number[] => [...content.matchAll(MADE_ID)]
+    .filter(([, written]) => canMakeIt(written))
+    .map(({ index, 0: whole, 1: written }) => index + whole.length - written.length);
   return (content) => {
     const places: number[] = [];
     for (const { index } of content.matchAll(pattern)) {
@@ -189,8 +236,7 @@ export function placesOfId(id: string): PlacesIn {
       if (/["']/.test(content.charAt(end - 1))) end = behindBlanks(content, end - 1);
       if (OPENS_ID.test(content.slice(Math.max(0, end - LONGEST_OPENER), end))) places.push(index);
     }
-    if (content.includes('{')) for (const { index, 0: whole, 1: made } of content.matchAll(MADE_ID)) if (made.includes('{')) places.push(index + whole.length - made.length);
-    return places;
+    return content.includes('{') ? [...places, ...placesOfMadeIds(content)] : places;
   };
 }
 

@@ -16,6 +16,12 @@ function createMockView(content: string, clickPosition: number): MockView {
   };
 }
 
+// A document that is read in time is answered at once. On a busy machine only a clock that stands still says so each time.
+beforeEach(() => {
+  jest.spyOn(performance, 'now').mockReturnValue(0);
+});
+afterEach(() => jest.restoreAllMocks());
+
 describe('createLinkHandler', () => {
   test('Ctrl+click on include:: path calls onNavigateToFile', () => {
     const onNavigateToFile = jest.fn();

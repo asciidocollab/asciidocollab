@@ -1,9 +1,8 @@
 /**
  * What the attribute lines above a block make of it, as the rendering of these documents by Asciidoctor shows.
  */
-import { extractOwnAttributes, extractReferences, verbatimRanges } from '../../src';
-import { StyleAbove } from '../../src/extraction/style-above';
-import { eventsOf, referencesIn, symbolsIn } from '../reader/reading';
+import { ownAttributes } from './project';
+import { eventsOf, kindsOf, referencesIn, symbolsIn } from '../reader/reading';
 
 const levelsOf = (text: string): string[] => eventsOf('heading', text).map(({ level, title }) => `${level} ${title}`);
 const referencesOf = (text: string): string[] => referencesIn('f', text).filter(({ kind }) => kind === 'xref').map(({ target }) => target);
@@ -136,8 +135,8 @@ describe('references below attribute lines', () => {
 });
 
 describe('a paragraph whose steps read no markup', () => {
-  test('is text all the same, and no code sample', () => {
-    expect(verbatimRanges('[subs=quotes]\nSome text.\n\n[foo]\n  more')).toEqual([]);
+  test('is text all the same, unlike an indented one below a style', () => {
+    expect(kindsOf('[subs=quotes]\nSome text.\n\n[foo]\n  more')).toEqual(['attributes', 'text', 'blank', 'attributes', 'verbatim']);
   });
 
   test('shows no anchor, but a cross reference still finds what it names', () => {
@@ -145,7 +144,7 @@ describe('a paragraph whose steps read no markup', () => {
   });
 
   test('has an include in it read, with the attributes it names', () => {
-    const found = extractReferences('f', '[subs=quotes]\na {b}\ninclude::{c}/d.adoc[]');
+    const found = referencesIn('f', '[subs=quotes]\na {b}\ninclude::{c}/d.adoc[]');
     expect(found.map(({ kind, target }) => [kind, target])).toEqual([['include', '{c}/d.adoc'], ['attributeRef', 'c']]);
   });
 });
@@ -161,7 +160,7 @@ describe('inline assignments', () => {
     // A macro that is not closed is text.
     ['pass:[{set:a:1}', ['a']],
   ])('in %j are those of %j', (text, names) => {
-    expect([...extractOwnAttributes(text).keys()].toSorted()).toEqual(names);
+    expect([...ownAttributes(text).keys()].toSorted()).toEqual(names);
   });
 });
 
@@ -171,15 +170,5 @@ describe('a byte order mark', () => {
     ['\u{FEFF}[source]\n$ q\n[appendix]\n== Not', []],
   ])('hides no attributes in %j', (text, titles) => {
     expect(levelsOf(text)).toEqual(titles);
-  });
-});
-
-describe('StyleAbove', () => {
-  test('is read by a copy without a change of the first', () => {
-    const above = new StyleAbove();
-    above.add('[discrete]');
-    const copy = above.copy();
-    copy.clear();
-    expect([above.isStyled(), copy.isStyled()]).toEqual([true, false]);
   });
 });

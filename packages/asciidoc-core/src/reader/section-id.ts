@@ -230,7 +230,7 @@ class TitleText {
   private withReplacements(text: string): string {
     if (!REPLACEABLE.test(text)) return text;
     let shown = text;
-    for (const [pattern, by] of REPLACED) shown = shown.replaceAll(pattern, (match: string, before: string) => (match.includes('\\') ? match.replace('\\', '') : before + by));
+    for (const [pattern, by] of REPLACED) shown = shown.replaceAll(pattern, (match: string, before: string) => (match.includes('\\') ? match.replaceAll('\\', '') : before + by));
     return shown.replaceAll(ENTITY, '&');
   }
 

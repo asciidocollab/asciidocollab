@@ -1,8 +1,8 @@
 import type { ProjectSymbol, Reference, TextRange } from '../types';
-import { ANCHOR_RE, INLINE_SET_RE } from '../extraction/grammar';
+import { INLINE_SET_RE } from '../attribute-substitution';
 import type { PlacesLeft } from './asked-places';
 import { DocumentNames, namesOfHeadings, type NamedHeading } from './heading-names';
-import { anchorsWritten, idsByAttribute, inlineIdsOf, leadsToFile, referencesWritten } from './inline-ids';
+import { ANCHOR_RE, anchorsWritten, idsByAttribute, inlineIdsOf, leadsToFile, referencesWritten } from './inline-ids';
 import type { Reading, ReadOptions } from './read-options';
 import { listsByKey } from './sorted';
 import { linesOf, type SourceLine } from './source-line';

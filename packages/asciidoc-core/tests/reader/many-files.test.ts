@@ -37,7 +37,7 @@ const KINDS: ReadonlyArray<readonly [string, FileOf]> = [
 describe('a book of many small files', () => {
   it('reads only what is around the conditions of each once the readings of all together take too much memory', () => {
     const count = 100;
-    const large = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'\n'.repeat(10_000)}`, 'b.adoc': Array.from({ length: 1500 }, (_, index) => `ifdef::x${index}[]\ninclude::a.adoc[tag=t]\nendif::[]\n\nword\n\n`).join('') };
+    const large = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'\n'.repeat(10_000)}// tag::t[]\nword\n// end::t[]\n`, 'b.adoc': Array.from({ length: 1500 }, (_, index) => `ifdef::x${index}[]\ninclude::a.adoc[tag=t]\nendif::[]\n\nword\n\n`).join('') };
     const files = { ...large, ...Object.fromEntries(Array.from({ length: count }, (_, index) => [`c${index}.adoc`, `ifdef::q${index}[]\nword\nendif::[]\n`])) };
     const text = `include::b.adoc[]\n\n${Array.from({ length: count }, (_, index) => `include::c${index}.adoc[]\n\n`).join('')}${'word\n\n'.repeat(5000)}`;
     const readings = new DocumentReadings(text, optionsFor({ files }));
@@ -81,6 +81,33 @@ function shownOf(text: string): unknown[] {
 
 /** Some lines that one more condition stands around. */
 const within = (outer: string, text: string): string => `${outer}\nifdef::p[]\n${text}\nendif::[]\nendif::[]`;
+
+/** How many titles an index finds in a file. */
+const titlesIn = (readings: DocumentReadings, file: string): number => inOneGo(readings.ownInSteps(file, null, MAY_NAME)).readings.reduce((sum, { headings }) => sum + headings.length, 0);
+
+describe('a manual for some editions', () => {
+  const editions = ['enterprise', 'hosted', 'community', 'cloud', 'edge', 'trial'];
+  const text = 'About {product}.\n\n'.repeat(30);
+  const products = editions.map((edition) => `ifdef::${edition}[]\n:product: Lamp ${edition}\n:product-${edition}: x\nendif::[]\n`).join('');
+
+  /** A chapter with a title for one edition, one for all others, and one for the first where it is not the next edition too. */
+  const chapterOf = (index: number): string => {
+    const [one, other] = [index, index + 1].map((number) => editions[number % editions.length]);
+    const own = `ifndef::${other}[]\n=== Own servers ${index}\n\nText\n\nendif::[]\n`;
+    return `== Chapter ${index}\n\n${text}ifndef::${one}[]\n=== Not in ${one} ${index}\n\nendif::[]\n${text}ifdef::${one}[]\n=== Only ${one} ${index}\n\n${text}${own}endif::[]\n\n${text}`;
+  };
+
+  it('has each title that one of them shows, however many chapters there are', () => {
+    const files = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`c${index}.adoc`, chapterOf(index)]));
+    const readings = new DocumentReadings(`= Manual\n\n${products}\n${Object.keys(files).map((file) => `include::${file}[]\n\n`).join('')}`, optionsFor({ files }));
+    expect(Object.keys(files).map((file) => titlesIn(readings, file))).toEqual(Object.keys(files).map(() => 4));
+  });
+
+  it.each([[40, 'as it is', ['', '']], [40, 'with a condition around it', ['ifndef::old[]\n', '\nendif::[]\n']], [90, 'as it is', ['', '']]])('has them where all %i chapters stand in one file, %s', (count, _, [above, below]) => {
+    const readings = new DocumentReadings(`${above}= Manual\n\n${products}\n${Array.from({ length: count }, (__, index) => chapterOf(index)).join('')}${below}`, optionsFor());
+    expect(titlesIn(readings, MAIN)).toBe(1 + 4 * count);
+  });
+});
 
 describe('the reading of a line within some conditions', () => {
   const far = `\n\n${'word\n\n'.repeat(1000)}`;

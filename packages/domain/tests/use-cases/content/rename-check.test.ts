@@ -270,7 +270,7 @@ describe('the rename of an attribute', () => {
   });
 
   it('is refused where the project is too large to look at all of it', async () => {
-    const files = { 'book.adoc': `:web: 1\n\n${'include::long.adoc[]\n\n'.repeat(11)}`, 'other.adoc': 'include::long.adoc[]\n\n{web}\n', 'long.adoc': '//\n'.repeat(99_999) };
+    const files = { 'book.adoc': `:web: 1\n\n${'include::long.adoc[]\n\n'.repeat(41)}`, 'other.adoc': 'include::long.adoc[]\n\n{web}\n', 'long.adoc': '//\n'.repeat(99_999) };
     expect(await answerTo(files, 'web', 'online')).toMatchObject({ kind: 'refused', text: TOO_LARGE, isChanged: false });
   });
 

@@ -1,4 +1,4 @@
-import { isPlainText } from '../extraction/paragraph-scope';
+import { isPlainText } from './paragraph-scope';
 import { ALL_LISTS, blockMacroOf, blockTitleOf, entryOf, isAnyItem, isAttributeLine, isIndented, isLineComment, isLiteralInItem, itemOf, NESTABLE_LISTS, siblingItem, type ItemLine } from '../reader/line-grammar';
 
 /**

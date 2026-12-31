@@ -552,8 +552,7 @@ model {
     web.browser.gitUi -[calls]-> api.gitRoutes 'runs git through'
 
     web.browser.renderWorker -> asciidocollab.asciidocCore.assembly 'assembles includes with'
-    web.browser.symbolIndex -> asciidocollab.asciidocCore.extraction 'finds attributes and includes with'
-    web.browser.symbolIndex -> asciidocollab.asciidocCore.reader 'reads titles, anchors and links with'
+    web.browser.symbolIndex -> asciidocollab.asciidocCore.reader 'reads titles, links, attributes and includes with'
     web.browser.pdfWorker -> asciidocollab.asciidocCore.assembly 'assembles includes with'
     web.browser.pdfWorker -> asciidocollab.asciidocPdf.pipeline 'prepares the document with'
     web.browser.pdfWorker -> asciidocollab.asciidocPdf.extensions 'mounts extensions with'

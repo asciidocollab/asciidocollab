@@ -361,8 +361,8 @@ export function findDescriptionTerm(input: PeekInput): { termLength: number; sep
 const MAX_SETEXT_TITLE = 4096;
 
 /**
- * The level of the two-line (setext) section title starting at the cursor, by the rule the extraction
- * engine applies ({@link coreSetextTitleLevel}): a title line, then an underline of one repeated `=`,
+ * The level of the two-line (setext) section title starting at the cursor, by the rule the include
+ * assembler applies ({@link coreSetextTitleLevel}): a title line, then an underline of one repeated `=`,
  * `-`, `~`, `^` or `+` (levels 0 to 4) within one char of its length.
  *
  * Position is NOT checked here: a section title stands only at a block boundary outside every

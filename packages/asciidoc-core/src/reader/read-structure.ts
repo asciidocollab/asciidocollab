@@ -62,7 +62,7 @@ export const kindsIn = ({ lines }: DocumentStructure, file: string): readonly Li
  * @param regions - The regions that wait.
  * @returns What opens the first of them and all others that do not need an opposite answer.
  */
-export function needsTogether(regions: readonly SkippedRegion[]): ConditionAnswers {
+export function needsTogether(regions: readonly Pick<SkippedRegion, 'needs'>[]): ConditionAnswers {
   const together = new Map<string, boolean | string>();
   for (const { needs } of regions) {
     if ([...needs].some(([name, answer]) => (together.get(name) ?? answer) !== answer)) continue;

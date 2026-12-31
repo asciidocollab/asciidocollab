@@ -1,5 +1,6 @@
 import { AttributeValues } from '../../src/reader/attribute-values';
-import { DocumentReadings, readStructure, unsureLines } from '../../src/reader';
+import { DocumentReadings, readStructure } from '../../src/reader';
+import { unsureLines } from '../../src/reader/read-structure';
 import { TAG_MARKER_RE } from '../../src/reader/include-selection';
 import { imagesWritten } from '../../src/reader/inline-images';
 import { MAX_COPIED_LINES } from '../../src/reader/spent';

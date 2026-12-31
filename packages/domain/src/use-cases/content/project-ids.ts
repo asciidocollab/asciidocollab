@@ -51,7 +51,7 @@ const isTooLong = (content: string | null): boolean => content !== null && conte
  * How many lines are read for one request. A large book stays far below it, as of plain text that others include most is
  * left out. Above it a file is read without what it includes.
  */
-const MOST_LINES = 1_000_000;
+const MOST_LINES = 4_000_000;
 
 /** A file of a project with its text. */
 export interface ScannedDocument {
@@ -343,7 +343,7 @@ export class ProjectIds {
    * @returns The project with that text.
    */
   with(fileId: string, content: string): ProjectIds {
-    return this.texts.get(fileId) === content ? this : this.withTexts(new Map([[fileId, content]]));
+    return this.texts.get(fileId) === content ? this : this.withTexts(new Map([[fileId, content]]), this.work.most);
   }
 
   /**

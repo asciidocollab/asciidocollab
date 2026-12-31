@@ -1,7 +1,4 @@
 /** @file Barrel re-exports for domain services (interfaces + pure domain-service modules). */
-// The reference/symbol extraction + include-graph engine now lives in the zero-dependency
-// `@asciidocollab/asciidoc-core` leaf (imported directly by both the server and the editor); it is no
-// longer re-exported through the domain barrel.
 // Centralized include/image target resolution (attribute substitution + imagesdir + sandbox).
 export {
   substitutePathAttributes,

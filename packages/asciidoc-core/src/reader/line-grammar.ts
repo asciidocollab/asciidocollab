@@ -270,6 +270,9 @@ function afterTerm(text: string, term: TermLine): number {
   return start < text.length ? start : -1;
 }
 
+/** How much of a line is looked at to say what it starts. A pattern that has to pass millions of characters can fail. */
+export const LONGEST_LOOK = 2 ** 20;
+
 /**
  * The item of a list a line starts.
  *
@@ -284,7 +287,7 @@ export function itemOf(text: string, types: readonly ListType[]): ItemLine | nul
       if (term !== null) return { type, marker: term.mark, start: afterTerm(text, term), term };
       continue;
     }
-    const match = ITEM_STARTS[type].exec(text);
+    const match = ITEM_STARTS[type].exec(text.slice(0, LONGEST_LOOK));
     if (match !== null) return { type, marker: type === 'olist' ? commonMarker(match[1]) : (match[1] ?? '<1>'), start: match[0].length };
   }
   return null;

@@ -1,7 +1,4 @@
 /** What two lines have to be for the first to be a title. Where a title may stand is the reader's to say. */
-import { conditionalLineKind } from '../conditional-regions';
-import { BLOCK_ATTRIBUTES_RE } from './grammar';
-import { BYTE_ORDER_MARK } from '../reader/source-line';
 
 /** The underline chars of a two-line section title, by level (`=` is the document title). */
 const SETEXT_UNDERLINES = '=-~^+';
@@ -49,16 +46,4 @@ export function markedTitleAt(line: string): string | null {
   const text = written.trimEnd();
   const inner = text.endsWith(marker) ? text.slice(0, -marker.length) : '';
   return /[ \t]$/.test(inner) && inner.trim() !== '' ? inner.trimEnd() : text;
-}
-
-/**
- * Takes the byte order mark off the first line of a file, where it hides attributes or a condition. In front of
- * other text it stays, as places in the text are counted with it.
- *
- * @param line - The first line.
- * @returns The line to read.
- */
-export function withoutByteOrderMark(line: string): string {
-  const bare = line.startsWith(BYTE_ORDER_MARK) ? line.slice(1) : line;
-  return BLOCK_ATTRIBUTES_RE.test(bare) || conditionalLineKind(bare) !== null ? bare : line;
 }

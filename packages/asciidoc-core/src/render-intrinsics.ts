@@ -115,63 +115,36 @@ export function renderGatingAttributes(
   return merged;
 }
 
-/** Nothing set or unset: the seed and unsets of a walk whose map already holds what the render sets. */
-const NOTHING: ReadonlyMap<string, string> = new Map();
-const NONE: ReadonlySet<string> = new Set();
-
-/**
- * {@link gatingScope} for a walk whose one running map started from what the render sets and records
- * unsets by deleting.
- *
- * @param attributes - The walk's running attributes, read live.
- * @returns A read-only view in which the doctype flags follow the doctype in effect.
- */
-export function flatGatingScope(attributes: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  return gatingScope(NOTHING, attributes, NONE);
-}
-
 /** A flag Asciidoctor derives from the doctype: `doctype-book`, `backend-pdf-doctype-book`, `basebackend-pdf-doctype-book`. */
 const DOCTYPE_FLAG = /^(?:doctype-|(?:base)?backend-[^-]+-doctype-)/;
 
 /**
- * The attributes a conditional region is decided against during a walk: what the document has set so
- * far over the render's `seed`, read live so opening a region copies nothing. A name the document unset
- * is unset even when the seed sets it, and the flags derived from the doctype follow the doctype in
- * effect (`article` until something sets one, as in Asciidoctor), so a header `:doctype: book` turns
- * `doctype-article` off as it does in the render, whatever flags the seed or the walk's map carry.
+ * The attributes that decide a conditional region while a document is followed, read live, so that opening a region copies
+ * nothing. The flags derived from the doctype follow the doctype in effect (`article` until something sets one, as in
+ * Asciidoctor), so a header `:doctype: book` turns `doctype-article` off as it does in the render, whatever flags the map
+ * carries.
  *
- * @param seed - What the render sets before the document: the output of {@link renderGatingAttributes},
- *   or empty for a walk whose `attributes` started from the seed.
- * @param attributes - The walk's running attributes, which this view reads but never changes.
- * @param unsets - The names the walk has unset and not set again since.
- * @returns A read-only view that tracks both maps as they change.
+ * @param attributes - The attributes so far, which started from what the render sets. They are read and never changed.
+ * @returns A read-only view that follows the map as it changes.
  */
-export function gatingScope(
-  seed: ReadonlyMap<string, string>,
-  attributes: ReadonlyMap<string, string>,
-  unsets: ReadonlySet<string>,
-): ReadonlyMap<string, string> {
-  const plain = (name: string): string | undefined =>
-    attributes.has(name) ? attributes.get(name) : (unsets.has(name) ? undefined : seed.get(name));
-  const doctypeInEffect = (): string => plain('doctype') || 'article';
+export function gatingScope(attributes: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const doctypeInEffect = (): string => attributes.get('doctype') || 'article';
   const derivedFlags = (): Set<string> => {
     const doctype = doctypeInEffect();
     const flags = new Set([`doctype-${doctype}`]);
-    const backend = plain('backend');
+    const backend = attributes.get('backend');
     if (backend) flags.add(`backend-${backend}-doctype-${doctype}`);
-    const basebackend = plain('basebackend');
+    const basebackend = attributes.get('basebackend');
     if (basebackend) flags.add(`basebackend-${basebackend}-doctype-${doctype}`);
     return flags;
   };
   const get = (name: string): string | undefined => {
     if (DOCTYPE_FLAG.test(name)) return derivedFlags().has(name) ? '' : undefined;
     if (name === 'doctype') return doctypeInEffect();
-    return plain(name);
+    return attributes.get(name);
   };
   const merged = (): Map<string, string> => {
-    const all = new Map<string, string>();
-    for (const [name, value] of seed) if (!unsets.has(name)) all.set(name, value);
-    for (const [name, value] of attributes) all.set(name, value);
+    const all = new Map(attributes);
     for (const name of all.keys()) if (DOCTYPE_FLAG.test(name)) all.delete(name);
     for (const flag of derivedFlags()) all.set(flag, '');
     all.set('doctype', doctypeInEffect());

@@ -4,7 +4,7 @@ import { MAX_COPIED_CELLS, type Spent } from './spent';
 import type { Pace } from './steps';
 
 /** How the text of a cell is read: as a document of its own, as it stands, as any text, or as any text from a list of values. */
-export type CellContent = 'asciidoc' | 'literal' | 'text' | 'value';
+type CellContent = 'asciidoc' | 'literal' | 'text' | 'value';
 
 /** A cell of a table. */
 export interface TableCell {

@@ -186,6 +186,19 @@ describe('assembleIncludes shared primitive', () => {
     expect(result.unresolved).toEqual([{ from: 'main.adoc', target: 'big.adoc', reason: 'limit' }]);
   });
 
+  it('hide mode leaves what the render starts with to the render, until the text gives it another value', () => {
+    const result = assembleIncludes('main.adoc', deps({
+      'main.adoc': '{dash} {own}\n\n:own: a{dash}\n\n{own}\n\n:dash: new\n\n{dash}',
+    }), { showIncludes: false, seedAttributes: new Map([['dash', '&amp;#8211;']]) });
+    expect(result.content).toBe('{dash} {own}\n\n:own: a{dash}\n\n{own}\n\n:dash: new\n\nnew');
+  });
+
+  it('hide mode leaves the characters with a name to the render, so that an empty one starts no other block', () => {
+    const text = '  {empty}:: a {plus} b `{plus}`';
+    expect(assembleIncludes('main.adoc', deps({ 'main.adoc': text }), { showIncludes: false }).content).toBe(text);
+    expect(assembleIncludes('main.adoc', deps({ 'main.adoc': `:plus: and\n\n${text}` }), { showIncludes: false }).content).toBe(':plus: and\n\n  {empty}:: a and b `and`');
+  });
+
   it('hide mode suppresses the body but preserves attribute state via a placeholder', () => {
     const result = assembleIncludes('main.adoc', deps({
       'main.adoc': 'include::child.adoc[]',

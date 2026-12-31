@@ -314,10 +314,9 @@ export class DocumentReadings implements KnownReadings {
    * @returns False as well where only a reading can tell.
    */
   hasSameFilesFor(isMeant: (name: string) => boolean, known: DocumentReadings | null = null): boolean {
-    const before = new Set(known?.piecesOf(known.readAtStart()).pieces);
-    const pieces = this.piecesOf(this.readAtStart()).pieces.filter((piece) => !before.has(piece));
+    const { pieces } = this.piecesOf(this.readAtStart());
     const linesOf = (file: string): readonly SourceLine[] => (file === this.options.file ? this.text.all : this.text.files.of(this.contents.get(file) ?? '', file));
-    return hasOnlyOtherText(pieces, linesOf, isMeant);
+    return hasOnlyOtherText(pieces, linesOf, isMeant, new Set(known?.piecesOf(known.readAtStart()).pieces));
   }
 
   /**
@@ -396,7 +395,7 @@ export class DocumentReadings implements KnownReadings {
 
   /**
    * Finds the cross references that lead nowhere. One that the document shows is judged by the document alone. One that a
-   * condition leaves out leads somewhere if any of the readings that lines are judged by shows both it and the name.
+   * condition leaves out leads somewhere if the project has the name, or a reading that lines are judged by shows both.
    *
    * @param file - One that the document reaches.
    * @param isNamed - Says what the texts of the project have, for what no reading of the document can say.

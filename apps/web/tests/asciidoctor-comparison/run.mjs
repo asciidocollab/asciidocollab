@@ -10,9 +10,6 @@
  *   --before     a git revision: every document its code reads right and this code reads wrong is printed
  *   --only       the index of one document, to print all that was found in it
  *   --show       how many of the other differences to print for each measure (default 3)
- *   --known      writes what the short run of the tests knows to differ (known-differences.json) and ends. It
- *                refuses when a document that is not listed is wrong now
- *   --accept     with --known: lists such documents too, for new documents or another version of Asciidoctor
  *
  * It exits with 1 when a document was right before and is wrong now, and with 2 when it could not compare.
  */
@@ -50,8 +47,6 @@ function readOptions() {
         before: { type: 'string' },
         only: { type: 'string' },
         show: { type: 'string', default: '3' },
-        known: { type: 'boolean', default: false },
-        accept: { type: 'boolean', default: false },
       },
     }).values;
   } catch (error) {
@@ -109,35 +104,6 @@ const now = await loadAgainst(ROOT, 'now');
 const before = options.before ? await loadRevision(options.before) : null;
 const seed = Number(options.seed);
 
-async function writeKnownDifferences() {
-  const file = path.join(HERE, 'known-differences.json');
-  const listed = JSON.parse(readFileSync(file, 'utf8'));
-  const known = Object.fromEntries(Object.keys(now.READERS).map((name) => [name, {}]));
-  const added = [];
-  for (const run of now.SHORT_RUNS) {
-    for (const name of Object.keys(known)) known[name][run.kind] = {};
-    for (let index = 0; index < run.count; index++) {
-      const document = now.makeDocument(run.kind, run.seed, index);
-      const expected = await answer(document, folder);
-      for (const [name, read] of Object.entries(now.READERS)) {
-        for (const measure of now.differences(read(document), expected, now.measuresOf(run.kind))) {
-          (known[name][run.kind][measure] ??= []).push(index);
-          if (!listed[name]?.[run.kind]?.[measure]?.includes(index)) added.push(`${name} --kind=${run.kind} --seed=${run.seed} --only=${index} (${measure})`);
-        }
-      }
-    }
-  }
-  if (added.length > 0) console.log(`Not listed and wrong now:\n${added.join('\n')}`);
-  if (added.length > 0 && !options.accept) return refuse('Nothing is written: fix the reader, or list these too with --accept.');
-  // One line for each list, so that a change of one shows as one.
-  writeFileSync(file, `${JSON.stringify(known, null, 2).replaceAll(/\[[^\]]*\]/g, (list) => JSON.stringify(JSON.parse(list)))}\n`);
-}
-
-if (options.known) {
-  await writeKnownDifferences();
-  process.exit(0);
-}
-
 /** The documents of the run: invented ones, or the repository's own as they are while someone edits them. */
 function documentMaker() {
   if (options.kind !== 'files') return (index) => now.makeDocument(options.kind, seed, index);
@@ -150,8 +116,9 @@ function documentMaker() {
 const measured = now.measuresOf(options.kind);
 const make = documentMaker();
 const totals = { documents: 0, crashes: 0 };
-const readers = Object.keys(now.READERS);
-const wrong = Object.fromEntries([...readers, 'before'].map((name) => [name, { documents: 0 }]));
+const wrong = { reader: { documents: 0 }, before: { documents: 0 } };
+/** What an older revision reads with. Some had two readers, of which the features asked one or the other. */
+const readersBefore = before === null ? [] : Object.values(before.READERS ?? { reader: before.readWithBlockReader });
 const shown = {};
 let losses = 0;
 
@@ -172,27 +139,22 @@ async function compare(index) {
     totals.crashes++;
     return;
   }
-  // What each reader of the older revision was right about; where it gave no answer, it was not.
-  const rightBefore = Object.fromEntries(
-    Object.entries(before?.READERS ?? {}).map(([name, read]) => {
-      const reading = read(document);
-      const differs = now.differences(reading, expected, measured);
-      if (name === 'scanners') count('before', differs);
-      return [name, new Set(measured.filter((measure) => (reading[measure] ?? null) !== null && !differs.includes(measure)))];
-    }),
-  );
-  for (const name of readers) {
-    const reading = now.READERS[name](document);
+  // What the older revision was right about, of what its readers say anything about.
+  const answersBefore = readersBefore.flatMap((read) => {
+    const reading = read(document);
     const differs = now.differences(reading, expected, measured);
-    count(name, differs);
-    if (options.only) console.log(name, JSON.stringify(reading, null, 1));
-    for (const measure of differs) {
-      // A reader may be wrong neither where it was right itself nor where what the features ask today was.
-      const isLoss = rightBefore.scanners?.has(measure) || rightBefore[name]?.has(measure) || false;
-      if (isLoss) losses++;
-      const key = `${name} ${measure}`;
-      if (isLoss || (shown[key] = (shown[key] ?? 0) + 1) <= Number(options.show)) report(`${isLoss ? 'RIGHT BEFORE, WRONG NOW' : 'DIFFERS'} ${name}`, index, document, measure, reading[measure], expected[measure]);
-    }
+    return measured.filter((measure) => (reading[measure] ?? null) !== null).map((measure) => ({ measure, isRight: !differs.includes(measure) }));
+  });
+  const isRightBefore = (measure) => answersBefore.some((one) => one.measure === measure && one.isRight);
+  count('before', [...new Set(answersBefore.map(({ measure }) => measure))].filter((measure) => !isRightBefore(measure)));
+  const reading = now.readWithBlockReader(document);
+  const differs = now.differences(reading, expected, measured);
+  count('reader', differs);
+  if (options.only) console.log(JSON.stringify(reading, null, 1));
+  for (const measure of differs) {
+    const isLoss = isRightBefore(measure);
+    if (isLoss) losses++;
+    if (isLoss || (shown[measure] = (shown[measure] ?? 0) + 1) <= Number(options.show)) report(isLoss ? 'RIGHT BEFORE, WRONG NOW' : 'DIFFERS', index, document, measure, reading[measure], expected[measure]);
   }
   if (options.only) console.log(document.text, '\nAsciidoctor', JSON.stringify(expected, null, 1));
 }

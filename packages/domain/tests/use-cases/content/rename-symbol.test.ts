@@ -672,7 +672,7 @@ describe('RenameSymbolUseCase — collaborative source of truth', () => {
 
   it('says so when someone was typing in every place', async () => {
     await openBook('Hi {name}.\n');
-    editor.whileSending = (text, request) => (request < 5 ? `${text}.` : text.replace('{', '{my-'));
+    editor.whileSending = (text, request) => (request < 5 ? `${text}.` : text.replace('Hi {', 'Hi {my-'));
     const result = await rename('name', 'writer');
     if (!result.success) throw result.error;
     expect(result.value.warnings).toEqual(['Could not rename in book.adoc: someone was typing in every place to rewrite.']);

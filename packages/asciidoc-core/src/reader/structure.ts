@@ -7,6 +7,7 @@ import { FilePlaces } from './file-places';
 import type { FileStarts } from './file-starts';
 import type { Fence, FenceContext } from './line-grammar';
 import { placeOf, type Place, type TextLine } from './place';
+import type { OpenRegion } from './preprocessor';
 import type { SourceLine } from './source-line';
 import { keepsValues, type Spent } from './spent';
 import { inParts, type Pace } from './steps';
@@ -295,7 +296,7 @@ export interface DocumentStructure {
   readonly doubtfulLines: ReadonlyMap<string, ReadonlySet<number>>;
   /** What a reading with other attributes would show. */
   readonly skippedRegions: readonly SkippedRegion[];
-  /** What a reading with other attributes would leave out. */
+  /** What a reading with other attributes would leave out, in no order. */
   readonly readRegions: readonly ReadRegion[];
   /** The attributes where the document ends, as a condition there would see them. */
   readonly attributes: ReadonlyMap<string, string>;
@@ -417,7 +418,7 @@ export class StructureRecorder {
   private readonly skippedRegions: Array<Changeable<SkippedRegion>> = [];
   /** Regions in lines that were read once more. */
   private readonly forgotten: SkippedRegion[] = [];
-  private readonly readRegions: Array<Changeable<ReadRegion>> = [];
+  private readRegions: Array<Changeable<ReadRegion>> = [];
   private readonly doubtfulLines = new Map<string, Set<number>>();
   private lineCount = 0;
   private cellCount = 0;
@@ -880,9 +881,10 @@ export class StructureRecorder {
    * Hands over what was noted since the last time, and forgets it.
    *
    * @param open - The files whose lines may still come.
+   * @param regions - The same of regions. Each of them belongs to the part it ends in.
    * @returns What was found in this part of the document.
    */
-  takePart(open: readonly OpenPlace[]): DocumentPart {
+  takePart(open: readonly OpenPlace[], regions: readonly OpenRegion[] = []): DocumentPart {
     const { hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, cellCount } = this;
     this.hasPreamble = false;
     this.hasContentsMacro = false;
@@ -893,10 +895,13 @@ export class StructureRecorder {
     this.fences.clear();
     const doubtfulLines = new Map(this.doubtfulLines);
     this.doubtfulLines.clear();
+    const isOpen = (region: ReadRegion): boolean => regions.some(({ noted }) => noted === region);
+    const readRegions = this.readRegions.filter((region) => !isOpen(region));
+    this.readRegions = this.readRegions.filter((region) => isOpen(region));
     return {
       hasPreamble, hasContentsMacro, hasContentsInCell, contentsPlacement, lineCount, cellCount, doubtfulLines,
       events: this.events.splice(0), markup: this.markup.splice(0), blocks: this.blocks.splice(0),
-      skippedRegions: this.skippedRegions.splice(0), forgotten: this.forgotten.splice(0), readRegions: this.readRegions.splice(0),
+      skippedRegions: this.skippedRegions.splice(0), forgotten: this.forgotten.splice(0), readRegions,
       places: this.places.take((file, repeat) => (file === this.document && repeat === 0) || open.some((one) => one.name === file && one.repeat === repeat)), offsets: this.offsets.take(this.offsets.waitingIn(open)),
     };
   }

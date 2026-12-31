@@ -90,14 +90,7 @@ const REFERENCE_IN_NAME = /\{[^{}]*\}/g;
 
 const placeKey = (file: string, from: number): string => `${from}\t${file}`;
 
-/**
- * Finds the name of an image with the values of the attributes in it.
- *
- * @param name - As it is written.
- * @param place - Where that stands.
- * @param uses - Those of the text around it.
- * @returns Nothing for a name without any.
- */
+/** Finds the name of an image with the values of the attributes in it. Nothing for a name without any. */
 function targetsOf(name: string, { file, from }: Place, uses: () => ReadonlyMap<string, AttributeUse>): Pick<FoundUse, 'targets'> {
   if (!name.includes('{')) return {};
   return { targets: new Set([name.replaceAll(REFERENCE_IN_NAME, (written, index: number) => uses().get(placeKey(file, from + index))?.value ?? written)]) };
@@ -122,6 +115,7 @@ export class UseCollector {
   private readonly found = new Map<string, Map<number, FoundUse>>();
   private readonly joined = new WeakMap<FoundUse, { readonly html: Set<string>; readonly pdf: Set<string>; readonly targets: Set<string> }>();
 
+  /** @param question - Which uses are looked for; all without it. */
   constructor(private readonly question?: UseQuestion) {}
 
   /**

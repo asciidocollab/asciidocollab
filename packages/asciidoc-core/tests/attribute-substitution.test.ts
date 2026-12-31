@@ -11,13 +11,17 @@ describe('substitutePathAttributes', () => {
     expect(substitutePathAttributes('{missing}/x', attributes({}))).toBe('{missing}/x');
   });
 
+  test('leaves a reference that is to stay, also within the value of another one', () => {
+    expect(substitutePathAttributes('{a} {B} {plus}', attributes({ a: '{b}', b: 'deep', plus: 'and' }), (name) => name !== 'a')).toBe('{b} {B} {plus}');
+  });
+
   test('resolves nested references across passes', () => {
     expect(substitutePathAttributes('{a}/x', attributes({ a: '{b}', b: 'deep' }))).toBe('deep/x');
   });
 
-  test('a self-referential value terminates at maxDepth instead of looping', () => {
+  test('a self-referential value ends instead of looping', () => {
     // `{a}` → `{a}` never settles; bounded passes return without hanging.
-    expect(substitutePathAttributes('{a}', attributes({ a: '{a}' }), 3)).toBe('{a}');
+    expect(substitutePathAttributes('{a}', attributes({ a: '{a}' }))).toBe('{a}');
   });
 
   test('returns the target unchanged when there are no references', () => {

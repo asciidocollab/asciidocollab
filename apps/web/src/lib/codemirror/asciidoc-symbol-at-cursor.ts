@@ -1,6 +1,6 @@
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-// Explicit anchors come from the extraction engine, so the cursor recognises exactly the anchors the
+// Explicit anchors come from the core package, so the cursor recognises exactly the anchors the
 // symbol index defines (`[[[id,label]]]`, `[[id,reftext]]`, `[#id]`, `anchor:id[`).
 import { ANCHOR_RE, anchorId, type FoundUse, type TextRange } from '@asciidocollab/asciidoc-core';
 import type { RenameSymbolKind } from '@/lib/api/projects';

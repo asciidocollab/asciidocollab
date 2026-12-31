@@ -1,5 +1,5 @@
 import { readAttributeList } from '../../src/reader/attribute-list';
-import { readsCrossReferences, type Substitution } from '../../src/reader';
+import { readsCrossReferences, type Substitution } from '../../src/reader/substitutions';
 import { resolveSubstitutions } from '../../src/reader/substitutions';
 import { kindsOf, read, shownTextsOf } from './reading';
 

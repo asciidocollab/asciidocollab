@@ -11,7 +11,7 @@ export type ConditionAnswers = ReadonlyMap<string, boolean | string>;
 export const NO_ANSWERS: ConditionAnswers = new Map();
 
 /** What a condition of a conditional directive says about the lines below it. */
-export interface ConditionOutcome {
+interface ConditionOutcome {
   /** Whether the lines below it are read. */
   readonly isMet: boolean;
   /** What conditions would have to find for the opposite outcome. */

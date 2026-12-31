@@ -1,13 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { makeDocument } from './documents';
-import { differences, measuresOf, type Answer } from './measures';
-import { READERS } from './run-entry';
+import { differences, measuresOf, readWithBlockReader, type Answer } from './measures';
 import { SHORT_RUNS } from './short-runs';
-import knownDifferences from './known-differences.json';
-
-/** By reader, kind and measure. */
-const KNOWN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, readonly number[]>>>>>> = knownDifferences;
 
 /** Asciidoctor is an ES module, which the Jest of this package cannot load, so it answers from a process of its own. */
 function asciidoctorAnswers(documents: readonly unknown[]): Answer[] {
@@ -24,9 +19,8 @@ function asciidoctorAnswers(documents: readonly unknown[]): Answer[] {
 
 /**
  * What reads AsciiDoc in the editor and on the server against Asciidoctor, on invented documents that are the same in every run.
- * `known-differences.json` lists those a reader gets wrong, by index. A document that is not listed and differs was
- * right before: fix the reader. A listed one that no longer differs is an improvement: write the list again with
- * `pnpm --filter @asciidocollab/web tool:compare-asciidoctor --known`, so that it cannot be lost unnoticed.
+ * The reader gets all of them right. To look at one that differs, take its kind and its number:
+ * `pnpm --filter @asciidocollab/web tool:compare-asciidoctor --kind=KIND --seed=SEED --only=NUMBER`.
  */
 describe.each(SHORT_RUNS)('documents of $kind compared with Asciidoctor', ({ kind, seed, count }) => {
   const documents = Array.from({ length: count }, (_, index) => makeDocument(kind, seed, index));
@@ -40,11 +34,11 @@ describe.each(SHORT_RUNS)('documents of $kind compared with Asciidoctor', ({ kin
     expect(answers.filter((answer) => 'crash' in answer).length).toBeLessThan(count / 50);
   });
 
-  it.each(Object.entries(READERS))('finds the %s wrong in the documents known to be, and in no other', (name, read) => {
+  it('reads every document as Asciidoctor does', () => {
     const found: Record<string, number[]> = {};
     for (const [index, document] of documents.entries()) {
-      for (const measure of differences(read(document), answers[index]!, measuresOf(kind))) (found[measure] ??= []).push(index);
+      for (const measure of differences(readWithBlockReader(document), answers[index]!, measuresOf(kind))) (found[measure] ??= []).push(index);
     }
-    expect(found).toEqual(KNOWN[name]![kind]);
+    expect(found).toEqual({});
   });
 });

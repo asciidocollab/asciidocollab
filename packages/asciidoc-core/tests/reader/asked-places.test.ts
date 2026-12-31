@@ -47,8 +47,19 @@ describe('the titles that can have an id', () => {
     ['one whose brace is closed behind the end of a cell', '== My {a:b}\n', ['My']],
     ['none behind a letter', 'x == My part\n', []],
     ['none in a comparison', 'ifeval::["{a}" == "my"]\nx\nendif::[]\n', []],
+    ['none for the start of the words, and one for their end, as others can stand in front', '== My\n\n== Part\n', ['Part']],
+    ['none in a list of attributes above a block', '[{x}]\n====\nx\n====\n', []],
+    ['one where a line is underlined that is as long, give or take a character', 'My part\n-------\n\nMy part\n------\n\nMy part\n--------\n', ['My', 'My', 'My']],
+    ['none where the line below is longer or shorter', 'My part\n----\nx\n----\n\nMy part\n---------\n', []],
+    ['one at the end of a table cell that is underlined', 'a|My part\n-------\n', ['a|My']],
+    ['one in a table that says what its cells end with', '[separator=x]\n|===\na-== My part\n|===\n', ['My']],
+    ['none behind another character without such a table', 'a-== My part\n', []],
   ])('are %s', (_what, content, words) => {
     expect(wordsAt(placesOfTitles('_my_part'), content)).toEqual(words);
+  });
+
+  it.each([['_my_part_2', 1], ['_my_part_two', 0], ['my-part', 1], ['_my_other_part', 1], ['_part_my', 0]])('can have the id %s: %i', (id, count) => {
+    expect(placesOfTitles(id)('== My part\n')).toHaveLength(count);
   });
 
   it('go on behind a separator that ends no line', () => {
@@ -61,8 +72,9 @@ describe('the places where ids are written', () => {
     ['anchors', '[[a]]\n[[a,Text]]\n[#a]\n[id=a]\n[id="a"]\nanchor:a[]\n', 6],
     ['cross references', '<<a>> <<a,Text>> xref:a[] <<b.adoc#a>> <<#a>>\n', 5],
     ['no other names', '[[ab]] <<a-b>> <<b_a>> a [a]\n', 0],
-    ['an id that an attribute makes', '[[{x}]]\n[#p{x}]\nanchor:{x}[]\n[id="{x}"]\n', 4],
+    ['an id that an attribute makes', '[[{x}]]\n[#{x}{y}]\nanchor:{x}[]\n[id="{x}"]\n', 4],
     ['no other attribute', '[[b]] {x}\n', 0],
+    ['no id with a word that this one has not, or behind a list', '[[{x}-b]]\n[#p{x}]\nimage:a.png[]#{x}\n', 0],
     // Only a line feed ends a line, but there are more characters that count as blanks.
     ['an id behind another blank', '<<\u{2028}a>> <<\u{A0}a>>\n', 2],
   ])('are those of %s', (_what, content, count) => {

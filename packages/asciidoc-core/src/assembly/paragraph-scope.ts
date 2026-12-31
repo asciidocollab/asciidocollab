@@ -2,8 +2,8 @@
  * Which lines go on with a paragraph. Asciidoctor reads attribute entries only between blocks, so a line
  * like `:name: value` right under text is text too.
  */
-import { BLOCK_ATTRIBUTES_RE, IN_ANY_HEADER_RE, UNSTYLED_ATTRIBUTES_RE, VALUE_CONTINUATION_RE, isTermLine } from './grammar';
-import { setextTitleLevel } from './headings';
+import { BLOCK_ATTRIBUTES_RE, IN_ANY_HEADER_RE, UNSTYLED_ATTRIBUTES_RE, VALUE_CONTINUATION_RE, isTermLine } from './line-patterns';
+import { setextTitleLevel } from '../titles';
 
 /** The opening fence of a block whose lines are no text of the document; group 1 is its closing one, but for Markdown code. */
 const VERBATIM_FENCE_RE = /^(?:(-{4,}|\.{4,}|\+{4,}|\/{4,})|```[^`]*)$/;
@@ -27,7 +27,7 @@ const BLOCK_MACRO_RE = /^[\p{L}\p{N}_-]+::.*\]$/u;
 const SINGLE_LINE_BLOCK_RE = /^(?:\.\.?[^\s.]|\/\/(?!\/)|(?:={2,6}|#{2,6})[ \t]+\S|'{3,}$|<{3,}$| {0,3}([-*_])( *)\1\2\1$)/;
 
 /** An entry of the one attribute that Asciidoctor ignores below the header of a document. */
-export const HEADER_ENTRY_RE = /^:!?compat-mode!?:/i;
+const HEADER_ENTRY_RE = /^:!?compat-mode!?:/i;
 
 /** The same attribute, for an assignment in a text. */
 export const HEADER_ATTRIBUTE = 'compat-mode';
@@ -37,20 +37,9 @@ const BELOW_IN_HEADER = { author: 'revision', revision: 'entries', entries: 'ove
 
 /**
  * Where a line stands: where a block may start, in the middle of a paragraph, or in either, as under a
- * description list's text, in a document header or below an include.
+ * description list's text or in a document header.
  */
 export type LinePlace = 'start' | 'text' | 'unknown';
-
-/** Where the first of some lines stands. */
-export interface LineStart {
-  /** To the text above it. */
-  readonly place: LinePlace;
-  /** Whether the header of the document is over there, so that these lines hold none of it. */
-  readonly isBelowHeader: boolean;
-}
-
-/** Where the first line of a document stands. */
-export const DOCUMENT_START: LineStart = { place: 'start', isBelowHeader: false };
 
 /**
  * Follows a document line by line and tells the lines that certainly go on with a paragraph. Where that
@@ -75,14 +64,15 @@ export class ParagraphScope {
   /** Whether the last line is an entry of the header whose value goes on. */
   private isHeaderValueNext = false;
 
+  /** Where the next line stands; the first one can start a block. */
+  private place: LinePlace = 'start';
+
   /**
-   * @param place - Where the first line stands.
-   * @param isBelowHeader - Whether the header of the document is over there.
+   * Starts at the first line of a document.
+   *
    * @param hasTildeFence - Whether `~~~~` opens a block, as in Asciidoctor.js. In Asciidoctor, which makes the PDF, it is text.
    */
-  constructor(private place: LinePlace, isBelowHeader = false, private readonly hasTildeFence = true) {
-    if (isBelowHeader) this.header = 'over';
-  }
+  constructor(private readonly hasTildeFence: boolean) {}
 
   /**
    * Where the next line stands.
@@ -109,39 +99,7 @@ export class ParagraphScope {
    * @returns A follower whose reading leaves this one where it is.
    */
   copy(): ParagraphScope {
-    return Object.assign(new ParagraphScope(this.place), this);
-  }
-
-  /**
-   * Takes in lines that are not known, such as those of an include or of a region the render may skip. In a
-   * listing or a comment they change nothing below it.
-   */
-  readUnknown(): void {
-    if (this.closing !== null) return;
-    this.place = 'unknown';
-    this.lastText = '';
-    this.isWrapped = false;
-  }
-
-  /** Takes in the end of a listing, literal, passthrough or comment block that no fence of its own closed. */
-  endBlock(): void {
-    if (this.closing === null) return;
-    this.closing = null;
-    this.place = 'start';
-  }
-
-  /**
-   * Takes in a line the render reads or skips. Where the lines below stand is known only when it is the
-   * same either way, as it is around an attribute entry.
-   *
-   * @param text - What the render may read of the line, without its newline.
-   */
-  readOptional(text: string): void {
-    const after = this.copy();
-    after.read(text);
-    if (after.place !== this.place || after.isWrapped !== this.isWrapped || after.closing !== this.closing) this.readUnknown();
-    // What stands above a line below is not certain either, so none underlines it.
-    else this.lastText = '';
+    return Object.assign(new ParagraphScope(this.hasTildeFence), this);
   }
 
   /**

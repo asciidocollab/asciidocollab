@@ -1,4 +1,5 @@
-import { DocumentReadings, readStructure, type ConditionAnswers, type DocumentStructure, type OwnReading } from '../../src/reader';
+import { DocumentReadings, readStructure, type ConditionAnswers, type DocumentStructure } from '../../src/reader';
+import type { OwnReading } from '../../src/reader/own-readings';
 import { MAX_INCLUDE_EXPANSIONS } from '../../src/reader/include-selection';
 import { namesOfHeadings, type NamedHeading } from '../../src/reader/heading-names';
 import { DocumentText } from '../../src/reader/document-text';
@@ -274,10 +275,10 @@ describe('a file whose first place shows a line only as text', () => {
     expect(readings.linesRead).toBeLessThan(3 * 50 * 50);
   });
 
-  const list = `== A\n\n${'word\n\n'.repeat(20)}ifdef::x[]\n----\n# comment\n----\nendif::[]\n`;
-  const others = { 'c.adoc': list, 'd.adoc': 'word\n\ninclude::e.adoc[]', 'e.adoc': 'word\n\ninclude::f.adoc[]\n\ninclude::none.adoc[]' };
+  const script = `word\n\n${'word\n\n'.repeat(20)}# comment\n`;
+  const others = { 'c.adoc': script, 'd.adoc': 'word\n\ninclude::e.adoc[]', 'e.adoc': 'word\n\ninclude::f.adoc[]\n\ninclude::none.adoc[]' };
   const readFor = (last: string): number => {
-    const text = `include::c.adoc[]${far}ifdef::y[]\n:v: 1\n\ninclude::d.adoc[]\nendif::[]\n\n${'word {v}\n\n'.repeat(1000)}`;
+    const text = `${quote}${far}ifdef::y[]\n:v: 1\n\ninclude::d.adoc[]\nendif::[]\n\n${'word {v}\n\n'.repeat(1000)}`;
     const readings = new DocumentReadings(text, optionsFor({ files: { ...others, 'f.adoc': last } }));
     readings.read(new Map(), true);
     const before = readings.linesRead;
@@ -291,7 +292,16 @@ describe('a file whose first place shows a line only as text', () => {
   });
 
   it.each(['include::c.adoc[]', 'include::{name}.adoc[]'])('is looked for where one of those files has %s', (last) => {
-    expect(readFor(last)).toBeGreaterThan(1000);
+    expect(readFor(`____\n${last}\n____`)).toBeGreaterThan(1000);
+  });
+
+  it.each([['# comment', '----\n# comment\n----'], ['a list of attributes above an example', '[TIP]\n====\nA longer text\n====']])('is not looked for again where its own file makes it what it is: %s', (_, own) => {
+    const files = { 'c.adoc': `${own}\n`, 'd.adoc': '____\ninclude::c.adoc[]\n____' };
+    const readings = new DocumentReadings(`include::c.adoc[]${far}ifdef::y[]\ninclude::d.adoc[]\nendif::[]\n\n${'word\n\n'.repeat(1000)}`, optionsFor({ files }));
+    readings.read(new Map(), true);
+    const before = readings.linesRead;
+    expect(readings.own('c.adoc').readings).toHaveLength(1);
+    expect(readings.linesRead).toBe(before);
   });
 
   it('has its title where a file includes it that the document has as well', () => {
@@ -310,14 +320,18 @@ describe('a file whose first place shows a line only as text', () => {
     }
   });
 
+  /** How many lines are read for a file that some conditions can include in a quote, with some lines above an include that names it by an attribute. */
+  const readForMixes = (count: number, entry: string): number => {
+    const conditions = Array.from({ length: count }, (_, index) => `ifdef::p${index}[]\n${quote}\nendif::[]\n\n`).join('');
+    const readings = new DocumentReadings(`:dir: .\n\n${quote}\n\n${conditions}${entry}include::{dir}/d.adoc[]`, optionsFor({ files: { 'c.adoc': '== C\n\nword\n'.repeat(20) } }));
+    readings.own('c.adoc');
+    return readings.linesRead;
+  };
+
   it('is not looked for in mixes where no condition decides which file an include names', () => {
-    const conditions = Array.from({ length: 12 }, (_, index) => `ifdef::p${index}[]\n${quote}\nendif::[]\n\n`).join('');
-    const readFor = (entry: string): number => {
-      const readings = new DocumentReadings(`:dir: .\n\n${quote}\n\n${conditions}${entry}include::{dir}/d.adoc[]`, optionsFor({ files: { 'c.adoc': '== C\n\nword\n'.repeat(20) } }));
-      readings.own('c.adoc');
-      return readings.linesRead;
-    };
-    expect(readFor('') * 3).toBeLessThan(readFor('ifdef::x[]\n:dir: e\nendif::[]\n\n'));
+    expect(readForMixes(8, '') * 3).toBeLessThan(readForMixes(8, 'ifdef::x[]\n:dir: e\nendif::[]\n\n'));
+    // Each condition once more with all lines of the file, and no two of them together.
+    expect(readForMixes(12, '')).toBeLessThan(2600);
   });
 
   it('has all its lines looked at together, and not each by itself', () => {
@@ -642,7 +656,7 @@ describe('what the readings of many conditions cost', () => {
     expect(readings.linesRead).toBeLessThan(5_000_000);
   });
 
-  it.each([[30, 0], [300, 0], [30, 9900], [300, 9900]])('is that of a few readings more where the document reaches a limit (%i conditions, %i lines)', (count, lines) => {
+  it.each([[30, 0], [300, 0], [30, 40_000], [300, 40_000]])('is that of a few readings more where the document reaches a limit (%i conditions, %i lines)', (count, lines) => {
     const files = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${`${'other words '.repeat(4)}\n`.repeat(lines)}`, 'b.adoc': 'word\n' };
     const text = `${lines === 0 ? 'include::b.adoc[]\n\n'.repeat(10_050) : 'include::a.adoc[tag=t]\n\n'.repeat(180)}${regions(count, (index) => `ifdef::x${index}[]\n== T${index}\nendif::[]\n\n`)}`;
     const readings = new DocumentReadings(text, optionsFor({ files }));
@@ -654,7 +668,7 @@ describe('what the readings of many conditions cost', () => {
   });
 
   it.each([[100, true], [1500, false]])('is so much memory at most, and that is said (%i conditions)', (count, isCertain) => {
-    const files = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'\n'.repeat(10_000)}` };
+    const files = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'\n'.repeat(10_000)}// tag::t[]\nword\n// end::t[]\n` };
     const readings = new DocumentReadings(regions(count, (index) => `ifdef::x${index}[]\ninclude::a.adoc[tag=t]\nendif::[]\n\nword\n\n`), optionsFor({ files }));
     const { readings: own, isExact } = readings.own(MAIN);
     expect([isExact, own.reduce((sum, { lines }) => sum + lines.size, 0)]).toEqual([isCertain, 6 * count + 1]);

@@ -1,4 +1,5 @@
-import { DocumentReadings, idsOfFile, idsOfFileInSteps, readIds, readIdsInSteps, type DocumentIds, type FileIds } from '../../src/reader';
+import { DocumentReadings, idsOfFileInSteps, readIdsInSteps, type DocumentIds, type FileIds } from '../../src/reader';
+import { idsOfFile, readIds } from './reading';
 import { IdCollector } from '../../src/reader/ids-of-reading';
 import { inOneGo, LINES_IN_STEP } from '../../src/reader/steps';
 import { workInSteps } from './pauses';
@@ -91,12 +92,12 @@ describe('a cross reference that leads nowhere', () => {
     ['the document shows the link, a condition the target', 'See <<_in>>.\n\nifdef::x[]\n== In\nendif::[]', ['_in']],
     ['the same condition shows both', 'ifdef::x[]\nSee <<_in>>.\n\n== In\nendif::[]', []],
     ['a condition shows the link, the document the target', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\n== In', []],
-    ['two conditions show one each', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\nifdef::y[]\n== In\nendif::[]', ['_in']],
-    ['the condition of the link hides the target', 'ifdef::x[]\nSee <<_below>>\n\n|===\nendif::[]\n\n== Below', ['_below']],
+    ['two conditions show one each', 'ifdef::x[]\nSee <<_in>>.\nendif::[]\n\nifdef::y[]\n== In\nendif::[]', []],
+    ['the condition of the link hides the target', 'ifdef::x[]\nSee <<_below>>\n\n|===\nendif::[]\n\n== Below', []],
     ['another condition sets what shows the link, and has the target', 'ifdef::print[]\n:notes:\nendif::[]\n\nifdef::print[]\n== Print notes\nendif::[]\n\nifdef::notes[]\nSee <<_print_notes>>.\nendif::[]', []],
     ['the same with a condition that takes something away', ':web:\n\nifndef::web[]\n:print:\n\n== In print\nendif::[]\n\nifdef::print[]\nSee <<_in_print>>.\nendif::[]', []],
     ['a comparison shows both', 'ifeval::["{x}" == "pro"]\n== Part {x}\n\nSee <<_part_pro>> and <<_part_>>.\nendif::[]', ['_part_']],
-  ])('is judged by the reading of its line where %s', (_, text, dead) => {
+  ])('is judged by the reading of its line, or by what the project has, where %s', (_, text, dead) => {
     expect(deadIn(text)).toEqual(dead);
   });
 

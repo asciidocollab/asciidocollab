@@ -26,10 +26,6 @@ model {
         document the same way.
       '''
 
-      extraction = module 'extraction' {
-        summary 'Attributes, named files, the include graph.'
-        description 'Attributes and where they apply, the files a document names, and the include graph.'
-      }
       assembly = module 'assembly' {
         summary 'Inlines includes into one document.'
         description 'Inlines includes into one document. The caller supplies the file reader and the sandbox check.'
@@ -48,11 +44,8 @@ model {
         '''
       }
 
-      assembly -> extraction 'reads directives with'
       assembly -> reader 'takes the lines of an include, and the rules for lists and styles, from'
       assembly -> attributes 'decides regions with'
-      extraction -> reader 'takes the rules for styles and includes from'
-      extraction -> attributes 'decides regions with'
       reader -> attributes 'compares values and takes the characters with a name from'
     }
 

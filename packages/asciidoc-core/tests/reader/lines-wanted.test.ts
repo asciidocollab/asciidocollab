@@ -1,4 +1,5 @@
-import { differsByRender, DocumentReadings, MAY_NAME, type KindOfUse, type LinesWanted } from '../../src/reader';
+import { differsByRender, DocumentReadings, MAY_NAME, type KindOfUse } from '../../src/reader';
+import type { LinesWanted } from '../../src/reader/lines-wanted';
 import { inOneGo } from '../../src/reader/steps';
 import { linesWith } from '../../src/reader/lines-wanted';
 import { optionsFor } from './reading';
@@ -51,6 +52,20 @@ describe('the lines that are worth a reading of their own', () => {
     expect(costOf('Just text', null)).toBeGreaterThan(CHAPTERS);
     expect(costOf('Just text', MAY_NAME)).toBe(0);
     expect(costOf('== Draft', MAY_NAME)).toBeGreaterThan(CHAPTERS);
+  });
+
+  test('are read for many files at once', () => {
+    const names = Array.from({ length: CHAPTERS }, (_, index) => `c${index}.adoc`);
+    const files = Object.fromEntries(names.map((name, index) => [name, `ifdef::x${index}[]\n== Draft ${index}\n\nifdef::y[]\n[[in-${index}]]\nendif::[]\nifndef::y[]\n[[without-${index}]]\nendif::[]\nendif::[]\n\nifndef::z[]\nText\nendif::[]\n`]));
+    const readings = new DocumentReadings(names.map((name) => `include::${name}[]\n\n`).join('') + 'Text\n\n'.repeat(2000), optionsFor({ files }));
+    readings.read(new Map(), true);
+    const before = readings.linesRead;
+    for (const [index, name] of names.entries()) {
+      const { readings: own } = inOneGo(readings.ownInSteps(name, null, MAY_NAME));
+      expect(own.flatMap(({ headings }) => headings.map(({ heading }) => heading.title))).toEqual([`Draft ${index}`]);
+      expect([5, 8].map((line) => own.some(({ lines }) => lines.has(line)))).toEqual([true, true]);
+    }
+    expect(readings.linesRead - before).toBeLessThan((CHAPTERS / 5) * before);
   });
 
   test('are found the same as with all others', () => {
@@ -110,6 +125,19 @@ describe('a document that is made for the page and for a PDF', () => {
     const answers = ['More', '== Title', 'ifdef::backend-pdf[]\nPrint\nendif::[]', 'ifdef::backend-pdf[]\n== Print\nendif::[]', 'For {backend}']
       .map((typed) => readingsOf(`ifdef::backend-pdf[]\n:a: b\nendif::[]\n\n${chapters}${typed}\n`, {}, before).hasSameFilesFor(differsByRender, before));
     expect(answers).toEqual([true, true, true, false, false]);
+  });
+
+  test('is judged by all of a condition that goes on for long, wherever something is typed in it', () => {
+    const text = 'Text\n\n'.repeat(200);
+    const book = (atTop: string, further: string): string => `ifndef::backend-pdf[]\n${atTop}${text}${further}${text}endif::[]\n\n${text}`;
+    const before = readingsOf(book('', ''));
+    before.hasSameFilesFor(differsByRender);
+    const typed = 'include::a.adoc[]\n\n';
+    for (const [atTop, further] of [[typed, ''], ['', typed]]) {
+      const now = readingsOf(book(atTop, further), { 'a.adoc': 'a' }, before);
+      expect([now.hasSameFilesFor(differsByRender), now.hasSameFilesFor(differsByRender, before)]).toEqual([false, false]);
+    }
+    expect(readingsOf(`${text}ifndef::draft[]\n:a: b\n\n${text}endif::[]\n`).hasSameFilesFor(differsByRender)).toBe(true);
   });
 
   test('is judged by the text of the file that has the condition', () => {

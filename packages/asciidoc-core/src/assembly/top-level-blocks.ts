@@ -1,8 +1,8 @@
-import { BLOCK_ATTRIBUTES_RE, COMPOUND_FENCE_RE, isListItemLine, STYLE_RE, VALUE_CONTINUATION_RE } from '../extraction/grammar';
-import { setextTitleLevel } from '../extraction/headings';
-import { isPlainText, ParagraphScope, type LinePlace } from '../extraction/paragraph-scope';
+import { BLOCK_ATTRIBUTES_RE, COMPOUND_FENCE_RE, isListItemLine, STYLE_RE, VALUE_CONTINUATION_RE } from './line-patterns';
+import { setextTitleLevel } from '../titles';
+import { isPlainText, ParagraphScope, type LinePlace } from './paragraph-scope';
 import { VERBATIM_STYLES } from '../reader/block-styles';
-import { ALL_LISTS, blockMacroOf, isBreak, itemOf } from '../reader/line-grammar';
+import { ALL_LISTS, blockMacroOf, isBreak, itemOf, LONGEST_LOOK } from '../reader/line-grammar';
 import { withoutTrailingBlanks } from '../reader/source-line';
 import { OpenItem } from './open-item';
 
@@ -103,7 +103,7 @@ export class TopLevelBlocks {
    * @param isPdf - Whether Asciidoctor reads it, for which `~~~~` is no fence, and not Asciidoctor.js.
    */
   constructor(private readonly isPdf: boolean) {
-    this.text = new ParagraphScope('start', false, !isPdf);
+    this.text = new ParagraphScope(!isPdf);
   }
 
   /**
@@ -187,7 +187,7 @@ export class TopLevelBlocks {
   commentEnd(lines: readonly string[], index: number): number {
     const line = withoutTrailingBlanks(lines[index]);
     const isKnown = !this.lost && this.closing === null && !this.joined && !this.wraps && (this.paragraph === 'none' || this.paragraph === 'ordinary');
-    const isComment = COMMENT_FENCE_RE.test(line) || (this.isCommentNext && line === '--');
+    const isComment = COMMENT_FENCE_RE.test(line.slice(0, LONGEST_LOOK)) || (this.isCommentNext && line === '--');
     if (!isKnown || !isComment) return -1;
     for (let at = index + 1; at < lines.length; at += 1) if (withoutTrailingBlanks(lines[at]) === line) return at;
     return -1;
@@ -199,7 +199,8 @@ export class TopLevelBlocks {
    * @param text - One line or more.
    */
   read(text: string): void {
-    for (const line of text.split('\n')) {
+    for (const whole of text.split('\n')) {
+      const line = whole.length > LONGEST_LOOK ? whole.slice(0, LONGEST_LOOK / 2) + whole.slice(-LONGEST_LOOK / 2) : whole;
       // In the middle of a paragraph, what looks like an attribute entry is text, and wraps nothing.
       const mayWrap = this.text.nextPlace() !== 'text';
       this.text.read(line);

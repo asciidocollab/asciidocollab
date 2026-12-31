@@ -1,8 +1,8 @@
 import type { BodyState } from './block-reader';
 import type { DocumentAttributes } from './document-attributes';
-import { movedLine, type Shift, type UnknownInclude } from './document-parts';
+import { movedLine, movedRegion, type Shift, type UnknownInclude } from './document-parts';
 import type { FileOffset } from './file-offsets';
-import type { IncludedFile, OpenFile } from './preprocessor';
+import { readRegionOf, type IncludedFile, type OpenFile, type OpenRegion } from './preprocessor';
 import { isSameLine, type SourceLine } from './source-line';
 import type { RecordedState } from './structure';
 
@@ -14,6 +14,8 @@ export interface Mark extends BodyState {
   readonly document: OpenFile;
   /** The files that are open in it, of which the last one is read. */
   readonly files: readonly OpenFile[];
+  /** The regions that are open. */
+  readonly regions: readonly OpenRegion[];
   /** The line right above. */
   readonly last: SourceLine | null;
   /** The line that is read next, where it was looked at already. */
@@ -48,6 +50,12 @@ const isSameRest = (one: OpenFile, other: OpenFile): boolean =>
   one.name === other.name && one.repeat === other.repeat && one.at === other.at && one.isRead === other.isRead && one.maxDepth === other.maxDepth
   && (one.lines === other.lines || (one.lines.length === other.lines.length && one.lines.every((line, index) => index < one.at || isSameLine(line, other.lines[index]))));
 
+/** Tells the open regions of two texts apart. Those that leave lines out are never open at a mark. */
+function keyOfRegion(region: OpenRegion): string {
+  const read = readRegionOf(region);
+  return JSON.stringify([region.target, read?.place, [...(read?.opposite ?? [])]]);
+}
+
 const areSameItems = <Item>(one: readonly Item[], other: readonly Item[], isSame: (one: Item, other: Item) => boolean): boolean => one.length === other.length && one.every((item, index) => isSame(item, other[index]));
 
 const isSameRecorded = (one: RecordedState, other: RecordedState): boolean => one.hasUnknown === other.hasUnknown && isSameChain(one.unknown, other.unknown, isSameUnknown) && areSameItems(one.waiting, other.waiting, isSameOffset);
@@ -64,7 +72,7 @@ export function isSameMark(one: Mark, other: Mark): boolean {
     && isSameLine(one.held, other.held) && isSameLine(one.last, other.last)
     && one.introductions.isSameAs(other.introductions) && one.preamble.isSameAs(other.preamble)
     && isSameChain(one.included, other.included, isSameInclude) && isSameRecorded(one.recorded, other.recorded)
-    && areSameItems(one.files, other.files, isSameRest)
+    && areSameItems(one.files, other.files, isSameRest) && areSameItems(one.regions, other.regions, (region, same) => keyOfRegion(region) === keyOfRegion(same))
     // A document can have very many attributes, which are gone through only where all of them may be the same.
     && one.attributes.maybeSameAs(other.attributes) && one.shown.maybeSameAs(other.shown) && one.attributes.isSameAs(other.attributes) && one.shown.isSameAs(other.shown);
 }
@@ -105,8 +113,12 @@ export function isAtOrBehind(one: Pick<Mark, 'document' | 'files' | 'held'>, oth
  * @param shift - How far it has moved since.
  */
 export function movedMark(mark: Mark, file: string, shift: Shift): Mark {
-  const { from, document, held, last } = mark;
-  return { ...mark, from: from + shift.lines, document: { ...document, at: document.at + shift.lines }, held: held && movedLine(held, file, shift), last: last && movedLine(last, file, shift) };
+  const { from, document, regions, held, last } = mark;
+  return {
+    ...mark, from: from + shift.lines, document: { ...document, at: document.at + shift.lines },
+    regions: regions.map((region) => ({ ...region, noted: region.noted && movedRegion(region.noted, file, shift) })),
+    held: held && movedLine(held, file, shift), last: last && movedLine(last, file, shift),
+  };
 }
 
 /**

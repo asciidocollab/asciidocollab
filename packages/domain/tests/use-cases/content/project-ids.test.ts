@@ -9,6 +9,9 @@ const projectOf = (files: Record<string, string>, { main = 'main.adoc' as string
   Object.entries(files).map(([path, content]) => document(path, content)), main, new Map(Object.entries(options)), ABOUT_USES, Object.entries(others).map(([path, content]) => document(path, content)),
 );
 
+/** A project without a main file, of which few lines may be read. */
+const smallLimitOf = (files: Record<string, string>): ProjectIds => projectOf(files, { main: null }).withTexts(new Map(), 4000);
+
 /** The folders in which the images of a file are looked for on the page. */
 async function foldersIn(project: ProjectIds, file: string): Promise<unknown[]> {
   const uses = await project.usesIn(file);
@@ -63,12 +66,18 @@ describe('what a file of a project uses', () => {
 });
 
 describe('a file whose includes are left out, as too much was read', () => {
-  const LONG = '//\n'.repeat(99_999);
+  const LONG = '//\n'.repeat(99);
   const INCLUDES = 'include::long.adoc[]\n\n'.repeat(11);
+  /** Files that take all that may be read. */
+  const MANY = Object.fromEntries(['a.adoc', 'a1.adoc', 'a2.adoc', 'a3.adoc'].map((name) => [name, INCLUDES]));
+
+  const readAll = async (project: ProjectIds): Promise<void> => {
+    for (const name of Object.keys(MANY)) await project.usesIn(name);
+  };
 
   it('is read alone, and does not know the folder of an image below an include', async () => {
-    const project = projectOf({ 'a.adoc': INCLUDES, 'b.adoc': `{x}\n\n${IMAGE}\ninclude::long.adoc[]\n\n${IMAGE}`, 'c.adoc': IMAGE, 'long.adoc': LONG }, { main: null });
-    await project.usesIn('a.adoc');
+    const project = smallLimitOf({ ...MANY, 'b.adoc': `{x}\n\n${IMAGE}\ninclude::long.adoc[]\n\n${IMAGE}`, 'c.adoc': IMAGE, 'long.adoc': LONG });
+    await readAll(project);
     expect(project.isComplete).toBe(true);
     expect(await unsureIn(project, 'b.adoc')).toEqual([['reference', undefined], ['image', undefined], ['include', undefined], ['image', true]]);
     expect(project.isComplete).toBe(false);
@@ -76,18 +85,21 @@ describe('a file whose includes are left out, as too much was read', () => {
   });
 
   it('keeps what was read of it before', async () => {
-    const project = projectOf({ 'a.adoc': INCLUDES, 'long.adoc': LONG }, { main: null });
-    await project.usesIn('a.adoc');
+    const project = smallLimitOf({ ...MANY, 'long.adoc': LONG });
+    await readAll(project);
     await project.idsIn('a.adoc');
     expect(project.isComplete).toBe(true);
   });
 
   it('counts for itself with another text', async () => {
-    const project = projectOf({ 'a.adoc': INCLUDES, 'b.adoc': '', 'long.adoc': LONG }, { main: null });
-    await project.usesIn('a.adoc');
+    const project = smallLimitOf({ ...MANY, 'b.adoc': '', 'c.adoc': `include::long.adoc[]\n\n${IMAGE}`, 'long.adoc': LONG });
+    await readAll(project);
     const other = project.with('b.adoc', `include::long.adoc[]\n\n${IMAGE}`);
     expect(await unsureIn(other, 'b.adoc')).toEqual([['include', undefined], ['image', undefined]]);
     expect(other.isComplete).toBe(true);
+    await readAll(other);
+    await other.idsIn('b.adoc');
+    expect(await unsureIn(other, 'c.adoc')).toEqual([['include', undefined], ['image', true]]);
     expect(other.with('b.adoc', `include::long.adoc[]\n\n${IMAGE}`)).toBe(other);
   });
 });

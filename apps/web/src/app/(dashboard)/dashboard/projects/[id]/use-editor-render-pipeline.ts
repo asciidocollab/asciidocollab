@@ -387,12 +387,23 @@ export function useEditorRenderPipeline({
     return unread.length === 0 || stopWithout(unread);
   }, [whenAuxiliaryFilesLoaded, loadAuxiliaryFile, getRenderFiles, loadThemeParents]);
 
+  /**
+   * Makes an export, and says so where nothing comes of it.
+   *
+   * @param format - The export asked for, named in the notice.
+   * @param make - Makes it. False where it can not go on and nobody was told; it can fail as well.
+   */
+  const exportOrTell = useCallback(async (format: DocumentLoadFailure['format'], make: () => Promise<boolean>): Promise<void> => {
+    if (await make().catch(() => false)) return;
+    setDocumentLoadFailure({ format, message: 'The document could not be read. Nothing was exported; try again.' });
+  }, []);
+
   // One-click export: enumerate the referenced assets, AWAIT their bytes (so nothing renders as a
   // placeholder in the downloaded file), then build the snapshot with them and render.
-  const handleExportPdf = useCallback(async () => {
-    if (exportOpenPath === null || exportRoot === null) return;
+  const handleExportPdf = useCallback(() => exportOrTell('PDF', async () => {
+    if (exportOpenPath === null || exportRoot === null) return false;
     const load = await loadWholeDocument('PDF');
-    if (load === null) return;
+    if (load === null) return true;
     // The index that loading has made can be newer than the one on screen, and a newer one can come while this one is read.
     // One of another file, which somebody has opened meanwhile, says nothing new of this document.
     let index: ProjectSymbolIndex | null;
@@ -401,15 +412,17 @@ export function useEditorRenderPipeline({
       index = getProjectIndex();
       document = index === null ? null : await withPauses(index.documentOf(exportRoot).pdfInSteps(), new AbortController().signal);
     } while (index !== getProjectIndex() && getProjectIndex()?.book.root === exportRoot);
-    if (document === null || !(await loadWholeTheme(load, document.header))) return;
+    if (document === null) return false;
+    if (!(await loadWholeTheme(load, document.header))) return true;
 
     const binaryFiles = await loadAssets(assetPathsOf(document, getRenderFiles()));
     // The export/download ALWAYS renders from the configured main document (root = exportMainPath, or the
     // open file when no main is configured) — never the preview's per-open-file root.
     const snapshot = buildSnapshot(binaryFiles, exportMainPath, document, getRenderFiles());
-    if (snapshot === null) return;
+    if (snapshot === null) return false;
     exportPdf(snapshot);
-  }, [exportOpenPath, exportRoot, getProjectIndex, assetPathsOf, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme, getRenderFiles]);
+    return true;
+  }), [exportOrTell, exportOpenPath, exportRoot, getProjectIndex, assetPathsOf, exportMainPath, loadAssets, buildSnapshot, exportPdf, loadWholeDocument, loadWholeTheme, getRenderFiles]);
 
   // ── Export to HTML ──────────────────────────────────────────────────────────────────────────
   // The same whole-document scope as the PDF export, rendered by the engine that already draws the
@@ -424,9 +437,9 @@ export function useEditorRenderPipeline({
     failures: htmlExportFailures,
   } = useHtmlExport({ projectId });
 
-  const handleExportHtml = useCallback(async () => {
-    if (exportOpenPath === null) return;
-    if ((await loadWholeDocument('HTML')) === null) return;
+  const handleExportHtml = useCallback(() => exportOrTell('HTML', async () => {
+    if (exportOpenPath === null) return false;
+    if ((await loadWholeDocument('HTML')) === null) return true;
     const htmlExport = renderConfig.htmlExport;
     exportHtml({
       // The export always renders the configured main document — never the preview's per-open-file
@@ -441,7 +454,9 @@ export function useEditorRenderPipeline({
       theme: htmlExport?.theme ?? DEFAULT_HTML_EXPORT_THEME,
       readFile: readProjectFile,
     });
-  }, [
+    return true;
+  }), [
+    exportOrTell,
     exportOpenPath,
     exportMainPath,
     loadWholeDocument,

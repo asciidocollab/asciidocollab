@@ -64,7 +64,7 @@ export function anchorNames(content: string, { symbols, references }: FileIds, o
   }
 
   // A title whose id an anchor gives is one definition with it. The id of any other title belongs to its file alone.
-  const definitions = definitionSymbols([...symbols], 'anchor');
+  const definitions = definitionSymbols([...symbols]);
   const count = (wanted: string): number => definitions.filter(({ kind, name }) => kind !== 'section' && name === wanted).length;
   return { edits, oldDefinitions: count(oldName), newDefinitions: count(newName), isIdOfTitle: definitions.some(({ kind, name }) => kind === 'section' && name === newName) };
 }

@@ -35,9 +35,10 @@ export interface Comparison {
 const inOrder = (map: ReadonlyMap<string, unknown>): unknown => [...map].toSorted(([one], [other]) => (one < other ? -1 : 1));
 
 /** A structure in which things that have no order are in one. */
-function sorted({ lines, firstTimes, levelOffsets, firstRepeats, doubtfulLines, attributes, shownAttributes, ...others }: Reading): Record<string, unknown> {
+function sorted({ lines, firstTimes, levelOffsets, firstRepeats, doubtfulLines, attributes, shownAttributes, readRegions, ...others }: Reading): Record<string, unknown> {
   return {
-    ...others, lines: inOrder(lines), firstTimes: inOrder(firstTimes), levelOffsets: inOrder(levelOffsets), firstRepeats: inOrder(firstRepeats), attributes: inOrder(attributes), shownAttributes: inOrder(shownAttributes),
+    // A region that goes on over several pieces stands in the one it ends in.
+    ...others, readRegions: readRegions.toSorted((one, other) => (JSON.stringify(one.place) < JSON.stringify(other.place) ? -1 : 1)), lines: inOrder(lines), firstTimes: inOrder(firstTimes), levelOffsets: inOrder(levelOffsets), firstRepeats: inOrder(firstRepeats), attributes: inOrder(attributes), shownAttributes: inOrder(shownAttributes),
     doubtfulLines: inOrder(new Map([...doubtfulLines].map(([file, numbers]) => [file, [...numbers].toSorted((one, other) => one - other)]))),
   };
 }

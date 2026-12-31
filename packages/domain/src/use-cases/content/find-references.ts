@@ -133,7 +133,7 @@ export class FindReferencesUseCase {
         // `definitionSymbols` is the single authority for what counts as a definition: it collapses the
         // section/anchor namespace overlap (a heading's auto id is an anchor-family definition unless an
         // explicit `[[id]]`/`[#id]` already declares that id).
-        for (const { kind, name, range } of definitionSymbols([...symbols], 'anchor')) if (name === symbolName) inFile.push({ ...place, kind: 'definition', definitionKind: kind, range });
+        for (const { kind, name, range } of definitionSymbols([...symbols])) if (name === symbolName) inFile.push({ ...place, kind: 'definition', definitionKind: kind, range });
         for (const { target, range, leadsToFile } of references) if (!leadsToFile && xrefAnchorId(target) === symbolName) inFile.push({ ...place, kind: 'xref', range });
       }
       if (symbolKind !== 'anchor') {

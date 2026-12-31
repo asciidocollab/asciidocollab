@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DocumentReadings, FileLines, readStructure, type DocumentStructure, type IncludeAnswer, type ReadOptions } from '../../src/reader';
+import { DocumentReadings, FileLines, readStructure, type DocumentStructure, type ReadOptions } from '../../src/reader';
+import type { IncludeAnswer } from '../../src/reader/preprocessor';
 import { withoutPlainText } from '../../src/reader/included-lines';
 import { linesOf } from '../../src/reader/source-line';
 import { BOOK, diceFor, randomBook, type Files } from './random-books';

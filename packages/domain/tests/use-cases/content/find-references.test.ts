@@ -145,7 +145,7 @@ describe('FindReferencesUseCase', () => {
       const result = await useCase.execute(actorId, projectId, 'a', 'attribute');
       return result.success && result.value.isComplete;
     };
-    await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('include::chapter.adoc[]\n\n{a}\n\n'.repeat(11)));
+    await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('include::chapter.adoc[]\n\n{a}\n\n'.repeat(41)));
     expect(await isComplete(10)).toBe(true);
     await fileNodeRepo.save(new FileNode(FileNodeId.create('bb0e8400-e29b-41d4-a716-446655440007'), projectId, rootId, 'notes.adoc', FileNodeType.create('file'), FilePath.create('/notes.adoc')));
     await fileStore.write(projectId, FilePath.create('/notes.adoc'), Buffer.from('include::chapter.adoc[]\n\n{a}\n'));

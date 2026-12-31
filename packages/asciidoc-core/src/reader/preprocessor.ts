@@ -6,7 +6,7 @@ import { asksForPart, includedLines, startsRows, withoutPlainText } from './incl
 import { canBeUnderlined, directiveOf, type Directive } from './line-grammar';
 import type { LineSource } from './line-reader';
 import { partOf, withText, type FileLines, type SourceLine } from './source-line';
-import { canInclude, MAX_SEARCHED_CHARACTERS, type Spent } from './spent';
+import { canInclude, CHARACTERS_SEARCHED_AS_LINE, MAX_SEARCHED_CHARACTERS, type Spent } from './spent';
 import { LINES_IN_STEP, type Pace } from './steps';
 import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion, type StructureRecorder } from './structure';
 
@@ -222,18 +222,27 @@ export interface SourcePlace {
   readonly document: OpenFile;
   /** The files that are open in it, of which the last one is read. */
   readonly files: readonly OpenFile[];
+  /** The regions that are open, all of whose lines are read. */
+  readonly regions: readonly OpenRegion[];
   /** The line that was handed out last. */
   readonly last: SourceLine | null;
 }
 
 /** A region that is open, and whether its lines are left out. */
-interface OpenRegion {
+export interface OpenRegion {
+  /** The names that end it, in small letters. */
   readonly target: string;
+  /** Whether nobody reads its lines. */
   readonly isSkipped: boolean;
   /** The lines the outermost region that leaves lines out has left out so far. */
   readonly leftOut: Map<string, Set<number>>;
   /** What is noted of it, to learn where it ends. Null within a region that is left out. */
   readonly noted: Changeable<SkippedRegion | ReadRegion> | null;
+}
+
+/** What is noted of a region whose lines are read, or null where nothing is. */
+export function readRegionOf({ noted }: OpenRegion): ReadRegion | null {
+  return noted !== null && 'opposite' in noted ? noted : null;
 }
 
 /**
@@ -282,8 +291,8 @@ export class Preprocessor implements LineSource {
   /** @inheritdoc */
   nextWithin(count: number): SourceLine | null | undefined {
     this.isWaiting = false;
-    // Where a region is open nobody could go on from here.
-    for (let done = 0; done < count || (this.regions.length > 0 && done < LINES_IN_STEP); done++) {
+    // Where a region leaves lines out nobody could go on from here.
+    for (let done = 0; done < count || (this.skippedRegion !== undefined && done < LINES_IN_STEP); done++) {
       const line = this.peekAsWritten();
       if (line === undefined) {
         const around = this.filesAround.pop();
@@ -345,15 +354,15 @@ export class Preprocessor implements LineSource {
   }
 
   /**
-   * The place in all open files, where it says all there is to know: no region is open, and no line was handed back.
+   * The place in all open files, where it says all there is to know: no region leaves lines out, and no line was handed back.
    *
    * @param held - The line that was looked at and is read next, or null where none was found yet.
    * @returns Null where more than the place would be needed to go on from here.
    */
   placeBetween(held: SourceLine | null): SourcePlace | null {
-    if (this.regions.length > 0 || this.isWritten || this.file.back !== null || (held === null ? !this.isWaiting : this.escaped?.read === held)) return null;
+    if (this.skippedRegion !== undefined || this.isWritten || this.file.back !== null || (held === null ? !this.isWaiting : this.escaped?.read === held)) return null;
     const [document, ...files] = [...this.filesAround, this.file].map((file) => ({ ...file }));
-    return { document, files, last: this.last };
+    return { document, files, regions: [...this.regions], last: this.last };
   }
 
   /**
@@ -361,10 +370,14 @@ export class Preprocessor implements LineSource {
    *
    * @param place - Where another one was that read the same document.
    */
-  goTo({ document, files, last }: SourcePlace): void {
+  goTo({ document, files, regions, last }: SourcePlace): void {
     const open = [document, ...files].map((file) => ({ ...file }));
     [this.file] = open.splice(-1);
     this.filesAround = open;
+    this.regions = regions.map((region) => {
+      const read = readRegionOf(region);
+      return { ...region, noted: read && this.context.recorder.addReadRegion({ ...read, end: null }) };
+    });
     this.linesSeen = document.at;
     this.last = last;
   }
@@ -475,6 +488,7 @@ export class Preprocessor implements LineSource {
     const found = { ...answer, isAsciiDoc: holdsDirectives(target), repeat: included.timesOf(answer.file) };
     const isPartial = asksForPart(listed);
     if (isPartial && (spent.searched += answer.content.length) > MAX_SEARCHED_CHARACTERS) return this.found(line, target, this.refuse(), null, { ...NO_FILE, isPartial });
+    if (isPartial) this.context.pace.count(answer.content.length / CHARACTERS_SEARCHED_AS_LINE);
     const lines = this.linesFrom(found, listed, isPartial);
     if (lines === null) return this.found(line, target, this.refuse(), null);
     spent.includes++;

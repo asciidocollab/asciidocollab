@@ -20,7 +20,7 @@ export interface FilesOfReading {
   readonly files: readonly string[];
   /** Those it only shows as they are written, between two fences of a file around them. */
   readonly examples: ReadonlySet<string>;
-  /** The includes that bring nothing. */
+  /** The includes that bring nothing, each once for a target. */
   readonly missing: readonly MissingInclude[];
 }
 
@@ -70,10 +70,10 @@ class LinesInBlocks {
  */
 export function filesOf(reading: DocumentStructure, root: string, fileOf: (include: IncludeEvent) => string | null = () => null): FilesOfReading {
   const includes: Array<readonly [string, IncludeEvent]> = [];
-  const missing: IncludeEvent[] = [];
+  const missing = new Map<string, IncludeEvent>();
   for (const event of reading.events) {
     if (event.type !== 'include') continue;
-    if (event.outcome === 'missing') missing.push(event);
+    if (event.outcome === 'missing') missing.set(`${event.place.from} ${event.place.file} ${event.target}`, event);
     const file = event.outcome === 'unavailable' ? fileOf(event) : event.file;
     if (file !== null) includes.push([file, event]);
   }
@@ -84,9 +84,9 @@ export function filesOf(reading: DocumentStructure, root: string, fileOf: (inclu
     // An example shows what it includes as it is written, too.
     if (file !== root && (reading.lines.get(file) ?? []).every((kind) => AS_WRITTEN.has(kind)) && places.every(({ place }) => examples.has(place.file) || inBlocks.has(place))) examples.add(file);
   }
-  const inListings = new LinesInBlocks(missing.length === 0 ? [] : reading.blocks.filter(({ terminator }) => LISTING.test(terminator)));
+  const inListings = new LinesInBlocks(missing.size === 0 ? [] : reading.blocks.filter(({ terminator }) => LISTING.test(terminator)));
   return {
     files: [...new Set([root, ...includes.map(([file]) => file)])], examples,
-    missing: missing.map(({ target, place }) => ({ file: place.file, target, range: { from: place.from, to: place.to }, isExample: inListings.has(place) })),
+    missing: [...missing.values()].map(({ target, place }) => ({ file: place.file, target, range: { from: place.from, to: place.to }, isExample: examples.has(place.file) || inListings.has(place) })),
   };
 }

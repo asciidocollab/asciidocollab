@@ -2,7 +2,6 @@ import {
   rewriteReferencesForPathChanges,
   clearMainFileIfMatches,
   type ReferenceRewriteDeps, type RenderAttributesOf } from '../../../src/use-cases/file-tree/reference-rewrite';
-import { MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_EVENTS } from '@asciidocollab/asciidoc-core';
 import { RenameFileUseCase } from '../../../src/use-cases/file-tree/rename-file';
 import { MoveFileUseCase } from '../../../src/use-cases/file-tree/move-file';
 import { InMemoryFileNodeRepository } from '../../ports/file-tree/in-memory-file-node.repository';
@@ -30,6 +29,9 @@ import { FilePath } from '../../../src/value-objects/files/file-path';
 import { MimeType } from '../../../src/value-objects/files/mime-type';
 import { Role } from '../../../src/value-objects/identity/role';
 import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
+
+/** How many includes the render expands. */
+const MAX_INCLUDE_EXPANSIONS = 10_000;
 
 // Reference rewrite must treat the Yjs document as the source of truth for any referencing file
 // that is a collaborative Document: it applies the corrected reference through the
@@ -133,7 +135,7 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
   it('keeps enough work for the files below one that is typed in while its many includes are followed', async () => {
     const book = 'include::part.adoc[]\n\nimage::a.png[]\n';
     await fileStore.write(projectId, bookPath, Buffer.from(book));
-    for (const [digit, name, content] of [['7', 'part.adoc', ':a: 1\n'.repeat(MAX_INCLUDED_EVENTS - 1)], ['8', 'other.adoc', book]]) {
+    for (const [digit, name, content] of [['7', 'part.adoc', ':a: 1\n'.repeat(99_999)], ['8', 'other.adoc', book]]) {
       const path = FilePath.create(`/${name}`);
       await fileNodeRepo.save(new FileNode(
         FileNodeId.create(`bb0e8400-e29b-41d4-a716-44665544000${digit}`), projectId, rootId, name, FileNodeType.create('file'), path,
@@ -607,7 +609,7 @@ function htmlOnlyImage(target: string): string {
 }
 
 /** Takes a part of a chapter so often that too much is looked through for it. */
-const PARTS_OF_CHAPTER = 'include::docs/parts/chapter.adoc[tag=t]\n'.repeat(10);
+const PARTS_OF_CHAPTER = 'include::docs/parts/chapter.adoc[tag=t]\n'.repeat(40);
 
 /** A large file of which these take some lines. */
 const tooMuch = (lines: string): string => `// tag::t[]\n${lines}\n// end::t[]\n// ${'x'.repeat(7_000_000)}\n`;
@@ -915,11 +917,12 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toContain('image::y.png[]');
   });
 
-  it('reads about a million lines of included files per rename, then warns', async () => {
+  // Reads that much for real, which takes a slow machine longer than the usual five seconds.
+  it('reads about four million lines of included files per rename, then warns', async () => {
     await setProjectImagesdir('images');
     // Each document reads the whole chapter, once for both renders.
     await write(chapterPath, '//\n'.repeat(99_999));
-    const documents = 14;
+    const documents = 44;
     for (let index = 0; index < documents; index += 1) {
       const path = FilePath.create(`/doc-${index}.adoc`);
       await fileNodeRepo.save(new FileNode(
@@ -931,11 +934,11 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
 
     const result = await rewrite([['images/pic.png', 'images/photo.png']]);
 
-    // Ten documents reach a million; what the other four include is left out.
-    expect(result.rewrittenFiles).toBe(10);
-    expect(result.warnings).toHaveLength(documents - 10);
-    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 10 }, () => expect.stringContaining('it includes too much')));
-  });
+    // Forty documents reach four million; what the other four include is left out.
+    expect(result.rewrittenFiles).toBe(40);
+    expect(result.warnings).toHaveLength(documents - 40);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 40 }, () => expect.stringContaining('it includes too much')));
+  }, 60_000);
 
   it('rewrites an image both renders read from different folders when the rename moves both alike', async () => {
     await setProjectImagesdir('images');

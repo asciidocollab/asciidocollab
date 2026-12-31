@@ -1,9 +1,10 @@
 import { IdCollector, type FileTexts, type IdsOfReading, type Link } from './ids-of-reading';
 import { asShown } from './document-attributes';
+import { isShown, kindIn } from './file-places';
 import { holdsDirectives } from './include-selection';
 import { EXTENSION, hashIn, idsWithValues, leadsToFile, referencesWritten, withValues } from './inline-ids';
 import { filesIncluded, NamesInSettings, type NamesOnPage } from './names-in-settings';
-import { isShown, kindIn, placesIn, structureOfSteps, type JudgedDocument, type JudgedLines } from './own-readings';
+import { placesIn, structureOfSteps, type JudgedDocument, type JudgedLines } from './own-readings';
 import type { ReadOptions } from './read-options';
 import type { ReadingCost, SettingReading } from './setting-readings';
 import { linesOf } from './source-line';
@@ -27,12 +28,9 @@ export interface DeadLinks {
  */
 export type IsNamed = (target: string) => boolean;
 
-/** How many lines are read, and how many bytes taken, for names below the lines of the links. */
-const MAX_LINES_READ_ON = 300_000;
+/** How many lines are read, and how many bytes taken, for names that no text is known to have. */
+const MAX_LINES_READ_ON = 60_000;
 const MAX_BYTES_READ_ON = 50_000_000;
-
-/** How many lines are read for names that no text is known to have. */
-const MAX_LINES_FOR_UNKNOWN = 60_000;
 
 /** How many links are looked for in readings that are not their own. */
 const MAX_TRIES = 1_000_000;
@@ -90,11 +88,9 @@ const leadsTo = ({ ids, canNameTitle }: ReadLink, names: NamesOnPage): boolean =
 
 /** Finds the cross references in one file that lead nowhere. */
 class LinkJudge {
-  private isExact = true;
   private tries = 0;
-  private maxLines = MAX_LINES_READ_ON;
   private readonly names: NamesInSettings;
-  private readonly before: ReadingCost;
+  private before: ReadingCost;
   private readonly paths: ReadonlySet<string>;
 
   constructor(private readonly judged: JudgedDocument, private readonly ofDocument: IdsOfReading, private readonly texts: FileTexts, private readonly file: string, private readonly isNamed: IsNamed, start: ReadOptions['start']) {
@@ -105,11 +101,8 @@ class LinkJudge {
 
   *judge(): Generator<void, DeadLinks> {
     const { readings, leftOut, isExact } = yield* this.judged.judgeInSteps(this.file);
-    this.isExact = isExact;
-    this.before.work = this.judged.settings.cost.work;
     const dead: Link[] = isExact ? [] : this.deadAsWritten(leftOut);
     const waiting = new Map<SettingReading, readonly ReadLink[]>();
-    const unnamed = new Map<SettingReading, readonly ReadLink[]>();
     for (const lines of readings) {
       const { setting } = lines;
       const links = this.linksIn(lines);
@@ -120,19 +113,16 @@ class LinkJudge {
       const left = links.filter((one) => !isElsewhere(one) && !leadsTo(one, names));
       // What stands in no text is in no reading either, so that there is nothing to look for further down.
       if (setting === null) for (const { link } of left) dead.push(link);
-      else for (const [all, isNamed] of [[waiting, true], [unnamed, false]] as const) all.set(setting, left.filter((one) => this.isInProject(one) === isNamed));
+      // A link that a condition leaves out can lead to what another one leaves out: whoever meets the one can meet the other.
+      else waiting.set(setting, left.filter((one) => !this.isInProject(one)));
       yield;
     }
-    for (const link of yield* this.search(waiting, () => [])) dead.push(link);
-    const { isExact: isExactForNamed } = this;
-    Object.assign(this.before, this.judged.settings.cost);
-    this.tries = 0;
-    this.maxLines = MAX_LINES_FOR_UNKNOWN;
+    this.before = { ...this.judged.settings.cost };
     // Not every name a reading makes is known, such as the id of an image. Where looking for them takes too long, they are most likely not there.
-    for (const link of yield* this.search(unnamed, (left) => left)) dead.push(link);
+    for (const link of yield* this.search(waiting)) dead.push(link);
     // A line that two readings are judged by has its links twice.
     const byPlace = new Map(dead.map((link) => [link.range.from, link]));
-    return { links: [...byPlace.values()].toSorted((one, other) => one.range.from - other.range.from), isExact: isExactForNamed };
+    return { links: [...byPlace.values()].toSorted((one, other) => one.range.from - other.range.from), isExact };
   }
 
   /** Whether the texts of the project have what a cross reference names. An id with a dot in it is not the file of the same name. */
@@ -179,23 +169,21 @@ class LinkJudge {
     )));
   }
 
-  /** Finds the links that lead nowhere in any reading that shows them. Where that takes too long, `whenSpent` says which are dead. */
-  private *search(waiting: Map<SettingReading, readonly ReadLink[]>, whenSpent: (left: readonly ReadLink[]) => readonly ReadLink[]): Generator<void, readonly Link[]> {
+  /** Finds the links that lead nowhere in any reading that shows them, as far as the limits let it look. */
+  private *search(waiting: Map<SettingReading, readonly ReadLink[]>): Generator<void, readonly Link[]> {
     for (const [setting, links] of waiting) {
       yield;
       waiting.set(setting, yield* this.readOn(setting, links));
     }
-    return (yield* this.lookElsewhere(waiting, whenSpent)).map(({ link }) => link);
+    return (yield* this.lookElsewhere(waiting)).map(({ link }) => link);
   }
 
   private get isSpent(): boolean {
     const { work, bytes } = this.judged.settings.cost;
-    const isSpent = work - this.before.work > this.maxLines || bytes - this.before.bytes > MAX_BYTES_READ_ON || this.tries > MAX_TRIES;
-    if (isSpent) this.isExact = false;
-    return isSpent;
+    return work - this.before.work > MAX_LINES_READ_ON || bytes - this.before.bytes > MAX_BYTES_READ_ON || this.tries > MAX_TRIES;
   }
 
-  /** Reads on until the names are found, and gives the links whose names are not. Where that takes too long, {@link lookElsewhere} drops them. */
+  /** Reads on until the names are found, and gives the links whose names are not. */
   private *readOn(setting: SettingReading, links: readonly ReadLink[]): Generator<void, readonly ReadLink[]> {
     let left = links;
     for (let count = PIECES_READ_ON; left.length > 0 && !setting.isAtEnd && !this.isSpent; count *= 2) {
@@ -219,7 +207,7 @@ class LinkJudge {
    * Looks for names in the other readings that lines are judged by and that show the link too: what it leads to can need
    * a condition of its own.
    */
-  private *lookElsewhere(waiting: ReadonlyMap<SettingReading, readonly ReadLink[]>, whenSpent: (left: readonly ReadLink[]) => readonly ReadLink[]): Generator<void, readonly ReadLink[]> {
+  private *lookElsewhere(waiting: ReadonlyMap<SettingReading, readonly ReadLink[]>): Generator<void, readonly ReadLink[]> {
     let left = [...waiting.values()].flat();
     const files = new Set(left.length === 0 ? [] : [this.file, ...this.judged.reading.lines.keys()]);
     const tried = new Set<SettingReading>();
@@ -228,7 +216,7 @@ class LinkJudge {
       for (const { setting, reading } of readings) {
         for (const other of reading.lines.keys()) files.add(other);
         if (setting === null || tried.has(setting)) continue;
-        if (left.length === 0 || this.isSpent) return whenSpent(left);
+        if (left.length === 0 || this.isSpent) return left;
         tried.add(setting);
         yield* setting.readTo(null);
         yield;
@@ -248,11 +236,12 @@ class LinkJudge {
 
 /**
  * Finds the cross references of a file that lead nowhere. One that the document shows is judged by the document alone.
- * One that a condition leaves out leads somewhere if any of the readings that lines are judged by shows both it and the name.
+ * One that a condition leaves out leads somewhere if the texts of the project have the name, or if any of the readings that
+ * lines are judged by shows both.
  *
  * @param file - One that the document reaches.
  * @param document - The document with the readings of its lines, and what stands on its page.
- * @param isNamed - Says what the texts of the project have. It decides about links to other pages.
+ * @param isNamed - Says what the texts of the project have.
  * @returns The links with their places.
  */
 export function deadLinksInSteps(file: string, document: { readonly judged: JudgedDocument; readonly ids: IdsOfReading; readonly texts: FileTexts; readonly start: ReadOptions['start'] }, isNamed: IsNamed): Generator<void, DeadLinks> {

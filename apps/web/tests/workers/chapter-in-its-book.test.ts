@@ -18,6 +18,9 @@ const CASES = [
   { what: 'what a text sets, which conditions do not see', above: '= Book\n\nText {set:lamp:Aura}here.\n', chapter: '{lamp}\n\nifdef::lamp[On]\nifndef::lamp[Off]', shown: 'Aura Off' },
   { what: 'what a text unsets, which conditions still see', above: '= Book\n:lamp: Aura\n\nText {set:lamp!}here.\n', chapter: '{lamp}\n\nifdef::lamp[On]', shown: '{lamp} On' },
   { what: 'what the book unsets', above: '= Book\n:lamp: Aura\n:lamp!:\n', chapter: '{lamp}\n\nifndef::lamp[Off]', shown: '{lamp} Off' },
+  { what: 'a value with a character by its number', above: '= Book\n:dash: &#8211;\n', chapter: ':own: c {dash} d\n\na {dash} b\n\n== {own}', shown: 'a &#8211; b c &#8211; d' },
+  { what: 'a value with markup', above: '= Book\n:lamp: pass:q[*Aura* & co]\n:arrow: a -> b\n', chapter: '{lamp}, {arrow}\n\n* {lamp}', shown: 'Aura & co, a &#8594; b Aura & co' },
+  { what: 'a character by its name at the start of an indented term', above: '= Book\n', chapter: '  {empty}:: a {deg} b\n\n`+{deg}+`', shown: 'a &#176; b {deg}' },
   { what: 'the title of the book', above: '= Book\n', chapter: '{doctitle}', shown: 'Book' },
 ];
 
@@ -26,12 +29,16 @@ const textOf = (html: string): string => html.replaceAll(/<[^>]*>/g, ' ').replac
 describe('the preview of a chapter', () => {
   let books: string[];
   let chapters: string[];
+  let withoutIncludes: string[];
   beforeAll(() => {
     const projects = CASES.map(({ above, chapter }) => ({ [MAIN]: `${above}\n${MARK}\n\ninclude::${CHAPTER}[]\n`, [CHAPTER]: chapter }));
+    const alone = projects.map((files) => ({ content: files[CHAPTER], openFileId: CHAPTER, files, place: placeOf(projectOf(files, { open: CHAPTER }).book, CHAPTER, {}) }));
     const pages = renderWithAsciidoctor([
       ...projects.map((files) => ({ content: files[MAIN], mainPath: MAIN, openFileId: MAIN, files })),
-      ...projects.map((files) => ({ content: files[CHAPTER], openFileId: CHAPTER, files, place: placeOf(projectOf(files, { open: CHAPTER }).book, CHAPTER, {}) })),
+      ...alone,
+      ...alone.map((request) => ({ ...request, showIncludes: false })),
     ]).map((html) => textOf(html));
+    withoutIncludes = pages.splice(2 * CASES.length);
     chapters = pages.splice(CASES.length);
     books = pages.map((text) => text.slice(text.indexOf(MARK) + MARK.length).trim());
   }, 60_000);
@@ -39,5 +46,6 @@ describe('the preview of a chapter', () => {
   it.each(CASES.map(({ what, shown }, index) => ({ what, shown, index })))('has $what, as the book has it', ({ shown, index }) => {
     expect(books[index]).toBe(shown);
     expect(chapters[index]).toBe(shown);
+    expect(withoutIncludes[index]).toBe(shown);
   });
 });

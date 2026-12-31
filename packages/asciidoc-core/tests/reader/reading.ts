@@ -1,7 +1,8 @@
-import { idsOfFile, readStructure, type DeadLinks, type DocumentReadings, type DocumentStructure, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
+import { DocumentReadings, idsOfFileInSteps, readIdsInSteps, readStructure, type DeadLinks, type DocumentIds, type DocumentStructure, type FileIds, type LineKind, type ReadOptions, type StructureEvent } from '../../src/reader';
 import { inOneGo } from '../../src/reader/steps';
-import { extractReferences, extractSymbols, resolveReference } from '../../src/extraction';
+import { resolveReference } from '../../src/symbols';
 import type { ProjectSymbol, Reference } from '../../src/types';
+import { attributesDefinedIn, namesUsedIn } from '../project/project';
 
 /** What a test reads a document with. */
 export interface Surroundings {
@@ -35,8 +36,15 @@ export function optionsFor({ attributes = {}, locked = [], unset = [], files, st
 
 export const read = (text: string, surroundings?: Surroundings): DocumentStructure => readStructure(text, optionsFor(surroundings));
 
+/** The ids and cross references of a document. */
+export const readIds = (readings: DocumentReadings): DocumentIds => inOneGo(readIdsInSteps(readings));
+
 /** The cross references of a file that lead nowhere. */
 export const deadLinksOf = (readings: DocumentReadings, file: string, isNamed: (name: string) => boolean): DeadLinks => inOneGo(readings.deadLinksInSteps(file, isNamed));
+
+/** Those of one file of a project, given what is known of the document that includes it. */
+export const idsOfFile = (content: string, options: ReadOptions, book: DocumentIds | null): FileIds =>
+  inOneGo(idsOfFileInSteps(new DocumentReadings(content, options), () => new DocumentReadings(content, { ...options, start: 'chapter' }), book));
 
 /** What each line of the document is. */
 export const kindsOf = (text: string, surroundings?: Surroundings): readonly LineKind[] => read(text, surroundings).lines.get(MAIN) ?? [];
@@ -57,11 +65,11 @@ export const shownTextsOf = (text: string, surroundings?: Surroundings): string[
 
 /** Every title, anchor and attribute a file defines. */
 export const symbolsIn = (file: string, content: string, attributes?: ReadonlyMap<string, string>): ProjectSymbol[] =>
-  [...idsOfFile(content, { file, attributes }, null).symbols, ...extractSymbols(file, content)].toSorted((a, b) => a.range.from - b.range.from);
+  [...idsOfFile(content, { file, attributes }, null).symbols, ...attributesDefinedIn(file, content)].toSorted((a, b) => a.range.from - b.range.from);
 
 /** Every reference in a file, in the order it stands there. */
 export const referencesIn = (file: string, content: string): Reference[] =>
-  [...idsOfFile(content, { file }, null).references, ...extractReferences(file, content)].toSorted((a, b) => a.range.from - b.range.from);
+  [...idsOfFile(content, { file }, null).references, ...namesUsedIn(file, content)].toSorted((a, b) => a.range.from - b.range.from);
 
 /** The files of a project, and one of them, which its main file may include. */
 interface FileInProject {

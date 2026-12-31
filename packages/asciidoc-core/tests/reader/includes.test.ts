@@ -1,5 +1,7 @@
-import { readStructure } from '../../src/reader';
-import { eventsOf, kindsOf, read, shownTextsOf, titlesOf } from './reading';
+import { DocumentReadings, readStructure } from '../../src/reader';
+import { workInSteps } from './pauses';
+import { eventsOf, kindsOf, optionsFor, read, shownTextsOf, titlesOf } from './reading';
+import { workOf } from './work';
 
 /** A title right below an include whose target is empty. */
 const belowEmptyTarget = (policy: string): string => `:attribute-missing: ${policy}\n:e:\n\ninclude::{e}[]\n== One`;
@@ -272,6 +274,36 @@ describe('include directives', () => {
 });
 
 describe('an include that brings a part of a file', () => {
+  const many = 200;
+  const bookWith = (list: (index: number) => string, content: string): DocumentReadings =>
+    new DocumentReadings(`= Book\n\nText.\n\n${Array.from({ length: many }, (_, index) => `include::a.adoc[${list(index)}]\n\n`).join('')}`, optionsFor({ files: { 'a.adoc': content } }));
+
+  /** How much more it takes to ask for another line each time. */
+  const workFor = (content: string): number => workOf(() => bookWith((index) => `lines=${index + 1}`, content).read(new Map(), true)) - workOf(() => bookWith(() => 'lines=1', content).read(new Map(), true));
+
+  /** In how many steps the book is read, and how many lines that counts for. */
+  const stepsAndLines = (content: string): readonly [number, number] => {
+    const readings = bookWith((index) => `tag=t${index}`, content);
+    return [workInSteps(readings.readInSteps(new Map(), true)).length, readings.linesRead];
+  };
+
+  it.each([
+    ['2', '2'], ['4..5,1..2', '1245'], ['2..4;3', '234'], ['2..4,1..5', '12345'], ['3..', '345'], ['5,2..', '25'], ['2..-1', '2345'], ['4..9', '45'], ['7', ''], ['0..2', ''], ['3..1', '12345'], ['1,x', ''],
+  ])('takes the lines whose numbers it names, each once: lines=%s', (numbers, taken) => {
+    expect(shownTextsOf(`include::a.adoc[lines="${numbers}"]`, { files: { 'a.adoc': '1\n2\n3\n4\n5\n' } }).join('')).toBe(taken);
+  });
+
+  it('looks only at the lines it takes by their numbers', () => {
+    const [short, long] = [1000, 20_000].map((count) => '//\n'.repeat(count));
+    expect(workFor(long)).toBeLessThan(2 * workFor(short));
+  });
+
+  it('is searched for with pauses, and counts for what is read', () => {
+    const [[stepsOfShort, readOfShort], [stepsOfLong, readOfLong]] = [stepsAndLines('//\n'), stepsAndLines(`// ${'x'.repeat(1_000_000)}\n`)];
+    expect(stepsOfLong).toBeGreaterThan(stepsOfShort + 3);
+    expect(readOfLong - readOfShort).toBeGreaterThan(many * 100);
+  });
+
   it.each([
     ['', false], ['tag=a', true], ['tags=**', false], ['lines=1..2', true], ['tags=**;*', false], ['tags=**;!a', true], ['tags=!a', true], ['tags=;!', false], ['lines=1..9', true], ['lines=3..1', false], ['lines=3..1,tag=a', false], ['opts=partial', true], ['leveloffset=1', false], ['tag=a,opts=optional', true],
   ])('is told from one of all its lines: [%s]', (list, expected) => {

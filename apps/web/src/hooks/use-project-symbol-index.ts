@@ -250,10 +250,11 @@ export function useProjectSymbolIndex({
     const wanted = new Set<string>();
     const renderOptions = projectAttributesReference.current;
     const pathOf = (id: string): string | null => pathById.get(id) ?? null;
+    const isMissing = (id: string): boolean => !wanted.has(id) && !isInEditor(id) && texts.needs(id);
     const completed = await fetchReachableContent({
       // Those of both renders, which open other conditions.
       findFiles: async () => {
-        const found = await withPauses(new BookReadings({ getContent: readContent, resolveInclude, pathOf, renderOptions }, root, store).filesInSteps(), signal);
+        const found = await withPauses(new BookReadings({ getContent: readContent, resolveInclude, pathOf, renderOptions }, root, store).filesInSteps(isMissing), signal);
         return found?.files ?? null;
       },
       needs: (id) => {

@@ -1,4 +1,5 @@
-import { DocumentReadings, readStructure, type ConditionAnswers, type DocumentStructure, type IncludeAnswer, type ReadOptions } from '../../src/reader';
+import { DocumentReadings, readStructure, type ConditionAnswers, type DocumentStructure, type ReadOptions } from '../../src/reader';
+import type { IncludeAnswer } from '../../src/reader/preprocessor';
 import { readAttributeList } from '../../src/reader/attribute-list';
 import { includedLines } from '../../src/reader/included-lines';
 import { DocumentText } from '../../src/reader/document-text';
@@ -59,6 +60,9 @@ const withUnknown = (top: string, end = 'z'): string => `${top}\n\n${lines(100)}
 
 const inTheMiddle = (text: string): string => `${long.slice(0, 9000)}\n\n${text}\n\n${long.slice(9000)}`;
 
+/** A document that is one region from its first line on. */
+const inRegion = (typed: string, end: string): string => `ifndef::x[]\n${inTheMiddle(typed)}\n${end}\n\n${long}`;
+
 const withFootnotes = (top: string, middle: string): Files => ({ [MAIN]: `== A footnote:${top}[note]\n\n${inTheMiddle(`== ${middle} footnote:q[]`)}\n== Below footnote:q[]\n` });
 
 const madeIds = (files: readonly Files[]): string[] => lastOf(files).reading.events.flatMap((event) => (event.type === 'heading' ? [event.madeId?.id ?? ''] : []));
@@ -76,6 +80,14 @@ describe('a document that is read again after a change', () => {
     expect(readings.linesRead).toBeLessThan(200);
   });
 
+  it('is read again only around the change where all of it stands under one condition', () => {
+    for (const end of ['endif::[]', '']) {
+      const { readings, reading } = lastOf([{ [MAIN]: inRegion('one', end) }, { [MAIN]: inRegion('two\n\nmore', end) }]);
+      expect(readings.linesRead).toBeLessThan(200);
+      expect(reading.readRegions.map(({ place, end: last }) => [place.line, last !== null])).toEqual([[1, end !== '']]);
+    }
+  });
+
   it('is not read again where nothing has changed', () => {
     expect(lastOf([{ [MAIN]: long }, { [MAIN]: long }]).readings.linesRead).toBe(0);
   });
@@ -83,7 +95,7 @@ describe('a document that is read again after a change', () => {
   it('has the warnings of lines that are left out as an entry there makes them now', () => {
     const book = `ifdef::x[]\n:a: one\n\n<<one>> <<two>>\nendif::[]\n\n${lines(1000, '{a}')}\n[[{a}]]x\n`;
     const before = new DocumentReadings(book, optionsFor({}));
-    const deadIn = (readings: DocumentReadings): string[] => deadLinksOf(readings, MAIN, () => true).links.map(({ target }) => target);
+    const deadIn = (readings: DocumentReadings): string[] => deadLinksOf(readings, MAIN, () => false).links.map(({ target }) => target);
     expect(deadIn(before)).toEqual(['two']);
     expect(deadIn(new DocumentReadings(book.replace(':a: one', ':a: two'), optionsFor({}), before))).toEqual(['one']);
   });
@@ -215,6 +227,11 @@ describe('wherever a document is cut into pieces', () => {
     ['a file in a file has not changed', (top) => ({ [MAIN]: `${top}\ninclude::b.adoc[]`, 'a.adoc': included, 'b.adoc': nested('x') }), (top) => ({ [MAIN]: `${top}\ninclude::b.adoc[]`, 'a.adoc': included, 'b.adoc': nested('y') })],
     ['a line has lost some of its blanks', (top) => ({ [MAIN]: `x\n\n${top}\ninclude::a.adoc[indent=0]`, 'a.adoc': '\t a <<x>>\n\t\n\t b\n'.repeat(60) }), (top) => ({ [MAIN]: `y\n\n${top}\ninclude::a.adoc[indent=0]`, 'a.adoc': '\t a <<x>>\n\t\n\t b\n'.repeat(60) })],
     ['an entry with an image is the last line in a block', (top) => ({ [MAIN]: `x\n\n${top}\n====\n:w: image:a.png[]\n====\n\n${top}` }), (top) => ({ [MAIN]: `y\n\n${top}\n====\n:w: image:a.png[]\n====\n\n${top}` })],
+    ['a region is open', (top) => ({ [MAIN]: `x\n\nifndef::x[]\n${top}\nendif::[]\n\n${top}` }), (top) => ({ [MAIN]: `y\n\nz\n\nifndef::x[]\n${top}\nendif::[]\n\n${top}` })],
+    ['the region that is open asks for something else', (top) => ({ [MAIN]: `ifndef::x[]\n${top}\nendif::[]\n\n${top}` }), (top) => ({ [MAIN]: `ifndef::y[]\n${top}\nendif::[]\n\n${top}` })],
+    ['there is a region where there was none', (top) => ({ [MAIN]: `x\n${top}\nifndef::x[]\nendif::[]\n\n${top}` }), (top) => ({ [MAIN]: `ifndef::x[]\n${top}\nendif::[]\n\n${top}` })],
+    ['a region ends with another name', (top) => ({ [MAIN]: `ifndef::x[]\n${top}\nendif::x[]\n\n${top}` }), (top) => ({ [MAIN]: `ifndef::x[]\n${top}\nendif::y[]\n\n${top}` })],
+    ['a region is open in a file, and one around it', (top) => ({ [MAIN]: `ifndef::x[]\n${top}\ninclude::a.adoc[]\n\nx\nendif::[]`, 'a.adoc': `ifndef::y[]\n${included}` }), (top) => ({ [MAIN]: `y\n\nifndef::x[]\n${top}\ninclude::a.adoc[]\n\nx\nendif::[]`, 'a.adoc': `ifndef::y[]\n${included}` })],
     ['there was no text at all', () => ({ [MAIN]: '' }), (top) => ({ [MAIN]: top })],
     ['a region is left out in what was looked at in vain', (top) => ({ [MAIN]: `= cmd(1)\n:doctype: manpage\n\n${top}`, 'a.adoc': 'a' }), (top) => ({ [MAIN]: `= cmd(1)\n:doctype: manpage\n\n== NAME\n\nifdef::x[]\ninclude::a.adoc[]\nendif::[]\n\n${top}`, 'a.adoc': 'a' })],
   ])('it is right after a change when %s', (_, before, now) => {

@@ -9,8 +9,6 @@ export interface TextChange extends Shift {
   readonly isNone: boolean;
   /** How many lines from the first one on are the same. */
   readonly above: number;
-  /** The index in the older text from which on all lines are the same again, further up or down by the shift. */
-  readonly below: number;
   /** The pieces of older readings that have moved, so that those who share one still do. */
   readonly moved: WeakMap<Piece, Piece>;
 }

@@ -673,6 +673,17 @@ describe('useProjectSymbolIndex — loading the whole document for an export', (
     expect(await loading).toMatchObject({ incomplete: true });
   });
 
+  test('fetches what only the PDF includes, also where a file of the page could not be read', async () => {
+    mockGetContent.mockImplementation((_projectId: string, fileId: string) => {
+      if (fileId === 'b') return Promise.reject(new Error('boom'));
+      return Promise.resolve(fileId === 'main' ? `${CONTENT.main}\nifdef::backend-pdf[]\ninclude::c.adoc[]\nendif::[]\n` : (CONTENT[fileId] ?? ''));
+    });
+    const { result } = renderHook(() => useProjectSymbolIndex({ projectId: 'p1', rootFileId: 'main' }));
+    await waitFor(() => expect(result.current.index).not.toBeNull());
+    expect(mockGetContent.mock.calls.map((call) => call[1]).slice(0, 4)).toEqual(['main', 'a', 'b', 'c']);
+    expect(result.current.index!.files.files).toEqual(['main', 'a', 'b', 'c']);
+  });
+
   test('names the included files whose content could not be read', async () => {
     mockGetContent.mockImplementation((_projectId: string, fileId: string) =>
       fileId === 'b' ? Promise.reject(new Error('boom')) : Promise.resolve(CONTENT[fileId] ?? ''),

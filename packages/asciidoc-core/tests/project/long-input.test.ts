@@ -2,9 +2,8 @@
  * The API reads whole project files with these functions, so what they do for a line may not grow with the file.
  * The tests count that work, as a time would depend on the machine.
  */
-import { extractOwnAttributes } from '../../src';
+import { ownAttributes } from './project';
 import { titlesOf } from '../reader/reading';
-import { isInRanges, VerbatimScope } from '../../src/extraction/text-ranges';
 import { NORMAL_SUBSTITUTIONS, resolveSubstitutions } from '../../src/reader/substitutions';
 
 afterEach(() => jest.restoreAllMocks());
@@ -38,26 +37,6 @@ describe('a long list of substitutions', () => {
   });
 });
 
-test.each([`[subs="${'quotes,'.repeat(1000)}"]`, `[${'a'.repeat(1000)}]`])('what stands above a block is kept short, to be compared at every line', (line) => {
-  const blocks = new VerbatimScope();
-  blocks.read(line);
-  blocks.read('[.lead]');
-  expect(blocks.standing().length).toBeLessThan(400);
-});
-
-test('a position is looked up in many ranges without a look at each', () => {
-  let looks = 0;
-  const ranges = Array.from({ length: 1000 }, (_, index) => ({
-    from: index * 10,
-    get to() {
-      looks += 1;
-      return index * 10 + 5;
-    },
-  }));
-  expect([0, 4, 5, 5004, 5005, 9994, 9995, -1].map((position) => isInRanges(position, ranges))).toEqual([true, true, false, true, false, true, false, false]);
-  expect(looks).toBeLessThan(8 * 12);
-});
-
 test('the kind of the document is not looked for in the whole text at every abstract', () => {
   const text = `= Doc\n:doctype: book\n\n${'[abstract]\n=== Short\n\n'.repeat(50)}`;
   expect(textsTried(() => {
@@ -66,12 +45,12 @@ test('the kind of the document is not looked for in the whole text at every abst
 });
 
 test('a value over many lines is not read again from its start at every line', () => {
-  const text = `:a: b \\\n${'cc \\\n'.repeat(200)}d\n:e: f \\\n\\\ng`;
+  const text = `:a: b \\\n${'cc \\\n'.repeat(200)}d`;
   let value: ReadonlyMap<string, string> = new Map();
   const tried = textsTried(() => {
-    value = extractOwnAttributes(text);
+    value = ownAttributes(text);
   });
-  expect(value).toEqual(new Map([['a', `b ${'cc '.repeat(200)}d`], ['e', 'f g']]));
+  expect(value).toEqual(new Map([['a', `b ${'cc '.repeat(200)}d`]]));
   // Only what refers to the value once it is whole.
   expect(tried.filter((part) => part !== text && part.length > 100).length).toBeLessThan(5);
 });

@@ -207,11 +207,16 @@ export function selectNumberedLines<Line>(lines: readonly Line[], written: strin
   }
   if (starts.size === 0) return null;
   if (starts.has(0)) return [];
-  let covered = 0;
-  let highest = 0;
-  for (const last of starts.values()) highest = Math.max(highest, last);
-  return lines.filter((_, index) => {
-    covered = Math.max(covered, starts.get(index + 1) ?? 0);
-    return index < covered || (isOpen && index >= highest);
-  });
+  // A book can take a few lines of a very long file many times, so that nothing goes through all of them.
+  let taken = 0;
+  const kept: Line[][] = [];
+  const inOrder = [...starts].toSorted(([one], [other]) => one - other);
+  for (const [first, last] of inOrder) {
+    const from = Math.max(taken, first - 1);
+    const to = Math.max(taken, last);
+    kept.push(lines.slice(from, to));
+    taken = to;
+  }
+  if (isOpen) kept.push(lines.slice(taken));
+  return kept.flat();
 }

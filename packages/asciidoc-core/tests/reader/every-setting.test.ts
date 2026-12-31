@@ -1,4 +1,5 @@
-import { DocumentReadings, readIds, readIdsInSteps, readStructure, type DocumentIds } from '../../src/reader';
+import { DocumentReadings, readIdsInSteps, readStructure, type DocumentIds } from '../../src/reader';
+import { readIds } from './reading';
 import type { ConditionAnswers } from '../../src/reader/conditions';
 import { FileTexts, IdCollector } from '../../src/reader/ids-of-reading';
 import { takeEverySetting } from '../../src/reader/every-setting';

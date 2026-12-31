@@ -1,4 +1,5 @@
-import { readEveryRegion, readStructure } from '../../src/reader';
+import { readStructure } from '../../src/reader';
+import { readEveryRegion } from '../../src/reader/read-structure';
 import { optionsFor, type Surroundings } from './reading';
 
 /** The titles of each reading, and the lines none of them reads. */

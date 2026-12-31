@@ -1,5 +1,6 @@
-import { DocumentReadings, onlyUses, type FoundUse, type KindOfUse, type UsesOfLines } from '../../src/reader';
+import { DocumentReadings, onlyUses, type FoundUse, type KindOfUse } from '../../src/reader';
 import { UseCollector } from '../../src/reader/found-uses';
+import type { UsesOfLines } from '../../src/reader/uses-of-lines';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';
 
@@ -265,7 +266,7 @@ describe('the folders of an image', () => {
   });
 
   it.each([
-    ['of which only a part is taken, where too much is looked through for that', { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}`, 'b.adoc': '\nimage::b.png[]' }, 'include::a.adoc[tag=t]\n'.repeat(67), true],
+    ['of which only a part is taken, where too much is looked through for that', { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}`, 'b.adoc': '\nimage::b.png[]' }, 'include::a.adoc[tag=t]\n'.repeat(268), true],
     ['of which there are too many, as the render leaves them out as well', { 'a.adoc': 'x', 'b.adoc': '\nimage::b.png[]' }, 'include::a.adoc[]\n'.repeat(9999), undefined],
     ['that is too long, as the render leaves it out as well', { 'a.adoc': `:imagesdir: one\n// ${'x'.repeat(17_000_000)}`, 'b.adoc': '\nimage::b.png[]' }, '', undefined],
   ])('may be others below a file %s: %#', (_, files, includes, isUnsure) => {
@@ -277,7 +278,7 @@ describe('the folders of an image', () => {
 
   it('may be others where that is so with one setting of the conditions', () => {
     const files = { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}` };
-    const text = `ifdef::x[]\n${'include::a.adoc[tag=t]\n'.repeat(68)}endif::[]\n\nimage::c.png[]`;
+    const text = `ifdef::x[]\n${'include::a.adoc[tag=t]\n'.repeat(269)}endif::[]\n\nimage::c.png[]`;
     expect(usesOf(text, { files }).at(-1)).toMatchObject({ kind: 'image', isUnsure: true, folders: { html: new Set(['']) } });
   });
 
@@ -312,7 +313,7 @@ describe('what the lines of some files define and use', () => {
 
   it('may be another picture below an include that is too much to look through, whichever files are asked for', () => {
     const files = { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}`, 'b.adoc': 'image::b.png[]' };
-    const text = `${'include::a.adoc[tag=t]\n'.repeat(68)}\n${'x\n\n'.repeat(400)}include::b.adoc[]`;
+    const text = `${'include::a.adoc[tag=t]\n'.repeat(269)}\n${'x\n\n'.repeat(400)}include::b.adoc[]`;
     const isUnsure = (...asked: readonly string[]): unknown => inOneGo(new DocumentReadings(text, optionsFor({ files })).usesOfLinesInSteps({ files: asked, kinds: new Set(['image']) })).get('b.adoc')?.map((use) => use.isUnsure);
     expect(isUnsure('b.adoc', MAIN)).toEqual([true]);
     expect(isUnsure('b.adoc')).toEqual([true]);

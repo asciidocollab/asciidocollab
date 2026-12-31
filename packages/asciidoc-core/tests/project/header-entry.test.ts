@@ -1,8 +1,8 @@
 /** Asciidoctor obeys `:compat-mode:` in the header of a document and ignores it everywhere below. */
 import { titlesOf } from '../reader/reading';
-import { attributeEntryLineRanges, buildIncludeGraphWithInheritance, extractOwnAttributes, resolveRenderedAttributeScopesAt } from '../../src';
+import { ownAttributes, entriesIn, filesFrom, scopesAt } from './project';
 
-const isSetBy = (text: string): boolean => extractOwnAttributes(text).has('compat-mode');
+const isSetBy = (text: string): boolean => ownAttributes(text).has('compat-mode');
 
 const files = (main: string): Record<string, string> => ({ 'main.adoc': main, 'part.adoc': ':compat-mode:\n', 'last.adoc': '== Last\n' });
 const walkOf = (main: string) => ({
@@ -58,9 +58,9 @@ describe('an entry for compat-mode', () => {
     ])('%s', (_where, above, isSet) => {
       const main = above + IF_SET;
       expect(titlesOf(main, { files: files(main) })).toContain(`section ${isSet ? 2 : 1} Last`);
-      const { inheritedAttributes } = buildIncludeGraphWithInheritance('main.adoc', walkOf(main).readContent, walkOf(main).resolveInclude);
-      expect(inheritedAttributes.get('last.adoc')?.has('compat-mode')).toBe(isSet);
-      const [scope] = resolveRenderedAttributeScopesAt(main, [main.length], { includes: { fileId: 'main.adoc', ...walkOf(main) } });
+      const { inheritedBy } = filesFrom('main.adoc', walkOf(main).readContent, walkOf(main).resolveInclude);
+      expect(inheritedBy('last.adoc')?.has('compat-mode')).toBe(isSet);
+      const [scope] = scopesAt(main, [main.length], { includes: { fileId: 'main.adoc', ...walkOf(main) } });
       expect(scope.has('compat-mode')).toBe(isSet);
     });
   });
@@ -71,10 +71,10 @@ describe('an entry for compat-mode', () => {
   });
 
   test('is still no text to check the spelling of', () => {
-    expect(attributeEntryLineRanges('= Doc\n\n:compat-mode:')).toHaveLength(1);
+    expect(entriesIn('= Doc\n\n:compat-mode:')).toHaveLength(1);
   });
 
   test('leaves the other attributes to the body', () => {
-    expect([...extractOwnAttributes('= Doc\n\n:compat-mode:\n:other: x').keys()]).toEqual(['other']);
+    expect([...ownAttributes('= Doc\n\n:compat-mode:\n:other: x').keys()]).toEqual(['other']);
   });
 });

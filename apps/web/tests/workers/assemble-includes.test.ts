@@ -170,7 +170,7 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
     };
     const { content, unresolved } = assembleIncludes('main.adoc', reader(files));
     // The attribute is not yet in scope at the include, so the target stays literal and is not read,
-    // matching extraction.ts (the editor would flag the same include as Unresolved).
+    // as in the editor (which would flag the same include as Unresolved).
     expect(content).not.toContain('= X');
     expect(unresolved.some((u) => u.target === '{partsdir}/x.adoc')).toBe(true);
   });

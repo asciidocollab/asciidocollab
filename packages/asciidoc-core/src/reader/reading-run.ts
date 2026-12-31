@@ -86,8 +86,8 @@ export class ReadingRun {
     }
   }
 
-  private goTo({ document, files, last, held, recorded }: Mark): void {
-    this.source.goTo({ document: { ...document, lines: this.text.lines }, files, last });
+  private goTo({ document, files, regions, last, held, recorded }: Mark): void {
+    this.source.goTo({ document: { ...document, lines: this.text.lines }, files, regions, last });
     if (held !== null) this.reader.putBack([held]);
     this.recorder.goOnFrom(recorded, files);
   }
@@ -135,12 +135,12 @@ export class ReadingRun {
    * @param above - An older mark, which shares its attributes with this one where they are the same.
    * @returns All that is needed to go on from there in another text.
    */
-  markAt({ document, files, last, held }: RunPlace, { shown, introductions, preamble }: BodyState, above: Mark | null): Mark {
+  markAt({ document, files, regions, last, held }: RunPlace, { shown, introductions, preamble }: BodyState, above: Mark | null): Mark {
     const { attributes } = this.context;
     return {
       // The line that is held, or the include that has brought it: a line put in right below that one stands in this part.
       from: held === null ? document.at : document.at - 1,
-      document: { ...document, lines: [] }, files, last, held, included: this.included, recorded: this.recorder.stateWith(files),
+      document: { ...document, lines: [] }, files, regions, last, held, included: this.included, recorded: this.recorder.stateWith(files),
       attributes: above?.attributes.isSameAs(attributes) ? above.attributes : attributes.snapshot(),
       shown: above?.shown.isSameAs(shown) ? above.shown : shown.snapshot(),
       introductions: introductions.copy(), preamble: preamble.copy(),
