@@ -4,7 +4,7 @@ import { FileInReadings, type Stretch } from './file-in-readings';
 import { LineClaims } from './line-claims';
 import type { LinesWanted } from './lines-wanted';
 import { MixSearch } from './mix-search';
-import type { PlacedRegion } from './placed-regions';
+import { linesLeftOut, type PlacedRegion } from './placed-regions';
 import type { Reading } from './read-options';
 import { MAX_LINES_READ_TOGETHER, MAX_READINGS_TOGETHER, needsTogether } from './read-structure';
 import { SearchBudget } from './search-budget';
@@ -124,8 +124,8 @@ export class LineJudge {
   /** Gives lines to the readings of the whole document that are the same for all files, so that a book of many files needs only these. */
   private *claimFromWholeReadings(left: Set<number>): Generator<void, void> {
     if (left.size === 0) return;
-    for (const { reading, places } of yield* this.settings.together()) {
-      this.tools.claims.claim({ reading, steps: reading.steps }, left, places.get(this.name) ?? []);
+    for (const { reading, placesOf } of yield* this.settings.together()) {
+      this.tools.claims.claim({ reading, steps: reading.steps }, left, placesOf(this.name));
     }
   }
 
@@ -160,10 +160,9 @@ export class LineJudge {
     const { file } = this.tools;
     const inDocument = file.regionsIn(file.document).of(this.name);
     const inReading = stretch.reading === null ? [] : file.regionsIn(stretch).of(this.name);
-    return [...inDocument, ...inReading].filter(({ region }) => {
-      const linesOfFile = region.lines.get(this.name) ?? [];
-      return [...linesOfFile].some((line) => lines.has(line));
-    });
+    return [...inDocument, ...inReading].filter(({ region }) =>
+      linesLeftOut(region, this.name).some((line) => lines.has(line)),
+    );
   }
 
   /** Gives lines to a reading that shows them where some conditions stand. */

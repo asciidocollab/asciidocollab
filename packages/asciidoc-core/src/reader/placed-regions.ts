@@ -17,6 +17,17 @@ export const asLeftOut = ({ place, opposite, end }: ReadRegion): SkippedRegion =
   lines: new Map(),
 });
 
+/**
+ * Finds the lines of a file that a condition leaves out.
+ *
+ * @param region - The condition.
+ * @param file - The name of the file.
+ * @returns Their numbers; none for a file that has no line in it.
+ */
+export const linesLeftOut = (region: Pick<SkippedRegion, 'lines'>, file: string): readonly number[] => [
+  ...(region.lines.get(file) ?? []),
+];
+
 /** A condition, and the step its line is in. */
 export interface PlacedRegion {
   /** The condition with the lines it leaves out. */

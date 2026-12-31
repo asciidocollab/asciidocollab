@@ -1,5 +1,5 @@
 import type { ConditionAnswers } from './conditions';
-import { spotOf, type PlacedRegion } from './placed-regions';
+import { linesLeftOut, spotOf, type PlacedRegion } from './placed-regions';
 
 /**
  * The answers of a reading with those that open a region in it.
@@ -62,7 +62,7 @@ export function withNeedsOf(
 ): NeedsOfLines {
   const all = new Map(known);
   for (const { region } of conditions) {
-    for (const line of region.lines.get(file) ?? []) {
+    for (const line of linesLeftOut(region, file)) {
       const needs = all.get(line);
       if (needs !== undefined) all.set(line, new Map([...region.needs, ...needs]));
     }

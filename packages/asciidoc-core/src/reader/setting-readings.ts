@@ -8,6 +8,7 @@ import type { ReadPieces } from './pieces';
 import type { ReadOptions } from './read-options';
 import { keyOf, MAX_READINGS_TOGETHER, needsTogether } from './read-structure';
 import { SettingReading, type KeepOfPart, type ReadingCost } from './setting-reading';
+import { linesLeftOut } from './placed-regions';
 import { listsByKey } from './sorted';
 import type { KnownSteps } from './step-sources';
 import { Pace } from './steps';
@@ -19,17 +20,23 @@ const isShownIn = (places: readonly PlacePart[], line: number): boolean => isSho
 /** A reading that has come to the end. */
 interface WholeReading {
   readonly reading: SettingReading;
-  /** What it says by file that the document does not. */
-  readonly places: ReadonlyMap<string, readonly PlacePart[]>;
+  /**
+   * Finds what it says of a file that the document does not.
+   *
+   * @param file - The name of the file.
+   */
+  readonly placesOf: (file: string) => readonly PlacePart[];
 }
 
-/** What some parts of a reading say, by file. */
-const placesByFile = (parts: readonly DocumentPart[]): WholeReading['places'] =>
-  listsByKey(parts.flatMap((part) => part.places).map((place) => [place.file, place] as const));
+/** Finds what some parts of a reading say of a file, which can be nothing. */
+function placesIn(parts: readonly DocumentPart[]): WholeReading['placesOf'] {
+  const byFile = listsByKey(parts.flatMap((part) => part.places).map((place) => [place.file, place] as const));
+  return (file) => byFile.get(file) ?? [];
+}
 
 /** Whether a region leaves out one of some lines of a file. */
 const leavesOutAny = (region: SkippedRegion, file: string, lines: ReadonlySet<number>): boolean =>
-  [...(region.lines.get(file) ?? [])].some((line) => lines.has(line));
+  linesLeftOut(region, file).some((line) => lines.has(line));
 
 /** The attributes that a condition asks for or compares something with. */
 const namesAskedBy = ({ ways }: SkippedRegion): string[] =>
@@ -129,7 +136,7 @@ export class SettingReadings {
       const reading = this.with(new Map([...answersSoFar, ...needs]), last);
       yield* reading.readTo(null);
       const parts = reading.steps.map(({ piece }) => piece.found);
-      found.push({ reading, places: placesByFile(parts) });
+      found.push({ reading, placesOf: placesIn(parts) });
       waiting = [...waiting, ...skippedRegionsIn(parts)].filter((region) => !this.isRead(region, found));
     }
     this.met = found;
@@ -140,7 +147,7 @@ export class SettingReadings {
   private isRead({ lines }: SkippedRegion, readings: readonly WholeReading[]): boolean {
     return [...lines].some(([file, [first]]) => {
       const inDocument = this.track.placesOf(file);
-      return isShownIn(inDocument, first) || readings.some(({ places }) => isShownIn(places.get(file) ?? [], first));
+      return isShownIn(inDocument, first) || readings.some(({ placesOf }) => isShownIn(placesOf(file), first));
     });
   }
 

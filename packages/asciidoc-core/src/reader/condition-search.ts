@@ -3,7 +3,7 @@ import type { ConditionAnswers } from './conditions';
 import { metRegionsIn, type FileInReadings, type OtherStretch, type Stretch } from './file-in-readings';
 import type { PlacePart } from './file-places';
 import type { LineClaims } from './line-claims';
-import type { PlacedRegion } from './placed-regions';
+import { linesLeftOut, type PlacedRegion } from './placed-regions';
 import type { Step } from './reading-way';
 import type { SearchBudget } from './search-budget';
 import type { SettingReading } from './setting-reading';
@@ -61,7 +61,7 @@ export class ConditionSearch {
     const { file, budget } = this.tools;
     const conditions = file.regionsIn(stretch);
     for (const condition of conditions.of(file.file)) {
-      const linesOfFile = [...(condition.region.lines.get(file.file) ?? [])];
+      const linesOfFile = linesLeftOut(condition.region, file.file);
       const lines = new Set(linesOfFile.filter((line) => left.has(line)));
       if (lines.size === 0) continue;
       if (stretch.reading === null) budget.startAnew();
