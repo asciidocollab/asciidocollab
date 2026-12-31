@@ -618,7 +618,7 @@ describe('what the readings of many conditions cost', () => {
   });
 
   it.each([[30, 0], [300, 0], [30, 9900], [300, 9900]])('is that of a few readings more where the document reaches a limit (%i conditions, %i lines)', (count, lines) => {
-    const files = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'other words\n'.repeat(lines)}`, 'b.adoc': 'word\n' };
+    const files = { 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${`${'other words '.repeat(4)}\n`.repeat(lines)}`, 'b.adoc': 'word\n' };
     const text = `${lines === 0 ? 'include::b.adoc[]\n\n'.repeat(10_050) : 'include::a.adoc[tag=t]\n\n'.repeat(180)}${regions(count, (index) => `ifdef::x${index}[]\n== T${index}\nendif::[]\n\n`)}`;
     const readings = new DocumentReadings(text, optionsFor({ files }));
     expect(readings.read(new Map(), true).isLimited).toBe(true);

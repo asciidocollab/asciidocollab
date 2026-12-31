@@ -3,12 +3,15 @@
 import { Button } from '@/components/ui/button';
 import { Pressable } from '@/components/ui/pressable';
 import { Select, type SelectOption } from '@/components/ui/select';
-import type { SymbolUsage, RenameSymbolKind } from '@/lib/api/projects';
+import type { FoundSymbolUsages, SymbolUsage, RenameSymbolKind } from '@/lib/api/projects';
 
 const SYMBOL_KINDS: readonly SelectOption<RenameSymbolKind>[] = [
   { value: 'anchor', label: 'id / anchor' },
   { value: 'attribute', label: 'attribute' },
 ];
+
+/** What the list calls each kind of usage. */
+const USAGE_LABELS: Readonly<Record<string, string>> = { definition: 'Definition', xref: 'Reference', attributeRef: 'Reference', condition: 'Condition' };
 
 /** Props for {@link EditorSymbolFind}. */
 interface EditorSymbolFindProperties {
@@ -18,8 +21,8 @@ interface EditorSymbolFindProperties {
   name: string;
   /** Whether a find is in flight. */
   loading: boolean;
-  /** The current usages, or `null` when no search has resolved yet. */
-  usages: SymbolUsage[] | null;
+  /** What the last search found, or `null` when no search has resolved yet. */
+  found: FoundSymbolUsages | null;
   // Updates the selected symbol kind.
   onKindChange: (kind: RenameSymbolKind) => void;
   // Updates the symbol name.
@@ -33,13 +36,13 @@ interface EditorSymbolFindProperties {
 /** Renders the find-usages list body (loading / empty / prompt / results). */
 function renderUsages(
   loading: boolean,
-  usages: SymbolUsage[] | null,
+  usages: SymbolUsage[] | undefined,
   onNavigate: (usage: SymbolUsage) => void,
 ) {
-  if (loading && usages === null) {
+  if (loading && usages === undefined) {
     return <li className="px-3 py-2 text-sm text-muted-foreground">Searching…</li>;
   }
-  if (usages === null) {
+  if (usages === undefined) {
     return <li className="px-3 py-2 text-sm text-muted-foreground">Find usages to list references.</li>;
   }
   if (usages.length === 0) {
@@ -52,7 +55,7 @@ function renderUsages(
         onClick={() => onNavigate(usage)}
       >
         <span className="truncate font-medium">{usage.path}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{usage.kind}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{USAGE_LABELS[usage.kind] ?? usage.kind}</span>
       </Pressable>
     </li>
   ));
@@ -67,7 +70,7 @@ export function EditorSymbolFind({
   kind,
   name,
   loading,
-  usages,
+  found,
   onKindChange,
   onNameChange,
   onFind,
@@ -94,8 +97,11 @@ export function EditorSymbolFind({
       </div>
 
       <ul className="scroll-area max-h-60 shrink-0 overflow-y-auto rounded-md border py-1" aria-label="Usages">
-        {renderUsages(loading, usages, onNavigate)}
+        {renderUsages(loading, found?.usages, onNavigate)}
       </ul>
+      {found?.isComplete === false && (
+        <p className="-mt-2 text-sm text-muted-foreground">The project is too large to look at all of it, so some usages may be missing.</p>
+      )}
     </>
   );
 }

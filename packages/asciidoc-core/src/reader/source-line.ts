@@ -46,6 +46,8 @@ export const BYTE_ORDER_MARK = '\u{FEFF}';
  * @returns What is left of it.
  */
 export function withoutTrailingBlanks(text: string): string {
+  // Most lines end in a character above the blank.
+  if ((text.at(-1) ?? '') > ' ') return text;
   let end = text.length;
   while (end > 0) {
     const code = Number(text.codePointAt(end - 1));
@@ -98,9 +100,9 @@ export function linesOf(content: string, file: string, trims = true): SourceLine
 export class FileLines {
   private readonly known = new Map<string, { readonly content: string; readonly lines: readonly SourceLine[] | null }>();
 
-  /** Does what {@link linesOf} does. */
+  /** Does what {@link linesOf} does, once for all who keep some of the lines. */
   of(content: string, file: string, trims = true): readonly SourceLine[] {
-    return this.once(`${trims}\t${file}`, content, () => linesOf(content, file, trims)) ?? [];
+    return this.once(`${trims}\t${file}`, content, () => linesOf(content, file, trims).map((line) => ({ ...line, text: ownText(line.text) }))) ?? [];
   }
 
   /**
@@ -182,6 +184,7 @@ function gapsUpTo(gaps: readonly number[], index: number): number {
  */
 export function offsetIn(line: SourceLine, index: number): number {
   const { from, added = 0, gaps } = line;
+  if (added === 0 && gaps === undefined) return from + index;
   const at = Math.max(index, added);
   return from + at - added + (gaps === undefined ? 0 : gapsUpTo(gaps, at));
 }

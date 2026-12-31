@@ -161,7 +161,7 @@ export { CreateFolderUseCase } from './file-tree/create-folder';
 export { MoveFileUseCase } from './file-tree/move-file';
 export type { ReferenceWarning } from './file-tree/reference-rewrite';
 export { FindReferencesUseCase } from './content/find-references';
-export type { ReferenceUsage } from './content/find-references';
+export type { FoundUsages, ReferenceUsage } from './content/find-references';
 export { ProjectTexts, type ProjectTextsDependencies, type WantedText } from './content/project-texts';
 export { RenameSymbolUseCase } from './content/rename-symbol';
 export type { RenameSymbolInput, RenameSymbolOutcome, RenamableSymbolKind } from './content/rename-symbol';

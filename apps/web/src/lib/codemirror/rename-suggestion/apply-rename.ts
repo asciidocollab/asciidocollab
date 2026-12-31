@@ -1,4 +1,4 @@
-import type { RenameSymbolKind, RenameSymbolResult } from '@/lib/api/projects';
+import { isRenameInterrupted, type RenameSymbolInput, type RenameSymbolKind, type RenameSymbolResult } from '@/lib/api/projects';
 import type { AppliedRefactor, RefactorResult } from './types';
 
 /**
@@ -22,6 +22,8 @@ export interface ApplyRenameDeps {
   definitionFileNodeId: string;
   /** Whether an earlier try of this rename may have reached some files. */
   retry: boolean;
+  /** The question this rename was answered with, once the author has said yes to it. */
+  confirmed?: string;
   /** The name to rewrite from. */
   oldName: string;
   /** The name to rewrite to. */
@@ -31,27 +33,9 @@ export interface ApplyRenameDeps {
    *
    * @param projectId - The project to refactor.
    * @param input - The rename request.
-   * @param input.symbolKind - The symbol kind (anchor or attribute).
-   * @param input.oldName - The name to rewrite from.
-   * @param input.newName - The name to rewrite to.
-   * @param input.definitionAlreadyRenamed - Whether the definition already carries the new name.
-   * @param input.renamedDefinitionIsSection - Whether the retyped definition is a section heading.
-   * @param input.renamedDefinitionFileId - The file whose section heading was retyped.
-   * @param input.continuesRename - Whether this repeats or takes back a rename that may have reached some files.
    * @returns The rename outcome.
    */
-  renameSymbol: (
-    projectId: string,
-    input: {
-      symbolKind: RenameSymbolKind;
-      oldName: string;
-      newName: string;
-      definitionAlreadyRenamed?: boolean;
-      renamedDefinitionIsSection?: boolean;
-      renamedDefinitionFileId?: string;
-      continuesRename?: boolean;
-    },
-  ) => Promise<RenameSymbolResult>;
+  renameSymbol: (projectId: string, input: RenameSymbolInput) => Promise<RenameSymbolResult>;
 }
 
 /**
@@ -65,6 +49,7 @@ function toRefactorResult(raw: RenameSymbolResult): RefactorResult {
     rewrittenReferences: raw.updatedReferences,
     rewrittenFiles: raw.rewrittenFiles,
     warnings: raw.warnings,
+    question: raw.question,
   };
 }
 
@@ -76,14 +61,14 @@ function toRefactorResult(raw: RenameSymbolResult): RefactorResult {
  * @returns The forward result and a single-action undo.
  */
 export async function applyRename(deps: ApplyRenameDeps): Promise<AppliedRefactor> {
-  const { projectId, symbolKind, renamedDefinitionIsSection, definitionFileNodeId, retry, oldName, newName, renameSymbol } = deps;
+  const { projectId, symbolKind, renamedDefinitionIsSection, definitionFileNodeId, retry, confirmed, oldName, newName, renameSymbol } = deps;
   // Forward: the author already retyped the definition, so only the old-name references remain to
   // rewrite (definitionAlreadyRenamed). `renamedDefinitionIsSection` lets the server independently
   // reach the same collision verdict for a heading (whose retyped definition it never counts). Undo is
   // a normal rename of the new name back to the old, which takes the definition along, so it needs
   // neither flag. Once the definition carries the old name again (an undo that left other places
   // unchanged), another try has to say so, or the server would refuse the old name as taken. An undo and
-  // a retry also say that they continue a rename, or a default that has the name would refuse them.
+  // a retry also say what they continue, as the page in between is no measure for them.
   const raw = await renameSymbol(projectId, {
     symbolKind,
     oldName,
@@ -92,19 +77,28 @@ export async function applyRename(deps: ApplyRenameDeps): Promise<AppliedRefacto
     renamedDefinitionIsSection,
     // Of two headings with one text the first has the id, so the server has to know which file to look in.
     ...(renamedDefinitionIsSection && { renamedDefinitionFileId: definitionFileNodeId }),
-    ...(retry && { continuesRename: true }),
+    ...(retry && { continues: 'repeat' }),
+    ...(confirmed !== undefined && { confirmed }),
   });
+  // While a rename has not reached all places, in either direction, both names are defined.
+  let isHalfDone = raw.warnings.length > 0;
   return {
     result: toRefactorResult(raw),
-    undo: async (definitionRestored) =>
-      toRefactorResult(
-        await renameSymbol(projectId, {
+    undo: async (definitionRestored) => {
+      try {
+        const undone = await renameSymbol(projectId, {
           symbolKind,
           oldName: newName,
           newName: oldName,
-          continuesRename: true,
+          continues: isHalfDone ? 'repeat' : 'undo',
           ...(definitionRestored && { definitionAlreadyRenamed: true }),
-        }),
-      ),
+        });
+        isHalfDone = undone.warnings.length > 0;
+        return toRefactorResult(undone);
+      } catch (error) {
+        isHalfDone ||= isRenameInterrupted(error);
+        throw error;
+      }
+    },
   };
 }

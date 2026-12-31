@@ -55,6 +55,14 @@ The preview differs from that of an older source build:
 - Find usages, renaming a symbol and moving a file read titles, anchors and links as Asciidoctor does: in attribute
   values, in both branches of a condition, with the level offset and the attributes of the book. What only looks like a
   link, as in a listing, stays as it is. Of two titles with the same text, links follow the first.
+- Renaming an attribute changes the conditions that ask for it as well (`ifdef`, `ifndef`, `endif`, `ifeval`), and find
+  usages lists them. The page and the PDF are compared before anything is written: a rename that would change what they
+  show is refused, with the place, and one that changes an id or a name with a meaning of its own (`toc`) is asked about
+  first, as is one whose name has underscores that can be taken for emphasis (`my__name`). A name can now be changed to
+  one that stands only in conditions or in a default, after such a question. A rename that stopped at a file it could not
+  write can be repeated or taken back.
+- Moving a picture updates it in every branch of a condition, on the page and in the PDF, and in a chapter that only one
+  of the two has.
 - AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every
   level. An edit that names a section means the section they were shown.
 - The preview, the outline and the link checks of others show what somebody types after two seconds, also while that

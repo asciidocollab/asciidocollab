@@ -4,6 +4,7 @@ import type { DocumentAttributes } from './document-attributes';
 import type { DocumentPart, UnknownInclude } from './document-parts';
 import { FileOffsets, type FileOffset, type OpenPlace } from './file-offsets';
 import { FilePlaces } from './file-places';
+import type { FileStarts } from './file-starts';
 import type { Fence, FenceContext } from './line-grammar';
 import { placeOf, type Place, type TextLine } from './place';
 import type { SourceLine } from './source-line';
@@ -272,6 +273,8 @@ export interface DocumentStructure {
    * is only shown as it is written has none.
    */
   readonly levelOffsets: ReadonlyMap<string, number>;
+  /** How often each of these files was included before that, as a sample. */
+  readonly firstRepeats: ReadonlyMap<string, number>;
   /** Whether the page has a part before its first section, which has an id of its own. */
   readonly hasPreamble: boolean;
   /** Whether the page has a table of contents with the id the render gives it. */
@@ -426,8 +429,9 @@ export class StructureRecorder {
    *
    * @param document - The name of the document itself.
    * @param spent - What is used of the limits, which say whether places keep their values.
+   * @param starts - Told where the included files start, if anybody wants to know.
    */
-  constructor(private readonly document: string, private readonly spent: Spent) {
+  constructor(private readonly document: string, private readonly spent: Spent, readonly starts?: FileStarts) {
     this.places.goOnIn(document, 0);
   }
 
@@ -438,12 +442,13 @@ export class StructureRecorder {
    * @param lines - All of them.
    * @param repeat - How often it was included before.
    * @param include - The line of the directive.
-   * @param offset - The level offset there.
+   * @param attributes - What the parser sees there.
    */
-  open(file: string, lines: readonly SourceLine[], repeat: number, include: SourceLine, offset: number): void {
+  open(file: string, lines: readonly SourceLine[], repeat: number, include: SourceLine, attributes: DocumentAttributes): void {
     this.lineCount += lines.length;
     this.places.open(file, lines, repeat);
-    this.offsets.open(file, repeat, offset, include);
+    this.offsets.open(file, repeat, attributes.levelOffset, include);
+    this.starts?.open(file, repeat, attributes);
   }
 
   /**
@@ -483,7 +488,9 @@ export class StructureRecorder {
    * @param kind - What it is.
    */
   mark(line: SourceLine | undefined, kind: LineKind): void {
-    if (line !== undefined) this.places.mark(line, kind);
+    if (line === undefined) return;
+    this.places.mark(line, kind);
+    this.starts?.read(line, kind);
   }
 
   /**

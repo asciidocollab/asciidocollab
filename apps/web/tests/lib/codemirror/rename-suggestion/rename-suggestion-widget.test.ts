@@ -33,6 +33,13 @@ describe('RenameSuggestionWidget', () => {
     expect(dispatch.mock.calls[0][0].effects.is(applyRequestEffect)).toBe(true);
   });
 
+  test('is drawn again where usages may be missing by now', () => {
+    const data = { oldName: 'a', newName: 'b', kind: 'attribute', usageCount: 1, fileCount: 1, collision: false, revalidating: false, status: 'visible' } as const;
+    const [all, some] = [new RenameSuggestionWidget(data), new RenameSuggestionWidget({ ...data, mayHaveMore: true })];
+    expect([all.eq(some), some.eq(new RenameSuggestionWidget({ ...data, mayHaveMore: true }))]).toEqual([false, true]);
+    expect([all, some].map((widget) => texts(widget.toDOM(fakeView().view), '[data-testid="rename-suggestion-incomplete"]'))).toEqual([[], ['The project is too large to look at all of it, so some usages may be missing.']]);
+  });
+
   test('while revalidating, Apply is disabled and clicking it dispatches nothing', () => {
     const { view, dispatch } = fakeView();
     const widget = new RenameSuggestionWidget({

@@ -1,6 +1,6 @@
 // Tests for apps/web/src/lib/api/projects.ts
 import { API_BASE_URL } from '@/lib/api/base-url';
-import { setProjectMainFile, findSymbolUsages, renameSymbol, projectsApi } from '@/lib/api/projects';
+import { setProjectMainFile, findSymbolUsages, isRenameInterrupted, renameSymbol, projectsApi } from '@/lib/api/projects';
 
 const mockFetch = jest.fn();
 globalThis.fetch = mockFetch;
@@ -67,16 +67,16 @@ describe('setProjectMainFile', () => {
 describe('findSymbolUsages', () => {
   test('GETs the symbol-usages endpoint with the URL-encoded name and returns the usages', async () => {
     const usages = [{ fileNodeId: 'f1', path: 'a.adoc', kind: 'xref', range: { from: 1, to: 5 } }];
-    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ data: { usages } }) });
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ data: { usages, isComplete: true } }) });
     const result = await findSymbolUsages('p1', 'my id');
     const [url, options] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/projects/p1/symbol-usages?name=my%20id');
     expect(options.credentials).toBe('include');
-    expect(result).toEqual(usages);
+    expect(result).toEqual({ usages, isComplete: true });
   });
 
   test('appends the kind query param when a symbol kind is given', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ data: { usages: [] } }) });
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ data: { usages: [], isComplete: true } }) });
     await findSymbolUsages('p1', 'intro', 'attribute');
     const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('name=intro');
@@ -139,6 +139,14 @@ describe('renameSymbol', () => {
     await expect(
       renameSymbol('p1', { symbolKind: 'anchor', oldName: 'a', newName: 'b' }),
     ).rejects.toMatchObject({ status: 502, code: 'REFACTORING_ERROR', message: 'Rename failed: 502' });
+  });
+});
+
+describe('isRenameInterrupted', () => {
+  test.each([['RENAME_INTERRUPTED', true], ['INTERNAL_ERROR', false]])('tells whether some files have the new name already (%s)', async (code, isInterrupted) => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: () => Promise.resolve({ error: { code, message: 'no' } }) });
+    const error = await renameSymbol('p1', { symbolKind: 'anchor', oldName: 'a', newName: 'b' }).catch((error_: unknown) => error_);
+    expect(isRenameInterrupted(error)).toBe(isInterrupted);
   });
 });
 

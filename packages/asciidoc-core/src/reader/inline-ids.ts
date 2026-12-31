@@ -54,6 +54,9 @@ const MAY_HOLD_ID = /\[\[|\[[.#]|anchor:|\{set:|footnote|\bid *=/;
 /** Whether a line can have an anchor in it, set an attribute to one, or give the page notes, which have an id as well. */
 export const mayHoldIds = (text: string): boolean => MAY_HOLD_ID.test(text);
 
+/** Whether a line can have a cross reference in it, or anything that {@link mayHoldIds} looks for. */
+export const mayHoldLinks = (text: string): boolean => MAY_HOLD.test(text) || MAY_HOLD_ID.test(text);
+
 /** What the id of an anchor stands behind, and what it ends before. */
 const ANCHOR_OPENER = /\[\[|anchor:|\[#/g;
 const ANCHOR_ID_END = /[[\],]/g;

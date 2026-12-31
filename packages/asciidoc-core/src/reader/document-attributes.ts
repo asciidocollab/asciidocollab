@@ -52,6 +52,18 @@ interface ReplacingInLines {
   readonly pace?: Pace;
 }
 
+/** What holds at a place of a document, for each of those who ask for attributes there. */
+export interface FileViews {
+  /** What conditions, the targets of includes and block macros, attribute lists, entries and titles find. */
+  readonly parser: ReadonlyMap<string, string>;
+  /** What text finds when the page is written. */
+  readonly text: ReadonlyMap<string, string>;
+  /** What the text of list items, terms and plain cells finds, which Asciidoctor.js replaces ahead of all other text. */
+  readonly early: ReadonlyMap<string, string>;
+}
+
+/** What the text of a document starts with, where the lines above it are not read. */
+export type TextStart = Pick<FileViews, 'text' | 'early'>;
 /** By name, what some attributes are when others are not looked at; null for one that is unset. */
 type Changes = ReadonlyMap<string, string | null>;
 
@@ -161,6 +173,13 @@ const FREE_IN_A_CELL: ReadonlySet<string> = new Set(['compat-mode', 'doctype', '
 /** The names under which Asciidoctor keeps an attribute that has an older name. */
 const CURRENT_NAMES: ReadonlyMap<string, string> = new Map([['numbered', 'sectnums'], ['hardbreaks', 'hardbreaks-option']]);
 
+/**
+ * The name under which Asciidoctor keeps an attribute.
+ *
+ * @param name - The one it is written with, in small letters.
+ */
+export const currentNameOf = (name: string): string => CURRENT_NAMES.get(name) ?? name;
+
 /** What Asciidoctor sets in every document that has not set it from outside (`DEFAULT_ATTRIBUTES`, `document.js`). */
 const DEFAULTS: ReadonlyMap<string, string> = new Map([
   ['asciidoctor', ''], ['attribute-missing', 'skip'], ['attribute-undefined', 'drop-line'], ['prewrap', ''], ['sectids', ''], ['toc-placement', 'auto'],
@@ -206,7 +225,7 @@ export function readEntryName(written: string): { readonly name: string; readonl
  */
 export function readKeptName(written: string): { readonly name: string; readonly isUnset: boolean } {
   const { name, isUnset } = readEntryName(written);
-  return { name: CURRENT_NAMES.get(name) ?? name, isUnset };
+  return { name: currentNameOf(name), isUnset };
 }
 
 /** The name in a `{set:}` or a counter without the `!` that unsets it, which only the first of the two knows. */
@@ -354,14 +373,16 @@ export class DocumentAttributes implements ValuesInPdf {
    * @param given - What the render sets before the document. What Asciidoctor itself sets in every document is added.
    * @param locked - The names no entry of the document changes.
    * @param unset - The names of what is added that the file around this one has unset.
-   * @param answers - What is found in place of some attributes, as if the render had set or unset them for good.
+   * @param more - What else is known.
+   * @param more.answers - What is found in place of some attributes, as if the render had set or unset them for good.
+   * @param more.isPart - Whether it goes on in a document whose attributes were given, so that nothing is added.
    * @returns The attributes at the first line.
    */
-  static ofDocument(given: ReadonlyMap<string, string>, locked: ReadonlySet<string>, unset: ReadonlySet<string>, answers = NOTHING_ANSWERED): DocumentAttributes {
+  static ofDocument(given: ReadonlyMap<string, string>, locked: ReadonlySet<string>, unset: ReadonlySet<string>, { answers = NOTHING_ANSWERED, isPart = false }: { readonly answers?: AnswerSource; readonly isPart?: boolean } = {}): DocumentAttributes {
     const renamed = new Map([...given].map(([name, value]) => [CURRENT_NAMES.get(name) ?? name, value]));
     const isManPage = given.get('backend') === MAN_PAGE;
     if (isManPage) renamed.set('doctype', MAN_PAGE);
-    const values = new Map([...DEFAULTS, ...defaultsBeside(renamed), ...renamed]);
+    const values = new Map([...(isPart ? [] : [...DEFAULTS, ...defaultsBeside(renamed)]), ...renamed]);
     // An older name stays next to the current one only where the render locks it.
     for (const [name, value] of given) if (CURRENT_NAMES.has(name) && locked.has(name)) values.set(name, value);
     // What the render has unset is locked without a value, and is not there although Asciidoctor has one for it.
@@ -656,11 +677,12 @@ export class DocumentAttributes implements ValuesInPdf {
    *
    * @param counters - The attributes that keep its counters: for a cell, those the text around it sees.
    * @param ahead - What the render carries out before the text, where that is known.
+   * @param start - What it starts with instead in a file that is read without the lines above it.
    * @returns The copy, on which nothing done to these has an effect.
    */
-  forText(counters: DocumentAttributes | null, ahead: ValuesAhead | null): DocumentAttributes {
-    const text = this.forBody(counters, ahead !== null);
-    const early = this.forBody(counters?.copy() ?? null, ahead !== null);
+  forText(counters: DocumentAttributes | null, ahead: ValuesAhead | null, start: TextStart | null = null): DocumentAttributes {
+    const text = this.forBody(start?.text ?? null, counters, ahead !== null);
+    const early = this.forBody(start?.early ?? null, counters?.copy() ?? null, ahead !== null);
     text.earlyViews = { inTexts: early, inTitles: early.copy() };
     // Only the text of items and cells still has a `title` of the header.
     text.values.delete('title');
@@ -670,8 +692,9 @@ export class DocumentAttributes implements ValuesInPdf {
     return text;
   }
 
-  private forBody(counters: DocumentAttributes | null, isAhead: boolean): DocumentAttributes {
-    const text = new DocumentAttributes(this.values.copy(), this.locked, counters, this.answers);
+  /** Attributes for the text below the header: these, or others that come in their place. */
+  private forBody(given: ReadonlyMap<string, string> | null, counters: DocumentAttributes | null, isAhead: boolean): DocumentAttributes {
+    const text = new DocumentAttributes(given === null ? this.values.copy() : new AttributeValues(given), this.locked, counters, this.answers);
     text.isInHeader = false;
     text.body = { start: text.values.copy(), cells: text.values.copy(), set: new AttributeValues(), titles: new AttributeValues(), isAhead, hasChanged: false, inPdf: new AttributeValues() };
     return text;

@@ -149,6 +149,32 @@ describe('text no author would write', () => {
     expect(looked).toBeLessThan(5 * text.length);
   });
 
+  it('looks for the returns in a line once for all places in it', () => {
+    const looking = jest.spyOn(String.prototype, 'matchAll');
+    const uses = (count: number): number => {
+      looking.mockClear();
+      expect(read('{x} '.repeat(count)).markup.flatMap((text) => text.uses ?? [])).toHaveLength(count);
+      return looking.mock.calls.filter(([pattern]) => String(pattern) === String(/\r/g)).length;
+    };
+    const [few, many] = [uses(10), uses(1000)];
+    looking.mockRestore();
+    expect([few > 0, many]).toEqual([true, few]);
+  });
+
+  it('leaves out what is too much of the lines and uses of included files, if the host says how much that is', () => {
+    const files = { 'a.adoc': 'a {x} {y}\nb\n', 'b.adoc': '// tag::t[]\n{x}\n// end::t[]\nc\n' };
+    const outcomes = (text: string, mostTaken?: number): string[] => {
+      const { events, isLimited } = new DocumentReadings(text, { ...optionsFor({ files }), mostTaken }).read(new Map(), true);
+      return [...events.flatMap((event) => (event.type === 'include' ? [event.outcome] : [])), ...(isLimited ? ['limited'] : [])];
+    };
+    const text = 'include::a.adoc[]\n\ninclude::a.adoc[]\n\ninclude::b.adoc[tag=t]';
+    expect(outcomes(text)).toEqual(['read', 'read', 'read']);
+    // Two lines and two uses each time, and a line with one use.
+    expect(outcomes(text, 10)).toEqual(['read', 'read', 'read']);
+    expect(outcomes(text, 9)).toEqual(['read', 'read', 'unavailable', 'limited']);
+    expect(outcomes(text, 7)).toEqual(['read', 'unavailable', 'read', 'limited']);
+  });
+
   it('counts huge numbers in tables and indents as large ones', () => {
     expect(kindsOf('[cols="99999999*"]\n|===\n9999999*|a\n9999999.9999999+|b\n|===')).toHaveLength(5);
     expect(titlesOf('include::a.adoc[indent=99999999]\n\n== Below', { files: { 'a.adoc': 'x' } })).toEqual(['section 1 Below']);

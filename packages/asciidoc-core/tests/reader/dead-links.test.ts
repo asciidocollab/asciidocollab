@@ -78,8 +78,8 @@ describe('a cross reference that only the project can judge', () => {
 describe('the cross references that are asked for', () => {
   it('find what another setting numbers otherwise, or includes only without what fills the document', () => {
     expect(deadIn(`ifdef::x[]\n[[_same]]\na\n\n<<_same_2>>\nendif::[]\n\nifndef::x[]\n[[_other]]\nb\nendif::[]\n\n${'word\n\n'.repeat(100)}== Same`)).toEqual([]);
-    const files = { 'a.adoc': 'word\n'.repeat(10_000), 'b.adoc': '[[in-b]]x' };
-    // The blanks alone are too much. Below the last entry both settings go on in the same way.
+    const files = { 'a.adoc': 'word\n'.repeat(10_000), 'b.adoc': `[[in-b]]x\n\n// ${'y'.repeat(1_100_000)}` };
+    // With the blanks nothing is left for the last file. Below the last entry both settings go on in the same way.
     const text = `:width: 100\nifdef::x[]\n:width: 0\nendif::[]\n\n${'include::a.adoc[indent={width}]\n\n'.repeat(16)}:width!:\n\n${'word\n\n'.repeat(100)}include::b.adoc[]\n\n${'word\n\n'.repeat(100)}ifdef::x[]\n<<in-b>>\nendif::[]\n\n<<in-b>>`;
     expect(deadLinksOf(text, { files }).links.map(({ line }) => line)).toEqual([text.split('\n').length]);
   });

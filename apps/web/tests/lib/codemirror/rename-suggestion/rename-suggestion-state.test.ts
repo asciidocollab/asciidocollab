@@ -3,7 +3,7 @@
  */
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { renameSymbol as renameSymbolRequest, type RenameSymbolResult, type SymbolUsage } from '@/lib/api/projects';
+import { renameSymbol as renameSymbolRequest, type RenameSymbolKind, type RenameSymbolResult, type SymbolUsage } from '@/lib/api/projects';
 import { REFUSED_DURING_GIT_MESSAGE } from '@/lib/git/refused-during-git';
 import {
   renameSuggestion,
@@ -34,8 +34,14 @@ const u = (
   range: { from, to: from + 5 },
 });
 
+/** Finds the usages of a name, without a word about what it could not look at. */
+type SearchUsages = (projectId: string, name: string, kind?: RenameSymbolKind) => Promise<SymbolUsage[]>;
+
 /** find-usages: `edition` has a def in F + two xrefs in G; a name given via `collideFor` collides. */
-function makeConfig(overrides: Partial<RenameSuggestionConfig> = {}): {
+function makeConfig({ findSymbolUsages: found, isComplete = () => true, ...overrides }: Partial<Omit<RenameSuggestionConfig, 'findSymbolUsages'>> & {
+  findSymbolUsages?: SearchUsages;
+  isComplete?: (name: string) => boolean;
+} = {}): {
   config: RenameSuggestionConfig;
   findSymbolUsages: jest.Mock;
   renameSymbol: jest.Mock;
@@ -47,10 +53,11 @@ function makeConfig(overrides: Partial<RenameSuggestionConfig> = {}): {
   const renameSymbol = jest.fn(
     async (): Promise<RenameSymbolResult> => ({ rewrittenFiles: 1, updatedReferences: 2, warnings: [] }),
   );
+  const search: SearchUsages = found ?? findSymbolUsages;
   const config: RenameSuggestionConfig = {
     getProjectId: () => 'p1',
     getFileNodeId: () => 'F',
-    findSymbolUsages,
+    findSymbolUsages: async (...question) => ({ usages: await search(...question), isComplete: isComplete(question[1]) }),
     renameSymbol,
     settleMs: 2000,
     leaveMs: 5000,
@@ -97,6 +104,16 @@ describe('rename suggestion state machine', () => {
     expect(s?.fileCount).toBe(1);
     expect(findSymbolUsages).toHaveBeenCalledWith('p1', 'edition', 'attribute');
     expect(findSymbolUsages).toHaveBeenCalledWith('p1', 'release', 'attribute');
+    view.destroy();
+  });
+
+  test.each([['edition', true], ['release', true], ['colour', undefined]])('says that usages may be missing where the search for %s could not look at all of the project', async (name, mayHaveMore) => {
+    const { config } = makeConfig({ isComplete: (asked) => asked !== name });
+    const view = mount(':edition:\n', config);
+    beginRename(view);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(shown(view)?.mayHaveMore).toBe(mayHaveMore);
+    expect(view.dom.textContent?.includes('some usages may be missing')).toBe(mayHaveMore === true);
     view.destroy();
   });
 
@@ -440,7 +457,7 @@ describe('rename suggestion state machine', () => {
 
     view.dispatch({ effects: undoRequestEffect.of(null) });
     await flush();
-    expect(renameSymbol).toHaveBeenLastCalledWith('p1', { symbolKind: 'attribute', oldName: 'release', newName: 'edition', continuesRename: true });
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', { symbolKind: 'attribute', oldName: 'release', newName: 'edition', continues: 'undo' });
     expect(shown(view)).toBeNull();
     view.destroy();
   });
@@ -774,7 +791,7 @@ describe('applying an offer the editor has moved on from', () => {
 
 const widget = () => document.querySelector('[data-testid="rename-suggestion"]');
 const failureText = () => document.querySelector('[data-testid="rename-suggestion-failure"]')?.textContent;
-const press = async (name: 'apply' | 'undo' | 'dismiss') => {
+const press = async (name: 'apply' | 'confirm' | 'undo' | 'dismiss') => {
   document.querySelector<HTMLButtonElement>(`[data-testid="rename-suggestion-${name}"]`)!.click();
   await flush();
 };
@@ -810,7 +827,7 @@ describe('a rename the server does not carry out', () => {
   /** Opens the offer `edition → release` in an editor whose renames go through the real request. */
   async function openOffer(
     document_ = ':edition:\n\nbody text here\n',
-    overrides: Partial<RenameSuggestionConfig> = {},
+    overrides: Parameters<typeof makeConfig>[0] = {},
   ): Promise<EditorView> {
     const { config } = makeConfig({ renameSymbol: renameSymbolRequest, refreshMs: 100, ...overrides });
     const view = mount(document_, config);
@@ -1009,7 +1026,7 @@ const answer = (rewrittenFiles: number, ...warnings: string[]): RenameSymbolResu
 const leftTexts = () => [...document.querySelectorAll('[data-testid="rename-suggestion-left"] li')].map((item) => item.textContent);
 
 /** Opens the offer `edition → release` with the server's answers to come, in order. */
-async function openOffer(answers: Array<RenameSymbolResult | Error>, overrides: Partial<RenameSuggestionConfig> = {}) {
+async function openOffer(answers: Array<RenameSymbolResult | Error>, overrides: Parameters<typeof makeConfig>[0] = {}) {
   const renameSymbol = jest.fn(async (): Promise<RenameSymbolResult> => {
     const next = answers.shift();
     if (next === undefined) throw new Error('no answer prepared');
@@ -1025,6 +1042,81 @@ async function openOffer(answers: Array<RenameSymbolResult | Error>, overrides: 
 }
 /** The collaboration server puts the old name back into the open document. */
 const definitionComesBack = (view: EditorView) => view.dispatch({ changes: { from: 1, to: 8, insert: 'edition' } });
+
+const questionText = () => document.querySelector('[data-testid="rename-suggestion-question"]')?.textContent;
+const interrupted = () => Object.assign(new Error('The rename stopped before it reached every file'), { status: 500, code: 'RENAME_INTERRUPTED' });
+
+describe('a rename the author has to agree to first', () => {
+  const QUESTION = '"release" is used already, in the condition in book.adoc, line 12. Rename anyway?';
+  const asked: RenameSymbolResult = { ...answer(0), question: QUESTION };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  test('shows the question until they say yes, wherever the cursor goes', async () => {
+    const { view, renameSymbol } = await openOffer([asked, answer(2)]);
+    await press('apply');
+    expect(questionText()).toBe(QUESTION);
+    expect(document.querySelector('[data-testid="rename-suggestion-apply"]')).toBeNull();
+    view.dispatch({ selection: { anchor: 25 } });
+    view.dispatch({ effects: contentChangedRefreshEffect.of(null) });
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(questionText()).toBe(QUESTION);
+
+    await press('confirm');
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', expect.objectContaining({ oldName: 'edition', newName: 'release', confirmed: QUESTION }));
+    expect(shown(view)?.status).toBe('applied');
+    expect(questionText()).toBeUndefined();
+    view.destroy();
+  });
+
+  test('takes the keyboard focus off the button, so that the same key does not answer', async () => {
+    const { view } = await openOffer([asked]);
+    document.querySelector<HTMLButtonElement>('[data-testid="rename-suggestion-apply"]')!.focus();
+    await press('apply');
+    expect(document.activeElement).toBe(widget());
+    view.destroy();
+  });
+
+  test('takes the question back once they type another name', async () => {
+    const { view, renameSymbol } = await openOffer([asked, answer(2)]);
+    await press('apply');
+    view.dispatch({ changes: { from: 8, to: 8, insert: 's' }, selection: { anchor: 9 } });
+    expect(questionText()).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(2000);
+    await press('apply');
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', expect.not.objectContaining({ confirmed: expect.anything() }));
+    view.destroy();
+  });
+
+  test('shows why it was refused after all in place of the question', async () => {
+    const { view } = await openOffer([asked, new TypeError('Failed to fetch')]);
+    await press('apply');
+    await press('confirm');
+    expect(questionText()).toBeUndefined();
+    expect(failureText()).toContain('could not be reached');
+    view.destroy();
+  });
+
+  test('says that it continues one that stopped after some files, but not under another name', async () => {
+    const { view, renameSymbol } = await openOffer([interrupted(), interrupted(), answer(2)]);
+    await press('apply');
+    expect(failureText()).toBe('The references could not be renamed. Try again in a moment.');
+    view.dispatch({ effects: contentChangedRefreshEffect.of(null) });
+    await jest.advanceTimersByTimeAsync(100);
+    await press('apply');
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', expect.objectContaining({ continues: 'repeat' }));
+    view.dispatch({ changes: { from: 8, to: 8, insert: 's' }, selection: { anchor: 9 } });
+    await jest.advanceTimersByTimeAsync(2000);
+    await press('apply');
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', expect.not.objectContaining({ continues: expect.anything() }));
+    view.destroy();
+  });
+});
 
 describe('a rename that left some places unchanged', () => {
   const TYPING = '1 place in chapters/01-welcome.adoc was left unchanged: someone was typing there.';
@@ -1149,7 +1241,7 @@ describe('a rename that left some places unchanged', () => {
     expect(failureText()).toBe('The undo could not be completed.');
     expect(leftTexts()).toEqual([UNCONFIRMED]);
     await press('undo');
-    expect(renameSymbol).toHaveBeenLastCalledWith('p1', { symbolKind: 'attribute', oldName: 'release', newName: 'edition', continuesRename: true });
+    expect(renameSymbol).toHaveBeenLastCalledWith('p1', { symbolKind: 'attribute', oldName: 'release', newName: 'edition', continues: 'repeat' });
     expect(shown(view)).toBeNull();
     view.destroy();
   });

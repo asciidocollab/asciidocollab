@@ -1,5 +1,8 @@
 import type { ConditionAnswers } from './conditions';
+import type { TextStart } from './document-attributes';
+import type { DocumentPart } from './document-parts';
 import type { IncludeResolver } from './preprocessor';
+import type { FileLines } from './source-line';
 import type { DocumentStructure } from './structure';
 
 /** One reading of a document. */
@@ -57,6 +60,25 @@ export interface ReadOptions {
    * only the conditions that ask for a name find them, and `{name}` is what the document says.
    */
   readonly answersAreAttributes?: boolean;
+  /**
+   * What the text of a file starts with that others include and that is read alone. The `attributes` are then all that
+   * conditions find at its top, without those every document starts with.
+   */
+  readonly startInText?: TextStart;
+  /**
+   * Given where nobody asks for what stands in the included files: they are then read only for what they do to the lines
+   * below them, without most of their plain text. It keeps the lines of these files for all documents that are read so.
+   */
+  readonly onlyEffects?: FileLines;
+  /**
+   * Takes out of each part of the document what nobody will ask for, so that it is not kept.
+   *
+   * @param part - What was found in it.
+   * @returns What is to be kept.
+   */
+  readonly keep?: (part: DocumentPart) => DocumentPart;
+  /** How many lines of included files and uses of attributes there may be. Files that come behind that are left out; the render has no such limit. */
+  readonly mostTaken?: number;
   /** Readings of the same text with the same options. */
   readonly known?: KnownReadings;
 }

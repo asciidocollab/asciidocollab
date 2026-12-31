@@ -6,12 +6,11 @@ import { CollaborativeContentEditor } from '../../ports/storage/collaborative-co
 import { TextEdit } from '../../text/carry-over';
 import { textVersion } from '../../text/text-version';
 import { LiveContentDeps, ResolvedFileContent, resolveFileContents } from './live-content';
-import { FoundPlaces, editsOfSameText } from './same-text-places';
 
 /**
  * How often a file that changes under a rewrite is scanned. A round takes a few milliseconds, less than
- * people pause between two keys. In a file that never rests, the last round has the places moved along
- * with what was typed since that scan.
+ * people pause between two keys, and in a book of a thousand files about a hundred. In a file that never
+ * rests, the last round has the places moved along with what was typed since that scan.
  */
 const MAX_ROUNDS = 5;
 
@@ -29,15 +28,15 @@ export interface FileToRewrite {
   readonly node: FileNode;
   /** What the scan read. */
   readonly scanned: ResolvedFileContent;
-  /** The places the scan found. */
-  readonly places: FoundPlaces;
+  /** The places the scan found, and what to write there. */
+  readonly edits: readonly TextEdit[];
   /**
    * Scans another text of the same file.
    *
    * @param content - The text, with `\n` line breaks.
    * @returns The places to change in it.
    */
-  readonly scan: (content: string) => Promise<FoundPlaces>;
+  readonly scan: (content: string) => Promise<readonly TextEdit[]>;
 }
 
 /** What became of a file: rewritten in so many places, or left as it is. */
@@ -108,17 +107,15 @@ export async function rewriteFile(deps: RewriteFileDeps, projectId: ProjectId, f
 }
 
 async function rewriteInRounds(deps: RewriteFileDeps, projectId: ProjectId, file: FileToRewrite): Promise<FileRewriteOutcome> {
-  const placesIn = ({ content, document }: ResolvedFileContent, places: FoundPlaces): TextEdit[] =>
-    inOrder(document && deps.collaborativeContentEditor ? [...places.edits, ...editsOfSameText(content, places)] : places.edits);
   let current = file.scanned;
-  let edits = placesIn(current, file.places);
+  let edits = inOrder(file.edits);
   const found = edits.length;
   const rewritten = (typedIn = 0): FileRewriteOutcome =>
     edits.length === typedIn
       ? { kind: 'left', reason: typedIn === 0 ? 'someone changed the text meanwhile, and no place to rewrite is left in it' : 'someone was typing in every place to rewrite' }
       : { kind: 'rewritten', places: edits.length - typedIn, gone: Math.max(typedIn, found - edits.length + typedIn), typedIn };
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
-    if (round > 1) edits = placesIn(current, await file.scan(current.content));
+    if (round > 1) edits = inOrder(await file.scan(current.content));
     if (edits.length === 0) return rewritten();
 
     if (current.document && deps.collaborativeContentEditor) {

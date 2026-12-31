@@ -1,18 +1,20 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import type { ValuesAhead } from './document-attributes';
+import type { FileViews, ValuesAhead } from './document-attributes';
 import { DocumentText } from './document-text';
-import { usesInEverySetting, type UsesByFile } from './found-uses';
-import type { Until } from './mark';
+import { FileStarts } from './file-starts';
+import { usesInEverySetting, type UseQuestion, type UsesByFile } from './found-uses';
+import { isAtOrBehind, type Until } from './mark';
 import { deadLinksInSteps, type DeadLinks, type IsNamed } from './dead-links';
 import { FileTexts, idsOfReading, type IdsOfReading } from './ids-of-reading';
 import { JudgedDocument, type OwnReadings } from './own-readings';
 import { canServe, isAnsweredAgain, readPiecesInSteps, structureOf, type ReadPieces } from './pieces';
-import type { AskedInclude } from './piece-run';
+import { runOn, type AskedInclude, type Piece } from './piece-run';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { KnownReadings, Reading, ReadOptions } from './read-options';
 import { keyOf } from './read-structure';
 import { skipsFrontMatter } from './reading-run';
 import type { KnownSteps } from './setting-readings';
+import { ASKED_FOR_ID, nothingSpent } from './spent';
 import { inOneGo } from './steps';
 
 const NOTHING_FOUND: IncludeResolver = () => 'unavailable';
@@ -23,7 +25,8 @@ const isSameSet = (one: ReadonlySet<string> = new Set(), other: ReadonlySet<stri
 
 /** Whether two documents start in the same way, so that the pieces of one can be right in the other. */
 const startsAs = (one: ReadOptions, other: ReadOptions): boolean =>
-  one.file === other.file && (one.start ?? 'document') === (other.start ?? 'document') && isSameMap(one.attributes, other.attributes) && isSameSet(one.unset, other.unset) && isSameSet(one.locked, other.locked);
+  one.file === other.file && one.keep === other.keep && one.mostTaken === other.mostTaken && one.onlyEffects === other.onlyEffects && (one.start ?? 'document') === (other.start ?? 'document') && isSameMap(one.attributes, other.attributes) && isSameSet(one.unset, other.unset) && isSameSet(one.locked, other.locked)
+  && (one.startInText === undefined) === (other.startInText === undefined) && isSameMap(one.startInText?.text, other.startInText?.text) && isSameMap(one.startInText?.early, other.startInText?.early);
 
 /** How many lines are kept, or as much of what takes as much memory. Readings have most of their pieces in common, so that a line that was not read for one counts a tenth. */
 const MAX_LINES_KEPT = 400_000;
@@ -36,6 +39,15 @@ const MAX_JUDGED = 2;
 interface KnownReading {
   readonly pieces: ReadPieces;
   readonly reading: Reading;
+}
+
+/** The number of the piece that includes a file where it is more than a sample for the first time, for all files. */
+function firstIncludesIn(pieces: readonly Piece[], repeats: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  const first = new Map<string, number>();
+  for (const [index, { found }] of pieces.entries()) {
+    for (const event of found.events) if (event.type === 'include' && event.file !== null && event.repeat === repeats.get(event.file)) first.set(event.file, index);
+  }
+  return first;
 }
 
 const costOf = ({ pieces, reading: { lineCount, work } }: KnownReading): number => (pieces.linesRead + lineCount * COST_OF_SHARED_LINE) * (work / Math.max(1, lineCount));
@@ -64,6 +76,10 @@ export class DocumentReadings implements KnownReadings {
   private readonly pieces = new WeakMap<Reading, ReadPieces>();
   /** By reading, what was found in it. */
   private readonly ids = new WeakMap<Reading, IdsOfReading>();
+  /** The number of the piece that includes each file first, by what a reading was put together from. */
+  private readonly including = new WeakMap<ReadPieces, ReadonlyMap<string, number>>();
+  /** Where the files start that the piece includes which was asked for last. */
+  private started: { readonly piece: Piece; readonly starts: FileStarts } | null = null;
   private readonly fileTexts: FileTexts;
   private readonly text: DocumentText;
   /** By answers, what the last complete reading has found that the render carries out before the text. */
@@ -77,7 +93,7 @@ export class DocumentReadings implements KnownReadings {
    * @param options - What it is read with.
    * @param before - The readings of an older text, whose pieces are used again.
    */
-  constructor(private readonly content: string, options: ReadOptions, before: DocumentReadings | null = null) {
+  constructor(readonly content: string, options: ReadOptions, before: DocumentReadings | null = null) {
     const { file } = options;
     const isLike = before !== null && startsAs(before.options, options);
     this.older = isLike ? before.latest() : new Map();
@@ -174,7 +190,7 @@ export class DocumentReadings implements KnownReadings {
     if (known !== undefined) return known;
     const others = [near === null ? undefined : this.pieces.get(near), this.older.get(key), ...[...this.known.values()].map(({ pieces }) => pieces), ...this.older.values()];
     const before = others.find((other) => other && canServe(other, until)) ?? null;
-    const pieces = yield* readPiecesInSteps(this.text, { ...this.options, answers, answersAreAttributes: areAttributes }, before, { until, ahead: this.left.get(whole) });
+    const pieces = yield* readPiecesInSteps(this.text, { ...this.options, answers, answersAreAttributes: areAttributes }, before, { until, ahead: this.left.get(whole), keep: this.options.keep });
     this.linesOfReadings += pieces.linesRead;
     if (until === null) this.left.set(whole, pieces.ahead);
     const made = { pieces, reading: { ...structureOf(pieces), answers } };
@@ -245,17 +261,52 @@ export class DocumentReadings implements KnownReadings {
   }
 
   /**
-   * Finds what all files of the document define and use in every setting of its conditions, for a change that has to
+   * Finds what the files of the document define and use in every setting of its conditions, for a change that has to
    * reach all of it.
    *
+   * @param isWanted - Whether somebody asks for the uses in a file; for those in all files without it.
+   * @param question - Which uses are looked for; all without it.
    * @returns Each place once, by its file. Between two steps something else may run.
    */
-  usesInEverySettingInSteps(): Generator<void, UsesByFile> {
-    const { file, answers } = this.options;
+  usesInEverySettingInSteps(isWanted?: (file: string) => boolean, question?: UseQuestion): Generator<void, UsesByFile> {
+    const { file, answers, attributes } = this.options;
     return usesInEverySetting({
-      file, answers, texts: this.contents,
+      file, answers, attributes, isWanted, question, texts: this.contents,
       read: (told, near) => this.readInSteps(told, true, null, near), piecesOf: (reading) => this.piecesOf(reading),
     });
+  }
+
+  /**
+   * Finds the attributes with which an included file starts. That takes one more look at the lines around its include,
+   * which serves all files that are included there.
+   *
+   * @param file - What the document includes.
+   * @returns What holds at its first line where it is included first, or null where the document does not include it or
+   *   only shows it as a sample.
+   */
+  startOf(file: string): FileViews | null {
+    const reading = this.read(this.options.answers ?? NO_ANSWERS, true);
+    const read = this.piecesOf(reading);
+    const { pieces } = read;
+    const including = this.including.get(read) ?? firstIncludesIn(pieces, reading.firstRepeats);
+    this.including.set(read, including);
+    const index = including.get(file);
+    if (index === undefined) return null;
+    const piece = pieces[index];
+    if (this.started?.piece !== piece) this.started = { piece, starts: this.startsIn(piece, pieces.at(index + 1) ?? null, read, reading.firstRepeats) };
+    return this.started.starts.of(file);
+  }
+
+  /** Reads a piece again, to see where the files start that it includes. */
+  private startsIn({ start, looked }: Piece, next: Piece | null, { answers, answersAreAttributes, ahead }: ReadPieces, repeats: ReadonlyMap<string, number>): FileStarts {
+    const starts = new FileStarts(repeats);
+    const end = next?.start ?? null;
+    const { linesRead } = inOneGo(runOn<'read'>(this.text, { ...this.options, answers, answersAreAttributes }, {
+      start, starts, spent: { ...nothingSpent(), ids: looked.has(ASKED_FOR_ID.later) ? 1 : 0 }, ahead, isWhole: false, keep: (part) => part, add: () => {},
+      stopAt: (place) => (end !== null && isAtOrBehind(place, end) ? 'read' : null),
+    }));
+    this.linesOfReadings += linesRead;
+    return starts;
   }
 
   /**

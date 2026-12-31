@@ -48,7 +48,7 @@ describe('a rename suggestion for a title whose id is found later, or changed el
         ...(linked.includes(name) ? [{ fileNodeId: 'other', path: 'other.adoc', kind: 'xref', range: { from: 5, to: 15 } }] : []),
       ]);
     const renameSymbol = jest.fn(async () => ({ rewrittenFiles: 1, updatedReferences: 1, warnings: [] }));
-    const suggestions = renameSuggestion({ getProjectId: () => 'project', getFileNodeId: () => 'open', findSymbolUsages, renameSymbol, settleMs: SETTLE_MS });
+    const suggestions = renameSuggestion({ getProjectId: () => 'project', getFileNodeId: () => 'open', findSymbolUsages: async (project, name) => ({ usages: await findSymbolUsages(project, name), isComplete: true }), renameSymbol, settleMs: SETTLE_MS });
     const shared = new Y.Doc();
     const sharedText = shared.getText(COLLAB_YTEXT_KEY);
     sharedText.insert(0, text);

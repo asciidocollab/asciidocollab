@@ -13,6 +13,9 @@ export const setSuggestionEffect = StateEffect.define<RenameSuggestion | null>()
 /** The widget's Apply button was pressed. The plugin performs the async rewrite. */
 export const applyRequestEffect = StateEffect.define<null>();
 
+/** The widget's "Rename anyway" button was pressed: the author says yes to the question the rename was answered with. */
+export const confirmRequestEffect = StateEffect.define<null>();
+
 /** The widget's Dismiss button was pressed. */
 export const dismissRequestEffect = StateEffect.define<null>();
 

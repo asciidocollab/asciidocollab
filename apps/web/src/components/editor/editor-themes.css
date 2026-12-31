@@ -62,7 +62,11 @@
   flex-wrap: wrap;
   border-color: hsl(var(--destructive) / 0.55);
 }
-.asciidoc-editor .cm-ad-rename-suggestion-failure {
+.asciidoc-editor .cm-ad-rename-suggestion[data-asked='true'] {
+  flex-wrap: wrap;
+  border-color: hsl(var(--warning) / 0.55);
+}
+.asciidoc-editor .cm-ad-rename-suggestion-reason {
   flex: 1 0 100%;
   white-space: normal;
   font-weight: 600;

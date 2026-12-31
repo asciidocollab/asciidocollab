@@ -1,4 +1,4 @@
-import { DocumentReadings, type FoundUse } from '../../src/reader';
+import { DocumentReadings, onlyUses, type FoundUse } from '../../src/reader';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';
 
@@ -34,6 +34,11 @@ describe('what a document defines and uses', () => {
       'definition x: :x: a \\\n  {y}', 'reference y: {y}', 'definition z: :!z:', 'reference x: {x}', 'definition v: {set:v:1}', 'definition n: {counter:n}',
       'image a.png: image::a.png[]', 'image c.png: image:c.png[{x}]', 'reference x: {x}', 'condition x: ifdef::x,y[]', 'condition y: ifdef::x,y[]',
     ]);
+  });
+
+  it('is found in the files alone that somebody asks for', () => {
+    const readings = new DocumentReadings('{x}\n\ninclude::a.adoc[]\n\ninclude::b.adoc[]', optionsFor({ files: { 'a.adoc': '{y}\n\nifdef::z[{y}]', 'b.adoc': '{y}' } }));
+    expect([...inOneGo(readings.usesInEverySettingInSteps((file) => file === 'a.adoc'))].map(([file, uses]) => [file, uses.map(({ name }) => name)])).toEqual([['a.adoc', ['y', 'z', 'y']]]);
   });
 
   it('has the value that stands there', () => {
@@ -108,6 +113,39 @@ include::a.adoc[{x} \| {y}]
   });
 });
 
+/** What is on the page for the links to it, and where these lead. */
+const idsIn = (readings: DocumentReadings) => readings.idsOf(readings.read(new Map(), true));
+
+/** Of each text that is left, whether it is shown, how many lines it has and how many uses. */
+const markupKept = (text: string): unknown[] =>
+  new DocumentReadings(text, { ...optionsFor(), keep: onlyUses }).read(new Map(), true).markup.map(({ isShown, lines, uses = [] }) => [isShown, lines.length, uses.length]);
+
+describe('a document of which only the uses are kept', () => {
+  const FILES = { 'a.adoc': 'plain\n\n{x} {y}\n\n{x}\n\nmore {z}\n' };
+  const TEXT = [
+    '= T {x}', ':x: 1', '', 'include::a.adoc[]', '', 'plain', '', '{x} image:a.png[]', '', 'image:b.png[]', '', '[[i]]b', '', 'see <<i>> and {x}', '', '////', '{x}', '////', '', 'ifdef::o[]', '{y}', '', 'image::{x}.png[]', 'endif::[]',
+    '', '.{set:v:1}', '[subs=-attributes]', '{x}', '', '{gone} {set:x!}', '', '{x}', '', '|===', 'a|{x}', '', '{y}', '|===', '', '{v}',
+  ].join('\n');
+
+  it('has them all as before, and the same ids and links', () => {
+    const [all, kept] = [undefined, onlyUses].map((keep) => new DocumentReadings(TEXT, { ...optionsFor({ files: FILES }), keep }));
+    expect([...inOneGo(kept.usesInEverySettingInSteps())]).toEqual([...inOneGo(all.usesInEverySettingInSteps())]);
+    expect(idsIn(kept)).toEqual(idsIn(all));
+  });
+
+  it('keeps no line without one, and one text for all that have nothing else', () => {
+    expect(markupKept('{x}\n\nplain\n\n{x} {x}\n\n<<a>> {x}\n\n{x}\n\n[subs=-attributes]\nplain')).toEqual([[true, 0, 3], [true, 1, 1], [true, 0, 1]]);
+    expect(markupKept('{x}\n\n{set:y!}\n\n{x}')).toHaveLength(3);
+  });
+
+  it('is read anew where another one was kept whole', () => {
+    const whole = new DocumentReadings('a\n', optionsFor());
+    const read = whole.read(new Map(), true);
+    const kept = new DocumentReadings('a\n', { ...optionsFor(), keep: onlyUses }, whole);
+    expect([read.markup.length, kept.read(new Map(), true).markup.length]).toEqual([1, 0]);
+  });
+});
+
 describe('an image in a text', () => {
   it.each([
     ['image:a.png[b\nc] image:d e.png[]', ['image a.png: image:a.png[b', 'image d e.png: image:d e.png[]']],
@@ -155,11 +193,42 @@ describe('the folders of an image', () => {
     expect(foldersOf('ifdef::x[]\n:imagesdir: one\nendif::[]\n\nimage::a.png[]')).toEqual([[['', 'one'], ['', 'one']]]);
   });
 
-  it('are not mixed with those another format has', () => {
-    const text = 'ifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\nifdef::backend-html5[]\n:imagesdir: web\nendif::[]\n\nimage::a.png[]';
-    expect(foldersOf(text, { attributes: { 'backend-html5': '', 'basebackend-html': '' } })).toEqual([[['web', ''], ['web', 'print', '']]]);
-    // Of a format of its own nobody knows that no page has it.
-    expect(foldersOf(text, { attributes: { 'backend-html5': '' } })).toEqual([[['web', 'print', ''], ['web', 'print', '']]]);
+  describe('where the format decides', () => {
+    const page = { attributes: { backend: 'html5', 'backend-html5': '', 'basebackend-html': '' } };
+    const print = 'ifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\n';
+
+    it.each([
+      ['two formats set a folder', `${print}ifdef::backend-html5[]\n:imagesdir: web\nendif::[]\n\nimage::a.png[]`, [['web'], ['web', 'print']]],
+      ['only the page has the image', `${print}\nifdef::backend-html5[]\nimage::a.png[]\nendif::[]`, [[''], ['']]],
+      ['only the PDF has it', `${print}\nifndef::backend-html5[]\nimage::a.png[]\nendif::[]`, [[], ['print']]],
+      ['both are based on HTML', `ifdef::basebackend-html[]\n:imagesdir: one\nendif::[]\n${print}\nimage::a.png[]`, [['one'], ['one', 'print']]],
+      ['the value is compared', 'ifeval::["{backend}" == "pdf"]\n:imagesdir: print\nendif::[]\n\nifeval::["{backend}" == "html5"]\nimage::a.png[]\nendif::[]', [[''], ['']]],
+      ['a format of neither has it', 'ifdef::backend-docbook5[]\n:imagesdir: one\nendif::[]\n\nimage::a.png[]', [[''], ['']]],
+      ['another attribute decides as well', `ifdef::x[]\n:imagesdir: one\nendif::[]\n${print}\nimage::a.png[]`, [['', 'one'], ['', 'print', 'one']]],
+    ])('are those of the two renders: %s', (_, text, folders) => {
+      expect(foldersOf(text, page).map((found) => JSON.stringify(found))).toEqual([JSON.stringify(folders)]);
+    });
+
+    it('are all that some format has where nobody says which one the document is read for', () => {
+      expect(foldersOf(`${print}\nimage::a.png[]`)).toEqual([[['', 'print'], ['', 'print']]]);
+    });
+  });
+
+  it.each([
+    ['of which only a part is taken, where too much is looked through for that', { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}`, 'b.adoc': '\nimage::b.png[]' }, 'include::a.adoc[tag=t]\n'.repeat(67), true],
+    ['of which there are too many, as the render leaves them out as well', { 'a.adoc': 'x', 'b.adoc': '\nimage::b.png[]' }, 'include::a.adoc[]\n'.repeat(9999), undefined],
+    ['that is too long, as the render leaves it out as well', { 'a.adoc': `:imagesdir: one\n// ${'x'.repeat(17_000_000)}`, 'b.adoc': '\nimage::b.png[]' }, '', undefined],
+  ])('may be others below a file %s: %#', (_, files, includes, isUnsure) => {
+    const text = `image::a.png[]\n\n${includes}include::b.adoc[]\n\n${'include::a.adoc[tag=t]\n'.repeat(3)}include::a.adoc[]\n\nimage::c.png[]`;
+    const images = [...inEverySetting(text, { files }).values()].flat().filter(({ kind }) => kind === 'image');
+    expect(images.map((image) => [image.name, image.isUnsure, [...(image.folders?.html ?? [])]])).toEqual([['a.png', undefined, ['']], ['c.png', isUnsure, ['']], ['b.png', undefined, ['']]]);
+    expect(usesOf('include::gone.adoc[]\n\nimage::a.png[]')[1].isUnsure).toBeUndefined();
+  });
+
+  it('may be others where that is so with one setting of the conditions', () => {
+    const files = { 'a.adoc': `// tag::t[]\n// end::t[]\n${'x'.repeat(1_000_000)}` };
+    const text = `ifdef::x[]\n${'include::a.adoc[tag=t]\n'.repeat(68)}endif::[]\n\nimage::c.png[]`;
+    expect(usesOf(text, { files }).at(-1)).toMatchObject({ kind: 'image', isUnsure: true, folders: { html: new Set(['']) } });
   });
 
   it('are none for what is no image', () => {

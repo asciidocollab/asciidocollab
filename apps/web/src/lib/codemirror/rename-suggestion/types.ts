@@ -49,6 +49,8 @@ export interface RenameSuggestion {
   usageCount: number;
   /** Distinct files affected. */
   fileCount: number;
+  /** Set when the project is so large that not all of it was looked through, so that some occurrences may be missing. */
+  mayHaveMore?: boolean;
   /** Current lifecycle state. */
   status: RenameSuggestionStatus;
   /** True when the new name collides with an existing same-kind symbol → apply blocked. */
@@ -63,6 +65,10 @@ export interface RenameSuggestion {
   failure?: string;
   /** One sentence for each file with places that this failure left unchanged. */
   failureLeft?: readonly string[];
+  /** What the author has to say yes to before the rename is made. Absent when nothing is asked. */
+  question?: string;
+  /** Whether the last apply failed after it had reached some files. */
+  isInterrupted?: boolean;
   /**
    * One sentence for each file with places that the rename (or, on an undone one, the undo) left
    * unchanged, although it reached others. Absent when it reached them all.
@@ -78,6 +84,8 @@ export interface RefactorResult {
   rewrittenFiles: number;
   /** Warnings for occurrences that could not be safely rewritten (concurrent-edit / write conflict). */
   warnings: string[];
+  /** What the author has to say yes to first. Nothing was rewritten then. */
+  question?: string;
 }
 
 /**

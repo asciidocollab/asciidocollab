@@ -42,6 +42,20 @@ export type SandboxedPathResult =
     };
 
 /**
+ * Decodes the percent-encoded characters of a target.
+ *
+ * @param target - What a reference is written with.
+ * @returns The same, or the target as it is where an escape is malformed.
+ */
+export function decodedTarget(target: string): string {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return target;
+  }
+}
+
+/**
  * Resolve `target` (referenced from `fromPath`, a project-relative file path)
  * to a sandboxed project-relative path.
  *
@@ -53,13 +67,8 @@ export function resolveSandboxedPath(fromPath: string, target: string): Sandboxe
   // Decode percent-encoding first so `%2e%2e` (`..`) and `%2f` (`/`) cannot smuggle
   // traversal/scheme past the literal checks below — this is the single security
   // boundary, so it must be evaluated on the decoded form.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(target);
-  } catch {
-    decoded = target; // malformed escape — fall back to the raw form (still checked below)
-  }
-  const trimmed = decoded.trim();
+  // A malformed escape leaves the raw form, which is still checked below.
+  const trimmed = decodedTarget(target).trim();
   if (trimmed === '') return { ok: false, reason: 'empty' };
   // NUL/control chars (poison-null-byte) and a percent-escape that survived the single
   // decode (double-encoding, e.g. `%252e` → `%2e`) are rejected outright: the former can

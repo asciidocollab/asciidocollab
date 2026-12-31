@@ -320,7 +320,13 @@ const fakeEngine = new Proxy(
 );
 jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => fakeEngine }));
 
+jest.mock('@/lib/codemirror/rename-suggestion/rename-suggestion-state', () => {
+  const actual = jest.requireActual<typeof import('@/lib/codemirror/rename-suggestion/rename-suggestion-state')>('@/lib/codemirror/rename-suggestion/rename-suggestion-state');
+  return { ...actual, renameSuggestion: jest.fn(actual.renameSuggestion) };
+});
+
 // Import after mocks
+import { renameSuggestion } from '@/lib/codemirror/rename-suggestion/rename-suggestion-state';
 import { AsciiDocEditor } from '@/components/editor/asciidoc-editor';
 import { useEditorPreferences } from '@/hooks/use-editor-preferences';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
@@ -392,6 +398,18 @@ describe('AsciiDocEditor file drop', () => {
 });
 
 describe('AsciiDocEditor', () => {
+  test('looks for the usages of a name that is retyped on the server', async () => {
+    const usages = [{ fileNodeId: 'f2', path: 'b.adoc', kind: 'condition', range: { from: 1, to: 5 } }];
+    const fetchSpy = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: { usages, isComplete: true } }) }));
+    const originalFetch = globalThis.fetch;
+    Object.assign(globalThis, { fetch: fetchSpy });
+    render(<AsciiDocEditor content=":web: 1" canEdit projectId="p1" fileNodeId="f1" />);
+    const [config] = jest.mocked(renameSuggestion).mock.calls.at(-1)!;
+    expect(await config.findSymbolUsages('p1', 'web', 'attribute')).toEqual({ usages, isComplete: true });
+    expect(fetchSpy).toHaveBeenLastCalledWith(expect.stringContaining('/projects/p1/symbol-usages?name=web&kind=attribute'), expect.anything());
+    Object.assign(globalThis, { fetch: originalFetch });
+  });
+
   test('renders a CM6 editor element (not a <pre>) when given text content', () => {
     render(<AsciiDocEditor content="= Hello World\n\nSome text." canEdit={true} />);
     // Should have a CM6 editor element, not a <pre>

@@ -174,6 +174,19 @@ function filesBelow(includes: readonly IncludeEvent[], unknown: ReadonlyMap<stri
   return below;
 }
 
+/**
+ * Finds what stands below an include whose text is not known, which could have opened a block or set an attribute.
+ *
+ * @param structure - The reading.
+ * @returns For a file, the last line that no such include stands above.
+ */
+export function lastSureLines({ events }: DocumentStructure): (file: string) => number {
+  const includes = events.filter((event) => event.type === 'include');
+  const unknown = linesToTheUnknown(includes);
+  const below = filesBelow(includes, unknown);
+  return (file) => (below.has(file) ? 0 : (unknown.get(file) ?? Infinity));
+}
+
 /** What a line becomes the title of a section instead of, when the next one underlines it. */
 const TITLE_KINDS: ReadonlySet<LineKind> = new Set(['text', 'item', 'term', 'macro', 'verbatim', 'passthrough', 'fence']);
 
@@ -191,8 +204,7 @@ const UNSURE_KINDS: ReadonlySet<LineKind> = new Set(['skipped', 'too-deep', 'unr
  */
 export function unsureLines(structure: DocumentStructure, file: string): number[] {
   const includes = structure.events.filter((event) => event.type === 'include');
-  const unknown = linesToTheUnknown(includes);
-  const lastSure = filesBelow(includes, unknown).has(file) ? 0 : (unknown.get(file) ?? Infinity);
+  const lastSure = lastSureLines(structure)(file);
   const linesAbove = new Set(includes.flatMap(({ outcome, above }) => (outcome === 'unavailable' && above?.file === file ? [above.line] : [])));
   // A title is none any more when the include puts something between it and the line that underlines it.
   const underlined = new Set(structure.events.flatMap((event) => (event.type === 'heading' && event.isUnderlined && event.place.file === file ? [event.place.line] : [])));

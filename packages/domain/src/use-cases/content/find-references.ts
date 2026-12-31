@@ -6,19 +6,21 @@ import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { Logger } from '../../ports/observability/logger';
-import { Reference, TextRange, ProjectSymbol } from '../../types/asciidoc';
-import { definitionSymbols } from '@asciidocollab/asciidoc-core';
+import { TextRange, ProjectSymbol } from '../../types/asciidoc';
+import { definitionSymbols, placesOfAttributes, type FoundUse } from '@asciidocollab/asciidoc-core';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { stripLeadingSlash } from '../file-tree/reference-rewrite';
 import type { LiveContentDeps } from './live-content';
 import { scanProject, type ProjectScanDeps } from './project-ids';
+import { aboutId } from './project-question';
+import { isNamed, usesAttribute, xrefAnchorId } from './rename-symbol-rewrite';
 import type { RenderAttributesOf } from './project-render-options';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 
-/** The kind of a usage: a reference macro, or the symbol's own definition site. */
-export type UsageKind = Reference['kind'] | 'definition';
+/** The kind of a usage: a reference, a condition that asks for the attribute, or the symbol's own definition site. */
+export type UsageKind = 'xref' | 'attributeRef' | 'condition' | 'definition';
 
 /**
  * Which family of symbol to find: an id/anchor (matched by `[[id]]` definitions
@@ -33,7 +35,7 @@ export interface ReferenceUsage {
   fileNodeId: FileNodeId;
   /** The file's project-relative path (no leading slash). */
   path: string;
-  /** The kind of usage — a reference macro, or `definition` for the declaring `[[id]]`/`:attr:`/heading. */
+  /** The kind of usage: a reference, a `condition` (`ifdef::attr[]`), or `definition` for the declaring `[[id]]`/`:attr:`/`{set:attr:…}`/heading. */
   kind: UsageKind;
   /**
    * For a `definition` usage, which kind of definition it is — a derived section id, an explicit
@@ -47,16 +49,21 @@ export interface ReferenceUsage {
   range: TextRange;
 }
 
-/** The id part of an xref target, dropping any `file.adoc#` prefix and `,label` suffix. */
-function xrefAnchorId(target: string): string {
-  const hashIndex = target.indexOf('#');
-  return hashIndex === -1 ? target : target.slice(hashIndex + 1);
+/** All usages of a symbol, as far as somebody has looked for them. */
+export interface FoundUsages {
+  /** The usages, ascending by file then offset. */
+  readonly usages: readonly ReferenceUsage[];
+  /** False when the project is so large that some includes were left out, so that some usages may be missing. */
+  readonly isComplete: boolean;
 }
+
+/** Each use of an attribute as the kind of a usage. */
+const KINDS_OF_USE: Partial<Readonly<Record<FoundUse['kind'], UsageKind>>> = { reference: 'attributeRef', condition: 'condition' };
 
 /**
  * Project-wide find-usages for a section id, block anchor, or attribute
  * scans every AsciiDoc file in the project and returns each
- * `<<id>>` / `xref:…#id` / `{attr}` reference to the given name. RBAC is
+ * `<<id>>` / `xref:…#id` / `{attr}` reference to the given name, and each condition on it. RBAC is
  * enforced here (Constitution: authorization in use cases): a non-member is
  * denied before any content is read.
  */
@@ -100,46 +107,40 @@ export class FindReferencesUseCase {
     projectId: ProjectId,
     symbolName: string,
     symbolKind?: FindSymbolKind,
-  ): Promise<Result<ReferenceUsage[], DomainError>> {
+  ): Promise<Result<FoundUsages, DomainError>> {
     const member = await this.projectMemberRepo.findByCompositeKey(projectId, actorId);
     if (!member) {
       return { success: false, error: new PermissionDeniedError() };
     }
 
     const nodes = await this.fileNodeRepo.findByProjectId(projectId);
-    const { scanned, projectIds } = await scanProject(this.scanDeps(), projectId, nodes.toSorted((a, b) => a.path.value.localeCompare(b.path.value)));
+    const isAsked = usesAttribute(symbolName);
+    const { scanned, projectIds } = await scanProject(this.scanDeps(), projectId, nodes.toSorted((a, b) => a.path.value.localeCompare(b.path.value)), {
+      ...(symbolKind !== 'anchor' && { uses: { isAsked, placesIn: placesOfAttributes(isNamed(symbolName)) } }),
+      ...(symbolKind !== 'attribute' && { ids: [aboutId(symbolName, (target) => xrefAnchorId(target) === symbolName)] }),
+    });
 
-    const target = symbolName.toLowerCase();
     const usages: ReferenceUsage[] = [];
 
-    // The requested family is constant for the whole scan, so resolve it once up front.
-    const wantAnchor = symbolKind === undefined || symbolKind === 'anchor';
-    const wantAttribute = symbolKind === undefined || symbolKind === 'attribute';
-
     for (const { node } of scanned) {
-      const path = stripLeadingSlash(node.path.value);
-      const { symbols, references } = await projectIds.namesIn(node.id.value, symbolKind);
+      const place = { fileNodeId: node.id, path: stripLeadingSlash(node.path.value) };
       // Per-file matches, kept in document order so navigation lists read top-to-bottom.
       const inFile: ReferenceUsage[] = [];
-
-      // The defining `[[id]]` / `:attr:` / heading itself is a usage too, so a symbol that is declared
-      // but not (yet) referenced still shows up — otherwise find-usages reports "not found" for it.
-      // `definitionSymbols` is the single authority for what counts as a definition: it collapses the
-      // section/anchor namespace overlap (a heading's auto id is an anchor-family definition unless an
-      // explicit `[[id]]`/`[#id]` already declares that id).
-      for (const symbol of definitionSymbols([...symbols], symbolKind)) {
-        const defines =
-          (wantAnchor && (symbol.kind === 'anchor' || symbol.kind === 'section') && symbol.name === symbolName) ||
-          (wantAttribute && symbol.kind === 'attribute' && symbol.name.toLowerCase() === target);
-        if (defines) inFile.push({ fileNodeId: node.id, path, kind: 'definition', definitionKind: symbol.kind, range: symbol.range });
+      if (symbolKind !== 'attribute') {
+        const { symbols, references } = await projectIds.idsIn(node.id.value);
+        // The defining `[[id]]` / heading itself is a usage too, so a symbol that is declared but not (yet) referenced
+        // still shows up — otherwise find-usages reports "not found" for it.
+        // `definitionSymbols` is the single authority for what counts as a definition: it collapses the
+        // section/anchor namespace overlap (a heading's auto id is an anchor-family definition unless an
+        // explicit `[[id]]`/`[#id]` already declares that id).
+        for (const { kind, name, range } of definitionSymbols([...symbols], 'anchor')) if (name === symbolName) inFile.push({ ...place, kind: 'definition', definitionKind: kind, range });
+        for (const { target, range, leadsToFile } of references) if (!leadsToFile && xrefAnchorId(target) === symbolName) inFile.push({ ...place, kind: 'xref', range });
       }
-
-      for (const reference of references) {
-        const matches =
-          (wantAnchor && reference.kind === 'xref' && !reference.leadsToFile && xrefAnchorId(reference.target) === symbolName) ||
-          (wantAttribute && reference.kind === 'attributeRef' && reference.target.toLowerCase() === target);
-        if (matches) {
-          inFile.push({ fileNodeId: node.id, path, kind: reference.kind, range: reference.range });
+      if (symbolKind !== 'anchor') {
+        const uses = await projectIds.usesIn(node.id.value);
+        for (const use of uses.filter((each) => isAsked(each))) {
+          const kind = KINDS_OF_USE[use.kind] ?? 'definition';
+          inFile.push({ ...place, kind, ...(kind === 'definition' && { definitionKind: 'attribute' }), range: use.whole });
         }
       }
 
@@ -147,7 +148,7 @@ export class FindReferencesUseCase {
       for (const usage of inFile) usages.push(usage);
     }
 
-    return { success: true, value: usages };
+    return { success: true, value: { usages, isComplete: projectIds.isComplete } };
   }
 
   /** Assembles what {@link scanProject} reads from. */

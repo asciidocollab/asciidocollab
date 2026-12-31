@@ -1,6 +1,6 @@
 import { partsOf, selectNumberedLines, selectTaggedLines } from './include-selection';
 import { textOf, type ListedAttributes } from './attribute-list';
-import { BYTE_ORDER_MARK, FileLines, offsetIn, partOf, withoutTrailingBlanks, type SourceLine } from './source-line';
+import { BYTE_ORDER_MARK, FileLines, offsetIn, ownText, partOf, withoutTrailingBlanks, type SourceLine } from './source-line';
 
 /** Wider indents than anybody writes are cut, so that one number cannot fill the memory. */
 const MAX_INDENT = 100;
@@ -14,7 +14,7 @@ const countedLines = (content: string, file: string, files: FileLines): readonly
   const counted: SourceLine[] = [];
   for (const line of all) {
     const above = counted.at(-1);
-    if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: content.slice(above.from, line.from + line.text.length) };
+    if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: ownText(content.slice(above.from, line.from + line.text.length)) };
     else counted.push(line);
   }
   if (counted.at(-1)?.text === '') counted.pop();
@@ -97,4 +97,57 @@ export function includedLines(content: string, file: string, trims: boolean, att
   const width = Number.parseInt(indent, 10) || 0;
   // Asciidoctor.js stops with an error at an indent below 0, by which AsciiDoc leaves the lines as they are.
   return width < 0 ? lines : withIndent(lines, Math.min(MAX_INDENT, width));
+}
+
+/**
+ * A line that is text wherever it stands. It has no character that can start a macro, a reference, an anchor, a term or a
+ * cell, and none that joins it to the next line.
+ */
+const PLAIN = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{M} .'()\-/?*_#<>\u2010-\u2027]|, )*$/u;
+
+/** A number or letter that can start a list item. */
+const NUMBERED = /^\S+[.)] /;
+
+/** What can start a table whose cells have no mark of their own, or say that one is of that kind. */
+const DATA_TABLE = /[,:]===|format|separator|^\[.*\{/;
+
+/**
+ * Whether the plain lines below a line can be rows of a table, each of which counts.
+ *
+ * @param line - A line above them, however far.
+ */
+export const startsRows = ({ text }: SourceLine): boolean => DATA_TABLE.test(text);
+
+/** How many plain lines in a row are kept: the value of an entry above, two lines of a header, and the last of a paragraph. */
+const PLAIN_LINES_KEPT = 4;
+
+/** How many plain paragraphs in a row are kept: one can belong to the list item above, and the next one ends the list. */
+const PLAIN_PARAGRAPHS_KEPT = 2;
+
+/**
+ * Leaves out plain text that decides nothing about the lines below it.
+ *
+ * @param lines - The lines an include puts in its place.
+ * @returns All that can set an attribute, open or close something, or have an id, with a little of the text between. From
+ *   a table of data on they are all kept, and from an include on, as that file can start one.
+ */
+export function withoutPlainText(lines: readonly SourceLine[]): readonly SourceLine[] {
+  const kept: SourceLine[] = [];
+  let inARow = 0;
+  let paragraphs = 0;
+  for (const [index, line] of lines.entries()) {
+    if (startsRows(line) || line.text.startsWith('include::')) return [...kept, ...lines.slice(index)];
+    const isPlain = PLAIN.test(line.text) && !NUMBERED.test(line.text);
+    // The last line stays: what looks like a rule below it can underline it.
+    if (isPlain && inARow === PLAIN_LINES_KEPT) kept.pop();
+    kept.push(line);
+    if (isPlain) {
+      inARow = Math.min(PLAIN_LINES_KEPT, inARow + 1);
+      continue;
+    }
+    paragraphs = line.text === '' && inARow > 0 ? paragraphs + 1 : 0;
+    if (paragraphs > PLAIN_PARAGRAPHS_KEPT) kept.length -= inARow + 1;
+    inARow = 0;
+  }
+  return kept;
 }

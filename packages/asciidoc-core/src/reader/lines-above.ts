@@ -265,6 +265,7 @@ export class LinesAboveReader {
     if (stored === null) return;
     recorder.noteGrowth((stored.value?.length ?? 0) - value.length);
     above?.entries.push(stored);
+    recorder.starts?.wait(stored);
   }
 
   /**

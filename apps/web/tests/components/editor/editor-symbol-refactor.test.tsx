@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { EditorSymbolRefactor } from '@/components/editor/editor-symbol-refactor';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
-import type { SymbolUsage, RenameSymbolResult } from '@/lib/api/projects';
+import type { FoundSymbolUsages, SymbolUsage, RenameSymbolResult } from '@/lib/api/projects';
 import { pickOption } from '../../helpers/select';
 
 const USAGES: SymbolUsage[] = [
@@ -10,29 +10,26 @@ const USAGES: SymbolUsage[] = [
   { fileNodeId: 'f2', path: 'chapter.adoc', kind: 'xref', range: { from: 4, to: 12 } },
 ];
 
+/** An answer of the server with all usages there are. */
+const all = (usages: SymbolUsage[]): FoundSymbolUsages => ({ usages, isComplete: true });
+
 function setup(overrides: Partial<React.ComponentProps<typeof EditorSymbolRefactor>> = {}) {
-  const findUsages = jest.fn(async () => USAGES);
+  const findUsages = jest.fn(async () => all(USAGES));
   const renameSymbol = jest.fn(
     async (): Promise<RenameSymbolResult> => ({ rewrittenFiles: 2, updatedReferences: 3, warnings: [] }),
   );
   const onNavigate = jest.fn();
   const onRenamed = jest.fn(async (): Promise<DocumentLoad> => ({ unreadable: [], fileListRead: true, filePaths: new Map<string, string>() }));
   const onClose = jest.fn();
-  render(
-    <EditorSymbolRefactor
-      open
-      projectId="p1"
-      canEdit
-      initial={{ kind: 'anchor', name: 'intro' }}
-      findUsages={findUsages}
-      renameSymbol={renameSymbol}
-      onNavigate={onNavigate}
-      onRenamed={onRenamed}
-      onClose={onClose}
-      {...overrides}
-    />,
-  );
-  return { findUsages, renameSymbol, onNavigate, onRenamed, onClose };
+  const properties: React.ComponentProps<typeof EditorSymbolRefactor> = {
+    open: true, projectId: 'p1', canEdit: true, initial: { kind: 'anchor', name: 'intro' }, findUsages, renameSymbol, onNavigate, onRenamed, onClose, ...overrides,
+  };
+  const { rerender } = render(<EditorSymbolRefactor {...properties} />);
+  const reopen = async () => {
+    rerender(<EditorSymbolRefactor {...properties} open={false} />);
+    await act(async () => rerender(<EditorSymbolRefactor {...properties} />));
+  };
+  return { findUsages, renameSymbol, onNavigate, onRenamed, onClose, reopen };
 }
 
 /** Renames `intro` to `overview` in the dialog, with the given answer from the server. */
@@ -42,6 +39,10 @@ async function renameWith(answer: RenameSymbolResult, onRenamed?: () => Promise<
   fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'overview' } });
   fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 }
+
+const press = async (name: string) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+};
 
 describe('EditorSymbolRefactor', () => {
   test('renders nothing when closed', () => {
@@ -65,6 +66,16 @@ describe('EditorSymbolRefactor', () => {
     await waitFor(() => expect(findUsages).toHaveBeenCalledWith('p1', 'intro', 'anchor'));
     expect(await screen.findByText('book.adoc')).toBeInTheDocument();
     expect(screen.getByText('chapter.adoc')).toBeInTheDocument();
+  });
+
+  test('says what each usage is, and when some may be missing', async () => {
+    const kinds = ['definition', 'xref', 'attributeRef', 'condition', 'another'];
+    const usages = kinds.map((kind, index): SymbolUsage => ({ ...USAGES[0], kind, range: { from: index, to: index + 1 } }));
+    setup({ findUsages: async () => ({ usages, isComplete: false }) });
+    await screen.findByText('Condition');
+    const list = screen.getByRole('list', { name: 'Usages' });
+    expect([...list.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['Definition', 'Reference', 'Reference', 'Condition', 'another'].map((label) => `book.adoc${label}`));
+    expect(screen.getByText('The project is too large to look at all of it, so some usages may be missing.')).toBeInTheDocument();
   });
 
   test('clicking a usage navigates to it', async () => {
@@ -111,7 +122,7 @@ describe('EditorSymbolRefactor', () => {
   });
 
   test('shows the empty state and prompt when no usages / not yet searched', async () => {
-    const empty = jest.fn(async () => [] as SymbolUsage[]);
+    const empty = jest.fn(async () => all([]));
     setup({ findUsages: empty });
     expect(await screen.findByText('No usages found.')).toBeInTheDocument();
   });
@@ -226,6 +237,102 @@ describe('EditorSymbolRefactor', () => {
     expect(screen.queryByRole('list', { name: 'Places that need a look' })).not.toBeInTheDocument();
   });
 
+  describe('of an attribute that the user has to agree to first', () => {
+    const QUESTION = '"online" is used already, in the condition in book.adoc, line 12. Rename anyway?';
+    const NAMES = { symbolKind: 'attribute', oldName: 'web', newName: 'online' };
+    const nothing: RenameSymbolResult = { rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: QUESTION };
+    const done: RenameSymbolResult = { rewrittenFiles: 1, updatedReferences: 2, warnings: [] };
+
+    /** Asks for the rename with the given answers to come, in order. */
+    async function renameWeb(...answers: (RenameSymbolResult | Error)[]) {
+      const renameSymbol = jest.fn(async (): Promise<RenameSymbolResult> => {
+        const next = answers.shift();
+        if (next === undefined || next instanceof Error) throw next ?? new Error('no answer prepared');
+        return next;
+      });
+      const { onRenamed, reopen } = setup({ renameSymbol, initial: { kind: 'attribute', name: 'web' } });
+      await screen.findByText('book.adoc');
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'online' } });
+      await press('Rename');
+      return { renameSymbol, onRenamed, reopen };
+    }
+    const failure = (code: string) => Object.assign(new Error('The rename stopped before it reached every file'), { code });
+
+    test('shows the question, and renames once they do', async () => {
+      const { renameSymbol, onRenamed } = await renameWeb(nothing, done);
+      expect(screen.getByRole('status')).toHaveTextContent(QUESTION);
+      expect(onRenamed).not.toHaveBeenCalled();
+      await press('Rename anyway');
+      expect(renameSymbol.mock.calls).toEqual([['p1', NAMES], ['p1', { ...NAMES, confirmed: QUESTION }]]);
+      expect(screen.getByRole('status')).toHaveTextContent('Renamed across 1 file (2 occurrences).');
+      expect(onRenamed).toHaveBeenCalledWith(done, 'attribute', 'web', 'online');
+      expect(screen.queryByRole('button', { name: 'Rename anyway' })).not.toBeInTheDocument();
+    });
+
+    test('keeps the focus in place of the button that goes away', async () => {
+      await renameWeb(nothing, new Error('Cannot rename "web" to "online"'), nothing, done);
+      screen.getByRole('button', { name: 'Rename anyway' }).focus();
+      await press('Rename anyway');
+      expect(screen.getByLabelText('New name')).toHaveFocus();
+      await press('Rename');
+      screen.getByRole('button', { name: 'Rename anyway' }).focus();
+      await press('Rename anyway');
+      expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    test('takes the question back when another name is typed', async () => {
+      const { renameSymbol } = await renameWeb(nothing, done);
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'site' } });
+      expect(screen.queryByRole('button', { name: 'Rename anyway' })).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      await press('Rename');
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', { ...NAMES, newName: 'site' });
+    });
+
+    test('takes it back when the server refuses the rename after all', async () => {
+      await renameWeb(nothing, new Error('Cannot rename "web" to "online"'));
+      await press('Rename anyway');
+      expect(screen.getByRole('alert')).toHaveTextContent('Cannot rename "web" to "online"');
+      expect(screen.queryByRole('button', { name: 'Rename anyway' })).not.toBeInTheDocument();
+    });
+
+    test.each<[string, RenameSymbolResult | Error, boolean]>([
+      ['left a place', { ...done, warnings: LEFT }, true],
+      ['stopped at a file', failure('RENAME_INTERRUPTED'), true],
+      ['was refused', failure('INVALID_SYMBOL_RENAME'), false],
+      ['was made', done, false],
+    ])('tells the server whether it continues one that %s', async (_what, first, isContinued) => {
+      const { renameSymbol } = await renameWeb(first, done, done);
+      await press('Rename');
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', isContinued ? { ...NAMES, continues: 'repeat' } : NAMES);
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'site' } });
+      await press('Rename');
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', { ...NAMES, newName: 'site' });
+    });
+
+    test('goes on in the other direction as well, until one of them has reached every file', async () => {
+      const { renameSymbol } = await renameWeb(failure('RENAME_INTERRUPTED'), { ...done, warnings: LEFT }, done, done);
+      fireEvent.change(screen.getByLabelText('Symbol name'), { target: { value: 'online' } });
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'web' } });
+      const BACK = { ...NAMES, oldName: 'online', newName: 'web' };
+      for (const continues of ['repeat', 'repeat', undefined]) {
+        await press('Rename');
+        expect(renameSymbol).toHaveBeenLastCalledWith('p1', { ...BACK, ...(continues && { continues }) });
+      }
+    });
+
+    test.each<[string, RenameSymbolResult | Error, boolean]>([
+      ['one that stopped', failure('RENAME_INTERRUPTED'), true],
+      ['no other', { ...done, warnings: LEFT }, false],
+    ])('remembers %s while the dialog is closed', async (_what, first, isContinued) => {
+      const { renameSymbol, reopen } = await renameWeb(first, done);
+      await reopen();
+      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'online' } });
+      await press('Rename');
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', isContinued ? { ...NAMES, continues: 'repeat' } : NAMES);
+    });
+  });
+
   test('Enter does not send a rename that the button refuses', async () => {
     const { renameSymbol } = setup(); // the new name starts as the current one
     await screen.findByText('book.adoc');
@@ -281,11 +388,11 @@ describe('EditorSymbolRefactor', () => {
   });
 
   test('a slow search cannot overwrite the results of a newer one', async () => {
-    let releaseFirst: ((usages: SymbolUsage[]) => void) | undefined;
+    let releaseFirst: ((found: FoundSymbolUsages) => void) | undefined;
     const findUsages = jest
-      .fn<Promise<SymbolUsage[]>, [string, string, string]>()
+      .fn<Promise<FoundSymbolUsages>, [string, string, string]>()
       .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }))
-      .mockImplementationOnce(async () => USAGES);
+      .mockImplementationOnce(async () => all(USAGES));
     setup({ initial: null, findUsages });
 
     const nameInput = screen.getByLabelText('Symbol name');
@@ -296,7 +403,7 @@ describe('EditorSymbolRefactor', () => {
     expect(await screen.findByText('book.adoc')).toBeInTheDocument();
 
     await act(async () => {
-      releaseFirst?.([{ fileNodeId: 'stale', path: 'stale.adoc', kind: 'xref', range: { from: 0, to: 1 } }]);
+      releaseFirst?.(all([{ fileNodeId: 'stale', path: 'stale.adoc', kind: 'xref', range: { from: 0, to: 1 } }]));
     });
     expect(screen.queryByText('stale.adoc')).not.toBeInTheDocument();
     expect(screen.getByText('book.adoc')).toBeInTheDocument();
@@ -305,9 +412,9 @@ describe('EditorSymbolRefactor', () => {
   test('a slow search that fails cannot replace a newer search’s results with its error', async () => {
     let rejectFirst: ((reason: unknown) => void) | undefined;
     const findUsages = jest
-      .fn<Promise<SymbolUsage[]>, [string, string, string]>()
+      .fn<Promise<FoundSymbolUsages>, [string, string, string]>()
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }))
-      .mockImplementationOnce(async () => USAGES);
+      .mockImplementationOnce(async () => all(USAGES));
     setup({ initial: null, findUsages });
 
     const nameInput = screen.getByLabelText('Symbol name');
@@ -323,7 +430,7 @@ describe('EditorSymbolRefactor', () => {
   });
 
   test('reports a search that fails with something other than an error', async () => {
-    const failing = jest.fn(async (): Promise<SymbolUsage[]> => { throw 'not an error object'; });
+    const failing = jest.fn(async (): Promise<FoundSymbolUsages> => { throw 'not an error object'; });
     setup({ findUsages: failing });
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to find usages');
   });

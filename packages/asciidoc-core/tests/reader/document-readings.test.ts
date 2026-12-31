@@ -153,7 +153,7 @@ describe('the pieces of an older text', () => {
   });
 
   it('are not taken from a setting with which the document has reached a limit', () => {
-    const [large, small] = [9900, 1].map((lines) => optionsFor({ 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'other words\n'.repeat(lines)}`, 'b.adoc': '== B' }));
+    const [large, small] = [9900, 1].map((lines) => optionsFor({ 'a.adoc': `// tag::t[]\nword\n// end::t[]\n${'other words, other words, other words, and more\n'.repeat(lines)}`, 'b.adoc': '== B' }));
     // The last of these is the first one that is too much.
     const text = `ifdef::x[]\n:f: a\nendif::[]\n\n${'include::{f}.adoc[tag=t]\n\n'.repeat(142)}${WORDS}include::b.adoc[]\n\nifdef::x[]\nIN\nendif::[]`;
     expectAsFresh(text, text, large, small);

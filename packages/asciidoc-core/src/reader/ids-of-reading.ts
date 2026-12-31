@@ -1,5 +1,6 @@
 import type { ProjectSymbol, Reference, TextRange } from '../types';
 import { ANCHOR_RE, INLINE_SET_RE } from '../extraction/grammar';
+import type { PlacesLeft } from './asked-places';
 import { DocumentNames, namesOfHeadings, type NamedHeading } from './heading-names';
 import { anchorsWritten, idsByAttribute, inlineIdsOf, leadsToFile, referencesWritten } from './inline-ids';
 import type { Reading, ReadOptions } from './read-options';
@@ -76,6 +77,29 @@ export class FileTexts {
 export const hasFootnotes = ({ attributes, markup }: Pick<DocumentStructure, 'attributes' | 'markup'>): boolean =>
   !attributes.has('nofootnotes') && markup.some(({ lines, isShown, substitutions }) => isShown && substitutions.includes('macros') && lines.some(({ text }) => /(?<!\\)footnote(?:ref)?:/.test(text)));
 
+/**
+ * What somebody wants to know of one id and its cross references. Another id is another question: a title that has the
+ * one in this setting can have the other in the next.
+ */
+export interface IdQuestion {
+  /**
+   * Whether an id is the one that is looked for.
+   *
+   * @param id - That of a title or anchor.
+   */
+  readonly isAsked: (id: string) => boolean;
+  /**
+   * Whether a cross reference is one of them.
+   *
+   * @param target - What it is written with.
+   */
+  readonly isAskedLink: (target: string) => boolean;
+  /** Where it can be written and no reading had it so far. */
+  readonly left: PlacesLeft;
+  /** The titles that can have the id and had it in no reading so far. */
+  readonly titles: PlacesLeft;
+}
+
 /** Collects the ids and cross references of readings of one document. */
 export class IdCollector {
   /** Ids no rename can change: those of images and links, and those above a block that an attribute makes. */
@@ -92,8 +116,9 @@ export class IdCollector {
    * @param texts - Those of all files that are read.
    * @param isOnPage - Whether only what is on the page counts. A rename takes the rest along, as an author could show it.
    * @param file - The only file whose titles, anchors and cross references are wanted; null for those of all files.
+   * @param questions - Which ones somebody asks for; null for all.
    */
-  constructor(private readonly texts: FileTexts, private readonly isOnPage: boolean, private readonly file: string | null = null) {}
+  constructor(private readonly texts: FileTexts, private readonly isOnPage: boolean, private readonly file: string | null = null, private readonly questions: readonly IdQuestion[] | null = null) {}
 
   /** The titles and anchors, by the places they stand at. */
   get foundSymbols(): readonly ProjectSymbol[] {
@@ -169,13 +194,28 @@ export class IdCollector {
    * @param values - What the attributes in its line stand for.
    */
   addLink({ file, line }: Pick<Place, 'file' | 'line'>, target: string, { from, to }: TextRange, values?: ReadonlyMap<string, string>): void {
+    // Another anchor can stand in its text.
+    for (const { left } of this.questions ?? []) left.note(file, this.nameIn(file, { from, to }, target));
+    if (this.questions?.some(({ isAskedLink }) => isAskedLink(target)) === false) return;
     const isToFile = !this.isCompatible && leadsToFile(target, this.texts.of(file).startsWith('xref:', from));
     this.links.set(`${from} ${file}`, { kind: 'xref', target, fileId: file, range: { from, to }, line, ...(values && { values }), ...(isToFile && { leadsToFile: true }) });
   }
 
   private addSymbol(kind: 'section' | 'anchor', name: string, fileId: string, { from, to }: TextRange, nameRange?: TextRange): void {
+    // In another setting a title can have another id, and so can an anchor with an attribute in it.
+    const isFixed = kind === 'anchor' && !this.texts.of(fileId).slice(from, to).includes('{');
+    for (const { isAsked, left, titles } of this.questions ?? []) {
+      if (isAsked(name) || isFixed) (kind === 'anchor' ? left : titles).note(fileId, kind === 'anchor' ? this.nameIn(fileId, { from, to }, name) : { from, to });
+    }
+    if (this.questions?.some(({ isAsked }) => isAsked(name)) === false) return;
     const key = `${kind} ${from} ${name}\n${fileId}`;
     if (!this.symbols.has(key)) this.symbols.set(key, { kind, name, fileId, range: { from, to }, ...(nameRange && { nameRange }) });
+  }
+
+  /** The start of a link or anchor up to the end of its name, or all of it where an attribute makes that. */
+  private nameIn(file: string, { from, to }: TextRange, name: string): TextRange {
+    const at = this.texts.of(file).slice(from, to).indexOf(name);
+    return { from, to: at === -1 ? to : from + at + name.length };
   }
 
   private *addHeadings(reading: Reading): Generator<void, void> {

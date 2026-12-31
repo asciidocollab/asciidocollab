@@ -1,3 +1,4 @@
+import { firstThat } from './sorted';
 import { offsetIn, type SourceLine } from './source-line';
 import type { Range } from './stretches';
 
@@ -28,6 +29,16 @@ export interface TextLine {
 /** Whether two places are the same one. */
 export const isSamePlace = (one: Place | null, other: Place): boolean => one?.file === other.file && one.from === other.from && one.repeat === other.repeat;
 
+/** The text that was looked at last, and where the breaks in it are: a line can hold thousands of places. */
+let [lastText, lastBreaks]: [string, readonly number[]] = ['', []];
+
+function breaksIn(text: string): readonly number[] {
+  // Another line with the same text is remembered too, as it takes a look at all characters to see that it is the same.
+  if (lastText !== text) lastBreaks = [...text.matchAll(/\r/g)].map(({ index }) => index);
+  lastText = text;
+  return lastBreaks;
+}
+
 /**
  * Where a line, or the end of it from a character on, stands.
  *
@@ -41,8 +52,9 @@ export function placeOf(line: SourceLine, start = 0, end = line.text.length): Pl
   if (file === null) return null;
   const range = span === undefined ? rangeIn(line, start, end) : { from, to: from + span };
   // An include that asks for some lines of a file counts a lone `\r` as a character of its line.
-  const breaks = text.includes('\r') ? text.slice(0, start).split('\r').length - 1 : 0;
-  return { file, line: number + breaks, ...range, ...(repeat !== undefined && { repeat }) };
+  const lineOfPart = number + firstThat(breaksIn(text), (at) => at >= start);
+  // Written out both times: a document keeps hundreds of thousands of them, and what is added later takes more memory.
+  return repeat === undefined ? { file, line: lineOfPart, from: range.from, to: range.to } : { file, line: lineOfPart, from: range.from, to: range.to, repeat };
 }
 
 /**

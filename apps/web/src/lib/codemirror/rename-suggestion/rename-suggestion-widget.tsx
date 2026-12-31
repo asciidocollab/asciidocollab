@@ -1,7 +1,7 @@
 import { WidgetType, type EditorView } from '@codemirror/view';
 import type { StateEffect } from '@codemirror/state';
 import type { RenameSuggestionStatus, SymbolKind } from './types';
-import { applyRequestEffect, dismissRequestEffect, undoRequestEffect } from './rename-suggestion-effects';
+import { applyRequestEffect, confirmRequestEffect, dismissRequestEffect, undoRequestEffect } from './rename-suggestion-effects';
 
 /**
  * The inline rename-suggestion widget.
@@ -25,6 +25,8 @@ export interface RenameSuggestionWidgetData {
   usageCount: number;
   /** Number of files affected. */
   fileCount: number;
+  /** Not all of the project was looked through → the numbers are only what was found. */
+  mayHaveMore?: boolean;
   /** New name collides with an existing same-kind symbol → apply blocked. */
   collision: boolean;
   /** The author just typed on to this name; usage/collision not yet re-confirmed → apply blocked. */
@@ -35,6 +37,8 @@ export interface RenameSuggestionWidgetData {
   failure?: string;
   /** One sentence for each file with places that this failure left unchanged. */
   failureLeft?: readonly string[];
+  /** What the author has to say yes to first → shown, with a button of its own for that. */
+  question?: string;
   /** One sentence for each file with places left unchanged by a rename or undo that reached others. */
   left?: readonly string[];
 }
@@ -79,12 +83,13 @@ const leftHeading = (): HTMLElement => {
   return element;
 };
 
-/** The reason the server did not carry out the rename, on its own line below the buttons. */
-const failureLine = (text: string): HTMLElement => {
+/** The reason the server did not carry out the rename, its question, or what it could not look at, on its own line below the buttons. */
+const reasonLine = (kind: 'failure' | 'question' | 'incomplete', text: string): HTMLElement => {
   const element = document.createElement('span');
-  element.className = 'cm-ad-rename-suggestion-failure';
-  element.dataset.testid = 'rename-suggestion-failure';
-  element.setAttribute('role', 'alert');
+  element.className = 'cm-ad-rename-suggestion-reason';
+  element.dataset.testid = `rename-suggestion-${kind}`;
+  // What is so from the start needs no alarm: the box around it tells its news as it is.
+  if (kind !== 'incomplete') element.setAttribute('role', 'alert');
   element.textContent = text;
   return element;
 };
@@ -146,10 +151,12 @@ export class RenameSuggestionWidget extends WidgetType {
       a.kind === b.kind &&
       a.usageCount === b.usageCount &&
       a.fileCount === b.fileCount &&
+      a.mayHaveMore === b.mayHaveMore &&
       a.collision === b.collision &&
       a.revalidating === b.revalidating &&
       a.status === b.status &&
       a.failure === b.failure &&
+      a.question === b.question &&
       sameSentences(a.failureLeft, b.failureLeft) &&
       sameSentences(a.left, b.left)
     );
@@ -195,6 +202,7 @@ export class RenameSuggestionWidget extends WidgetType {
     root.replaceChildren();
     root.dataset.collision = String(this.data.collision);
     root.dataset.failed = String(this.data.failure !== undefined);
+    root.dataset.asked = String(this.data.question !== undefined);
     root.dataset.left = String(this.data.left !== undefined || this.data.failureLeft !== undefined);
 
     const message = document.createElement('span');
@@ -256,21 +264,23 @@ export class RenameSuggestionWidget extends WidgetType {
     // show the invariant reference count but signal that Apply is momentarily unavailable.
     meta.textContent = this.data.revalidating ? 'checking…' : impact(this.data.usageCount, this.data.fileCount);
     message.append('Rename ', ...renameFragment(this.data.oldName, this.data.newName), meta);
-    root.append(
-      message,
-      button(this.data.failure === undefined ? 'Apply' : 'Retry', 'rename-suggestion-apply', 'primary', applyRequestEffect.of(null), {
-        disabled: this.data.revalidating,
-        title: this.data.revalidating ? 'Checking references…' : undefined,
-      }),
-      button('Dismiss', 'rename-suggestion-dismiss', 'ghost', dismissRequestEffect.of(null)),
-    );
+    // Another button for the answer, or the key that sent the rename would give it before the author has read the question.
+    const go = this.data.question === undefined
+      ? button(this.data.failure === undefined ? 'Apply' : 'Retry', 'rename-suggestion-apply', 'primary', applyRequestEffect.of(null), {
+          disabled: this.data.revalidating,
+          title: this.data.revalidating ? 'Checking references…' : undefined,
+        })
+      : button('Rename anyway', 'rename-suggestion-confirm', 'primary', confirmRequestEffect.of(null));
+    root.append(message, go, button('Dismiss', 'rename-suggestion-dismiss', 'ghost', dismissRequestEffect.of(null)));
+    if (this.data.mayHaveMore) root.append(reasonLine('incomplete', 'The project is too large to look at all of it, so some usages may be missing.'));
     this.appendReasons(root, view);
   }
 
   /** Adds the places that were left, then why the last try did not go through and the places that one left. */
   private appendReasons(root: HTMLElement, view: EditorView): void {
     if (this.data.left !== undefined) root.append(leftPlaces(this.data.left, view, leftHeading()));
-    if (this.data.failure !== undefined) root.append(failureLine(this.data.failure));
+    if (this.data.failure !== undefined) root.append(reasonLine('failure', this.data.failure));
+    if (this.data.question !== undefined) root.append(reasonLine('question', this.data.question));
     if (this.data.failureLeft !== undefined) root.append(leftPlaces(this.data.failureLeft, view));
   }
 

@@ -511,7 +511,7 @@ export class SettingReading {
         const beside = this.track.between(piece.start, end);
         this.add({ piece: { ...piece, found: this.keep(piece.found, beside.map(({ found }) => found)) }, end, beside });
         addSpent(this.spent, piece.spent);
-        this.cost.work += piece.spent.characters / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE) + workOfCells([piece.found]);
+        this.cost.work += (piece.spent.characters + piece.spent.searched) / CHARACTERS_AS_LINE + Math.floor(piece.looked.size / NAMES_AS_LINE) + workOfCells([piece.found]);
         mine = end === null ? { type: 'end' } : { type: 'apart', mark: end };
         this.state = mine;
       },

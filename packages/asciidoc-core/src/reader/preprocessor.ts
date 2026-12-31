@@ -2,11 +2,11 @@ import { MAX_INCLUDE_DEPTH, holdsDirectives } from './include-selection';
 import { readAttributeList, textOf, type ListedAttributes } from './attribute-list';
 import { conditionOf } from './conditions';
 import { withCharacters, type AnswerSource, type DocumentAttributes } from './document-attributes';
-import { asksForPart, includedLines } from './included-lines';
+import { asksForPart, includedLines, startsRows, withoutPlainText } from './included-lines';
 import { canBeUnderlined, directiveOf, type Directive } from './line-grammar';
 import type { LineSource } from './line-reader';
-import { ownText, partOf, withText, type FileLines, type SourceLine } from './source-line';
-import { canInclude, type Spent } from './spent';
+import { partOf, withText, type FileLines, type SourceLine } from './source-line';
+import { canInclude, MAX_SEARCHED_CHARACTERS, type Spent } from './spent';
 import { LINES_IN_STEP, type Pace } from './steps';
 import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion, type StructureRecorder } from './structure';
 
@@ -58,6 +58,16 @@ export interface IncludedFile {
   readonly count: number;
 }
 
+/** A file that is included. */
+interface TakenFile {
+  readonly file: string;
+  readonly content: string;
+  /** Whether it can include others. */
+  readonly isAsciiDoc: boolean;
+  /** How often it was included before. */
+  readonly repeat: number;
+}
+
 /** What the files of one document have in common. */
 export interface PreprocessorContext {
   /** As they are at the line that is read. */
@@ -72,8 +82,12 @@ export interface PreprocessorContext {
   readonly included: IncludedFiles;
   /** How much was included so far, which is limited: a file that includes itself twice would never end. */
   readonly spent: Spent;
+  /** How many lines of included files and uses in them there may be. */
+  readonly mostTaken?: number;
   /** Those that are included, line by line. */
   readonly files: FileLines;
+  /** Whether they are read only for what they do to the lines below them. */
+  readonly areShort: boolean;
   /** Counts the lines, to say when something else may run. */
   readonly pace: Pace;
 }
@@ -202,6 +216,8 @@ export class Preprocessor implements LineSource {
   private escaped: { readonly read: SourceLine; readonly written: SourceLine } | null = null;
   /** How many files may be open at most, which the host can limit with `max-include-depth`. */
   private readonly deepest: number;
+  /** Whether a table above can be one whose rows are lines without a mark, each of which counts. It has ended where a run goes on. */
+  private mayHaveRows = false;
   /** How many lines were taken from the files, with those that are handed out to nobody. */
   linesTaken = 0;
   /** How many lines of the document itself were looked at. Its end counts as one more. */
@@ -241,6 +257,7 @@ export class Preprocessor implements LineSource {
       this.file.back = null;
       this.linesTaken++;
       this.context.pace.count();
+      this.mayHaveRows ||= this.context.areShort && startsRows(line);
       const read = this.file.isRead ? this.process(line) : line;
       if (read === null) continue;
       this.last = read;
@@ -403,7 +420,7 @@ export class Preprocessor implements LineSource {
     recorder.mark(line, 'include');
     if (target !== '' && isTooDeep) return this.found(line, target, 'text', line);
     let answer: IncludeAnswer = 'missing';
-    if (target !== '') answer = canInclude(spent) ? this.context.resolveInclude(withCharacters(target), file, included.filesThrough(file)) : 'unavailable';
+    if (target !== '') answer = canInclude(spent) ? this.context.resolveInclude(withCharacters(target), file, included.filesThrough(file)) : this.refuse();
     // For a file nobody knows the list is read as for any other.
     if (answer !== 'text') recorder.addUses(partOf(line, directive.start), attributes);
     if (answer === 'unavailable') return this.found(line, target, 'unavailable', null);
@@ -417,21 +434,46 @@ export class Preprocessor implements LineSource {
       const isDropped = listed.has('optional-option') || (policy === 'drop-line' && !target);
       return this.found(line, target, 'missing', isDropped ? null : { ...withText(line, `Unresolved directive in ${file} - include::${target || directive.target}[${directive.text}]`), file: null });
     }
+    const found = { ...answer, isAsciiDoc: holdsDirectives(target), repeat: included.timesOf(answer.file) };
+    const isPartial = asksForPart(listed);
+    if (isPartial && (spent.searched += answer.content.length) > MAX_SEARCHED_CHARACTERS) return this.found(line, target, this.refuse(), null, { ...NO_FILE, isPartial });
+    const lines = this.linesFrom(found, listed, isPartial);
+    if (lines === null) return this.found(line, target, this.refuse(), null);
     spent.includes++;
-    spent.characters += answer.content.length;
-    const repeat = included.timesOf(answer.file);
     included.add(answer.file, file);
-    recorder.open(answer.file, this.context.files.of(answer.content, answer.file), repeat, line, attributes.levelOffset);
-    this.open({ ...answer, isAsciiDoc: holdsDirectives(target), repeat }, listed, line);
-    return this.found(line, target, 'read', null, { name: answer.file, repeat, isPartial: asksForPart(listed) });
+    recorder.open(answer.file, this.context.files.of(answer.content, answer.file), found.repeat, line, attributes);
+    this.open(found, lines, listed, line);
+    return this.found(line, target, 'read', null, { name: answer.file, repeat: found.repeat, isPartial });
+  }
+
+  /** Leaves a file out for the limits of a document. */
+  private refuse(): 'unavailable' {
+    this.context.spent.refused++;
+    return 'unavailable';
+  }
+
+  /** The lines an include takes from its file, which are counted, or null where they are too many. */
+  private linesFrom({ content, file, isAsciiDoc }: TakenFile, listed: ListedAttributes, isPartial: boolean): readonly SourceLine[] | null {
+    const { files, areShort, attributes, spent, mostTaken = Infinity } = this.context;
+    if (!isPartial && !canInclude(spent, content.length)) return null;
+    let taken: readonly SourceLine[] | null = null;
+    const all = (): readonly SourceLine[] => (taken ??= includedLines(content, file, isAsciiDoc, listed, files));
+    const isWhole = !isPartial && !listed.has('indent');
+    const size = isWhole ? content.length : all().reduce((sum, { text }) => sum + text.length + 1, 0);
+    if (!canInclude(spent, size)) return null;
+    // A use takes about as much memory as its line, and stands behind a brace.
+    const linesAndUses = mostTaken === Infinity ? 0 : all().reduce((sum, { text }) => sum + text.split('{').length, 0);
+    if (spent.taken + linesAndUses > mostTaken) return null;
+    spent.taken += linesAndUses;
+    spent.characters += size;
+    // The first paragraph of a man page is the value of attributes.
+    const isShort = areShort && isAsciiDoc && !this.mayHaveRows && attributes.doctype !== 'manpage';
+    return isShort ? (files.once(JSON.stringify(['short', file, ...listed]), content, () => withoutPlainText(all())) ?? []) : all();
   }
 
   /** Goes on in an included file. */
-  private open(answer: { readonly file: string; readonly content: string; readonly isAsciiDoc: boolean; readonly repeat: number }, listed: ListedAttributes, line: SourceLine): void {
-    const taken = includedLines(answer.content, answer.file, answer.isAsciiDoc, listed, this.context.files);
-    const { repeat } = answer;
-    const lines = taken.map((included) => ({ ...included, text: ownText(included.text), ...(repeat > 0 && { repeat }) }));
-    for (const { added = 0 } of lines) this.context.spent.characters += added;
+  private open({ file, isAsciiDoc, repeat }: TakenFile, taken: readonly SourceLine[], listed: ListedAttributes, line: SourceLine): void {
+    let lines = repeat === 0 ? taken : taken.map((included) => ({ ...included, repeat }));
     const depth = textOf(listed, 'depth');
     // What is no number leads no deeper, as 0 does.
     const deepest = depth === undefined ? this.file.maxDepth : Math.min(this.deepest, this.filesAround.length + 1 + Math.max(0, Number.parseInt(depth, 10) || 0));
@@ -439,12 +481,12 @@ export class Preprocessor implements LineSource {
     if (lines.length > 0 && offset !== undefined) {
       const current = this.context.attributes.get('leveloffset');
       const own = (text: string): SourceLine => ({ text, file: null, number: line.number, from: 0 });
-      lines.unshift({ ...own(`:leveloffset: ${offset}`), ...(line.repeat !== undefined && { repeat: line.repeat }), ...(line.file !== null && { within: line.file }) }, own(''));
-      lines.push(own(''), own(current === undefined ? ':leveloffset!:' : `:leveloffset: ${current}`));
+      const entry = { ...own(`:leveloffset: ${offset}`), ...(line.repeat !== undefined && { repeat: line.repeat }), ...(line.file !== null && { within: line.file }) };
+      lines = [entry, own(''), ...lines, own(''), own(current === undefined ? ':leveloffset!:' : `:leveloffset: ${current}`)];
     }
     if (lines.length === 0) return;
     this.filesAround.push(this.file);
-    this.file = { name: answer.file, repeat, lines, at: 0, back: null, isRead: answer.isAsciiDoc, maxDepth: deepest };
+    this.file = { name: file, repeat, lines, at: 0, back: null, isRead: isAsciiDoc, maxDepth: deepest };
   }
 
   private found(line: SourceLine, target: string, outcome: IncludeEvent['outcome'], rest: SourceLine | null, { name, repeat, isPartial }: FoundFile = NO_FILE): SourceLine | null {

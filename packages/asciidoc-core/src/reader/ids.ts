@@ -1,8 +1,9 @@
 import type { ProjectSymbol, Reference, TextRange } from '../types';
 import { NO_ANSWERS } from './conditions';
 import { DocumentReadings } from './document-readings';
-import { readEverySetting } from './every-setting';
-import { FileTexts, IdCollector } from './ids-of-reading';
+import { takeEverySetting, type SettingSource } from './every-setting';
+import { canReachMore } from './found-uses';
+import { FileTexts, IdCollector, type IdQuestion } from './ids-of-reading';
 import { referencesWritten } from './inline-ids';
 import { passthroughsIn, rangeAt } from './passthroughs';
 import type { Reading, ReadOptions } from './read-options';
@@ -41,25 +42,38 @@ function perhapsText(reading: Reading, file: string): Set<number> {
   return new Set(unsureLines(reading, file).filter((line) => kindsIn(reading, file)[line - 1] === 'verbatim' && !isListed(line)));
 }
 
-/** Adds what looks like a cross reference in lines that no reading shows, or not for sure. */
-function* addUnread(collector: IdCollector, readings: readonly Reading[], file: string, content: string): Generator<void, void> {
-  const dropping: Reading[] = [];
-  const unsure = new Set<number>();
-  for (const reading of readings) {
-    if (canDropLines(reading)) dropping.push(reading);
-    for (const line of perhapsText(reading, file)) unsure.add(line);
-    yield;
+/** The lines of a file that no reading shows, or not for sure. Nothing else is kept of the readings, which can be large. */
+class UnreadLines {
+  /** Those that no reading so far has shown; null before the first one. */
+  private skipped: ReadonlySet<number> | null = null;
+  /** Those that a reading may take for text or leave out. */
+  private readonly unsure = new Set<number>();
+  /** Lines of attributes in a reading that leaves out those with a missing one, until somebody sets that. */
+  private readonly dropped = new Set<number>();
+
+  constructor(private readonly file: string) {}
+
+  /** Takes what a reading has of the file. */
+  take(reading: Reading): void {
+    const kinds = kindsIn(reading, this.file);
+    this.skipped = new Set(this.skipped === null ? kinds.flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : [])) : [...this.skipped].filter((line) => kinds[line - 1] === 'skipped'));
+    for (const line of perhapsText(reading, this.file)) this.unsure.add(line);
+    if (canDropLines(reading)) for (const [index, kind] of kinds.entries()) if (kind === 'attributes') this.dropped.add(index + 1);
   }
-  const pace = new Pace();
-  for (const { text, number, from } of linesOf(content, file)) {
-    pace.count();
-    if (pace.isDue()) yield;
-    const isSkipped = readings.every((reading) => kindsIn(reading, file)[number - 1] === 'skipped');
-    // A line of attributes that names a missing one is left out, until somebody sets that.
-    const isDropped = text.includes('{') && dropping.some((reading) => kindsIn(reading, file)[number - 1] === 'attributes');
-    if (!isSkipped && !isDropped && !unsure.has(number)) continue;
-    const { all } = passthroughsIn(isSkipped ? '' : text, false);
-    for (const { name, index, text: written } of referencesWritten(text)) if (rangeAt(all, index) === -1) collector.addLink({ file, line: number }, name, { from: from + index, to: from + index + written.length });
+
+  /** Adds what looks like a cross reference in them. */
+  *addLinksTo(collector: IdCollector, content: string): Generator<void, void> {
+    const { file, unsure, dropped, skipped } = this;
+    if (skipped === null || (skipped.size === 0 && unsure.size === 0 && dropped.size === 0)) return;
+    const pace = new Pace();
+    for (const { text, number, from } of linesOf(content, file)) {
+      pace.count();
+      if (pace.isDue()) yield;
+      const isSkipped = skipped.has(number);
+      if (!isSkipped && !unsure.has(number) && !(dropped.has(number) && text.includes('{'))) continue;
+      const { all } = passthroughsIn(isSkipped ? '' : text, false);
+      for (const { name, index, text: written } of referencesWritten(text)) if (rangeAt(all, index) === -1) collector.addLink({ file, line: number }, name, { from: from + index, to: from + index + written.length });
+    }
   }
 }
 
@@ -84,25 +98,39 @@ const orderedReferences = (references: readonly Reference[]): Reference[] => wit
  * that needs another one is not found. A pause between two steps lets something else run.
  *
  * @param readings - Those of the document. What it needs of them is made.
+ * @param questions - Which ones somebody asks for; all without it.
  * @returns What it finds in all files, by their places.
  */
-export const readIdsInSteps = (readings: DocumentReadings): Generator<void, DocumentIds> => readIdsIn(readings, null);
+export const readIdsInSteps = (readings: DocumentReadings, questions?: readonly IdQuestion[]): Generator<void, DocumentIds> => readIdsIn(readings, null, questions);
 
 /** Finds those of one file only, or of all. */
-function* readIdsIn(readings: DocumentReadings, wanted: string | null): Generator<void, DocumentIds> {
-  const { file } = readings.options;
-  const collector = new IdCollector(new FileTexts(readings.texts), false, wanted);
-  const all = yield* readEverySetting({ read: (answers, near) => readings.readInSteps(answers, true, null, near), piecesOf: (reading) => readings.piecesOf(reading) }, readings.options.answers ?? NO_ANSWERS, file);
+function* readIdsIn(readings: DocumentReadings, wanted: string | null, questions?: readonly IdQuestion[]): Generator<void, DocumentIds> {
+  const { options: { file, answers = NO_ANSWERS }, texts } = readings;
+  const collector = new IdCollector(new FileTexts(texts), false, wanted, questions);
+  const unread = new UnreadLines(file);
+  let files: ReadonlySet<string> = new Set();
   let hasTitle = false;
-  for (const reading of all) {
+  let mayReachMore = true;
+  const isMeant = (name: string): boolean => (wanted === null ? mayReachMore || texts.has(name) : name === wanted);
+  const isEnough = (): boolean => questions?.every(({ left, titles }) => !left.areIn(isMeant) && !titles.areIn(isMeant)) === true;
+  const source: SettingSource = { isEnough, read: (told, near) => readings.readInSteps(told, true, null, near), piecesOf: (reading) => readings.piecesOf(reading) };
+  yield* takeEverySetting(source, answers, file, function* (reading, isDocument) {
+    if (isDocument) files = new Set(reading.lines.keys());
     yield* collector.takeInSteps(reading);
     hasTitle ||= reading.events.some((event) => event.type === 'heading' && event.role === 'document');
     yield;
-  }
-  yield* addUnread(collector, all, file, readings.texts.get(file) ?? '');
+    if (questions !== undefined) {
+      for (const { left, titles } of questions) for (const places of [left, titles]) places.strikeOut();
+      if (isDocument) mayReachMore = canReachMore(reading, texts);
+      if (isEnough()) return;
+    }
+    unread.take(reading);
+    yield;
+  });
+  if (!isEnough()) yield* unread.addLinksTo(collector, texts.get(file) ?? '');
   return {
     file,
-    files: new Set(all[0].lines.keys()),
+    files,
     hasTitle,
     symbols: orderedSymbols(collector.foundSymbols),
     references: orderedReferences(collector.foundLinks.map(({ line: _, values: __, ...reference }) => reference)),
@@ -131,24 +159,27 @@ const hasConditions = (content: string): boolean => /^(?:ifn?def|ifeval)::/m.tes
  * @param book - What {@link readIds} finds in the document that includes it; null without one.
  * @returns What stands in the file.
  */
-export const idsOfFile = (content: string, options: ReadOptions, book: DocumentIds | null): FileIds => inOneGo(idsOfFileInSteps(content, options, book));
+export const idsOfFile = (content: string, options: ReadOptions, book: DocumentIds | null): FileIds =>
+  inOneGo(idsOfFileInSteps(new DocumentReadings(content, options), () => new DocumentReadings(content, { ...options, start: 'chapter' }), book));
 
 /**
  * Finds the same with a pause between two steps, in which something else may run.
  *
- * @param content - The text of the file.
- * @param options - What it is read with alone.
+ * @param alone - The readings of the file by itself.
+ * @param asChapter - Makes those of the file without a header, which are needed where it has a title of its own.
  * @param book - What is found in the document that includes it; null without one.
+ * @param questions - Which ones somebody asks for; all without it.
  * @returns What {@link idsOfFile} gives.
  */
-export function* idsOfFileInSteps(content: string, options: ReadOptions, book: DocumentIds | null): Generator<void, FileIds> {
-  const { file } = options;
+export function* idsOfFileInSteps(alone: DocumentReadings, asChapter: () => DocumentReadings, book: DocumentIds | null, questions?: readonly IdQuestion[]): Generator<void, FileIds> {
+  const { file, start } = alone.options;
   const inBook = { symbols: inFile(book?.symbols ?? [], file), references: inFile(book?.references ?? [], file) };
   if (book?.file === file) return inBook;
-  const alone = yield* readIdsIn(new DocumentReadings(content, options), file);
-  const own = [alone];
+  const first = yield* readIdsIn(alone, file, questions);
+  const own = [first];
+  const isAnswered = questions?.every(({ left, titles }) => !left.has(file) && !titles.has(file)) === true;
   // Its title is that of a chapter elsewhere. The book has read it as one, but only with the conditions as they are there.
-  if (alone.hasTitle && options.start !== 'chapter' && (book?.files.has(file) !== true || hasConditions(content))) own.push(yield* readIdsIn(new DocumentReadings(content, { ...options, start: 'chapter' }), file));
+  if (!isAnswered && first.hasTitle && start !== 'chapter' && (book?.files.has(file) !== true || hasConditions(alone.content))) own.push(yield* readIdsIn(asChapter(), file, questions));
   return {
     symbols: orderedSymbols([...inBook.symbols, ...own.flatMap(({ symbols }) => symbols)]),
     references: orderedReferences([...own.flatMap(({ references }) => references), ...inBook.references]),

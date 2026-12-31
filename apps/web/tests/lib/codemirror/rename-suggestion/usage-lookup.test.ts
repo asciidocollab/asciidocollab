@@ -24,6 +24,12 @@ describe('evaluateUsages (suppression)', () => {
     expect(result).toEqual({ usageCount: 3, fileCount: 2, suppressed: false });
   });
 
+  test('counts a condition that asks for the attribute', () => {
+    const usages = [usage('A', 0, 'definition', 'attribute'), usage('B', 10, 'condition')];
+    const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });
+    expect(result).toEqual({ usageCount: 1, fileCount: 1, suppressed: false });
+  });
+
   test('suppresses when the only occurrence is the definition being edited', () => {
     const usages = [usage('A', 0, 'definition', 'attribute')];
     const result = evaluateUsages(usages, { targetFamily: 'attribute', definitionFileNodeId: 'A', definitionRange: { from: 0, to: 14 }, isHeading: false });

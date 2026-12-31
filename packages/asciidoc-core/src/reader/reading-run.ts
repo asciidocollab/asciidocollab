@@ -2,6 +2,7 @@ import { BlockReader, type BlockReaderContext, type BodyState, type StopCheck } 
 import { NO_ANSWERS } from './conditions';
 import { DocumentAttributes, type AnswerSource, type ValuesAhead } from './document-attributes';
 import type { DocumentText } from './document-text';
+import type { FileStarts } from './file-starts';
 import { LineReader } from './line-reader';
 import type { Mark } from './mark';
 import { IncludedFiles, Preprocessor, type SourcePlace } from './preprocessor';
@@ -27,6 +28,8 @@ export interface RunStart {
    * @param name - The name of the attribute, or the text of the comparison.
    */
   readonly look: (name: string) => void;
+  /** Told where the included files start, if anybody wants to know. */
+  readonly starts?: FileStarts;
 }
 
 /** A place between two blocks where a run can be left and gone on with. */
@@ -36,7 +39,8 @@ export interface RunPlace extends SourcePlace {
 }
 
 /** The attributes before the first line. */
-const attributesOf = ({ attributes = new Map(), locked = new Set(), unset = new Set() }: ReadOptions, answers?: AnswerSource): DocumentAttributes => DocumentAttributes.ofDocument(attributes, locked, unset, answers);
+const attributesOf = ({ attributes = new Map(), locked = new Set(), unset = new Set(), startInText }: ReadOptions, answers?: AnswerSource): DocumentAttributes =>
+  DocumentAttributes.ofDocument(attributes, locked, unset, { answers, isPart: startInText !== undefined });
 
 /**
  * Whether the render leaves out what stands above a document between two lines of `---`.
@@ -60,7 +64,7 @@ export class ReadingRun {
    * @param options - What it is read with.
    * @param start - Where to start.
    */
-  constructor(private readonly text: DocumentText, private readonly options: ReadOptions, { mark, spent, pace, ahead, look }: RunStart) {
+  constructor(private readonly text: DocumentText, private readonly options: ReadOptions, { mark, spent, pace, ahead, look, starts }: RunStart) {
     const { answers: given = NO_ANSWERS, answersAreAttributes = false, resolveInclude = () => 'unavailable' } = options;
     const find = (name: string, isFound: boolean): boolean | string | undefined => {
       look(name);
@@ -68,10 +72,10 @@ export class ReadingRun {
     };
     const inText: AnswerSource = { get: (name) => find(name, answersAreAttributes) };
     this.mark = mark && { ...mark, shown: mark.shown.copy(inText) };
-    this.recorder = new StructureRecorder(text.file, spent);
+    this.recorder = new StructureRecorder(text.file, spent, starts);
     this.context = {
       attributes: mark === null ? attributesOf(options, inText) : mark.attributes.copy(inText),
-      recorder: this.recorder, resolveInclude, files: text.files, spent, pace, included: new IncludedFiles(mark?.included), answers: { get: (name) => find(name, true) }, isNested: false, depth: 0, ahead,
+      recorder: this.recorder, resolveInclude, files: options.onlyEffects ?? text.files, areShort: options.onlyEffects !== undefined, spent, mostTaken: options.mostTaken, pace, included: new IncludedFiles(mark?.included), answers: { get: (name) => find(name, true) }, isNested: false, depth: 0, ahead, startInText: options.startInText,
     };
     this.source = new Preprocessor(text.lines, this.context);
     this.reader = new LineReader(this.source);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import type { RenameSymbolResult } from '@/lib/api/projects';
 
@@ -13,10 +14,14 @@ interface EditorSymbolRenameProperties {
   loading: boolean;
   /** The outcome of the last rename, or `null` before one runs. */
   result: RenameSymbolResult | null;
+  /** What the user has to say yes to before the rename runs, or `null` when nothing is asked. */
+  question: string | null;
   // Updates the desired new name.
   onNewNameChange: (newName: string) => void;
   // Submits the rename.
   onRename: () => void;
+  // Submits it again with a yes to the question.
+  onConfirm: () => void;
 }
 
 /** Builds the human-readable summary of a completed rename. */
@@ -50,14 +55,28 @@ export function EditorSymbolRename({
   newName,
   loading,
   result,
+  question,
   onNewNameChange,
   onRename,
+  onConfirm,
 }: EditorSymbolRenameProperties) {
   const blockedBy = describeBlockedRename(name.trim(), newName.trim());
+  const field = useRef<HTMLInputElement>(null);
+  const outcome = useRef<HTMLParagraphElement>(null);
+  const hadQuestion = useRef(false);
+
+  // The button that answers the question goes away with it, and takes the focus along. It has to be put somewhere at once,
+  // or the dialog takes it.
+  useLayoutEffect(() => {
+    if (hadQuestion.current && question === null && document.activeElement === document.body) (result ? outcome : field).current?.focus();
+    hadQuestion.current = question !== null;
+  }, [question, result]);
+
   return (
     <>
       <div className="flex shrink-0 items-center gap-2">
         <input
+          ref={field}
           type="text"
           aria-label="New name"
           placeholder="rename to…"
@@ -73,11 +92,18 @@ export function EditorSymbolRename({
         </Button>
       </div>
 
-      {/* Always on the page, so that a screen reader hears the outcome when it appears. */}
-      <p role="status" className={result ? 'text-sm text-muted-foreground' : 'sr-only'}>
-        {result && summarize(result)}
+      {/* Always on the page, so that a screen reader hears the outcome or the question when it appears. */}
+      <p ref={outcome} tabIndex={-1} role="status" className={result || question ? 'text-sm text-muted-foreground outline-none [overflow-wrap:anywhere]' : 'sr-only'}>
+        {question ?? (result && summarize(result))}
       </p>
-      {result && result.warnings.length > 0 && (
+      {question !== null && (
+        <div>
+          <Button variant="outline" onClick={onConfirm} busy={loading}>
+            Rename anyway
+          </Button>
+        </div>
+      )}
+      {question === null && result && result.warnings.length > 0 && (
         <ul aria-label="Places that need a look" className="-mt-2 shrink-0 list-disc space-y-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {result.warnings.map((warning) => (
             <li key={warning}>{warning}</li>

@@ -73,7 +73,9 @@ imports directly so the editor and the server apply identical rules. The Constit
 never imports `@asciidocollab/domain`, it keeps a non-authoritative copy in `apps/web/src/lib/asciidoc/sandbox-path.ts`
 for the per-keystroke preview. Keep the two in sync. **Refactoring** (Ctrl/Cmd+Shift+R, the "Refactor" header button →
 `EditorSymbolRefactor`): find-usages (`GET /projects/:id/symbol-usages`, `FindReferencesUseCase`) and project-wide
-rename of an id/anchor/attribute (`POST /projects/:id/symbol-rename`, `RenameSymbolUseCase`, editor/owner). Rename and
+rename of an id/anchor/attribute (`POST /projects/:id/symbol-rename`, `RenameSymbolUseCase`, editor/owner). An
+attribute rename is judged by its page and PDF first (`rename-check.ts`): it is refused, answered with a `question` to
+send again as `confirmed`, or done. Rename and
 file move/rename/delete rewrite `include::`/`image::`/`xref:` references across **all** project files server-side (
 best-effort). For any referencing file that is a collaborative document (has a `yjsStateId`) the rewrite is applied
 through the **Yjs source of truth** — the API calls the collab server's internal `POST /internal/collab/apply-edits`,

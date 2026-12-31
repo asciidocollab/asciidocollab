@@ -311,7 +311,7 @@ describe('the token of an outline', () => {
 
 describe('an outline of a document that reaches a limit', () => {
   // More includes than one document may have.
-  const contents = { 'main.adoc': `include::gone.adoc[]\n\n${'include::a.adoc[]\n\n'.repeat(10_000)}== Last\n`, 'a.adoc': 'text\n' };
+  const contents = { 'main.adoc': `include::gone.adoc[]\n\n${'include::a.adoc[]\n\n'.repeat(10_001)}== Last\n`, 'a.adoc': 'text\n' };
 
   it('is found at once while nothing it was made of changes', async () => {
     const { make, ask, put, linesReadFor } = project(contents);

@@ -26,6 +26,8 @@ export interface SettingSource {
    * @param reading - One of these.
    */
   readonly piecesOf: (reading: Reading) => ReadPieces;
+  /** Whether no other reading is needed, because all that is looked for was found in those that were taken. */
+  readonly isEnough?: () => boolean;
 }
 
 /**
@@ -179,13 +181,13 @@ class SettingsReader {
   /** Reads it as often as it takes, or as is worth it. */
   *read(): Generator<void, void> {
     let last = yield* this.readWith(this.start);
-    for (let isDone = false; !isDone; ) {
+    for (let isDone = this.isEnough; !isDone; ) {
       last = yield* this.meetAll(last);
       yield* this.showLeft();
       yield* this.tryTogether(last);
       isDone = this.waiting.length === 0 || this.isSpent(MAX_LINES_READ);
     }
-    if (this.areTried) yield* this.readOneByOne();
+    if (this.areTried && !this.isEnough) yield* this.readOneByOne();
   }
 
   /**
@@ -201,7 +203,7 @@ class SettingsReader {
     // Those that are found here are looked through as well.
     for (const reading of all) {
       for (const change of changesIn(reading)) {
-        if (all.length >= MAX_SETTINGS_ONE_BY_ONE || linesRead > MAX_LINES_READ) return;
+        if (all.length >= MAX_SETTINGS_ONE_BY_ONE || linesRead > MAX_LINES_READ || this.isEnough) return;
         const answers = new Map([...reading.answers, ...change]);
         const key = keyOf(answers);
         if (tried.has(key) || !isPossible(answers)) continue;
@@ -213,8 +215,12 @@ class SettingsReader {
     }
   }
 
+  private get isEnough(): boolean {
+    return this.source.isEnough?.() === true;
+  }
+
   private isSpent(maxLines: number): boolean {
-    return this.readings.size >= MAX_SETTINGS || this.linesRead > maxLines;
+    return this.isEnough || this.readings.size >= MAX_SETTINGS || this.linesRead > maxLines;
   }
 
   /** What is kept of the reading with some answers, which is made unless it was. */
@@ -353,20 +359,3 @@ class SettingsReader {
  * @param take - Takes each reading before the next one is made, so that they need not all be kept.
  */
 export const takeEverySetting = (source: SettingSource, start: ConditionAnswers, file: string, take: TakeReading): Generator<void, void> => new SettingsReader(source, start, file, take).read();
-
-/**
- * Reads a document in the same settings.
- *
- * @param source - Reads it.
- * @param start - What conditions are told at first.
- * @param file - The name of the document.
- * @returns The readings, that of the document first.
- */
-export function* readEverySetting(source: SettingSource, start: ConditionAnswers, file: string): Generator<void, readonly Reading[]> {
-  const readings: Reading[] = [];
-  yield* takeEverySetting(source, start, file, (reading) => {
-    readings.push(reading);
-    return [];
-  });
-  return readings;
-}

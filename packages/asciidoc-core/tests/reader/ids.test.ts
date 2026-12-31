@@ -249,7 +249,7 @@ describe('the ids and cross references of one file', () => {
   it('are found in steps, also where the files in it are long', () => {
     const rows = `|===\n${'|cell <<z>> [[z]]\n'.repeat(9000)}|===\n`;
     const content = `= T\n:y: {set:w}\n\n${'include::rows.adoc[]\n'.repeat(3)}\n<<a>> {set:v:<<b>>}\n\n${'* {set:u:1}\n'.repeat(5000)}`;
-    const steps = (): Generator<void, FileIds> => idsOfFileInSteps(content, optionsFor({ files: { 'rows.adoc': rows } }), null);
+    const steps = (): Generator<void, FileIds> => idsOfFileInSteps(readingsOf(content, { files: { 'rows.adoc': rows } }), () => readingsOf(content, { files: { 'rows.adoc': rows }, start: 'chapter' }), null);
     const adding = jest.spyOn(IdCollector.prototype, 'addLink');
     const work = workInSteps(steps());
     const added = adding.mock.calls.map(([{ file }]) => file);

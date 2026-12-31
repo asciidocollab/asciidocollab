@@ -1,7 +1,7 @@
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { StateField, type EditorState, type Extension } from '@codemirror/state';
 import { isValidNewName } from '@asciidocollab/asciidoc-core';
-import type { RenameSymbolKind, RenameSymbolResult, SymbolUsage } from '@/lib/api/projects';
+import { isRenameInterrupted, type RenameSymbolInput, type RenameSymbolKind, type RenameSymbolResult, type FoundSymbolUsages } from '@/lib/api/projects';
 import type { AppliedRefactor, DocumentRange, RenameSuggestion, SymbolKind } from './types';
 import { isReadAnew, isReadThrough, projectIndexFacet, readingOfInSteps } from '@/lib/codemirror/document-reading';
 import { isChangeOfOthers } from '@/lib/codemirror/others-changes';
@@ -15,6 +15,7 @@ import { RenameSuggestionWidget } from './rename-suggestion-widget';
 import {
   setSuggestionEffect,
   applyRequestEffect,
+  confirmRequestEffect,
   dismissRequestEffect,
   undoRequestEffect,
   contentChangedRefreshEffect,
@@ -48,35 +49,17 @@ export interface RenameSuggestionConfig {
    * @param projectId - The project to search.
    * @param name - The symbol name to find.
    * @param kind - Optional kind filter (anchor or attribute).
-   * @returns The matching usages across the project.
+   * @returns The matching usages across the project, and whether that is all of them.
    */
-  findSymbolUsages: (projectId: string, name: string, kind?: RenameSymbolKind) => Promise<SymbolUsage[]>;
+  findSymbolUsages: (projectId: string, name: string, kind?: RenameSymbolKind) => Promise<FoundSymbolUsages>;
   /**
    * Injected project-wide rename (the reused `renameSymbol`).
    *
    * @param projectId - The project to refactor.
    * @param input - The rename request.
-   * @param input.symbolKind - The symbol kind (anchor or attribute).
-   * @param input.oldName - The name to rewrite from.
-   * @param input.newName - The name to rewrite to.
-   * @param input.definitionAlreadyRenamed - Whether the definition already carries the new name.
-   * @param input.renamedDefinitionIsSection - Whether the retyped definition is a section heading.
-   * @param input.renamedDefinitionFileId - The file whose section heading was retyped.
-   * @param input.continuesRename - Whether this repeats or takes back a rename that may have reached some files.
    * @returns The rename outcome.
    */
-  renameSymbol: (
-    projectId: string,
-    input: {
-      symbolKind: RenameSymbolKind;
-      oldName: string;
-      newName: string;
-      definitionAlreadyRenamed?: boolean;
-      renamedDefinitionIsSection?: boolean;
-      renamedDefinitionFileId?: string;
-      continuesRename?: boolean;
-    },
-  ) => Promise<RenameSymbolResult>;
+  renameSymbol: (projectId: string, input: RenameSymbolInput) => Promise<RenameSymbolResult>;
   /** Delay before a settled rename shows its suggestion. Default 1000ms. */
   settleMs?: number;
   /** Delay before a suggestion hides after the cursor leaves the definition. Default 5000ms. */
@@ -115,11 +98,13 @@ function buildDecoration(value: RenameSuggestion | null, state: EditorState): De
     kind: value.candidate.kind,
     usageCount: value.usageCount,
     fileCount: value.fileCount,
+    mayHaveMore: value.mayHaveMore,
     collision: value.collision,
     revalidating: value.revalidating,
     status: value.status,
     failure: value.failure,
     failureLeft: value.failureLeft,
+    question: value.question,
     left: value.left,
   });
   return Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(line.to)]);
@@ -176,7 +161,10 @@ export const suggestionField = StateField.define<RenameSuggestion | null>({
               candidate: { ...next.candidate, newName: definition.name, definitionRange: definition.range },
               collision: false,
               revalidating: true,
-              failure: undefined, // it was about the previous name
+              // They were about the previous name.
+              failure: undefined,
+              question: undefined,
+              isInterrupted: undefined,
             };
           }
         }
@@ -252,6 +240,7 @@ function makePlugin(config: RenameSuggestionConfig) {
             // Widget button requests arrive as effects; handle them in a microtask so the resulting
             // dispatch never runs while an update is in progress.
             if (effect.is(applyRequestEffect)) void Promise.resolve().then(() => this.apply());
+            else if (effect.is(confirmRequestEffect)) void Promise.resolve().then(() => this.apply(this.view.state.field(suggestionField)?.question));
             else if (effect.is(dismissRequestEffect)) void Promise.resolve().then(() => this.dismiss());
             else if (effect.is(undoRequestEffect)) void Promise.resolve().then(() => this.runUndo());
             else if (effect.is(contentChangedRefreshEffect)) this.scheduleRefresh();
@@ -322,7 +311,7 @@ function makePlugin(config: RenameSuggestionConfig) {
           // by the leave timer. Nor may an offer whose rename is under way or has failed, or the author
           // would never read why. Only a live offer disappears after leaving.
           const shown = this.view.state.field(suggestionField);
-          const mayHide = shown?.status === 'visible' && shown.failure === undefined && !this.requesting;
+          const mayHide = shown?.status === 'visible' && shown.failure === undefined && shown.question === undefined && !this.requesting;
           if (mayHide && !this.leaveTimer) {
             this.leaveTimer = setTimeout(() => {
               this.leaveTimer = null;
@@ -451,14 +440,16 @@ function makePlugin(config: RenameSuggestionConfig) {
         this.lookupRange = lookedUpRange;
         let oldName = session.oldName;
         let impact: UsageImpact | null = null;
+        let mayHaveMore = false;
         try {
           for (const name of new Set([session.oldName, session.firstName])) {
             if (name === newName) continue;
-            const usages = await config.findSymbolUsages(projectId, name, apiKind);
+            const { usages, isComplete } = await config.findSymbolUsages(projectId, name, apiKind);
             if (this.destroyed || seq !== this.seq) return; // torn down, or a newer settle superseded this one
             // Where another definition has the first name by now, the links with it lead there.
             if (name !== session.oldName && usages.some((usage) => usage.kind === 'definition' && !isEditedDefinition(usage, fileNodeId, lookedUpRange))) continue;
             oldName = name;
+            mayHaveMore = !isComplete;
             impact = evaluateUsages(usages, { targetFamily: apiKind, definitionFileNodeId: fileNodeId, definitionRange: lookedUpRange, isHeading: session.kind === 'heading' });
             if (!impact.suppressed) break;
           }
@@ -477,9 +468,9 @@ function makePlugin(config: RenameSuggestionConfig) {
           return;
         }
 
-        let collisionUsages: SymbolUsage[];
+        let withNewName: FoundSymbolUsages;
         try {
-          collisionUsages = await config.findSymbolUsages(projectId, newName, apiKind);
+          withNewName = await config.findSymbolUsages(projectId, newName, apiKind);
         } catch {
           // Couldn't confirm collision → don't leave the offer stuck in 'checking…', but only if this
           // evaluate still owns it (a newer settle may already have shown a valid offer).
@@ -516,7 +507,7 @@ function makePlugin(config: RenameSuggestionConfig) {
         // that merely coincides with the new name (an unrelated `== New Title` in another file) is a
         // distinct section the rename never touches, so it is not a collision; an explicit `[[id]]`
         // anchor with that id IS (see isRewritableOccurrence).
-        const collision = collisionUsages.some(
+        const collision = withNewName.usages.some(
           (u) =>
             u.kind === 'definition' &&
             isRewritableOccurrence(u, apiKind) &&
@@ -526,11 +517,12 @@ function makePlugin(config: RenameSuggestionConfig) {
           candidate: { kind: session.kind, oldName, newName, definitionRange, definitionFileNodeId: fileNodeId },
           usageCount: impact.usageCount,
           fileCount: impact.fileCount,
+          ...((mayHaveMore || !withNewName.isComplete) && { mayHaveMore: true }),
           status: 'visible',
           collision,
           revalidating: false, // this lookup confirms usage + collision for the current name
-          // A refresh of the same offer does not answer why its rename failed, so the reason stays.
-          failure: shown?.candidate.newName === newName ? shown.failure : undefined,
+          // A refresh of the same offer does not answer why its rename failed or what was asked, so that stays.
+          ...(shown?.candidate.newName === newName && { failure: shown.failure, question: shown.question, isInterrupted: shown.isInterrupted }),
         });
       }
 
@@ -546,7 +538,7 @@ function makePlugin(config: RenameSuggestionConfig) {
       }
 
       /** Apply via the reused endpoint, then switch the widget to its undo affordance. */
-      private async apply() {
+      private async apply(confirmed?: string) {
         const suggestion = this.view.state.field(suggestionField);
         // Block while revalidating: the author typed on to a new name whose usage/collision the
         // pending lookup has not yet re-confirmed, so `collision` is not authoritative for it yet.
@@ -586,18 +578,23 @@ function makePlugin(config: RenameSuggestionConfig) {
             symbolKind: toApiKind(kind),
             renamedDefinitionIsSection: kind === 'heading',
             definitionFileNodeId,
-            retry: suggestion.status === 'unconfirmed',
+            retry: suggestion.status === 'unconfirmed' || suggestion.isInterrupted === true,
+            confirmed,
             oldName,
             newName,
             renameSymbol: config.renameSymbol,
           });
           if (this.destroyed) return;
+          if (result.question !== undefined) {
+            this.showAnswer(newName, { question: result.question });
+            return;
+          }
           // A heading rename is not reversible by the tool: it never retyped the heading, so an undo
           // would only rewrite references back to an id no heading carries (a dangling reference). Drop
           // the undo affordance for headings (the widget hides its button for `kind === 'heading'`).
           this.undo = kind === 'heading' ? null : undo;
           const left = result.warnings.length > 0 ? result.warnings : undefined;
-          const offer = { ...this.moved(suggestion), failure: undefined, failureLeft: undefined };
+          const offer = { ...this.moved(suggestion), failure: undefined, failureLeft: undefined, question: undefined };
           if (result.rewrittenFiles > 0) this.settle({ ...offer, status: 'applied', left });
           else if (left) {
             // A change that was not confirmed may have been made, so this can be undone as well as retried.
@@ -606,14 +603,17 @@ function makePlugin(config: RenameSuggestionConfig) {
         } catch (error) {
           // The rewrite failed (git at work / name taken / network): keep the offer, say why, and let
           // the author retry or dismiss it, unless they have typed on to another name meanwhile.
-          const shown = this.view.state.field(suggestionField);
-          if (shown && (shown.status === 'visible' || shown.status === 'unconfirmed') && shown.candidate.newName === newName) {
-            // What an earlier try left is still to be checked.
-            this.setSuggestion({ ...shown, failure: renameFailureMessage(error), failureLeft: suggestion.failureLeft });
-          }
+          // What an earlier try left is still to be checked.
+          this.showAnswer(newName, { failure: renameFailureMessage(error), failureLeft: suggestion.failureLeft, question: undefined, isInterrupted: suggestion.isInterrupted || isRenameInterrupted(error) });
         } finally {
           this.requesting = false;
         }
+      }
+
+      /** Says in the offer for a name why it was not renamed, unless the author has typed on to another one. */
+      private showAnswer(newName: string, answer: Pick<RenameSuggestion, 'failure' | 'failureLeft' | 'question' | 'isInterrupted'>) {
+        const shown = this.view.state.field(suggestionField);
+        if (shown && (shown.status === 'visible' || shown.status === 'unconfirmed') && shown.candidate.newName === newName) this.setSuggestion({ ...shown, ...answer });
       }
 
       /** Ends the offer and shows its outcome, which stays until the author dismisses it. */

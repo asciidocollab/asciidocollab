@@ -2,6 +2,7 @@ import type { BodyState } from './block-reader';
 import type { ValuesAhead } from './document-attributes';
 import type { DocumentPart } from './document-parts';
 import type { DocumentText } from './document-text';
+import type { FileStarts } from './file-starts';
 import type { Mark } from './mark';
 import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { ReadOptions } from './read-options';
@@ -11,6 +12,15 @@ import { Pace } from './steps';
 
 /** How many lines a piece has at least. */
 const LINES_IN_PIECE = 64;
+
+/**
+ * The same of a file that is read by itself. It is short, so that its conditions would stand in the same piece and be
+ * tried in every way together. Many pieces of a whole book would take too long to compare.
+ */
+const LINES_IN_PIECE_ALONE = 8;
+
+/** Whether a file is read by itself, as it starts within a book or is read for its effect on others. */
+const isAlone = ({ onlyEffects, startInText }: ReadOptions): boolean => onlyEffects !== undefined || startInText !== undefined;
 
 /** An include that was looked for, and what was found. */
 export interface AskedInclude {
@@ -48,6 +58,8 @@ export interface PieceRunOptions<Reason> {
   readonly spent: Spent;
   /** Counts what is read, along with others where they share it. */
   readonly pace?: Pace;
+  /** Told where the included files start, if anybody wants to know. */
+  readonly starts?: FileStarts;
   /** What the render carries out before the text, where an earlier reading has found it. */
   readonly ahead: ValuesAhead | null;
   /** Whether to make one piece of all that is left. */
@@ -97,7 +109,8 @@ export interface EndOfRun<Reason> {
  * @param run - Where to start and to stop.
  * @returns Why and where it has stopped. Between two steps of some thousand lines something else may run.
  */
-export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start, spent, pace = new Pace(), ahead, isWhole, keep, stopAt, add }: PieceRunOptions<Reason>): Generator<void, EndOfRun<Reason>> {
+export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start, spent, pace = new Pace(), starts, ahead, isWhole, keep, stopAt, add }: PieceRunOptions<Reason>): Generator<void, EndOfRun<Reason>> {
+  const leastLines = isAlone(options) ? LINES_IN_PIECE_ALONE : LINES_IN_PIECE;
   let above = start;
   let asked: AskedInclude[] = [];
   let looked = new Set<string>();
@@ -109,7 +122,7 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
     asked.push({ question, answer });
     return answer;
   };
-  const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look: (name) => looked.add(name) });
+  const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look: (name) => looked.add(name), starts });
   const cut = (next: Mark | null): void => {
     const found = keep(run.recorder.takePart(next?.files ?? []));
     // The first id stands in this very piece.
@@ -129,7 +142,7 @@ export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start
     let made: Mark | null = null;
     const mark = (): Mark => (made ??= run.markAt(place, state, above));
     const asked = stopAt(place, mark, (file) => run.timesOf(file));
-    if (asked === null && run.source.linesTaken - linesAbove < LINES_IN_PIECE) return null;
+    if (asked === null && run.source.linesTaken - linesAbove < leastLines) return null;
     cut(mark());
     return asked;
   };

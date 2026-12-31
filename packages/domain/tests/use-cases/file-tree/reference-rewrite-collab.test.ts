@@ -606,6 +606,12 @@ function htmlOnlyImage(target: string): string {
   return `= Main\n\nifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\n\nifdef::backend-html5[]\nimage::${target}[]\nendif::[]\n`;
 }
 
+/** Takes a part of a chapter so often that too much is looked through for it. */
+const PARTS_OF_CHAPTER = 'include::docs/parts/chapter.adoc[tag=t]\n'.repeat(10);
+
+/** A large file of which these take some lines. */
+const tooMuch = (lines: string): string => `// tag::t[]\n${lines}\n// end::t[]\n// ${'x'.repeat(7_000_000)}\n`;
+
 /** A main file whose image sits after a region that sets an imagesdir only the PDF render takes. */
 function pdfImagesdirAbove(target: string): string {
   return `= Main\n\nifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\n\nimage::${target}[]\n`;
@@ -756,7 +762,28 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     const result = await rewrite([['print/logo.png', 'print/logo2.png']]);
 
     expect(result.rewrittenFiles).toBe(0);
-    expect(result.warnings.map((warning) => warning.message)).toEqual([expect.stringContaining('main.adoc still refers to "logo.png"')]);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(['main.adoc still refers to "logo.png": it is read from different folders in the PDF or under another condition, and no one target follows the rename in all of them.']);
+    expect(await read(mainPath)).toBe(text);
+  });
+
+  it('leaves an image alone, with a warning, in a folder whose name takes the escapes from a target', async () => {
+    const text = '= Main\n:imagesdir: 50%\n\nimage::logo.png[]\n';
+    await write(mainPath, text);
+
+    const result = await rewrite([['50%/logo.png', '50%/logo [1].png']]);
+
+    expect(result.warnings.map((warning) => warning.message)).toEqual(['main.adoc still refers to "logo.png": no reference written there resolves to the new location.']);
+    expect(await read(mainPath)).toBe(text);
+  });
+
+  it.each([['names the file', 'image::images/pic.png[]\n', 1], ['does not name it', 'image::images/other.png[]\n', 0]])('says of a file too long to look through that it may refer to the old path where it %s', async (_what, image, count) => {
+    const text = `${image}${'{'.repeat(1_250_001)}`;
+    await write(mainPath, text);
+
+    const result = await rewrite([['images/pic.png', 'images/photo.png']]);
+
+    expect(result.rewrittenFiles).toBe(0);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: count }, () => 'main.adoc may still refer to the old path: it is too large to look through.'));
     expect(await read(mainPath)).toBe(text);
   });
 
@@ -790,11 +817,11 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(chapterPath)).toBe('image::brand.png[]\n');
   });
 
-  it('leaves an image alone, with a warning, below an include too large to follow', async () => {
+  it('leaves an image alone, with a warning, below includes too large to follow', async () => {
     await setProjectImagesdir('images');
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::pic.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: other\n`);
+    await write(chapterPath, tooMuch(':imagesdir: other'));
 
     const result = await rewrite([['images/pic.png', 'images/photo.png']]);
 
@@ -803,10 +830,10 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('warns, below an include too large to follow, about an image the include may point at the renamed file', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+  it('warns, below includes too large to follow, about an image the include may point at the renamed file', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::pic.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['pics/pic.png', 'pics/photo.png']]);
 
@@ -815,10 +842,10 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('warns, below an include too large to follow, about an image whose target climbs out of a folder', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::images/../a.png[]\n';
+  it('warns, below includes too large to follow, about an image whose target climbs out of a folder', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::images/../a.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['a.png', 'b.png']]);
 
@@ -827,14 +854,25 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('stays quiet, below an include too large to follow, about an image no folder could point at the renamed file', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::other.png[]\n';
+  it('stays quiet, below includes too large to follow, about an image no folder could point at the renamed file', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::other.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['pics/pic.png', 'pics/photo.png']]);
 
     expect(result).toEqual({ rewrittenFiles: 0, warnings: [] });
+  });
+
+  it('follows an include of very many lines to the folder it sets', async () => {
+    await setProjectImagesdir('images');
+    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+    await write(mainPath, text);
+    await write(chapterPath, `${':a: 1\n'.repeat(100_000)}:imagesdir: other\n`);
+
+    expect(await rewrite([['images/pic.png', 'images/photo.png']])).toEqual({ rewrittenFiles: 0, warnings: [] });
+    expect(await rewrite([['other/pic.png', 'other/photo.png']])).toEqual({ rewrittenFiles: 1, warnings: [] });
+    expect(await read(mainPath)).toBe(text.replace('pic', 'photo'));
   });
 
   it('warns about an image in a file the main file reaches only after the render has spent its includes', async () => {
@@ -877,11 +915,11 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toContain('image::y.png[]');
   });
 
-  it('reads and replays about a million lines and events of included files per rename, then warns', async () => {
+  it('reads about a million lines of included files per rename, then warns', async () => {
     await setProjectImagesdir('images');
-    // Each document's two renders replay the whole chapter; reading it once costs as many lines again.
-    await write(chapterPath, ':a: 1\n'.repeat(MAX_INCLUDED_EVENTS - 1));
-    const documents = 8;
+    // Each document reads the whole chapter, once for both renders.
+    await write(chapterPath, '//\n'.repeat(99_999));
+    const documents = 14;
     for (let index = 0; index < documents; index += 1) {
       const path = FilePath.create(`/doc-${index}.adoc`);
       await fileNodeRepo.save(new FileNode(
@@ -893,10 +931,10 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
 
     const result = await rewrite([['images/pic.png', 'images/photo.png']]);
 
-    // One read and four documents' two walks fit in a million; the other four documents do not.
-    expect(result.rewrittenFiles).toBe(4);
-    expect(result.warnings).toHaveLength(documents - 4);
-    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 4 }, () => expect.stringContaining('it includes too much')));
+    // Ten documents reach a million; what the other four include is left out.
+    expect(result.rewrittenFiles).toBe(10);
+    expect(result.warnings).toHaveLength(documents - 10);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 10 }, () => expect.stringContaining('it includes too much')));
   });
 
   it('rewrites an image both renders read from different folders when the rename moves both alike', async () => {

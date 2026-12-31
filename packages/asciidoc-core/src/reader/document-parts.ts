@@ -41,12 +41,12 @@ export interface Shift {
   readonly characters: number;
 }
 
-/** The level offset at the top of each file, where it is included first. */
-function levelOffsetsIn(parts: readonly DocumentPart[], places: JoinedPlaces): Map<string, number> {
+/** The level offset at the top of each file, where it is included first, and which time that is. */
+function firstOffsetsIn(parts: readonly DocumentPart[], places: JoinedPlaces): Pick<DocumentStructure, 'levelOffsets' | 'firstRepeats'> {
   const offsets = new Map<string, FileOffset>();
   // A file that waits for its first block at the end of a part comes up again in the next one.
   for (const offset of parts.flatMap((part) => part.offsets)) if (offset.repeat === places.firstOf(offset.file) && offsets.get(offset.file)?.isReached !== true) offsets.set(offset.file, offset);
-  return new Map([...offsets].map(([file, { offset }]) => [file, offset]));
+  return { levelOffsets: new Map([...offsets].map(([file, { offset }]) => [file, offset])), firstRepeats: new Map([...offsets].map(([file, { repeat }]) => [file, repeat])) };
 }
 
 /** A number that regions of different files can have in common, but hardly any of one file. */
@@ -140,7 +140,7 @@ export function joinDocument(file: string, lines: readonly SourceLine[] | null, 
   const lineCount = parts.reduce((sum, part) => sum + part.lineCount, lines?.length ?? 0);
   for (const place of parts.flatMap((part) => part.places)) places.add(place);
   return {
-    lines: places.kinds, firstTimes: places.firstTimes, levelOffsets: levelOffsetsIn(parts, places),
+    lines: places.kinds, firstTimes: places.firstTimes, ...firstOffsetsIn(parts, places),
     hasPreamble: parts.some((part) => part.hasPreamble), hasContents: hasContents(parts),
     events: parts.flatMap((part) => part.events), markup: parts.flatMap((part) => part.markup), blocks: parts.flatMap((part) => part.blocks),
     skippedRegions: skippedRegionsIn(parts), readRegions: parts.flatMap((part) => part.readRegions), doubtfulLines: doubtfulLinesIn(parts),

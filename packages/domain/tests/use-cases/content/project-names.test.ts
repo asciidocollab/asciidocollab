@@ -1,87 +1,8 @@
 import { DocumentReadings } from '@asciidocollab/asciidoc-core';
-import { FindReferencesUseCase } from '../../../src/use-cases/content/find-references';
 import { ProjectIds } from '../../../src/use-cases/content/project-ids';
 import { applyEdits } from '../../../src/use-cases/content/rewrite-file';
-import { RenameSymbolUseCase, type RenameSymbolInput } from '../../../src/use-cases/content/rename-symbol';
-import { rewriteReferencesForPathChanges } from '../../../src/use-cases/file-tree/reference-rewrite';
-import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
-import { InMemoryProjectRepository } from '../../ports/project/in-memory-project.repository';
-import { InMemoryFileNodeRepository } from '../../ports/file-tree/in-memory-file-node.repository';
-import { InMemoryDocumentRepository } from '../../ports/file-tree/in-memory-document.repository';
-import { InMemoryProjectFileStore } from '../../ports/storage/in-memory-project-file-store';
-import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
-import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
-import { Project } from '../../../src/entities/project';
-import { ProjectMember } from '../../../src/entities/project-member';
-import { FileNode } from '../../../src/entities/file-node';
-import { Document } from '../../../src/entities/document';
-import { ProjectName } from '../../../src/value-objects/project/project-name';
-import { UserId } from '../../../src/value-objects/ids/user-id';
-import { ProjectId } from '../../../src/value-objects/ids/project-id';
-import { FileNodeId } from '../../../src/value-objects/ids/file-node-id';
-import { DocumentId } from '../../../src/value-objects/ids/document-id';
-import { ContentId } from '../../../src/value-objects/ids/content-id';
-import { YjsStateId } from '../../../src/value-objects/ids/yjs-state-id';
-import { Role } from '../../../src/value-objects/identity/role';
-import { FileNodeType } from '../../../src/value-objects/files/file-node-type';
-import { FilePath } from '../../../src/value-objects/files/file-path';
-import { MimeType } from '../../../src/value-objects/files/mime-type';
-
-const actorId = UserId.create('550e8400-e29b-41d4-a716-446655440001');
-const projectId = ProjectId.create('880e8400-e29b-41d4-a716-446655440004');
-const rootId = FileNodeId.create('990e8400-e29b-41d4-a716-446655440005');
-
-/** An id of its own for each file, document and state. */
-const idOf = (group: number, index: number): string => `${group}0000000-e29b-41d4-a716-${String(index).padStart(12, '0')}`;
-
-/** A project with these files, the first of which is the main one unless there is none. */
-async function projectWith(files: Record<string, string>, { hasMain = true, opened = [] as string[], logger = { warn: jest.fn() } } = {}) {
-  const members = new InMemoryProjectMemberRepository();
-  const nodes = new InMemoryFileNodeRepository();
-  const documents = new InMemoryDocumentRepository();
-  const store = new InMemoryProjectFileStore();
-  const editor = new InMemoryCollaborativeContentEditor();
-  const projects = new InMemoryProjectRepository();
-  await members.addMember(new ProjectMember(projectId, actorId, Role.create('editor'), new Date()));
-  await nodes.save(new FileNode(rootId, projectId, null, 'Root', FileNodeType.create('folder'), FilePath.create('/')));
-  const names = Object.keys(files);
-  for (const [index, name] of names.entries()) {
-    const id = FileNodeId.create(idOf(1, index));
-    await nodes.save(new FileNode(id, projectId, rootId, name, FileNodeType.create('file'), FilePath.create(`/${name}`)));
-    await store.write(projectId, FilePath.create(`/${name}`), Buffer.from(files[name]));
-    if (!opened.includes(name)) continue;
-    const state = YjsStateId.create(idOf(2, index));
-    await documents.save(new Document(DocumentId.create(idOf(3, index)), id, ContentId.create(idOf(4, index)), state, MimeType.create('text/asciidoc')));
-    editor.texts.set(state.value, files[name]);
-  }
-  await projects.save(new Project(projectId, ProjectName.create('Book'), 'About it', [], rootId, undefined, undefined, hasMain ? FileNodeId.create(idOf(1, 0)) : null));
-
-  const text = async (name: string) => {
-    const live = editor.texts.get(idOf(2, names.indexOf(name)));
-    const stored = await store.read(projectId, FilePath.create(`/${name}`));
-    return live ?? stored?.toString('utf8') ?? '';
-  };
-  return {
-    editor,
-    logger,
-    text,
-    fileId: (name: string) => idOf(1, names.indexOf(name)),
-    rename: (oldName: string, newName: string, more: Partial<RenameSymbolInput> = {}) =>
-      new RenameSymbolUseCase(members, nodes, store, new InMemoryAuditLogRepository(), logger, documents, editor, editor, projects)
-        .execute(actorId, projectId, { symbolKind: 'anchor', oldName, newName, ...more }),
-    usages: async (name: string) => {
-      const found = await new FindReferencesUseCase(members, nodes, store, documents, editor, logger, projects).execute(actorId, projectId, name, 'anchor');
-      return found.success ? found.value.map(({ path, kind, range }) => `${path} ${kind} ${files[path].slice(range.from, range.to)}`) : [];
-    },
-    move: async (from: string, to: string) => {
-      const id = FileNodeId.create(idOf(1, names.indexOf(from)));
-      await nodes.save(new FileNode(id, projectId, rootId, to.split('/').at(-1) ?? to, FileNodeType.create('file'), FilePath.create(`/${to}`)));
-      await store.write(projectId, FilePath.create(`/${to}`), Buffer.from(files[from]));
-      const deps = { fileNodeRepo: nodes, fileStore: store, documentRepo: documents, collaborativeContentEditor: editor, collaborativeContentReader: editor, projectRepo: projects, logger };
-      return rewriteReferencesForPathChanges(deps, projectId, new Map([[from, to]]));
-    },
-  };
-}
+import { aboutNames } from './questions';
+import { projectWith } from './project-with-files';
 
 /** What a rename makes of one file. */
 async function renamed(content: string, oldName: string, newName: string): Promise<string> {
@@ -186,26 +107,38 @@ describe('the names of a project', () => {
       expect(await project.usages('a')).toEqual(['a.adoc definition [[a]]', 'b.adoc xref <<a>>']);
     });
 
-    it('reads a chapter with a title of its own once with the offset of the book and once without, whatever its conditions', async () => {
+    describe('of a book whose chapters have a title of their own and conditions', () => {
       const names = Array.from({ length: 10 }, (_, index) => `c${index}.adoc`);
-      const project = await projectWith({ 'book.adoc': `= Book\n\n${names.map((name) => `include::${name}[leveloffset=+1]\n`).join('\n')}\n[[a]]\nText\n`, ...Object.fromEntries(names.map((name, index) => [name, chapterWithConditions(index)])) });
-      const documents = new Set<DocumentReadings>();
-      const { readInSteps } = DocumentReadings.prototype;
-      const spy = jest.spyOn(DocumentReadings.prototype, 'readInSteps').mockImplementation(function read(this: DocumentReadings, ...given) {
-        documents.add(this);
-        return readInSteps.apply(this, given);
+
+      /** How many documents a search reads, and how many places it finds. */
+      async function searched(chapterOf: (index: number) => string): Promise<{ documents: number; usages: number }> {
+        const project = await projectWith({ 'book.adoc': `= Book\n\n${names.map((name) => `include::${name}[leveloffset=+1]\n`).join('\n')}\n[[a]]\nText\n`, ...Object.fromEntries(names.map((name, index) => [name, chapterOf(index)])) });
+        const documents = new Set<DocumentReadings>();
+        const { readInSteps } = DocumentReadings.prototype;
+        const spy = jest.spyOn(DocumentReadings.prototype, 'readInSteps').mockImplementation(function read(this: DocumentReadings, ...given) {
+          documents.add(this);
+          return readInSteps.apply(this, given);
+        });
+        const usages = await project.usages('a');
+        spy.mockRestore();
+        return { documents: documents.size, usages: usages.length };
+      }
+
+      it('reads the book alone where that has each place that can name the id', async () => {
+        expect(await searched(chapterWithConditions)).toEqual({ documents: 1, usages: 11 });
       });
-      const usages = await project.usages('a');
-      spy.mockRestore();
-      expect(usages).toHaveLength(11);
-      expect(documents.size).toBe(21);
+
+      it('reads a chapter once with the offset of the book and once without where a place is left', async () => {
+        // The book shows the last line as it is written, whatever its conditions are.
+        expect(await searched((index) => `${chapterWithConditions(index)}\n----\n<<a>>\n----\n`)).toEqual({ documents: 21, usages: 11 });
+      });
     });
 
     it.each([
       ['a file by itself', false, `${'include::part.adoc[]\n\n'.repeat(20)}[[a]]\nTo <<a>>\n-------\n\nimage::a.png[]\n`],
       ['a chapter with a title of its own', true, `= Chapter\n\n${'include::part.adoc[]\n\n'.repeat(20)}[[a]]\nTo <<a>>\n-------\n\nimage::a.png[]\n`],
     ])('lets others have their turn while it reads %s', async (_what, hasMain, content) => {
-      const files = { ...(hasMain && { 'book.adoc': '= Book\n\ninclude::a.adoc[leveloffset=+1]\n' }), 'a.adoc': content, 'part.adoc': 'Text <<a>>\n\n'.repeat(500), 'a.png': 'x' };
+      const files = { ...(hasMain && { 'book.adoc': '= Book\n\ninclude::a.adoc[leveloffset=+1]\n' }), 'a.adoc': content, 'part.adoc': 'Text <<a>> {x}\n\n'.repeat(500), 'a.png': 'x' };
       const project = await projectWith(files, { hasMain });
       let now = 0;
       const clock = jest.spyOn(performance, 'now').mockImplementation(() => (now += 100));
@@ -286,7 +219,7 @@ describe('the names of a project', () => {
     it('leaves an edit that runs over the end of a title as it is', async () => {
       const content = 'To a\n----\n\nMore a\n------\n';
       const edits = [{ from: 3, to: 6, insert: 'b\n-', place: { from: 3, to: 6 } }, { from: 16, to: 17, insert: 'longer', place: { from: 16, to: 17 } }];
-      const project = new ProjectIds([{ fileId: 'a', path: 'a.adoc', content }], null, new Map());
+      const project = new ProjectIds([{ fileId: 'a', path: 'a.adoc', content }], null, new Map(), aboutNames('a'));
       expect(applyEdits(content, await project.withUnderlines('a', edits))).toBe('To b\n----\n\nMore longer\n-----------\n');
     });
 
@@ -303,7 +236,7 @@ describe('the names of a project', () => {
         insert: 'longer',
         place: { from: index - 1, to: index + 2 },
       }));
-      const project = new ProjectIds([{ fileId: 'a', path: 'a.adoc', content }], null, new Map());
+      const project = new ProjectIds([{ fileId: 'a', path: 'a.adoc', content }], null, new Map(), aboutNames('a'));
       const changed = await project.withUnderlines('a', edits);
       expect(applyEdits(content, changed)).toBe(`:a: x\n\n${'{longer} and {longer}\n---------------------\n\n'.repeat(count)}{longer}\n`);
       expect(asked).toBeLessThan(50 * edits.length);
@@ -365,11 +298,12 @@ describe('the names of a project', () => {
     });
   });
 
-  it('finds every name and place in a file with 200,000 of each', async () => {
+  it.each([['name', 'a199999', 1], ['place', 'a', 200_000]])('finds every %s in a file with 200,000 of each', async (_what, name, count) => {
     const lines = Array.from({ length: 200_000 }, (_, index) => `[[a${index}]]<<a>>`);
     const project = await projectWith({ 'book.adoc': lines.join('\n') });
-    expect(await project.usages('a199999')).toEqual(['book.adoc definition [[a199999]]']);
-    expect(await project.usages('a')).toHaveLength(200_000);
+    const usages = await project.usages(name);
+    expect(usages).toHaveLength(count);
+    expect(usages[0]).toBe(count === 1 ? 'book.adoc definition [[a199999]]' : 'book.adoc xref <<a>>');
   });
 
   it('lets others run while it reads many files', async () => {

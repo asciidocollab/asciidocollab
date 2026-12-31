@@ -2,9 +2,10 @@ import { anchorsIn, bibliographyIdOf, leadingAnchorOf } from './anchor-labels';
 import { BlockAttributes } from './block-attributes';
 import { ADMONITIONS, isParagraphStyle, VERBATIM_STYLES } from './block-styles';
 import { IMAGE_FOLDER } from './attribute-uses';
-import { asShown, setsSomething, type DocumentAttributes, type ValuesAhead } from './document-attributes';
-import { HeaderReader } from './header-reader';
+import { asShown, setsSomething, type DocumentAttributes, type TextStart, type ValuesAhead } from './document-attributes';
 import { LINES_AS_CELL } from './document-parts';
+import type { FileStarts } from './file-starts';
+import { HeaderReader } from './header-reader';
 import { Introductions } from './introductions';
 import { ALL_LISTS, blockMacroOf, fenceOf, isAnyItem, isAttributeLine, isBreak, isIndented, itemOf, siblingItem, titleOf, type BlockMacro, type Fence, type ItemLine, type ListType } from './line-grammar';
 import { LineList, LineReader, type LineLimit, type TakenLines } from './line-reader';
@@ -68,6 +69,8 @@ export interface BlockReaderContext extends PreprocessorContext, DocumentContext
   readonly depth: number;
   /** For a cell of a table, the attributes the text around it sees, where counters in the text of the cell count. */
   readonly shownAround?: DocumentAttributes;
+  /** What the text starts with in a file that is read alone, where that is not what conditions start with. */
+  readonly startInText?: TextStart;
   /** What the render carries out before the text of the document, where an earlier reading has found it. */
   readonly ahead?: ValuesAhead | null;
 }
@@ -96,8 +99,7 @@ const EMPTY_ID = /^\[.*\bid\s*=/;
  */
 export class BlockReader {
   private readonly linesAbove: LinesAboveReader;
-  /** The attributes as shown text sees them: an entry counts there only from the block below it on. */
-  private shown: DocumentAttributes;
+  private view: DocumentAttributes;
   private depth: number;
   private introductions = new Introductions(false, false);
   private preamble = new Preamble(false, false);
@@ -115,8 +117,23 @@ export class BlockReader {
    */
   constructor(private readonly context: BlockReaderContext) {
     this.linesAbove = new LinesAboveReader(context);
-    this.shown = context.attributes;
+    this.view = context.attributes;
     this.depth = context.depth;
+  }
+
+  /** The attributes as shown text sees them: an entry counts there only from the block below it on. */
+  private get shown(): DocumentAttributes {
+    return this.view;
+  }
+
+  private set shown(view: DocumentAttributes) {
+    this.view = view;
+    this.starts?.see(view);
+  }
+
+  /** Told where included files start, if anybody wants to know. */
+  private get starts(): FileStarts | undefined {
+    return this.context.recorder.starts;
   }
 
   /**
@@ -132,9 +149,9 @@ export class BlockReader {
     const header = hasHeader ? new HeaderReader(this.context, this.linesAbove).read(reader) : { above: new BlockAttributes(), hasTitle: true, title: [] };
     const { above, hasTitle } = header;
     above.entries.length = 0;
-    const { shownAround = null, ahead = null } = this.context;
+    const { shownAround = null, ahead = null, startInText = null } = this.context;
     attributes.endHeader(ahead);
-    this.shown = attributes.forText(shownAround, ahead);
+    this.shown = attributes.forText(shownAround, ahead, startInText);
     this.shown.inImageTitles.carryOut(header.title);
     if (isNested && header.title.length > 0) this.countedLater.push(header.title);
     this.linesAbove.placeImages(this.shown);
@@ -218,6 +235,7 @@ export class BlockReader {
   /** Lets the text see the entries above a block. */
   private replayEntries(above: BlockAttributes): void {
     for (const entry of above.entries.splice(0)) this.shown.replay(entry);
+    this.starts?.replayed();
     this.linesAbove.placeImages(this.shown);
   }
 
@@ -439,6 +457,7 @@ export class BlockReader {
   private *readText(lines: readonly SourceLine[], substitutions: readonly Substitution[], seen: DocumentAttributes, pace: Pace): Generator<void, TextToNote> {
     const { recorder, isNested } = this.context;
     const noted = recorder.usesToNote(this.shown);
+    this.starts?.readText(lines, substitutions, seen !== this.shown);
     const shown = yield* seen.carryOutInSteps(lines, substitutions, pace, noted);
     return { lines: shown, substitutions, isNested, written: lines, ...noted.in(lines, seen) };
   }
@@ -696,6 +715,7 @@ export class BlockReader {
       if (copy > 0) {
         if (spent.copiedLines > MAX_COPIED_LINES) return;
         spent.copiedLines += lines.length;
+        this.starts?.settle();
       }
       const point = recorder.checkpoint();
       const around = this.shown;
@@ -733,6 +753,7 @@ export class BlockReader {
       const { ahead } = yield* readWith(attributes, this.shown, null);
       if (again !== null && ahead !== null) {
         recorder.goBackTo(again.point);
+        this.starts?.readAgain(written);
         Object.assign(spent, again.spent);
         yield* readWith(again.around.forCell(), again.shownAround, ahead);
       }

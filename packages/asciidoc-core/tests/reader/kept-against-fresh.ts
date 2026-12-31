@@ -35,9 +35,9 @@ export interface Comparison {
 const inOrder = (map: ReadonlyMap<string, unknown>): unknown => [...map].toSorted(([one], [other]) => (one < other ? -1 : 1));
 
 /** A structure in which things that have no order are in one. */
-function sorted({ lines, firstTimes, levelOffsets, doubtfulLines, attributes, shownAttributes, ...others }: Reading): Record<string, unknown> {
+function sorted({ lines, firstTimes, levelOffsets, firstRepeats, doubtfulLines, attributes, shownAttributes, ...others }: Reading): Record<string, unknown> {
   return {
-    ...others, lines: inOrder(lines), firstTimes: inOrder(firstTimes), levelOffsets: inOrder(levelOffsets), attributes: inOrder(attributes), shownAttributes: inOrder(shownAttributes),
+    ...others, lines: inOrder(lines), firstTimes: inOrder(firstTimes), levelOffsets: inOrder(levelOffsets), firstRepeats: inOrder(firstRepeats), attributes: inOrder(attributes), shownAttributes: inOrder(shownAttributes),
     doubtfulLines: inOrder(new Map([...doubtfulLines].map(([file, numbers]) => [file, [...numbers].toSorted((one, other) => one - other)]))),
   };
 }
@@ -51,6 +51,12 @@ const partOf = ({ events, lines, blocks, markup, firstTimes }: DocumentStructure
 
 /** What a document defines and uses in every setting, by its files. */
 const usesIn = (readings: DocumentReadings): unknown => inOrder(inOneGo(readings.usesInEverySettingInSteps()));
+
+/** What each file a book can include starts with, for each of those who ask for attributes. */
+const startsIn = (readings: DocumentReadings, files: Files): unknown => Object.keys(files).map((file) => {
+  const start = readings.startOf(file);
+  return start && [inOrder(start.parser), inOrder(start.text), inOrder(start.early)];
+});
 
 /** How often a reading includes a file, up to the last time it was read. */
 const timesOf = ({ events }: DocumentStructure, file: string): number => 1 + Math.max(-1, ...events.flatMap((event) => (event.type === 'include' && event.file === file ? [event.repeat] : [])));
@@ -161,6 +167,7 @@ export function compareKeptWithFresh(seed: number, index: number): Comparison {
     check.linesFresh += fresh.linesRead;
     // Every setting is read far more often than an editor asks for, so that these lines are not counted.
     if (dice(4) === 0) check.compare('uses', { uses: usesIn(whole) }, { uses: usesIn(new DocumentReadings(text, options)) });
+    check.compare('starts', { starts: startsIn(whole, files) }, { starts: startsIn(new DocumentReadings(text, options), files) });
   }
   const { checks, linesKept, linesFresh, difference } = check;
   return { checks, linesKept, linesFresh, difference };

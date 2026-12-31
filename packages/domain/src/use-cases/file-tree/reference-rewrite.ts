@@ -6,27 +6,24 @@ import { ProjectRenderConfigRepository } from '../../ports/project/project-rende
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
 import { Logger } from '../../ports/observability/logger';
-import { Reference } from '../../types/asciidoc';
+import type { TextRange } from '../../types/asciidoc';
 import {
+  placesOfTargets,
   readsAsUri,
   referenceFormOf,
   referenceTargetFor,
-  resolveRenderedPositionsAt,
-  RENDER_INTRINSIC_ATTRIBUTES,
-  PDF_RENDER_INTRINSIC_ATTRIBUTES,
-  IncludedPartsCache,
   substitutePathAttributes,
+  type FoundUse,
 } from '@asciidocollab/asciidoc-core';
 import { imageTargetFor, resolveImageTarget } from '../../services/asciidoc-path';
-import { projectInheritedScopes } from '../content/project-inherited-attributes';
 import type { RenderAttributesOf } from '../content/project-render-options';
 import type { LiveContentDeps } from '../content/live-content';
-import { scanProject } from '../content/project-ids';
-import { resolveSandboxedPath, type SandboxedPathResult } from '../../value-objects/files/sandboxed-path';
+import { scanProject, type ProjectIds } from '../content/project-ids';
+import { decodedTarget, resolveSandboxedPath, type SandboxedPathResult } from '../../value-objects/files/sandboxed-path';
 import { relativeProjectPath } from '../../value-objects/files/relative-project-path';
 import { rangeOfName } from '../content/name-range';
 import { rewriteFile } from '../content/rewrite-file';
-import { FoundPlaces, PlacedEdit } from '../content/same-text-places';
+import type { TextEdit } from '../../text/carry-over';
 
 /** What an include of a target Asciidoctor reads as a URL resolves to: no project file. */
 const URI_TARGET: SandboxedPathResult = { ok: false, reason: 'remote' };
@@ -75,8 +72,25 @@ export interface ReferenceRewriteDeps {
 
 export type { RenderAttributesOf } from '../content/project-render-options';
 
-/** A reference that names a file: everything but an attribute reference. */
-type PathReference = Reference & { kind: 'xref' | 'include' | 'image' };
+/** A reference that names a file. */
+interface PathReference extends Pick<FoundUse, 'folders' | 'isUnsure'> {
+  readonly kind: 'xref' | 'include' | 'image';
+  /** As it is written, without the attributes of the macro. */
+  readonly target: string;
+  /** The whole macro or link. */
+  readonly range: TextRange;
+}
+
+/** The references in one file that name another one, by their order in the text. */
+async function pathReferencesIn(ids: ProjectIds, fileId: string, content: string): Promise<PathReference[]> {
+  // Only a file with a link has to be read for its ids as well.
+  const names = /<<|xref:/.test(content) ? await ids.idsIn(fileId) : null;
+  const uses = await ids.usesIn(fileId);
+  return [
+    ...(names?.references ?? []).map(({ target, range }): PathReference => ({ kind: 'xref', target, range })),
+    ...uses.flatMap(({ kind, name, whole, folders, isUnsure }): PathReference[] => (kind === 'image' || kind === 'include' ? [{ kind, target: name, range: whole, folders, isUnsure }] : [])),
+  ].toSorted((one, other) => one.range.from - other.range.from);
+}
 
 /** No attributes of the document's own, so only Asciidoctor's built-in character attributes apply. */
 const NO_DOCUMENT_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
@@ -85,7 +99,7 @@ const NO_DOCUMENT_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 const ATTRIBUTE_REFERENCE = /\{[A-Za-z0-9][\w-]*\}/;
 
 /** The path in a reference's target, without the `#fragment` of a cross reference; `''` when it names no file. */
-function pathPartOf(reference: Reference): string {
+function pathPartOf(reference: PathReference): string {
   if (reference.kind === 'include' || reference.kind === 'image') return reference.target;
   // xref: `path.adoc#frag`, `#frag` (same file), or a bare `id` (same file).
   const hashIndex = reference.target.indexOf('#');
@@ -96,16 +110,8 @@ function pathPartOf(reference: Reference): string {
 }
 
 /**
- * How many lines of included files the scope walks of one rewrite read, plus included events they
- * replay, between them. The walks run on the request's thread, so this caps how long one rename can
- * hold it (about a tenth of a second, and again each time someone types in a file before it is rewritten). Ample for a large book, whose parts are read once and mostly hold
- * text rather than attribute entries; past it, includes stop applying and the rename warns instead.
- */
-const REWRITE_INCLUDED_WORK = 1_000_000;
-
-/**
- * Whether some `imagesdir` could point an image target at a file the rename changes. Used when the walk
- * could not follow an include above the macro: what that include sets is unknown, so any folder may sit
+ * Whether some `imagesdir` could point an image target at a file the rename changes. Used when an include above
+ * the macro was too much to read: what that include sets is unknown, so any folder may sit
  * in front of the target, and `..` segments may climb out of it.
  */
 function anyFolderReaches(target: string, pathChanges: ReadonlyMap<string, string>): boolean {
@@ -120,7 +126,8 @@ function anyFolderReaches(target: string, pathChanges: ReadonlyMap<string, strin
 /**
  * Whether a rewritten image target still names, in every render, the file that render read before the
  * rename (at its new path when the rename moved it). Renders that resolve the macro against different
- * `imagesdir` values can disagree, and a target that follows the rename in one must not break the other.
+ * `imagesdir` values, the PDF or one with other conditions, can disagree, and a target that follows the rename in one
+ * must not break the other.
  * A render whose old target names no file in the project showed no picture, so it has nothing to lose.
  */
 function everyRenderFollows(
@@ -138,6 +145,16 @@ function everyRenderFollows(
   });
 }
 
+/** Finds out whether a target can name one of some files, whatever folder it is looked for in: it ends with the same name. */
+function namesOneOf(paths: Iterable<string>): (target: string) => boolean {
+  const names = new Set([...paths].map((path) => path.slice(path.lastIndexOf('/') + 1)));
+  const isNamed = (path: string): boolean => names.has(path.trim().replaceAll('\\', '/').split('/').findLast((part) => part !== '' && part !== '.') ?? '');
+  return (target) => {
+    const spelled = decodedTarget(substitutePathAttributes(target, NO_DOCUMENT_ATTRIBUTES));
+    return isNamed(spelled) || isNamed(spelled.split('#', 1)[0]);
+  };
+}
+
 /** A reference that was left as it was, now pointing nowhere. */
 export interface ReferenceWarning {
   /** Project-relative path of the file that holds the reference. */
@@ -151,9 +168,8 @@ export interface ReferenceWarning {
  * more files change path, so the references keep resolving. Only
  * targets that resolve (sandbox-confined) to a changed path are touched. An include or xref target is
  * relative to the referencing file; an image target is relative to the project root plus the
- * `:imagesdir:` in effect at the macro, as Asciidoctor resolves it: the project's render option, then
- * what the main file and the includers set above the include, then the file's own lines above the
- * macro. In a file that itself changed its path, an include or xref still means what it meant where the
+ * `:imagesdir:` in effect at the macro, on the page and in the PDF and with any setting of the conditions
+ * that shows it. In a file that itself changed its path, an include or xref still means what it meant where the
  * file was. A reference that cannot be safely rewritten is reported as a warning rather than silently
  * broken.
  *
@@ -178,51 +194,23 @@ export async function rewriteReferencesForPathChanges(
   // Read each file's CURRENT content for the scan: live Yjs content for a file open in a collab
   // room (so an unsaved reference is still found), else the file store. Built once, reused per file.
   // The includes in it lead to where the files were.
-  const { scanned, projectIds } = await scanProject(deps, projectId, nodes, previousPaths);
-  const { documents, mainFileId, renderOptions: projectSeed } = projectIds;
-
-  // What each document inherits from the main file and its includers, so an `:imagesdir:` set above an
-  // include applies to the images in the included file, as it does when the project is rendered. The
-  // HTML and PDF renders take different `ifdef::backend-…[]` branches, and an image either of them shows
-  // is kept up to date, so both are asked.
-  const renders = [RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES]
-    .map((intrinsics) => projectInheritedScopes(documents, mainFileId, projectSeed, intrinsics));
-  // Each included part is parsed once for the whole rewrite, and all the first walks share one work budget,
-  // so a project that includes large parts many times cannot hold the request for long.
-  const parsedParts = new IncludedPartsCache(REWRITE_INCLUDED_WORK);
+  const mayChange = namesOneOf(pathChanges.keys());
+  const { scanned, projectIds } = await scanProject(deps, projectId, nodes, {
+    uses: { isAsked: ({ kind, name }) => (kind === 'image' || kind === 'include') && mayChange(name), placesIn: placesOfTargets(mayChange, ['image::', 'image:', 'include::']), areImagesAsked: true },
+    ids: [{ isAsked: () => false, isAskedLink: mayChange, placesIn: placesOfTargets(mayChange, ['xref:', '<<']), titlesIn: () => [] }],
+  }, previousPaths);
+  const { renderOptions } = projectIds;
 
   for (const { node, ...file } of scanned) {
     const fromPath = stripLeadingSlash(node.path.value);
     const previousPath = previousPaths.get(fromPath) ?? fromPath;
 
     // The references to change in a text of this file, and those that can not be.
-    const scan = async (content: string, includedParts: IncludedPartsCache): Promise<FoundPlaces & { left: ReferenceWarning[] }> => {
+    const scan = async (content: string): Promise<{ edits: readonly TextEdit[]; left: ReferenceWarning[] }> => {
       const left: ReferenceWarning[] = [];
       const ids = projectIds.with(node.id.value, content);
-      // Only a file with a link has to be read as the documents it is part of.
-      const names = await ids.namesIn(node.id.value, /<<|xref:/.test(content) ? undefined : 'attribute');
-      const references = names.references.filter((reference): reference is PathReference => reference.kind !== 'attributeRef');
-      // Only an image target resolves against the attributes in effect at it.
-      const images = references.filter((reference) => reference.kind === 'image');
-      const positionsPerRender = renders.map((inherited) =>
-        resolveRenderedPositionsAt(content, images.map((reference) => reference.range.from), {
-          projectDefaults: projectSeed,
-          inherited: inherited.attributes.get(node.id.value) ?? NO_DOCUMENT_ATTRIBUTES,
-          inheritedUnsets: inherited.unsets.get(node.id.value),
-          includes: { ...inherited.includesOf(node.id.value), parsedParts: includedParts },
-        }));
-      // The scopes of the renders that show each image, which needs the render to reach this document
-      // from the main file and its regions to keep the macro; every render's, for one that none shows.
-      const reached = renders.map((inherited) => mainFileId === null || inherited.attributes.has(node.id.value));
-      const scopesOf = new Map(images.map((reference, index) => {
-        const atImage = positionsPerRender.map((positions) => positions[index]);
-        const shown = atImage.filter(({ rendered }, render) => rendered && reached[render]);
-        const considered = shown.length > 0 ? shown : atImage;
-        return [reference, { scopes: considered.map(({ scope }) => scope), complete: considered.every(({ complete }) => complete) }];
-      }));
-
-      const edits: PlacedEdit[] = [];
-      for (const reference of references) {
+      const edits: TextEdit[] = [];
+      for (const reference of await pathReferencesIn(ids, node.id.value, content)) {
         const pathPart = pathPartOf(reference);
         if (pathPart === '') continue;
         // A target with `{attr}` references is templated; we can't rewrite it to a literal
@@ -233,11 +221,12 @@ export async function rewriteReferencesForPathChanges(
 
         // An image resolves from the project root plus the `:imagesdir:` in effect at the macro; an
         // include or xref from the referencing file's folder.
-        // The HTML render's scope, unless only the PDF render's points the image at a changed file.
-        const { scopes, complete } = scopesOf.get(reference) ?? { scopes: [projectSeed], complete: true };
-        // Below an include the walk could not follow, the folder the image resolves against is unknown:
+        // The folder of the page, unless only that of the PDF points the image at a changed file.
+        const folders = [...new Set([...(reference.folders?.html ?? []), ...(reference.folders?.pdf ?? [])])];
+        const scopes = folders.length === 0 ? [renderOptions] : folders.map((folder) => new Map([['imagesdir', folder]]));
+        // Below an include that was too much to read, the folder the image resolves against is unknown:
         // warn about any image some folder could point at a changed file, and touch none.
-        if (!complete) {
+        if (reference.isUnsure) {
           if (anyFolderReaches(spelled, pathChanges)) {
             left.push({ path: fromPath, message: `${fromPath} still refers to "${pathPart}": it includes too much to work out which images folder applies there.` });
           }
@@ -286,20 +275,20 @@ export async function rewriteReferencesForPathChanges(
           continue;
         }
         if (reference.kind === 'image' && !everyRenderFollows(spelled, newTarget, scopes, pathChanges, filePaths)) {
-          left.push({ path: fromPath, message: `${fromPath} still refers to "${pathPart}": the HTML and PDF renders read it from different folders, and no one target follows the rename in both.` });
+          left.push({ path: fromPath, message: `${fromPath} still refers to "${pathPart}": it is read from different folders in the PDF or under another condition, and no one target follows the rename in all of them.` });
           continue;
         }
 
         const place = rangeOfName(content, reference.range, pathPart);
-        if (place !== null && newTarget !== pathPart) edits.push({ ...place, insert: newTarget, place: reference.range });
+        if (place !== null && newTarget !== pathPart) edits.push({ ...place, insert: newTarget });
       }
-      // The same target below another `:imagesdir:` names another image.
-      const changed = new Set(edits.map(({ place }) => place.from));
-      const others = images.map(({ range }) => range).filter(({ from }) => !changed.has(from));
-      return { edits: await ids.withUnderlines(node.id.value, edits), others, left };
+      return { edits: await ids.withUnderlines(node.id.value, edits), left };
     };
 
-    let latest = await scan(file.content, parsedParts);
+    if (projectIds.unread.has(node.id.value) && [...pathChanges.keys()].some((path) => file.content.includes(path.slice(path.lastIndexOf('/') + 1)))) {
+      warnings.push({ path: fromPath, message: `${fromPath} may still refer to the old path: it is too large to look through.` });
+    }
+    let latest = await scan(file.content);
     if (latest.edits.length === 0) {
       warnings.push(...latest.left);
       continue;
@@ -309,11 +298,10 @@ export async function rewriteReferencesForPathChanges(
     const outcome = await rewriteFile(deps, projectId, {
       node,
       scanned: file,
-      places: latest,
+      edits: latest.edits,
       scan: async (content) => {
-        // Work of its own: someone typing in this file must not use up what the files below need.
-        latest = await scan(content, new IncludedPartsCache(REWRITE_INCLUDED_WORK));
-        return latest;
+        latest = await scan(content);
+        return latest.edits;
       },
     });
     warnings.push(...latest.left);
