@@ -3,7 +3,7 @@
  * behind the link sent to the new address, and the old address is told of both.
  */
 import { test, expect } from '@playwright/test';
-import { ensureTestUser, loginAdminViaApi, createInvitedUser, adminDeleteUserByEmail } from './helpers/test-user';
+import { ensureTestUser, loginAdminViaApi, createInvitedUser, forgetSession, adminDeleteUserByEmail } from './helpers/test-user';
 import { signIn } from './helpers/test-project';
 import { clearMailpitFor, waitForEmail, extractEmailChangeToken } from './helpers/mailpit';
 
@@ -51,11 +51,12 @@ test.describe('Changing the email address', () => {
       const changed = await waitForEmail(oldEmail);
       expect(changed.HTML).toContain('administrator');
 
-      await page.context().clearCookies();
+      await forgetSession(page);
       await signIn(page, newEmail, PASSWORD);
       await page.goto('/dashboard/account?section=email');
       await expect(page.getByText(newEmail)).toBeVisible();
     } finally {
+      await forgetSession(page);
       await loginAdminViaApi(page);
       await adminDeleteUserByEmail(page, oldEmail);
       await adminDeleteUserByEmail(page, newEmail);

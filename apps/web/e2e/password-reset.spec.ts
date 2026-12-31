@@ -1,6 +1,6 @@
 /** Resetting a forgotten password with the link in the mail. */
 import { test, expect } from '@playwright/test';
-import { ensureTestUser, loginAdminViaApi, createInvitedUser, adminDeleteUserByEmail } from './helpers/test-user';
+import { ensureTestUser, loginAdminViaApi, createInvitedUser, forgetSession, adminDeleteUserByEmail } from './helpers/test-user';
 import { signIn } from './helpers/test-project';
 import { clearMailpitFor, waitForEmail } from './helpers/mailpit';
 
@@ -42,6 +42,7 @@ test.describe('Resetting a forgotten password', () => {
       await signIn(page, email, NEW_PASSWORD);
       await expect(page).toHaveURL(/\/dashboard/);
     } finally {
+      await forgetSession(page);
       await loginAdminViaApi(page);
       await adminDeleteUserByEmail(page, email);
     }
