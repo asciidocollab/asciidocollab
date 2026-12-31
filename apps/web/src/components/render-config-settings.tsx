@@ -46,10 +46,10 @@ import { Select, type SelectOption } from '@/components/ui/select';
 import { FolderTreeSelect } from '@/components/folder-tree-select';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { useProjectFolders, type FolderNode } from '@/hooks/use-project-folders';
+import { themePathOf } from '@/lib/pdf/document-theme';
 import {
   PDF_PAGE_SIZES,
   THEME_FILENAME_CONVENTION,
-  resolveThemePath,
   themeFilePaths,
   type RenderConfig,
 } from '@asciidocollab/shared';
@@ -890,7 +890,7 @@ function PdfFields(): React.JSX.Element {
  * The selection names a file in the project's own tree rather than an abstract theme name, because
  * that is what the renderer resolves it to; offering a free-text name let an owner save a value that
  * matched nothing and get an unthemed PDF with no indication why. Resolution here runs through the
- * same `resolveThemePath` the renderer uses, so this cannot advertise a theme the export ignores.
+ * same `themePathOf` the renderer uses, so this cannot advertise a theme the export ignores.
  */
 function ThemeField({
   themeFiles,
@@ -901,7 +901,7 @@ function ThemeField({
 }): React.JSX.Element {
   const { draft, set, foldersError } = useRenderConfigDraft();
   const selected = draft.pdfTheme ?? '';
-  const resolved = resolveThemePath(selected, [...themeFiles]);
+  const resolved = themePathOf(new Map([['pdf-theme', selected]]), themeFiles) ?? (selected || undefined);
   // A stored selection whose file was renamed or deleted is PRESERVED as an option rather than
   // silently reset — the owner should be told it is missing and decide, not discover it in an export.
   //

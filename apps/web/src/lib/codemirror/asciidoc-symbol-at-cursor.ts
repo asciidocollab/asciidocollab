@@ -1,8 +1,10 @@
+import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-// Explicit anchors come from the extraction engine, so the cursor recognises exactly the anchors the
+// Explicit anchors come from the core package, so the cursor recognises exactly the anchors the
 // symbol index defines (`[[[id,label]]]`, `[[id,reftext]]`, `[#id]`, `anchor:id[`).
-import { ANCHOR_RE, anchorId } from '@asciidocollab/asciidoc-core';
+import { ANCHOR_RE, anchorId, type FoundUse, type TextRange } from '@asciidocollab/asciidoc-core';
 import type { RenameSymbolKind } from '@/lib/api/projects';
+import { documentReading } from './document-reading';
 
 /** A renameable symbol detected under the editor cursor, ready to seed the refactor dialog. */
 export interface CursorSymbol {
@@ -12,10 +14,6 @@ export interface CursorSymbol {
   name: string;
 }
 
-// Attribute reference `{name}` and definition `:name:` / `:name!:` (line-anchored).
-const ATTR_REF_RE = /\{([A-Za-z0-9][\w-]*)\}/g;
-/** Attribute definition `:name:` / `:name!:`, anchored to the start of the line. */
-export const ATTR_DEF_RE = /^:([A-Za-z0-9][\w-]*)!?:/g;
 // Cross-references: angle-bracket `<<id>>` / `<<id,label>>` and the `xref:target[…]` macro.
 const XREF_ANGLE_RE = /<<([^<>,\]]+)(?:,[^<>]*)?>>/g;
 // Tempered tokens keep the target/label captures linear-time (no ReDoS) by forbidding a nested `xref:`.
@@ -30,6 +28,22 @@ export function covering(line: string, pos: number, re: RegExp): RegExpMatchArra
   return null;
 }
 
+/** The colon behind the name of an entry, and what can stand in front of it. */
+const END_OF_ENTRY_NAME = /^!?:/;
+
+/**
+ * Finds where the cursor has to be to mean the attribute that a line uses.
+ *
+ * @param content - The text of the file.
+ * @param use - A place in it.
+ * @returns A reference as a whole, of an entry `:name:`, and of all else the name alone.
+ */
+export function touchableRange(content: Text, { kind, whole, place }: FoundUse): TextRange {
+  if (kind === 'reference') return whole;
+  const end = END_OF_ENTRY_NAME.exec(content.sliceString(place.to, place.to + 2));
+  return kind === 'definition' && end !== null && content.sliceString(whole.from, whole.from + 1) === ':' ? { from: whole.from, to: place.to + end[0].length } : place;
+}
+
 /** The fragment id of an xref target (`path#id` / `#id` → `id`), trimmed. */
 function xrefFragment(target: string): string {
   const trimmed = target.trim();
@@ -38,7 +52,7 @@ function xrefFragment(target: string): string {
 
 /**
  * The renameable AsciiDoc symbol under the cursor, or null when the cursor is not on one. Used to
- * pre-fill the refactor dialog: an attribute reference/definition maps to the `attribute` kind; an
+ * pre-fill the refactor dialog: an attribute that is set, shown or asked for by a condition maps to the `attribute` kind; an
  * anchor or cross-reference maps to the `anchor` kind (find-usages/rename key off the anchor id).
  * Position-aware so it never picks a token elsewhere on the line.
  */
@@ -48,11 +62,13 @@ export function symbolAtCursor(view: Pick<EditorView, 'state'>): CursorSymbol | 
   const text = line.text;
   const pos = head - line.from;
 
-  const attributeReference = covering(text, pos, ATTR_REF_RE);
-  if (attributeReference) return { kind: 'attribute', name: attributeReference[1] };
-
-  const attributeDefinition = covering(text, pos, ATTR_DEF_RE);
-  if (attributeDefinition) return { kind: 'attribute', name: attributeDefinition[1] };
+  const { doc } = view.state;
+  const attribute = documentReading(view.state).uses.find((use) => {
+    const { from, to } = touchableRange(doc, use);
+    return from <= head && head <= to;
+  });
+  // As it is written: the reading has the name of an entry in small letters.
+  if (attribute) return { kind: 'attribute', name: doc.sliceString(attribute.place.from, attribute.place.to) };
 
   const anchor = covering(text, pos, ANCHOR_RE);
   if (anchor) {

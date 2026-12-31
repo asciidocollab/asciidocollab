@@ -344,38 +344,31 @@ describe('useAsciidocPreview', () => {
     expect(message.content).toBe('= Book');
   });
 
-  // (d4) live re-resolution on main-file change: changing the resolution root
-  // (rootFileId) for an open CHILD file re-posts the render so its inherited cross-document scope is
-  // re-resolved under the new root — with no document edit.
-  it('re-renders an open child file when the project main file (rootFileId) changes', () => {
-    const childContent = '== Child\n\n{product}\n';
-    const files = {
-      'old-main.adoc': '= Old\n:product: Old\n\ninclude::child.adoc[]\n',
-      'new-main.adoc': '= New\n:product: New\n\ninclude::child.adoc[]\n',
-      'child.adoc': childContent,
-    };
+  // (d4) what holds above the include of the open file changes without an edit of that file
+  it('re-renders an included file when what holds at its place changes', () => {
     const { rerender } = renderHook(
-      ({ rootFileId }: { rootFileId: string }) =>
+      ({ product }: { product: string }) =>
         useAsciidocPreview({
-          content: childContent,
+          content: '{product}',
           isEnabled: true,
           scrollToLine: null,
-          rootFileId,
+          place: { attributes: { product } },
           openFileId: 'child.adoc',
-          getFiles: () => files,
         }),
-      { initialProps: { rootFileId: 'old-main.adoc' } },
+      { initialProps: { product: 'Old@' } },
     );
+    act(() => jest.advanceTimersByTime(200));
+    expect(lastWorker().postMessage.mock.calls[0][0].place).toEqual({ attributes: { product: 'Old@' } });
 
+    // The same said again by another object renders nothing.
+    act(() => rerender({ product: 'Old@' }));
     act(() => jest.advanceTimersByTime(200));
     expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
-    expect(lastWorker().postMessage.mock.calls[0][0].rootFileId).toBe('old-main.adoc');
 
-    // The project main file setting changes → rootFileId changes. The child must re-resolve live.
-    act(() => rerender({ rootFileId: 'new-main.adoc' }));
+    act(() => rerender({ product: 'New@' }));
     act(() => jest.advanceTimersByTime(200));
     expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
-    expect(lastWorker().postMessage.mock.calls[1][0].rootFileId).toBe('new-main.adoc');
+    expect(lastWorker().postMessage.mock.calls[1][0].place).toEqual({ attributes: { product: 'New@' } });
   });
 
   // (e) scrollToLine calls querySelector and scrollIntoView
@@ -606,6 +599,36 @@ describe('useAsciidocPreview', () => {
     expect(mockScrollLine3).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
     // Line 7 is beyond the target — must not scroll
     expect(mockScrollLine7).not.toHaveBeenCalled();
+  });
+
+  // An included block under an anchor of the including file names the included file, and the anchor's line
+  // beside it, so the editor still finds it from the anchor and from the include line below.
+  describe('scrolling to a block from the lines of the including file that lead to it', () => {
+    const BEFORE = '<p id="before" data-source-line="1" data-source-file="main.adoc">Before</p>';
+    const PART = '<h2 id="part" data-source-line="1" data-source-file="ch:1.adoc" data-source-lead="main.adoc:3">Part</h2>';
+    const AFTER = '<p id="after" data-source-line="6" data-source-file="main.adoc">After</p>';
+
+    it.each([
+      ['the anchor', 'main.adoc', 3, BEFORE + PART + AFTER, 'part'],
+      ['the include below the anchor', 'main.adoc', 4, BEFORE + PART + AFTER, 'part'],
+      ['a line above the anchor', 'main.adoc', 2, BEFORE + PART + AFTER, 'before'],
+      ['a later block of the including file', 'main.adoc', 6, BEFORE + PART + AFTER, 'after'],
+      ['the block in its own file', 'ch:1.adoc', 1, BEFORE + PART + AFTER, 'part'],
+      ['the anchor, in a file with no block of its own', 'main.adoc', 3, PART, 'part'],
+    ])('from %s', (_name, openFileId, line, markup, expected) => {
+      const { result, rerender } = renderHook(
+        ({ scrollToLine }: { scrollToLine: { line: number } | null }) =>
+          useAsciidocPreview({ content: '= Doc', isEnabled: true, openFileId, scrollToLine }),
+        { initialProps: { scrollToLine: null as { line: number } | null } },
+      );
+      const div = document.createElement('div');
+      div.innerHTML = markup;
+      const scrolled: string[] = [];
+      for (const element of div.children) element.scrollIntoView = () => { scrolled.push(element.id); };
+      Object.assign(result.current.previewRef, { current: div });
+      act(() => rerender({ scrollToLine: { line } }));
+      expect(scrolled).toEqual([expected]);
+    });
   });
 
   // The worker comes from the spawn factory, not a hardcoded static path. This is what makes
@@ -898,22 +921,21 @@ describe('useAsciidocPreview', () => {
     expect(scrollSpySecond).not.toHaveBeenCalled();
   });
 
-  // The hook forwards the open file's inherited context (rootFileId/openFileId)
-  // so the worker can resolve cross-document `{attr}` references rooted at the project main file.
-  it('forwards rootFileId and openFileId to the worker', () => {
+  // The hook forwards where the open file stands in the main file, so that what is set there is known to the worker.
+  it('forwards the place of the open file to the worker', () => {
     renderHook(() =>
       useAsciidocPreview({
         content: '{productName}',
         isEnabled: true,
         scrollToLine: null,
-        rootFileId: 'main.adoc',
+        place: { attributes: { productname: 'Acme@' } },
         openFileId: 'child.adoc',
         getFiles: () => ({ 'main.adoc': ':productName: Acme\n\ninclude::child.adoc[]\n', 'child.adoc': '{productName}' }),
       }),
     );
     act(() => jest.advanceTimersByTime(200));
     const message = lastWorker().postMessage.mock.calls[0][0];
-    expect(message.rootFileId).toBe('main.adoc');
+    expect(message.place).toEqual({ attributes: { productname: 'Acme@' } });
     expect(message.openFileId).toBe('child.adoc');
     expect(message.files).toMatchObject({ 'main.adoc': expect.any(String) });
   });
@@ -928,7 +950,6 @@ describe('useAsciidocPreview', () => {
           content,
           isEnabled: true,
           scrollToLine: null,
-          rootFileId: 'main.adoc',
           openFileId: 'child.adoc',
           getFiles: () => ({
             'main.adoc': `:productName: ${parentValue}\n\ninclude::child.adoc[]\n`,
@@ -1160,7 +1181,7 @@ describe('useAsciidocPreview — showIncludes generalized root (029)', () => {
 
 describe('useAsciidocPreview — live re-render on showIncludes change', () => {
   // Changing `showIncludes` triggers a new render request (no content edit needed).
-  // This is a GREEN test — showIncludes is already in the [mainPath, rootFileId, showIncludes]
+  // This is a GREEN test — showIncludes is already in the [mainPath, place, showIncludes]
   // effect dependencies, so the re-render fires automatically.
   it('triggers a new postMessage when showIncludes changes after an initial render', () => {
     const { rerender } = renderHook(
@@ -1194,7 +1215,7 @@ describe('useAsciidocPreview — live re-render on showIncludes change', () => {
 
 describe('useAsciidocPreview — live re-render on reachable-file change', () => {
   // A collaborator's live edit to an INCLUDED file (not the open file) changes the assembled preview
-  // but leaves the open file's `content` prop, mainPath, and rootFileId untouched. The layout signals
+  // but leaves the open file's `content` prop, mainPath, and place untouched. The layout signals
   // the change by bumping `filesVersion`; the hook must re-post a render carrying the fresh snapshot so
   // the preview reflects the include's new heading level / content — matching the outline, which already
   // recomputes on the same signal.

@@ -63,20 +63,23 @@ export function isRewritableOccurrence(usage: SymbolUsage, targetFamily: RenameS
  * Evaluate raw usages into an impact summary, excluding the edited definition itself.
  *
  * @param usages - Every occurrence of the old name returned by the project-wide search.
- * @param edited - The rename family, file, and range of the definition the author is currently editing.
+ * @param edited - The rename family, file, and range of the definition the author is currently editing, and whether it is a heading.
  * @returns The count of other rewritable occurrences, distinct affected files, and the suppression flag.
  */
 export function evaluateUsages(
   usages: SymbolUsage[],
-  edited: { targetFamily: RenameSymbolKind; definitionFileNodeId: string; definitionRange: DocumentRange },
+  edited: { targetFamily: RenameSymbolKind; definitionFileNodeId: string; definitionRange: DocumentRange; isHeading: boolean },
 ): UsageImpact {
   // Files that own the id through their OWN section heading. A reference in such a file resolves to
   // that local section, and the rename never rewrites a section heading, so the server leaves those
   // references untouched (its `ownsIdViaLocalSection`). Mirror that here or the offer would promise a
   // usage in a file Apply never changes. A file surfacing an explicit-anchor definition of the id is
   // NOT in this set — the section is dropped in favour of the anchor — so its references still count.
+  // Of two headings with one text the first has the id. Where the edited one was the first, the references led to it.
+  const isBelowEdited = ({ fileNodeId, range }: SymbolUsage): boolean =>
+    edited.isHeading && fileNodeId === edited.definitionFileNodeId && range.from >= edited.definitionRange.to;
   const filesOwningViaSection = new Set(
-    usages.filter((u) => u.kind === 'definition' && u.definitionKind === 'section').map((u) => u.fileNodeId),
+    usages.filter((u) => u.kind === 'definition' && u.definitionKind === 'section' && !isBelowEdited(u)).map((u) => u.fileNodeId),
   );
   const others = usages.filter(
     (u) =>

@@ -1,6 +1,7 @@
 import { linter, forceLinting, type Diagnostic } from '@codemirror/lint';
 import { StateEffect, type Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import { isProseReadAnew } from '@/lib/codemirror/document-reading';
 import { harperLintSource, type HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
 import { suggestionLabel } from '@/lib/codemirror/harper/apply-suggestion';
 import type { GrammarDiagnostic } from '@/lib/codemirror/harper/lint-to-diagnostic';
@@ -122,7 +123,7 @@ export function createGrammarLinter(deps: HarperLintSourceDeps | null): Extensio
     },
     {
       delay: GRAMMAR_LINT_DELAY_MS,
-      needsRefresh: (update) =>
+      needsRefresh: (update) => isProseReadAnew(update) ||
         update.transactions.some((transaction) =>
           transaction.effects.some((effect) => effect.is(grammarRefreshEffect)),
         ),

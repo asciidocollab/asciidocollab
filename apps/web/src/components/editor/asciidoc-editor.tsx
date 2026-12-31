@@ -217,12 +217,6 @@ interface AsciiDocEditorProperties {
   onNavigateToFile?: (path: string) => void;
   // Navigate to a cross-reference definition resolved via the project symbol index.
   onNavigateToXref?: (target: XrefTarget) => void;
-  /** Include-path level offset inherited by the open file from its ancestors. */
-  inheritedOffset?: number;
-  /** Attributes the open file inherits from the documents that include it. */
-  inheritedAttributes?: ReadonlyMap<string, string>;
-  /** The open file's resolved cross-document attribute scope (inherited + own), for `{name}` known highlighting. */
-  resolvedScope?: ReadonlyMap<string, string>;
   /** Bumped when a collaborator changes any project file, so a visible rename offer re-queries its counts. */
   renameRefreshNonce?: number;
   /** Live request to reveal a line in the open editor (same-file go-to-definition). */
@@ -375,9 +369,6 @@ export function AsciiDocEditor({
   onChange,
   onNavigateToFile,
   onNavigateToXref,
-  inheritedOffset,
-  inheritedAttributes,
-  resolvedScope,
   renameRefreshNonce,
   revealRequest,
   onOpenUrl,
@@ -601,9 +592,6 @@ export function AsciiDocEditor({
     onOutlineChange: handleOutlineChange,
     onNavigateToFile,
     onNavigateToXref,
-    inheritedOffset,
-    inheritedAttributes,
-    resolvedScope,
     revealRequest,
     onOpenUrl,
     onLineClick,

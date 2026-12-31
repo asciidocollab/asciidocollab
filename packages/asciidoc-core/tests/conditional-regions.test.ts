@@ -1,11 +1,19 @@
 import {
+  INCLUDE_LINE_RE,
   parseConditional,
   evaluateConditional,
   conditionalLineKind,
   ConditionalRegionStack,
+  lineAsRead,
+  singleLineConditional,
 } from '../src/conditional-regions';
 
 const scope = (entries: Record<string, string>) => new Map(Object.entries(entries));
+
+test('an include directive has a line of its own, and names its file', () => {
+  expect(INCLUDE_LINE_RE.exec('include::chapters/one.adoc[]')?.[1]).toBe('chapters/one.adoc');
+  expect(INCLUDE_LINE_RE.test('see include::one.adoc[]')).toBe(false);
+});
 
 describe('parseConditional', () => {
   test('parses a single-attribute ifdef', () => {
@@ -79,8 +87,10 @@ describe('evaluateConditional', () => {
     expect(evaluateConditional(parseConditional('ifeval::[2 != 3]')!, scope({}))).toBe(true);
   });
 
-  test('ifeval ordering with a non-numeric operand compares as strings', () => {
-    expect(evaluateConditional(parseConditional('ifeval::[{x} < beta]')!, scope({ x: '3' }))).toBe(true); // "3" < "beta"
+  test('ifeval compares quoted operands as strings, and takes text without quotes for 0', () => {
+    expect(evaluateConditional(parseConditional('ifeval::["{x}" < "beta"]')!, scope({ x: '3' }))).toBe(true);
+    expect(evaluateConditional(parseConditional('ifeval::[{x} < beta]')!, scope({ x: '3' }))).toBe(false);
+    expect(evaluateConditional(parseConditional('ifeval::[{x} > beta]')!, scope({ x: '3' }))).toBe(true);
   });
 
   test('ifeval with an unknown operator is false', () => {
@@ -145,5 +155,29 @@ describe('ConditionalRegionStack', () => {
     expect(stack.applyLine('ifdef::d[]', scope({ d: '' }))).toBe('opener');
     expect(stack.applyLine('body', scope({}))).toBeNull();
     expect(stack.applyLine('endif::[]', scope({}))).toBe('endif');
+  });
+});
+
+describe('a conditional on one line', () => {
+  test.each([
+    ['ifndef::name[:name: ch]', {}, ':name: ch'],
+    ['ifndef::name[:name: ch]', { name: 'x' }, null],
+    ['ifdef::a,b[Text [1]]  ', { b: '' }, 'Text [1]'],
+    ['ifdef::a+b[Text]', { b: '' }, null],
+    ['ifdef::a[Text  ]', { a: '' }, 'Text'],
+    ['ifdef::a[]', { a: '' }, 'ifdef::a[]'],
+    [' ifdef::a[Text]', {}, ' ifdef::a[Text]'],
+    [String.raw`\ifdef::a[Text]`, {}, String.raw`\ifdef::a[Text]`],
+    ['ifndef::[:name: ch]', {}, 'ifndef::[:name: ch]'],
+    ['Text', {}, 'Text'],
+  ])('%j is read with %j as %j', (line, attributes, expected) => {
+    expect(lineAsRead(line, scope({ ...attributes }))).toBe(expected);
+  });
+
+  test('tells where its text starts', () => {
+    const line = 'ifndef::name[:name: ch]';
+    const held = singleLineConditional(line);
+    expect(held).toEqual({ opener: 'ifndef::name[]', text: ':name: ch', start: 13 });
+    expect(line.slice(held?.start)).toBe(':name: ch]');
   });
 });

@@ -46,8 +46,10 @@ import type {
   YjsStateStore,
   CollaborativeContentEditor,
   CollaborativeContentReader,
+  CollaborativeTextReader,
   CollaborativeContentWriter,
   CollaborativeContentSaver,
+  CollaborativeRoomCloser,
   StructuredCollaborativeEditor,
   RegexEngine,
   PdfExtensionSourcePort,
@@ -74,6 +76,7 @@ import type { AgentContainer } from './di/agent';
 import { agentSweepsPlugin } from './plugins/agent-sweeps';
 import { createInternalServer } from './internal-server';
 import type { GitCredentialRenewal } from './lib/git-credential-renewal';
+import { settleDeletedFiles } from './plugins/deleted-files-clean-up';
 import { createShutdown } from './lib/graceful-shutdown';
 import { provisionDemoProject } from './bootstrap/demo-project';
 import { addPreconfiguredAgentClients } from './bootstrap/preconfigured-agent-clients';
@@ -150,7 +153,7 @@ export interface AppContainer {
     /** Filesystem-backed store for Yjs collaborative state. */
     yjsStateStore: YjsStateStore;
     /** Applies content edits to, reads live content from and lands saves in collaborative documents (Yjs source of truth). */
-    collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeContentWriter & CollaborativeContentSaver;
+    collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser;
     /** Applies selection-/regex-aware structured replacements to collaborative documents. */
     structuredCollaborativeEditor: StructuredCollaborativeEditor;
     /** Linear-time (RE2) engine for compiling and matching untrusted user regexes. */
@@ -342,6 +345,9 @@ async function start() {
   const app = await buildServer({ prisma });
   await registerAllRoutes(app);
 
+  // What the last process left of a deletion it did not finish.
+  await settleDeletedFiles(app);
+
   // Seed (once) and reconcile the bundled read-only demo project, and grant read
   // access to existing users. Runs before we start listening so the tour is in
   // place the first time anyone loads the dashboard after an upgrade. It never
@@ -445,7 +451,7 @@ declare module 'fastify' {
     stores: {
       fileStore: ProjectFileStore;
       yjsStateStore: YjsStateStore;
-      collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeContentWriter & CollaborativeContentSaver;
+      collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser;
       structuredCollaborativeEditor: StructuredCollaborativeEditor;
       regexEngine: RegexEngine;
     /** Reads administrator-provided PDF converter extensions; the only route to that folder. */

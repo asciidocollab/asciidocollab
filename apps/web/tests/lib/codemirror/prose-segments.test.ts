@@ -4,6 +4,7 @@ import { buildParser } from '@lezer/generator';
 import type { Tree } from '@lezer/common';
 import { extractProseSegments, spanToDocumentRange } from '@/lib/codemirror/prose-segments';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
+import { readingOf } from './helpers/reading-of';
 
 // Build the parser from the grammar source (as the spellcheck/fold tests do): the generated
 // `asciidoc-parser.js` is ESM the node-project Jest transform does not compile. extractProseSegments
@@ -21,13 +22,13 @@ function parse(text: string): Tree {
 
 /** Concatenated visible text of every segment (segments joined by ' | ' for readability). */
 function segmentTexts(text: string): string[] {
-  return extractProseSegments(parse(text), text).map((s) => s.text);
+  return extractProseSegments(parse(text), text, readingOf(text)).map((s) => s.text);
 }
 
 describe('extractProseSegments', () => {
   test('extracts a single prose paragraph as one segment with a correct offset map', () => {
     const text = 'hello world\n';
-    const segments = extractProseSegments(parse(text), text);
+    const segments = extractProseSegments(parse(text), text, readingOf(text));
     expect(segments).toHaveLength(1);
     expect(segments[0].text).toBe('hello world');
     // map[i] points at the document char that text[i] came from.
@@ -35,6 +36,14 @@ describe('extractProseSegments', () => {
     for (let index = 0; index < segments[0].text.length; index++) {
       expect(text[segments[0].map[index]]).toBe(segments[0].text[index]);
     }
+  });
+
+  test.each(['quotes', 'none', '"quotes,replacements"', 'normal', '"{steps}"'])('keeps a paragraph whose references do not count below [subs=%s]', (steps) => {
+    expect(segmentTexts(`[subs=${steps}]\nThis sentense has a tpyo.\n`)).toEqual(['This sentense has a tpyo.']);
+  });
+
+  test.each(['[verse]\nRoses are redd\n', '[verse, Poet]\n____\nRoses are redd\n____\n', '====\n[verse]\nRoses are redd\n====\n'])('keeps the lines of a poem: %j', (text) => {
+    expect(segmentTexts(text)).toEqual(['Roses are redd']);
   });
 
   test('splits two paragraphs separated by a blank line into two segments', () => {
@@ -171,7 +180,7 @@ describe('extractProseSegments', () => {
     // `toclevels`, `sectnums`, `sectnumlevels` and the brand word `AsciidoCollab` were all underlined.
     // The AttributeEntry NODE was already skipped, but the block tokenizer emits it only where the line
     // OPENS a block — after the author byline the header is one paragraph, and a paragraph absorbs every
-    // following line, so the entries parsed as ParagraphContinuation. They are excluded by position now.
+    // following line, so the entries parsed as ParagraphContinuation. What the document reads there excludes them.
     const HEADER = [
       '= Showcase Document',
       'Ada Zyxwv',
@@ -297,9 +306,8 @@ describe('extractProseSegments', () => {
     });
   });
 
-  // An attribute entry is only an entry at a BLOCK BOUNDARY. The positional mask that rescues a
-  // document header (where a declined byline reopens paragraph absorption) must not reach into the
-  // body, where an attribute-shaped line inside a paragraph is ordinary prose the author can fix.
+  // An attribute entry is only an entry at a BLOCK BOUNDARY. In the
+  // body an attribute-shaped line inside a paragraph is ordinary prose the author can fix.
   describe('attribute-shaped lines in the body stay prose', () => {
     test('a `:name:` line inside a paragraph is still checked', () => {
       const text = 'Some prose here.\n:note: the ratio was mesured wrong\nMore prose.\n';
@@ -307,7 +315,7 @@ describe('extractProseSegments', () => {
     });
 
     test('a document with no header does not get header treatment', () => {
-      // No level-0 title ⇒ no document header ⇒ nothing to rescue positionally.
+      // No level-0 title ⇒ no document header ⇒ no entry below its text.
       const text = 'Opening prose.\n:sub: teh value is wrong\n';
       expect(segmentTexts(text).join(' | ')).toContain('teh value is wrong');
     });
@@ -318,7 +326,7 @@ describe('extractProseSegments', () => {
       expect(segmentTexts(text)).toEqual(['T', 'Real prose.']);
     });
 
-    test('an entry at a body block boundary is excluded by its node, not by position', () => {
+    test('an entry at a body block boundary is excluded', () => {
       const text = '= T\n\nProse.\n\n:zzqxbody: value\n\nMore prose.\n';
       expect(segmentTexts(text).join(' | ')).not.toContain('zzqxbody');
     });
@@ -445,7 +453,7 @@ describe('extractProseSegments', () => {
       ['a link with attributes', 'Read link:https://zzqx.test[the guide,window=_blank] first.\n'],
       ['a link with a quoted label', 'Read link:https://zzqx.test["the guide",role=external] first.\n'],
     ])('the label of %s stays prose', (_label, text) => {
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Read the guide first.');
       const at = segment.text.indexOf('guide');
       expect(text.slice(segment.map[at], segment.map[at + 4] + 1)).toBe('guide');
@@ -459,7 +467,7 @@ describe('extractProseSegments', () => {
 
     test('a lint on the placeholder covers the whole construct', () => {
       const text = 'Run `a` and `tidewaterd` now.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Run Code and Code now.');
       expect(segment.map).toHaveLength(segment.text.length);
       for (let index = 1; index < segment.map.length; index++) {
@@ -476,7 +484,7 @@ describe('extractProseSegments', () => {
 
     test('letters glued to the construct become part of the placeholder', () => {
       const text = 'Run {tool}ctl now, then pre``fix`` and v{major}.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Run Code now, then Code and Code.');
       const first = segment.text.indexOf('Code');
       expect(spanToDocumentRange(segment, first, first + 4)).toEqual({
@@ -492,7 +500,7 @@ describe('extractProseSegments', () => {
 
     test('each segment records where its placeholders sit in its text', () => {
       const text = 'Intro.\n\nRun `a` and {tool}ctl now.\n';
-      const [first, second] = extractProseSegments(parse(text), text);
+      const [first, second] = extractProseSegments(parse(text), text, readingOf(text));
       expect(first.placeholders).toBeUndefined();
       expect(second.text).toBe('Run Code and Code now.');
       expect(second.placeholders).toEqual([{ start: 4, end: 8 }, { start: 13, end: 17 }]);
@@ -503,14 +511,14 @@ describe('extractProseSegments', () => {
       ['a code span and a cross-reference', 'Run `ab`<<ref>> now.\n'],
       ['a code span and an attribute reference', 'Run `x`{abc} now.\n'],
     ])('%s side by side are two whole placeholders', (_label, text) => {
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Run Code Code now.');
       expect(segment.placeholders).toEqual([{ start: 4, end: 8 }, { start: 9, end: 13 }]);
     });
 
     test('the space inserted before a placeholder maps onto the construct, like the noun', () => {
       const text = '_word_{attr} rest.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('word Code rest.');
       expect(segment.map[4]).toBe(text.indexOf('{'));
       expect(segment.map[5]).toBe(text.indexOf('{'));
@@ -518,7 +526,7 @@ describe('extractProseSegments', () => {
 
     test('a display formula inside a sentence is a placeholder marked as a block', () => {
       const text = 'Clearing takes\n\n[stem]\n++++\nt = Q\n++++\n\nseconds.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.placeholders).toEqual([{ start: 15, end: 19, block: true }]);
     });
 
@@ -529,7 +537,7 @@ describe('extractProseSegments', () => {
       ['an apostrophe', "Don{apos}t stop.\n", "Don't stop."],
       ['a word value', 'Use {cpp} daily.\n', 'Use C++ daily.'],
     ])('%s reads as the character it renders', (_label, text, expected) => {
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe(expected);
       expect(segment.map).toHaveLength(segment.text.length);
     });
@@ -537,7 +545,7 @@ describe('extractProseSegments', () => {
     // A fix must never rewrite part of the reference: the character stands for the whole construct.
     test('a built-in character is protected like a placeholder, and ends on its closing brace', () => {
       const text = 'Tom {amp} Jerry.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Tom & Jerry.');
       expect(segment.placeholders).toEqual([{ start: 4, end: 5 }]);
       expect(spanToDocumentRange(segment, 4, 5).to).toBe(text.indexOf('}') + 1);
@@ -557,7 +565,7 @@ describe('extractProseSegments', () => {
   describe('a display formula inside a sentence', () => {
     test('joins the text around it when the text after it continues the sentence', () => {
       const text = 'Clearing the backlog takes\n\n[latexmath]\n++++\nt = \\frac{Q}{C}\n++++\n\nseconds.\nNothing is lost.\n';
-      const [segment, ...rest] = extractProseSegments(parse(text), text);
+      const [segment, ...rest] = extractProseSegments(parse(text), text, readingOf(text));
       expect(rest).toEqual([]);
       expect(segment.text).toBe('Clearing the backlog takes Code\nseconds.\nNothing is lost.');
       const at = segment.text.indexOf('Code');
@@ -589,7 +597,7 @@ describe('extractProseSegments', () => {
   describe('a fragment may start in lowercase', () => {
     test('list items, table cells and definitions are fragments; paragraphs and titles are not', () => {
       const text = 'A paragraph.\n\n* an item\n\nTerm:: a definition\n\n.A title\n|===\n|a cell\n|===\n';
-      const fragments = extractProseSegments(parse(text), text).map((segment) => [segment.text, segment.fragment === true]);
+      const fragments = extractProseSegments(parse(text), text, readingOf(text)).map((segment) => [segment.text, segment.fragment === true]);
       expect(fragments).toEqual([
         ['A paragraph.', false],
         ['an item', true],
@@ -616,7 +624,7 @@ describe('extractProseSegments', () => {
 
   test('the paragraph after a table is not a fragment', () => {
     const text = '|===\n|a |b\n|===\n\nthe results were good.\n';
-    const segments = extractProseSegments(parse(text), text);
+    const segments = extractProseSegments(parse(text), text, readingOf(text));
     expect(segments.at(-1)).toEqual(expect.objectContaining({ text: 'the results were good.' }));
     expect(segments.at(-1)?.fragment).toBeUndefined();
   });
@@ -693,21 +701,21 @@ describe('extractProseSegments', () => {
       // the separator space standing in for the cross-reference — which the checker reported as
       // "there are 2 spaces where there should be only one" against markup the author cannot fix.
       const text = 'See the note footnote:[A remark.].\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).not.toMatch(/ {2}/);
       expect(segment.text).toBe('See the note.');
     });
 
     test('a mid-sentence skip still separates the words around it', () => {
       const text = 'See [[install-guide]] for details.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('See for details.');
       expect(segment.text).not.toMatch(/ {2}/);
     });
 
     test('a skip never fuses the words on either side of it', () => {
       const text = 'Prose footnote:[zzqx]here.\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Prose here.');
     });
 
@@ -715,7 +723,7 @@ describe('extractProseSegments', () => {
       // Only spacing left behind by REMOVED MARKUP is cleaned up. A genuine stray space before a
       // period is real prose the checker should still flag, so it must survive extraction.
       const text = 'Hello .\n';
-      const [segment] = extractProseSegments(parse(text), text);
+      const [segment] = extractProseSegments(parse(text), text, readingOf(text));
       expect(segment.text).toBe('Hello .');
     });
   });
@@ -746,7 +754,7 @@ describe('the prose of a compound block', () => {
 
   test('in a list inside a sidebar is one fragment per item', () => {
     const text = '****\n* administering servers;\n* patience.\n****\n';
-    const segments = extractProseSegments(parse(text), text);
+    const segments = extractProseSegments(parse(text), text, readingOf(text));
     expect(segments.map((segment) => [segment.text, segment.fragment === true])).toEqual([
       ['administering servers;', true],
       ['patience.', true],
@@ -757,12 +765,12 @@ describe('the prose of a compound block', () => {
 describe('a built-in character attribute', () => {
   test('reads as its built-in value', () => {
     const text = 'We use {cpp} daily.\n';
-    expect(extractProseSegments(parse(text), text)[0].text).toBe('We use C++ daily.');
+    expect(extractProseSegments(parse(text), text, readingOf(text))[0].text).toBe('We use C++ daily.');
   });
 
   test('stands as a placeholder when an included file redefines it', () => {
     const text = 'We use {cpp} daily.\n';
-    const [segment] = extractProseSegments(parse(text), text, new Set(['cpp']));
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text), new Set(['cpp']));
     expect(segment.text).toBe('We use Code daily.');
   });
 });
@@ -770,21 +778,21 @@ describe('a built-in character attribute', () => {
 describe('the markup a segment hides', () => {
   test('is marked where removed markup sits between two characters', () => {
     const text = '*The* the cat.\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     expect(segment.text).toBe('The the cat.');
     expect(segment.hidden).toEqual([3]);
   });
 
   test('is marked where a skipped construct was removed', () => {
     const text = 'Prose footnote:[zzqx]here.\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     expect(segment.text).toBe('Prose here.');
     expect(segment.hidden).toEqual([6]);
   });
 
   test('is not marked where only collapsed spacing was skipped', () => {
     const text = 'We saw the  the result.\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     expect(segment.text).toBe('We saw the the result.');
     expect(segment.hidden).toBeUndefined();
   });
@@ -793,7 +801,7 @@ describe('the markup a segment hides', () => {
 describe('spanToDocumentRange', () => {
   test('maps a lint span in segment coords to an absolute document range', () => {
     const text = 'hello world\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     // The span covering "world" (segment offsets 6..11) → document offsets 6..11.
     expect(spanToDocumentRange(segment, 6, 11)).toEqual({ from: 6, to: 11 });
     expect(text.slice(6, 11)).toBe('world');
@@ -801,7 +809,7 @@ describe('spanToDocumentRange', () => {
 
   test('lands on the intended characters in the SECOND segment of a multi-segment document', () => {
     const text = 'Before code.\n\n----\ncode\n----\n\nThe wolrd here.\n';
-    const segments = extractProseSegments(parse(text), text);
+    const segments = extractProseSegments(parse(text), text, readingOf(text));
     const second = segments.at(-1);
     if (!second) throw new Error('expected a second prose segment');
     const at = second.text.indexOf('wolrd');
@@ -811,7 +819,7 @@ describe('spanToDocumentRange', () => {
 
   test('a span across a reconstructed role-span body maps to a range that includes the dropped markup', () => {
     const text = '[.underline]##O##nceword\n'; // renders "Onceword"
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     const at = segment.text.indexOf('Onceword');
     const { from, to } = spanToDocumentRange(segment, at, at + 'Onceword'.length);
     // The document slice spans the dropped `##…##` delimiters, so it is not literally "Onceword",
@@ -822,7 +830,7 @@ describe('spanToDocumentRange', () => {
 
   test('a zero-width span (an insertion point) maps to a non-inverted, zero-width range', () => {
     const text = 'hello world\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     // Harper can report a zero-width span at a mid-segment insertion point (spanEnd === spanStart).
     const { from, to } = spanToDocumentRange(segment, 6, 6);
     expect(to).toBeGreaterThanOrEqual(from); // never inverted…
@@ -832,7 +840,7 @@ describe('spanToDocumentRange', () => {
 
   test('a zero-width span at the very end of the segment maps just past the last prose char', () => {
     const text = 'hello world\n';
-    const [segment] = extractProseSegments(parse(text), text);
+    const [segment] = extractProseSegments(parse(text), text, readingOf(text));
     const end = segment.text.length; // one past the last mapped char
     const { from, to } = spanToDocumentRange(segment, end, end);
     expect(from).toBe(to);
@@ -879,7 +887,7 @@ describe('extractProseSegments — macros across lines', () => {
 describe('extractProseSegments — data tables', () => {
   test('each cell of a table whose format is csv is a piece of its own, not one comma-joined sentence', () => {
     const text = '[format=csv]\n|===\nName,Role\nAlice,Engineer\n|===\n';
-    const segments = extractProseSegments(parse(text), text);
+    const segments = extractProseSegments(parse(text), text, readingOf(text));
     expect(segments.map((segment) => segment.text)).toEqual(['Name', 'Role', 'Alice', 'Engineer']);
     expect(segments.every((segment) => segment.fragment)).toBe(true);
   });
@@ -1050,7 +1058,7 @@ describe('extractProseSegments — the text of a footnote', () => {
 
   test('maps each character of the footnote back to the document', () => {
     const text = 'A note.footnote:[It holds.] End.\n';
-    const note = extractProseSegments(parse(text), text)[1];
+    const note = extractProseSegments(parse(text), text, readingOf(text))[1];
     expect(note.map).toEqual(Array.from({ length: 9 }, (_, index) => text.indexOf('It holds.') + index));
   });
 });

@@ -2,7 +2,6 @@ import {
   rewriteReferencesForPathChanges,
   clearMainFileIfMatches,
   type ReferenceRewriteDeps, type RenderAttributesOf } from '../../../src/use-cases/file-tree/reference-rewrite';
-import { MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_EVENTS } from '@asciidocollab/asciidoc-core';
 import { RenameFileUseCase } from '../../../src/use-cases/file-tree/rename-file';
 import { MoveFileUseCase } from '../../../src/use-cases/file-tree/move-file';
 import { InMemoryFileNodeRepository } from '../../ports/file-tree/in-memory-file-node.repository';
@@ -29,29 +28,15 @@ import { FileNodeType } from '../../../src/value-objects/files/file-node-type';
 import { FilePath } from '../../../src/value-objects/files/file-path';
 import { MimeType } from '../../../src/value-objects/files/mime-type';
 import { Role } from '../../../src/value-objects/identity/role';
-import type { CollaborativeContentEditor, ContentReplacement } from '../../../src/ports/storage/collaborative-content-editor';
-import type { CollaborativeContentReader } from '../../../src/ports/storage/collaborative-content-reader';
-import type { Result } from '../../../src/types/result';
+import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
+
+/** How many includes the render expands. */
+const MAX_INCLUDE_EXPANSIONS = 10_000;
 
 // Reference rewrite must treat the Yjs document as the source of truth for any referencing file
 // that is a collaborative Document: it applies the corrected reference through the
 // CollaborativeContentEditor port (live + persisted by the collab writeback) instead of writing
 // the plain-text file store, which would be invisible to live editors and clobbered on writeback.
-
-class FakeCollaborativeContentEditor implements CollaborativeContentEditor {
-  calls: Array<{ yjsStateId: string; replacements: ContentReplacement[] }> = [];
-  // Default: report each replacement as applied once. Override to force a failure / zero-applied.
-  result?: Result<number, Error>;
-
-  async applyReplacements(
-    _projectId: ProjectId,
-    yjsStateId: YjsStateId,
-    replacements: ReadonlyArray<ContentReplacement>,
-  ): Promise<Result<number, Error>> {
-    this.calls.push({ yjsStateId: yjsStateId.value, replacements: [...replacements] });
-    return this.result ?? { success: true, value: replacements.length };
-  }
-}
 
 describe('rewriteReferencesForPathChanges — collaborative source of truth', () => {
   const projectId = ProjectId.create('770e8400-e29b-41d4-a716-446655440003');
@@ -63,7 +48,7 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
   let fileNodeRepo: InMemoryFileNodeRepository;
   let fileStore: InMemoryProjectFileStore;
   let documentRepo: InMemoryDocumentRepository;
-  let editor: FakeCollaborativeContentEditor;
+  let editor: InMemoryCollaborativeContentEditor;
 
   const pathChanges = new Map<string, string>([['intro.adoc', 'introduction.adoc']]);
 
@@ -78,6 +63,8 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
         MimeType.create('text/asciidoc'),
       ),
     );
+    const saved = await fileStore.read(projectId, bookPath);
+    editor.texts.set(yjsStateId.value, (saved?.toString('utf8') ?? '').replaceAll('\r\n', '\n'));
     return yjsStateId;
   }
 
@@ -85,7 +72,7 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
     fileNodeRepo = new InMemoryFileNodeRepository();
     fileStore = new InMemoryProjectFileStore();
     documentRepo = new InMemoryDocumentRepository();
-    editor = new FakeCollaborativeContentEditor();
+    editor = new InMemoryCollaborativeContentEditor();
 
     await fileNodeRepo.save(new FileNode(rootId, projectId, null, 'Root', FileNodeType.create('folder'), FilePath.create('/')));
     await fileNodeRepo.save(new FileNode(bookId, projectId, rootId, 'book.adoc', FileNodeType.create('file'), bookPath));
@@ -104,17 +91,64 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
     expect(result.rewrittenFiles).toBe(1);
     expect(editor.calls).toHaveLength(1);
     expect(editor.calls[0].yjsStateId).toBe(yjsStateId.value);
-    // The replacements, applied to the original content, produce the corrected references — this is
-    // exactly how the collab server applies them to the live Y.Text (literal find→replace).
-    let applied = BOOK;
-    for (const { find, replace } of editor.calls[0].replacements) applied = applied.split(find).join(replace);
-    expect(applied).toContain('include::introduction.adoc[]');
-    expect(applied).toContain('image::introduction.adoc[]');
-    expect(applied).not.toContain('intro.adoc');
+    expect(editor.texts.get(yjsStateId.value)).toBe(BOOK.replaceAll('intro.adoc', 'introduction.adoc'));
 
     // The file store is NOT written: the collab server's writeback persists the Yjs source of truth.
     const onDisk = (await fileStore.read(projectId, bookPath))!.toString('utf8');
     expect(onDisk).toBe(BOOK);
+  });
+
+  it('leaves an image that someone pointed at another folder after the first few tries', async () => {
+    await fileStore.write(projectId, bookPath, Buffer.from(':imagesdir: one\n\nText.\n\nimage::a.png[]\n'));
+    const yjsStateId = await giveBookACollaborativeDocument();
+    editor.whileSending = (text, request) => {
+      if (request === 4) return text.replace('Text.', ':imagesdir: two');
+      return request < 4 ? `${text}.` : text;
+    };
+
+    const result = await rewriteReferencesForPathChanges(deps(), projectId, new Map([['one/a.png', 'one/b.png']]));
+
+    expect(editor.texts.get(yjsStateId.value)).toBe(':imagesdir: one\n\n:imagesdir: two\n\nimage::a.png[]\n...');
+    expect(result.rewrittenFiles).toBe(0);
+  });
+
+  it('warns of a reference that someone was typing in when the document never rests', async () => {
+    const yjsStateId = await giveBookACollaborativeDocument();
+    editor.whileSending = (text, request) => (request < 5 ? `${text}.` : text.replace('image::', 'image:: '));
+    const result = await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
+    expect(editor.texts.get(yjsStateId.value)).toBe('= Book\n\ninclude::introduction.adoc[]\n\nimage:: intro.adoc[]\n....');
+    expect(result).toEqual({
+      rewrittenFiles: 1,
+      warnings: [{ path: 'book.adoc', message: 'book.adoc may still refer to the old path: someone was typing in a reference to it.' }],
+    });
+  });
+
+  it('leaves an image of the same name in another images folder, also in a table', async () => {
+    const book = ':imagesdir: one\n\nimage::a.png[]\n\n|===\na|image::a.png[]\n|===\n\n:imagesdir: two\n\n';
+    const table = '|===\n|image::a.png[]\n|===\n';
+    await fileStore.write(projectId, bookPath, Buffer.from(book + table));
+    const yjsStateId = await giveBookACollaborativeDocument();
+    await rewriteReferencesForPathChanges(deps(), projectId, new Map([['one/a.png', 'one/b.png']]));
+    expect(editor.texts.get(yjsStateId.value)).toBe(book.replaceAll('a.png', 'b.png') + table);
+  });
+
+  it('keeps enough work for the files below one that is typed in while its many includes are followed', async () => {
+    const book = 'include::part.adoc[]\n\nimage::a.png[]\n';
+    await fileStore.write(projectId, bookPath, Buffer.from(book));
+    for (const [digit, name, content] of [['7', 'part.adoc', ':a: 1\n'.repeat(99_999)], ['8', 'other.adoc', book]]) {
+      const path = FilePath.create(`/${name}`);
+      await fileNodeRepo.save(new FileNode(
+        FileNodeId.create(`bb0e8400-e29b-41d4-a716-44665544000${digit}`), projectId, rootId, name, FileNodeType.create('file'), path,
+      ));
+      await fileStore.write(projectId, path, Buffer.from(content));
+    }
+    const yjsStateId = await giveBookACollaborativeDocument();
+    editor.whileSending = (text, request) => (request < 5 ? `${text}more\n` : text);
+
+    const result = await rewriteReferencesForPathChanges(deps(), projectId, new Map([['a.png', 'b.png']]));
+
+    expect(result).toEqual({ rewrittenFiles: 2, warnings: [] });
+    expect(editor.texts.get(yjsStateId.value)).toBe(`${book.replace('a.png', 'b.png')}${'more\n'.repeat(4)}`);
   });
 
   it('falls back to writing the file store when the referencing file has no collaborative document', async () => {
@@ -137,16 +171,14 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
     expect(stored?.toString('utf8')).toBe(book.replaceAll('intro.adoc', 'introduction.adoc'));
 
     await fileStore.write(projectId, bookPath, Buffer.from(book));
-    await giveBookACollaborativeDocument();
+    const yjsStateId = await giveBookACollaborativeDocument();
     await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
-    let live = book.replaceAll('\r\n', '\n');
-    for (const { find, replace } of editor.calls[0].replacements) live = live.split(find).join(replace);
-    expect(live).toBe(book.replaceAll('\r\n', '\n').replaceAll('intro.adoc', 'introduction.adoc'));
+    expect(editor.texts.get(yjsStateId.value)).toBe(book.replaceAll('\r\n', '\n').replaceAll('intro.adoc', 'introduction.adoc'));
   });
 
   it('does not clobber the file store when the collaborative editor fails — warns instead', async () => {
     await giveBookACollaborativeDocument();
-    editor.result = { success: false, error: new Error('collab unreachable') };
+    editor.deliveryError = new Error('collab unreachable');
 
     const result = await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
 
@@ -174,14 +206,10 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
     const yjsStateId = await giveBookACollaborativeDocument();
     await fileStore.write(projectId, bookPath, Buffer.from('= Book\n\nNo references yet.\n'));
     const LIVE = '= Book\n\ninclude::intro.adoc[]\n';
-    const reader: CollaborativeContentReader = {
-      async readContent(_p, id): Promise<Result<string | null, Error>> {
-        return { success: true, value: id.value === yjsStateId.value ? LIVE : null };
-      },
-    };
+    editor.texts.set(yjsStateId.value, LIVE);
 
     const result = await rewriteReferencesForPathChanges(
-      { fileNodeRepo, fileStore, documentRepo, collaborativeContentEditor: editor, collaborativeContentReader: reader },
+      { fileNodeRepo, fileStore, documentRepo, collaborativeContentEditor: editor, collaborativeContentReader: editor },
       projectId,
       pathChanges,
     );
@@ -189,9 +217,59 @@ describe('rewriteReferencesForPathChanges — collaborative source of truth', ()
     expect(result.rewrittenFiles).toBe(1);
     expect(editor.calls).toHaveLength(1);
     expect(editor.calls[0].yjsStateId).toBe(yjsStateId.value);
-    let applied = LIVE;
-    for (const { find, replace } of editor.calls[0].replacements) applied = applied.split(find).join(replace);
-    expect(applied).toContain('include::introduction.adoc[]');
+    expect(editor.texts.get(yjsStateId.value)).toBe('= Book\n\ninclude::introduction.adoc[]\n');
+  });
+
+  it('leaves the same text in a code sample and in a sentence alone', async () => {
+    const book = 'include::intro.adoc[]\n\nWrite `+include::intro.adoc[]+`.\n\n----\nxref:intro.adoc[Intro]\n----\n\nSee xref:intro.adoc[Intro].\n';
+    await fileStore.write(projectId, bookPath, Buffer.from(book));
+    const yjsStateId = await giveBookACollaborativeDocument();
+
+    const result = await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
+
+    expect(result).toEqual({ rewrittenFiles: 1, warnings: [] });
+    expect(editor.texts.get(yjsStateId.value)).toBe(
+      'include::introduction.adoc[]\n\nWrite `+include::intro.adoc[]+`.\n\n----\nxref:intro.adoc[Intro]\n----\n\nSee xref:introduction.adoc[Intro].\n',
+    );
+  });
+
+  it('changes only the path of a reference whose label repeats it', async () => {
+    const book = 'See xref:intro.adoc#top[intro.adoc] and <<intro.adoc#top,intro.adoc>>.\n';
+    await fileStore.write(projectId, bookPath, Buffer.from(book));
+
+    await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
+
+    const onDisk = await fileStore.read(projectId, bookPath);
+    expect(onDisk?.toString('utf8')).toBe('See xref:introduction.adoc#top[intro.adoc] and <<introduction.adoc#top,intro.adoc>>.\n');
+  });
+
+  it('finds the references again in a document someone types in, and warns once of one that cannot be rewritten', async () => {
+    const book = 'include::intro.adoc[]\n\nimage::shot.png[]\n';
+    await fileStore.write(projectId, bookPath, Buffer.from(book));
+    const yjsStateId = await giveBookACollaborativeDocument();
+    editor.whileSending = (text, request) => (request === 1 ? `Typed.\n\n${text}` : text);
+
+    const changes = new Map([...pathChanges, ['shot.png', 'shot%20final.png']]);
+    const result = await rewriteReferencesForPathChanges(deps(), projectId, changes);
+
+    expect(editor.texts.get(yjsStateId.value)).toBe(`Typed.\n\n${book.replace('intro', 'introduction')}`);
+    expect(result.rewrittenFiles).toBe(1);
+    expect(result.warnings.map((warning) => warning.message)).toEqual([expect.stringContaining('still refers to "shot.png"')]);
+  });
+
+  it('says so when no reference it found is left by the time of the write, but not of a single one removed', async () => {
+    const yjsStateId = await giveBookACollaborativeDocument();
+    editor.whileSending = () => '= Book\n\nimage::intro.adoc[]\n';
+    const one = await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
+    expect(editor.texts.get(yjsStateId.value)).toBe('= Book\n\nimage::introduction.adoc[]\n');
+    // A warning would be shown as a reference that still points at the old name.
+    expect(one).toEqual({ rewrittenFiles: 1, warnings: [] });
+
+    editor.texts.set(yjsStateId.value, BOOK);
+    editor.whileSending = () => '= Book\n';
+    const none = await rewriteReferencesForPathChanges(deps(), projectId, pathChanges);
+    expect(none.rewrittenFiles).toBe(0);
+    expect(none.warnings.map((warning) => warning.message)).toEqual([expect.stringContaining('no place to rewrite is left')]);
   });
 });
 
@@ -212,7 +290,7 @@ describe('Rename/Move use cases route the rewrite through the collaborative edit
   let fileStore: InMemoryProjectFileStore;
   let auditLogRepo: InMemoryAuditLogRepository;
   let documentRepo: InMemoryDocumentRepository;
-  let editor: FakeCollaborativeContentEditor;
+  let editor: InMemoryCollaborativeContentEditor;
 
   beforeEach(async () => {
     memberRepo = new InMemoryProjectMemberRepository();
@@ -220,7 +298,7 @@ describe('Rename/Move use cases route the rewrite through the collaborative edit
     fileStore = new InMemoryProjectFileStore();
     auditLogRepo = new InMemoryAuditLogRepository();
     documentRepo = new InMemoryDocumentRepository();
-    editor = new FakeCollaborativeContentEditor();
+    editor = new InMemoryCollaborativeContentEditor();
 
     await fileNodeRepo.save(new FileNode(rootId, projectId, null, 'Root', FileNodeType.create('folder'), FilePath.create('/')));
     await fileNodeRepo.save(new FileNode(targetFolderId, projectId, rootId, 'sub', FileNodeType.create('folder'), FilePath.create('/sub')));
@@ -442,7 +520,7 @@ describe('rewriteReferencesForPathChanges — which targets it will and will not
     expect(await bookOnDisk()).toBe('= Book\n\ninclude::notes%5B2].adoc[]\n\ninclude::{chapter}.adoc[]\n');
   });
 
-  it('warns when the live document matched no occurrence, rather than counting a rewrite', async () => {
+  it('warns when the live document holds no reference any more, rather than counting a rewrite', async () => {
     await writeBook('= Book\n\ninclude::intro.adoc[]\n');
     const documentRepo = new InMemoryDocumentRepository();
     const yjsStateId = YjsStateId.create('11111111-e29b-41d4-a716-446655440111');
@@ -455,8 +533,8 @@ describe('rewriteReferencesForPathChanges — which targets it will and will not
         MimeType.create('text/asciidoc'),
       ),
     );
-    const editor = new FakeCollaborativeContentEditor();
-    editor.result = { success: true, value: 0 };
+    const editor = new InMemoryCollaborativeContentEditor();
+    editor.whileSending = () => 'Nothing.\n';
 
     const result = await rewriteReferencesForPathChanges(
       { fileNodeRepo, fileStore, documentRepo, collaborativeContentEditor: editor },
@@ -466,7 +544,7 @@ describe('rewriteReferencesForPathChanges — which targets it will and will not
 
     expect(result.rewrittenFiles).toBe(0);
     expect(result.warnings.map((warning) => warning.message)).toEqual([
-      'No references rewritten in book.adoc: the live document diverged from the scan',
+      'Could not rewrite the references in book.adoc: someone changed the text meanwhile, and no place to rewrite is left in it.',
     ]);
   });
 });
@@ -529,6 +607,12 @@ function pdfOnlyRegion(target: string): string {
 function htmlOnlyImage(target: string): string {
   return `= Main\n\nifdef::backend-pdf[]\n:imagesdir: print\nendif::[]\n\nifdef::backend-html5[]\nimage::${target}[]\nendif::[]\n`;
 }
+
+/** Takes a part of a chapter so often that too much is looked through for it. */
+const PARTS_OF_CHAPTER = 'include::docs/parts/chapter.adoc[tag=t]\n'.repeat(40);
+
+/** A large file of which these take some lines. */
+const tooMuch = (lines: string): string => `// tag::t[]\n${lines}\n// end::t[]\n// ${'x'.repeat(7_000_000)}\n`;
 
 /** A main file whose image sits after a region that sets an imagesdir only the PDF render takes. */
 function pdfImagesdirAbove(target: string): string {
@@ -680,7 +764,28 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     const result = await rewrite([['print/logo.png', 'print/logo2.png']]);
 
     expect(result.rewrittenFiles).toBe(0);
-    expect(result.warnings.map((warning) => warning.message)).toEqual([expect.stringContaining('main.adoc still refers to "logo.png"')]);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(['main.adoc still refers to "logo.png": it is read from different folders in the PDF or under another condition, and no one target follows the rename in all of them.']);
+    expect(await read(mainPath)).toBe(text);
+  });
+
+  it('leaves an image alone, with a warning, in a folder whose name takes the escapes from a target', async () => {
+    const text = '= Main\n:imagesdir: 50%\n\nimage::logo.png[]\n';
+    await write(mainPath, text);
+
+    const result = await rewrite([['50%/logo.png', '50%/logo [1].png']]);
+
+    expect(result.warnings.map((warning) => warning.message)).toEqual(['main.adoc still refers to "logo.png": no reference written there resolves to the new location.']);
+    expect(await read(mainPath)).toBe(text);
+  });
+
+  it.each([['names the file', 'image::images/pic.png[]\n', 1], ['does not name it', 'image::images/other.png[]\n', 0]])('says of a file too long to look through that it may refer to the old path where it %s', async (_what, image, count) => {
+    const text = `${image}${'{'.repeat(1_250_001)}`;
+    await write(mainPath, text);
+
+    const result = await rewrite([['images/pic.png', 'images/photo.png']]);
+
+    expect(result.rewrittenFiles).toBe(0);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: count }, () => 'main.adoc may still refer to the old path: it is too large to look through.'));
     expect(await read(mainPath)).toBe(text);
   });
 
@@ -714,11 +819,11 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(chapterPath)).toBe('image::brand.png[]\n');
   });
 
-  it('leaves an image alone, with a warning, below an include too large to follow', async () => {
+  it('leaves an image alone, with a warning, below includes too large to follow', async () => {
     await setProjectImagesdir('images');
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::pic.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: other\n`);
+    await write(chapterPath, tooMuch(':imagesdir: other'));
 
     const result = await rewrite([['images/pic.png', 'images/photo.png']]);
 
@@ -727,10 +832,10 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('warns, below an include too large to follow, about an image the include may point at the renamed file', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+  it('warns, below includes too large to follow, about an image the include may point at the renamed file', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::pic.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['pics/pic.png', 'pics/photo.png']]);
 
@@ -739,10 +844,10 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('warns, below an include too large to follow, about an image whose target climbs out of a folder', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::images/../a.png[]\n';
+  it('warns, below includes too large to follow, about an image whose target climbs out of a folder', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::images/../a.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['a.png', 'b.png']]);
 
@@ -751,14 +856,25 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toBe(text);
   });
 
-  it('stays quiet, below an include too large to follow, about an image no folder could point at the renamed file', async () => {
-    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::other.png[]\n';
+  it('stays quiet, below includes too large to follow, about an image no folder could point at the renamed file', async () => {
+    const text = `= Main\n${PARTS_OF_CHAPTER}\nimage::other.png[]\n`;
     await write(mainPath, text);
-    await write(chapterPath, `${':a: 1\n'.repeat(MAX_INCLUDED_EVENTS)}:imagesdir: pics\n`);
+    await write(chapterPath, tooMuch(':imagesdir: pics'));
 
     const result = await rewrite([['pics/pic.png', 'pics/photo.png']]);
 
     expect(result).toEqual({ rewrittenFiles: 0, warnings: [] });
+  });
+
+  it('follows an include of very many lines to the folder it sets', async () => {
+    await setProjectImagesdir('images');
+    const text = '= Main\ninclude::docs/parts/chapter.adoc[]\n\nimage::pic.png[]\n';
+    await write(mainPath, text);
+    await write(chapterPath, `${':a: 1\n'.repeat(100_000)}:imagesdir: other\n`);
+
+    expect(await rewrite([['images/pic.png', 'images/photo.png']])).toEqual({ rewrittenFiles: 0, warnings: [] });
+    expect(await rewrite([['other/pic.png', 'other/photo.png']])).toEqual({ rewrittenFiles: 1, warnings: [] });
+    expect(await read(mainPath)).toBe(text.replace('pic', 'photo'));
   });
 
   it('warns about an image in a file the main file reaches only after the render has spent its includes', async () => {
@@ -801,11 +917,12 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
     expect(await read(mainPath)).toContain('image::y.png[]');
   });
 
-  it('reads and replays about a million lines and events of included files per rename, then warns', async () => {
+  // Reads that much for real, which takes a slow machine longer than the usual five seconds.
+  it('reads about four million lines of included files per rename, then warns', async () => {
     await setProjectImagesdir('images');
-    // Each document's two renders replay the whole chapter; reading it once costs as many lines again.
-    await write(chapterPath, ':a: 1\n'.repeat(MAX_INCLUDED_EVENTS - 1));
-    const documents = 8;
+    // Each document reads the whole chapter, once for both renders.
+    await write(chapterPath, '//\n'.repeat(99_999));
+    const documents = 44;
     for (let index = 0; index < documents; index += 1) {
       const path = FilePath.create(`/doc-${index}.adoc`);
       await fileNodeRepo.save(new FileNode(
@@ -817,11 +934,11 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
 
     const result = await rewrite([['images/pic.png', 'images/photo.png']]);
 
-    // One read and four documents' two walks fit in a million; the other four documents do not.
-    expect(result.rewrittenFiles).toBe(4);
-    expect(result.warnings).toHaveLength(documents - 4);
-    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 4 }, () => expect.stringContaining('it includes too much')));
-  });
+    // Forty documents reach four million; what the other four include is left out.
+    expect(result.rewrittenFiles).toBe(40);
+    expect(result.warnings).toHaveLength(documents - 40);
+    expect(result.warnings.map((warning) => warning.message)).toEqual(Array.from({ length: documents - 40 }, () => expect.stringContaining('it includes too much')));
+  }, 60_000);
 
   it('rewrites an image both renders read from different folders when the rename moves both alike', async () => {
     await setProjectImagesdir('images');
@@ -875,7 +992,7 @@ describe('rewriteReferencesForPathChanges — image targets resolve from the pro
   });
 
   it('takes an imagesdir the main file unsets above the include as unsetting the project imagesdir too', async () => {
-    // Asciidoctor.js 4.0.8 with the render option `imagesdir=assets@`: main.adoc `:imagesdir!:` then
+    // Asciidoctor.js 4.4.0 with the render option `imagesdir=assets@`: main.adoc `:imagesdir!:` then
     // the include renders the chapter's `image::logo.png[]` as `src="logo.png"`, from the project root.
     await setProjectImagesdir('assets');
     await useMainFile();

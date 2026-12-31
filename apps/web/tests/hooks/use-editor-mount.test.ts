@@ -107,21 +107,6 @@ describe('use-editor-mount revealRequest', () => {
   });
 });
 
-// The inherited include-path offset feeds heading levels and re-evaluates on change.
-// The heading-levels extension is assembled in the extensions module; the change-driven refresh
-// effect stays in the hook.
-describe('use-editor-mount inherited heading offset', () => {
-  test('passes a lazy inherited-offset accessor to asciidocHeadingLevels', () => {
-    expect(extensionsSource).toMatch(/asciidocHeadingLevels\(getInheritedOffset,/);
-    expect(source).toMatch(/getInheritedOffset: \(\) => inheritedOffsetReference\.current/);
-  });
-
-  test('dispatches a heading-levels refresh when the inherited offset changes', () => {
-    expect(source).toContain('refreshHeadingLevelsEffect');
-    expect(source).toMatch(/}, \[inheritedOffset]\)/);
-  });
-});
-
 // Scroll sync: the hook wires the listener via wireScrollSync; the listener implementation
 // (scrollDOM + passive 'scroll' listener + debounce) lives in the dom-handlers module.
 describe('use-editor-mount scroll sync', () => {

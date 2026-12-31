@@ -18,7 +18,12 @@ import {
   foldPersistence,
   type SerializedFold,
 } from '@/lib/codemirror/asciidoc-fold-persist';
-import { type HeadingLevelInfo } from '@/lib/codemirror/asciidoc-heading-levels';
+import { documentReadingField, projectIndexFacet } from '@/lib/codemirror/document-reading';
+import type { FileTitle } from '@/lib/codemirror/file-reading';
+import { projectOf } from './helpers/project-of';
+import { workInOneGo } from '../../helpers/work-in-one-go';
+
+workInOneGo();
 
 const PROJECT = 'proj-1';
 const FILE = 'file-1';
@@ -50,18 +55,9 @@ function storedFolds(key: string, documentLength: number): SerializedFold[] {
   return parseFoldState(globalThis.localStorage.getItem(key), documentLength);
 }
 
-/** Build a minimal heading info; callers override the fields a test cares about. */
-function heading(overrides: Partial<HeadingLevelInfo>): HeadingLevelInfo {
-  return {
-    line: 1,
-    from: 0,
-    rawLevel: 1,
-    effectiveLevel: 1,
-    discrete: false,
-    beyondMax: false,
-    ...overrides,
-  };
-}
+/** A title; callers give the fields a test cares about. */
+const heading = (overrides: Partial<FileTitle>): FileTitle =>
+  ({ line: 1, level: 1, title: 'Title', madeId: '_title', isDiscrete: false, isUnderlined: false, isInCell: false, isShown: true, ...overrides });
 
 /** Flush the plugin's `queueMicrotask` restore. */
 function flushMicrotasks(): Promise<void> {
@@ -79,23 +75,13 @@ describe('foldStorageKey', () => {
 });
 
 describe('headingsToFoldForLevel', () => {
-  it('keeps non-discrete, in-range headings at or above the level', () => {
-    const headings = [
-      heading({ effectiveLevel: 1 }),
-      heading({ effectiveLevel: 2 }),
-      heading({ effectiveLevel: 3 }),
-    ];
-    expect(headingsToFoldForLevel(headings, 2)).toEqual([
-      heading({ effectiveLevel: 2 }),
-      heading({ effectiveLevel: 3 }),
-    ]);
+  it('keeps the titles of sections at the level and below it, however deep', () => {
+    const headings = [heading({ level: 1 }), heading({ level: 2 }), heading({ level: 3 }), heading({ level: 8 })];
+    expect(headingsToFoldForLevel(headings, 2).map(({ level }) => level)).toEqual([2, 3, 8]);
   });
 
-  it('drops discrete, beyond-max, and below-level headings', () => {
-    const discrete = heading({ effectiveLevel: 2, discrete: true });
-    const beyond = heading({ effectiveLevel: 2, beyondMax: true });
-    const below = heading({ effectiveLevel: 1 });
-    expect(headingsToFoldForLevel([discrete, beyond, below], 2)).toEqual([]);
+  it('drops titles of no section, and those above the level', () => {
+    expect(headingsToFoldForLevel([heading({ level: 2, isDiscrete: true }), heading({ level: 2, isInCell: true }), heading({ level: 1 })], 2)).toEqual([]);
   });
 });
 
@@ -184,6 +170,15 @@ describe('foldToLevel', () => {
     const view = makeView([], documentText);
     expect(foldToLevel(1)(view)).toBe(true);
     expect(foldsOf(view)).toHaveLength(1);
+    view.destroy();
+  });
+
+  it('takes the levels that are written in the file, wherever it is included', () => {
+    const text = '== One\n\nalpha\n\n=== Two\n\nbeta\n';
+    const index = projectOf({ 'book.adoc': 'include::open.adoc[leveloffset=+1]\n', 'open.adoc': text }, { open: 'open.adoc' });
+    const view = makeView([projectIndexFacet.of(() => index), documentReadingField], text);
+    foldToLevel(2)(view);
+    expect(foldsOf(view)).toEqual([{ from: text.indexOf('=== Two') + 7, to: text.indexOf('beta') + 4 }]);
     view.destroy();
   });
 });

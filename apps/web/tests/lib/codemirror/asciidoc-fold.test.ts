@@ -5,6 +5,9 @@ import { EditorState } from '@codemirror/state';
 import { LRLanguage, LanguageSupport, foldable, foldService } from '@codemirror/language';
 import { asciidocFold } from '@/lib/codemirror/asciidoc-fold';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
+import { workInOneGo } from '../../helpers/work-in-one-go';
+
+workInOneGo();
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
 const grammarSource = fs.readFileSync(grammarPath, 'utf8');
@@ -80,5 +83,20 @@ describe('asciidocFold', () => {
     const line1 = state.doc.line(1);
     const result = foldable(state, line1.from, line1.to);
     expect(result).toBeNull();
+  });
+
+  test('a section folds up to the next one of its level, which an offset under the author gives', () => {
+    const state = makeState('= Doc\nAna Rita\n:leveloffset: +1\n\n= Chapter\n\ntext\n\n== Sub\n\ntext\n\n= Next\n');
+    const title = state.doc.line(1);
+    const chapter = state.doc.line(5);
+    expect(foldable(state, title.from, title.to)?.to).toBe(state.doc.line(13).to);
+    expect(foldable(state, chapter.from, chapter.to)?.to).toBe(state.doc.line(11).to);
+  });
+
+  test('a heading that a conditional holds on its line folds, and ends the section above, as one in a region does', () => {
+    const state = makeState('== Intro\n\ntext\n\nifdef::draft[== Draft]\n\nmore\n');
+    const [intro, draft] = [1, 5].map((line) => state.doc.line(line));
+    expect(foldable(state, intro.from, intro.to)?.to).toBe(state.doc.line(3).to);
+    expect(foldable(state, draft.from, draft.to)?.to).toBe(state.doc.line(7).to);
   });
 });

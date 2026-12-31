@@ -16,6 +16,7 @@ import type {
   AuditLogRepository,
   CollaborativeContentEditor,
   CollaborativeContentReader,
+  CollaborativeTextReader,
   DocumentRepository,
   FileNodeRepository,
   ProjectFileStore,
@@ -74,15 +75,25 @@ function bookOnlyWorld() {
     findById: async (id) => nodes.get(id.value) ?? null,
     findByParentId: async (parent) => [...nodes.values()].filter((each) => each.parentId?.value === parent.value),
     findByProjectId: async () => [...nodes.values()],
-    save: async (saved) => {
+    save: notReached,
+    add: notReached,
+    // Only a file is moved here, and nothing is below one.
+    relocate: async (saved, _previousPath, moveFiles) => {
+      const moved = await moveFiles([saved.path]);
       nodes.set(saved.id.value, saved);
+      return moved;
+    },
+    whileInPlace: async (id, work) => {
+      const node = nodes.get(id.value);
+      return node ? { value: await work(node.path) } : null;
     },
     move: notReached,
     delete: notReached,
-    deleteMany: notReached,
+    deleteWithFiles: notReached,
   };
   const fileStore: ProjectFileStore = {
     read: async (_project, path) => bytes.get(path.value) ?? null,
+    stamp: notReached,
     write: async (_project, path, content) => {
       bytes.set(path.value, content);
     },
@@ -97,7 +108,11 @@ function bookOnlyWorld() {
       }
       return { success: true, value: undefined };
     },
+    mergeDirectory: notReached,
+    setAside: notReached,
+    listSetAside: notReached,
     createDirectory: notReached,
+    removeEmptyDirectory: notReached,
     removeDirectory: notReached,
     removeProject: notReached,
     readStream: notReached,
@@ -132,8 +147,9 @@ function bookOnlyWorld() {
     findByProjectId: async (id) => (id.value === projectId.value ? renderConfig : null),
     save: notReached,
   };
-  const contentEditor: CollaborativeContentEditor & CollaborativeContentReader = {
-    applyReplacements: notReached,
+  const contentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader = {
+    applyEdits: notReached,
+    readTexts: notReached,
     readContent: notReached,
   };
 

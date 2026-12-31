@@ -1,4 +1,5 @@
 import { highlightTree } from '@lezer/highlight';
+import { readingOf } from './helpers/reading-of';
 import { asciidocLanguage } from '@/lib/codemirror/asciidoc-language';
 import { computeSpanMarkRanges } from '@/lib/codemirror/asciidoc-block-decorations';
 import { spanTextRange } from '@/lib/codemirror/asciidoc-inline-nesting';
@@ -34,7 +35,7 @@ function drawnAt(source: string, needle: string, property: string): string | und
 
 /** What the spell and grammar checkers read in `source`. */
 function prose(source: string): string[] {
-  return extractProseSegments(asciidocLanguage.parser.parse(source), source).map(({ text }) => text);
+  return extractProseSegments(asciidocLanguage.parser.parse(source), source, readingOf(source)).map(({ text }) => text);
 }
 
 describe('text the checkers read in nested markup', () => {

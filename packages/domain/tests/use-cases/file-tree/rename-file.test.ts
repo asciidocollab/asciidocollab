@@ -345,15 +345,11 @@ describe('RenameFileUseCase with fileStore — filesystem rollback on DB failure
     await projectMemberRepo2.addMember(new ProjectMember(projectId2, actorId2, Role.create('editor')));
   });
 
-  it('rolls back filesystem rename when fileNodeRepo.save throws after fileStore.move succeeds', async () => {
-    // Make the FIRST save call (for the renamed file node) throw
-    let callCount = 0;
-    const originalSave = fileNodeRepo2.save.bind(fileNodeRepo2);
-    fileNodeRepo2.save = jest.fn(async (node: FileNode) => {
-      callCount++;
-      if (callCount === 1) throw new Error('DB failure');
-      return originalSave(node);
-    }) as typeof fileNodeRepo2.save;
+  it('rolls back filesystem rename when saving the new path throws after fileStore.move succeeds', async () => {
+    fileNodeRepo2.relocate = async (_node, _previousPath, moveFiles) => {
+      await moveFiles([]);
+      throw new Error('DB failure');
+    };
 
     const useCase2 = new RenameFileUseCase(projectMemberRepo2, fileNodeRepo2, auditLogRepo2, fileStore2);
 
@@ -423,6 +419,24 @@ describe('RenameFileUseCase — reference rewrite + main-file consistency', () =
     expect(book).toContain('include::introduction.adoc[]');
     expect(book).toContain('image::introduction.adoc[]');
     expect(book).not.toContain('include::intro.adoc');
+  });
+
+  it('rewrites an include in a listing, but not one the listing shows escaped', async () => {
+    await fileStore.write(project, FilePath.create('/book.adoc'), Buffer.from('----\ninclude::intro.adoc[tag=a]\n\\include::intro.adoc[]\n----\n'));
+    const result = await buildUseCase().execute(actor, introId, 'introduction.adoc', project);
+    expect(result.success).toBe(true);
+
+    const book = (await fileStore.read(project, FilePath.create('/book.adoc')))!.toString('utf8');
+    expect(book).toBe('----\ninclude::introduction.adoc[tag=a]\n\\include::intro.adoc[]\n----\n');
+  });
+
+  it('rewrites an include on the line of its condition, and leaves the condition', async () => {
+    await fileStore.write(project, FilePath.create('/book.adoc'), Buffer.from('ifdef::intro[include::intro.adoc[tag=a]]\n'));
+    const result = await buildUseCase().execute(actor, introId, 'introduction.adoc', project);
+    expect(result.success).toBe(true);
+
+    const book = (await fileStore.read(project, FilePath.create('/book.adoc')))!.toString('utf8');
+    expect(book).toBe('ifdef::intro[include::introduction.adoc[tag=a]]\n');
   });
 
   it('reports each reference it had to leave, so the caller can say why', async () => {

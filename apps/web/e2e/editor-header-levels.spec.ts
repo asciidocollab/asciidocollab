@@ -5,7 +5,7 @@ import { createAdocFile, openProject, openFile } from './helpers/editor';
 
 // Effective heading-level styling from in-file
 // :leveloffset:, discrete headings styled + excluded from the outline, and
-// effective level beyond the max not styled as a heading.
+// a level offset that makes a heading deeper than the markers can.
 
 const DOC = [
   '= Doc Title',
@@ -23,7 +23,7 @@ const DOC = [
   '',
   ':leveloffset: +5',
   '',
-  '====== Beyond Max',
+  '====== Deeper Than Five',
   '',
 ].join('\n');
 
@@ -43,7 +43,7 @@ test.describe('Effective header levels', () => {
     if (projectId) await cleanupProject(page, projectId);
   });
 
-  test('in-file leveloffset shifts level, discrete is excluded from outline, over-max is not a heading', async ({ page }) => {
+  test('in-file leveloffset shifts level, discrete is excluded from outline, a deeper level is still a heading', async ({ page }) => {
     await createAdocFile(page, projectId, 'levels.adoc', DOC);
     await openProject(page, projectId);
     await openFile(page, 'levels.adoc');
@@ -54,8 +54,8 @@ test.describe('Effective header levels', () => {
     await expect(page.locator('.cm-line.cm-ad-h2', { hasText: 'Shifted To Two' })).toHaveCount(1);
     // The discrete heading carries the discrete class.
     await expect(page.locator('.cm-line.cm-ad-discrete', { hasText: 'Discrete Heading' })).toHaveCount(1);
-    // The over-max heading is NOT styled as a heading line.
-    await expect(page.locator('.cm-line.cm-ad-h6, .cm-line.cm-ad-h7', { hasText: 'Beyond Max' })).toHaveCount(0);
+    // A heading below level 5 has the look of level 5, as Asciidoctor renders it as a heading too.
+    await expect(page.locator('.cm-line.cm-ad-h5', { hasText: 'Deeper Than Five' })).toHaveCount(1);
 
     // Discrete heading is excluded from the section outline.
     const outline = page.getByTestId('section-outline');

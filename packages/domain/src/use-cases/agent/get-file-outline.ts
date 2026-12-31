@@ -1,6 +1,6 @@
-import { extractSymbols, realSectionTitles } from '@asciidocollab/asciidoc-core';
 import type { AgentRefusedError } from '../../errors/agent/agent-refused';
 import type { CollaborativeDocumentUnavailableError } from '../../errors/content/collaborative-document-unavailable';
+import { tokenOfParts } from '../../text/text-token';
 import type { Result } from '../../types/result';
 import type { FileNodeId } from '../../value-objects/ids/file-node-id';
 import type { ProjectId } from '../../value-objects/ids/project-id';
@@ -16,14 +16,15 @@ import {
   type AgentReadRequest,
   type UntrustedText,
 } from './agent-read-support';
+import { seeTheSame } from './kept-outlines';
 
 /** One section of a file, with the lines it spans. */
 export interface OutlineSection {
-  /** The section's id as the renderer generates it, or null when ids are switched off above it. */
+  /** The section's id as the document has it, or null when it has none, as the title of a document. */
   readonly id: string | null;
-  /** Heading level: 0 for the document title, 1 for `==`, `##` or a title underlined with `-`, up to 5. */
+  /** Heading level: 0 for the document title, 1 for a chapter, and so on without an end, with every level offset above it counted. */
   readonly level: number;
-  /** The heading's title, marked as data. */
+  /** The heading's title as the document shows it, marked as data. */
   readonly title: UntrustedText;
   /** Line range from the heading to the line before the next heading at the same or a higher level. */
   readonly lines: { readonly from: number; readonly to: number };
@@ -39,56 +40,16 @@ export interface FileOutline {
   readonly version: number;
   /** The sections, in document order. */
   readonly sections: readonly OutlineSection[];
+  /** The paths of included files whose text could not be had, of those the agent may see. */
+  readonly unread: readonly string[];
+  /** Whether the file can have titles that are not among the sections, as it has too many conditions to follow them all. */
+  readonly mayMissTitles: boolean;
+  /** Names all of this, and becomes another one with any of it; not the version an edit is made against. */
+  readonly token: string;
 }
 
 /** Why an outline cannot be given. */
 export type GetFileOutlineError = AgentRefusedError | CollaborativeDocumentUnavailableError;
-
-/** The nearest line where a heading at a level or above it starts. */
-function endBefore(nextAtLevel: readonly number[], level: number): number {
-  let nearest = nextAtLevel[level];
-  for (let above = 0; above < level; above += 1) nearest = Math.min(nearest, nextAtLevel[above]);
-  return nearest;
-}
-
-/**
- * Lists the real section headings of a text, with their ids and line spans. Only the file's own
- * headings count: included files are not followed, so the outline never reaches past the grant.
- *
- * @param fileId - Identifies the file for the symbol extractor.
- * @param text - The file's text with `\n` endings.
- * @returns The sections in document order.
- */
-export function outlineOf(fileId: string, text: string): OutlineSection[] {
-  const ids = new Map<number, string>();
-  for (const symbol of extractSymbols(fileId, text)) {
-    if (symbol.kind === 'section') ids.set(symbol.range.from, symbol.name);
-  }
-  const titles = realSectionTitles(text);
-  const lines = text.split('\n');
-  const found: { id: string | null; level: number; title: string; line: number }[] = [];
-  let offset = 0;
-  for (const [index, line] of lines.entries()) {
-    const title = titles.get(offset);
-    if (title !== undefined) {
-      found.push({ id: ids.get(offset) ?? null, level: title.level, title: title.text, line: index + 1 });
-    }
-    offset += line.length + 1;
-  }
-  // Last heading first: where the nearest later heading at each level starts.
-  const nextAtLevel: number[] = Array.from({ length: 6 }, () => lines.length + 1);
-  const sections: OutlineSection[] = [];
-  for (const heading of found.toReversed()) {
-    sections.push({
-      id: heading.id,
-      level: heading.level,
-      title: untrusted(heading.title),
-      lines: { from: heading.line, to: endBefore(nextAtLevel, heading.level) - 1 },
-    });
-    nextAtLevel[heading.level] = heading.line;
-  }
-  return sections.toReversed();
-}
 
 /** Gives an agent a text file's sections, with ids and line ranges, at the file's current version. */
 export class GetFileOutlineUseCase {
@@ -98,7 +59,7 @@ export class GetFileOutlineUseCase {
   constructor(private readonly dependencies: AgentReadDependencies) {}
 
   /**
-   * Authorizes the path, reads the live text and lists its sections.
+   * Authorizes the path, reads the live text and lists its sections as the files it includes make them.
    *
    * @param request - The grant and request origin.
    * @param projectId - The project named by the request.
@@ -124,15 +85,25 @@ export class GetFileOutlineUseCase {
     if (document === null) return notFound();
     const live = await readLiveText(this.dependencies, projectId, document);
     if (!live.success) return live;
-    await settleRead(this.dependencies, request, allowed.value.grant, {
+    const { version, text } = live.value;
+    const { grant } = allowed.value;
+    const outline = await this.dependencies.outlines.outlineOf(grant, file, text);
+    if (!outline.success) return outline;
+
+    // Reading the included files took time, in which the agent may have lost its access or a part of it.
+    const still = await authorizeRead(this.dependencies, request, projectId, 'files:read', [path]);
+    if (!still.success) return still;
+    if (!seeTheSame(grant, still.value.grant)) return this.execute(request, projectId, fileNodeId);
+    const { included, unread, mayMissTitles } = outline.value;
+    this.dependencies.outlines.remember(grant, file, version, outline.value.sections);
+    await settleRead(this.dependencies, request, grant, {
       projectId,
       file,
       operation: 'outline',
-      details: { fileNodeId: file.id.value, path },
+      details: { fileNodeId: file.id.value, path, ...(included.length === 0 ? {} : { included }) },
     });
-    return {
-      success: true,
-      value: { id: file.id, path, version: live.value.version, sections: outlineOf(file.id.value, live.value.text) },
-    };
+    const sections = outline.value.sections.map(({ title, ...section }) => ({ ...section, title: untrusted(title) }));
+    const token = tokenOfParts([path, String(version), JSON.stringify([sections, unread, mayMissTitles])]);
+    return { success: true, value: { id: file.id, path, version, sections, unread, mayMissTitles, token } };
   }
 }

@@ -79,7 +79,6 @@ jest.mock('@/lib/codemirror/asciidoc-completions', () => {
   const noopSource = jest.fn();
   return {
     createAttributeCompletionSource: jest.fn(() => noopSource),
-    createXrefCompletionSource: jest.fn(() => noopSource),
     attributeCompletionSource: noopSource,
     xrefCompletionSource: noopSource,
     sourceLanguageCompletionSource: noopSource,
@@ -92,10 +91,7 @@ jest.mock('@/lib/codemirror/asciidoc-completions', () => {
 });
 jest.mock('@/lib/codemirror/asciidoc-link-handler', () => ({ createLinkHandler: () => ({ handleMousedown: jest.fn() }) }));
 jest.mock('@/hooks/use-include-completions', () => ({ useIncludeCompletions: () => [], useImagePaths: () => [] }));
-jest.mock('@/hooks/use-section-outline', () => ({
-  useSectionOutline: jest.fn(() => ({ entries: [], effectiveScope: 'current', unresolved: [] })),
-}));
-jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ outlineField: { field: true } }));
+jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ asciidocOutline: [], outlineOfOpenFile: () => [] }));
 jest.mock('@replit/codemirror-minimap', () => ({ showMinimap: { of: () => ({}) } }));
 jest.mock('@/lib/codemirror/asciidoc-theme', () => ({ asciidocTheme: [] }));
 jest.mock('@/lib/codemirror/asciidoc-fold', () => ({ asciidocFold: {} }));

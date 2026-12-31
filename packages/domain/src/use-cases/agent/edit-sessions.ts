@@ -19,7 +19,6 @@ import { ValidationError } from '../../errors/common/validation-error';
 import type {
   CollaborativeReadError,
   CollaborativeWriteError,
-  EditAnchor,
   RegionClaimRequest,
 } from '../../ports/storage/collaborative-document-service';
 import { TextPlaces } from '../../text/text-anchor';
@@ -29,7 +28,7 @@ import { AgentEditSessionId } from '../../value-objects/ids/agent-edit-session-i
 import type { FileNodeId } from '../../value-objects/ids/file-node-id';
 import type { ProjectId } from '../../value-objects/ids/project-id';
 import { recordAuditSuccess } from '../audit-recording';
-import { agentPath, authorizeRead, notFound, projectFile, reportActivity, type AgentReadRequest } from './agent-read-support';
+import { agentPath, authorizeRead, notFound, projectFile, readLiveText, reportActivity, type AgentReadRequest } from './agent-read-support';
 import { agentAuditOrigin } from './agent-review-support';
 import {
   agentLabel,
@@ -41,14 +40,15 @@ import {
   type AgentSessionDependencies,
   type SessionFile,
 } from './agent-session-support';
-import { outlineOf } from './get-file-outline';
+import { withoutSections, type AgentAnchor } from './agent-outlines';
+import type { SectionLines } from './kept-outlines';
 
 /** A region an agent wants to itself. */
 export interface RegionToClaim {
   /** The file it is in, one of the session's. */
   readonly fileNodeId: FileNodeId;
   /** Which lines, or which section. */
-  readonly place: Extract<EditAnchor, { readonly kind: 'lines' | 'section' }>;
+  readonly place: Extract<AgentAnchor, { readonly kind: 'lines' | 'section' }>;
 }
 
 /** What an agent says when it starts to work. */
@@ -103,7 +103,8 @@ interface VersionedFile extends SessionFile {
 
 /** Finds the regions in the files' text as it is now. */
 async function locate(
-  dependencies: Pick<AgentSessionDependencies, 'collaboration'>,
+  dependencies: Pick<AgentSessionDependencies, 'collaboration' | 'outlines'>,
+  grant: AgentGrant,
   projectId: ProjectId,
   files: readonly SessionFile[],
   regions: readonly RegionToClaim[],
@@ -111,15 +112,21 @@ async function locate(
   const versioned: VersionedFile[] = [];
   const claims: (RegionClaimRequest | null)[] = regions.map(() => null);
   for (const { file, yjsStateId } of files) {
-    const read = await dependencies.collaboration.readVersioned({ projectId, yjsStateId });
+    const read = await readLiveText(dependencies, projectId, { yjsStateId });
     if (!read.success) return read;
-    const { version } = read.value;
-    const text = read.value.content ?? '';
-    const places = new TextPlaces(text, () => outlineOf(file.id.value, text));
+    const { version, text } = read.value;
+    let sections: readonly SectionLines[] = [];
+    if (regions.some(({ fileNodeId, place }) => place.kind === 'section' && fileNodeId.equals(file.id))) {
+      const found = await dependencies.outlines.sectionsAt(grant, file, read.value);
+      if (!found.success) return found;
+      sections = found.value;
+    }
+    const toLines = withoutSections(sections);
+    const places = new TextPlaces(text);
     versioned.push({ file, yjsStateId, version });
     for (const [index, { fileNodeId, place }] of regions.entries()) {
       if (!fileNodeId.equals(file.id)) continue;
-      const range = places.resolve(place);
+      const range = places.resolve(toLines(place));
       if (range !== null) claims[index] = { yjsStateId, baseVersion: version, from: range.from, to: range.to };
     }
   }
@@ -242,7 +249,7 @@ export class OpenEditSession {
     const { grant } = allowed.value;
     const texts = await textFilesOf(this.dependencies, present);
     if (texts.length < present.length) return { success: false, error: new ValidationError('An edit session is about text files') };
-    const located = await locate(this.dependencies, projectId, texts, regions);
+    const located = await locate(this.dependencies, grant, projectId, texts, regions);
     if (!located.success) return located;
     const { files: versioned, claims } = located.value;
 
@@ -352,7 +359,7 @@ export class UpdateEditSession {
 
     const { grant } = allowed.value;
     const texts = await textFilesOf(this.dependencies, files);
-    const located = regions === null ? null : await locate(this.dependencies, projectId, texts, regions);
+    const located = regions === null ? null : await locate(this.dependencies, grant, projectId, texts, regions);
     if (located !== null && !located.success) return located;
     const claims = located === null ? null : located.value.claims;
     const shown = await show(this.dependencies, grant, { request, projectId, sessionId, files: texts, activity, claims });

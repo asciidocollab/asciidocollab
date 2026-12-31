@@ -29,7 +29,6 @@ function parseAnchor(value: unknown): LiveEditAnchor | null {
     const [from, to]: unknown[] = value.lines;
     return value.lines.length === 2 && isCount(from) && isCount(to) ? { kind: 'lines', from, to } : null;
   }
-  if (typeof value.section === 'string') return { kind: 'section', id: value.section };
   if (!isRecord(value.occurrence)) return null;
   const { text, n } = value.occurrence;
   return typeof text === 'string' && isCount(n) ? { kind: 'occurrence', text, n } : null;

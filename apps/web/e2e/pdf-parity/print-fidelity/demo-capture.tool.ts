@@ -82,7 +82,6 @@ test.describe('demo project print capture', () => {
         requestId: 1,
         content: files['index.adoc'] ?? '',
         mainPath: 'index.adoc',
-        rootFileId: 'index.adoc',
         openFileId: 'index.adoc',
         files,
         showIncludes: true,

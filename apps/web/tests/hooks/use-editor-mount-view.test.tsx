@@ -1,14 +1,16 @@
 import { useEffect } from 'react';
-import { render, act } from '@testing-library/react';
+import { render, renderHook, act, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { Compartment } from '@codemirror/state';
-import { forceLinting } from '@codemirror/lint';
+import { diagnosticCount, forceLinting } from '@codemirror/lint';
 import { startCompletion, currentCompletions } from '@codemirror/autocomplete';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { collabExtensions } from '@/components/editor/editor-collab-extensions';
 import { answerSuggestionCommand } from '@/lib/codemirror/suggestion-bar';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
+import { projectOf } from '../lib/codemirror/helpers/project-of';
 import { setSuggestionsEffect } from '@/lib/codemirror/suggestion-decorations';
 
 // The generated lezer parser (`asciidoc-parser.js`) ships as ESM and is not loadable under the
@@ -409,17 +411,34 @@ describe('useEditorMount content sync (REST path)', () => {
   });
 });
 
-describe('useEditorMount inherited heading offset', () => {
-  test('dispatches a heading-levels refresh effect when inheritedOffset changes', () => {
-    const rendered = mount(baseOptions({ inheritedOffset: 0 }));
-    const view = rendered.getView();
-    const dispatchSpy = jest.spyOn(view, 'dispatch');
+describe('useEditorMount and the other files of the project', () => {
+  const content = '== {product} Guide\n\nifdef::flag[]\n== Hidden\nendif::[]\n';
+  const bookWith = (entries: string, include = '') => projectOf({ 'book.adoc': `${entries}\n\ninclude::open.adoc[${include}]\n`, 'open.adoc': content }, { open: 'open.adoc' });
 
-    act(() => {
-      rendered.rerender(baseOptions({ inheritedOffset: 2 }));
-    });
+  test('the outline has the levels, the values and the conditions of the place the file is included at', () => {
+    const onOutlineChange = jest.fn();
+    const index = bookWith(':product: Acme', 'leveloffset=+2');
+    const rendered = mount(baseOptions({ content, getProjectIndex: () => index, onOutlineChange }));
+    expect(onOutlineChange).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'Acme Guide', level: 3 })]);
+    rendered.unmount();
+  });
 
-    expect(dispatchSpy).toHaveBeenCalled();
+  test('another index publishes the outline again without an edit, and the same one does not', () => {
+    const onOutlineChange = jest.fn();
+    const rendered = mount(baseOptions({ content, getProjectIndex: () => null, onOutlineChange }));
+    expect(onOutlineChange).toHaveBeenLastCalledWith([expect.objectContaining({ title: '{product} Guide', level: 1 })]);
+
+    const index = bookWith(':product: Globex\n:flag:', 'leveloffset=+5');
+    const getProjectIndex = () => index;
+    const show = () => act(() => { rendered.rerender(baseOptions({ content, getProjectIndex, onOutlineChange })); });
+    show(); // The accessor is new here, and is asked with the next change of the page.
+    show();
+    expect(onOutlineChange).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'Globex Guide', level: 6 }), expect.objectContaining({ title: 'Hidden', level: 6 })]);
+    expect(rendered.getView().dom.querySelector('.cm-line')?.className).toContain('cm-ad-h5');
+
+    onOutlineChange.mockClear();
+    show();
+    expect(onOutlineChange).not.toHaveBeenCalled();
     rendered.unmount();
   });
 });
@@ -436,59 +455,6 @@ describe('useEditorMount inline-style emphasis', () => {
   test('does NOT mark an unknown-role span (it stays generically highlighted only)', () => {
     const rendered = mount(baseOptions({ content: 'a [.totallycustom]#styled# b\n' }));
     expect(rendered.getView().dom.querySelector('.cm-ad-inline-style-known')).toBeNull();
-    rendered.unmount();
-  });
-});
-
-describe('useEditorMount outline resolved scope', () => {
-  test('resolves {attr} heading titles against the installed resolved-scope facet', () => {
-    const onOutlineChange = jest.fn();
-    const rendered = mount(baseOptions({
-      content: '== {product} Guide\n',
-      resolvedScope: new Map([['product', 'Acme']]),
-      onOutlineChange,
-    }));
-
-    const entries = onOutlineChange.mock.calls.at(-1)?.[0] as { title: string }[];
-    expect(entries).toEqual([expect.objectContaining({ title: 'Acme Guide' })]);
-    rendered.unmount();
-  });
-
-  test('re-publishes the outline with re-resolved titles when resolvedScope changes (main-file change)', () => {
-    const onOutlineChange = jest.fn();
-    const rendered = mount(baseOptions({
-      content: '== {product} Guide\n',
-      resolvedScope: new Map([['product', 'Acme']]),
-      onOutlineChange,
-    }));
-    onOutlineChange.mockClear();
-
-    // A main-file change re-resolves the scope with a new value; the outline must re-publish live
-    // (no document edit) with the freshly resolved title.
-    act(() => {
-      rendered.rerender(baseOptions({
-        content: '== {product} Guide\n',
-        resolvedScope: new Map([['product', 'Globex']]),
-        onOutlineChange,
-      }));
-    });
-
-    const entries = onOutlineChange.mock.calls.at(-1)?.[0] as { title: string }[];
-    expect(entries).toEqual([expect.objectContaining({ title: 'Globex Guide' })]);
-    rendered.unmount();
-  });
-
-  test('excludes headings inside an inactive conditional branch resolved against the scope', () => {
-    const onOutlineChange = jest.fn();
-    const rendered = mount(baseOptions({
-      content: '== Visible\n\nifdef::flag[]\n== Hidden\nendif::[]\n',
-      resolvedScope: new Map(),
-      onOutlineChange,
-    }));
-
-    const titles = (onOutlineChange.mock.calls.at(-1)?.[0] as { title: string }[]).map((entry) => entry.title);
-    expect(titles).toContain('Visible');
-    expect(titles).not.toContain('Hidden');
     rendered.unmount();
   });
 });
@@ -1254,25 +1220,44 @@ function tooltipDomText(view: EditorView, tooltip: HoverTooltip): string {
 function fakeProjectIndex(resolves: boolean): import('@/lib/codemirror/asciidoc-symbol-index').ProjectSymbolIndex {
   const symbol = { fileId: 'f1', kind: 'anchor', name: 'sec', range: { from: 0, to: 0 } };
   return {
-    tree: { rootId: 'f1', nodes: {} },
     activeFileId: 'f1',
     symbols: [],
-    references: [],
     resolveXref: () => (resolves ? symbol : 'unresolved'),
+    book: { definitionOf: () => null },
     resolveAttribute: () => 'unresolved',
-    inheritedAttributes: () => new Map(),
-    effectiveAttributes: () => new Map(),
-    inheritedOffset: () => 0,
-    gatingAttributes: () => new Map(),
-    regionStart: () => new Map(),
-    // The heading-level walk (decorations + outline) resolves/reads include targets through the index;
-    // this fake resolves none, so no include is traced (irrelevant to the xref/affordance assertions).
-    resolveInclude: () => null,
-    getContent: () => null,
     pathOf: () => 'chapters/intro.adoc',
     lineOf: () => 7,
   } as unknown as import('@/lib/codemirror/asciidoc-symbol-index').ProjectSymbolIndex;
 }
+
+describe('useEditorMount diagnostics', () => {
+  test('are asked for again when the project index is there, without an edit', async () => {
+    const content = '----\ninclude::code.adoc[]\n';
+    const files: Record<string, string> = { open: content, 'code.adoc': 'run\n----\n' };
+    const index = indexOf('open', (id) => files[id] ?? null, (_from, target) => target);
+    const loaded: { index: typeof index | null } = { index: null };
+    const options = baseOptions({ content, getProjectIndex: () => loaded.index });
+    const rendered = mount(options);
+    const view = rendered.getView();
+    const expectMarks = (isAsExpected: (count: number) => boolean): Promise<void> => waitFor(() => {
+      act(() => { forceLinting(view); });
+      expect(isAsExpected(diagnosticCount(view.state))).toBe(true);
+    }, { timeout: 4000 });
+    await expectMarks((count) => count > 0);
+
+    loaded.index = index;
+    rendered.rerender(options);
+    await expectMarks((count) => count === 0);
+    rendered.unmount();
+  });
+
+  test('are asked for by nobody while there is no place for the editor', () => {
+    const index = indexOf('open', () => 'text', () => null);
+    const { result, unmount } = renderHook(() => useEditorMount(baseOptions({ getProjectIndex: () => index })));
+    expect(result.current.viewReference.current).toBeNull();
+    unmount();
+  });
+});
 
 describe('useEditorMount Ctrl+click hover tooltip source', () => {
   test('returns an index-backed xref preview when an xref sits under the cursor', () => {
@@ -1399,12 +1384,13 @@ describe('useEditorMount compartments are independent instances', () => {
 
 describe('useEditorMount decides regions from where the project index says the file starts', () => {
   test.each([
-    ['opens', new Map([['draft', '']]), false],
-    ['closes', new Map<string, string>(), true],
+    ['opens', ':draft:', false],
+    ['closes', ':other:', true],
   ])('a region the start %s is dimmed accordingly', (_case, start, dimmed) => {
-    const index = { ...fakeProjectIndex(false), regionStart: () => start };
+    const content = 'ifdef::draft[]\nguarded\nendif::[]\n';
+    const index = projectOf({ 'book.adoc': `${start}\n\ninclude::open.adoc[]\n`, 'open.adoc': content }, { open: 'open.adoc' });
     const rendered = mount(baseOptions({
-      content: 'ifdef::draft[]\nguarded\nendif::[]\n',
+      content,
       getProjectIndex: () => index,
     }));
     expect(rendered.getView().contentDOM.querySelector('.cm-ad-conditional-dimmed') !== null).toBe(dimmed);

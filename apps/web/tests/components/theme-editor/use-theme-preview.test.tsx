@@ -17,7 +17,6 @@ import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
 import { DEFAULT_THEME_YAML, type ThemeChain } from '@asciidocollab/shared/theme';
 import type { ProjectAuxiliaryTextCache } from '@/hooks/use-auxiliary-text-cache';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
-import type { PreviewSnapshotSource } from '@/hooks/use-pdf-preview';
 
 jest.mock('@/hooks/use-pdf-preview', () => ({ usePdfPreview: jest.fn() }));
 
@@ -25,12 +24,10 @@ const mockPreview = usePdfPreview as jest.MockedFunction<typeof usePdfPreview>;
 
 /** The snapshots handed to usePdfPreview, in call order. */
 function snapshots(): (ProjectSnapshot | null)[] {
-  // The hook accepts either a snapshot or a thunk returning one; resolve it the same way so the
-  // assertions read the snapshot itself rather than the union.
-  return mockPreview.mock.calls.map((call) => {
-    const source: PreviewSnapshotSource | null = call[0].snapshot;
-    if (source === null) return null;
-    return typeof source === 'function' ? source() : source;
+  // The hook accepts a function as well, for a snapshot that takes long to capture. That of a theme does not.
+  return mockPreview.mock.calls.map(([{ snapshot }]) => {
+    if (typeof snapshot === 'function') throw new TypeError('This is no snapshot yet.');
+    return snapshot;
   });
 }
 

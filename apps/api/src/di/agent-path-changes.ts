@@ -4,6 +4,7 @@ import type {
   AuditLogRepository,
   CollaborativeContentEditor,
   CollaborativeContentReader,
+  CollaborativeTextReader,
   DocumentRepository,
   FileNodeRepository,
   Logger,
@@ -26,7 +27,7 @@ export interface AgentPathChangeInput {
   /** Text files' live documents, whose references are rewritten through collaboration. */
   readonly documents: DocumentRepository;
   /** Rewrites and reads references in open documents. */
-  readonly contentEditor: CollaborativeContentEditor & CollaborativeContentReader;
+  readonly contentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader;
   /** The project's main file, which decides what each file inherits. */
   readonly projects: ProjectRepository;
   /** The project-wide render options. */

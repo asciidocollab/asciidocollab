@@ -170,7 +170,7 @@ export interface SymbolUsage {
   fileNodeId: string;
   /** The referencing file's project-relative path (no leading slash). */
   path: string;
-  /** The kind of reference (`xref` / `attributeRef` / `definition` / …). */
+  /** The kind of usage: `xref`, `attributeRef`, `condition` (`ifdef::name[]`) or `definition`. */
   kind: string;
   /**
    * For a `definition` usage, which kind of definition it is — a derived `section` id, an explicit
@@ -183,8 +183,39 @@ export interface SymbolUsage {
   range: { from: number; to: number };
 }
 
+/** All usages of a symbol that the server found. */
+export interface FoundSymbolUsages {
+  /** The usages across the project's files. */
+  usages: SymbolUsage[];
+  /** False when the project is so large that some usages may be missing. */
+  isComplete: boolean;
+}
+
 /** The kind of symbol a rename targets. */
 export type RenameSymbolKind = 'anchor' | 'attribute';
+
+/** What a rename is asked for with. */
+export interface RenameSymbolInput {
+  /** The symbol kind (anchor or attribute). */
+  symbolKind: RenameSymbolKind;
+  /** The name to rewrite from. */
+  oldName: string;
+  /** The name to rewrite to. */
+  newName: string;
+  /** Whether the definition already carries the new name. */
+  definitionAlreadyRenamed?: boolean;
+  /** Whether the retyped definition is a section heading. */
+  renamedDefinitionIsSection?: boolean;
+  /** The file whose section heading was retyped. */
+  renamedDefinitionFileId?: string;
+  /**
+   * Set for a rename that has reached some files: `repeat` to go on with it, in whichever direction, so that both names may
+   * be defined, and `undo` to take back one that has reached all.
+   */
+  continues?: 'repeat' | 'undo';
+  /** The question the same rename was answered with, once the user has said yes to it. */
+  confirmed?: string;
+}
 
 /** Outcome of a successful project-wide symbol rename. */
 export interface RenameSymbolResult {
@@ -194,6 +225,18 @@ export interface RenameSymbolResult {
   updatedReferences: number;
   /** Occurrences that could not be safely rewritten. */
   warnings: string[];
+  /** What the user has to say yes to before anything is renamed. Absent when nothing is asked. */
+  question?: string;
+}
+
+/**
+ * Whether a rename failed after it had reached some files, so that a repeated one has to say that it continues it.
+ *
+ * @param error - What the rename request threw.
+ * @returns True where the server said so.
+ */
+export function isRenameInterrupted(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'RENAME_INTERRUPTED';
 }
 
 function refactoringError(response: Response, body: { error?: { message?: string; code?: string } }, fallback: string): Error & { status?: number; code?: string } {
@@ -211,13 +254,13 @@ function refactoringError(response: Response, body: { error?: { message?: string
  * @param projectId - The project to scan.
  * @param name - The section id / anchor / attribute name to find.
  * @param kind - Restrict results to ids/anchors or attributes; omit for both.
- * @returns The matching usages across the project's files.
+ * @returns The matching usages across the project's files, and whether these are all.
  */
 export async function findSymbolUsages(
   projectId: string,
   name: string,
   kind?: RenameSymbolKind,
-): Promise<SymbolUsage[]> {
+): Promise<FoundSymbolUsages> {
   const kindParameter = kind ? `&kind=${kind}` : '';
   const response = await fetch(
     `${API_BASE_URL}/projects/${projectId}/symbol-usages?name=${encodeURIComponent(name)}${kindParameter}`,
@@ -226,8 +269,8 @@ export async function findSymbolUsages(
   if (!response.ok) {
     throw refactoringError(response, await response.json().catch(() => ({})), 'Find usages failed');
   }
-  const parsed: { data: { usages: SymbolUsage[] } } = await response.json();
-  return parsed.data.usages;
+  const parsed: { data: FoundSymbolUsages } = await response.json();
+  return parsed.data;
 }
 
 /**
@@ -238,17 +281,11 @@ export async function findSymbolUsages(
  *
  * @param projectId - The project to refactor.
  * @param input - The symbol kind and old/new names.
- * @returns The rename outcome (files changed, occurrences rewritten, warnings).
+ * @returns The rename outcome (files changed, occurrences rewritten, warnings), or a question and no change.
  */
 export async function renameSymbol(
   projectId: string,
-  input: {
-    symbolKind: RenameSymbolKind;
-    oldName: string;
-    newName: string;
-    definitionAlreadyRenamed?: boolean;
-    renamedDefinitionIsSection?: boolean;
-  },
+  input: RenameSymbolInput,
 ): Promise<RenameSymbolResult> {
   const response = await fetch(`${API_BASE_URL}/projects/${projectId}/symbol-rename`, {
     method: 'POST',

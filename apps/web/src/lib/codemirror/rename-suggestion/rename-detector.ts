@@ -1,9 +1,8 @@
 import type { EditorState, Text } from '@codemirror/state';
-import { extractSymbols, sectionTitleAt, type ProjectSymbol } from '@asciidocollab/asciidoc-core';
-import { inheritedAttributesSeed } from '@/lib/codemirror/inherited-attributes-field';
+import { documentReading, projectIndexFacet } from '@/lib/codemirror/document-reading';
+import type { FileReading } from '@/lib/codemirror/file-reading';
 import { ANCHOR_RE, anchorId } from '@asciidocollab/asciidoc-core';
-import { ATTR_DEF_RE, covering } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
-import { INLINE_SET_RE } from '@/lib/codemirror/asciidoc-attribute-fold';
+import { covering, touchableRange } from '@/lib/codemirror/asciidoc-symbol-at-cursor';
 import type { DocumentRange, SymbolKind } from './types';
 
 /**
@@ -25,29 +24,6 @@ export interface DefinitionMatch {
   range: DocumentRange;
 }
 
-// `ATTR_DEF_RE` and `covering` are the shared cursor-token primitives from
-// `asciidoc-symbol-at-cursor` (the refactor dialog's detector); `INLINE_SET_RE` is the single
-// `{set:}` grammar from `asciidoc-attribute-fold`. Reused here so the token boundaries stay in lock
-// step across every symbol detector; `ANCHOR_RE` comes from the extraction engine itself.
-// The `{set:` prefix length, used to locate the name span within an inline-set token.
-const SET_PREFIX_LENGTH = 5;
-// An explicit id set on the line before a heading (`[#id]` / `[[id]]`) overrides the derived id.
-const EXPLICIT_ID_LINE_RE = /^\[(?:#|\[)[\p{L}_:][\p{L}\p{N}_:.-]*/u;
-
-// Recognising a heading definition needs the WHOLE document's symbols (the block-boundary rule plus
-// the `idprefix`/`idseparator`/`sectids` in scope), but `definitionAtCursor` is called repeatedly on
-// the SAME immutable document — the state machine re-validates on settle, after the usage lookup, and
-// again before Apply. Memoise per (`Text`, seed) so those repeated calls collapse to a single scan; a
-// keystroke produces a new `Text` (and a seed change a new map identity), so either re-extracts once.
-const symbolCache = new WeakMap<Text, { seed: ReadonlyMap<string, string> | undefined; symbols: ProjectSymbol[] }>();
-function documentSymbols(text: Text, seed?: ReadonlyMap<string, string>): ProjectSymbol[] {
-  const cached = symbolCache.get(text);
-  if (cached && cached.seed === seed) return cached.symbols;
-  const symbols = extractSymbols('', text.toString(), seed);
-  symbolCache.set(text, { seed, symbols });
-  return symbols;
-}
-
 /**
  * The symbol definition token under the cursor, or null when the cursor is not on one.
  *
@@ -59,36 +35,85 @@ function documentSymbols(text: Text, seed?: ReadonlyMap<string, string>): Projec
  * @returns The definition under the cursor, or null.
  */
 export function definitionAtCursor(state: EditorState): DefinitionMatch | null {
-  const head = state.selection.main.head;
-  const line = state.doc.lineAt(head);
-  const text = line.text;
+  const { doc, selection: { main: { head } } } = state;
+  const reading = documentReading(state);
+  return attributesSetIn(doc, reading, { from: head, to: head }).at(0) ?? anchorAt(doc, head) ?? titleAt(doc, reading, head);
+}
+
+/**
+ * Tells whether a definition of a name stands in a range, wherever the cursor is. The range may hold others
+ * too: a line that someone inserts right before a definition becomes a part of the range it was tracked by.
+ *
+ * @param state - The current editor state.
+ * @param range - Where to look; the part past the end of the document is ignored.
+ * @param kind - The kind of symbol. Attribute names are the same in any letter case.
+ * @param name - The name to look for.
+ * @returns True when one of the definitions that start in the range has the name.
+ */
+export function definesInRange(state: EditorState, range: DocumentRange, kind: SymbolKind, name: string): boolean {
+  const { doc } = state;
+  const reading = documentReading(state);
+  // Not a neighbour that ends where the range starts, as the first of `[[a]][[b]]` does.
+  if (kind === 'attribute') return attributesSetIn(doc, reading, range).some((one) => one.range.from >= range.from && one.name.toLowerCase() === name.toLowerCase());
+  for (let at = range.from; at <= Math.min(range.to, doc.length); at++) {
+    const definition = anchorAt(doc, at) ?? titleAt(doc, reading, at);
+    if (definition && definition.range.from >= range.from && definition.name === name) return true;
+  }
+  return false;
+}
+
+/** The attributes that are set where the cursor can be in a range, each with its name as it is written. */
+const attributesSetIn = (content: Text, { uses }: FileReading, { from, to }: DocumentRange): DefinitionMatch[] => uses.flatMap((use) => {
+  const { kind, whole, place } = use;
+  if (kind !== 'definition' || whole.from > to || whole.to < from) return [];
+  // Changing the value of a `{set:}` is no rename.
+  const touchable = touchableRange(content, use);
+  if (touchable.from > to || touchable.to < from) return [];
+  return [{ kind: 'attribute', name: content.sliceString(place.from, place.to), range: touchable.from < place.from ? touchable : { from: whole.from, to: whole.to } }];
+});
+
+/**
+ * Finds the first definition of a kind at or behind a place in its line.
+ *
+ * @param content - A text of the open file.
+ * @param reading - What its lines are; needed for all but an anchor.
+ * @param from - Where to start.
+ * @param kind - The kind of symbol.
+ * @returns Its name, or null where the line has none.
+ */
+export function nameInLine(content: Text, reading: FileReading | null, from: number, kind: SymbolKind): string | null {
+  if (kind === 'heading') return reading && (titleAt(content, reading, from)?.name ?? null);
+  const { to } = content.lineAt(from);
+  if (kind === 'attribute') return reading && (attributesSetIn(content, reading, { from, to }).at(0)?.name ?? null);
+  for (let at = from; at <= to; at++) {
+    const anchor = anchorAt(content, at);
+    if (anchor) return anchor.name;
+  }
+  return null;
+}
+
+/**
+ * Finds the name a title would have were it the only one with its text: `_intro` for `_intro_2`.
+ *
+ * @param state - The current editor state.
+ * @param definition - The definition with its name.
+ * @returns Its own name where no other title is the reason for a number in it.
+ */
+export function nameWithoutNumber(state: EditorState, { kind, name }: DefinitionMatch): string {
+  let end = name.length;
+  while (/\d/.test(name.charAt(end - 1))) end--;
+  if (kind !== 'heading' || end === name.length) return name;
+  const start = name.slice(0, end);
+  const symbols = state.facet(projectIndexFacet)()?.symbols ?? [];
+  const isTaken = (id: string): boolean => documentReading(state).titles.some(({ madeId }) => madeId === id) || symbols.some((symbol) => symbol.kind !== 'attribute' && symbol.name === id);
+  // The separator can be empty.
+  return [start.slice(0, -1), start].find((id) => id !== '' && isTaken(id)) ?? name;
+}
+
+function anchorAt(content: Text, head: number): DefinitionMatch | null {
+  const line = content.lineAt(head);
+  const { text } = line;
   const pos = head - line.from;
-
-  const attribute = covering(text, pos, ATTR_DEF_RE);
-  if (attribute) {
-    const start = attribute.index ?? 0;
-    return {
-      kind: 'attribute',
-      name: attribute[1],
-      range: { from: line.from + start, to: line.from + start + attribute[0].length },
-    };
-  }
-
-  // Inline `{set:name:value}` assignment — only when the cursor is on the NAME (editing the value is
-  // not a rename). The whole token is the range so the reused rename excludes this definition itself.
-  const inlineSet = covering(text, pos, INLINE_SET_RE);
-  if (inlineSet) {
-    const start = inlineSet.index ?? 0;
-    const nameStart = start + SET_PREFIX_LENGTH;
-    const name = inlineSet[1];
-    if (pos >= nameStart && pos <= nameStart + name.length) {
-      return {
-        kind: 'attribute',
-        name,
-        range: { from: line.from + start, to: line.from + start + inlineSet[0].length },
-      };
-    }
-  }
 
   const anchor = covering(text, pos, ANCHOR_RE);
   if (anchor) {
@@ -103,24 +128,15 @@ export function definitionAtCursor(state: EditorState): DefinitionMatch | null {
     }
   }
 
-  // Section heading: the "symbol" is the heading's AUTO-GENERATED id. Delegate detection and id
-  // derivation to extractSymbols — the single authority for the block-boundary rule (prose like
-  // `text\n== Foo` absorbs the line and defines no id), the `idprefix`/`idseparator`/`sectids`
-  // attributes, and the explicit-id override. Only an AUTO id is offered: an explicit `[#id]`/`[[id]]`
-  // on the preceding line means editing the title does not change the reference target, and
-  // `:sectids!:` means there is no id at all (extractSymbols then emits no section here). The cursor
-  // may be anywhere on the heading line (the whole line is the definition).
-  // `sectionTitleAt` is a cheap gate on the cursor line; the document title (level 0) is no such symbol.
-  const title = sectionTitleAt(text, line.number < state.doc.lines ? state.doc.line(line.number + 1).text : undefined);
-  if (title !== null && title.level > 0) {
-    const previous = line.number > 1 ? state.doc.line(line.number - 1).text : '';
-    if (EXPLICIT_ID_LINE_RE.test(previous)) return null;
-    const seed = inheritedAttributesSeed(state);
-    const section = documentSymbols(state.doc, seed).find(
-      (symbol) => symbol.kind === 'section' && symbol.range.from >= line.from && symbol.range.from <= line.to,
-    );
-    if (section) return { kind: 'heading', name: section.name, range: { from: line.from, to: line.to } };
-  }
-
   return null;
+}
+
+/** The title that a position stands in, if it has an id made for it. */
+function titleAt(content: Text, { titles }: FileReading, head: number): DefinitionMatch | null {
+  const line = content.lineAt(head);
+  // The "symbol" of a title is the id the render makes for it. Where the title has another one, or none, editing it
+  // changes no target. The whole line is the definition. The title of the document is no target.
+  const title = titles.find((one) => one.line === line.number);
+  if (title?.madeId == null || title.isInCell) return null;
+  return { kind: 'heading', name: title.madeId, range: { from: line.from, to: line.to } };
 }

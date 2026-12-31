@@ -11,6 +11,7 @@
 import { resolveRenderAttributes, SOFT_DEFAULT_SUFFIX } from '@asciidocollab/shared';
 import {
   APP_RENDER_DEFAULT_ATTRIBUTES,
+  projectAttributesOf,
   withAppRenderDefaults,
 } from '@/lib/asciidoc/render-app-defaults';
 
@@ -63,5 +64,13 @@ describe('withAppRenderDefaults', () => {
     const configured = { doctype: `book${SOFT_DEFAULT_SUFFIX}` };
     withAppRenderDefaults(configured);
     expect(configured).toEqual({ doctype: `book${SOFT_DEFAULT_SUFFIX}` });
+  });
+});
+
+describe('projectAttributesOf', () => {
+  it('has the language of the project, which its render options can replace', () => {
+    expect(projectAttributesOf({}, 'de')).toEqual({ lang: 'de@', icons: 'font@' });
+    expect(projectAttributesOf({ doctype: 'book' }, null)).toEqual({ doctype: 'book@', icons: 'font@' });
+    expect(projectAttributesOf({}, '')).toEqual({ icons: 'font@' });
   });
 });

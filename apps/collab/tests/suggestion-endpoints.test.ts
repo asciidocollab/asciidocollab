@@ -62,6 +62,7 @@ async function suggestionWorld(text: string) {
     },
     save: async () => undefined,
     delete: async () => undefined,
+    stamp: unused,
     deleteAllForProject: async () => undefined,
   };
   const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore);
@@ -70,6 +71,7 @@ async function suggestionWorld(text: string) {
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { toFileText: unused, toSharedText: unused } as never,
+    projectRooms: { closeProject: async () => 0 },
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(live),
@@ -77,6 +79,7 @@ async function suggestionWorld(text: string) {
       updatePresence: { execute: unused },
       readChanges: { execute: unused },
       reportSessions: { execute: unused },
+      texts: { read: unused },
       readFilePresence: { execute: unused },
       listActiveAgents: { execute: unused },
       anchorPlaces: new AnchorPlacesUseCase(live),

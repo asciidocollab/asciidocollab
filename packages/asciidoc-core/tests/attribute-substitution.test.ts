@@ -1,4 +1,4 @@
-import { substitutePathAttributes, builtInCharacterAttribute } from '../src/attribute-substitution';
+import { substitutePathAttributes, builtInCharacterAttribute, MAX_VALUE_LENGTH } from '../src/attribute-substitution';
 
 const attributes = (entries: Record<string, string>) => new Map(Object.entries(entries));
 
@@ -11,13 +11,17 @@ describe('substitutePathAttributes', () => {
     expect(substitutePathAttributes('{missing}/x', attributes({}))).toBe('{missing}/x');
   });
 
+  test('leaves a reference that is to stay, also within the value of another one', () => {
+    expect(substitutePathAttributes('{a} {B} {plus}', attributes({ a: '{b}', b: 'deep', plus: 'and' }), (name) => name !== 'a')).toBe('{b} {B} {plus}');
+  });
+
   test('resolves nested references across passes', () => {
     expect(substitutePathAttributes('{a}/x', attributes({ a: '{b}', b: 'deep' }))).toBe('deep/x');
   });
 
-  test('a self-referential value terminates at maxDepth instead of looping', () => {
+  test('a self-referential value ends instead of looping', () => {
     // `{a}` → `{a}` never settles; bounded passes return without hanging.
-    expect(substitutePathAttributes('{a}', attributes({ a: '{a}' }), 3)).toBe('{a}');
+    expect(substitutePathAttributes('{a}', attributes({ a: '{a}' }))).toBe('{a}');
   });
 
   test('returns the target unchanged when there are no references', () => {
@@ -39,6 +43,17 @@ describe('substitutePathAttributes', () => {
 
   test('lets a document override a built-in character attribute', () => {
     expect(substitutePathAttributes('{startsb}', attributes({ startsb: '(' }))).toBe('(');
+  });
+
+  test('leaves references as written that would bring in more text than the longest value holds', () => {
+    const half = 'x'.repeat(MAX_VALUE_LENGTH / 2);
+    expect(substitutePathAttributes('{v}{v}{v}{a}', attributes({ v: half }))).toBe(`${half}${half}{v}{a}`);
+    expect(substitutePathAttributes('{w}', attributes({ w: '{v}-{v}', v: half }))).toBe(`${half}-{v}`);
+  });
+
+  test('replaces the first reference whatever the length of its value', () => {
+    const long = 'x'.repeat(MAX_VALUE_LENGTH + 1);
+    expect(substitutePathAttributes('{v}/{v}', attributes({ v: long }))).toBe(`${long}/{v}`);
   });
 });
 

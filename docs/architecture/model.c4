@@ -116,7 +116,7 @@ model {
         }
         symbolIndex = module 'Project symbol index' {
           summary 'Walks the include tree from the main file.'
-          description 'Walks the include tree from the main file, for cross-file links, diagnostics and completion.'
+          description 'Walks the include tree from the main file, for cross-file links, diagnostics and completion. Keeps an older text until the newer one is here, and gives up a load after 20 seconds.'
         }
         preview = module 'HTML preview' {
           technology 'DOMPurify, MathJax, Mermaid'
@@ -162,7 +162,7 @@ model {
         eventsWorker = worker 'Event worker' {
           technology 'SharedWorker, EventSource'
           summary 'One event stream per project, shared between tabs.'
-          description 'Holds one event stream per open project, and one for the agents on every card of the project list, and shares them between tabs.'
+          description 'Holds one event stream per open project, and one for the agents on every card of the project list, and shares them between tabs. Opens a refused stream again, for a project after asking the API whether one still has access.'
         }
 
         editor -> sessions 'binds its text to'
@@ -341,7 +341,7 @@ model {
         description '''
           Loads a document, and saves it as Yjs state and as plain text. While
           git is changing the project, only the Yjs state is saved and the text
-          waits.
+          waits. Removes later what a write left of a document deleted meanwhile.
         '''
       }
       anchorHints = module 'review-anchor-hints' {
@@ -349,7 +349,7 @@ model {
         description 'Refreshes the line each review comment points at.'
       }
       changeNotifier = module 'change-notifier' {
-        description 'Tells the API that a document changed, debounced.'
+        description 'Tells the API that a document changed, once somebody pauses, or after two seconds of typing without a pause.'
       }
       unloadGuard = module 'unload-guard' {
         summary 'Stops a room from being unloaded twice.'
@@ -359,7 +359,7 @@ model {
         #trust-boundary
         technology 'HTTP, port 4003, mutual TLS'
         summary 'Reads and edits documents through Yjs.'
-        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity.'
+        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. Gives the API the texts of many documents that are not the ones it has, without opening a closed one. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity. Disconnects everyone from a project the API has deleted.'
       }
 
       liveDocGateway = module 'yjs-live-document-gateway' {
@@ -552,7 +552,7 @@ model {
     web.browser.gitUi -[calls]-> api.gitRoutes 'runs git through'
 
     web.browser.renderWorker -> asciidocollab.asciidocCore.assembly 'assembles includes with'
-    web.browser.symbolIndex -> asciidocollab.asciidocCore.extraction 'finds references with'
+    web.browser.symbolIndex -> asciidocollab.asciidocCore.reader 'reads titles, links, attributes and includes with'
     web.browser.pdfWorker -> asciidocollab.asciidocCore.assembly 'assembles includes with'
     web.browser.pdfWorker -> asciidocollab.asciidocPdf.pipeline 'prepares the document with'
     web.browser.pdfWorker -> asciidocollab.asciidocPdf.extensions 'mounts extensions with'
@@ -602,6 +602,7 @@ model {
     collab.anchorHints -> asciidocollab.domain.reviewRepos 'updates'
     collab.editServer -> asciidocollab.domain.regexEngine 'matches with'
     collab.editServer -> asciidocollab.domain.yjsStore 'reads a closed document through'
+    collab.editServer -> asciidocollab.domain.fileStore 'reads the file of a closed document through'
 
     gitWorker.rpcServer -> asciidocollab.domain.ucGit 'runs'
     gitWorker.handlers -> asciidocollab.domain.ucGit 'runs'
@@ -623,7 +624,7 @@ model {
     api -[calls]-> projectStorage 'reads and writes files in'
     api -[calls]-> extensionFolder 'reads extensions from'
     collab.roomSessions -[calls]-> postgres 'records open documents in'
-    collab.persistence -[calls]-> postgres 'finds a document\'s file in'
+    collab.persistence -[calls]-> postgres 'finds a document\'s file, and keeps it in place, in'
     collab.anchorHints -[calls]-> postgres 'updates comment lines in'
     collab.persistence -[calls]-> projectStorage 'reads and writes text and Yjs state in'
     gitWorker.workerLoop -[calls]-> postgres 'claims operations from'

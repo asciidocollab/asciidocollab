@@ -1,3 +1,4 @@
+import { setTimeout as pause } from 'node:timers/promises';
 import {
   ApplyOutcomeUnknownError,
   CollaborativeDocumentUnavailableError,
@@ -22,10 +23,12 @@ import type {
   CollaborativeContentSaver,
   CollaborativeDocumentService,
   CollaborativeReadError,
+  CollaborativeRoomCloser,
+  CollaborativeTextReader,
   CollaborativeWritebackFlusher,
   CollaborativeWriteError,
-  ContentReplacement,
   ContentVersionNumber,
+  CurrentText,
   FileNodeId,
   FilePresence,
   FlushWritebacksOptions,
@@ -36,6 +39,8 @@ import type {
   SessionDocumentChanges,
   SessionToReport,
   VersionedContent,
+  VersionedEditsOutcome,
+  VersionedTextEdits,
   YjsStateId,
 } from '@asciidocollab/domain';
 import {
@@ -43,6 +48,7 @@ import {
   anchoredEditsResultFromWire,
   anchoredEditsToWire,
   changesSinceFromWire,
+  currentTextsFromWire,
   filePresenceFromWire,
   isDeadlineExceeded,
   presenceQueryToWire,
@@ -70,8 +76,20 @@ export const COLLAB_APPLY_FULL_CONTENT_PATH = '/internal/collab/apply-full-conte
 /** Path of the internal flush-writebacks endpoint on the collaboration server. */
 export const COLLAB_FLUSH_WRITEBACKS_PATH = '/internal/collab/flush-writebacks';
 
+/** Path of the internal close-project endpoint on the collaboration server. */
+export const COLLAB_CLOSE_PROJECT_PATH = '/internal/collab/close-project';
+
 /** Path of the internal versioned-read endpoint on the collaboration server. */
 export const COLLAB_READ_VERSIONED_PATH = '/internal/collab/read-versioned';
+
+/** Path of the internal endpoint on the collaboration server that reads many texts at once. */
+export const COLLAB_READ_TEXTS_PATH = '/internal/collab/read-texts';
+
+/** How often in a row the live side may have nothing certain to say, as while git begins or files are renamed. */
+const EMPTY_ANSWERS_MAX = 3;
+
+/** How long to wait before asking again after such an answer, in ms. */
+const EMPTY_ANSWER_PAUSE_MS = 200;
 
 /** Path of the internal changes-since endpoint on the collaboration server. */
 export const COLLAB_CHANGES_SINCE_PATH = '/internal/collab/changes-since';
@@ -170,7 +188,7 @@ export interface HttpCollaborativeContentEditorConfig {
 /**
  * {@link CollaborativeContentEditor} + {@link CollaborativeContentReader} +
  * {@link CollaborativeContentWriter} + {@link CollaborativeContentSaver} +
- * {@link CollaborativeWritebackFlusher} implementation that
+ * {@link CollaborativeWritebackFlusher} + {@link CollaborativeRoomCloser} + {@link CollaborativeTextReader} implementation that
  * delegates to the collaboration server over an internal HTTP call. The collab server owns the live
  * Yjs documents, so it is the only process that can apply an edit to — read the current text of, or
  * force the write-back of — the source of truth; this adapter is the client that asks it to.
@@ -183,7 +201,9 @@ export class HttpCollaborativeContentEditor
     CollaborativeContentWriter,
     CollaborativeContentSaver,
     CollaborativeWritebackFlusher,
-    CollaborativeDocumentService
+    CollaborativeRoomCloser,
+    CollaborativeDocumentService,
+    CollaborativeTextReader
 {
   private readonly fetchImpl: typeof globalThis.fetch;
 
@@ -224,32 +244,50 @@ export class HttpCollaborativeContentEditor
     }
   }
 
-  /** Posts the replacements to the collab server's apply-edits endpoint, returning the apply count. */
-  async applyReplacements(
+  /**
+   * Posts the edits to the collab server's apply-edits endpoint.
+   *
+   * @param projectId - The project that owns the document.
+   * @param yjsStateId - The document's room.
+   * @param edits - The edits and the text they are for.
+   * @returns Applied, or the text the document holds instead; or why the request failed.
+   */
+  async applyEdits(
     projectId: ProjectId,
     yjsStateId: YjsStateId,
-    replacements: ReadonlyArray<ContentReplacement>,
-  ): Promise<Result<number, Error>> {
-    if (replacements.length === 0) return { success: true, value: 0 };
+    { baseVersion, edits, baseText }: VersionedTextEdits,
+  ): Promise<Result<VersionedEditsOutcome, Error>> {
+    if (edits.length === 0) return { success: true, value: { kind: 'applied', leftOut: 0 } };
 
     const posted = await this.post(
       COLLAB_APPLY_EDITS_PATH,
       {
         projectId: projectId.value,
         yjsStateId: yjsStateId.value,
-        replacements: replacements.map((r) => ({ find: r.find, replace: r.replace })),
+        baseVersion,
+        edits: edits.map(({ from, to, insert }) => ({ from, to, insert })),
+        ...(baseText !== undefined && { baseText }),
       },
       'apply-edits',
     );
     if (!posted.success) return posted;
 
-    // The endpoint reports how many occurrences it actually replaced; the caller uses 0 to detect
-    // that the live document had diverged from what it scanned (nothing was rewritten).
-    const body: unknown = await posted.value.json();
-    if (typeof body !== 'object' || body === null || !('applied' in body) || typeof body.applied !== 'number') {
-      return { success: false, error: new Error('apply-edits returned a malformed body') };
+    let body: unknown;
+    try {
+      // The answer may hold a whole document, so it too can break off or take too long.
+      body = await posted.value.json();
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error : new Error(String(error)) };
     }
-    return { success: true, value: body.applied };
+    if (typeof body === 'object' && body !== null) {
+      if ('changed' in body && body.changed === true && 'text' in body && typeof body.text === 'string') {
+        return { success: true, value: { kind: 'changed', text: body.text } };
+      }
+      if ('ok' in body && body.ok === true && 'leftOut' in body && typeof body.leftOut === 'number') {
+        return { success: true, value: { kind: 'applied', leftOut: body.leftOut } };
+      }
+    }
+    return { success: false, error: new Error('apply-edits returned a malformed body') };
   }
 
   /** Reads the live document text from the collab server's read-content endpoint (null = no live source). */
@@ -331,6 +369,18 @@ export class HttpCollaborativeContentEditor
   }
 
   /**
+   * Asks the collab server to disconnect everyone from a deleted project.
+   *
+   * @param projectId - The deleted project.
+   * @returns Success once they are disconnected, or why the request failed.
+   * @throws {Error} Never.
+   */
+  async closeProject(projectId: ProjectId): Promise<Result<void, Error>> {
+    const posted = await this.post(COLLAB_CLOSE_PROJECT_PATH, { projectId: projectId.value }, 'close-project');
+    return posted.success ? { success: true, value: undefined } : posted;
+  }
+
+  /**
    * POSTs a JSON body to an agent endpoint and sorts the outcome: answered (2xx with JSON), refused
    * before anything ran (no connection, a 4xx or a 503), or lost (a timeout, a broken connection, another
    * 5xx, or an unreadable answer), after which a write may or may not have landed.
@@ -397,11 +447,35 @@ export class HttpCollaborativeContentEditor
    * Reads a live document with the version covering its text.
    *
    * @param document - Document to read.
+   * @param at - The version wanted; without it, or where the server does not know it any more, the current one.
    * @returns The text and version, or "unavailable".
    * @throws {Error} Never; failures are returned.
    */
-  async readVersioned(document: LiveDocumentKey): Promise<Result<VersionedContent, CollaborativeReadError>> {
-    return this.read(COLLAB_READ_VERSIONED_PATH, { projectId: document.projectId.value, yjsStateId: document.yjsStateId.value }, versionedContentFromWire);
+  async readVersioned(document: LiveDocumentKey, at?: number): Promise<Result<VersionedContent, CollaborativeReadError>> {
+    return this.read(COLLAB_READ_VERSIONED_PATH, { projectId: document.projectId.value, yjsStateId: document.yjsStateId.value, at }, versionedContentFromWire);
+  }
+
+  /**
+   * Reads many live texts, asking again for those an answer had no room for.
+   *
+   * @param projectId - The project the documents are in.
+   * @param asked - The ids of their collaborative states, each with the token of the text the caller has, or null.
+   * @returns What there is of each, or "unavailable" when one stays without an answer.
+   * @throws {Error} Never; failures are returned.
+   */
+  async readTexts(projectId: ProjectId, asked: ReadonlyMap<string, string | null>): Promise<Result<ReadonlyMap<string, CurrentText>, CollaborativeReadError>> {
+    const texts = new Map<string, CurrentText>();
+    let emptyAnswers = 0;
+    while (texts.size < asked.size) {
+      const files = [...asked].filter(([id]) => !texts.has(id)).map(([yjsStateId, have]) => ({ yjsStateId, have }));
+      const answer = await this.read(COLLAB_READ_TEXTS_PATH, { projectId: projectId.value, files }, (body) => currentTextsFromWire(body, asked));
+      if (!answer.success) return answer;
+      emptyAnswers = answer.value.size === 0 ? emptyAnswers + 1 : 0;
+      if (emptyAnswers === EMPTY_ANSWERS_MAX) return { success: false, error: new CollaborativeDocumentUnavailableError() };
+      if (emptyAnswers > 0) await pause(EMPTY_ANSWER_PAUSE_MS);
+      for (const [id, text] of answer.value) texts.set(id, text);
+    }
+    return { success: true, value: texts };
   }
 
   /**

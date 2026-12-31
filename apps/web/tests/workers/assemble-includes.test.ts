@@ -77,46 +77,27 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
     expect(unresolved[0]).toMatchObject({ target: 'gone.adoc', reason: 'not-found' });
   });
 
-  test('wraps an include with a leveloffset attribute in an absolute :leveloffset: set/restore', () => {
+  test('puts the leveloffset of an include around its lines and returns to the level before it', () => {
     const files = {
       'main.adoc': 'include::ch.adoc[leveloffset=+1]\n',
       'ch.adoc': '== Section\n',
     };
     const { content } = assembleIncludes('main.adoc', reader(files));
-    // The boundary sets the child's absolute offset (1) and restores the parent's absolute offset (0)
-    // after the child, so an unbalanced child cannot corrupt the surrounding offset.
-    expect(content).toContain(':leveloffset: 1');
-    expect(content).toContain('== Section');
-    expect(content).toContain(':leveloffset: 0');
-    const setIndex = content.indexOf(':leveloffset: 1');
-    const sectionIndex = content.indexOf('== Section');
-    const restoreIndex = content.indexOf(':leveloffset: 0');
-    expect(sectionIndex).toBeGreaterThan(setIndex);
-    expect(restoreIndex).toBeGreaterThan(sectionIndex);
+    // No level was set before the include, so the entry below its lines unsets it, whatever the child does.
+    expect(content).toBe(':leveloffset: +1\n\n== Section\n\n:leveloffset!:\n');
   });
 
-  test('a non-zero baseOffset composes with an option include (absolute set/restore include the base)', () => {
+  test('an include with a leveloffset returns to the level a file shown on its own starts with', () => {
     // When the assembled document is a NON-ROOT file previewed on its own, its content is already in
-    // scope at an inherited include-point offset (baseOffset). The absolute `:leveloffset:` set/restore
-    // lines the assembler emits around an option include must be computed relative to that base — so a
-    // `leveloffset=+1` include inside a file at base 1 sets `:leveloffset: 2` and restores `:leveloffset:
-    // 1`, NOT 1 and 0. Otherwise the restore/set clobbers the inherited base for content after the
-    // include (ground truth S2: Top=h3, G=h4, Bottom=h3).
+    // scope at the offset of its include point, which the render starts with. Below a `leveloffset=+1`
+    // include it returns to that offset, 1, and not to none, which would lift the headings that follow
+    // (ground truth S2: Top=h3, G=h4, Bottom=h3).
     const files = {
       'child.adoc': '== Top\n\ninclude::grand.adoc[leveloffset=+1]\n\n== Bottom\n',
       'grand.adoc': '== G\n',
     };
-    const { content } = assembleIncludes('child.adoc', reader(files), { baseOffset: 1 });
-    expect(content).toContain(':leveloffset: 2'); // base 1 + option 1
-    expect(content).toContain(':leveloffset: 1'); // restore to base 1 (not 0)
-    expect(content).not.toContain(':leveloffset: 0'); // must NOT reset below the inherited base
-    const setIndex = content.indexOf(':leveloffset: 2');
-    const gIndex = content.indexOf('== G');
-    const restoreIndex = content.indexOf(':leveloffset: 1');
-    const bottomIndex = content.indexOf('== Bottom');
-    expect(gIndex).toBeGreaterThan(setIndex);
-    expect(restoreIndex).toBeGreaterThan(gIndex);
-    expect(bottomIndex).toBeGreaterThan(restoreIndex);
+    const { content } = assembleIncludes('child.adoc', reader(files), { seedAttributes: new Map([['leveloffset', '1']]) });
+    expect(content).toBe('== Top\n\n:leveloffset: +1\n\n== G\n\n:leveloffset: 1\n\n== Bottom\n');
   });
 
   test('attribute-form :leveloffset: in a child persists into the parent and sibling includes', () => {
@@ -134,7 +115,7 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
     expect(firstHeading).toBeGreaterThan(-1);
     expect(secondHeading).toBeGreaterThan(firstHeading);
     // No restore is emitted between the two includes — the attribute-form change persists.
-    expect(content.slice(firstHeading, secondHeading)).not.toContain(':leveloffset: 0');
+    expect(content.slice(firstHeading, secondHeading)).not.toContain(':leveloffset');
   });
 
   test(':leveloffset: option form is scoped but attribute form in a child persists to parent body', () => {
@@ -147,21 +128,17 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
       'child.adoc': ':leveloffset: +1\n== Child Heading\n',
     };
     const { content } = assembleIncludes('main.adoc', reader(files));
-    // Attribute-form change persists: no `:leveloffset: 0` restore emitted after the child.
+    // Attribute-form change persists: no entry that returns to the level before is emitted after the child.
     const childIndex = content.indexOf('== Child Heading');
     const afterIndex = content.indexOf('== After Include');
-    expect(content.slice(childIndex, afterIndex)).not.toContain(':leveloffset: 0');
+    expect(content.slice(childIndex, afterIndex)).toBe('== Child Heading\n');
     // Option form: still scoped — wraps the child.
     const files2 = {
       'main.adoc': '= Main\ninclude::child.adoc[leveloffset=+1]\n== After Include\n',
       'child.adoc': '== Child Heading\n',
     };
     const { content: content2 } = assembleIncludes('main.adoc', reader(files2));
-    expect(content2).toContain(':leveloffset: 1');
-    expect(content2).toContain(':leveloffset: 0');
-    const set2 = content2.indexOf(':leveloffset: 1');
-    const restore2 = content2.indexOf(':leveloffset: 0');
-    expect(restore2).toBeGreaterThan(set2);
+    expect(content2).toBe('= Main\n:leveloffset: +1\n\n== Child Heading\n\n:leveloffset!:\n== After Include\n');
   });
 
   test('the prefix-unset form `:!leveloffset:` resets the running offset (like `:leveloffset!:`)', () => {
@@ -172,9 +149,8 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
       'ch.adoc': '== Heading\n',
     };
     const { content } = assembleIncludes('main.adoc', reader(files));
-    // After the reset the running offset is 0, so the include applies just its own +1 (not 2+1=3).
-    expect(content).toContain(':leveloffset: 1');
-    expect(content).not.toContain(':leveloffset: 3');
+    // After the reset no level is in effect, which is what the document returns to below the include, not 2.
+    expect(content).toBe(':leveloffset: +2\n:!leveloffset:\n\n:leveloffset: +1\n\n== Heading\n\n:leveloffset!:\n');
   });
 
   test('substitutes an attribute defined before the include directive in its target', () => {
@@ -194,7 +170,7 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
     };
     const { content, unresolved } = assembleIncludes('main.adoc', reader(files));
     // The attribute is not yet in scope at the include, so the target stays literal and is not read,
-    // matching extraction.ts (the editor would flag the same include as Unresolved).
+    // as in the editor (which would flag the same include as Unresolved).
     expect(content).not.toContain('= X');
     expect(unresolved.some((u) => u.target === '{partsdir}/x.adoc')).toBe(true);
   });
@@ -473,7 +449,7 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
         'ch.adoc': '== Inline Gated\n',
       };
       const { content } = assembleIncludes('main.adoc', reader(files));
-      expect(content).toContain('== Inline Gated');
+      expect(content).toBe(':flag:\n\n== Inline Gated\n');
 
       const skipped = assembleIncludes(
         'main.adoc',
@@ -784,16 +760,13 @@ describe('assembleIncludes — sandbox-gated include assembly (Constitution IX)'
       });
     });
 
-    test('a sliced partial include still wraps in absolute :leveloffset: set/restore', () => {
+    test('a part of a file stands between the entries of the leveloffset too', () => {
       const files = {
-        'main.adoc': 'include::child.adoc[lines=1;leveloffset=+1]\n',
+        'main.adoc': 'include::child.adoc[lines=1,leveloffset=+1]\n',
         'child.adoc': '== Section\n\nBody.\n',
       };
       const { content } = assembleIncludes('main.adoc', reader(files));
-      expect(content).toContain('== Section');
-      expect(content).not.toContain('Body.');
-      expect(content).toContain(':leveloffset: 1');
-      expect(content).toContain(':leveloffset: 0');
+      expect(content).toBe(':leveloffset: +1\n\n== Section\n\n:leveloffset!:\n');
     });
 
     test('a partial slice resolves attributes defined before the include in its line content', () => {

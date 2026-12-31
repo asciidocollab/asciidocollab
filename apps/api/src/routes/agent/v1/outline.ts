@@ -29,12 +29,14 @@ export async function agentOutlineRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         summary: 'List a text file’s sections with ids and line ranges',
-        description: 'Only the file’s own headings: includes are not followed. `ETag` is the file version.',
+        description:
+          'The file’s own headings, with the ids and levels the finished document gives them: files it includes, and what the project sets, count. ' +
+          '`ETag` names this answer, not the version of the file: edit against `version`.',
         params: { type: 'object', required: ['projectId', 'fileId'], properties: { projectId: UUID, fileId: UUID } },
         response: {
           200: {
             type: 'object',
-            required: ['id', 'path', 'version', 'sections'],
+            required: ['id', 'path', 'version', 'sections', 'unread', 'mayMissTitles'],
             properties: {
               id: UUID,
               path: { type: 'string' },
@@ -46,15 +48,31 @@ export async function agentOutlineRoutes(app: FastifyInstance): Promise<void> {
                   required: ['id', 'level', 'title', 'lines'],
                   properties: {
                     id: { type: ['string', 'null'] },
-                    level: { type: 'integer', minimum: 0, maximum: 5 },
+                    level: { type: 'integer', minimum: 0, description: '0 for the title of the document, 1 for that of a chapter; a level offset can make it more than 5.' },
                     title: UNTRUSTED_TEXT_SCHEMA,
                     lines: LINES_SCHEMA,
                   },
                 },
               },
+              unread: {
+                type: 'array',
+                description:
+                  'Included files that hold no text, or whose text could not be read just now. Below their includes, ' +
+                  'ids and levels can be others than in the finished document. Empty when nothing is missing.',
+                items: { type: 'string' },
+              },
+              mayMissTitles: {
+                type: 'boolean',
+                description: 'True when the file has too many conditions to follow them all, so that some of its titles may not be listed.',
+              },
             },
           },
-          304: { description: 'The agent already holds this version.', type: 'null' },
+          304: {
+            description:
+              'Nothing in the outline has changed since the answer whose `ETag` was sent: neither the file nor ' +
+              'anything else its ids and levels come from.',
+            type: 'null',
+          },
           ...PROBLEM_RESPONSES,
           503: problemResponse('The live document cannot be read right now; retry shortly.'),
         },
@@ -68,7 +86,7 @@ export async function agentOutlineRoutes(app: FastifyInstance): Promise<void> {
       );
       if (!result.success) return sendAgentError(reply, result.error);
       const outline = result.value;
-      const etag = `"${outline.version}"`;
+      const etag = `"${outline.token}"`;
       markUntrusted(reply).header('etag', etag).header('cache-control', 'no-store');
       if (notModified(request, etag)) return reply.status(304).send();
       return reply.send({
@@ -81,6 +99,8 @@ export async function agentOutlineRoutes(app: FastifyInstance): Promise<void> {
           title: section.title,
           lines: section.lines,
         })),
+        unread: outline.unread,
+        mayMissTitles: outline.mayMissTitles,
       });
     },
   );

@@ -1,5 +1,5 @@
 // Tests for apps/web/src/lib/api/file-content.ts
-import { ContentNotSavedError, saveDocumentContent, getDocumentContent } from '@/lib/api/file-content';
+import { ContentNotReadError, ContentNotSavedError, saveDocumentContent, getDocumentContent } from '@/lib/api/file-content';
 
 const mockFetch = jest.fn();
 globalThis.fetch = mockFetch;
@@ -110,6 +110,15 @@ describe('getDocumentContent', () => {
       json: () => Promise.resolve({ error: { message: 'File not found' } }),
     });
     await expect(getDocumentContent('proj-1', 'file-1')).rejects.toThrow('File not found');
+  });
+
+  test('tells with which status the server refused, and hands the signal on that ends the request', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) });
+    const { signal } = new AbortController();
+    const refused = getDocumentContent('proj-1', 'file-1', signal);
+    await expect(refused).rejects.toBeInstanceOf(ContentNotReadError);
+    await expect(refused).rejects.toMatchObject({ status: 401 });
+    expect(mockFetch.mock.calls[0][1]).toEqual({ credentials: 'include', signal });
   });
 
   test('falls back to status code message when json parse fails', async () => {

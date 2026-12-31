@@ -232,7 +232,10 @@ export function registerTools(server: McpServer, host: ToolHost): void {
     uri: ({ projectId, fileId }) => fileUri(projectId, fileId),
   });
   define(server, host, 'file_outline', {
-    description: 'Lists the sections of a text file with their ids and line ranges.',
+    description:
+      'Lists the sections of a text file with their line ranges, and the ids they have in the finished document. `unread` names ' +
+      'included files that could not be read just now; ids and levels can then be others. `mayMissTitles` is true when the ' +
+      'file has too many conditions to follow them all, so that some titles may not be listed.',
     effect: 'read',
     input: FILE,
     request: ({ projectId, fileId }) => ({ method: 'GET', path: projectPath(projectId, 'files', fileId, 'outline') }),

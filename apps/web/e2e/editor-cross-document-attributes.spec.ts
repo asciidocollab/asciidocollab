@@ -65,10 +65,13 @@ test.describe('Editor cross-document attribute highlighting', () => {
     await openProject(page, projectId);
     await openFile(page, 'main.adoc');
 
-    // {edition} is defined in the included file → known anywhere in the tree. The root's
-    // position-aware fold does not collapse a descendant's attribute, so {edition} stays raw source
-    // and carries the known cross-document mark directly (no reveal needed).
+    // The included file sets {edition} above the line that names it, so the page has its value there, and
+    // the editor shows it. A click reveals the source, which carries the known cross-document mark.
+    const valueWidget = page.locator('.cm-ad-attr-value', { hasText: 'Pro' });
+    await expect(valueWidget).toBeVisible({ timeout: 10_000 });
+    await valueWidget.click();
     await expect(page.locator(KNOWN).first()).toBeVisible({ timeout: 10_000 });
+    await expect(editorContent(page)).toContainText('{edition}');
   });
 
   test('an attribute defined in one included file is known in a sibling included AFTER it', async ({ page }) => {

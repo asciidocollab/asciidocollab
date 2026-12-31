@@ -1,8 +1,7 @@
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
-import { buildParentPath, isStillAt, pathForNewName } from '../file-tree/file-tree-helpers';
-import { FilePath } from '../../value-objects/files/file-path';
+import { addToFolder } from '../file-tree/add-to-folder';
 import { MimeType } from '../../value-objects/files/mime-type';
 import { FileNodeType } from '../../value-objects/files/file-node-type';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
@@ -16,7 +15,7 @@ import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-foun
 import { ValidationError } from '../../errors/common/validation-error';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
-import { FileNode } from '../../entities/file-node';
+import { FilePath } from '../../value-objects/files/file-path';
 import { Asset } from '../../entities/asset';
 import { Document } from '../../entities/document';
 import { ContentId } from '../../value-objects/ids/content-id';
@@ -26,7 +25,7 @@ import { documentMimeType, projectFileKind } from '../../value-objects/files/pro
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { RequestContext } from '../../types/request-context';
 import { Logger } from '../../ports/observability/logger';
-import { recordAuditSuccess } from '../audit-recording';
+import { recordAuditSuccess, recordAuthorizationDenial } from '../audit-recording';
 import { AUDIT_FILE_REPLACED, AUDIT_FILE_UPLOADED } from '../../audit-actions';
 import type { MediaTypeSniffer } from '../../ports/content/media-type-sniffer';
 import type { SvgValidator } from '../../ports/content/svg-validator';
@@ -34,6 +33,7 @@ import { UploadTooLargeError } from '../../errors/content/upload-too-large';
 import { BinaryVersionMismatchError } from '../../errors/content/binary-version-mismatch';
 import { UploadValidation } from './upload-validation';
 import { createHash, randomUUID } from 'crypto';
+import { removeUnrecordedFile } from '../remove-unrecorded-file';
 
 /** The checks every binary upload passes, shared with every other writer of uploaded bytes. */
 export interface UploadContentChecks {
@@ -108,7 +108,7 @@ export class UploadAssetUseCase {
     // Uploading an asset adds a file to the project, so it requires write access
     // (editor or owner). A viewer — including every member of a read-only shared
     // project such as the bundled demo — is denied here.
-    if (!(await this.mayWrite(actorId, projectId))) return { success: false, error: new PermissionDeniedError() };
+    if (!(await this.mayWrite(actorId, projectId, context))) return { success: false, error: new PermissionDeniedError() };
 
     // Editable text is stored as a document with a text type whatever the browser called it (`.md`,
     // `.json`, `.yml`…), so only its size is checked; anything kept as an asset passes every check.
@@ -121,25 +121,16 @@ export class UploadAssetUseCase {
       if (!checked.success) return checked;
     }
 
-    const parent = await this.fileNodeRepo.findById(parentId);
-    if (!parent || parent.type.value !== 'folder' || parent.projectId.value !== projectId.value || !isStillAt(parent, folderPath)) {
-      return { success: false, error: new FileNodeNotFoundError(parentId.value) };
-    }
-
-    const named = pathForNewName(buildParentPath(parent.path.value), filename);
-    if (!named.success) return named;
-    const filePath = named.value;
-    const storagePath = filePath.value;
-
-    const storeResult = await this.fileStore.createExclusive(projectId, filePath, bytes);
-    if (!storeResult.success) {
-      return { success: false, error: storeResult.error };
-    }
-
+    let made: FilePath | undefined;
     try {
-      const fileNodeId = FileNodeId.create(randomUUID());
-      const fileNode = new FileNode(fileNodeId, projectId, parentId, filename, FileNodeType.create('file'), filePath);
-      await this.fileNodeRepo.save(fileNode);
+      const added = await addToFolder(this.fileNodeRepo, { projectId, parentId, name: filename, type: FileNodeType.create('file'), folderPath }, async (path) => {
+        const stored = await this.fileStore.createExclusive(projectId, path, bytes);
+        if (stored.success) made = path;
+        return stored;
+      });
+      if (!added.success) return added;
+      const { id: fileNodeId } = added.value;
+      const storagePath = added.value.path.value;
 
       // Text is an editable file, not an opaque blob: it must arrive with the Yjs state that makes it
       // co-editable, exactly as if it had been created in the tree. Recorded as an asset it would have
@@ -161,7 +152,7 @@ export class UploadAssetUseCase {
       await this.record(actorId, projectId, AUDIT_FILE_UPLOADED, fileNodeId, storagePath, bytes, context);
       return { success: true, value: { fileNodeId, storagePath } };
     } catch (error) {
-      await this.fileStore.remove(projectId, filePath);
+      if (made) await removeUnrecordedFile(this.fileStore, projectId, made, this.logger);
       throw error;
     }
   }
@@ -192,7 +183,7 @@ export class UploadAssetUseCase {
     expectedSha256: string,
     context?: RequestContext,
   ): Promise<Result<{ fileNodeId: FileNodeId; storagePath: string }, DomainError>> {
-    if (!(await this.mayWrite(actorId, projectId))) return { success: false, error: new PermissionDeniedError() };
+    if (!(await this.mayWrite(actorId, projectId, context))) return { success: false, error: new PermissionDeniedError() };
     const node = await this.fileNodeRepo.findById(fileNodeId);
     if (node === null || node.type.value !== 'file' || !node.projectId.equals(projectId)) {
       return { success: false, error: new FileNodeNotFoundError(fileNodeId.value) };
@@ -202,23 +193,38 @@ export class UploadAssetUseCase {
     }
     const checked = await this.validation.check(mimeType.value, bytes, node.path.value);
     if (!checked.success) return checked;
-    const swapped = await this.assetRepo.replaceIfSha256(assetOf(fileNodeId, mimeType, bytes), expectedSha256, () =>
-      this.fileStore.stage(projectId, node.path, bytes),
-    );
+    let storagePath = node.path.value;
+    const swapped = await this.assetRepo.replaceIfSha256(assetOf(fileNodeId, mimeType, bytes), expectedSha256, (path) => {
+      storagePath = path.value;
+      return this.fileStore.stage(projectId, path, bytes);
+    });
     if (!swapped) {
       const current = await this.assetRepo.findById(fileNodeId);
       if (current === null) return { success: false, error: new FileNodeNotFoundError(fileNodeId.value) };
       return { success: false, error: new BinaryVersionMismatchError(`sha256:${current.sha256 ?? ''}`) };
     }
-    await this.record(actorId, projectId, AUDIT_FILE_REPLACED, fileNodeId, node.path.value, bytes, context);
-    return { success: true, value: { fileNodeId, storagePath: node.path.value } };
+    await this.record(actorId, projectId, AUDIT_FILE_REPLACED, fileNodeId, storagePath, bytes, context);
+    return { success: true, value: { fileNodeId, storagePath } };
   }
 
-  /** Tells whether the person may add or change files: an editor or owner of the project. */
-  private async mayWrite(actorId: UserId, projectId: ProjectId): Promise<boolean> {
+  /** Tells whether the person may add or change files, as an editor or owner of the project; records a refusal. */
+  private async mayWrite(actorId: UserId, projectId: ProjectId, context: RequestContext | undefined): Promise<boolean> {
     const member = await this.projectMemberRepo.findByCompositeKey(projectId, actorId);
     const role = member?.role.value;
-    return role === 'owner' || role === 'editor';
+    if (role === 'owner' || role === 'editor') return true;
+    await recordAuthorizationDenial(
+      this.auditLogRepo,
+      {
+        actorId,
+        projectId,
+        resourceType: 'Project',
+        resourceId: projectId.value,
+        reason: member ? 'insufficient_role' : 'not_a_project_member',
+        context,
+      },
+      this.logger,
+    );
+    return false;
   }
 
   /** Records an upload or replacement; a failure is logged and never fails it. */

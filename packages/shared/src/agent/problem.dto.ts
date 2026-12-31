@@ -38,6 +38,8 @@ export interface EditConflictDto {
    * read files, or when the texts together would exceed the read limit.
    */
   current: UntrustedTextDto | null;
+  /** What helps, where reading and trying again does not. */
+  hint?: string;
   /** For a claimed region: the agent that holds it. */
   holder?: ClaimHolderDto;
   /** For a claimed region: ISO time its claim lapses unless that agent goes on. */

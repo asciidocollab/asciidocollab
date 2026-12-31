@@ -1,6 +1,5 @@
 import {
   isThemeFilePath,
-  resolveThemePath,
   themeFilePaths,
   THEME_FILENAME_CONVENTION,
 } from '../../src/render-config';
@@ -20,7 +19,5 @@ describe('render-config barrel re-exports', () => {
       'a-theme.yml',
       'b-theme.yml',
     ]);
-    expect(resolveThemePath(undefined, ['b-theme.yml', 'a-theme.yml'])).toBe('a-theme.yml');
-    expect(resolveThemePath('b-theme.yml', ['a-theme.yml'])).toBe('b-theme.yml');
   });
 });

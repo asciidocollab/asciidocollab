@@ -6,27 +6,25 @@ import { search, searchKeymap } from '@codemirror/search';
 import { autocompletion } from '@codemirror/autocomplete';
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
 import { lineNumbersWithFold } from '@/lib/codemirror/line-fold-gutter';
-import { linter, lintGutter } from '@codemirror/lint';
+import { lintGutter } from '@codemirror/lint';
 import { showMinimap } from '@replit/codemirror-minimap';
 import { blameExtension } from '@/lib/codemirror/blame-gutter';
 import { asciidoc } from '@/lib/codemirror/asciidoc-language';
 import { asciidocTheme } from '@/lib/codemirror/asciidoc-theme';
 import { searchPanelTheme } from '@/lib/codemirror/search-panel-theme';
 import { asciidocFold } from '@/lib/codemirror/asciidoc-fold';
-import { asciidocHeadingLevels, inheritedHeadingOffsetFacet, outlineIncludeContextFacet, type IncludeResolutionContext } from '@/lib/codemirror/asciidoc-heading-levels';
-import { asciidocAttributeFold } from '@/lib/codemirror/asciidoc-attribute-fold';
-import { inheritedAttributesField } from '@/lib/codemirror/inherited-attributes-field';
-import { asciidocCrossDocumentAttributes } from '@/lib/codemirror/cross-document-attributes';
+import { asciidocHeadingLevels } from '@/lib/codemirror/asciidoc-heading-levels';
+import { asciidocAttributeReferences } from '@/lib/codemirror/asciidoc-attribute-references';
 import { asciidocConditionalDimming } from '@/lib/codemirror/conditional-dimming';
 import { asciidocBlockDecorations } from '@/lib/codemirror/asciidoc-block-decorations';
 import { asciidocSourceHighlight } from '@/lib/codemirror/asciidoc-source-highlight';
 import { foldPersistence } from '@/lib/codemirror/asciidoc-fold-persist';
 import { autoWrapInputHandler } from '@/lib/codemirror/asciidoc-format-keymap';
 import { asciidocPasteHandlers } from '@/lib/codemirror/asciidoc-paste';
-import { asciidocDiagnosticsSource } from '@/lib/codemirror/asciidoc-diagnostics';
+import { asciidocDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
 import {
   createAttributeCompletionSource,
-  createXrefCompletionSource,
+  xrefCompletionSource,
   createIncludeCompletionSource,
   createImageCompletionSource,
   tableSnippetCompletionSource,
@@ -35,18 +33,15 @@ import {
   sourceLanguageCompletionSource,
 } from '@/lib/codemirror/asciidoc-completions';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import type { AttributesAt } from '@/lib/asciidoc/include-path';
-import { outlineField, outlineRegionStartFacet, outlineResolvedScopeFacet } from '@/lib/codemirror/asciidoc-outline';
-import { withRenderGating } from '@/lib/asciidoc/region-scope';
+import type { FolderInSteps } from './image-folder';
+import { asciidocOutline } from '@/lib/codemirror/asciidoc-outline';
+import { projectIndexFacet } from '@/lib/codemirror/document-reading';
 import { asciidocInlineStyleEmphasis } from '@/lib/codemirror/inline-style-registry';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { listContinuationKeymap } from '@/lib/codemirror/asciidoc-list-continuation';
 import { createSpellcheckLinter } from '@/lib/codemirror/editor-spellcheck-linter';
 import { createGrammarLinter } from '@/lib/codemirror/editor-grammar-linter';
 import type { HarperLintSourceDeps } from '@/lib/codemirror/harper/harper-linter-source';
-
-/** Where regions start from when no project index says more: the HTML renderer's attributes alone. */
-const DEFAULT_REGION_START = withRenderGating(new Map());
 
 /** The compartments the hook reconfigures live; created once per (re)mount and passed in here. */
 export interface EditorCompartments {
@@ -134,40 +129,14 @@ export interface BuildEditorExtensionsOptions {
   /** Returns the open file's project-relative path, used to relativize include::/image:: targets. */
   getCurrentFilePath: () => string | null;
   /** Returns the attributes in effect at a position of the document (supplies `imagesdir` for image targets). */
-  getCurrentAttributes: AttributesAt;
+  getImagesFolder: FolderInSteps;
   /**
-   * Returns the attributes the open file inherits from the documents that include it, seeding the
-   * `{attr}` collapse-to-value display so cross-document references resolve.
-   */
-  getInheritedAttributes: () => ReadonlyMap<string, string>;
-  /**
-   * Returns the names (lowercase) KNOWN ANYWHERE in the include tree — the symbol index's project-wide
-   * `attributes` view (every file's definitions unioned), used to highlight a `{name}` whose attribute
-   * is defined in a parent OR an included file as known. Deliberately broader than
-   * the position-resolved value scope ({@link BuildEditorExtensionsOptions.getOutlineResolvedScope} /
-   * the `{attr}` fold), so a `{name}` can be highlighted-known yet not collapse to a value at a
-   * reference above its definition.
+   * Returns the names (lowercase) that some file of the document sets, so that the spell checker does not read a
+   * character attribute the project redefines as its built-in value.
    */
   getCrossDocumentAttributeNames: () => ReadonlySet<string>;
-  /**
-   * Returns the open file's RESOLVED cross-document attribute scope (lowercase name → value). The
-   * section outline reads it to resolve `{attr}` references in heading titles. Read lazily; the outline
-   * recomputes via the shared {@link refreshHeadingLevelsEffect} when the resolved scope changes.
-   */
-  getOutlineResolvedScope: () => ReadonlyMap<string, string>;
-  /**
-   * Returns the attributes in effect at the top of the open file: what it inherits, over the renderer's
-   * attributes and the project's render options. The conditional dimming and the outline decide regions
-   * from it in document order, so an attribute the file sets below a region never decides it. The HTML
-   * renderer's attributes alone when absent.
-   */
-  getRegionStartScope?: () => ReadonlyMap<string, string>;
   /** Returns the latest project symbol index (or null for current-file scope). */
   projectIndexAccessor: () => ProjectSymbolIndex | null;
-  /** Returns the inherited include-path heading-level offset. */
-  getInheritedOffset: () => number;
-  /** Returns the include resolution context for heading-level include tracing, or null. */
-  getIncludeContext?: () => IncludeResolutionContext | null;
   /** True on the collab path: native history is omitted (Yjs UndoManager owns undo). */
   collabActive: boolean;
   /** The collaboration binding extension, when present (collab path only). */
@@ -202,14 +171,9 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
     getIncludePaths,
     getImagePaths,
     getCurrentFilePath,
-    getCurrentAttributes,
-    getInheritedAttributes,
+    getImagesFolder,
     getCrossDocumentAttributeNames,
-    getOutlineResolvedScope,
-    getRegionStartScope = () => DEFAULT_REGION_START,
     projectIndexAccessor,
-    getInheritedOffset,
-    getIncludeContext,
     collabActive,
     collabExtension,
     hookExtensions,
@@ -222,10 +186,6 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
   const forAsciiDocument = (...extensions: Extension[]): Extension[] => (asciidocEditing ? extensions : []);
 
   return [
-    // The open file's inherited-attribute seed, read by the rename detector and xref completion to
-    // derive heading ids under a parent-set idprefix/idseparator. Installed in the base set so those
-    // consumers never depend on an optional feature extension being present; seeded from use-editor-mount.
-    inheritedAttributesField,
     // The language lives in a compartment so the source-highlight loader can
     // reconfigure it (forcing a re-parse) once an embedded language loads.
     compartments.language.of(asciidocEditing ? asciidoc() : []),
@@ -280,27 +240,13 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
     // which also empties the spell-check compartment while grammar is active (research R8).
     compartments.grammar.of(createGrammarLinter(grammarLinterDeps)),
     ...forAsciiDocument(
-      linter(asciidocDiagnosticsSource(projectIndexAccessor)),
-      // Effective heading-level styling: raw level + in-file :leveloffset:.
-      // Inherited (cross-file) offset is wired from the symbol index.
-      asciidocHeadingLevels(getInheritedOffset, getIncludeContext, getRegionStartScope),
-      // Expose the same inherited offset to the outline StateField so it derives effective levels
-      // (and the beyond-max / leveloffset rules) identically to the heading highlight.
-      inheritedHeadingOffsetFacet.of(getInheritedOffset),
-      // {attr} collapse-to-value display fold — source text unchanged. Seeded with the
-      // attributes inherited from including documents so cross-file references collapse too.
-      asciidocAttributeFold(getInheritedAttributes),
-      // Mark `{name}` references that resolve in the file's RESOLVED cross-document scope,
-      // so the theme can distinguish known cross-document references from unknown ones. The accessor is
-      // read lazily; a refresh effect re-evaluates the marks live as the symbol index resolves values.
-      asciidocCrossDocumentAttributes(getCrossDocumentAttributeNames),
-      // Dim the content of inactive conditional branches (`ifdef`/`ifndef`/`ifeval`) so the editor
-      // matches what the preview renders. Each region is decided in document order from the SAME start
-      // the outline excludes inactive-branch headings by (`getRegionStartScope`), so the dimming and the
-      // outline never disagree — a branch gated on a `:flag:` the file sets above it is both shown in the
-      // outline and left undimmed, and one set only below it decides nothing. It recomputes live on a
-      // document edit and on the shared cross-document refresh effect (dispatched when the scope changes).
-      asciidocConditionalDimming(getRegionStartScope),
+      asciidocDiagnostics(projectIndexAccessor),
+      // What each line of the open file is, for the sizes of the titles, the outline, the folds and the dimmed lines alike.
+      projectIndexFacet.of(projectIndexAccessor),
+      asciidocHeadingLevels(),
+      // Each `{name}` with its value on the page, or marked as one that is set elsewhere.
+      asciidocAttributeReferences(),
+      asciidocConditionalDimming(),
       // Give role spans `[.role]#…#` with a KNOWN inline style (built-in or registered) a distinct
       // emphasis on top of the grammar's generic role-span highlight. Registering a new
       // role needs no change here — the decoration recomputes from the registry on each update.
@@ -308,17 +254,7 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
       // Recede block-title `.` markers and table `|` separators, and bold table header cells, layered
       // over the grammar's token colours.
       asciidocBlockDecorations(),
-      // Feed the section outline the file's resolved cross-document scope so it resolves `{attr}` titles
-      // and excludes inactive conditional-branch headings; read lazily so the shared
-      // refreshHeadingLevelsEffect re-evaluates it when the scope changes without a document edit.
-      outlineResolvedScopeFacet.of(getOutlineResolvedScope),
-      outlineRegionStartFacet.of(getRegionStartScope),
-      // Give the outline the SAME include-resolution context the heading decorations use, so it traces
-      // `include::` directives and folds an included file's persisting `:leveloffset:` into the levels of
-      // the headings below the include — keeping the outline and the styled headings in lockstep on an
-      // include-induced offset. Falls back to no include tracing when the project index is unavailable.
-      outlineIncludeContextFacet.of(getIncludeContext ?? (() => null)),
-      outlineField,
+      asciidocOutline,
     ),
     // Installed for every file: the table toolbar reads it unguarded, and outside AsciiDoc it finds no table.
     tableContextField,
@@ -332,9 +268,9 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions): Ex
         override: [
           createAttributeCompletionSource(projectIndexAccessor),
           sourceLanguageCompletionSource,
-          createXrefCompletionSource(projectIndexAccessor),
+          xrefCompletionSource,
           createIncludeCompletionSource(getIncludePaths, getCurrentFilePath),
-          createImageCompletionSource(getImagePaths, getCurrentAttributes),
+          createImageCompletionSource(getImagePaths, getImagesFolder),
           tableSnippetCompletionSource,
           tableCellCompletionSource,
           captionCompletionSource,

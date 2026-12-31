@@ -54,7 +54,7 @@ export class ReadFilePresenceUseCase {
 
     return gateway.transact(document, null, (content) => {
       const text = content.text();
-      const lines = new TextPlaces(text, () => []);
+      const lines = new TextPlaces(text);
       return {
         agents: here.map(({ sessionId, agentName, onBehalfOf, activity }) => ({
           agentName,

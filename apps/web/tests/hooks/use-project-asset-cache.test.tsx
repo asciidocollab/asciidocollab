@@ -61,6 +61,17 @@ describe('useProjectAssetCache', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('sends only some requests at once, and the others as soon as those are answered', async () => {
+    const answers: (() => void)[] = [];
+    mockFetch.mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve(new Uint8Array([1]))); }));
+    const { result } = renderHook(() => useProjectAssetCache('p1'));
+    act(() => result.current.ensureAssets(Array.from({ length: 1000 }, (_, index) => `${index}.png`)));
+    expect(mockFetch).toHaveBeenCalledTimes(6);
+    answers[0]();
+    await flush();
+    expect(mockFetch).toHaveBeenCalledTimes(7);
+  });
+
   it('loadAssets awaits every path and omits the ones that could not be fetched', async () => {
     const ok = new Uint8Array([5]);
     mockFetch.mockImplementation(async (_projectId: string, path: string) => (path === 'ok.png' ? ok : null));

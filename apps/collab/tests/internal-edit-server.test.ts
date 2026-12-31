@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import * as Y from 'yjs';
 import { Server as CollabServer, type Extension } from '@hocuspocus/server';
 import type { Logger } from 'pino';
-import { AgentGrantId, DeadlineExceededError, FileNodeId } from '@asciidocollab/domain';
+import { AgentGrantId, DeadlineExceededError, FileNodeId, textVersion } from '@asciidocollab/domain';
 import type { ActiveAgent, AgentFileActivityReport, LiveDocumentKey, ProjectId } from '@asciidocollab/domain';
 import { Re2RegexEngine } from '@asciidocollab/infrastructure';
 import {
@@ -13,6 +13,7 @@ import {
   APPLY_FULL_CONTENT_PATH,
   READ_CONTENT_PATH,
   FLUSH_WRITEBACKS_PATH,
+  CLOSE_PROJECT_PATH,
   READ_VERSIONED_PATH,
   AGENT_ACTIVITY_PATH,
   createApplyEditsRequestHandler,
@@ -25,6 +26,7 @@ import {
   type ApplyEditsHandlerDeps,
 } from '../src/internal-edit-server';
 import { AGENT_PRESENCE_PATH } from '../src/presence-endpoints';
+import { READ_TEXTS_PATH, type TextNow } from '../src/read-texts';
 import { ANCHOR_PLACES_PATH } from '../src/suggestion-endpoints';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
@@ -56,6 +58,7 @@ interface HandlerDoubles {
   applyFullContent: jest.Mock;
   readContent: jest.Mock;
   flushWritebacks: jest.Mock;
+  closeProject: jest.Mock;
   readVersioned: jest.Mock;
   listActiveAgents: jest.Mock;
   liveEdits: ReturnType<typeof idleLiveEdits>;
@@ -103,11 +106,12 @@ function asLogger(logger: { info: jest.Mock; error: jest.Mock }): Logger {
 
 function handlerDoubles(): HandlerDoubles {
   return {
-    applyEdits: jest.fn(async () => 3),
+    applyEdits: jest.fn(async () => ({ kind: 'applied', leftOut: 0 })),
     applyStructuredReplacement: jest.fn(async () => 2),
     applyFullContent: jest.fn(async () => ({ kind: 'applied' })),
     readContent: jest.fn(async () => 'live-text'),
     flushWritebacks: jest.fn(async () => 2),
+    closeProject: jest.fn(async () => 3),
     readVersioned: jest.fn(async () => ({ success: true, value: { content: 'live-text', version: 1_797_768_000_000 } })),
     listActiveAgents: jest.fn(async () => []),
     liveEdits: idleLiveEdits(),
@@ -150,6 +154,7 @@ function idleLiveEdits() {
     readChanges: { execute: async () => ({ success: true as const, value: { kind: 'changes' as const, version: 1, changes: [] } }) },
     reportSessions: { execute: deadlineExceeded },
     readFilePresence: { execute: async () => ({ agents: [], people: [] }) },
+    texts: { read: jest.fn(async (): Promise<ReadonlyMap<string, TextNow>> => new Map([[YJS_STATE_ID, { token: 't', content: 'text' }]])) },
   };
 }
 
@@ -208,15 +213,23 @@ describe('parseApplyEditsBody', () => {
   const valid = JSON.stringify({
     projectId: PROJECT_ID,
     yjsStateId: YJS_STATE_ID,
-    replacements: [{ find: 'a', replace: 'b' }],
+    baseVersion: textVersion('a'),
+    edits: [{ from: 0, to: 1, insert: 'b' }],
   });
 
   it('accepts a well-formed body', () => {
     expect(parseApplyEditsBody(valid)).toEqual({
       projectId: PROJECT_ID,
       yjsStateId: YJS_STATE_ID,
-      replacements: [{ find: 'a', replace: 'b' }],
+      baseVersion: textVersion('a'),
+      edits: [{ from: 0, to: 1, insert: 'b' }],
     });
+  });
+
+  it('takes the text the edits are for along with them', () => {
+    const body = { projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, baseVersion: textVersion('a'), edits: [], baseText: 'a' };
+    expect(parseApplyEditsBody(JSON.stringify(body))).toEqual(body);
+    expect(parseApplyEditsBody(JSON.stringify({ ...body, baseText: 1 }))).toBeNull();
   });
 
   it('rejects malformed JSON', () => {
@@ -224,13 +237,35 @@ describe('parseApplyEditsBody', () => {
   });
 
   it('rejects non-UUID ids (which would yield a nonsensical room name)', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: '../etc', yjsStateId: YJS_STATE_ID, replacements: [] }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: 'x', replacements: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: '../etc', yjsStateId: YJS_STATE_ID, baseVersion: 'v', edits: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: 'x', baseVersion: 'v', edits: [] }))).toBeNull();
   });
 
-  it('rejects replacements that are not {find,replace} string pairs', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: 'nope' }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: [{ find: 1, replace: 'b' }] }))).toBeNull();
+  const withEdits = (edits: unknown) =>
+    parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, baseVersion: 'v', edits }));
+
+  it('rejects edits that are not well-formed', () => {
+    const edit = { from: 1, to: 2, insert: 'b' };
+    expect(withEdits([edit])).not.toBeNull();
+    for (const broken of [
+      'nope', undefined, { 0: edit }, [null], [{ ...edit, from: '1' }], [{ ...edit, to: '2' }], [{ ...edit, insert: 5 }],
+      [{ ...edit, from: 0.5 }], [{ ...edit, to: 2.5 }], [{ ...edit, from: -1 }], [{ ...edit, to: 0 }],
+    ]) {
+      expect(withEdits(broken)).toBeNull();
+    }
+  });
+
+  it('rejects edits that are out of order or overlap, and takes ones that touch', () => {
+    const edits = [{ from: 0, to: 2, insert: '' }, { from: 2, to: 2, insert: 'x' }];
+    expect(withEdits(edits)?.edits).toEqual(edits);
+    expect(withEdits(edits.toReversed())).toBeNull();
+    expect(withEdits([{ from: 0, to: 2, insert: '' }, { from: 1, to: 3, insert: '' }])).toBeNull();
+  });
+
+  it('rejects a body without the version of the text, and one of an older API server that names texts instead of places', () => {
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, edits: [] }))).toBeNull();
+    const old = { projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: [{ find: 'a', replace: 'b' }] };
+    expect(parseApplyEditsBody(JSON.stringify(old))).toBeNull();
   });
 
   // A JSON `null` is `typeof 'object'` — the record guard must reject it rather than destructure it.
@@ -239,26 +274,17 @@ describe('parseApplyEditsBody', () => {
   });
 
   it('rejects a non-string id even when it stringifies to a UUID', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: [PROJECT_ID], yjsStateId: YJS_STATE_ID, replacements: [] }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: [YJS_STATE_ID], replacements: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: [PROJECT_ID], yjsStateId: YJS_STATE_ID, baseVersion: 'v', edits: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: [YJS_STATE_ID], baseVersion: 'v', edits: [] }))).toBeNull();
   });
 
   // The UUID pattern is anchored at BOTH ends: a room name must not be smuggled in as a prefix or
   // suffix around an otherwise valid id.
   it('rejects ids with anything before or after the UUID', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: `zz${PROJECT_ID}`, yjsStateId: YJS_STATE_ID, replacements: [] }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: `${PROJECT_ID}zz`, yjsStateId: YJS_STATE_ID, replacements: [] }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: `zz${YJS_STATE_ID}`, replacements: [] }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: `${YJS_STATE_ID}zz`, replacements: [] }))).toBeNull();
-  });
-
-  it('rejects a non-array replacements object and a null entry', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: { find: 'a', replace: 'b' } }))).toBeNull();
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: [null] }))).toBeNull();
-  });
-
-  it('rejects a non-string replace as well as a non-string find', () => {
-    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, replacements: [{ find: 'a', replace: 5 }] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: `zz${PROJECT_ID}`, yjsStateId: YJS_STATE_ID, baseVersion: 'v', edits: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: `${PROJECT_ID}zz`, yjsStateId: YJS_STATE_ID, baseVersion: 'v', edits: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: `zz${YJS_STATE_ID}`, baseVersion: 'v', edits: [] }))).toBeNull();
+    expect(parseApplyEditsBody(JSON.stringify({ projectId: PROJECT_ID, yjsStateId: `${YJS_STATE_ID}zz`, baseVersion: 'v', edits: [] }))).toBeNull();
   });
 });
 
@@ -440,6 +466,7 @@ describe('internal edit server (HTTP)', () => {
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
+      projectRooms: { closeProject: async () => 0 },
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -458,7 +485,8 @@ describe('internal edit server (HTTP)', () => {
   const body = JSON.stringify({
     projectId: PROJECT_ID,
     yjsStateId: YJS_STATE_ID,
-    replacements: [{ find: 'a', replace: 'b' }],
+    baseVersion: textVersion('a'),
+    edits: [{ from: 0, to: 1, insert: 'b' }],
   });
 
   it('returns 404 for the wrong method or path', async () => {
@@ -539,7 +567,7 @@ describe('internal edit server (HTTP)', () => {
       body,
     });
     expect(withSecret.status).toBe(200);
-    expect(await withSecret.json()).toEqual({ applied: expect.any(Number) });
+    expect(await withSecret.json()).toEqual({ ok: true, leftOut: 0 });
   });
 
   it('rejects a same-length but wrong secret (constant-time compare still denies)', async () => {
@@ -577,7 +605,7 @@ describe('internal edit server (HTTP)', () => {
   it('returns 413 for a body larger than the cap without crashing the connection', async () => {
     await startWith();
     const huge = 'x'.repeat(5 * 1024 * 1024); // exceeds MAX_BODY_BYTES (4 MiB)
-    const response = await fetch(`${baseUrl}${APPLY_EDITS_PATH}`, {
+    const response = await fetch(`${baseUrl}${READ_CONTENT_PATH}`, {
       method: 'POST',
       headers: { connection: 'close' },
       body: huge,
@@ -594,6 +622,7 @@ describe('internal edit server (HTTP)', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
+        projectRooms: { closeProject: async () => 0 },
         regexEngine,
         host: '127.0.0.1',
         port: inUsePort,
@@ -612,6 +641,7 @@ describe('internal edit server (HTTP)', () => {
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
+      projectRooms: { closeProject: async () => 0 },
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -636,7 +666,7 @@ describe('internal edit server (HTTP)', () => {
   it('returns 500 when applying the edits throws', async () => {
     // openDirectConnection rejects → applyEditsToDocument throws → 500 (no secret required here).
     const hocuspocus = { openDirectConnection: jest.fn().mockRejectedValue(new Error('room boom')), documents: new Map() } as never;
-    server = await startInternalEditServer({ hocuspocus, yjsStateStore: fakeStateStore(), live: idleLive(), fileTexts: plainTexts, regexEngine, host: '127.0.0.1', port: 0, logger: silentLogger });
+    server = await startInternalEditServer({ hocuspocus, yjsStateStore: fakeStateStore(), live: idleLive(), fileTexts: plainTexts, projectRooms: { closeProject: async () => 0 }, regexEngine, host: '127.0.0.1', port: 0, logger: silentLogger });
     await waitListening(server);
     const address = server.address() as AddressInfo;
     const response = await fetch(`http://127.0.0.1:${address.port}${APPLY_EDITS_PATH}`, { method: 'POST', body });
@@ -651,7 +681,8 @@ describe('createApplyEditsRequestHandler', () => {
   const applyBody = JSON.stringify({
     projectId: PROJECT_ID,
     yjsStateId: YJS_STATE_ID,
-    replacements: [{ find: 'a', replace: 'b' }],
+    baseVersion: textVersion('a'),
+    edits: [{ from: 0, to: 1, insert: 'b' }],
   });
   const readContentBody = JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID });
   const fullContentBody = JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, content: 'new content' });
@@ -663,16 +694,25 @@ describe('createApplyEditsRequestHandler', () => {
     selections: [{ ordinal: 0, expectedText: 'a' }],
   });
 
-  it('answers apply-edits with the applied count as JSON', async () => {
+  it('answers apply-edits with the text the document holds when it moved on', async () => {
+    const doubles = handlerDoubles();
+    doubles.applyEdits = jest.fn(async () => ({ kind: 'changed', text: 'live' }));
+    const response = await handle(doubles, fakeRequest('POST', APPLY_EDITS_PATH), recordingResponse(), applyBody);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe('{"changed":true,"text":"live"}');
+  });
+
+  it('answers apply-edits with { ok: true } and what was left out once the edits are made', async () => {
     const doubles = handlerDoubles();
     const response = await handle(doubles, fakeRequest('POST', APPLY_EDITS_PATH), recordingResponse(), applyBody);
     expect(response.statusCode).toBe(200);
     expect(response.headers).toEqual(JSON_HEADERS);
-    expect(response.body).toBe('{"applied":3}');
+    expect(response.body).toBe('{"ok":true,"leftOut":0}');
     expect(doubles.applyEdits).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       yjsStateId: YJS_STATE_ID,
-      replacements: [{ find: 'a', replace: 'b' }],
+      baseVersion: textVersion('a'),
+      edits: [{ from: 0, to: 1, insert: 'b' }],
     });
   });
 
@@ -846,6 +886,41 @@ describe('createApplyEditsRequestHandler', () => {
     expect(doubles.flushWritebacks).not.toHaveBeenCalled();
   });
 
+  it('closes the rooms of the project and answers how many connections that ended', async () => {
+    const doubles = handlerDoubles();
+    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toEqual(JSON_HEADERS);
+    expect(response.body).toBe('{"closed":3}');
+    expect(doubles.closeProject).toHaveBeenCalledWith(PROJECT_ID);
+  });
+
+  it.each([['not json'], ['{}'], [JSON.stringify({ projectId: 'not-a-uuid' })]])('refuses to close the rooms named by %s', async (body) => {
+    const doubles = handlerDoubles();
+    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), body);
+    expect(response.statusCode).toBe(400);
+    expect(response.body).toBe('{"error":"Invalid body"}');
+    expect(doubles.closeProject).not.toHaveBeenCalled();
+  });
+
+  it('logs a failure to close the rooms and answers 500', async () => {
+    const boom = new Error('boom');
+    const doubles = handlerDoubles();
+    doubles.closeProject.mockRejectedValue(boom);
+    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
+    expect(response.statusCode).toBe(500);
+    expect(response.body).toBe('{"error":"close-project failed"}');
+    expect(doubles.logger.error).toHaveBeenCalledWith({ err: boom }, 'close-project failed');
+  });
+
+  it.each([[undefined], ['wrong']])('refuses to close rooms for the secret %s', async (sent) => {
+    const doubles = { ...handlerDoubles(), secret: 's3cret' };
+    const headers = sent === undefined ? {} : { 'x-collab-internal-secret': sent };
+    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH, headers), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
+    expect(response.statusCode).toBe(401);
+    expect(doubles.closeProject).not.toHaveBeenCalled();
+  });
+
   it('answers structured-apply with the applied count as JSON', async () => {
     const doubles = handlerDoubles();
     const response = await handle(
@@ -944,12 +1019,12 @@ describe('createApplyEditsRequestHandler', () => {
       applyBody,
     );
     expect(accepted.statusCode).toBe(200);
-    expect(accepted.body).toBe('{"applied":3}');
+    expect(accepted.body).toBe('{"ok":true,"leftOut":0}');
   });
 
   it('answers 413 and closes the connection once the body passes the cap', async () => {
     const doubles = handlerDoubles();
-    const request = fakeRequest('POST', APPLY_EDITS_PATH);
+    const request = fakeRequest('POST', READ_CONTENT_PATH);
     const response = recordingResponse();
     const done = startHandling(doubles, request, response);
     request.write(Buffer.alloc(MAX_BODY_BYTES + 1, 120));
@@ -965,13 +1040,26 @@ describe('createApplyEditsRequestHandler', () => {
   // Boundary: a body of exactly the cap is still accepted (the guard is `>`, not `>=`).
   it('accepts a body of exactly the cap', async () => {
     const doubles = handlerDoubles();
-    const request = fakeRequest('POST', APPLY_EDITS_PATH);
+    const request = fakeRequest('POST', READ_CONTENT_PATH);
     const response = recordingResponse();
     const done = startHandling(doubles, request, response);
     request.end(Buffer.alloc(MAX_BODY_BYTES, 120)); // 'x' × 4 MiB — read in full, then rejected as non-JSON
     await done;
     expect(response.statusCode).toBe(400);
     expect(response.body).toBe('{"error":"Invalid body"}');
+  });
+
+  it('accepts twice as much for edits, which may bring the document along', async () => {
+    const answers = [];
+    for (const size of [2 * MAX_BODY_BYTES, 2 * MAX_BODY_BYTES + 1]) {
+      const request = fakeRequest('POST', APPLY_EDITS_PATH);
+      const response = recordingResponse();
+      const done = startHandling(handlerDoubles(), request, response);
+      request.end(Buffer.alloc(size, 120));
+      await done;
+      answers.push(response.statusCode);
+    }
+    expect(answers).toEqual([400, 413]);
   });
 
   it('answers 413 when the request stream errors mid-body', async () => {
@@ -1015,6 +1103,7 @@ describe('startInternalEditServer wiring', () => {
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
+      projectRooms: { closeProject: async () => 0 },
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -1050,6 +1139,7 @@ describe('startInternalEditServer wiring', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
+        projectRooms: { closeProject: async () => 0 },
         regexEngine,
         host: '127.0.0.1',
         port: 0,
@@ -1084,6 +1174,7 @@ describe('startInternalEditServer wiring', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
+        projectRooms: { closeProject: async () => 0 },
         regexEngine,
         host: '127.0.0.1',
         port: 0,
@@ -1117,6 +1208,16 @@ describe('agent endpoints', () => {
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body ?? '')).toEqual({ content: 'live-text', version: NOW });
     expect(doubles.readVersioned).toHaveBeenCalledWith({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID });
+  });
+
+  it('passes on which version is asked for, and refuses one that is no version', async () => {
+    const doubles = handlerDoubles();
+    const ask = (at: unknown) => handle(doubles, fakeRequest('POST', READ_VERSIONED_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, at }));
+    const answered = await ask(NOW);
+    expect(answered.statusCode).toBe(200);
+    expect(doubles.readVersioned).toHaveBeenCalledWith({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, at: NOW });
+    const refused = await ask('1');
+    expect(refused.statusCode).toBe(400);
   });
 
   it('answers read-versioned with 503 when the text kept changing under the read', async () => {
@@ -1190,6 +1291,7 @@ describe('agent endpoints', () => {
       yjsStateStore: fakeStateStore(),
       live,
       fileTexts: plainTexts,
+      projectRooms: { closeProject: async () => 0 },
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -1218,5 +1320,42 @@ describe('agent endpoints', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('the texts of many documents', () => {
+  const body = JSON.stringify({ projectId: PROJECT_ID, files: [{ yjsStateId: YJS_STATE_ID, have: null }] });
+
+  it('are sent to a caller with the secret', async () => {
+    const doubles = { ...handlerDoubles(), secret: 's3cret' };
+    const request = fakeRequest('POST', READ_TEXTS_PATH, { 'x-collab-internal-secret': 's3cret' });
+    const response = await handle(doubles, request, recordingResponse(), body);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body!)).toEqual({ texts: { [YJS_STATE_ID]: { token: 't', content: 'text' } } });
+  });
+
+  it.each([
+    ['without the secret', {}, 'POST', 401],
+    ['with another secret', { 'x-collab-internal-secret': 'S3cret' }, 'POST', 401],
+    ['by another method', { 'x-collab-internal-secret': 's3cret' }, 'GET', 404],
+  ])('are refused %s, before anything is read', async (_, headers, method, status) => {
+    const doubles = { ...handlerDoubles(), secret: 's3cret' };
+    const response = await handle(doubles, fakeRequest(method, READ_TEXTS_PATH, headers), recordingResponse(), body);
+    expect([response.statusCode, response.body]).toEqual([status, undefined]);
+    expect(doubles.liveEdits.texts.read).not.toHaveBeenCalled();
+  });
+
+  it('are refused for a body that names no document', async () => {
+    const response = await handle(handlerDoubles(), fakeRequest('POST', READ_TEXTS_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID, files: [] }));
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('say nothing of what went wrong when they can not be read', async () => {
+    const doubles = handlerDoubles();
+    doubles.liveEdits.texts.read.mockRejectedValue(new Error('database at 10.0.0.1'));
+    const response = await handle(doubles, fakeRequest('POST', READ_TEXTS_PATH), recordingResponse(), body);
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('10.0.0.1');
+    expect(doubles.logger.error).toHaveBeenCalled();
   });
 });

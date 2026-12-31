@@ -6,6 +6,7 @@ import { getDocumentScopeSnapshot, resetDocumentScope } from '@/lib/codemirror/h
 import type { PositionedGrammarDiagnostic } from '@/lib/codemirror/harper/grammar-diagnostics';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
+import { indexOf } from '../lib/codemirror/helpers/index-of';
 import type { SegmentInput, SegmentLints } from '@/lib/codemirror/harper/harper-worker-client';
 
 // The generated lezer parser ships as ESM and cannot load under the commonjs ts-jest transform, so the
@@ -82,33 +83,25 @@ const CONTENT: Readonly<Record<string, string>> = {
   [CHAPTER]: '= Intro\n\nAll clean here.\n\nAnother wrold appears.\n',
 };
 
-/** Build a symbol index over a fixed two-file project, rooted wherever the caller says. */
-function fakeIndex(
-  nodes: string[],
-  activePath: string,
-  content: Readonly<Record<string, string>> = CONTENT,
-  attributes: ReadonlyMap<string, string> = new Map(),
-): ProjectSymbolIndex {
-  const empty: ReadonlyMap<string, string> = new Map();
-  return {
-    tree: { rootFileId: nodes[0], nodes, edges: [], unresolved: [] },
-    activeFileId: activePath,
-    symbols: [],
-    references: [],
-    attributes,
-    inheritedAttributes: () => empty,
-    effectiveAttributes: () => empty,
-    attributeScopesAt: (_fileId: string, positions: readonly number[]) => positions.map(() => empty),
-    resolveXref: () => 'unresolved',
-    resolveAttribute: () => 'unresolved',
-    gatingAttributes: () => empty,
-    regionStart: () => empty,
-    inheritedOffset: () => 0,
-    pathOf: (fileId: string) => fileId,
-    lineOf: () => 1,
-    getContent: (fileId: string) => content[fileId] ?? null,
-    resolveInclude: () => null,
-  };
+/** What a project of these tests is made of. */
+interface Project {
+  /** Its files: the main one, then those it includes. */
+  readonly files: readonly string[];
+  /** The open file. */
+  readonly open?: string;
+  /** Their texts. */
+  readonly content?: Readonly<Record<string, string>>;
+  /** Entries at the top of the main file. */
+  readonly entries?: string;
+  /** Those of the files that are only shown as they are. */
+  readonly examples?: readonly string[];
+}
+
+/** Indexes a project whose main file includes all others below its own text. */
+function indexOfProject({ files: [main, ...included], open = OPEN_FILE, content = CONTENT, entries = '', examples = [] }: Project): ProjectSymbolIndex {
+  const includes = included.map((file) => (examples.includes(file) ? `\n----\ninclude::${file}[]\n----\n` : `\ninclude::${file}[]\n`));
+  const texts: Readonly<Record<string, string>> = { ...content, [main]: entries + content[main] + includes.join('') };
+  return indexOf(main, (file) => texts[file] ?? null, (_from, target) => (target in texts ? target : null), open, (file) => file);
 }
 
 type MountOptions = Parameters<typeof useEditorMount>[0];
@@ -146,7 +139,7 @@ function grammarOptions(overrides: Partial<MountOptions> = {}): MountOptions {
     onOutlineChange: noop,
     grammarEnabled: true,
     grammarLanguageIsEnglish: true,
-    getProjectIndex: () => fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE),
+    getProjectIndex: () => indexOfProject({ files: [OPEN_FILE, CHAPTER] }),
     onNavigateToXref: (target: XrefTarget) => xrefNavigations.push(target),
     onGrammarDiagnostics: (diagnostics) => openFileDiagnostics.push(diagnostics),
     ...overrides,
@@ -213,11 +206,10 @@ describe('useEditorMount check-scope wiring', () => {
 
   test('re-checks the other files when the attribute names the tree defines change', async () => {
     const content = { ...CONTENT, [CHAPTER]: 'The wr{zwsp}old turns.\n' };
-    let index = fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE, content);
+    let index = indexOfProject({ files: [OPEN_FILE, CHAPTER], content });
     const options = (): MountOptions => grammarOptions({
       lintScope: 'whole-document',
       getProjectIndex: () => index,
-      resolvedScope: new Map(),
     });
     let utilities!: ReturnType<typeof render>;
     act(() => {
@@ -228,7 +220,7 @@ describe('useEditorMount check-scope wiring', () => {
     expect(getDocumentScopeSnapshot().issues.map((issue) => issue.message)).toEqual(['“wrold” may be misspelled']);
 
     // Redefined in the tree, its value is unknown, so it stands as a placeholder that splits no word.
-    index = fakeIndex([OPEN_FILE, CHAPTER], OPEN_FILE, content, new Map([['zwsp', '-']]));
+    index = indexOfProject({ files: [OPEN_FILE, CHAPTER], content, entries: ':zwsp: -\n\n' });
     act(() => {
       utilities.rerender(<Harness options={options()} />);
     });
@@ -340,13 +332,44 @@ describe('useEditorMount check-scope wiring', () => {
         <Harness
           options={grammarOptions({
             lintScope: 'whole-document',
-            getProjectIndex: () => fakeIndex([OPEN_FILE], OPEN_FILE),
+            getProjectIndex: () => indexOfProject({ files: [OPEN_FILE] }),
           })}
         />,
       );
     });
     await settle();
     expect(getDocumentScopeSnapshot().state).toBe('alone');
+
+    act(() => {
+      utilities.unmount();
+    });
+  });
+
+  test('checks no file the document only shows as it is, from there either', async () => {
+    const code = 'Code.java';
+    const content = { ...CONTENT, [code]: 'The wrold turns.\n' };
+    let utilities!: ReturnType<typeof render>;
+    const showing = (activeFile: string) => (
+      <Harness
+        options={grammarOptions({
+          lintScope: 'whole-document',
+          getProjectIndex: () => indexOfProject({ files: [CHAPTER, code], open: activeFile, content, examples: [code] }),
+        })}
+      />
+    );
+    act(() => {
+      utilities = render(showing(CHAPTER));
+    });
+    await settle();
+    expect(getDocumentScopeSnapshot().state).toBe('alone');
+
+    act(() => {
+      utilities.unmount();
+      utilities = render(showing(code));
+    });
+    await settle();
+    expect(getDocumentScopeSnapshot().state).toBe('checked');
+    expect(getDocumentScopeSnapshot().issues.map((issue) => issue.fileId)).toEqual([CHAPTER]);
 
     act(() => {
       utilities.unmount();
@@ -361,7 +384,7 @@ describe('useEditorMount check-scope wiring', () => {
           options={grammarOptions({
             lintScope: 'whole-document',
             // The tree is rooted at a main document this file is not reachable from.
-            getProjectIndex: () => fakeIndex([CHAPTER], OPEN_FILE),
+            getProjectIndex: () => indexOfProject({ files: [CHAPTER] }),
           })}
         />,
       );

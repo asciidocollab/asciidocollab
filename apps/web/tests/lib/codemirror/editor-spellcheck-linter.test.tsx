@@ -1,6 +1,10 @@
+import { forceLinting } from '@codemirror/lint';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { createSpellcheckLinter } from '@/lib/codemirror/editor-spellcheck-linter';
+import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
+import { documentReadingField, projectIndexFacet, refreshDocumentReadingEffect } from '@/lib/codemirror/document-reading';
+import { projectOf } from './helpers/project-of';
 import { refreshGrammarLints } from '@/lib/codemirror/editor-grammar-linter';
 
 // The real source loads a dictionary; this one only counts its runs, which is what is under test.
@@ -33,6 +37,29 @@ describe('createSpellcheckLinter', () => {
     await settle();
 
     expect(mockRuns.count).toBe(before + 1);
+    view.destroy();
+  });
+
+  test('re-runs once when the book makes code of a line, and not for an index that says the same', async () => {
+    const open = 'Some prose.\n';
+    const inBook = (book: string): ProjectSymbolIndex => projectOf({ 'book.adoc': book, 'open.adoc': open }, { open: 'open.adoc' });
+    let index = inBook('include::open.adoc[]\n');
+    const view = new EditorView({
+      state: EditorState.create({ doc: open, extensions: [projectIndexFacet.of(() => index), documentReadingField, createSpellcheckLinter(() => [], 'en', true)] }),
+    });
+    const runsWith = async (book: string): Promise<number> => {
+      const before = mockRuns.count;
+      index = inBook(book);
+      view.dispatch({ effects: refreshDocumentReadingEffect.of(null) });
+      forceLinting(view);
+      await settle();
+      return mockRuns.count - before;
+    };
+    forceLinting(view);
+    await settle();
+    expect(await runsWith('include::open.adoc[]\n')).toBe(0);
+    expect(await runsWith('[listing]\ninclude::open.adoc[]\n')).toBe(1);
+    expect(await runsWith('[literal]\ninclude::open.adoc[]\n')).toBe(0);
     view.destroy();
   });
 });

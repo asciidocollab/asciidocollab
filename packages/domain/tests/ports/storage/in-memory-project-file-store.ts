@@ -1,5 +1,7 @@
 import { Readable } from 'stream';
-import { ProjectFileStore, StagedFile } from '../../../src/ports/storage/project-file-store';
+import { FilesSetAside, ProjectFileStore, StagedFile } from '../../../src/ports/storage/project-file-store';
+import type { FileStamp } from '../../../src/ports/storage/file-stamp';
+import { FileNodeId } from '../../../src/value-objects/ids/file-node-id';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { FilePath } from '../../../src/value-objects/files/file-path';
 import { FileConflictError } from '../../../src/errors/file-tree/file-conflict';
@@ -8,13 +10,30 @@ import { Result } from '../../../src/types/result';
 /** In-memory implementation of ProjectFileStore for domain unit tests. */
 export class InMemoryProjectFileStore implements ProjectFileStore {
   private readonly storage = new Map<string, Buffer>();
+  private readonly stamps = new WeakMap<Buffer, FileStamp>();
+  private writes = 0;
 
   private key(projectId: ProjectId, filePath: FilePath): string {
     return `${projectId.value}:${filePath.value}`;
   }
 
+  /** Where a project has files, in alphabetical order. */
+  pathsOf(projectId: ProjectId): string[] {
+    const prefix = this.key(projectId, FilePath.create('/')).slice(0, -1);
+    return [...this.storage.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)).toSorted();
+  }
+
   async read(projectId: ProjectId, filePath: FilePath): Promise<Buffer | null> {
     return this.storage.get(this.key(projectId, filePath)) ?? null;
+  }
+
+  /** One for each time bytes were put in, and long settled. */
+  async stamp(projectId: ProjectId, filePath: FilePath): Promise<FileStamp | null> {
+    const bytes = this.storage.get(this.key(projectId, filePath));
+    if (bytes === undefined) return null;
+    const stamp = this.stamps.get(bytes) ?? { value: `${(this.writes += 1)}`, changedAt: 0, size: bytes.length };
+    this.stamps.set(bytes, stamp);
+    return stamp;
   }
 
   async write(projectId: ProjectId, filePath: FilePath, content: Buffer): Promise<void> {
@@ -59,12 +78,64 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
     if (this.storage.has(toKey)) {
       return { success: false, error: new FileConflictError(`File already exists at ${toPath.value}`) };
     }
-    const content = this.storage.get(fromKey);
-    if (content !== undefined) {
-      this.storage.set(toKey, content);
-      this.storage.delete(fromKey);
+    // A folder is what is stored under its path, and moves with all of it.
+    for (const [key, content] of this.storage) {
+      if (key !== fromKey && !key.startsWith(`${fromKey}/`)) continue;
+      this.storage.set(toKey + key.slice(fromKey.length), content);
+      this.storage.delete(key);
     }
     return { success: true, value: undefined };
+  }
+
+  async mergeDirectory(projectId: ProjectId, fromPath: FilePath, intoPath: FilePath): Promise<boolean> {
+    const from = `${this.key(projectId, fromPath)}/`;
+    let isAllThere = true;
+    for (const [key, content] of this.storage) {
+      if (!key.startsWith(from)) continue;
+      const target = `${this.key(projectId, intoPath)}/${key.slice(from.length)}`;
+      if (this.storage.has(target)) {
+        isAllThere = false;
+        continue;
+      }
+      this.storage.set(target, content);
+      this.storage.delete(key);
+    }
+    return isAllThere;
+  }
+
+  /** Files set aside, each with what was stored under its node's path, by what followed that. */
+  private readonly aside = new Set<{ readonly files: FilesSetAside; readonly stored: Map<string, Buffer> }>();
+
+  async setAside(projectId: ProjectId, fileNodeId: FileNodeId, filePath: FilePath): Promise<FilesSetAside | null> {
+    const from = this.key(projectId, filePath);
+    const stored = new Map<string, Buffer>();
+    for (const [key, content] of this.storage) {
+      if (key !== from && !key.startsWith(`${from}/`)) continue;
+      stored.set(key.slice(from.length), content);
+      this.storage.delete(key);
+    }
+    if (stored.size === 0) return null;
+    const files: FilesSetAside = {
+      projectId,
+      fileNodeId,
+      putBack: async (target) => {
+        for (const [rest, content] of stored) {
+          const key = this.key(projectId, target) + rest;
+          if (!this.storage.has(key)) this.storage.set(key, content);
+        }
+        this.aside.delete(entry);
+      },
+      discard: async () => {
+        this.aside.delete(entry);
+      },
+    };
+    const entry = { files, stored };
+    this.aside.add(entry);
+    return files;
+  }
+
+  async listSetAside(): Promise<readonly FilesSetAside[]> {
+    return [...this.aside].map(({ files }) => files);
   }
 
   async createDirectory(_projectId: ProjectId, _directoryPath: FilePath): Promise<void> {
@@ -78,6 +149,12 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
         this.storage.delete(key);
       }
     }
+  }
+
+  async removeEmptyDirectory(projectId: ProjectId, directoryPath: FilePath): Promise<boolean> {
+    // Directories are implicit: one with nothing in it does not exist.
+    const own = this.key(projectId, directoryPath);
+    return ![...this.storage.keys()].some((key) => key === own || key.startsWith(own.endsWith('/') ? own : `${own}/`));
   }
 
   async removeProject(projectId: ProjectId): Promise<void> {

@@ -246,27 +246,23 @@ describe('buildConvertAttributes', () => {
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBeUndefined();
   });
 
-  it('wires theme, fonts and imagesdir from the snapshot when present', () => {
+  it('wires theme and fonts from the snapshot when present', () => {
     const attributes = buildConvertAttributes(
       snapshot({
         themePath: 'themes/brand-theme.yml',
         fontPaths: ['fonts/Brand.ttf'],
-        imagesDir: 'images',
       }),
     );
 
-    // Soft-set (`@`), so a document header's own `:pdf-theme:` still wins — the override the
-    // project-level config model promises everywhere else.
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('brand-theme.yml@');
+    // Not for the header to change (`@`): the snapshot has the theme that header chooses.
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('brand-theme.yml');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBe('/project/themes');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toContain('/project/fonts');
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.IMAGESDIR]).toBe('images');
   });
 
-  it('does NOT set imagesdir when the project defines none (no invented default)', () => {
-    const attributes = buildConvertAttributes(snapshot({ imagesDir: undefined }));
-
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.IMAGESDIR]).toBeUndefined();
+  it('leaves the folder for images to the document, where each line has its own', () => {
+    expect(buildConvertAttributes(snapshot({ imagesDir: 'images' }))).not.toHaveProperty('imagesdir');
+    expect(buildConvertAttributes(snapshot({ imagesDir: 'images', attributes: { imagesdir: 'images@' } }))).toHaveProperty('imagesdir', 'images@');
   });
 
   it('appends extra font dirs after the per-font dirs and keeps the baked default last', () => {
@@ -322,21 +318,18 @@ describe('buildConvertAttributes', () => {
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_FONTSDIR]).toBeUndefined();
   });
 
-  it('lets the project attributes override the wired imagesdir/highlighter defaults', () => {
+  it('lets the project attributes override the wired highlighter default', () => {
     const attributes = buildConvertAttributes(
       snapshot({
         themePath: 'themes/brand-theme.yml',
-        imagesDir: 'images',
         attributes: {
           doctype: 'book',
           [CONVERT_ATTRIBUTE_KEYS.SOURCE_HIGHLIGHTER]: 'pygments',
-          [CONVERT_ATTRIBUTE_KEYS.IMAGESDIR]: 'assets',
         },
       }),
     );
 
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.SOURCE_HIGHLIGHTER]).toBe('pygments');
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.IMAGESDIR]).toBe('assets');
   });
 
   it('resolves the theme from themePath, not from the raw stored selection', () => {
@@ -354,7 +347,7 @@ describe('buildConvertAttributes', () => {
       }),
     );
 
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('corporate-theme.yml@');
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('corporate-theme.yml');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBe('/project/branding');
   });
 
@@ -366,7 +359,7 @@ describe('buildConvertAttributes', () => {
       }),
     );
 
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('corporate-theme.yml@');
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('corporate-theme.yml');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBe('/project');
   });
 
@@ -381,7 +374,7 @@ describe('buildConvertAttributes', () => {
       }),
     );
 
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('local-theme.yml@');
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('local-theme.yml');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBe('/project');
   });
 
@@ -390,7 +383,7 @@ describe('buildConvertAttributes', () => {
       snapshot({ themePath: 'branding/house-theme.yaml' }),
     );
 
-    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('house-theme.yml@');
+    expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEME]).toBe('house-theme.yml');
     expect(attributes[CONVERT_ATTRIBUTE_KEYS.PDF_THEMESDIR]).toBe('/project/branding');
   });
 
@@ -747,6 +740,21 @@ describe('invokeConvert — per-block diagnostics', () => {
 // ---------------------------------------------------------------------------
 // Failure surface.
 // ---------------------------------------------------------------------------
+
+describe('invokeConvert — a theme that cannot be used', () => {
+  it.each([
+    ['gone-theme.yml', 'is not there', "could not locate or load the pdf theme `gone-theme.yml' in /project because of Errno::ENOENT No such file or directory; reverting to default theme"],
+    ['corp-fonts', 'is not there', "could not locate or load the built-in pdf theme `corp-fonts' because of Errno::ENOENT No such file or directory; reverting to default theme"],
+    ['corp', 'cannot be used (Psych::SyntaxError did not find a font)', "could not locate or load the pdf theme `corp' in /project because of Psych::SyntaxError did not find a font; reverting to default theme"],
+  ])('says that the PDF has another one: %s %s', async (name, problem, message) => {
+    const vm = new FakeVm({ convertJson: JSON.stringify({ ok: true, warnings: [{ severity: 'ERROR', message }] }) });
+    const result = await invokeConvert({ vm, request: request() });
+    expect(result).toMatchObject({
+      ok: true,
+      diagnostics: [{ severity: 'error', code: 'theme-unavailable', message: `The theme "${name}" ${problem}. The PDF has the default theme.` }],
+    });
+  });
+});
 
 describe('invokeConvert — failure', () => {
   it('returns a RenderError{phase:convert} when the convert reports failure', async () => {

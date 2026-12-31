@@ -62,7 +62,7 @@ describe('UploadAssetUseCase', () => {
     projectRepo = new InMemoryProjectRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     fileNodeRepo = new InMemoryFileNodeRepository();
-    assetRepo = new InMemoryAssetRepository();
+    assetRepo = new InMemoryAssetRepository(fileNodeRepo);
     documentRepo = new InMemoryDocumentRepository();
     fileStore = new InMemoryProjectFileStore();
     systemSettingRepo = new InMemorySystemSettingRepository();
@@ -81,6 +81,17 @@ describe('UploadAssetUseCase', () => {
 
     const member = new ProjectMember(projectId, actorId, Role.create('editor'));
     await projectMemberRepo.addMember(member);
+  });
+
+  it('reports why the file could not be recorded also when its bytes can not be removed', async () => {
+    const logger = { warn: jest.fn() };
+    fileNodeRepo.save = async () => { throw new Error('the database is away'); };
+    fileStore.remove = async () => { throw new Error('read-only file system'); };
+    const uploading = new UploadAssetUseCase(projectMemberRepo, fileNodeRepo, assetRepo, documentRepo, fileStore, systemSettingRepo, DEFAULT_MAX, auditLogRepo, checks, logger);
+
+    await expect(uploading.execute(actorId, projectId, rootFolderId, 'photo.png', MimeType.create('image/png'), smallBytes)).rejects.toThrow('the database is away');
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ path: '/photo.png', error: 'read-only file system' }));
   });
 
   it('creates FileNode + Image for any MIME type (image)', async () => {
@@ -140,6 +151,8 @@ describe('UploadAssetUseCase', () => {
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    const entries = await auditLogRepo.findAll();
+    expect(entries.map((entry) => [entry.action, entry.metadata.reason])).toEqual([['authz.denied', 'not_a_project_member']]);
   });
 
   it('rejects a viewer with PermissionDeniedError', async () => {
@@ -150,6 +163,8 @@ describe('UploadAssetUseCase', () => {
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    const entries = await auditLogRepo.findAll();
+    expect(entries.map((entry) => [entry.action, entry.metadata.reason])).toEqual([['authz.denied', 'insufficient_role']]);
   });
 
   it('rejects conflict with FileConflictError', async () => {
@@ -559,6 +574,20 @@ describe('UploadAssetUseCase', () => {
       const [entry] = await auditLogRepo.findAll();
       expect(entry.action).toBe('file.replaced');
       expect(entry.metadata).toEqual({ path: '/logo.png', sizeBytes: newBytes.length });
+    });
+
+    it('answers and records where the bytes went when the file was renamed meanwhile', async () => {
+      const replace = assetRepo.replaceIfSha256.bind(assetRepo);
+      assetRepo.replaceIfSha256 = (asset, digest, stage) =>
+        replace(asset, digest, async () => {
+          await fileStore.move(projectId, FilePath.create('/logo.png'), FilePath.create('/brand.png'));
+          return stage(FilePath.create('/brand.png'));
+        });
+      const result = await useCase.replaceContent(actorId, projectId, imageId, MimeType.create('image/png'), newBytes, oldDigest);
+      expect(result).toEqual({ success: true, value: { fileNodeId: imageId, storagePath: '/brand.png' } });
+      expect(await fileStore.read(projectId, FilePath.create('/brand.png'))).toEqual(newBytes);
+      const [entry] = await auditLogRepo.findAll();
+      expect(entry.metadata).toEqual({ path: '/brand.png', sizeBytes: newBytes.length });
     });
 
     it('refuses new bytes that fail the upload checks and leaves the file as it was', async () => {

@@ -526,8 +526,8 @@ export interface AppearanceModel {
   readonly base: BaseAppearance;
   /** How far one block is spaced from the next. */
   readonly spacing: SpacingAppearance;
-  /** Section headings, indexed 1 through 6. */
-  readonly headings: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, HeadingAppearance>>;
+  /** Section headings, indexed 1 through 7. The last one is that of all deeper ones too. */
+  readonly headings: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6 | 7, HeadingAppearance>>;
   /**
    * The shared `heading.text-align`, carried apart from the six levels because level 1 has TWO
    * readers that disagree about it.
@@ -595,4 +595,4 @@ export interface AppearanceModel {
 }
 
 /** The heading levels the model carries, for callers that need to iterate them. */
-export const HEADING_LEVELS: readonly (1 | 2 | 3 | 4 | 5 | 6)[] = [1, 2, 3, 4, 5, 6];
+export const HEADING_LEVELS: readonly (1 | 2 | 3 | 4 | 5 | 6 | 7)[] = [1, 2, 3, 4, 5, 6, 7];

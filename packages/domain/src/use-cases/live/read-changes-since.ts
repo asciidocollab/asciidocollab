@@ -121,7 +121,7 @@ export class ReadChangesSinceUseCase {
     const places = changedPlaces(revisions, isOther);
     if (places === null) return null;
     const spans = linesChanged(text, places.map(({ range }) => range));
-    const lines = new TextPlaces(text, () => []);
+    const lines = new TextPlaces(text);
     const found = places.map(({ author, at }, index) => {
       const span = spans[index];
       const range = withText ? lines.resolve({ kind: 'lines', ...span }) : null;

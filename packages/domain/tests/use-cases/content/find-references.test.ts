@@ -19,8 +19,7 @@ import { DocumentId } from '../../../src/value-objects/ids/document-id';
 import { ContentId } from '../../../src/value-objects/ids/content-id';
 import { YjsStateId } from '../../../src/value-objects/ids/yjs-state-id';
 import { MimeType } from '../../../src/value-objects/files/mime-type';
-import type { CollaborativeContentReader } from '../../../src/ports/storage/collaborative-content-reader';
-import type { Result } from '../../../src/types/result';
+import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
 import { InMemoryProjectRenderConfigRepository } from '../../ports/project/in-memory-project-render-config.repository';
 import { ProjectRenderConfig } from '../../../src/entities/project-render-config';
 import { ProjectRenderConfigId } from '../../../src/value-objects/ids/project-render-config-id';
@@ -63,15 +62,21 @@ describe('FindReferencesUseCase', () => {
     if (!result.success) return;
 
     // The `[[intro]]` definition in book.adoc + two `<<intro>>` references in chapter.adoc.
-    expect(result.value).toHaveLength(3);
-    const definitions = result.value.filter((usage) => usage.kind === 'definition');
+    expect(result.value.usages).toHaveLength(3);
+    const definitions = result.value.usages.filter((usage) => usage.kind === 'definition');
     expect(definitions).toHaveLength(1);
     expect(definitions[0].path).toBe('book.adoc');
-    const xrefs = result.value.filter((usage) => usage.kind === 'xref');
+    const xrefs = result.value.usages.filter((usage) => usage.kind === 'xref');
     expect(xrefs).toHaveLength(2);
     expect(xrefs.every((usage) => usage.path === 'chapter.adoc')).toBe(true);
     // distinct offsets, ascending within the file
     expect(xrefs[0].range.from).toBeLessThan(xrefs[1].range.from);
+  });
+
+  it('finds no usage in a macro that leads to a file with that name', async () => {
+    await fileStore.write(projectId, FilePath.create('/chapter.adoc'), Buffer.from('[[c.2]]\nText <<c.2>> xref:c.2[file]\n'));
+    const result = await useCase.execute(actorId, projectId, 'c.2');
+    expect(result.success && result.value.usages.map(({ kind }) => kind)).toEqual(['definition', 'xref']);
   });
 
   it('tags each definition with its kind: a derived section id vs an explicit anchor', async () => {
@@ -80,20 +85,20 @@ describe('FindReferencesUseCase', () => {
     const section = await useCase.execute(actorId, projectId, '_book'); // `= Book` → derived id
     expect(section.success).toBe(true);
     if (!section.success) return;
-    const sectionDefinition = section.value.find((usage) => usage.kind === 'definition');
+    const sectionDefinition = section.value.usages.find((usage) => usage.kind === 'definition');
     expect(sectionDefinition?.definitionKind).toBe('section');
 
     const anchor = await useCase.execute(actorId, projectId, 'intro'); // `[[intro]]` explicit anchor
     expect(anchor.success).toBe(true);
     if (!anchor.success) return;
-    const anchorDefinition = anchor.value.find((usage) => usage.kind === 'definition');
+    const anchorDefinition = anchor.value.usages.find((usage) => usage.kind === 'definition');
     expect(anchorDefinition?.definitionKind).toBe('anchor');
 
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from(':edition: 5\n\n{edition}\n'));
     const attribute = await useCase.execute(actorId, projectId, 'edition', 'attribute');
     expect(attribute.success).toBe(true);
     if (!attribute.success) return;
-    const attributeDefinition = attribute.value.find((usage) => usage.kind === 'definition');
+    const attributeDefinition = attribute.value.usages.find((usage) => usage.kind === 'definition');
     expect(attributeDefinition?.definitionKind).toBe('attribute');
   });
 
@@ -104,9 +109,9 @@ describe('FindReferencesUseCase', () => {
     const result = await useCase.execute(actorId, projectId, 'solo');
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value).toHaveLength(1);
-    expect(result.value[0].kind).toBe('definition');
-    expect(result.value[0].path).toBe('book.adoc');
+    expect(result.value.usages).toHaveLength(1);
+    expect(result.value.usages[0].kind).toBe('definition');
+    expect(result.value.usages[0].path).toBe('book.adoc');
   });
 
   it('returns an auto-generated section id (a plain heading with no explicit anchor) as a definition', async () => {
@@ -118,10 +123,33 @@ describe('FindReferencesUseCase', () => {
     const result = await useCase.execute(actorId, projectId, '_setup', 'anchor');
     expect(result.success).toBe(true);
     if (!result.success) return;
-    const definitions = result.value.filter((usage) => usage.kind === 'definition');
+    const definitions = result.value.usages.filter((usage) => usage.kind === 'definition');
     expect(definitions).toHaveLength(1);
     expect(definitions[0].path).toBe('book.adoc');
-    expect(result.value.some((usage) => usage.kind === 'xref' && usage.path === 'chapter.adoc')).toBe(true);
+    expect(result.value.usages.some((usage) => usage.kind === 'xref' && usage.path === 'chapter.adoc')).toBe(true);
+  });
+
+  it('finds each condition that asks for an attribute, and what sets it within a line', async () => {
+    await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\nifdef::other,Print[]\n{set:print:1}{counter:print} and {PRINT}\nendif::other,print[]\n'));
+
+    const result = await useCase.execute(actorId, projectId, 'print', 'attribute');
+
+    const usages = result.success ? result.value.usages : [];
+    expect(usages.map(({ kind, definitionKind }) => definitionKind ?? kind)).toEqual(['condition', 'attribute', 'attribute', 'attributeRef', 'condition']);
+    expect(usages.map(({ range }) => range.to - range.from)).toEqual(['ifdef::other,Print[]', '{set:print:1}', '{counter:print}', '{PRINT}', 'endif::other,print[]'].map(({ length }) => length));
+  });
+
+  it('says when the project is too large to find all of them', async () => {
+    const isComplete = async (lines: number): Promise<boolean | null> => {
+      await fileStore.write(projectId, FilePath.create('/chapter.adoc'), Buffer.from('//\n'.repeat(lines)));
+      const result = await useCase.execute(actorId, projectId, 'a', 'attribute');
+      return result.success && result.value.isComplete;
+    };
+    await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('include::chapter.adoc[]\n\n{a}\n\n'.repeat(41)));
+    expect(await isComplete(10)).toBe(true);
+    await fileNodeRepo.save(new FileNode(FileNodeId.create('bb0e8400-e29b-41d4-a716-446655440007'), projectId, rootId, 'notes.adoc', FileNodeType.create('file'), FilePath.create('/notes.adoc')));
+    await fileStore.write(projectId, FilePath.create('/notes.adoc'), Buffer.from('include::chapter.adoc[]\n\n{a}\n'));
+    expect(await isComplete(99_999)).toBe(false);
   });
 
   it('restricts results to the selected kind when an id and an attribute share a name', async () => {
@@ -133,18 +161,18 @@ describe('FindReferencesUseCase', () => {
     const anchors = await useCase.execute(actorId, projectId, 'intro', 'anchor');
     expect(anchors.success).toBe(true);
     if (!anchors.success) return;
-    expect(anchors.value.map((u) => u.kind).toSorted()).toEqual(['definition', 'xref']);
+    expect(anchors.value.usages.map((u) => u.kind).toSorted()).toEqual(['definition', 'xref']);
 
     const attributes = await useCase.execute(actorId, projectId, 'intro', 'attribute');
     expect(attributes.success).toBe(true);
     if (!attributes.success) return;
-    expect(attributes.value.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition']);
+    expect(attributes.value.usages.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition']);
 
     // No kind → both families, preserving the original (unfiltered) behavior.
     const both = await useCase.execute(actorId, projectId, 'intro');
     expect(both.success).toBe(true);
     if (!both.success) return;
-    expect(both.value.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition', 'definition', 'xref']);
+    expect(both.value.usages.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition', 'definition', 'xref']);
   });
 
   it('derives a section id with the idprefix/idseparator a PARENT set above the include', async () => {
@@ -164,7 +192,7 @@ describe('FindReferencesUseCase', () => {
     // but never the section DEFINITION (its derived id doesn't match).
     const blind = await useCase.execute(actorId, projectId, 'sec_my-section', 'anchor');
     expect(blind.success).toBe(true);
-    if (blind.success) expect(blind.value.some((usage) => usage.kind === 'definition')).toBe(false);
+    if (blind.success) expect(blind.value.usages.some((usage) => usage.kind === 'definition')).toBe(false);
 
     // With the main file configured, the inherited prefix/separator resolve the id.
     const projectRepo = new InMemoryProjectRepository();
@@ -177,10 +205,10 @@ describe('FindReferencesUseCase', () => {
     const result = await inheritanceAware.execute(actorId, projectId, 'sec_my-section', 'anchor');
     expect(result.success).toBe(true);
     if (!result.success) return;
-    const definitions = result.value.filter((usage) => usage.kind === 'definition');
+    const definitions = result.value.usages.filter((usage) => usage.kind === 'definition');
     expect(definitions).toHaveLength(1);
     expect(definitions[0].path).toBe('chapter.adoc');
-    expect(result.value.some((usage) => usage.kind === 'xref' && usage.path === 'book.adoc')).toBe(true);
+    expect(result.value.usages.some((usage) => usage.kind === 'xref' && usage.path === 'book.adoc')).toBe(true);
   });
 
   it('decides the conditions around what a parent sets with the project\'s render options', async () => {
@@ -205,13 +233,13 @@ describe('FindReferencesUseCase', () => {
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value.filter((usage) => usage.kind === 'definition').map((usage) => usage.path)).toEqual(['chapter.adoc']);
+    expect(result.value.usages.filter((usage) => usage.kind === 'definition').map((usage) => usage.path)).toEqual(['chapter.adoc']);
   });
 
   it('returns no usages for a name that appears nowhere', async () => {
     const result = await useCase.execute(actorId, projectId, 'totally-absent');
     expect(result.success).toBe(true);
-    if (result.success) expect(result.value).toHaveLength(0);
+    if (result.success) expect(result.value.usages).toHaveLength(0);
   });
 
   it('rejects a non-member with PermissionDeniedError', async () => {
@@ -236,21 +264,16 @@ describe('FindReferencesUseCase', () => {
     );
     // File store is STALE — it has no `folder2` at all.
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\nstale, no attribute here.\n'));
-    const liveReader: CollaborativeContentReader = {
-      async readContent(_p, id): Promise<Result<string, Error>> {
-        return id.value === yjsStateId.value
-          ? { success: true, value: '= Book\n\n:folder2: value\n\nUses {folder2}.\n' }
-          : { success: false, error: new Error('unknown room') };
-      },
-    };
+    const liveReader = new InMemoryCollaborativeContentEditor();
+    liveReader.texts.set(yjsStateId.value, '= Book\n\n:folder2: value\n\nUses {folder2}.\n');
     const liveUseCase = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, liveReader);
 
     const result = await liveUseCase.execute(actorId, projectId, 'folder2');
     expect(result.success).toBe(true);
     if (!result.success) return;
     // The `:folder2:` definition + the `{folder2}` reference, both from the LIVE content.
-    expect(result.value.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition']);
-    expect(result.value.every((u) => u.path === 'book.adoc')).toBe(true);
+    expect(result.value.usages.map((u) => u.kind).toSorted()).toEqual(['attributeRef', 'definition']);
+    expect(result.value.usages.every((u) => u.path === 'book.adoc')).toBe(true);
   });
 
   it('falls back to the file store (with a warning) when the live read fails for an open file', async () => {
@@ -269,28 +292,25 @@ describe('FindReferencesUseCase', () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\n[[fromdisk]]\n== Heading\n'));
     const warnings: string[] = [];
     const logger = { warn: (m: string) => warnings.push(m), info: () => {}, error: () => {}, debug: () => {} } as never;
-    const failingReader: CollaborativeContentReader = {
-      async readContent(): Promise<Result<string, Error>> {
-        return { success: false, error: new Error('collab unreachable') };
-      },
-    };
+    const failingReader = new InMemoryCollaborativeContentEditor();
+    failingReader.isUnreadable = true;
     const useCaseWithFallback = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, failingReader, logger);
 
     const result = await useCaseWithFallback.execute(actorId, projectId, 'fromdisk');
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value).toHaveLength(1);
-    expect(result.value[0].kind).toBe('definition');
+    expect(result.value.usages).toHaveLength(1);
+    expect(result.value.usages[0].kind).toBe('definition');
     expect(warnings.length).toBeGreaterThan(0); // the degraded read was logged
   });
 
   it('says where a usage is in the editor when the file has Windows line endings', async () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\r\n\r\nSee <<windows>>.\r\n'));
     const result = await new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore).execute(actorId, projectId, 'windows');
-    expect(result.success && result.value[0].range.from).toBe('= Book\n\nSee '.length);
+    expect(result.success && result.value.usages[0].range.from).toBe('= Book\n\nSee '.length);
   });
 
-  it('uses the file store WITHOUT warning when there is no live source (reader returns null)', async () => {
+  it('uses the file store WITHOUT warning when there is no live source (the reader knows none)', async () => {
     const documentRepo = new InMemoryDocumentRepository();
     await documentRepo.save(
       new Document(
@@ -304,18 +324,14 @@ describe('FindReferencesUseCase', () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('= Book\n\n[[ondisk]]\n== H\n'));
     const warnings: string[] = [];
     const logger = { warn: (m: string) => warnings.push(m), info: () => {}, error: () => {}, debug: () => {} } as never;
-    // null = no live source (a record with no live room/persisted state); this is normal, not an error.
-    const nullReader: CollaborativeContentReader = {
-      async readContent(): Promise<Result<string | null, Error>> {
-        return { success: true, value: null };
-      },
-    };
+    // No live source (a record with no live room/persisted state); this is normal, not an error.
+    const nullReader = new InMemoryCollaborativeContentEditor();
     const useCaseNull = new FindReferencesUseCase(memberRepo, fileNodeRepo, fileStore, documentRepo, nullReader, logger);
 
     const result = await useCaseNull.execute(actorId, projectId, 'ondisk');
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value).toHaveLength(1); // found from the file store
+    expect(result.value.usages).toHaveLength(1); // found from the file store
     expect(warnings).toHaveLength(0); // null is normal — no warning
   });
 });

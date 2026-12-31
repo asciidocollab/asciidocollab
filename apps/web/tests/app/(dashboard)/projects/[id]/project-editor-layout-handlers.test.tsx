@@ -1,3 +1,4 @@
+import { projectOf } from '../../../../lib/codemirror/helpers/project-of';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -64,7 +65,6 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
     canEdit: boolean;
     projectId?: string;
     fileNodeId?: string;
-    inheritedOffset?: number;
     onNavigateToFile?: (path: string) => void;
     onNavigateToXref?: (target: XrefTarget) => void;
     onOpenUrl?: (url: string) => void;
@@ -79,7 +79,6 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
       data-testid="asciidoc-editor"
       data-can-edit={String(properties.canEdit)}
       data-file-node-id={properties.fileNodeId ?? ''}
-      data-inherited-offset={String(properties.inheritedOffset ?? '')}
     >
       {properties.onGoToSymbol && <button onClick={() => properties.onGoToSymbol?.()}>Go to Symbol</button>}
       {properties.onRefactor && (
@@ -245,21 +244,11 @@ const mockLoadDocument = jest.fn();
 const mockGetFiles = jest.fn((): Record<string, string> => ({}));
 const mockLineOf = jest.fn((_fileId: string, offset: number) => offset + 100);
 const mockPathOf = jest.fn((id: string): string | null => `/path/${id}.adoc`);
-const mockInheritedOffset = jest.fn(() => 3);
 const SYMBOLS: ProjectSymbol[] = [
   { kind: 'section', name: 'overview', fileId: 'sym-file', range: { from: 5, to: 9 } },
 ];
-function makeIndex(activeFileId = 'f1') {
-  return {
-    activeFileId,
-    symbols: SYMBOLS,
-    pathOf: mockPathOf,
-    lineOf: mockLineOf,
-    inheritedOffset: mockInheritedOffset,
-    gatingAttributes: () => new Map(),
-    regionStart: () => new Map(),
-    inheritedAttributes: () => new Map<string, string>(),
-  };
+function makeIndex(rootId = 'f1', text: string | null = '') {
+  return { ...projectOf({ [rootId]: text }), symbols: SYMBOLS, pathOf: mockPathOf, lineOf: mockLineOf };
 }
 let mockIndexValue: ReturnType<typeof makeIndex> | null = makeIndex();
 jest.mock('@/hooks/use-project-symbol-index', () => ({
@@ -267,10 +256,9 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
     index: mockIndexValue,
     getIndex: () => mockIndexValue,
     getFiles: mockGetFiles,
+    hasFile: (path: string) => path.endsWith('House.ttf'),
     refresh: mockRefreshIndex,
     loadDocument: mockLoadDocument,
-    resolvedScopeOf: () => new Map<string, string>(),
-    fileIdForPath: () => null,
     reachableDocVersion: 0,
   })),
 }));
@@ -527,8 +515,10 @@ describe('ProjectEditorLayout — PDF export', () => {
     // The root is missing from the snapshot source until loading the document brings it.
     let rootAvailable = false;
     mockGetFiles.mockImplementation((): Record<string, string> => (rootAvailable ? { [rootPath]: '= Doc' } : {}));
+    mockIndexValue = makeIndex('mainfile-1', null);
     mockLoadDocument.mockImplementation(() => {
       rootAvailable = true;
+      mockIndexValue = makeIndex('mainfile-1', '= Doc');
       return Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() });
     });
 
@@ -543,8 +533,23 @@ describe('ProjectEditorLayout — PDF export', () => {
     expect(mockExportPdf.mock.calls[0][0]).toEqual(expect.objectContaining({ rootPath }));
   });
 
+  test.each([
+    ['the document can not be read', () => { mockIndexValue = { ...makeIndex(), documentOf: () => { throw new Error('boom'); } }; }],
+    ['there is no index any more', () => { mockLoadDocument.mockImplementation(() => { mockIndexValue = null; return Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() }); }); }],
+    ['loading fails', () => { mockLoadDocument.mockRejectedValue(new Error('boom')); }],
+  ])('an export that ends without a file says so: %s', async (_, fail) => {
+    fail();
+    render(<ProjectEditorLayout {...defaultProps} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /export to pdf/i }));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export to PDF failed: The document could not be read. Nothing was exported; try again.');
+    expect(mockExportPdf).not.toHaveBeenCalled();
+  });
+
   test('the export does not force a rebuild when the render root is already loaded', async () => {
     mockFileSelection = adocFile('mainfile-1');
+    mockIndexValue = makeIndex('mainfile-1', '= Doc');
     mockGetFiles.mockReturnValue({ '/path/mainfile-1.adoc': '= Doc' });
 
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="mainfile-1" />);
@@ -560,6 +565,7 @@ describe('ProjectEditorLayout — PDF export', () => {
 describe('ProjectEditorLayout — HTML export', () => {
   test('the Export to HTML action sits beside the PDF one and exports the whole document', async () => {
     mockFileSelection = adocFile('mainfile-1');
+    mockIndexValue = makeIndex('mainfile-1', '= Doc');
     mockGetFiles.mockReturnValue({ '/path/mainfile-1.adoc': '= Doc' });
 
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="mainfile-1" />);
@@ -600,8 +606,10 @@ describe('ProjectEditorLayout — HTML export', () => {
     const rootPath = '/path/mainfile-1.adoc';
     let rootAvailable = false;
     mockGetFiles.mockImplementation((): Record<string, string> => (rootAvailable ? { [rootPath]: '= Doc' } : {}));
+    mockIndexValue = makeIndex('mainfile-1', null);
     mockLoadDocument.mockImplementation(() => {
       rootAvailable = true;
+      mockIndexValue = makeIndex('mainfile-1', '= Doc');
       return Promise.resolve({ unreadable: [], fileListRead: true, filePaths: new Map() });
     });
 
@@ -613,6 +621,21 @@ describe('ProjectEditorLayout — HTML export', () => {
     await waitFor(() => expect(mockExportHtml).toHaveBeenCalledTimes(1));
     expect(mockLoadDocument).toHaveBeenCalled();
     expect(mockExportHtml.mock.calls[0][0].files).toEqual({ [rootPath]: '= Doc' });
+  });
+});
+
+describe('ProjectEditorLayout — an HTML export that fails', () => {
+  test('it says so, and the next one is made', async () => {
+    mockLoadDocument.mockRejectedValueOnce(new Error('boom'));
+    render(<ProjectEditorLayout {...defaultProps} />);
+    const exportNow = () => act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /export to html/i }));
+    });
+    await exportNow();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export to HTML failed: The document could not be read. Nothing was exported; try again.');
+    await exportNow();
+    await waitFor(() => expect(mockExportHtml).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
@@ -739,11 +762,6 @@ describe('ProjectEditorLayout — editor navigation callbacks', () => {
     act(() => { lastEditorProperties().onOpenUrl('https://example.com'); });
     expect(openSpy).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
     openSpy.mockRestore();
-  });
-
-  test('the editor receives the inherited heading-level offset from the index', () => {
-    render(<ProjectEditorLayout {...defaultProps} />);
-    expect(screen.getByTestId('asciidoc-editor')).toHaveAttribute('data-inherited-offset', '3');
   });
 
   test('the file picked from the tree is selected (handleSelectFile)', () => {

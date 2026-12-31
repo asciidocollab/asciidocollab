@@ -178,19 +178,19 @@ function assemblerSeed(attributes: Record<string, string>): Map<string, string> 
  * The files it assembles from are the ones off the app's OWN request, not a second reading of the
  * corpus, and the same request answers a question this harness would otherwise have to assume: the
  * worker layers a THIRD group of attributes between the app defaults and `showtitle` — the scope a
- * file inherits at its include point under a project main file — keyed on a project root. The capture
+ * file inherits at its include point under a project main file — given as its place. The capture
  * requests carry none, so it contributes nothing; a request that ever grew one would make the
  * reference convert with fewer attributes than the app, and that fails here instead.
  *
  * @param document - The corpus document to assemble.
  * @returns The assembled source.
- * @throws {Error} When the app's request for this document names a project root.
+ * @throws {Error} When the app's request for this document names a place.
  */
 export function assembledSourceFor(document: CorpusDocument): string {
   const request = captureRequestFor(document, 0);
-  if (request.rootFileId !== undefined && request.rootFileId !== null) {
+  if (request.place !== undefined) {
     throw new Error(
-      `the app's request for ${document.relativePath} names the project root "${request.rootFileId}", ` +
+      `the app's request for ${document.relativePath} names a place in a main file, ` +
         'so its render seeds an inherited attribute scope that this harness does not reproduce. The ' +
         'reference would be converted with different attributes than the app.',
     );
@@ -201,7 +201,6 @@ export function assembledSourceFor(document: CorpusDocument): string {
   return assembleIncludes(document.relativePath, readFile, {
     showIncludes: true,
     seedAttributes: assemblerSeed(appRenderAttributes()),
-    baseOffset: 0,
     withSourceMap: true,
   }).content;
 }
@@ -398,7 +397,7 @@ export interface ReferenceNormalisationInput {
  * Every pass here corresponds to an enumerated divergence, and none of them is allowed to grow into
  * "ignore whatever differs". They are, in order:
  *
- *   - **strip source provenance** — `data-source-line`/`data-source-file` are the app's scroll-sync
+ *   - **strip source provenance** — the `data-source-*` attributes are the app's scroll-sync
  *     markers, added after conversion. The reference has none. They are asserted exactly by the
  *     previous-engine regression gate, which is where they belong; here they are noise.
  *   - **strip synthetic identifiers** — the app gives an id to blocks the author left unidentified so
@@ -524,7 +523,7 @@ export function normaliseForReferenceComparison(input: ReferenceNormalisationInp
     // Pass: strip source provenance. Removed by name from the element's own attribute list rather
     // than by a literal, so the loop states the rule once: every source-provenance marker goes.
     for (const name of element.getAttributeNames()) {
-      if (name === 'data-source-line' || name === 'data-source-file') element.removeAttribute(name);
+      if (name.startsWith('data-source-')) element.removeAttribute(name);
     }
 
     // Pass: strip synthetic identifiers.

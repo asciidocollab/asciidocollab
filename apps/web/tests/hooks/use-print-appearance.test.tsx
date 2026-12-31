@@ -41,6 +41,15 @@ describe('resolving the Print style appearance', () => {
     expect(result.current.diagnostics[0].location?.path).toBe('theme/x.yml');
   });
 
+  test('a theme that is not there is named, and the page has the default one', () => {
+    const given: { missingTheme?: string } = { missingTheme: 'corp' };
+    const { result, rerender } = renderHook((input: typeof given) => usePrintAppearance({ enabled: true, ...input }), { initialProps: given });
+    expect(result.current.appearance).toBe(defaultAppearance());
+    expect(result.current.diagnostics).toEqual([{ severity: 'warning', code: 'theme-missing', resource: 'corp', message: expect.stringContaining('default theme') }]);
+    rerender({});
+    expect(result.current.diagnostics).toEqual([]);
+  });
+
   test('a value that cannot be read costs its own key, and is reported against its line', () => {
     const { result } = renderHook(() =>
       usePrintAppearance({

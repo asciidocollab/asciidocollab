@@ -88,6 +88,13 @@ describe('POST /agent/v1/projects/:projectId/files/:fileId/edits', () => {
     expect(response.headers['agent-content-trust']).toBe('untrusted');
   });
 
+  it('passes on what helps with a change that would fail again the same way', async () => {
+    const conflict = { index: 0, reason: 'changed' as const, current: null, heldBy: null, hint: 'Ask for the outline again.' };
+    server.stubs.editFile.mockResolvedValue({ success: false, error: new EditConflictError([conflict]) });
+    const response = await edit(BATCH);
+    expect(response.json().conflicts).toEqual([{ index: 0, reason: 'changed', current: null, hint: 'Ask for the outline again.' }]);
+  });
+
   it('takes the version from If-Match when the body names none', async () => {
     server.stubs.editFile.mockResolvedValue({ success: true, value: { kind: 'applied', version: 5, applied: [0], conflicts: [] } });
     const { baseVersion, ...rest } = BATCH;

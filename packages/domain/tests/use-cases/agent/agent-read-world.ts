@@ -1,5 +1,6 @@
 import {
   AgentActivityNews,
+  AgentOutlines,
   AgentAuthorizer,
   AgentClient,
   AgentClientId,
@@ -7,6 +8,7 @@ import {
   AgentGrantId,
   AgentOwnerVerification,
   Asset,
+  CollaborativeDocumentUnavailableError,
   ContentId,
   Document,
   DocumentId,
@@ -19,19 +21,21 @@ import {
   GitRepository,
   GitRepositoryId,
   InstanceAgentSettings,
+  KeptOutlines,
   MimeType,
   Project,
   ProjectAgentPolicy,
   ProjectId,
   ProjectMember,
   ProjectName,
+  ProjectTexts,
   Role,
   Timestamps,
   User,
   UserId,
   YjsStateId,
 } from '../../../src';
-import type { AgentGrantData, AgentInstanceDefaults, AgentReadDependencies, ProjectAgentPolicyChange } from '../../../src';
+import type { AgentGrantData, AgentInstanceDefaults, AgentReadDependencies, CurrentText, ProjectAgentPolicyChange } from '../../../src';
 import { InMemoryAgentClientRepository } from '../../ports/agent/in-memory-agent-client.repository';
 import { InMemoryAgentEditSessionRepository } from '../../ports/agent/in-memory-agent-edit-session.repository';
 import { InMemoryAgentGrantRepository } from '../../ports/agent/in-memory-agent-grant.repository';
@@ -43,6 +47,7 @@ import { InMemoryDocumentRepository } from '../../ports/file-tree/in-memory-docu
 import { InMemoryFileNodeRepository } from '../../ports/file-tree/in-memory-file-node.repository';
 import { InMemoryGitRepositoryRepository } from '../../ports/project/in-memory-git-repository.repository';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
+import { InMemoryProjectRenderConfigRepository } from '../../ports/project/in-memory-project-render-config.repository';
 import { InMemoryProjectRepository } from '../../ports/project/in-memory-project.repository';
 import { InMemoryProjectEventPublisher } from '../../ports/events/in-memory-project-event-publisher';
 import { InMemoryCollaborativeDocumentService } from '../../ports/storage/in-memory-collaborative-document-service';
@@ -100,6 +105,23 @@ export interface ReadWorld {
   readonly users: InMemoryUserRepository;
   /** Whether people must verify their address; off unless a test turns it on. */
   readonly verification: { required: boolean };
+  readonly renderConfigs: InMemoryProjectRenderConfigRepository;
+  /** The states whose texts were asked for to work out an outline, one list for each question. */
+  readonly asked: string[][];
+  /** Has the live side fail when the texts of included files are asked for. */
+  breakTexts(): void;
+  /**
+   * Runs something once while such texts are read.
+   *
+   * @param run - What happens meanwhile.
+   */
+  whileReadingTexts(run: () => Promise<void>): void;
+  /**
+   * Makes outlines that remember nothing, as after a restart.
+   *
+   * @returns The outlines.
+   */
+  outlines(): AgentOutlines;
   /**
    * Adds a text file whose live content collab serves.
    *
@@ -169,8 +191,8 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
   const audit = new InMemoryAuditLogRepository();
   const projects = new InMemoryProjectRepository();
   const fileNodes = new InMemoryFileNodeRepository();
-  const documents = new InMemoryDocumentRepository();
-  const assets = new InMemoryAssetRepository();
+  const documents = new InMemoryDocumentRepository(fileNodes);
+  const assets = new InMemoryAssetRepository(fileNodes);
   const fileStore = new InMemoryProjectFileStore();
   const collaboration = new InMemoryCollaborativeDocumentService(clock);
   const events = new InMemoryProjectEventPublisher();
@@ -242,6 +264,31 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
   const owners = new AgentOwnerVerification(users, verification);
   const authorizer = new AgentAuthorizer({ grants, owners, clients, members, policies, gitRepositories, settings, auditLog: audit, clock });
   const sessions = new InMemoryAgentEditSessionRepository(grants);
+  const asked: string[][] = [];
+  let isBroken = false;
+  let meanwhile: (() => Promise<void>) | null = null;
+  const texts = new ProjectTexts({
+    documents,
+    fileStore,
+    clock,
+    liveTexts: {
+      readTexts: async (projectId, wanted) => {
+        if (isBroken) return { success: false, error: new CollaborativeDocumentUnavailableError() };
+        asked.push([...wanted.keys()]);
+        const run = meanwhile;
+        meanwhile = null;
+        await run?.();
+        const contents = [...wanted.keys()].map((id): [string, CurrentText] => {
+          const content = collaboration.contentOf({ projectId, yjsStateId: YjsStateId.create(id) }) ?? null;
+          return [id, content === null ? { kind: 'none' } : { kind: 'text', token: `now ${content}`, content }];
+        });
+        return { success: true, value: new Map(contents) };
+      },
+    },
+  });
+  const renderConfigs = new InMemoryProjectRenderConfigRepository();
+  const outlines = (): AgentOutlines =>
+    new AgentOutlines({ kept: new KeptOutlines(texts), fileNodes, renderConfigs, renderAttributes: (config) => new Map(Object.entries(config).map(([name, value]) => [name, String(value)])) });
   const dependencies: AgentReadDependencies = {
     authorizer,
     grants,
@@ -251,6 +298,7 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
     assets,
     fileStore,
     collaboration,
+    outlines: outlines(),
     sessions,
     events,
     activityNews: new AgentActivityNews(),
@@ -293,6 +341,11 @@ export async function readWorld(setup: ReadWorldSetup = {}): Promise<ReadWorld> 
     clock,
     gitRepositories,
     projects,
+    renderConfigs,
+    asked,
+    breakTexts: () => { isBroken = true; },
+    whileReadingTexts: (run) => { meanwhile = run; },
+    outlines,
     async textFile(projectId, path, content, seq) {
       const file = await node(projectId, path, seq);
       const yjsStateId = YjsStateId.create(uuid(seq + 1));

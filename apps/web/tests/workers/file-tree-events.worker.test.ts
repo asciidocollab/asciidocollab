@@ -99,6 +99,122 @@ describe('the events worker, per project', () => {
   });
 });
 
+/** The server refuses the newest stream. */
+function refuse(): void {
+  const source = FakeEventSource.opened.at(-1);
+  source?.close();
+  source?.dispatchEvent(new Event('error'));
+}
+
+describe('the events worker, once the server has refused the stream of a project', () => {
+  const ACCESS = `${API}/api/projects/p1/render-config`;
+  const listen = { type: 'subscribe', projectId: 'p1', apiBase: API };
+  const lost = { type: 'reconnect', projectId: 'p1' };
+  const connected = { type: 'sse-connected', projectId: 'p1' };
+  const askForAccess = jest.fn<Promise<{ ok: boolean; status: number }>, [string, RequestInit]>();
+
+  beforeEach(() => {
+    askForAccess.mockReset().mockResolvedValue({ ok: true, status: 200 });
+    provide('fetch', askForAccess);
+  });
+
+  function openTab(): FakePort {
+    const tab = connectTab();
+    tab.send(listen);
+    return tab;
+  }
+
+  it('opens it again, with waits that grow until it was open once', async () => {
+    openTab();
+    refuse();
+    for (const wait of [30_000, 60_000, 120_000, 300_000, 300_000]) {
+      const { length } = FakeEventSource.opened;
+      await jest.advanceTimersByTimeAsync(wait - 1);
+      expect(FakeEventSource.opened).toHaveLength(length);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(FakeEventSource.opened).toHaveLength(length + 1);
+      refuse();
+    }
+    await jest.advanceTimersByTimeAsync(300_000);
+    FakeEventSource.opened.at(-1)?.dispatchEvent(new Event('open'));
+    refuse();
+    askForAccess.mockClear();
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(askForAccess.mock.calls).toEqual([[ACCESS, expect.objectContaining({ credentials: 'include' })]]);
+    expect(FakeEventSource.opened).toHaveLength(8);
+  });
+
+  it.each([429, 500])('waits longer after the answer %i, and opens nothing before', async (status) => {
+    openTab();
+    refuse();
+    askForAccess.mockResolvedValueOnce({ ok: false, status });
+    await jest.advanceTimersByTimeAsync(89_999);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(2);
+  });
+
+  it('waits longer when the question gets no answer', async () => {
+    openTab();
+    refuse();
+    askForAccess.mockImplementationOnce((_url, { signal }) => new Promise((_, fail) => {
+      signal?.addEventListener('abort', () => fail(new Error('aborted')));
+    }));
+    await jest.advanceTimersByTimeAsync(30_000 + 20_000 + 59_999);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(2);
+  });
+
+  it.each([401, 403, 404])('stops after the answer %i, until another tab listens', async (status) => {
+    const first = openTab();
+    refuse();
+    askForAccess.mockResolvedValue({ ok: false, status });
+    await jest.advanceTimersByTimeAsync(3_600_000);
+    expect(askForAccess).toHaveBeenCalledTimes(1);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    const second = openTab();
+    expect(FakeEventSource.opened).toHaveLength(2);
+    FakeEventSource.opened[1].dispatchEvent(new Event('open'));
+    expect(first.received).toEqual([lost, connected]);
+    expect(second.received).toEqual([lost, connected]);
+  });
+
+  it('starts with the shortest wait for a tab that comes after it had stopped', async () => {
+    openTab();
+    refuse();
+    askForAccess.mockResolvedValueOnce({ ok: false, status: 500 }).mockResolvedValueOnce({ ok: false, status: 401 });
+    await jest.advanceTimersByTimeAsync(90_000);
+    expect(askForAccess).toHaveBeenCalledTimes(2);
+    openTab();
+    refuse();
+    askForAccess.mockResolvedValue({ ok: true, status: 200 });
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(FakeEventSource.opened).toHaveLength(3);
+  });
+
+  it('opens nothing when the last tab leaves while the question is on its way', async () => {
+    const tab = openTab();
+    refuse();
+    askForAccess.mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ ok: true, status: 200 }), 100);
+    }));
+    await jest.advanceTimersByTimeAsync(30_000);
+    tab.send({ type: 'unsubscribe', projectId: 'p1' });
+    await jest.advanceTimersByTimeAsync(3_600_000);
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it('tells a tab that comes later whether the stream is open, and a tab only once', () => {
+    openTab();
+    FakeEventSource.opened[0].dispatchEvent(new Event('open'));
+    const later = openTab();
+    later.send(listen);
+    expect(later.received).toEqual([connected]);
+  });
+});
+
 describe('the events worker, for the agents of every project', () => {
   const change = { projectId: 'p1', agents: { policyMode: 'SUGGEST_ONLY', activeUntil: [null] } };
 

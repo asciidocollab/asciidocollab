@@ -1,3 +1,4 @@
+import { projectOf } from '../../../../lib/codemirror/helpers/project-of';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -161,19 +162,14 @@ jest.mock('@/hooks/use-collab-document', () => ({
 }));
 jest.mock('@/hooks/use-project-presence', () => ({ useProjectPresence: () => new Map() }));
 const projectIndex = {
-  activeFileId: 'f1',
-  symbols: [],
+  ...projectOf({ f1: '' }),
   pathOf: (id: string) => `/${id}.adoc`,
   lineOf: (_fileId: string, offset: number) => offset + 1,
-  inheritedOffset: () => 0,
-  gatingAttributes: () => new Map(),
-  regionStart: () => new Map(),
-  inheritedAttributes: () => new Map<string, string>(),
 };
 jest.mock('@/hooks/use-project-symbol-index', () => ({
   useProjectSymbolIndex: () => ({
     index: projectIndex, getIndex: () => projectIndex, getFiles: () => ({}), refresh: jest.fn(),
-    resolvedScopeOf: () => new Map<string, string>(), fileIdForPath: () => null, reachableDocVersion: 0,
+    reachableDocVersion: 0,
   }),
 }));
 jest.mock('@/hooks/use-file-selection', () => ({

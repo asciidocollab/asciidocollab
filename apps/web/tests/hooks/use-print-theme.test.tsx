@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { usePrintTheme } from '@/hooks/use-print-theme';
+import { headerOf } from '@/lib/pdf/document-theme';
 
 const FILES = {
   'main.adoc': '= Document\n',
@@ -12,7 +13,7 @@ interface PrintThemeProperties {
 }
 
 function renderPrintTheme(files: PrintThemeProperties['files'], declared = 'theme/brand-theme.yml') {
-  return renderHook((props: PrintThemeProperties) => usePrintTheme(props.files, declared), { initialProps: { files } });
+  return renderHook((props: PrintThemeProperties) => usePrintTheme(props.files, headerOf(new Map(declared === undefined ? [] : [['pdf-theme', declared]]))), { initialProps: { files } });
 }
 
 describe('the theme of the Print preview', () => {
@@ -32,6 +33,21 @@ describe('the theme of the Print preview', () => {
 
   test('is nothing when the project has no theme', () => {
     expect(renderPrintTheme({ 'main.adoc': '' }, '').result.current).toEqual({});
+  });
+
+  test('is an empty theme as well', () => {
+    expect(renderPrintTheme({ 'a-theme.yml': '' }, '').result.current).toMatchObject({ themePath: 'a-theme.yml', themeText: '' });
+  });
+
+  test('names one that the project does not have, once its files are known', () => {
+    const header = headerOf(new Map([['pdf-theme', 'theme/gone-theme.yml']]));
+    const { result, rerender } = renderHook(({ paths }: { paths?: readonly string[] }) => usePrintTheme(FILES, header, paths), { initialProps: {} });
+    expect(result.current).toEqual({});
+    rerender({ paths: Object.keys(FILES) });
+    expect(result.current).toEqual({ missingTheme: 'theme/gone-theme.yml' });
+    // It is there, and its text is still to come.
+    rerender({ paths: ['theme/gone-theme.yml'] });
+    expect(result.current).toEqual({});
   });
 
   test('stays the same object while only the document is typed', () => {

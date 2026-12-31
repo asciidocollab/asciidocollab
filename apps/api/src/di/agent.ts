@@ -7,6 +7,7 @@ import {
   AddressReviewItem,
   AgentAuthorizer,
   AgentOwnerVerification,
+  AgentOutlines,
   AgentPolicyGitFallback,
   ApprovePendingAction,
   ApproveAgentClientUseCase,
@@ -26,6 +27,8 @@ import {
   GetInstanceAgentSettingsUseCase,
   InstanceAgentSettings,
   IssueAgentTokensUseCase,
+  KeptOutlines,
+  ProjectTexts,
   ListAgentClientsUseCase,
   ListConsentableProjectsUseCase,
   ListOwnAgentGrantsUseCase,
@@ -134,6 +137,7 @@ import type {
   ProjectGitAccess,
   CollaborativeContentEditor,
   CollaborativeContentReader,
+  CollaborativeTextReader,
   GitOperation,
   ProjectRenderConfigRepository,
   UploadContentChecks,
@@ -198,6 +202,7 @@ import {
   SignedAgentConsentRequests,
   SystemClock,
 } from '@asciidocollab/infrastructure';
+import { renderAttributesOf } from '../lib/render-attributes';
 import { FailedAuthenticationLimiter } from '../plugins/agent-rate-limit';
 import { backgroundLogger } from '../lib/request-logger';
 import { collabClientConfig } from './stores';
@@ -499,7 +504,7 @@ export interface CreateAgentContainerInput {
   /** Live documents' stored state, removed with a deleted file. */
   readonly yjsStateStore: YjsStateStore;
   /** Rewrites references to a moved file in open documents. */
-  readonly contentEditor: CollaborativeContentEditor & CollaborativeContentReader;
+  readonly contentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader;
   /** The project-wide render options, for references to images. */
   readonly renderConfigs: ProjectRenderConfigRepository;
   /** The content checks every binary upload passes. */
@@ -626,6 +631,12 @@ export function createAgentContainer(input: CreateAgentContainerInput): AgentCon
     assets: input.assets,
     fileStore: input.fileStore,
     collaboration,
+    outlines: new AgentOutlines({
+      kept: new KeptOutlines(new ProjectTexts({ documents: input.documents, liveTexts: collaboration, fileStore: input.fileStore, clock })),
+      fileNodes: input.fileNodes,
+      renderConfigs: input.renderConfigs,
+      renderAttributes: renderAttributesOf,
+    }),
     sessions,
     events: input.events,
     activityNews: new AgentActivityNews(),

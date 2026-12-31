@@ -1,9 +1,13 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { YjsStateStore } from '@asciidocollab/domain';
+import type { FileStamp, YjsStateStore } from '@asciidocollab/domain';
 import { ProjectId, YjsStateId } from '@asciidocollab/domain';
 import { removeTree } from './remove-tree';
+import { stampOfFile } from './stamp-of-file';
 import { writeFileAtomically } from './write-file-atomically';
+
+/** The folder within a project's own that holds its states. */
+export const COLLAB_DIRECTORY = '.collab';
 
 /** Filesystem implementation of YjsStateStore. States stored under storageRoot/<projectId>/.collab/<yjsStateId>. */
 export class FilesystemYjsStateStore implements YjsStateStore {
@@ -11,7 +15,7 @@ export class FilesystemYjsStateStore implements YjsStateStore {
   constructor(private readonly storageRoot: string) {}
 
   private collabDirectory(projectId: ProjectId): string {
-    return path.join(this.storageRoot, projectId.value, '.collab');
+    return path.join(this.storageRoot, projectId.value, COLLAB_DIRECTORY);
   }
 
   private statePath(projectId: ProjectId, yjsStateId: YjsStateId): string {
@@ -23,6 +27,16 @@ export class FilesystemYjsStateStore implements YjsStateStore {
     const statePath = this.statePath(projectId, yjsStateId);
     try {
       return await readFile(statePath);
+    } catch (error: unknown) {
+      if (isEnoent(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Tells which state is stored without reading it, returning null if none exists. */
+  async stamp(projectId: ProjectId, yjsStateId: YjsStateId): Promise<FileStamp | null> {
+    try {
+      return await stampOfFile(this.statePath(projectId, yjsStateId));
     } catch (error: unknown) {
       if (isEnoent(error)) return null;
       throw error;

@@ -40,6 +40,7 @@ export { ApplyOutcomeUnknownError } from './content/apply-outcome-unknown';
 export { TextChangedError } from './content/text-changed';
 export { DeadlineExceededError } from './content/deadline-exceeded';
 export { BaseVersionRequiredError } from './content/base-version-required';
+export { RenameInterruptedError } from './content/rename-interrupted';
 export { StaleVersionError } from './content/stale-version';
 export { UnsupportedMediaTypeError } from './content/unsupported-media-type';
 export { UploadTooLargeError } from './content/upload-too-large';

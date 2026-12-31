@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import type { Diagnostic } from '@codemirror/lint';
+import { documentReading } from '../document-reading';
 import { extractProseSegments, type ProseSegment } from '../prose-segments';
 import { isReportableLint, lintToDiagnostic, type GrammarDiagnostic } from './lint-to-diagnostic';
 import type { HarperWorkerClient, SegmentLints } from './harper-worker-client';
@@ -105,7 +106,7 @@ export function harperLintSource(
   return async (view: EditorView): Promise<Diagnostic[]> => {
     const tree = syntaxTree(view.state);
     const text = view.state.doc.toString();
-    const segments = extractProseSegments(tree, text, deps.getDefinedAttributeNames?.());
+    const segments = extractProseSegments(tree, text, documentReading(view.state), deps.getDefinedAttributeNames?.());
     if (segments.length === 0) return [];
 
     // The lint id is the segment's index into the list; buildGrammarDiagnostics maps results back by

@@ -54,6 +54,53 @@ describe('ChangeNotifierExtension', () => {
     expect(JSON.parse(init.body)).toEqual({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID });
   });
 
+  it('notifies two seconds after the first change at the latest when somebody never pauses, and starts to count anew', async () => {
+    const fetchFunction = okFetch();
+    const extension = makeExtension(fetchFunction, 400);
+    const sent: number[] = [];
+    for (let at = 0; at < 6000; at += 100) {
+      await extension.onChange(changePayload());
+      jest.advanceTimersByTime(100);
+      if (fetchFunction.mock.calls.length > sent.length) sent.push(at + 100);
+    }
+    expect(sent).toEqual([2000, 4000, 6000]);
+    jest.advanceTimersByTime(10_000);
+    expect(fetchFunction).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends one notify after a pause and none for the longest wait', async () => {
+    const fetchFunction = okFetch();
+    const extension = makeExtension(fetchFunction, 400);
+    await extension.onChange(changePayload());
+    jest.advanceTimersByTime(300);
+    await extension.onChange(changePayload());
+    jest.advanceTimersByTime(399);
+    expect(fetchFunction).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(10_000);
+    expect(fetchFunction).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the longest wait of each room by itself', async () => {
+    const fetchFunction = okFetch();
+    const extension = makeExtension(fetchFunction, 5000);
+    await extension.onChange(changePayload());
+    jest.advanceTimersByTime(1000);
+    await extension.onChange(changePayload(`${PROJECT_ID}/550e8400-e29b-41d4-a716-446655440003`));
+    jest.advanceTimersByTime(1000);
+    expect(fetchFunction).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    expect(fetchFunction).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends nothing any more once the server stops, also not for the longest wait', async () => {
+    const fetchFunction = okFetch();
+    const extension = makeExtension(fetchFunction, 5000);
+    await extension.onChange(changePayload());
+    await extension.onDestroy();
+    jest.advanceTimersByTime(60_000);
+    expect(fetchFunction).not.toHaveBeenCalled();
+  });
+
   it('coalesces a burst of changes into a single notify per room', async () => {
     const fetchFunction = okFetch();
     const extension = makeExtension(fetchFunction);

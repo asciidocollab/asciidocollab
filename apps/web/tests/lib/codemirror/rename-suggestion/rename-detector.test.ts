@@ -1,9 +1,11 @@
 import { EditorState } from '@codemirror/state';
-import { definitionAtCursor } from '@/lib/codemirror/rename-suggestion/rename-detector';
-import {
-  inheritedAttributesField,
-  setInheritedAttributesEffect,
-} from '@/lib/codemirror/inherited-attributes-field';
+import { definitionAtCursor, definesInRange, nameInLine } from '@/lib/codemirror/rename-suggestion/rename-detector';
+import { projectIndexFacet } from '@/lib/codemirror/document-reading';
+import { projectOf } from '../helpers/project-of';
+import { readingOf } from '../helpers/reading-of';
+import { workInOneGo } from '../../../helpers/work-in-one-go';
+
+workInOneGo();
 
 /** Build a state whose cursor sits at the first occurrence of `caret` inside `doc` (caret stripped). */
 function stateWithCaret(document: string): EditorState {
@@ -13,13 +15,11 @@ function stateWithCaret(document: string): EditorState {
   return EditorState.create({ doc: text, selection: { anchor: at } });
 }
 
-/** Like {@link stateWithCaret} but with the rename seed field installed and populated (inherited attrs). */
-function stateWithSeed(document: string, seed: Map<string, string>): EditorState {
-  const at = document.indexOf('|');
-  if (at === -1) throw new Error('test doc must contain a | caret marker');
-  const text = document.slice(0, at) + document.slice(at + 1);
-  const base = EditorState.create({ doc: text, selection: { anchor: at }, extensions: [inheritedAttributesField] });
-  return base.update({ effects: setInheritedAttributesEffect.of(seed) }).state;
+/** Like {@link stateWithCaret}, for a file that a book includes below some lines. */
+function stateInBook(lines: string, document: string): EditorState {
+  const text = document.replaceAll('|', '');
+  const index = projectOf({ 'book.adoc': `${lines}\n\ninclude::open.adoc[]\n`, 'open.adoc': text }, { open: 'open.adoc' });
+  return EditorState.create({ doc: text, selection: { anchor: document.indexOf('|') }, extensions: projectIndexFacet.of(() => index) });
 }
 
 describe('definitionAtCursor', () => {
@@ -79,6 +79,21 @@ describe('definitionAtCursor', () => {
     expect(definitionAtCursor(stateWithCaret('See <<install-|guide>>.\n'))).toBeNull();
   });
 
+  test('detects a counter with the cursor on its name', () => {
+    expect(definitionAtCursor(stateWithCaret('Step {counter:st|ep}.\n'))).toEqual({ kind: 'attribute', name: 'step', range: { from: 5, to: 19 } });
+    expect(definitionAtCursor(stateWithCaret('Step {coun|ter:step}.\n'))).toBeNull();
+  });
+
+  test.each([
+    ['right below a line of text', 'Text.\n:na|me: x\n'], ['in a listing', '----\n:na|me: x\n----\n'], ['in a comment', '// {set:na|me:x}\n'], ['in a listing that shows it', '----\n{set:na|me:x}\n----\n'],
+  ])('returns null for what looks like a definition %s', (_, document) => {
+    expect(definitionAtCursor(stateWithCaret(document))).toBeNull();
+  });
+
+  test('gives the name as it is written', () => {
+    expect(definitionAtCursor(stateWithCaret(':Product|Name!:\n'))).toEqual({ kind: 'attribute', name: 'ProductName', range: { from: 0, to: 14 } });
+  });
+
   test('returns null when the cursor is not on any symbol', () => {
     expect(definitionAtCursor(stateWithCaret('Just some | prose here.\n'))).toBeNull();
   });
@@ -122,21 +137,76 @@ describe('definitionAtCursor', () => {
     expect(definitionAtCursor(stateWithCaret(':sectids!:\n\n== Install |Guide\n'))).toBeNull();
   });
 
-  test('derives the heading id with an idprefix/idseparator INHERITED from the seed (parent-set)', () => {
-    // The open buffer sets neither attribute; they come from an including parent via the seed. The
-    // derived id must match what the server (seeded the same way) and preview produce — not the
-    // default `_install_guide` — so the rename targets the correct cross-document id.
-    const seed = new Map([['idprefix', 'sect_'], ['idseparator', '-']]);
-    const result = definitionAtCursor(stateWithSeed('== Install |Guide\n', seed));
+  test('derives the heading id with an idprefix and idseparator that a file around it sets', () => {
+    // As the server and the preview have it, so that the rename finds the links to it.
+    const result = definitionAtCursor(stateInBook(':idprefix: sect_\n:idseparator: -', '== Install |Guide\n'));
     expect(result).toMatchObject({ kind: 'heading', name: 'sect_install-guide' });
+  });
+
+  test('names a title by the number its id gets behind one with the same text in another file', () => {
+    expect(definitionAtCursor(stateInBook('= Book\n\n== Install Guide', '== Install |Guide\n'))).toMatchObject({ kind: 'heading', name: '_install_guide_2' });
+  });
+
+  test('offers no heading rename for a title in a cell of a table', () => {
+    const table = '|===\na|text\n\n== Install Guide\n|===\n';
+    expect(definitionAtCursor(EditorState.create({ doc: table, selection: { anchor: table.indexOf('Guide') } }))).toBeNull();
   });
 });
 
-describe('definitionAtCursor on Markdown and two-line titles', () => {
+describe('definitionAtCursor on Markdown and two-line titles and one a conditional holds', () => {
   test.each([
     ['## Set|up\n', '_setup', { from: 0, to: 8 }],
     ['Set|up\n-----\n', '_setup', { from: 0, to: 5 }],
+    ['ifdef::draft[== Set|up]\n', '_setup', { from: 0, to: 22 }],
   ])('names the section of %j', (document, name, range) => {
     expect(definitionAtCursor(stateWithCaret(document))).toEqual({ kind: 'heading', name, range });
+  });
+});
+
+const defines = (document: string, from: number, to: number, kind: 'attribute' | 'anchor' | 'heading', name: string) =>
+  definesInRange(EditorState.create({ doc: document }), { from, to }, kind, name);
+
+describe('definesInRange', () => {
+  test('finds a definition of each kind, wherever the cursor is', () => {
+    expect(defines('Text.\n\n:edition: 3\n', 7, 16, 'attribute', 'edition')).toBe(true);
+    expect(defines('{set:edition:3}\n', 0, 15, 'attribute', 'edition')).toBe(true);
+    expect(defines('Text.\n\n== Edition\n', 7, 17, 'heading', '_edition')).toBe(true);
+    expect(defines('Text.\n', 0, 40, 'attribute', 'edition')).toBe(false);
+  });
+
+  test('looks past a neighbour before the definition and a line inserted there', () => {
+    expect(defines('[[first]][[intro]]\n', 9, 18, 'anchor', 'intro')).toBe(true);
+    expect(defines('[[first]][[intro]]\n', 9, 18, 'anchor', 'first')).toBe(false);
+    expect(defines(':other: x\n:edition: 3\n', 0, 19, 'attribute', 'edition')).toBe(true);
+  });
+
+  test('compares attribute names in any letter case, and anchors exactly', () => {
+    expect(defines(':Edition: 3\n', 0, 9, 'attribute', 'edition')).toBe(true);
+    expect(defines('[[Intro]]\n', 0, 9, 'anchor', 'intro')).toBe(false);
+  });
+});
+
+describe('nameInLine', () => {
+  const text = 'See {set:edition:2} and [[first]]here, [[second]]there.\nPlain text.';
+  const { doc } = EditorState.create({ doc: text });
+
+  test('passes over a definition of another kind', () => {
+    expect(nameInLine(doc, null, 0, 'anchor')).toBe('first');
+  });
+
+  test('takes the definition that the given place touches, or else the next one', () => {
+    expect(nameInLine(doc, null, text.indexOf('here'), 'anchor')).toBe('first');
+    expect(nameInLine(doc, null, text.indexOf('ere,'), 'anchor')).toBe('second');
+  });
+
+  test('takes an attribute from what the text is read as', () => {
+    expect(nameInLine(doc, readingOf(text), 0, 'attribute')).toBe('edition');
+    expect(nameInLine(doc, readingOf(text), text.indexOf('first'), 'attribute')).toBeNull();
+    expect(nameInLine(doc, null, 0, 'attribute')).toBeNull();
+  });
+
+  test('finds nothing in a line without a definition, or behind the last one', () => {
+    expect(nameInLine(doc, null, text.indexOf('Plain'), 'anchor')).toBeNull();
+    expect(nameInLine(doc, null, text.indexOf('here.'), 'anchor')).toBeNull();
   });
 });

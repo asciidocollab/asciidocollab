@@ -2,51 +2,33 @@ import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
-import { CollaborativeContentEditor, ContentReplacement } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
-import { resolveFileContent, liveContentDeps, type ResolvedFileContent } from './live-content';
-import { projectInheritedAttributes } from './project-inherited-attributes';
-import { projectRenderOptions, type RenderAttributesOf } from './project-render-options';
+import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
+import type { LiveContentDeps, ScannedFile } from './live-content';
+import { scanProject, type ProjectIds, type ProjectScanDeps } from './project-ids';
+import { asksForRender, BY_HAND, judgeRename, PageNotes, TOO_LARGE, type Verdict } from './rename-check';
+import { aboutId, type ProjectQuestion } from './project-question';
+import type { RenderAttributesOf } from './project-render-options';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 import { stripLeadingSlash } from '../file-tree/reference-rewrite';
-import { definitionSymbols, restoreLineEndings } from '@asciidocollab/asciidoc-core';
-import { dedupeReplacements } from './content-replacements';
+import { differsByRender, placesOfAttributes, type FoundUse, type Place } from '@asciidocollab/asciidoc-core';
+import { applyEdits, FileToRewrite, RewriteFileDeps, goneWarning, rewriteFile } from './rewrite-file';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { Logger } from '../../ports/observability/logger';
 import { RequestContext } from '../../types/request-context';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
 import { AUDIT_SYMBOL_RENAMED } from '../../audit-actions';
-import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
+import type { TextEdit } from '../../text/carry-over';
 import { ValidationError } from '../../errors/common/validation-error';
+import { RenameInterruptedError } from '../../errors/content/rename-interrupted';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
-import { FileNode } from '../../entities/file-node';
 import { RenamableSymbolKind, isValidNewName } from './rename-symbol-validation';
-import {
-  Edit,
-  applyEdits,
-  computeEdits,
-  extractSymbols,
-  hasConflictingDefinition,
-  nameMatcher,
-} from './rename-symbol-rewrite';
+import { anchorNames, attributeNames, isNamed, NAMES_ATTRIBUTE, ownDefinitions, placesOfEdits, usesAttribute, xrefAnchorId, type NamesInFile } from './rename-symbol-rewrite';
 
 export type { RenamableSymbolKind } from './rename-symbol-validation';
-
-/**
- * Collapse a file's offset edits into the literal find→replace pairs the
- * collaborative editor applies. Every occurrence of an old symbol maps to the
- * same replacement, so deduping by `find` keeps the set minimal; the full
- * delimited slice (`[[intro]]`, `:intro:`, `<<intro,here>>`, `{intro}`) is used
- * as the find so the literal match stays specific to the symbol.
- */
-function toReplacements(content: string, edits: Edit[]): ContentReplacement[] {
-  return dedupeReplacements(edits.map((edit) => ({ find: content.slice(edit.from, edit.to), replace: edit.replacement })));
-}
 
 /** Each kind of symbol as the refusal of a taken name calls it, with its article. */
 const SYMBOL_WITH_ARTICLE: Record<RenamableSymbolKind, string> = {
@@ -54,11 +36,8 @@ const SYMBOL_WITH_ARTICLE: Record<RenamableSymbolKind, string> = {
   attribute: 'an attribute',
 };
 
-/** A file of the project as the scan read it. */
-interface ScannedFile extends ResolvedFileContent {
-  /** The file's node in the project tree. */
-  readonly node: FileNode;
-}
+/** How many lines are read at most for the pages before a rename, and for those after it: a large book is read for the page and for the PDF. */
+const MOST_LINES_COMPARED = 2_500_000;
 
 /** Input for {@link RenameSymbolUseCase}. */
 export interface RenameSymbolInput {
@@ -86,6 +65,18 @@ export interface RenameSymbolInput {
    * of being off by one for headings. Defaults to false. Ignored outside `definitionAlreadyRenamed`.
    */
   renamedDefinitionIsSection?: boolean;
+  /**
+   * In `definitionAlreadyRenamed` mode, the id of the file whose title was retyped. Of two titles there with the old text
+   * the first had the id, so when that one was retyped the references in the file go along. Only compared.
+   */
+  renamedDefinitionFileId?: string;
+  /**
+   * Set where this repeats a rename that has reached only some files, or takes one back. What the page shows in between is
+   * no measure for either, so that nothing is compared. A repeat finds both names defined, by what was renamed before.
+   */
+  continues?: 'repeat' | 'undo';
+  /** The question that the same rename was answered with, to which the user has said yes. */
+  confirmed?: string;
 }
 
 /** Outcome of a successful rename. */
@@ -96,6 +87,54 @@ export interface RenameSymbolOutcome {
   updatedReferences: number;
   /** Any occurrences that could not be safely rewritten (best-effort). */
   warnings: string[];
+  /** What the user has to say yes to first. Nothing is written then. */
+  question?: string;
+}
+
+/** What the uses of a file say of the rename of an attribute. They are not kept: a book can have hundreds of thousands. */
+interface AttributesInFile {
+  /** The places that have the new name. */
+  readonly taken: readonly FoundUse[];
+  /** Whether the old name gets a value, or has one. */
+  readonly hasValue: boolean;
+  readonly asksForRender: boolean;
+}
+
+/** Looks through uses for what a rename has to know of them. */
+const attributesIn = (uses: readonly FoundUse[], oldName: string, newName: string): AttributesInFile => ({
+  // A name that changes in its case alone is not another one.
+  taken: isNamed(oldName)(newName) ? [] : uses.filter(usesAttribute(newName)),
+  hasValue: uses.filter(usesAttribute(oldName)).some(({ kind, value, isSetInPdf }) => kind === 'definition' || isSetInPdf === true || typeof value === 'string'),
+  asksForRender: uses.some((use) => asksForRender(use)),
+});
+
+/** A file with the names a rename is about. */
+interface FileOfRename {
+  readonly file: ScannedFile;
+  readonly names: NamesInFile;
+  readonly attributes: AttributesInFile;
+}
+
+/** What a rename has to know of a project. */
+function questionOf({ symbolKind, oldName, newName }: RenameSymbolInput, notes: PageNotes | null): ProjectQuestion {
+  if (symbolKind === 'anchor') return { ids: [oldName, newName].map((name) => aboutId(name, (target) => xrefAnchorId(target) === oldName)) };
+  const isMeant = (name: string): boolean => isNamed(oldName)(name) || isNamed(newName)(name);
+  return {
+    uses: {
+      isAsked: (use) => (NAMES_ATTRIBUTE.has(use.kind) && isMeant(use.name)) || asksForRender(use),
+      placesIn: placesOfAttributes((name) => isMeant(name) || differsByRender(name)),
+    },
+    ...(notes && { keepOfBook: notes.keepUses }),
+  };
+}
+
+/** What has the old name of an attribute after its rename, as a rename changes only documents. */
+function leftBehind(projectIds: ProjectIds, oldName: string): string[] {
+  const others = [...projectIds.usesInOthers].filter(([, uses]) => uses.some(usesAttribute(oldName)));
+  return [
+    ...(projectIds.renderOptions.has(oldName.toLowerCase()) ? [`The project's settings still set "${oldName}".`] : []),
+    ...others.map(([fileId]) => `${projectIds.pathOf(fileId)} uses {${oldName}} as well and was not changed.`),
+  ];
 }
 
 /**
@@ -109,11 +148,12 @@ export interface RenameSymbolOutcome {
  * be a project editor or owner. To avoid silently merging two distinct symbols,
  * the rename is refused when `newName` is already defined elsewhere (
  * warn before breaking). Each file's edits are computed first and only applied
- * once the whole project has been scanned and found conflict-free.
+ * once the whole project has been scanned and found conflict-free, and once the page and the
+ * PDF of an attribute rename were compared with those before it.
  *
  * This file is a thin orchestrator: new-name validation lives in
- * `rename-symbol-validation`, and the scan/apply/conflict text logic in
- * `rename-symbol-rewrite`; RBAC, persistence and audit logging stay here.
+ * `rename-symbol-validation`, the scan/apply/conflict text logic in
+ * `rename-symbol-rewrite`, and the comparison of the pages in `rename-check`; RBAC, persistence and audit logging stay here.
  */
 export class RenameSymbolUseCase {
   /** Initializes the use case with the repositories, file store and audit log it needs. */
@@ -129,9 +169,9 @@ export class RenameSymbolUseCase {
     // When `collaborativeContentReader` is also supplied, the SCAN reads that file's live Yjs
     // content (what the editor shows) instead of the possibly-stale file store, so a symbol the
     // user just typed but has not saved is found and renamed.
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the project repository, read only for the configured main file id. When supplied and
     // a main file is set, section ids are derived with the id-generation attributes each file
     // inherits from its ancestors (`idprefix`/`idseparator`/`sectids`), so the scan and its merge
@@ -172,7 +212,7 @@ export class RenameSymbolUseCase {
       return { success: false, error: new PermissionDeniedError() };
     }
 
-    const { symbolKind, oldName, newName, definitionAlreadyRenamed = false, renamedDefinitionIsSection = false } = input;
+    const { symbolKind, oldName, newName, definitionAlreadyRenamed = false, renamedDefinitionIsSection = false, renamedDefinitionFileId, continues, confirmed } = input;
     if (!isValidNewName(symbolKind, newName)) {
       return { success: false, error: new ValidationError(`Invalid ${symbolKind} name: "${newName}"`) };
     }
@@ -182,128 +222,85 @@ export class RenameSymbolUseCase {
     }
 
     const nodes = await this.fileNodeRepo.findByProjectId(projectId);
-    const documents = nodes
-      .filter((node) => node.type.value === 'file' && isAsciiDocumentFileName(node.name))
-      .toSorted((a, b) => a.path.value.localeCompare(b.path.value));
 
-    const matchesNew = nameMatcher(symbolKind, newName);
-    const matchesOld = nameMatcher(symbolKind, oldName);
-
-    // First pass: scan every document, detect any conflicting definition of the
-    // new name, and stage the edits for files that reference/define the old name.
-    // Content is read LIVE for files open in a collab room (see resolveFileContent),
+    // First pass: scan every document, count the definitions of both names, and find the places of the old one.
+    // Content is read LIVE for files open in a collab room (see resolveFileContents),
     // so a symbol typed in the editor but not yet saved is still found.
-    const staged: Array<ScannedFile & { edits: Edit[] }> = [];
-    let conflictingNewDefinition = false;
-    let oldStillDefined = false;
-    let newNameDefinitions = 0;
+    const contentDeps = this.contentDeps();
+    // The search reads the page of before, unless the author has changed the definition already.
+    const notes = symbolKind === 'attribute' && continues === undefined && !definitionAlreadyRenamed ? new PageNotes(input) : null;
+    const { scanned, projectIds } = await scanProject(contentDeps, projectId, nodes.toSorted((a, b) => a.path.value.localeCompare(b.path.value)), questionOf(input, notes));
+    const find = async (fileId: string, content: string): Promise<Omit<FileOfRename, 'file'>> => {
+      const ids = projectIds.with(fileId, content);
+      const uses = symbolKind === 'attribute' ? await ids.usesIn(fileId) : [];
+      const names = symbolKind === 'attribute'
+        ? attributeNames(content, uses, oldName, newName)
+        : anchorNames(content, await ids.idsIn(fileId), oldName, newName, definitionAlreadyRenamed && fileId === renamedDefinitionFileId);
+      return { names: { ...names, edits: await ids.withUnderlines(fileId, names.edits) }, attributes: attributesIn(uses, oldName, newName) };
+    };
+    const files: FileOfRename[] = [];
+    for (const file of scanned) files.push({ file, ...(await find(file.node.id.value, file.content)) });
+    if (projectIds.unread.size > 0) return { success: false, error: new ValidationError(TOO_LARGE.text) };
 
-    // Preload every document's content once: the include-graph inheritance walk needs the whole
-    // project's content in hand, and the scan below reads the same snapshot — the same files this scan
-    // always read, gathered up front so the rewrite pass can reuse them.
-    const contentDeps = this.contentDeps(); // build once; reused for every file in the scan
-    const scanned: ScannedFile[] = [];
-    for (const node of documents) {
-      const resolved = await resolveFileContent(contentDeps, projectId, node);
-      if (!resolved) continue;
-      scanned.push({ node, ...resolved });
-    }
-
-    // Attributes each file inherits from the documents that include it, so a section id derived below
-    // reflects an `idprefix`/`idseparator`/`sectids` a parent set above the include — the scan and its
-    // merge guard then see the same ids the preview renders.
-    const inherited = projectInheritedAttributes(
-      scanned.map(({ node, content }) => ({ fileId: node.id.value, path: stripLeadingSlash(node.path.value), content })),
-      await this.mainFileId(projectId),
-      await projectRenderOptions(this.renderConfigRepo, this.renderAttributes, projectId),
-    );
-
-    for (const { node, content, original, document } of scanned) {
-      const symbols = extractSymbols(node.id.value, content, inherited.get(node.id.value));
-      // `definitionSymbols` is the single authority for what defines a name in this family: for an
-      // anchor rename it includes a heading's auto-generated section id (same xref namespace) but drops
-      // a section whose id an explicit `[[id]]`/`[#id]` already declares, so one logical id is never
-      // counted twice (which would falsely trip the merge guard below).
-      const definitions = definitionSymbols(symbols, symbolKind);
-      if (hasConflictingDefinition(symbols, symbolKind, matchesNew, matchesOld)) conflictingNewDefinition = true;
-      // A section heading's auto-derived id is per-document: another file's independent `== Same Title`
-      // that happens to derive the same id is a DISTINCT section, not the old symbol lingering — and
-      // the rename never rewrites section headings (only references + explicit-anchor/attribute
-      // definitions). So a section definition must NOT count as "old still defined", otherwise a
-      // heading rename that carries a real reference is wrongly refused as a two-symbol merge (the
-      // author renamed their own heading, the reference is real, yet Apply silently fails). An explicit
-      // `[[id]]` anchor (or an attribute) DOES share a project-wide namespace, so it still counts.
-      if (definitions.some((symbol) => symbol.kind !== 'section' && matchesOld(symbol.name))) oldStillDefined = true;
-      // Same per-document reasoning for the NEW name: a section elsewhere deriving the new id is a
-      // distinct section, not a colliding definition of this symbol (and is never rewritten). The
-      // client's collision check ignores it too, so counting it here would make Apply silently fail on
-      // a rename the suggestion presented as valid. Explicit-anchor duplicates of the new name still
-      // count (and the client blocks those as collisions), so a genuine anchor merge is still refused.
-      newNameDefinitions += definitions.filter((symbol) => symbol.kind !== 'section' && matchesNew(symbol.name)).length;
-
-      const edits = computeEdits(symbolKind, oldName, newName, content, symbols, matchesOld);
-      if (edits.length > 0) staged.push({ node, content, original, edits, document });
-    }
-
-    // A distinct new-name definition is a merge conflict for a normal rename. In
-    // definition-already-renamed mode the author has already retyped the definition, so the expected
-    // number of rewritable new-name definitions is exactly the author's own: 1 for a retyped
-    // anchor/attribute, but 0 for a retyped section HEADING (a section is never counted — it is
-    // per-document and not rewritten). Anything beyond that baseline is a genuine collision (a
-    // pre-existing one, or one that raced in between the client's check and this write). Deriving the
-    // baseline from `renamedDefinitionIsSection` lets the server reach the same verdict the client's
-    // collision check does — instead of being off by one for headings — so it independently rejects a
-    // merge rather than trusting the caller's flag.
-    const newNameBaseline = renamedDefinitionIsSection ? 0 : 1;
-    const merge = definitionAlreadyRenamed
-      ? oldStillDefined || newNameDefinitions > newNameBaseline
-      : conflictingNewDefinition;
-    if (merge) {
+    const oldDefinitions = files.reduce((sum, { names }) => sum + names.oldDefinitions, 0);
+    const newDefinitions = files.reduce((sum, { names }) => sum + names.newDefinitions, 0);
+    // An attribute can be renamed to one that is only defined elsewhere: what that makes of the page is seen below. The id
+    // of a title is taken as well, but in its own file alone: another title there may have it after the author has retyped
+    // the definition.
+    // In definition-already-renamed mode the expected number of new-name definitions is exactly the author's own: 1 for a
+    // retyped anchor/attribute, but 0 for a retyped section HEADING. Anything beyond that is a genuine collision (a
+    // pre-existing one, or one that raced in between the client's check and this write), so the server rejects a merge
+    // on its own rather than trusting the caller's flag.
+    // A repeat finds what the first try has renamed, and a name that changes in its case alone is the same for an attribute.
+    const canBeBoth = continues === 'repeat' || (symbolKind === 'attribute' && isNamed(oldName)(newName));
+    const isMerge = !canBeBoth && (definitionAlreadyRenamed
+      ? oldDefinitions > 0 || newDefinitions > (renamedDefinitionIsSection ? 0 : 1)
+      : (symbolKind === 'attribute' ? oldDefinitions > 0 && newDefinitions > 0 : newDefinitions > 0 || files.some(({ names }) => names.isIdOfTitle)));
+    if (isMerge) {
       return {
         success: false,
-        error: new ValidationError(`Cannot rename to "${newName}": ${SYMBOL_WITH_ARTICLE[symbolKind]} with that name already exists`),
+        error: new ValidationError(`Cannot rename to "${newName}": ${SYMBOL_WITH_ARTICLE[symbolKind]} with that name already exists${definitionAlreadyRenamed ? '' : `.${BY_HAND}`}`),
       };
+    }
+
+    if (symbolKind === 'attribute' && continues === undefined) {
+      const verdict = projectIds.isComplete ? await this.compare(projectIds, files, input, notes) : TOO_LARGE;
+      if (verdict?.kind === 'refused') return { success: false, error: new ValidationError(verdict.text) };
+      if (verdict !== null && verdict.text !== confirmed) return { success: true, value: { rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: verdict.text } };
     }
 
     // Second pass: apply the staged edits. A file that is a live collaborative Document is
     // rewritten through the Yjs source of truth, not the file store: a direct file-store write
     // would be invisible to anyone editing it live AND overwritten by the next Yjs writeback,
     // silently reverting the rename (the same hazard the file-rename reference rewrite guards
-    // against). Files never opened collaboratively keep the direct file-store path.
+    // against). Files never opened collaboratively keep the direct file-store path. Only the places found
+    // are changed, also when someone types between the scan and the write (see `rewriteFile`).
     let updatedReferences = 0;
     let rewrittenFiles = 0;
     const warnings: string[] = [];
-    for (const { node, content, original, edits, document } of staged) {
-      if (document && this.collaborativeContentEditor) {
-        const applied = await this.collaborativeContentEditor.applyReplacements(
-          projectId,
-          document.yjsStateId,
-          toReplacements(content, edits),
-        );
-        if (!applied.success) {
-          // Do NOT fall back to a file-store write: if the room is live, the stale Y.Text would
-          // overwrite it on the next writeback. Leave this file untouched and warn instead.
-          warnings.push(`Could not apply collaborative rename in ${node.path.value}: ${applied.error.message}`);
-          continue;
-        }
-        if (applied.value === 0) {
-          // The transport succeeded but no occurrence matched the live Y.Text: the live document
-          // diverged from the content we scanned (a concurrent edit, or a stale-read fallback).
-          // Report it rather than counting a rename that did not actually take effect.
-          warnings.push(`No occurrences rewritten in ${node.path.value}: the live document diverged from the scan`);
-          continue;
-        }
-        updatedReferences += applied.value; // actual occurrences replaced in the live document
-        rewrittenFiles += 1;
+    for (const { file: { node, ...scannedText }, names: { edits } } of files) {
+      if (edits.length === 0) continue;
+      const path = stripLeadingSlash(node.path.value);
+      const scan = async (content: string): Promise<readonly TextEdit[]> => {
+        const { names } = await find(node.id.value, content);
+        return names.edits;
+      };
+      const staged: FileToRewrite = { node, scanned: scannedText, edits, scan };
+      const outcome = await rewriteFile(contentDeps, projectId, staged);
+      if (outcome.kind === 'left') {
+        // The files before it stay renamed, but the rename as a whole failed and can be tried again.
+        if (outcome.error && rewrittenFiles > 0) return { success: false, error: new RenameInterruptedError(outcome.error) };
+        if (outcome.error) throw outcome.error;
+        warnings.push(`Could not rename in ${path}: ${outcome.reason}.`);
         continue;
       }
-
-      // Apply right-to-left so earlier offsets stay valid as later slices are replaced.
-      const next = restoreLineEndings(applyEdits(content, edits), original);
-      await this.fileStore.write(projectId, node.path, Buffer.from(next, 'utf8'));
-      updatedReferences += edits.length;
+      const gone = goneWarning(outcome, path);
+      if (gone !== null) warnings.push(gone);
+      updatedReferences += outcome.places;
       rewrittenFiles += 1;
     }
+    // Whoever repeats or takes back a rename knows it already.
+    if (symbolKind === 'attribute' && continues === undefined) warnings.push(...leftBehind(projectIds, oldName));
 
     await recordAuditSuccess(this.auditLogRepo, {
       actorId,
@@ -318,20 +315,37 @@ export class RenameSymbolUseCase {
     return { success: true, value: { rewrittenFiles, updatedReferences, warnings } };
   }
 
-  /** The configured main file id, or null when none is set or the project repo was not supplied. */
-  private async mainFileId(projectId: ProjectId): Promise<string | null> {
-    if (!this.projectRepo) return null;
-    const project = await this.projectRepo.findById(projectId);
-    return project?.mainFileNodeId?.value ?? null;
+  /** Finds what an attribute rename makes of the page and the PDF. */
+  private async compare(projectIds: ProjectIds, files: readonly FileOfRename[], { oldName, newName, definitionAlreadyRenamed }: RenameSymbolInput, notes: PageNotes | null): Promise<Verdict> {
+    const textsBefore = new Map<string, string>();
+    const textsAfter = new Map<string, string>();
+    const all = [...files.map(({ attributes }) => attributes), ...[...projectIds.usesInOthers.values()].map((uses) => attributesIn(uses, oldName, newName))];
+    let taken = all.flatMap((attributes) => attributes.taken);
+    const edited: Place[] = [];
+    for (const { file: { node, content }, attributes, names: { edits } } of files) {
+      if (edits.length > 0) textsAfter.set(node.id.value, applyEdits(content, edits));
+      // The page of before is that with the old name at the one definition the author has retyped.
+      const [retyped] = definitionAlreadyRenamed === true ? ownDefinitions(content, attributes.taken, isNamed(newName)) : [];
+      const above = retyped?.place.from ?? Infinity;
+      for (const place of placesOfEdits(content, edits, oldName)) edited.push({ ...place, file: node.id.value, from: place.from + (place.from < above ? 0 : oldName.length - newName.length) });
+      if (retyped === undefined) continue;
+      textsBefore.set(node.id.value, applyEdits(content, [{ ...retyped.place, insert: oldName }]));
+      taken = taken.filter((use) => use !== retyped);
+    }
+    const documents = await projectIds.documentsWith(new Set([...textsBefore.keys(), ...textsAfter.keys()]));
+    const page = notes && await projectIds.bookPage();
+    projectIds.letGo();
+    return judgeRename({
+      oldName, newName, taken, documents, edited, known: page && notes && { page, notes },
+      before: projectIds.withTexts(textsBefore, MOST_LINES_COMPARED), after: projectIds.withTexts(textsAfter, MOST_LINES_COMPARED),
+      hasValue: textsBefore.size > 0 || all.some(({ hasValue }) => hasValue),
+      asksForRender: all.some(({ asksForRender: asks }) => asks),
+    });
   }
 
-  /** Assembles the optional live-content dependencies for {@link resolveFileContent}. */
-  private contentDeps() {
-    return liveContentDeps({
-      fileStore: this.fileStore,
-      ...(this.documentRepo && { documentRepo: this.documentRepo }),
-      ...(this.collaborativeContentReader && { collaborativeContentReader: this.collaborativeContentReader }),
-      ...(this.logger && { logger: this.logger }),
-    });
+  /** Assembles what {@link scanProject} and {@link rewriteFile} work with. */
+  private contentDeps(): RewriteFileDeps & ProjectScanDeps {
+    const { fileNodeRepo, fileStore, documentRepo, collaborativeContentReader, logger, collaborativeContentEditor, projectRepo, renderConfigRepo, renderAttributes } = this;
+    return { fileNodeRepo, fileStore, documentRepo, collaborativeContentReader, logger, collaborativeContentEditor, projectRepo, renderConfigRepo, renderAttributes };
   }
 }

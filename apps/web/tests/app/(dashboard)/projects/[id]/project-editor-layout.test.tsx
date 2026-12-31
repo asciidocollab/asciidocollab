@@ -1,3 +1,4 @@
+import { indexOf } from '../../../../lib/codemirror/helpers/index-of';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -204,6 +205,14 @@ const defaultProps = {
   userId: 'user-1',
 };
 
+/** Finds the path of a file. The id of `NAME.adoc` is `id-NAME`. */
+const pathOf = (id: string) => `${id.slice('id-'.length)}.adoc`;
+
+/** Indexes `main.adoc` and what it includes. */
+function projectWithIds(files: Readonly<Record<string, string>>): ReturnType<typeof indexOf> {
+  return indexOf('id-main', (id) => files[pathOf(id)] ?? null, (_from, target) => (target in files ? `id-${target.replace('.adoc', '')}` : null), 'id-main', pathOf);
+}
+
 describe('ProjectEditorLayout', () => {
   beforeEach(() => {
     mockActiveAgents = [];
@@ -276,26 +285,10 @@ describe('ProjectEditorLayout', () => {
 
   it('previews an out-of-tree file on its own and flags it as not part of the main document', async () => {
     // A main document is configured but the open file is NOT reachable from it, so the preview must
-    // root at the open file (rootFilePath null = standalone) and pass the "outside main tree" flag.
+    // root at the open file (without a place in the main file) and pass the "outside main tree" flag.
     const files = { 'main.adoc': '= Main\n\ninclude::chapter.adoc[]\n', 'chapter.adoc': '== Chapter\n', 'orphan.adoc': '= Orphan\n\nBody.\n' };
-    const pathById: Record<string, string> = { 'id-main': 'main.adoc', 'id-orphan': 'orphan.adoc' };
-    const idByPath: Record<string, string> = { 'main.adoc': 'id-main', 'orphan.adoc': 'id-orphan' };
-    mockUseProjectSymbolIndex.mockReturnValue({
-      index: {
-        pathOf: (id: string) => pathById[id] ?? null,
-        inheritedOffset: () => 0,
-        gatingAttributes: () => new Map(),
-        regionStart: () => new Map(),
-        inheritedAttributes: () => new Map(),
-        symbols: [],
-      },
-      getIndex: () => null,
-      getFiles: () => files,
-      resolvedScopeOf: () => new Map(),
-      refresh: jest.fn(),
-      fileIdForPath: (path: string) => idByPath[path] ?? null,
-      reachableDocVersion: 0,
-    } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
+    const index = projectWithIds(files);
+    mockUseProjectSymbolIndex.mockReturnValue({ index, getIndex: () => index, getFiles: () => files, refresh: jest.fn(), reachableDocVersion: 0 } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
     jest.requireMock('@/hooks/use-file-selection').useFileSelection.mockReturnValue({
       selectedFile: { nodeId: 'id-orphan', nodeName: 'orphan.adoc', nodePath: '/orphan.adoc', nodeType: 'file' },
       contentState: { content: '= Orphan\n\nBody.\n', isLoading: false, error: null, isBinary: false },
@@ -307,23 +300,16 @@ describe('ProjectEditorLayout', () => {
     render(<ProjectEditorLayout {...defaultProps} mainFileNodeId="id-main" />);
 
     await waitFor(() => expect(AsciiDocPreview).toHaveBeenCalled());
-    // The HTML preview received the standalone-root signal: outsideMainTree true, rootFilePath null.
+    // The HTML preview received the signal to show the file on its own: outsideMainTree true, no place.
     const lastCall = AsciiDocPreview.mock.calls.at(-1)?.[0];
     expect(lastCall.outsideMainTree).toBe(true);
-    expect(lastCall.rootFilePath).toBeNull();
+    expect(lastCall.place).toBeUndefined();
   });
 
   it('does not flag the main document itself as outside its own tree', async () => {
     const files = { 'main.adoc': '= Main\n\nBody.\n' };
-    mockUseProjectSymbolIndex.mockReturnValue({
-      index: { pathOf: (id: string) => (id === 'id-main' ? 'main.adoc' : null), inheritedOffset: () => 0, gatingAttributes: () => new Map(), regionStart: () => new Map(), inheritedAttributes: () => new Map(), symbols: [] },
-      getIndex: () => null,
-      getFiles: () => files,
-      resolvedScopeOf: () => new Map(),
-      refresh: jest.fn(),
-      fileIdForPath: (path: string) => (path === 'main.adoc' ? 'id-main' : null),
-      reachableDocVersion: 0,
-    } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
+    const index = projectWithIds(files);
+    mockUseProjectSymbolIndex.mockReturnValue({ index, getIndex: () => index, getFiles: () => files, refresh: jest.fn(), reachableDocVersion: 0 } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
     jest.requireMock('@/hooks/use-file-selection').useFileSelection.mockReturnValue({
       selectedFile: { nodeId: 'id-main', nodeName: 'main.adoc', nodePath: '/main.adoc', nodeType: 'file' },
       contentState: { content: '= Main\n\nBody.\n', isLoading: false, error: null, isBinary: false },

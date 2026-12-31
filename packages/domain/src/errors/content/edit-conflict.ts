@@ -11,6 +11,8 @@ export interface EditConflict {
   readonly current: string | null;
   /** Who works on it, when it is claimed. */
   readonly heldBy: ClaimHolder | null;
+  /** What the agent can do about it, where repeating the change after reading the file is not enough. */
+  readonly hint?: string;
 }
 
 /** Returned when changes to a file no longer fit it. Nothing was changed. */

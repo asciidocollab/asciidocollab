@@ -25,6 +25,7 @@ import { AgentRefusal } from '../../value-objects/agent/agent-refusal';
 import type { FileNodeId } from '../../value-objects/ids/file-node-id';
 import type { ProjectId } from '../../value-objects/ids/project-id';
 import { recordAuditSuccess } from '../audit-recording';
+import type { AgentOutlines } from './agent-outlines';
 import type { AgentScope } from '@asciidocollab/primitives';
 import type { CollaborativeDocumentUnavailableError } from '../../errors/content/collaborative-document-unavailable';
 
@@ -78,6 +79,8 @@ export interface AgentReadDependencies {
   readonly fileStore: Pick<ProjectFileStore, 'read'>;
   /** The live text and its version, and where agents work. */
   readonly collaboration: CollaborativeDocumentService;
+  /** The sections of text files. */
+  readonly outlines: AgentOutlines;
   /** What agents saw of the files they work on. */
   readonly sessions: Pick<AgentEditSessionRepository, 'markSeen'>;
   /** Tells the people in a project an agent is working there, so their lists of active agents refresh. */
@@ -170,6 +173,7 @@ export interface LiveText {
  * @param dependencies - The collaboration service.
  * @param projectId - The file's project.
  * @param document - The file's live document.
+ * @param at - The version to read it at; the current one without it, or where that is too old.
  * @returns The text and version, or unavailable when collab cannot answer.
  * @throws {Error} Only on a programming error.
  */
@@ -177,8 +181,9 @@ export async function readLiveText(
   dependencies: Pick<AgentReadDependencies, 'collaboration'>,
   projectId: ProjectId,
   document: Pick<Document, 'yjsStateId'>,
+  at?: number,
 ): Promise<Result<LiveText, CollaborativeDocumentUnavailableError>> {
-  const read = await dependencies.collaboration.readVersioned({ projectId, yjsStateId: document.yjsStateId });
+  const read = await dependencies.collaboration.readVersioned({ projectId, yjsStateId: document.yjsStateId }, at);
   if (!read.success) return read;
   return { success: true, value: { text: withUnixLineEndings(read.value.content ?? ''), version: read.value.version } };
 }

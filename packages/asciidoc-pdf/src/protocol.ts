@@ -38,13 +38,18 @@ export type PipelineStageKind =
 export interface ProjectSnapshot {
   /** Path → AsciiDoc/text content, with the editor-live overlay already applied. */
   readonly files: Readonly<Record<string, string>>;
+  /**
+   * Those of `files` the document only shows as they are, in a listing, literal or passthrough block
+   * (source code, mostly): nothing in them is AsciiDoc.
+   */
+  readonly verbatimPaths?: readonly string[];
   /** Path → image/font bytes (PNG/JPG/SVG/TTF/OTF). */
   readonly binaryAssets: Readonly<Record<string, Uint8Array>>;
   /** The document to convert (main file, falling back to the open file). */
   readonly rootPath: string;
   /** The currently-open file, used for preview focus. */
   readonly openPath: string;
-  /** Project PDF-theme YAML path, if the project defines one. */
+  /** Path of the PDF theme the header of the document chooses, or else the project, if there is one. */
   readonly themePath?: string;
   /** Custom font files to mount into the VFS. */
   readonly fontPaths: readonly string[];
@@ -54,10 +59,14 @@ export interface ProjectSnapshot {
    * the snapshot builder. Each is mounted under `/project/<dir>` in the resolved `pdf-fontsdir`.
    */
   readonly extraFontDirs?: readonly string[];
-  /** Project `:imagesdir:` value, if set. */
+  /** The folder for images at the end of the header, if one is set. It helps to find their bytes; the engine reads the document. */
   readonly imagesDir?: string;
   /** BibTeX source path, if citations are used. */
   readonly bibPath?: string;
+  /** How the document wants its citations, as its header has it. */
+  readonly bibStyle?: string;
+  /** The order the document wants its references in. */
+  readonly bibOrder?: string;
   /** Seeded/intrinsic attributes (render-intrinsic set merged with project attributes). */
   readonly attributes: Readonly<Record<string, string>>;
   /**
@@ -171,6 +180,7 @@ export const DIAGNOSTIC_CODES = Object.freeze([
   'unsupported-image',
   'missing-glyph',
   'font-unavailable',
+  'theme-unavailable',
   'diagram-unsupported',
   'malformed-diagram',
   'malformed-math',

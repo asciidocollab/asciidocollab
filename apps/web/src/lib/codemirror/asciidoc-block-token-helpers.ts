@@ -361,8 +361,8 @@ export function findDescriptionTerm(input: PeekInput): { termLength: number; sep
 const MAX_SETEXT_TITLE = 4096;
 
 /**
- * The level of the two-line (setext) section title starting at the cursor, by the rule the extraction
- * engine applies ({@link coreSetextTitleLevel}): a title line, then an underline of one repeated `=`,
+ * The level of the two-line (setext) section title starting at the cursor, by the rule the include
+ * assembler applies ({@link coreSetextTitleLevel}): a title line, then an underline of one repeated `=`,
  * `-`, `~`, `^` or `+` (levels 0 to 4) within one char of its length.
  *
  * Position is NOT checked here: a section title stands only at a block boundary outside every
@@ -444,7 +444,7 @@ export function descTermSeparatorLength(input: PeekInput): number {
 
 /**
  * Advances the cursor over a complete attribute entry, following `\`-continued value lines. A
- * trailing `\` (after optional whitespace) at the end of a physical line continues the value onto
+ * trailing `\` past a space at the end of a physical line continues the value onto
  * the next line, so every continued line is consumed into the same attribute-entry token — the whole
  * wrapped entry highlights as one definition. Stops at the first line that does not
  * end with a continuation marker (consuming its trailing newline, like {@link consumeToEOL}).
@@ -453,14 +453,15 @@ export function descTermSeparatorLength(input: PeekInput): number {
  */
 export function consumeAttributeEntry(input: ConsumingInput): void {
   for (;;) {
-    // Track the last two non-newline chars of the line so a trailing `\` (optionally followed by
-    // whitespace) can be detected without buffering the whole line.
-    let lastNonSpace = -1;
+    // Tracks whether the last word of the line is a lone `\`, without buffering the whole line. One that ends
+    // a word, as in a Windows path, is part of the value.
+    let continues = false;
+    let isAfterSpace = true;
     while (input.next !== NEWLINE && input.next !== -1) {
-      if (input.next !== SPACE && input.next !== TAB) lastNonSpace = input.next;
+      if (input.next !== SPACE && input.next !== TAB) continues = isAfterSpace && input.next === BACKSLASH;
+      isAfterSpace = input.next === SPACE;
       input.advance();
     }
-    const continues = lastNonSpace === BACKSLASH;
     if (input.next === NEWLINE) input.advance();
     if (!continues || input.next === -1) return;
   }

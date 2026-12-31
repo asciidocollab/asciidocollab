@@ -3,114 +3,14 @@ import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
 import { trimTermIndentation } from '../lib/asciidoc-html/trim-term-indentation';
-import { readsAsUri, resolveAttributeScope, effectiveLevelOffset, renderGatingAttributes, mermaidSettings, type MermaidSettings } from '@asciidocollab/asciidoc-core';
-import { renderOptionAttributes } from '../lib/asciidoc/render-option-attributes';
-import { RENDER_INTRINSIC_ATTRIBUTES } from '../lib/asciidoc/render-intrinsics';
-import { resolveSandboxedPath } from '../lib/asciidoc/sandbox-path';
+import { mermaidSettings, readsAsUri, type MermaidSettings } from '@asciidocollab/asciidoc-core';
+import { TextAttributes } from './text-attributes';
+import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
 import type { RenderRequest, RenderResult, RenderDocumentDetails, RenderTimings } from './render-protocol';
 import { SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
-
-// Asciidoctor convention: a value ending in `@` is an overridable "soft" default — an in-document
-// attribute entry of the same name may still override it. We mark every seeded inherited-scope value
-// this way so a file's own definitions win, matching the resolution model's precedence.
-const SOFT_DEFAULT_SUFFIX = '@';
-
-/**
- * Build the attribute state in effect at the START of the assembled document — the intrinsics
- * Asciidoctor injects ({@link RENDER_INTRINSIC_ATTRIBUTES}) plus the API attributes the worker passes
- * to `load()` — so the include assembler's conditional gating and include-target `{attr}` substitution
- * match what Asciidoctor will resolve (Finding#1). The API attributes carry the overridable soft-default
- * `@` suffix; the assembler gives in-document entries document-order precedence over seeds on its own,
- * so the marker is stripped to recover the raw value (appending then stripping one `@` is an exact
- * round-trip).
- *
- * @param apiAttributes - The attribute object handed to `proc.load` (`showtitle`/`imagesdir`/scope).
- * @returns The seed map for {@link assembleIncludes}.
- */
-function buildAssemblerSeed(apiAttributes: Record<string, string>): Map<string, string> {
-  const seed = new Map(RENDER_INTRINSIC_ATTRIBUTES);
-  for (const [name, value] of Object.entries(apiAttributes)) {
-    seed.set(name, value.endsWith(SOFT_DEFAULT_SUFFIX) ? value.slice(0, -SOFT_DEFAULT_SUFFIX.length) : value);
-  }
-  return seed;
-}
-
-/**
- * Build the resolved inherited attribute scope for the open file, anchored to the project main file,
- * as Asciidoctor seed attributes. Each value is marked as an overridable soft-default (trailing `@`)
- * so an in-document entry can still override it. Returns an empty object when there is no root
- * (standalone) or the inputs are missing — in which case rendering falls back to current behavior.
- *
- * File ids here are project-relative paths: `readContent` reads from the `files` map and
- * `resolveInclude` confines every (user-controlled) target through {@link resolveSandboxedPath}
- * (Constitution IX) and only resolves to a path actually present in the snapshot.
- */
-function seedAttributesFromScope(
-  rootFileId: string | null | undefined,
-  openFileId: string | undefined,
-  files: Record<string, string> | undefined,
-  projectAttributes: Readonly<Record<string, string>> = {},
-): { attributes: Record<string, string>; baseOffset: number } {
-  if (rootFileId === undefined || rootFileId === null || openFileId === undefined || files === undefined) {
-    return { attributes: {}, baseOffset: 0 };
-  }
-  const readContent = (path: string): string | null => files[path] ?? null;
-  const resolveInclude = (from: string, target: string): string | null => {
-    if (readsAsUri(target)) return null;
-    const resolved = resolveSandboxedPath(from, target);
-    return resolved.ok && files[resolved.path] !== undefined ? resolved.path : null;
-  };
-  // Seed the render intrinsics and the project's render options into the GATING scope so a conditional
-  // region resolves the same way the assembler and the render decide it (`ifdef::backend-html5[]`
-  // active, an `ifeval` on a project `doctype`) — the inherited values themselves are unaffected by the
-  // seed (#4).
-  const gating = renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, renderOptionAttributes(projectAttributes));
-  const scope = resolveAttributeScope({ rootFileId, fileId: openFileId, readContent, resolveInclude, seedAttributes: gating });
-  // The root file's own header attributes are parsed by Asciidoctor from the rendered source, so only
-  // a genuinely inherited scope needs seeding. Seed nothing for the root (origin 'root') / standalone.
-  if (scope.origin !== 'inherited') return { attributes: {}, baseOffset: 0 };
-  const seeded: Record<string, string> = {};
-  // `leveloffset` is NOT part of `scope.values` (it is engine-reserved — stripped at the value
-  // boundary): the resolved scope holds a file's END-of-document attribute state, but `:leveloffset:`
-  // is position-dependent and cumulative, so its end value (e.g. a trailing `:leveloffset: +10`) is
-  // meaningless — and disastrous — as a GLOBAL document attribute (it would shift every section from
-  // the start of the render, pushing them past h6 so no headings render). Seed instead the offset in
-  // effect at the file's INCLUDE POINT, resolved by the single offset authority `effectiveLevelOffset`
-  // — combining include-EDGE `leveloffset=` options AND the attribute-form `:leveloffset:` (relative
-  // `+N`/`-N` OR absolute `N`) an ancestor declares above the include, with the same conditional
-  // gating the assembler uses. The result is an ABSOLUTE integer: the total offset already in effect at
-  // the include point. It is returned as `baseOffset` so the include assembler emits its absolute
-  // `:leveloffset:` set/restore lines RELATIVE to it (composing with — not clobbering — this seed), and
-  // seeded as a global attribute so the open file's OWN top-level sections (which the assembler passes
-  // through unwrapped) render at that inherited depth. The file's own in-document `:leveloffset:`
-  // entries then shift further, relative to this base, in document order. Marked overridable (`@`).
-  const baseOffset = effectiveLevelOffset({
-    rootFileId,
-    fileId: openFileId,
-    readContent,
-    resolveInclude,
-    seedAttributes: gating,
-  });
-  if (baseOffset !== 0) seeded.leveloffset = `${baseOffset}${SOFT_DEFAULT_SUFFIX}`;
-  // Seed the WHOLE resolved scope with no allow-list filtering, so the full inherited family flows
-  // through as native document attributes: `idprefix`/`idseparator` (auto-ID generation),
-  // `xrefstyle` (cross-reference text), and the caption/label/signifier family — `table-caption`,
-  // `figure-caption`, `example-caption`, admonition `*-caption`, `appendix-caption`, `toc-title`,
-  // `chapter-signifier`, `part-signifier`, `section-refsig`, `version-label`, `last-update-label`
-  // — plus `sectnums`/`toc` etc. The resolution model already enforces AsciiDoc
-  // unset/empty semantics: an unset attribute (`:name!:`) is deleted from `scope.values` and so is
-  // simply never seeded (label removed), while an EMPTY value (`:name:`) is a real entry kept as ''.
-  // The `@` soft-default suffix on an empty value yields the literal '@', which Asciidoctor treats
-  // exactly like an empty in-document caption (blank prefix, auto-number retained) — i.e. the suffix
-  // does NOT corrupt empty-value semantics.
-  for (const [name, value] of scope.values) {
-    seeded[name] = value + SOFT_DEFAULT_SUFFIX;
-  }
-  return { attributes: seeded, baseOffset };
-}
 
 // Diagram block styles that render natively on-screen (main thread), mapped to the engine name the
 // preview dispatches on. `vega-lite` normalizes to `vegalite` so `data-diagram-engine` stays within the
@@ -134,7 +34,7 @@ interface DiagramBlock {
   id: string;
   engine: string;
   /** The file the diagram block was written in, and its line THERE (not in the assembled document). */
-  origin: { path: string; line: number };
+  origin: BlockOrigin;
   source: string;
   /** The block's line in the assembled document. */
   line: number;
@@ -147,18 +47,39 @@ function escapeHtmlText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+/** A line of a project file. */
+interface SourcePosition {
+  /** The file's project-relative path, or an empty string when the render knows no path. */
+  readonly path: string;
+  /** The 1-based line. */
+  readonly line: number;
+}
+
+/** Where a rendered block came from. */
+interface BlockOrigin extends SourcePosition {
+  /**
+   * The first of the title, anchor and attribute lines above the block, when another file holds it: an
+   * anchor above the `include::` that brought the block in.
+   */
+  readonly lead?: SourcePosition;
+}
+
 /**
- * The ` data-source-file="…"` fragment for an origin, or an empty string when the render knows no path.
+ * The attributes that say where a block came from, with a leading space. A click in the preview opens
+ * `data-source-file` at `data-source-line`; `data-source-lead` (`path:line`) only helps the editor find
+ * the block from the other file.
  *
- * Omitted rather than emitted empty: an empty attribute would assert a provenance the worker does not
- * have, and a consumer matching on it would find nothing. Absent means "single file, the one you are
- * looking at", which is exactly what the line alone already says.
+ * The file is omitted rather than emitted empty: an empty attribute would assert a provenance the worker
+ * does not have, and a consumer matching on it would find nothing. Absent means "single file, the one you
+ * are looking at", which is exactly what the line alone already says.
  *
- * @param path - The origin's project-relative path, possibly empty.
- * @returns The attribute fragment, with a leading space, or an empty string.
+ * @param origin - The block's origin.
+ * @returns The attribute fragment.
  */
-function sourceFileAttribute(path: string): string {
-  return path === '' ? '' : ` data-source-file="${escapeHtmlAttribute(path)}"`;
+function sourceAttributes({ path, line, lead }: BlockOrigin): string {
+  const file = path === '' ? '' : ` data-source-file="${escapeHtmlAttribute(path)}"`;
+  const other = lead === undefined ? '' : ` data-source-lead="${escapeHtmlAttribute(`${lead.path}:${lead.line}`)}"`;
+  return ` data-source-line="${line}"${file}${other}`;
 }
 
 /**
@@ -185,7 +106,7 @@ function buildDiagramPlaceholder(diagram: DiagramBlock): string {
   const { theme, config } = diagram.settings;
   const settings =
     (theme ? ` data-diagram-theme="${escapeHtmlAttribute(theme)}"` : '') + (config ? ` data-diagram-config="${escapeHtmlAttribute(config)}"` : '');
-  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}" data-source-line="${diagram.origin.line}"${sourceFileAttribute(diagram.origin.path)}${settings}>${escapeHtmlText(diagram.source)}</div>`;
+  return `<div class="adc-diagram" data-diagram-engine="${diagram.engine}"${sourceAttributes(diagram.origin)}${settings}>${escapeHtmlText(diagram.source)}</div>`;
 }
 
 /**
@@ -246,9 +167,9 @@ function unescapeHtml(value: string): string {
 // attribute, so `AttributeList` reads it as everything up to the next comma — or, quoted, as
 // everything up to the closing quote, commas included (`attribute_list.js`, `#parseAttribute` /
 // `#parseAttributeValue`) — and `convert_listing` interpolates whatever that was straight into
-// `class="language-${lang}" data-lang="${lang}"` with no escaping at all (`converter/html5.js:904`).
+// `class="language-${lang}" data-lang="${lang}"` with no escaping at all (`converter/html5.js:903`).
 // A fenced block is the same story from the other end: the fence's tail up to a comma, trimmed
-// (`parser.js`, the `fenced_code` case). Rendered against 4.0.8, `[source,foo bar]` emits
+// (`parser.js`, the `fenced_code` case). Rendered against 4.4.0, `[source,foo bar]` emits
 // `class="language-foo bar"`, `[source,"a\"b"]` emits `class="language-a"b"` — an attribute the engine
 // itself has already broken — and `[source,rubisé]` emits the accented name verbatim.
 //
@@ -1018,7 +939,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
   const stillWanted = (): boolean => ordinal === renderOrdinals.get(stream);
   // `renderId` is read out and echoed back untouched: it means nothing here, and everything to the
   // holder that has to say which consumer this reply belongs to. See its declaration.
-  const { requestId, renderId, content, imagesDir, mainPath, files, rootFileId, openFileId, showIncludes, projectAttributes, sourceLineHints } =
+  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints } =
     event.data;
   // Absent means on: the preview is the dominant caller and navigates by these, so a request that says
   // nothing gets the behaviour it has always had. An export opts out explicitly.
@@ -1029,9 +950,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // asset endpoint; absolute-URL targets are left untouched by Asciidoctor.
     //
     // Section numbering & TOC across includes: `sectnums`/`sectnumlevels`
-    // and `toc`/`toclevels` are NOT special-cased here — they ride through the full inherited-scope
-    // seeding below (`seedAttributesFromScope`, no allow-list filtering). Combined with the assembler's
-    // absolute `:leveloffset:` set/restore entries, Asciidoctor natively numbers sections and builds the
+    // and `toc`/`toclevels` are NOT special-cased here — they are among the attributes
+    // of `place` as all others are. Combined with the assembler's
+    // `:leveloffset:` set/restore entries, Asciidoctor natively numbers sections and builds the
     // TOC over the ASSEMBLED, offset-adjusted structure: two `leveloffset=+1` chapters number
     // continuously (1, 2) and the TOC lists them at their effective (offset) levels. Embedded output
     // (`showtitle`, no header/footer) still emits the `<div id="toc">` block when `toc` is set as a
@@ -1045,26 +966,9 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // or the inherited scope), so both engines share one image base. The resulting project-relative
     // `<img src>` targets are mapped onto the authenticated image endpoint after conversion (see
     // `rewriteImageSources`). Empty seed ⇒ current standalone/root behavior preserved.
-    // The open file's inherited scope, plus the include-point offset (`baseOffset`) that its content is
-    // rendered at when previewed on its own — seeded globally as `:leveloffset:` for the file's own
-    // sections AND passed to the assembler so its absolute `:leveloffset:` set/restore lines compose
-    // with it. 0 / empty for a root or standalone document (current behavior preserved).
-    const { attributes: scopeSeed, baseOffset } = seedAttributesFromScope(rootFileId, openFileId, files, projectAttributes);
-    const attributes: Record<string, string> = {
-      // Project render-config defaults (soft-defaulted) sit at the BASE so the inherited document scope
-      // and the in-document header both override them; the host controls below (imagesdir) still win.
-      ...projectAttributes,
-      // Enable STEM by default so an author who writes `stem:[…]`/`[stem]` sees rendered math in the
-      // preview WITHOUT having to remember the `:stem:` header. The value `'@'` is an empty
-      // value carrying the overridable soft-default marker, so it resolves to the AsciiMath default
-      // ('') when the document says nothing, yet a document can still pick a notation (`:stem:
-      // latexmath`), inherit one from its cross-document scope below, or opt out entirely (`:stem!:`
-      // → resolved value undefined → `detectMathPresent` stays false). Seeded FIRST so the inherited
-      // scope and the in-document header both win over it.
-      stem: SOFT_DEFAULT_SUFFIX,
-      ...scopeSeed,
-      showtitle: '',
-    };
+    // The project's render options sit at the base, so what holds at the open file's place and its own header both
+    // override them. The checks that expand includes outside this worker build theirs the same way.
+    const attributes = htmlRenderAttributes(projectAttributes, place?.attributes);
     // When a main file + its tree's contents are supplied, assemble the include tree (sandbox-
     // confined) and render that; otherwise render the open file's content unchanged so the
     // default preview keeps exact source-line mapping for scroll-sync (Constitution VIII). The
@@ -1092,14 +996,16 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       openFilePath && files && files[openFilePath] !== undefined
         ? assembleIncludes(openFilePath, readFile, {
             showIncludes,
-            seedAttributes: buildAssemblerSeed(attributes),
-            baseOffset,
+            seedAttributes: htmlIncludeSeed(attributes),
             // Only built when the hints are wanted: an export asks for neither, and the map is a parallel
             // array the length of the assembled document.
             withSourceMap: wantSourceLineHints,
           })
         : null;
     const source = assembled === null ? content : assembled.content;
+    // Split once, so a block's data-source-line can be lifted to its visual start (the topmost of its
+    // title/attribute metadata lines) instead of its delimiter — see blockStartLine.
+    const sourceLines = source.split('\n');
     /**
      * Resolve an assembled line number to the file and line it came from.
      *
@@ -1107,37 +1013,42 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
      * path and the line as reported stand. An out-of-range line (defensive only) is treated the same way
      * rather than dropped, because a block with no provenance still deserves a position.
      */
-    const originOf = (assembledLine: number): { path: string; line: number } => {
+    const originOf = (assembledLine: number): SourcePosition => {
       const entry = assembled?.sourceMap?.lineToSource[assembledLine - 1];
       return entry === undefined
         ? { path: openFilePath ?? '', line: assembledLine }
         : { path: entry.path, line: entry.sourceLine };
     };
+    /** Where the block at an assembled line begins in its own file, and in the file above it if another. */
+    const blockOriginOf = (assembledLine: number): BlockOrigin => {
+      const origin = originOf(blockStartLine(sourceLines, assembledLine, assembled?.sourceMap?.lineToSource));
+      const lead = originOf(blockStartLine(sourceLines, assembledLine));
+      // Back in the block's own file, past an included attribute line, the block begins up there.
+      return lead.path === origin.path ? lead : { ...origin, lead };
+    };
     const parseStartedAt = performance.now();
+    const textAttributes = new TextAttributes(place);
     const asciidocDocument = await loadAsciidoc(source, {
       safe: 'safe',
       sourcemap: true,
       attributes,
+      ...textAttributes.options,
       // An image path that does not decode is handed to Asciidoctor with its `%` escaped, so the address
       // it writes reads back to the target as written (rewriteImageSources below).
       converter: PreviewHtml5Converter,
     });
+    textAttributes.applyTo(asciidocDocument);
     const parseMs = performance.now() - parseStartedAt;
 
     // Collect source locations BEFORE conversion. Blocks that have no ID get a
     // synthetic one so we can inject data-source-line via a post-processing pass
     // on the raw HTML string (setAttribute alone does not produce HTML attributes).
-    const blockSourceLines: Array<{ id: string; origin: { path: string; line: number } }> = [];
+    const blockSourceLines: Array<{ id: string; origin: BlockOrigin }> = [];
     // Native-diagram blocks: located here (parsed style + source), then swapped for an inert placeholder
     // in the converted HTML so the main thread renders them on-screen (never the raw listing).
     const diagramBlocks: DiagramBlock[] = [];
-    // Track the document title line number (from the level-0 section block).
-    // The showtitle <h1> has no id attribute, so it needs special handling below.
-    let documentTitleOrigin: { path: string; line: number } | null = null;
-
-    // The assembled source, split once, so a block's data-source-line can be lifted to its visual start
-    // (the topmost of its title/attribute metadata lines) instead of its delimiter — see blockStartLine.
-    const sourceLines = source.split('\n');
+    // Where the document title comes from. Its <h1> gets no synthetic id, so it is handled on its own below.
+    let documentTitleOrigin: SourcePosition | null = null;
 
     const blocks = asciidocDocument.findBy({});
     for (const block of blocks) {
@@ -1149,14 +1060,18 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       // every block — for any document containing a table. Nothing here needs the rest of the cursor.
       const lineNumber = block.getLineNumber();
       if (lineNumber === undefined) continue;
-      const startLine = blockStartLine(sourceLines, lineNumber);
       const context = String(block.getContext());
       // The document-level block has no wrapping HTML element.
       if (context === 'document') continue;
 
-      // Level-0 sections render as an <h1> via showtitle but have no id in the HTML.
-      // Capture the line number for the post-processing step below.
-      if (context === 'section' && typeof block.getLevel === 'function' && block.getLevel() === 0) {
+      // The header renders as the title <h1>. Other level-0 sections (a book's parts, the title of an
+      // included file) are sections like any other and take the general path.
+      if (
+        context === 'section' &&
+        typeof block.getLevel === 'function' &&
+        block.getLevel() === 0 &&
+        block === asciidocDocument.getHeader()
+      ) {
         documentTitleOrigin = originOf(lineNumber);
         continue;
       }
@@ -1187,7 +1102,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
           engine,
           line: lineNumber,
           settings,
-          origin: originOf(startLine),
+          origin: blockOriginOf(lineNumber),
           source: typeof rawSource === 'string' ? rawSource : String(rawSource ?? ''),
         });
         continue;
@@ -1203,7 +1118,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         id = `${SYNTHETIC_BLOCK_ID_PREFIX}${context}_${lineNumber}`;
         block.setId(id);
       }
-      blockSourceLines.push({ id, origin: originOf(startLine) });
+      blockSourceLines.push({ id, origin: blockOriginOf(lineNumber) });
     }
 
     const convertStartedAt = performance.now();
@@ -1245,7 +1160,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's
     // own `data-source-line` is authoritative and no leftover diagram id is decorated.
     const mermaidBlocks = diagramBlocks.filter(({ engine }) => engine === 'mermaid');
-    const settings = mermaidSettings(source, buildAssemblerSeed(attributes), mermaidBlocks);
+    const settings = mermaidSettings(source, htmlIncludeSeed(attributes), mermaidBlocks);
     for (const [index, block] of mermaidBlocks.entries()) block.settings = settings[index];
     for (const diagram of diagramBlocks) {
       html = replaceElementById(html, diagram.id, buildDiagramPlaceholder(diagram));
@@ -1275,19 +1190,15 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         const origin = originMap.get(id);
         return origin === undefined
           ? `id="${id}"`
-          : `id="${id}" data-source-line="${origin.line}"${sourceFileAttribute(origin.path)}`;
+          : `id="${id}"${sourceAttributes(origin)}`;
       });
     }
 
-    // The showtitle <h1> is the document title and has no id attribute.
-    // Inject data-source-line directly so click-to-scroll works for line 1.
-    // Use string replace (not /^<h1>/) to handle a leading newline Asciidoctor
-    // sometimes emits in embedded mode.
+    // Say where the title came from, so a click on it works. The title's <h1> has an id only when the
+    // author gave it one, and a class only for a role, which tells it from a level-0 section's.
     if (wantSourceLineHints && documentTitleOrigin !== null) {
-      html = html.replace(
-        '<h1>',
-        `<h1 data-source-line="${documentTitleOrigin.line}"${sourceFileAttribute(documentTitleOrigin.path)}>`,
-      );
+      const hint = sourceAttributes(documentTitleOrigin);
+      html = html.replace(/<h1((?: id="[^"]*")?)((?: class="(?!sect0")[^"]*")?)>/, (_, id: string, role: string) => `<h1${id}${hint}${role}>`);
     }
 
     const finishedAt = performance.now();

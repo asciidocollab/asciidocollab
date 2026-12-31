@@ -7,7 +7,7 @@ import { createAdocFile, setMainFile, openProject, openFile } from './helpers/ed
 // must reflect the same cross-document resolution the rendered preview does — effective
 // (offset-adjusted) heading levels and `{attr}`-resolved titles — and refresh live when the include
 // structure or the project main-file setting changes. This is cross-file behaviour, so it is
-// covered by an e2e in addition to the unit tests for `computeHeadingLevels`/outline extraction.
+// covered by an e2e in addition to the unit tests of the titles of a file and of the outline.
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 

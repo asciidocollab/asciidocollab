@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Settings, Users } from 'lucide-react';
-import { resolveRenderAttributes, type CreateAnchorInput, type CreateSuggestionInput, type ReviewItemDto } from '@asciidocollab/shared';
+import { type CreateAnchorInput, type CreateSuggestionInput, type ReviewItemDto } from '@asciidocollab/shared';
 import { PanelGroup, Panel, PanelResizeHandle } from 'react-resizable-panels';
 import { Button, IconButton } from '@/components/ui/button';
 import { ResizeHandle } from '@/components/ui/resize-handle';
@@ -18,6 +18,7 @@ import { IgnoredIssuesBanner } from '@/components/editor/editor-banners';
 import { useIgnoredIssues } from '@/hooks/use-ignored-issues';
 import { useProjectRenderConfig } from '@/hooks/use-project-render-config';
 import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
+import { projectAttributesOf } from '@/lib/asciidoc/render-app-defaults';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
 import { AsciiDocPreview, isAsciiDocFile } from '@/components/asciidoc-preview';
 import { useFileSelection } from '@/hooks/use-file-selection';
@@ -56,6 +57,7 @@ import { findSymbolUsages, renameSymbol } from '@/lib/api/projects';
 import { useProjectEditorState } from '@/app/(dashboard)/dashboard/projects/[id]/use-project-editor-state';
 import { useManagedCollab } from '@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab';
 import { COLLAB_YTEXT_KEY } from '@/lib/editor-config';
+import { ConnectionBanner } from '@/components/editor/editor-banners';
 import { SessionRefusedNotice } from '@/components/editor/session-refused-notice';
 import { useEditorNavigation } from '@/app/(dashboard)/dashboard/projects/[id]/use-editor-navigation';
 import { useEditorRestoration } from '@/app/(dashboard)/dashboard/projects/[id]/use-editor-restoration';
@@ -161,8 +163,8 @@ export function ProjectEditorLayout({
   // preview. One shared request with the render pipeline below.
   const { config: projectRenderConfig } = useProjectRenderConfig(projectId);
   const projectAttributes = useMemo(
-    () => renderOptionAttributes(resolveRenderAttributes(projectRenderConfig).attributes),
-    [projectRenderConfig],
+    () => renderOptionAttributes(projectAttributesOf(projectRenderConfig, projectLanguage)),
+    [projectRenderConfig, projectLanguage],
   );
 
   const projectOptions = useMemo(() => Object.fromEntries(projectAttributes), [projectAttributes]);
@@ -171,7 +173,7 @@ export function ProjectEditorLayout({
   // Cross-file symbol index: rooted at the configured main file, or the open file when
   // none is set. Powers cross-file diagnostics + completion; refreshes when the main
   // file changes and overlays the open file's live content.
-  const { index: projectIndex, getIndex: getProjectIndex, getFiles: getProjectFiles, resolvedScopeOf, refresh: refreshProjectIndex, loadDocument, fileIdForPath, reachableDocVersion } = useProjectSymbolIndex({
+  const { index: projectIndex, getIndex: getProjectIndex, getFiles: getProjectFiles, hasFile, refresh: refreshProjectIndex, loadDocument, reachableDocVersion } = useProjectSymbolIndex({
     projectId,
     rootFileId: mainFile ?? selectedFile?.nodeId ?? null,
     openFileId: selectedFile?.nodeId ?? null,
@@ -228,6 +230,7 @@ export function ProjectEditorLayout({
   // props (research D6 / EditorMode).
   const {
     presenceByFile,
+    projectDeleted,
     editorCollab,
     collabUnavailable,
     editorCanEdit,
@@ -246,6 +249,8 @@ export function ProjectEditorLayout({
     gitProgress: gitOperation ? `${gitOperation.id}:${gitOperation.state}` : null,
     savedRevision: changedFileNodeId === selectedFile?.nodeId ? renameRefreshNonce : 0,
   });
+  // For copying what nothing can save any more.
+  const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
   const openConflicts = useCallback(() => git.setConflictPanelOpen(true), [git.setConflictPanelOpen]);
 
   // ── Review comments & tasks (feature 038) ──────────────────────────────────────────────────
@@ -530,15 +535,14 @@ export function ProjectEditorLayout({
     contentState,
     projectIndex,
     getProjectFiles,
-    resolvedScopeOf,
+    hasFile,
+    getProjectIndex,
     loadDocument,
-    fileIdForPath,
     reachableDocVersion,
     liveContent,
     liveOverlayContent,
     previewOpen,
     previewStyle,
-    showIncludedFiles,
     scrollSyncEnabled,
     outlineScope,
     renameRefreshNonce,
@@ -555,11 +559,9 @@ export function ProjectEditorLayout({
     pendingXrefLine,
   });
   const {
-    editorInheritedOffset,
-    editorInheritedAttributes,
-    editorResolvedScope,
     previewMainPath,
     previewRootPath,
+    previewPlace,
     previewOpenPath,
     openFileOutsideMainTree,
     assetCache,
@@ -690,6 +692,20 @@ export function ProjectEditorLayout({
       )}
 
       <EditorStatusBanners git={git} pipeline={pipeline} />
+      {projectDeleted && (
+        <ConnectionBanner
+          connectionState="refused"
+          refusalNotice={
+            <SessionRefusedNotice
+              refusal="project-deleted"
+              operationKind={null}
+              awaitsDecision={false}
+              keepsTyping={editorKeepsTyping}
+              getText={getEditorText}
+            />
+          }
+        />
+      )}
 
       {/* Body: sidebar + content + preview */}
       <div className="flex flex-1 overflow-hidden">
@@ -789,9 +805,6 @@ export function ProjectEditorLayout({
               onLineClick={previewOpen ? handleLineClick : undefined}
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}
-              inheritedOffset={editorInheritedOffset}
-              inheritedAttributes={editorInheritedAttributes}
-              resolvedScope={editorResolvedScope}
               renameRefreshNonce={renameRefreshNonce}
               revealRequest={revealRequest}
               onOpenUrl={handleOpenUrl}
@@ -813,7 +826,7 @@ export function ProjectEditorLayout({
                       gitOperation ? gitOperation.state === 'AWAITING_CONFLICT' : git.gitStatus?.syncStatus === 'CONFLICTED'
                     }
                     keepsTyping={editorKeepsTyping}
-                    getText={editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined}
+                    getText={getEditorText}
                     // The same people who may pull, switch and resolve.
                     onOpenConflicts={canEdit ? openConflicts : undefined}
                   />
@@ -865,9 +878,7 @@ export function ProjectEditorLayout({
                     getFiles={getProjectFiles}
                     filesVersion={reachableDocVersion}
                     projectAttributes={projectRenderAttributes.attributes}
-                    // Outside the main tree, resolve the open file standalone (its own attribute scope),
-                    // not against the unrelated main document's include-point.
-                    rootFilePath={openFileOutsideMainTree ? null : previewRootPath}
+                    place={previewPlace}
                     openFilePath={previewOpenPath}
                     outsideMainTree={openFileOutsideMainTree}
                     scrollToLine={scrollRequest}
@@ -879,6 +890,7 @@ export function ProjectEditorLayout({
                     themeText={printTheme.themeText}
                     themePath={printTheme.themePath}
                     themeChain={printTheme.themeChain}
+                    missingTheme={printTheme.missingTheme}
                     // The Print style's fonts come from the project through the SAME asset mechanism
                     // every image and theme font already travels — passed in, never rebuilt.
                     ensureAssets={ensureAssets}

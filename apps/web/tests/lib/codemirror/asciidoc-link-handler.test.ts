@@ -1,31 +1,26 @@
 import { createLinkHandler, xrefHoverPreview, type LinkClick } from '@/lib/codemirror/asciidoc-link-handler';
-import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { indexOf } from './helpers/index-of';
+import { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import { projectOf } from './helpers/project-of';
+import { pause } from '@/lib/steps';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 
 type MockView = Pick<EditorView, 'state' | 'posAtCoords'>;
 
 function createMockView(content: string, clickPosition: number): MockView {
   return {
-    state: {
-      doc: {
-        toString: () => content,
-        lineAt: (position: number) => {
-          const lines = content.split('\n');
-          let offset = 0;
-          for (const line of lines) {
-            if (offset + line.length >= position) {
-              return { from: offset, to: offset + line.length, number: 1, text: line };
-            }
-            offset += line.length + 1;
-          }
-          return { from: 0, to: content.length, number: 1, text: content };
-        },
-      },
-    } as EditorView['state'],
+    state: EditorState.create({ doc: content }),
     posAtCoords: (_coords: { x: number; y: number }) => clickPosition,
   };
 }
+
+// A document that is read in time is answered at once. On a busy machine only a clock that stands still says so each time.
+beforeEach(() => {
+  jest.spyOn(performance, 'now').mockReturnValue(0);
+});
+afterEach(() => jest.restoreAllMocks());
 
 describe('createLinkHandler', () => {
   test('Ctrl+click on include:: path calls onNavigateToFile', () => {
@@ -337,7 +332,7 @@ describe('createLinkHandler — include resolution is relative to the open file'
   const availablePaths = Object.values(PATH_OF);
 
   function nestedIndex() {
-    return buildProjectSymbolIndex(
+    return indexOf(
       'open',
       (id) => FILES[id]?.content ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
@@ -353,6 +348,13 @@ describe('createLinkHandler — include resolution is relative to the open file'
       { ctrlKey: true, clientX: 0, clientY: 0, preventDefault: jest.fn() } as unknown as MouseEvent,
       createMockView('include::new-document.adoc[]', 12),
     );
+    expect(onNavigateToFile).toHaveBeenCalledWith('New Folder/new-document.adoc');
+  });
+
+  test('an include that is only a comment leads to the file it names', () => {
+    const onNavigateToFile = jest.fn();
+    const handler = createLinkHandler({ onNavigateToFile }, availablePaths, nestedIndex);
+    handler.handleMousedown({ ctrlKey: true, metaKey: false, clientX: 0, clientY: 0, preventDefault: jest.fn() }, createMockView('////\ninclude::new-document.adoc[]\n////', 12));
     expect(onNavigateToFile).toHaveBeenCalledWith('New Folder/new-document.adoc');
   });
 
@@ -406,7 +408,7 @@ describe('createLinkHandler — attribute and imagesdir resolution', () => {
   const availablePaths = [...Object.values(PATH_OF), 'assets/logo.png'];
 
   function index() {
-    return buildProjectSymbolIndex(
+    return indexOf(
       'open',
       (id) => FILES[id]?.content ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
@@ -437,7 +439,7 @@ describe('createLinkHandler — attribute and imagesdir resolution', () => {
 });
 
 describe('createLinkHandler — an image resolves where Asciidoctor renders it', () => {
-  // Asciidoctor.js 4.0.8 renders main.adoc (`:imagesdir: a`, include ch.adoc, `:imagesdir: b`, include
+  // Asciidoctor.js 4.4.0 renders main.adoc (`:imagesdir: a`, include ch.adoc, `:imagesdir: b`, include
   // ch.adoc) with ch.adoc (`image::x.png[]`, `:imagesdir: c`, `image::y.png[]`) as a/x.png, c/y.png,
   // b/x.png, c/y.png; with the render option `imagesdir=proj@` and no line in the document, as proj/x.png.
   const PATH_OF: Record<string, string> = { main: 'main.adoc', chapter: 'ch.adoc' };
@@ -445,13 +447,13 @@ describe('createLinkHandler — an image resolves where Asciidoctor renders it',
   const IMAGES = ['proj/x.png', 'a/x.png', 'b/x.png', 'c/y.png', 'x.png', 'y.png'];
 
   function indexOver(files: Record<string, string>, open: string, projectAttributes = new Map<string, string>()) {
-    return () => buildProjectSymbolIndex(
+    return () => indexOf(
       'main' in files ? 'main' : open,
       (id) => files[id] ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
       open,
       (id) => PATH_OF[id] ?? null,
-      () => projectAttributes,
+      projectAttributes,
     );
   }
 
@@ -487,6 +489,47 @@ describe('createLinkHandler — an image resolves where Asciidoctor renders it',
   });
 });
 
+describe('createLinkHandler — in a document that takes long to read', () => {
+  // What a condition leaves out is read in a step of its own.
+  const content = ':imagesdir: a\n\nimage::x.png[]\n\nimage::y.png[]\n\nifdef::draft[]\nimage::z.png[]\nendif::[]\n';
+  let now = 0;
+
+  beforeEach(() => {
+    now = 0;
+    // Each look at the clock comes too late for one more step.
+    jest.spyOn(performance, 'now').mockImplementation(() => (now += 20));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const clickOn = (handler: ReturnType<typeof createLinkHandler>, macro: string): jest.Mock => {
+    const preventDefault = jest.fn();
+    handler.handleMousedown({ ctrlKey: true, metaKey: false, clientX: 0, clientY: 0, preventDefault }, createMockView(content, content.indexOf(macro) + 8));
+    return preventDefault;
+  };
+
+  test('a click goes to the file as soon as it is known, and puts no second cursor there', async () => {
+    const onNavigateToFile = jest.fn();
+    const project = projectOf({ 'main.adoc': content });
+    const handler = createLinkHandler({ onNavigateToFile }, ['a/x.png'], () => project);
+    const preventDefault = clickOn(handler, 'image::x.png');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(onNavigateToFile).not.toHaveBeenCalled();
+    while (onNavigateToFile.mock.calls.length === 0) await pause();
+    expect(onNavigateToFile).toHaveBeenCalledWith('a/x.png');
+  });
+
+  test('only the last click counts', async () => {
+    const onNavigateToFile = jest.fn();
+    const project = projectOf({ 'main.adoc': content });
+    const handler = createLinkHandler({ onNavigateToFile }, ['a/x.png', 'a/y.png'], () => project);
+    clickOn(handler, 'image::x.png');
+    clickOn(handler, 'image::y.png');
+    while (onNavigateToFile.mock.calls.length === 0) await pause();
+    await pause();
+    expect(onNavigateToFile.mock.calls).toEqual([['a/y.png']]);
+  });
+});
+
 describe('createLinkHandler — xref go-to-definition', () => {
   const FILES: Record<string, { path: string; content: string }> = {
     open: {
@@ -498,8 +541,10 @@ describe('createLinkHandler — xref go-to-definition', () => {
   const PATH_OF: Record<string, string> = { open: 'open.adoc', other: 'other.adoc' };
   const PATH_TO_ID: Record<string, string> = { 'open.adoc': 'open', 'other.adoc': 'other' };
 
+  const HERE = { content: FILES.open.content, line: 4 };
+
   function openIndex() {
-    return buildProjectSymbolIndex(
+    return indexOf(
       'open',
       (id) => FILES[id]?.content ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
@@ -585,23 +630,36 @@ describe('createLinkHandler — xref go-to-definition', () => {
 
   test('xrefHoverPreview describes a cross-file definition location', () => {
     const line = 'xref:remote[]';
-    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, openIndex());
+    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, openIndex(), HERE);
     expect(preview).toEqual({ text: 'other.adoc · line 2', from: 0, to: line.length });
+  });
+
+  test('of two titles with one name, the one on the page of this line is the definition', () => {
+    const open = 'ifdef::draft[]\n[#use]\n== Use of the draft\nendif::[]\n\nifndef::draft[]\n[#use]\n== Use\n\nSee <<use>>.\nendif::[]\n';
+    const index = projectOf({ 'open.adoc': open });
+    expect(xrefHoverPreview('See <<use>>.', 7, index, { content: open, line: 10 })?.text).toBe('Definition in this file · line 8');
+    // A text that is newer than the index: its line numbers count.
+    expect(xrefHoverPreview('See <<use>>.', 7, index, { content: `\n\n${open}`, line: 12 })?.text).toBe('Definition in this file · line 10');
+  });
+
+  test('a name that is not on the page of this line, but in the project, still leads there', () => {
+    const index = projectOf({ 'main.adoc': '[[intro]]\nIntro.\n', 'open.adoc': 'See <<intro>>.\n' }, { open: 'open.adoc' });
+    expect(xrefHoverPreview('See <<intro>>.', 7, index, { content: 'See <<intro>>.\n', line: 1 })?.text).toBe('main.adoc · line 1');
   });
 
   test('xrefHoverPreview marks a same-file definition', () => {
     const line = 'See <<local>> here.';
-    const preview = xrefHoverPreview(line, line.indexOf('local') + 1, openIndex());
+    const preview = xrefHoverPreview(line, line.indexOf('local') + 1, openIndex(), HERE);
     expect(preview?.text).toBe('Definition in this file · line 3');
   });
 
   test('xrefHoverPreview reports an unknown cross-reference', () => {
     const line = '<<missing>>';
-    expect(xrefHoverPreview(line, 3, openIndex())?.text).toBe('Unknown cross-reference: missing');
+    expect(xrefHoverPreview(line, 3, openIndex(), HERE)?.text).toBe('Unknown cross-reference: missing');
   });
 
   test('xrefHoverPreview returns null when the cursor is not over an xref', () => {
-    expect(xrefHoverPreview('plain text', 2, openIndex())).toBeNull();
+    expect(xrefHoverPreview('plain text', 2, openIndex(), HERE)).toBeNull();
   });
 
   test('a malformed percent-encoded include path falls back to the raw path (decode catch)', () => {
@@ -618,7 +676,7 @@ describe('createLinkHandler — xref go-to-definition', () => {
   test('xrefHoverPreview labels a resolved definition with no known path as "Definition"', () => {
     // An index that resolves the symbol but whose pathOf returns null exercises the
     // `target.path ?? 'Definition'` fallback for a cross-file definition.
-    const index = buildProjectSymbolIndex(
+    const index = indexOf(
       'open',
       (id) => FILES[id]?.content ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
@@ -626,7 +684,7 @@ describe('createLinkHandler — xref go-to-definition', () => {
       () => null,
     );
     const line = 'xref:remote[]';
-    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, index);
+    const preview = xrefHoverPreview(line, line.indexOf('remote') + 1, index, HERE);
     expect(preview?.text).toBe('Definition · line 2');
   });
 });
@@ -637,7 +695,7 @@ describe('createLinkHandler — attribute go-to-definition', () => {
   const FILES: Record<string, { path: string; content: string }> = {
     open: {
       path: 'open.adoc',
-      content: ':localvar: L\n{set:setvar:S}\ninclude::other.adoc[]\n\nUse {localvar} {remotevar} {setvar} {nope}.\n',
+      content: ':localvar: L\n{set:setvar:S}\n\ninclude::other.adoc[]\n\nUse {localvar} {remotevar} {setvar} {nope}.\n',
     },
     other: { path: 'other.adoc', content: ':remotevar: R\n' },
   };
@@ -645,7 +703,7 @@ describe('createLinkHandler — attribute go-to-definition', () => {
   const PATH_TO_ID: Record<string, string> = { 'open.adoc': 'open', 'other.adoc': 'other' };
 
   const openIndex = () =>
-    buildProjectSymbolIndex(
+    indexOf(
       'open',
       (id) => FILES[id]?.content ?? null,
       makeIncludeResolver((id) => PATH_OF[id] ?? null, (p) => PATH_TO_ID[p] ?? null),
@@ -692,7 +750,7 @@ describe('createLinkHandler — attribute go-to-definition', () => {
   test('attribute click is case-insensitive (a {MyVar} ref resolves to a `:myvar:` definition)', () => {
     const files: Record<string, string> = { m: ':myvar: V\n\nUse {MyVar} here.\n' };
     const index = () =>
-      buildProjectSymbolIndex('m', (id) => files[id] ?? null,
+      indexOf('m', (id) => files[id] ?? null,
         makeIncludeResolver((id) => ({ m: 'm.adoc' })[id] ?? null, (p) => ({ 'm.adoc': 'm' })[p] ?? null),
         'm', (id) => ({ m: 'm.adoc' })[id] ?? null);
     const onNavigateToXref = jest.fn();

@@ -4,7 +4,7 @@
 
 export { createAttributeCompletionSource, attributeCompletionSource } from '@/lib/codemirror/completions/attribute';
 export { sourceLanguageCompletionSource } from '@/lib/codemirror/completions/source-language';
-export { createXrefCompletionSource, xrefCompletionSource } from '@/lib/codemirror/completions/xref';
+export { xrefCompletionSource } from '@/lib/codemirror/completions/xref';
 export { createIncludeCompletionSource } from '@/lib/codemirror/completions/include';
 export { TABLE_SKELETON, tableSnippetCompletionSource, tableCellCompletionSource } from '@/lib/codemirror/completions/table';
 export { captionCompletionSource } from '@/lib/codemirror/completions/caption';

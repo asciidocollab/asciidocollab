@@ -40,50 +40,24 @@ function rangeOfOccurrence(text: string, passage: string, n: number): TextRange 
   return null;
 }
 
-/** The lines a section spans, from its heading to the line before the next one at its level or above. */
-export interface SectionLines {
-  /** The section's id as the renderer generates it, or null when it has none. */
-  readonly id: string | null;
-  /** Its first and last line, 1-based and included. */
-  readonly lines: { readonly from: number; readonly to: number };
-}
-
 /**
- * The places of one text an agent can name: lines, sections and occurrences of a passage. Lines and
- * sections are listed once, on first use, so that resolving many anchors costs little more than one.
+ * The places of one text an agent can name: lines and occurrences of a passage. Lines are
+ * listed once, on first use, so that resolving many anchors costs little more than one.
  */
 export class TextPlaces {
   private lineStarts: number[] | null = null;
-  private sections: ReadonlyMap<string, SectionLines> | null = null;
+
+  /** @param text - The text at the version the agent names places in, line breaks as `\n`. */
+  constructor(private readonly text: string) {}
 
   /**
-   * @param text - The text at the version the agent names places in, line breaks as `\n`.
-   * @param sectionsOf - Lists the text's sections; called at most once, and only for a section anchor.
-   */
-  constructor(
-    private readonly text: string,
-    private readonly sectionsOf: () => readonly SectionLines[],
-  ) {}
-
-  /**
-   * Resolves the place an agent names. Lines and sections end before the line break of their last line.
+   * Resolves the place an agent names. Lines end before the line break of their last line.
    *
    * @param anchor - The place as named.
    * @returns The characters it covers, or null when there is no such place.
    */
   resolve(anchor: EditAnchor): TextRange | null {
-    switch (anchor.kind) {
-      case 'lines': {
-        return this.rangeOfLines(anchor.from, anchor.to);
-      }
-      case 'occurrence': {
-        return rangeOfOccurrence(this.text, anchor.text, anchor.n);
-      }
-      case 'section': {
-        const section = this.sectionsById().get(anchor.id);
-        return section === undefined ? null : this.rangeOfLines(section.lines.from, section.lines.to);
-      }
-    }
+    return anchor.kind === 'lines' ? this.rangeOfLines(anchor.from, anchor.to) : rangeOfOccurrence(this.text, anchor.text, anchor.n);
   }
 
   /**
@@ -118,17 +92,6 @@ export class TextPlaces {
     for (let end = this.text.indexOf('\n'); end !== -1; end = this.text.indexOf('\n', end + 1)) starts.push(end + 1);
     this.lineStarts = starts;
     return starts;
-  }
-
-  /** Lists the sections by id; the first one wins where two share an id, as in the rendered document. */
-  private sectionsById(): ReadonlyMap<string, SectionLines> {
-    if (this.sections !== null) return this.sections;
-    const byId = new Map<string, SectionLines>();
-    for (const section of this.sectionsOf()) {
-      if (section.id !== null && !byId.has(section.id)) byId.set(section.id, section);
-    }
-    this.sections = byId;
-    return byId;
   }
 }
 

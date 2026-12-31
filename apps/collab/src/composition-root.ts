@@ -41,11 +41,13 @@ import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from './agent
 import { PersistenceExtension } from './extensions/persistence.js';
 import { resolveAllowedOrigins } from './extensions/allowed-origins.js';
 import { AuthHookExtension } from './extensions/auth-hook.js';
+import { DeletedProjectsExtension } from './extensions/deleted-projects.js';
 import { ConnectionLimitExtension } from './extensions/connection-limit.js';
 import { ChangeNotifierExtension } from './extensions/change-notifier.js';
 import { ReviewAnchorHintExtension } from './extensions/review-anchor-hints.js';
 import { createMtlsFetch } from './extensions/mtls-fetch.js';
 import { RevisionRecorderExtension } from './extensions/revision-recorder.js';
+import { CurrentTexts } from './read-texts.js';
 import { YjsLiveDocumentGateway } from './yjs-live-document-gateway.js';
 import { createCollabServer } from './server.js';
 import { createCollabConfig } from './config/collab-config.js';
@@ -145,6 +147,7 @@ export async function compositionRoot() {
   const agentFileActivity = new InMemoryAgentFileActivityStore();
   const regionClaims = new InMemoryRegionClaimStore();
   const agentPresence = new AwarenessAgentPresencePublisher(() => server.hocuspocus);
+  const deletedProjects = new DeletedProjectsExtension(() => server.hocuspocus, agentPresence, fileNodeRepository);
   const revisionRecorder = new RevisionRecorderExtension({ recordRevision: new RecordRevisionUseCase(revisionJournal, clock), logger });
 
   const server = await createCollabServer(
@@ -157,6 +160,7 @@ export async function compositionRoot() {
       changeNotifierExtension,
       revisionRecorder,
       new AgentPresenceExtension(agentPresence),
+      deletedProjects,
     ],
     systemSettingRepo,
     {
@@ -194,6 +198,15 @@ export async function compositionRoot() {
     reportSessions: new ReportAgentSessionsUseCase({ updatePresence, readChanges, clock }),
     readFilePresence: new ReadFilePresenceUseCase(liveSide),
     releaseIdleJournals: new ReleaseIdleJournalsUseCase(liveSide),
+    texts: new CurrentTexts({
+      hocuspocus: server.hocuspocus,
+      states: yjsStateStore,
+      files: projectFileStore,
+      documents: documentRepository,
+      fileNodes: fileNodeRepository,
+      persistence: persistenceExtension,
+      logger,
+    }),
   };
 
   return {
@@ -209,6 +222,8 @@ export async function compositionRoot() {
     yjsStateStore,
     // Exposed so landing a git result also writes the file that waited for git.
     persistenceExtension,
+    // Exposed so the internal endpoint can disconnect people from a deleted project.
+    deletedProjects,
     // Exposed so the internal structured-apply endpoint re-matches with the same engine as search.
     regexEngine,
     openCollaborationSessionUseCase,

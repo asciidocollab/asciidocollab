@@ -2,7 +2,7 @@
  * @file AsciiDoc structural DTO contracts, re-exported type-only as the cross-boundary contract.
  *
  * These come straight from the zero-dependency `@asciidocollab/asciidoc-core` leaf that DEFINES them,
- * beside the extraction engine that produces them. They used to be re-exported from
+ * beside the block reader that produces them. They used to be re-exported from
  * `@asciidocollab/domain` — which itself re-exports the very same declarations from asciidoc-core — so
  * the extra hop bought nothing and pointed `shared` UP at the domain, inverting the layering and
  * making every consumer of `@asciidocollab/shared` (the browser bundle included) pull the domain in
@@ -17,10 +17,4 @@ export type {
   Reference,
   ProjectSymbol,
   Diagnostic,
-  ConditionalExpr,
-  IncludeEdge,
-  ResolvedAttributeScope,
-  DocumentOrderEvent,
-  UnresolvedInclude,
-  DocumentTree,
 } from '@asciidocollab/asciidoc-core';

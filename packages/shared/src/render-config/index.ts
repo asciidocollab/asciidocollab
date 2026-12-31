@@ -25,7 +25,7 @@ export {
 // The theme-recognition rule itself lives in the zero-dependency `asciidoc-core` leaf, because the
 // server ring needs it too and `domain` may not import outward into this package. Re-exported here so
 // render-config consumers reach it alongside the settings it governs.
-export { isThemeFilePath, resolveThemePath, themeFilePaths, THEME_FILENAME_CONVENTION } from '@asciidocollab/asciidoc-core';
+export { isThemeFilePath, themeFilePaths, THEME_FILENAME_CONVENTION } from '@asciidocollab/asciidoc-core';
 export {
   resolveRenderAttributes,
   stripSoftDefault,

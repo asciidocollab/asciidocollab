@@ -1,4 +1,4 @@
-import { AgentRequest, AgentRequestId, AnchorsChangedError, CreateProposalUseCase, FileNodeId, MAX_PLACES_TO_FOLLOW, ReviewCommentId, ReviewAnchor, ReviewComment, Role, UserId } from '../../../src';
+import { AgentRequest, AgentRequestId, AnchorsChangedError, CollaborativeDocumentUnavailableError, CreateProposalUseCase, FileNodeId, MAX_PLACES_TO_FOLLOW, ReviewCommentId, ReviewAnchor, ReviewComment, Role, UserId } from '../../../src';
 import type { CreateProposalInput, ProposedChange } from '../../../src';
 import { AUDIT_AGENT_PROPOSED, AUDIT_AGENT_READ } from '../../../src/audit-actions';
 import { DEFAULTS, GRANT, NOW, OTHER_PROJECT, PROJECT, USER, uuid } from './agent-read-world';
@@ -66,6 +66,26 @@ describe('CreateProposalUseCase', () => {
     expect(second.body).toBe('Not needed.');
     expect(await storedSuggestions(world)).toHaveLength(2);
     expect(await world.proposals.findByIds(PROJECT, [result.value.proposal.id])).toHaveLength(1);
+  });
+
+  it('finds a section by the id the document gives it, and names that one in the suggestion', async () => {
+    const world = await chapterWorld();
+    await world.textFile(PROJECT, 'set.adoc', '== Setup\n', 520);
+    const book = await world.textFile(PROJECT, 'book.adoc', 'include::set.adoc[]\n\n== Setup\n\nold\n', 530);
+    const input = proposal([change(book, { anchor: { kind: 'section', id: '_setup_2' }, expected: '== Setup\n\nold\n', text: '== Setup\n\nnew\n' })]);
+    const result = await new CreateProposalUseCase(world.review).execute(REQUEST, input);
+    if (!result.success) throw result.error;
+    expect(result.value.suggestions[0].anchor).toMatchObject({ lineHint: 5, sectionId: '_setup_2' });
+  });
+
+  it('stores nothing when the files a document includes can not be read', async () => {
+    const world = await chapterWorld();
+    await world.textFile(PROJECT, 'set.adoc', '== Setup\n', 520);
+    const book = await world.textFile(PROJECT, 'book.adoc', 'include::set.adoc[]\n\nThe old text.\n', 530);
+    world.breakTexts();
+    const result = await new CreateProposalUseCase(world.review).execute(REQUEST, proposal([change(book, { anchor: { kind: 'lines', from: 3, to: 3 } })]));
+    expect(result.success ? null : result.error).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+    expect(await storedSuggestions(world)).toEqual([]);
   });
 
   it('makes one suggestion of each separate region a replacement touches', async () => {

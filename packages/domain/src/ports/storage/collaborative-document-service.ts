@@ -95,7 +95,7 @@ export type ChangesSince =
       readonly overlapsClaim: boolean;
     };
 
-/** Where an agent's change applies; resolved in the document at the batch's base version. */
+/** Where a change applies; resolved in the document at the batch's base version. */
 export type EditAnchor =
   | {
       /** Inclusive 1-based line range. */
@@ -104,12 +104,6 @@ export type EditAnchor =
       readonly from: number;
       /** Last line. */
       readonly to: number;
-    }
-  | {
-      /** A section, by its generated or explicit id. */
-      readonly kind: 'section';
-      /** Section id. */
-      readonly id: string;
     }
   | {
       /** The n-th occurrence of a text. */
@@ -510,10 +504,11 @@ export interface CollaborativeDocumentService {
    * Reads a document's content with the version that covers it, closing the open revision first.
    *
    * @param document - The document to read.
-   * @returns The content and its version, or "unavailable".
+   * @param at - The version to read it at; the current one without it.
+   * @returns The content and its version, which is the current one also where the journal does not cover the one asked for; or "unavailable".
    * @throws {Error} Never for a live-side failure, which is returned; only on a programming error.
    */
-  readVersioned(document: LiveDocumentKey): Promise<Result<VersionedContent, CollaborativeReadError>>;
+  readVersioned(document: LiveDocumentKey, at?: ContentVersionNumber): Promise<Result<VersionedContent, CollaborativeReadError>>;
 
   /**
    * Lists what was changed in a document since a version, with the text of the changed lines now.

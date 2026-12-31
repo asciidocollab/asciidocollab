@@ -104,10 +104,7 @@ jest.mock('@/components/editor/editor-collab-extensions', () => ({
   COLLAB_YTEXT_KEY: 'codemirror',
 }));
 jest.mock('@/lib/codemirror/asciidoc-language', () => ({ asciidoc: () => ({}) }));
-jest.mock('@/hooks/use-section-outline', () => ({
-  useSectionOutline: () => ({ entries: [], effectiveScope: 'current', unresolved: [] }),
-}));
-jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ outlineField: { field: true }, outlineResolvedScopeFacet: { of: () => ({}) }, outlineRegionStartFacet: { of: () => ({}) } }));
+jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ asciidocOutline: [], outlineOfOpenFile: () => [] }));
 jest.mock('@replit/codemirror-minimap', () => ({ showMinimap: { of: () => ({}) } }));
 // One stable object for the whole file: the component keeps preference values in dependency arrays,
 // so a factory that built a fresh result (and fresh `spellIgnore: []`) on every render would loop.
@@ -121,7 +118,6 @@ jest.mock('@/lib/codemirror/asciidoc-completions', () => {
   const noopSource = jest.fn();
   return {
     createAttributeCompletionSource: () => noopSource,
-    createXrefCompletionSource: () => noopSource,
     attributeCompletionSource: noopSource,
     xrefCompletionSource: noopSource,
     sourceLanguageCompletionSource: noopSource,

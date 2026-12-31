@@ -20,7 +20,11 @@ Besides the collab→API auth calls above, the API→collab direction has one in
 from the WS port). The API calls it (via infra `HttpCollaborativeContentEditor`) so a file rename/move can rewrite
 cross-file references inside *live* documents through the Yjs source of truth (
 `hocuspocus.openDirectConnection().transact()`), instead of writing the file store under an open room and being
-clobbered on write-back. Default is loopback HTTP; harden with `ASCIIDOCOLLAB_COLLAB_INTERNAL_EDIT_SECRET` and/or mTLS (
+clobbered on write-back. The edits are places in one exact text, named by its `baseVersion`: a document that moved on
+is left alone and answers with its present text, which the domain scans again (`rewrite-file.ts`). After a few rounds
+the edits bring that text along (`baseText`) and are moved by what was typed since. Never change a document by
+searching it for a text: the same characters may stand in a code sample. Default is loopback HTTP; harden with
+`ASCIIDOCOLLAB_COLLAB_INTERNAL_EDIT_SECRET` and/or mTLS (
 `*_INTERNAL_EDIT_TLS_*` on collab, `*_EDIT_TLS_*` on the API) when collab runs off-host. `apps/collab` is native ESM, so
 its Jest specs cannot use `jest.mock`/`require` — use `jest.unstable_mockModule` + dynamic `import` (the `jest` global
 is provided by `apps/collab/tests/jest-setup.ts`); collab unit tests run in Job 2 (`scripts/ci/unit.sh`).
@@ -31,8 +35,22 @@ its author, read off the transaction origin: a WebSocket connection's `userId`, 
 `YjsLiveDocumentGateway` write carries in its direct connection's context. A change with no author (a reference
 rewrite, a git landing) drops the document's journal, so agents re-read instead of carrying edits over a change the
 journal does not hold; give a new server-side writer an attribution if agents should keep their versions across it.
-A gateway read of a dormant room decodes its saved state without loading the room. Agent endpoints serve the
+An anchor of an edit names lines or text; a section has become lines before it gets here, so collab reads no
+outline. A gateway read of a dormant room decodes its saved state without loading the room. Agent endpoints serve the
 `\n`-only `Y.Text`, never the file's line endings, because versions and edits are in its coordinates.
+
+**Many texts at once:** `POST /internal/collab/read-texts` (`src/read-texts.ts`) tells the API which texts are still the
+ones it has, by their tokens, and sends only the others. The token of an open room is a random id and a count
+(`src/text-token.ts`). **A key adds 1 to it and nothing else:** never read, hash or copy a text for each key. A room that
+is not open is not opened: its token is made of the stamps of its state and its file, and its text of both with the
+same take-in as a load (`takeInAsOnLoad`), so a rule added to one belongs in the other. A stamp younger than two seconds
+names no text, since two writes can share one. Between two texts others run, as this is the process everybody types in.
+The answer may leave documents out, for its size or because a file has moved meanwhile or a rename still holds it; the
+client asks for them again, after a pause when an answer was empty.
+
+**Notices of changes:** `extensions/change-notifier.ts` tells the API of a change once typing pauses, and after two
+seconds at the latest when it never does. A notice says that there is something new, not what; nothing may take a text
+for the present one because no notice came.
 
 **Sessions and git:** while git holds the write lock a connection is refused with the shared reason
 `git_operation_in_progress`; the web shows the saved text read-only and asks again by itself. Plain-text write-backs
@@ -52,6 +70,27 @@ for byte (`writeSaved`) once the document holds it, and the API writes nothing w
 with a `baseVersion` (the domain's `textVersion` of the text the editor loaded) lands only while the live text is at
 that version or already holds the save; otherwise it changes nothing and answers `{ changed: true, version }`. A digest
 change made by a store uses `SAVED_BY_CALLER`, so it schedules no second store that would keep the room loaded.
+
+**Renamed and moved files:** every read-and-write of a document's file goes through `writeInPlace` in `persistence.ts`,
+which asks the database to keep the file where it is (`whileInPlace`) and only then learns its path. The document
+remembers its file's bytes only once the database confirmed that: bytes left at an old path, remembered as the file's,
+would make the older text at the new path look like a newer save. While the database does not answer, the file is
+written where it was and once more later (`held`, as `'database'`). It is held too, not written, when a rename takes
+longer than two seconds, since the API waits five for an answer that comes after the write, and when a file the document
+knows is not there: a rename the database lost has its files put back within three seconds, so after five it is made
+anew.
+
+**Deleted files and projects:** the API deletes the records and takes away what is on disk. A deletion waits for a write
+into its file, but not for one of the Yjs state, or of a file the database lost hold of. Every write in
+`persistence.ts` therefore looks at the records once it is made; send a new write through `writeUnlessGone`. When its
+document is gone it counts as not made, and nothing is removed at once: 30 seconds later the records are read afresh and
+only what that write left goes, if it is still unrecorded (`removeIfGone`; never a whole folder with its contents), because creating a file puts its bytes in place before its record,
+and the demo project is rebuilt under the same ids. A removal that keeps failing is given up after a fixed number of
+tries, with one error; waiting for git is no try. A removal is announced to git as a write is, but unlike a write it does not
+go ahead when git's state can not be read. A lookup that fails counts as "still there". After deleting a project the API calls
+`POST /internal/collab/close-project`, best-effort: `extensions/deleted-projects.ts` ends every session of its rooms
+with the shared reason `project_deleted`. The demo rebuild does not, as its project comes back. A connection refused
+because its document is gone is logged at info.
 
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`
 in it shifts every offset behind it. Text that enters a document goes through `seedFromFile` or

@@ -2,6 +2,9 @@ import type { Extension, onChangePayload } from '@hocuspocus/server';
 import type { Logger } from 'pino';
 import { isPresenceRoom, parseContentRoom } from '@asciidocollab/shared';
 
+/** How long a room in which somebody never pauses goes without a notify, unless told otherwise. */
+const MAX_WAIT_MS = 2000;
+
 /** Options for {@link ChangeNotifierExtension}. */
 export interface ChangeNotifierOptions {
   /** Base URL of the API internal server (e.g. `http://127.0.0.1:4001`). */
@@ -10,6 +13,8 @@ export interface ChangeNotifierOptions {
   notifyPath: string;
   /** Per-room debounce window (ms): a burst of live edits yields at most one notify per window. */
   debounceMs: number;
+  /** How long a burst that never pauses may go without a notify (ms). */
+  maxWaitMs?: number;
   /** Pino logger for best-effort failure diagnostics. */
   logger: Logger;
   /** Fetch implementation (defaults to global fetch); the composition root injects an mTLS fetch. */
@@ -22,7 +27,7 @@ export interface ChangeNotifierOptions {
  * only place that sees a collaborator's UNSAVED live edits.
  *
  * It is a **dumb relay**: it parses the room name into `{ projectId, yjsStateId }`, debounces per
- * room, and POSTs those bare ids off the Yjs hot path. It does no AsciiDoc parsing — relevance is
+ * room, for two seconds at most, and POSTs those bare ids off the Yjs hot path. It does no AsciiDoc parsing — relevance is
  * decided client-side (research D4). Delivery is best-effort: a non-2xx or unreachable API is logged
  * and dropped; the next edit, a save, or an SSE reconnect recovers consistency.
  */
@@ -31,12 +36,15 @@ export class ChangeNotifierExtension implements Extension {
   private readonly debounceMs: number;
   private readonly logger: Logger;
   private readonly fetchFunction: typeof globalThis.fetch;
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly maxWaitMs: number;
+  /** For each room with a notify to come, the timer of the pause and that of the longest wait. */
+  private readonly timers = new Map<string, { pause: NodeJS.Timeout; readonly longest: NodeJS.Timeout }>();
 
   /** Creates the extension resolving the notify URL from the base URL + path. */
   constructor(options: ChangeNotifierOptions) {
     this.url = new URL(options.notifyPath, options.apiInternalUrl).href;
     this.debounceMs = options.debounceMs;
+    this.maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
     this.logger = options.logger;
     this.fetchFunction = options.fetch ?? globalThis.fetch;
   }
@@ -53,25 +61,39 @@ export class ChangeNotifierExtension implements Extension {
 
   /** Clears any pending timers so a shutting-down server has no dangling notifications. */
   async onDestroy(): Promise<void> {
-    for (const timer of this.timers.values()) clearTimeout(timer);
-    this.timers.clear();
+    for (const documentName of this.timers.keys()) this.stopWaiting(documentName);
   }
 
-  /** Starts/refreshes the per-room debounce timer for a content room; presence rooms are skipped. */
+  /** Starts or refreshes the wait of a content room; presence rooms are skipped. */
   private scheduleNotify(documentName: string): void {
     if (isPresenceRoom(documentName)) return;
     const room = parseContentRoom(documentName);
     if (!room) return;
 
-    const existing = this.timers.get(documentName);
-    if (existing) clearTimeout(existing);
-
-    const timer = setTimeout(() => {
-      this.timers.delete(documentName);
+    const notify = (): void => {
+      this.stopWaiting(documentName);
       void this.notify(room.projectId, room.yjsStateId);
-    }, this.debounceMs);
-    timer.unref?.();
-    this.timers.set(documentName, timer);
+    };
+    const start = (ms: number): NodeJS.Timeout => {
+      const timer = setTimeout(notify, ms);
+      timer.unref?.();
+      return timer;
+    };
+    const waiting = this.timers.get(documentName);
+    if (waiting) {
+      clearTimeout(waiting.pause);
+      waiting.pause = start(this.debounceMs);
+    } else {
+      // Counted from the first change, so that a person who never pauses is seen by others too.
+      this.timers.set(documentName, { pause: start(this.debounceMs), longest: start(this.maxWaitMs) });
+    }
+  }
+
+  private stopWaiting(documentName: string): void {
+    const waiting = this.timers.get(documentName);
+    clearTimeout(waiting?.pause);
+    clearTimeout(waiting?.longest);
+    this.timers.delete(documentName);
   }
 
   /** POSTs the bare ids to the API internal notify endpoint, tolerating any failure. */

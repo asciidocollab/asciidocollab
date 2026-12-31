@@ -6,6 +6,7 @@ import type { Extension } from '@codemirror/state';
 import { COLLAB_YTEXT_KEY as SHARED_COLLAB_YTEXT_KEY } from '@/lib/editor-config';
 import { collabUndoManager } from '@/lib/codemirror/collab-undo-manager';
 import { agentClaims } from '@/lib/codemirror/agent-claims';
+import { changesOfOthers } from '@/lib/codemirror/others-changes';
 import { remoteCursorAvatars } from '@/lib/codemirror/remote-cursor-avatars';
 
 /**
@@ -37,5 +38,5 @@ export const COLLAB_YTEXT_KEY = SHARED_COLLAB_YTEXT_KEY;
 export function collabExtensions(ydoc: Y.Doc, awareness: Awareness, yjsStateId: string): Extension {
   const ytext = ydoc.getText(COLLAB_YTEXT_KEY);
   const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set() });
-  return [collabUndoManager.of(undoManager), yCollab(ytext, awareness, { undoManager }), remoteCursorAvatars(), agentClaims(yjsStateId), keymap.of(yUndoManagerKeymap)];
+  return [collabUndoManager.of(undoManager), changesOfOthers(ydoc, undoManager), yCollab(ytext, awareness, { undoManager }), remoteCursorAvatars(), agentClaims(yjsStateId), keymap.of(yUndoManagerKeymap)];
 }

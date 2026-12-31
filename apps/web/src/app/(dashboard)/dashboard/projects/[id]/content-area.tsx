@@ -67,12 +67,6 @@ interface ContentAreaProperties {
   onNavigateToFile?: (path: string) => void;
   // Ctrl+click on a cross-reference — reveals its definition (same file or another).
   onNavigateToXref?: (target: XrefTarget) => void;
-  // Include-path level offset inherited by the open file from its ancestors.
-  inheritedOffset?: number;
-  // Attributes the open file inherits from the documents that include it.
-  inheritedAttributes?: ReadonlyMap<string, string>;
-  // The open file's resolved cross-document scope (inherited + own), for `{name}` known highlighting.
-  resolvedScope?: ReadonlyMap<string, string>;
   // Bumped when a collaborator changes any project file, so a visible rename offer re-queries.
   renameRefreshNonce?: number;
   // Live request to reveal a line in the open editor (same-file go-to-definition).
@@ -171,9 +165,6 @@ export function ContentArea({
   onLineClick,
   onNavigateToFile,
   onNavigateToXref,
-  inheritedOffset,
-  inheritedAttributes,
-  resolvedScope,
   renameRefreshNonce,
   revealRequest,
   onOpenUrl,
@@ -284,9 +275,6 @@ export function ContentArea({
       onLineClick={onLineClick}
       onNavigateToFile={onNavigateToFile}
       onNavigateToXref={onNavigateToXref}
-      inheritedOffset={inheritedOffset}
-      inheritedAttributes={inheritedAttributes}
-      resolvedScope={resolvedScope}
       renameRefreshNonce={renameRefreshNonce}
       revealRequest={revealRequest}
       onOpenUrl={onOpenUrl}

@@ -7,14 +7,20 @@ jest.mock('node-fetch', () => ({
   Headers: class {},
 }));
 
-import type { ShimInput, ShimOutput } from '@asciidocollab/asciidoc-pdf';
+import {
+  cancellationToken, createCitationsStage, createDiagnosticsCollector, createShimRegistry, PROJECT_ROOT,
+  type PipelineVfs, type ShimInput, type ShimOutput,
+} from '@asciidocollab/asciidoc-pdf';
 
+import { renderOptionAttributes } from '@/lib/asciidoc/render-option-attributes';
+import { buildProjectSnapshot } from '@/lib/pdf/build-project-snapshot';
 import {
   BIBTEX_DATABASE_PARAM,
   BIBTEX_ORDER_PARAM,
   BIBTEX_STYLE_PARAM,
   createCitationJsShim,
 } from '@/workers/shims/citation-js';
+import { pdfOf } from '../../lib/pdf/helpers/pdf-of';
 
 // Two small, self-contained BibTeX fixtures. Alphabetically Doe < Smith, so ordering-mode
 // assertions can distinguish appearance order (cite order) from alphabetical order (author family).
@@ -273,5 +279,48 @@ describe('citation-js citations shim', () => {
       expect(output.diagnostic.code).toBe('malformed-citation');
       expect(output.diagnostic.message).toContain('nosuchkey');
     }
+  });
+});
+
+/** The document that the PDF engine gets of a project with this main file. */
+async function assembled(document: string, options: ReadonlyMap<string, string> = new Map()): Promise<string | null> {
+  const texts = new Map([[`${PROJECT_ROOT}/main.adoc`, document]]);
+  const vfs: PipelineVfs = {
+    writeFile: () => {}, readFile: () => null, exists: (path) => texts.has(path), remove: () => {}, list: () => [],
+    writeText: (path, content) => { texts.set(path, content); }, readText: (path) => texts.get(path) ?? null,
+  };
+  const { header } = pdfOf({ 'main.adoc': document }, renderOptionAttributes(Object.fromEntries(options)));
+  const { snapshot } = buildProjectSnapshot({
+    files: [{ path: 'main.adoc', kind: 'text', content: document }, { path: 'refs.bib', kind: 'text', content: BIB }],
+    mainPath: 'main.adoc', openPath: 'main.adoc', attributes: options, header,
+  });
+  const result = await createCitationsStage().run({
+    request: { requestId: '1', mode: 'export', optimize: false, snapshot },
+    readFile: (path) => snapshot.files[path] ?? null,
+    vfs,
+    shims: createShimRegistry([createCitationJsShim()]),
+    includeAssembler: { assemble: () => ({ content: '', unresolved: [] }) },
+    cache: { get: () => undefined, has: () => false, set: () => {} },
+    diagnostics: createDiagnosticsCollector(),
+    cancellation: cancellationToken(() => false),
+  });
+  expect(result.diagnostics ?? []).toEqual([]);
+  return vfs.readText(`${PROJECT_ROOT}/main.adoc`);
+}
+
+describe('the citations of a project', () => {
+  const TEXT = `cite:${SMITH}[] and cite:${DOE}[]\n`;
+  const IN_ORDER_OF_NAMES = [`<<bibref-${SMITH},(2)>>`, `<<bibref-${DOE},(1)>>`];
+
+  it('look as the header of the document wants them', async () => {
+    const text = await assembled(`= T\n:bibtex-style: vancouver\n:bibtex-order: alphabetical\n\n${TEXT}`);
+    for (const citation of IN_ORDER_OF_NAMES) expect(text).toContain(citation);
+  });
+
+  it('look as the project wants them where the document says nothing', async () => {
+    const options = new Map([['bibtex-style', 'vancouver@'], ['bibtex-order', 'alphabetical@']]);
+    const text = await assembled(`= T\n\n${TEXT}`, options);
+    for (const citation of IN_ORDER_OF_NAMES) expect(text).toContain(citation);
+    expect(await assembled(`= T\n:bibtex-style: apa\n\n${TEXT}`, options)).toContain('(Doe, 2020)');
   });
 });

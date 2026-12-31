@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import {
   AgentGrantId,
   ApplyOutcomeUnknownError,
@@ -17,10 +18,14 @@ import {
   COLLAB_APPLY_SUGGESTIONS_PATH,
   COLLAB_CHANGES_SINCE_PATH,
   COLLAB_PRESENCE_READ_PATH,
+  COLLAB_READ_TEXTS_PATH,
   COLLAB_READ_VERSIONED_PATH,
   COLLAB_SESSION_CHANGES_PATH,
   HttpCollaborativeContentEditor,
 } from '../../src/services/http-collaborative-content-editor';
+
+jest.mock('node:timers/promises', () => ({ setTimeout: jest.fn(async () => undefined) }));
+const pauseOf = jest.mocked<(milliseconds?: number) => Promise<unknown>>(setTimeout);
 
 const document: LiveDocumentKey = {
   projectId: ProjectId.create('770e8400-e29b-41d4-a716-446655440003'),
@@ -77,7 +82,6 @@ const request = () => ({
   attribution: { userId, grantId, agentName: 'Helper' },
   edits: [
     { anchor: { kind: 'lines' as const, from: 2, to: 3 }, expected: 'a', replacement: 'b' },
-    { anchor: { kind: 'section' as const, id: '_intro' }, expected: 'c', replacement: 'd' },
     { anchor: { kind: 'occurrence' as const, text: 'e', n: 2 }, expected: 'e', replacement: 'f' },
   ],
   deadline: deadline(),
@@ -95,6 +99,8 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
           body: { projectId: document.projectId.value, yjsStateId: document.yjsStateId.value },
         },
       ]);
+      await adapter.readVersioned(document, 1_797_767_000_000);
+      expect(sent[1].body).toEqual({ projectId: document.projectId.value, yjsStateId: document.yjsStateId.value, at: 1_797_767_000_000 });
     });
 
     it.each([
@@ -117,6 +123,75 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
     ])('answers unavailable for %s', async (_name, reply) => {
       const { adapter } = adapterAnswering(reply);
       expect(await adapter.readVersioned(document)).toEqual({ success: false, error: new CollaborativeDocumentUnavailableError() });
+    });
+  });
+
+  describe('readTexts', () => {
+    const project = document.projectId;
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'];
+
+    it('names what it has of each text and reads what comes back', async () => {
+      const { adapter, sent } = adapterAnswering(() =>
+        Response.json({ texts: { [a]: { token: '1' }, [b]: { token: '2', content: 'new' }, [c]: null, [d]: 'unreadable' } }),
+      );
+      const read = await adapter.readTexts(project, new Map([[a, '1'], [b, '1'], [c, null], [d, null]]));
+      expect(sent).toEqual([{
+        url: `http://collab:4003${COLLAB_READ_TEXTS_PATH}`,
+        headers: { 'content-type': 'application/json', 'x-collab-internal-secret': 's3cret' },
+        body: { projectId: project.value, files: [{ yjsStateId: a, have: '1' }, { yjsStateId: b, have: '1' }, { yjsStateId: c, have: null }, { yjsStateId: d, have: null }] },
+      }]);
+      expect(read).toEqual({
+        success: true,
+        value: new Map([[a, { kind: 'known' }], [b, { kind: 'text', token: '2', content: 'new' }], [c, { kind: 'none' }], [d, { kind: 'unreadable' }]]),
+      });
+    });
+
+    it('asks again for those an answer has no room for, and only for them', async () => {
+      const answers = [{ [a]: { token: '1', content: 'A' } }, {}, { [c]: null }, {}, {}, { [b]: { token: '2', content: '' } }];
+      const { adapter, sent } = adapterAnswering(() => Response.json({ texts: answers.shift() }));
+      const read = await adapter.readTexts(project, new Map([[a, null], [b, null], [c, null]]));
+      expect(read).toMatchObject({ success: true, value: { size: 3 } });
+      expect(sent.map(({ body }) => (body as { files: { yjsStateId: string }[] }).files.map(({ yjsStateId }) => yjsStateId).join(''))).toEqual(['abc', 'bc', 'bc', 'b', 'b', 'b']);
+    });
+
+    it('gives up when one stays without an answer', async () => {
+      const { adapter, sent } = adapterAnswering(() => Response.json({ texts: {} }));
+      expect(await adapter.readTexts(project, new Map([[a, null]]))).toEqual({ success: false, error: new CollaborativeDocumentUnavailableError() });
+      expect(sent).toHaveLength(3);
+    });
+
+    it('waits a moment before it asks again after an empty answer, and not after another', async () => {
+      const answers = [{ [a]: null }, {}, {}, { [b]: null }];
+      const done: string[] = [];
+      pauseOf.mockImplementation(async (milliseconds) => void done.push(`waits ${milliseconds} ms`));
+      const { adapter } = adapterAnswering(() => {
+        done.push('asks');
+        return Response.json({ texts: answers.shift() });
+      });
+      expect(await adapter.readTexts(project, new Map([[a, null], [b, null]]))).toMatchObject({ success: true });
+      expect(done).toEqual(['asks', 'asks', 'waits 200 ms', 'asks', 'waits 200 ms', 'asks']);
+    });
+
+    it('asks for nothing when nothing is wanted', async () => {
+      const { adapter, sent } = adapterAnswering(() => Response.json({}));
+      expect(await adapter.readTexts(project, new Map())).toEqual({ success: true, value: new Map() });
+      expect(sent).toEqual([]);
+    });
+
+    it.each([
+      ['a 503', () => new Response(null, { status: 503 })],
+      ['a 401', () => new Response(null, { status: 401 })],
+      ['a 500', () => new Response(null, { status: 500 })],
+      ['no texts', () => Response.json({})],
+      ['another token without its text', () => Response.json({ texts: { [a]: { token: '2' } } })],
+      ['a text that is none', () => Response.json({ texts: { [a]: { token: '1', content: 3 } } })],
+      ['a text without a token', () => Response.json({ texts: { [a]: { content: 'x' } } })],
+      ['something else for a text', () => Response.json({ texts: { [a]: 'gone' } })],
+      ['a document nobody asked for', () => Response.json({ texts: { [b]: null } })],
+      ['no connection', () => { throw connectionError('ECONNREFUSED'); }],
+    ])('answers unavailable for %s', async (_name, reply) => {
+      const { adapter } = adapterAnswering(reply);
+      expect(await adapter.readTexts(project, new Map([[a, '1']]))).toEqual({ success: false, error: new CollaborativeDocumentUnavailableError() });
     });
   });
 
@@ -267,7 +342,6 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
         attribution: { userId: userId.value, grantId: grantId.value, agentName: 'Helper' },
         edits: [
           { anchor: { lines: [2, 3] }, expected: 'a', replacement: 'b' },
-          { anchor: { section: '_intro' }, expected: 'c', replacement: 'd' },
           { anchor: { occurrence: { text: 'e', n: 2 } }, expected: 'e', replacement: 'f' },
         ],
         deadline: sentRequest.deadline.getTime(),

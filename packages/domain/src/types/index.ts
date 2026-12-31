@@ -20,12 +20,6 @@ export type {
   Reference,
   ProjectSymbol,
   Diagnostic,
-  ConditionalExpr,
-  IncludeEdge,
-  ResolvedAttributeScope,
-  DocumentOrderEvent,
-  UnresolvedInclude,
-  DocumentTree,
   MainFileClearedOutcome,
 } from './asciidoc';
 export type { JsonValue, JsonObject } from './json';

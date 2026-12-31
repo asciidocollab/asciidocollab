@@ -49,27 +49,3 @@ export function isThemeFilePath(path: string): boolean {
 export function themeFilePaths(textPaths: readonly string[]): string[] {
   return textPaths.filter(isThemeFilePath).toSorted();
 }
-
-/**
- * Which theme document a project renders with: the declared selection if it made one, otherwise the
- * first theme file in sorted order.
- *
- * The renderer needs this to build a snapshot and the options page needs it to tell an owner which
- * file their project currently resolves to (FR-025). Those two answers being computed separately is
- * exactly how a settings page comes to advertise a theme the export does not apply, so both call this.
- *
- * Sorting — rather than tree order — is what makes the automatic choice deterministic: adding an
- * unrelated file must not silently change which theme a project renders with.
- *
- * @param declared - The project's explicit theme selection (`pdf-theme`), if any.
- * @param textPaths - Every text file in the project, as project-relative paths.
- * @returns The resolved theme path, or undefined when the project has no theme at all.
- */
-export function resolveThemePath(
-  declared: string | undefined,
-  textPaths: readonly string[],
-): string | undefined {
-  const trimmed = declared?.trim();
-  if (trimmed !== undefined && trimmed !== '') return trimmed;
-  return themeFilePaths(textPaths)[0];
-}

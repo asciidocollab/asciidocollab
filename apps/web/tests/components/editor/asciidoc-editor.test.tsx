@@ -245,7 +245,6 @@ jest.mock('@/lib/codemirror/asciidoc-completions', () => {
   const noopSource = jest.fn();
   return {
     createAttributeCompletionSource: jest.fn(() => noopSource),
-    createXrefCompletionSource: jest.fn(() => noopSource),
     attributeCompletionSource: noopSource,
     xrefCompletionSource: noopSource,
     sourceLanguageCompletionSource: noopSource,
@@ -266,15 +265,7 @@ jest.mock('@/hooks/use-include-completions', () => ({
   useImagePaths: () => [],
 }));
 
-jest.mock('@/hooks/use-section-outline', () => ({
-  useSectionOutline: jest.fn(() => ({ entries: [], effectiveScope: 'current', unresolved: [] })),
-}));
-
-jest.mock('@/lib/codemirror/asciidoc-outline', () => ({
-  outlineField: { field: true },
-  outlineResolvedScopeFacet: { of: () => ({}) },
-  outlineRegionStartFacet: { of: () => ({}) },
-}));
+jest.mock('@/lib/codemirror/asciidoc-outline', () => ({ asciidocOutline: [], outlineOfOpenFile: () => [] }));
 
 jest.mock('@replit/codemirror-minimap', () => ({
   showMinimap: { of: () => ({}) },
@@ -329,7 +320,13 @@ const fakeEngine = new Proxy(
 );
 jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => fakeEngine }));
 
+jest.mock('@/lib/codemirror/rename-suggestion/rename-suggestion-state', () => {
+  const actual = jest.requireActual<typeof import('@/lib/codemirror/rename-suggestion/rename-suggestion-state')>('@/lib/codemirror/rename-suggestion/rename-suggestion-state');
+  return { ...actual, renameSuggestion: jest.fn(actual.renameSuggestion) };
+});
+
 // Import after mocks
+import { renameSuggestion } from '@/lib/codemirror/rename-suggestion/rename-suggestion-state';
 import { AsciiDocEditor } from '@/components/editor/asciidoc-editor';
 import { useEditorPreferences } from '@/hooks/use-editor-preferences';
 import { useGrammarSettings } from '@/hooks/use-grammar-settings';
@@ -401,6 +398,18 @@ describe('AsciiDocEditor file drop', () => {
 });
 
 describe('AsciiDocEditor', () => {
+  test('looks for the usages of a name that is retyped on the server', async () => {
+    const usages = [{ fileNodeId: 'f2', path: 'b.adoc', kind: 'condition', range: { from: 1, to: 5 } }];
+    const fetchSpy = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: { usages, isComplete: true } }) }));
+    const originalFetch = globalThis.fetch;
+    Object.assign(globalThis, { fetch: fetchSpy });
+    render(<AsciiDocEditor content=":web: 1" canEdit projectId="p1" fileNodeId="f1" />);
+    const [config] = jest.mocked(renameSuggestion).mock.calls.at(-1)!;
+    expect(await config.findSymbolUsages('p1', 'web', 'attribute')).toEqual({ usages, isComplete: true });
+    expect(fetchSpy).toHaveBeenLastCalledWith(expect.stringContaining('/projects/p1/symbol-usages?name=web&kind=attribute'), expect.anything());
+    Object.assign(globalThis, { fetch: originalFetch });
+  });
+
   test('renders a CM6 editor element (not a <pre>) when given text content', () => {
     render(<AsciiDocEditor content="= Hello World\n\nSome text." canEdit={true} />);
     // Should have a CM6 editor element, not a <pre>
@@ -423,14 +432,6 @@ describe('AsciiDocEditor', () => {
   test('component unmounts without errors', () => {
     const { unmount } = render(<AsciiDocEditor content="test" canEdit={true} />);
     expect(() => unmount()).not.toThrow();
-  });
-
-  // The editor lifts outline state via onOutlineChange (028); it never calls useSectionOutline.
-  test('editor renders without calling useSectionOutline', () => {
-    const { useSectionOutline } = jest.requireMock('@/hooks/use-section-outline');
-    useSectionOutline.mockClear();
-    render(<AsciiDocEditor content="== Heading\n\nBody" canEdit={true} />);
-    expect(useSectionOutline).not.toHaveBeenCalled();
   });
 
   // 028: the right-hand outline panel was removed; the outline now lives in the left panel, fed by
@@ -460,7 +461,6 @@ describe('AsciiDocEditor', () => {
     expect(screen.getByTestId('cm-editor').getAttribute('contenteditable')).toBe('false');
   });
 
-  // Issue 5: outline must NOT depend on useSectionOutline being called during render.
   // Issue C8: when the content prop changes (e.g. external reload), the editor view must update
   test('updates editor content when content prop changes after mount', () => {
     const { rerender } = render(<AsciiDocEditor content="original content" canEdit={true} />);

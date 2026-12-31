@@ -63,6 +63,7 @@ async function editWorld(text: string) {
     },
     save: async () => undefined,
     delete: async () => undefined,
+    stamp: unused,
     deleteAllForProject: async () => undefined,
   };
   const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore);
@@ -71,6 +72,7 @@ async function editWorld(text: string) {
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { toFileText: unused, toSharedText: unused } as never,
+    projectRooms: { closeProject: async () => 0 },
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(live),
@@ -78,6 +80,7 @@ async function editWorld(text: string) {
       updatePresence: { execute: unused },
       readChanges: { execute: unused },
       reportSessions: { execute: unused },
+      texts: { read: unused },
       readFilePresence: { execute: unused },
       listActiveAgents: { execute: unused },
       anchorPlaces: { execute: unused },
@@ -136,6 +139,8 @@ describe('the anchored edit endpoint', () => {
       });
       expect(applied.body.version).toBeGreaterThan(read.body.version);
       expect(await world.text()).toBe('The new text.\nAnother line.\nLast line.\n');
+      const earlier = await world.post(READ_VERSIONED_PATH, { ...document, at: read.body.version });
+      expect(earlier.body).toEqual({ content: 'The old text.\nAnother line.\nLast line.\n', version: read.body.version });
       const [revision, ...later] = await world.revisions(read.body.version);
       expect([revision?.author.kind, revision?.author.userId.value, revision?.author.grantId?.value, later]).toEqual(['agent', USER_ID, GRANT_ID, []]);
 
@@ -180,14 +185,14 @@ const body = {
 
 describe('parsing anchored edit requests', () => {
   it('reads valid requests', () => {
-    const edits = [...body.edits, { anchor: { section: '_a' }, expected: '', replacement: '' }, { anchor: { occurrence: { text: 'x', n: 2 } }, expected: 'x', replacement: 'y' }];
+    const edits = [...body.edits, { anchor: { occurrence: { text: 'x', n: 2 } }, expected: 'x', replacement: 'y' }];
     const deletionThreshold = { percent: 20, chars: 2000 };
     expect(parseApplyAnchoredEditsBody(JSON.stringify({ ...body, edits, deletionThreshold }))).toMatchObject({
       baseVersion: 1,
       mode: 'atomic',
       deletionThreshold,
       attribution: { agentName: 'Claude' },
-      edits: [{ anchor: { kind: 'lines', from: 1, to: 2 } }, { anchor: { kind: 'section', id: '_a' } }, { anchor: { kind: 'occurrence', text: 'x', n: 2 } }],
+      edits: [{ anchor: { kind: 'lines', from: 1, to: 2 } }, { anchor: { kind: 'occurrence', text: 'x', n: 2 } }],
       deadline: new Date(5),
     });
     expect(parseApplyAnchoredEditsBody(JSON.stringify(body))?.deletionThreshold).toBeNull();

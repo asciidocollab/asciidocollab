@@ -1,6 +1,6 @@
-import { FileNode } from '../../entities/file-node';
-import { Timestamps } from '../../value-objects/common/timestamps';
-import { cascadePathUpdate, isStillAt, pathForNewName } from './file-tree-helpers';
+import type { LiveContentDeps } from '../content/live-content';
+import { isStillAt, pathForNewName } from './file-tree-helpers';
+import { relocateNode } from './relocate-node';
 import { UserId } from '../../value-objects/ids/user-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
@@ -9,9 +9,7 @@ import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
@@ -24,7 +22,6 @@ import { Result } from '../../types/result';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import {
   rewriteReferencesForPathChanges,
-  capturePathChanges,
   clearMainFileIfMatches,
   type RenderAttributesOf,
   type ReferenceWarning,
@@ -47,11 +44,11 @@ export class RenameFileUseCase {
     private readonly projectRepo?: ProjectRepository,
     // Optional pair: when both are supplied, references in a file that is a collaborative Document
     // are rewritten through the Yjs source of truth instead of the file store (avoids live-clobber).
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
     // Optional: lets the reference-rewrite SCAN read a referencing file's live Yjs content so an
     // unsaved reference is still found and corrected (mirrors the symbol-rename scan).
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the project-wide `imagesdir` render option, so an image reference is found where it
     // is rendered from.
     private readonly renderConfigRepo?: Pick<ProjectRenderConfigRepository, 'findByProjectId'>,
@@ -111,47 +108,14 @@ export class RenameFileUseCase {
     if (!named.success) return named;
     const newPath = named.value;
 
-    // Capture the old → new path map BEFORE the cascade rewrites descendant paths
-    // For a file it is a single entry; for a folder, every descendant file.
-    // The rewrite needs the file store to read/write content, so it is skipped when absent.
-    const pathChanges = this.fileStore
-      ? await capturePathChanges(this.fileNodeRepo, fileNode, newPath)
-      : new Map<string, string>();
-
-    if (this.fileStore) {
-      const moveResult = await this.fileStore.move(projectId, fileNode.path, newPath);
-      if (!moveResult.success) {
-        return { success: false, error: moveResult.error };
-      }
-    }
-
-    try {
-      const updatedFileNode = new FileNode(
-        fileNode.id,
-        fileNode.projectId,
-        fileNode.parentId,
-        newName,
-        fileNode.type,
-        newPath,
-        new Timestamps(fileNode.createdAt, new Date()),
-      );
-
-      await this.fileNodeRepo.save(updatedFileNode);
-
-      if (fileNode.type.value === 'folder') {
-        await cascadePathUpdate(this.fileNodeRepo, fileNodeId, fileNode.path.value + '/', newPath.value + '/');
-      }
-    } catch (error) {
-      if (this.fileStore) {
-        try {
-          await this.fileStore.move(projectId, newPath, fileNode.path);
-        } catch {
-          // Rollback failed — filesystem and DB are now inconsistent.
-          // The original error is re-thrown below.
-        }
-      }
-      throw error;
-    }
+    const relocated = await relocateNode(
+      { fileNodeRepo: this.fileNodeRepo, ...(this.fileStore && { fileStore: this.fileStore }), ...(this.logger && { logger: this.logger }) },
+      fileNode,
+      { parentId: fileNode.parentId, name: newName, path: newPath },
+    );
+    // It is elsewhere by now, as when a folder above it was renamed: looked up again there.
+    if (relocated === null) return this.execute(actorId, fileNodeId, newName, projectId, context, expectedPath);
+    if (!relocated.success) return relocated;
 
     let referenceWarnings: ReferenceWarning[] = [];
     if (this.fileStore) {
@@ -171,7 +135,7 @@ export class RenameFileUseCase {
             ...(this.renderAttributes && { renderAttributes: this.renderAttributes }),
           },
           projectId,
-          pathChanges,
+          relocated.value,
         ));
       } catch (error) {
         this.logger?.warn('Cross-file reference rewrite failed after rename', { error, fileNodeId: fileNodeId.value });

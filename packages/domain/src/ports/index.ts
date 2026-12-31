@@ -155,12 +155,15 @@ export type { DocumentRepository } from './file-tree/document.repository';
 export type { AssetRepository } from './file-tree/asset.repository';
 
 // storage/
-export type { PlacedFile, ProjectFileStore, StagedFile } from './storage/project-file-store';
+export type { FilesSetAside, PlacedFile, ProjectFileStore, StagedFile } from './storage/project-file-store';
 export type { YjsStateStore } from './storage/yjs-state-store';
-export type { CollaborativeContentEditor, ContentReplacement } from './storage/collaborative-content-editor';
+export type { FileStamp } from './storage/file-stamp';
+export type { CollaborativeTextReader, CurrentText } from './storage/collaborative-text-reader';
+export type { CollaborativeContentEditor, VersionedEditsOutcome, VersionedTextEdits } from './storage/collaborative-content-editor';
 export type { CollaborativeContentReader } from './storage/collaborative-content-reader';
 export type { CollaborativeContentWriter } from './storage/collaborative-content-writer';
 export type { CollaborativeContentSaver, SaveHandOffError } from './storage/collaborative-content-saver';
+export type { CollaborativeRoomCloser } from './storage/collaborative-room-closer';
 export type { CollaborativeWritebackFlusher, FlushWritebacksOptions } from './storage/collaborative-writeback-flusher';
 export type { StructuredCollaborativeEditor, StructuredReplacementSpec } from './storage/structured-collaborative-editor';
 export { MAX_PLACES_TO_FOLLOW } from './storage/collaborative-document-service';

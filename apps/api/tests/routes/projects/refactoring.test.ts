@@ -67,6 +67,11 @@ async function buildServer(options: ServerOptions = {}): Promise<{ app: FastifyI
     },
     fileNode: {
       findByProjectId: jest.fn(async () => nodes()),
+      findById: jest.fn(async (id: { value: string }) => nodes().find((node) => node.id.value === id.value) ?? null),
+      whileInPlace: jest.fn(async (id: { value: string }, work: (path: unknown) => Promise<unknown>) => {
+        const node = nodes().find((each) => each.id.value === id.value);
+        return node ? { value: await work(node.path) } : null;
+      }),
     },
     auditLog: { save: jest.fn() },
     ...(options.mainFile && {
@@ -106,6 +111,7 @@ describe('GET /projects/:projectId/symbol-usages', () => {
     // can tell it from a derived section id — the round-trip guard for the definitionKind field.
     expect(definitions[0].definitionKind).toBe('anchor');
     expect(usages.filter((u: { kind: string }) => u.kind === 'xref')).toHaveLength(3);
+    expect(response.json().data.isComplete).toBe(true);
     await app.close();
   });
 
@@ -162,6 +168,14 @@ describe('GET /projects/:projectId/symbol-usages', () => {
     await app.close();
   });
 
+  test('200 — a condition that asks for the attribute is a usage of it', async () => {
+    const store = new Map<string, string>([['/book.adoc', ':web: 1\n\nifdef::web[]\nText\nendif::[]\n'], ['/chapter.adoc', '']]);
+    const { app } = await buildServer({ store });
+    const response = await app.inject({ method: 'GET', url: `/projects/${PROJECT_ID}/symbol-usages?name=web&kind=attribute` });
+    expect(response.json().data.usages.map((u: { kind: string; range: unknown }) => [u.kind, u.range])).toEqual([['definition', { from: 0, to: 7 }], ['condition', { from: 9, to: 21 }]]);
+    await app.close();
+  });
+
   test('400 — invalid kind query parameter', async () => {
     const { app } = await buildServer();
     const response = await app.inject({ method: 'GET', url: `/projects/${PROJECT_ID}/symbol-usages?name=intro&kind=bogus` });
@@ -194,6 +208,37 @@ function rename(app: FastifyInstance, body: InjectOptions['payload']) {
 }
 
 describe('POST /projects/:projectId/symbol-rename', () => {
+  describe('of two titles with one text, the first of which was retyped', () => {
+    const RETYPED = '== Setup\n\nSee <<_install>>.\n\n== Install\n';
+    const names = { symbolKind: 'anchor', oldName: '_install', newName: '_setup', definitionAlreadyRenamed: true, renamedDefinitionIsSection: true };
+    const twoFiles = () => new Map<string, string>([['/book.adoc', RETYPED], ['/chapter.adoc', RETYPED]]);
+
+    test('200 — the links follow it in the file that is named, and in no other', async () => {
+      const { app, store } = await buildServer({ store: twoFiles() });
+      const response = await rename(app, { ...names, renamedDefinitionFileId: BOOK_ID });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toMatchObject({ rewrittenFiles: 1, updatedReferences: 1 });
+      expect(store.get('/book.adoc')).toBe('== Setup\n\nSee <<_setup>>.\n\n== Install\n');
+      expect(store.get('/chapter.adoc')).toBe(RETYPED);
+      await app.close();
+    });
+
+    test('200 — without a file no link changes', async () => {
+      const { app, store } = await buildServer({ store: twoFiles() });
+      const response = await rename(app, names);
+      expect(response.statusCode).toBe(200);
+      expect(store.get('/book.adoc')).toBe(RETYPED);
+      await app.close();
+    });
+
+    test('400 — a file that is no id is refused', async () => {
+      const { app } = await buildServer();
+      const response = await rename(app, { ...names, renamedDefinitionFileId: 'book.adoc' });
+      expect(response.statusCode).toBe(400);
+      await app.close();
+    });
+  });
+
   test('200 — an editor renames an anchor and references across files', async () => {
     const { app, store } = await buildServer({ role: 'editor' });
     const response = await rename(app, { symbolKind: 'anchor', oldName: 'intro', newName: 'overview' });
@@ -201,6 +246,74 @@ describe('POST /projects/:projectId/symbol-rename', () => {
     expect(response.json().data.rewrittenFiles).toBe(2);
     expect(store.get('/book.adoc')).toContain('[[overview]]');
     expect(store.get('/chapter.adoc')).toContain('<<book.adoc#overview>>');
+    await app.close();
+  });
+
+  test('200 — an undo gets past a default that still has the old name', async () => {
+    const { app, store } = await buildServer({ role: 'editor' });
+    store.set('/book.adoc', ':release: 2\n\n{release}\n');
+    store.set('/chapter.adoc', 'ifndef::edition[:edition: 1]\n');
+    const names = { symbolKind: 'attribute', oldName: 'release', newName: 'edition' };
+    const asked = await rename(app, names);
+    expect(asked.json().data).toMatchObject({ rewrittenFiles: 0, question: expect.stringContaining('"edition" is used already') });
+    expect(store.get('/book.adoc')).toBe(':release: 2\n\n{release}\n');
+    expect(await rename(app, { ...names, continues: 'undo' })).toHaveProperty('statusCode', 200);
+    expect(store.get('/book.adoc')).toBe(':edition: 2\n\n{edition}\n');
+    await app.close();
+  });
+
+  test('200 — a rename the user has to agree to first is answered with a question, and made once they do', async () => {
+    const store = new Map<string, string>([['/book.adoc', ':web: 1\n\nText\n'], ['/chapter.adoc', '']]);
+    const { app, writes } = await buildServer({ store });
+    const names = { symbolKind: 'attribute', oldName: 'web', newName: 'toc' };
+    const asked = await rename(app, names);
+    expect(asked.statusCode).toBe(200);
+    expect(asked.json().data).toEqual({ rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: expect.stringContaining('"toc" has a meaning of its own') });
+    expect(writes).not.toHaveBeenCalled();
+
+    const another = await rename(app, { ...names, confirmed: 'Another question?' });
+    expect(another.json().data).toEqual(asked.json().data);
+
+    const confirmed = await rename(app, { ...names, confirmed: asked.json().data.question });
+    expect(confirmed.json().data).toEqual({ rewrittenFiles: 1, updatedReferences: 1, warnings: [] });
+    expect(store.get('/book.adoc')).toBe(':toc: 1\n\nText\n');
+    await app.close();
+  });
+
+  test('400 — a rename that would change the page is refused with the place, also when the user agrees', async () => {
+    const store = new Map<string, string>([['/book.adoc', ':web: 1\n\n{web}\n\nifdef::online[]\nText\nendif::[]\n'], ['/chapter.adoc', '']]);
+    const { app, writes } = await buildServer({ store });
+    const response = await rename(app, { symbolKind: 'attribute', oldName: 'web', newName: 'online', confirmed: 'Rename anyway?' });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toEqual({ code: 'INVALID_SYMBOL_RENAME', message: expect.stringContaining('book.adoc, line 6, would change') });
+    expect(writes).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  test('500 — says that a rename stopped after it had reached some files', async () => {
+    const { app, writes } = await buildServer();
+    writes.mockImplementationOnce(async () => {}).mockRejectedValueOnce(new Error('disk full'));
+    const response = await rename(app, { symbolKind: 'anchor', oldName: 'intro', newName: 'overview' });
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error).toEqual({ code: 'RENAME_INTERRUPTED', message: 'The rename stopped before it reached every file. Try again to go on.' });
+    await app.close();
+  });
+
+  test('200 — goes on with a rename that stopped between two definitions', async () => {
+    const store = new Map<string, string>([['/book.adoc', ':online: 1\n'], ['/chapter.adoc', ':web: 2\n\n{web}\n']]);
+    const { app } = await buildServer({ store });
+    const names = { symbolKind: 'attribute', oldName: 'web', newName: 'online' };
+    expect(await rename(app, names)).toHaveProperty('statusCode', 400);
+    expect(await rename(app, { ...names, continues: 'repeat' })).toHaveProperty('statusCode', 200);
+    expect(store.get('/chapter.adoc')).toBe(':online: 2\n\n{online}\n');
+    await app.close();
+  });
+
+  test('400 — a rename that continues in no known way is refused', async () => {
+    const { app, writes } = await buildServer();
+    const response = await rename(app, { symbolKind: 'anchor', oldName: 'intro', newName: 'overview', continues: 'again' });
+    expect(response.statusCode).toBe(400);
+    expect(writes).not.toHaveBeenCalled();
     await app.close();
   });
 

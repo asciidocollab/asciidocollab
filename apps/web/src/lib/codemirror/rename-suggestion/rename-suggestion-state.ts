@@ -1,16 +1,21 @@
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { StateField, type EditorState, type Extension } from '@codemirror/state';
 import { isValidNewName } from '@asciidocollab/asciidoc-core';
-import type { RenameSymbolKind, RenameSymbolResult, SymbolUsage } from '@/lib/api/projects';
-import type { DocumentRange, RefactorResult, RenameSuggestion, SymbolKind } from './types';
-import { definitionAtCursor } from './rename-detector';
-import { evaluateUsages, isEditedDefinition, isRewritableOccurrence } from './usage-lookup';
+import { isRenameInterrupted, type RenameSymbolInput, type RenameSymbolKind, type RenameSymbolResult, type FoundSymbolUsages } from '@/lib/api/projects';
+import type { AppliedRefactor, DocumentRange, RenameSuggestion, SymbolKind } from './types';
+import { isReadAnew, isReadThrough, projectIndexFacet, readingOfInSteps } from '@/lib/codemirror/document-reading';
+import { isChangeOfOthers } from '@/lib/codemirror/others-changes';
+import { withPauses } from '@/lib/steps';
+import { ChangesSince } from './changes-since';
+import { definitionAtCursor, definesInRange, nameInLine, nameWithoutNumber } from './rename-detector';
+import { evaluateUsages, isEditedDefinition, isRewritableOccurrence, type UsageImpact } from './usage-lookup';
 import { applyRename } from './apply-rename';
 import { renameFailureMessage } from './rename-failure';
 import { RenameSuggestionWidget } from './rename-suggestion-widget';
 import {
   setSuggestionEffect,
   applyRequestEffect,
+  confirmRequestEffect,
   dismissRequestEffect,
   undoRequestEffect,
   contentChangedRefreshEffect,
@@ -44,31 +49,17 @@ export interface RenameSuggestionConfig {
    * @param projectId - The project to search.
    * @param name - The symbol name to find.
    * @param kind - Optional kind filter (anchor or attribute).
-   * @returns The matching usages across the project.
+   * @returns The matching usages across the project, and whether that is all of them.
    */
-  findSymbolUsages: (projectId: string, name: string, kind?: RenameSymbolKind) => Promise<SymbolUsage[]>;
+  findSymbolUsages: (projectId: string, name: string, kind?: RenameSymbolKind) => Promise<FoundSymbolUsages>;
   /**
    * Injected project-wide rename (the reused `renameSymbol`).
    *
    * @param projectId - The project to refactor.
    * @param input - The rename request.
-   * @param input.symbolKind - The symbol kind (anchor or attribute).
-   * @param input.oldName - The name to rewrite from.
-   * @param input.newName - The name to rewrite to.
-   * @param input.definitionAlreadyRenamed - Whether the definition already carries the new name.
-   * @param input.renamedDefinitionIsSection - Whether the retyped definition is a section heading.
    * @returns The rename outcome.
    */
-  renameSymbol: (
-    projectId: string,
-    input: {
-      symbolKind: RenameSymbolKind;
-      oldName: string;
-      newName: string;
-      definitionAlreadyRenamed?: boolean;
-      renamedDefinitionIsSection?: boolean;
-    },
-  ) => Promise<RenameSymbolResult>;
+  renameSymbol: (projectId: string, input: RenameSymbolInput) => Promise<RenameSymbolResult>;
   /** Delay before a settled rename shows its suggestion. Default 1000ms. */
   settleMs?: number;
   /** Delay before a suggestion hides after the cursor leaves the definition. Default 5000ms. */
@@ -107,10 +98,14 @@ function buildDecoration(value: RenameSuggestion | null, state: EditorState): De
     kind: value.candidate.kind,
     usageCount: value.usageCount,
     fileCount: value.fileCount,
+    mayHaveMore: value.mayHaveMore,
     collision: value.collision,
     revalidating: value.revalidating,
-    applied: value.status === 'applied',
+    status: value.status,
     failure: value.failure,
+    failureLeft: value.failureLeft,
+    question: value.question,
+    left: value.left,
   });
   return Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(line.to)]);
 }
@@ -131,18 +126,25 @@ export const suggestionField = StateField.define<RenameSuggestion | null>({
       next = { ...value, candidate: { ...value.candidate, definitionRange: { from, to } } };
     }
 
-    if (tr.docChanged || tr.selection) {
+    if (tr.docChanged || tr.selection || isReadAnew(tr.startState, tr.state)) {
       // Synchronous transitions for a LIVE offer as the author keeps editing the definition. Merely
       // leaving (cursor off any definition) keeps it — the plugin's 5s leave timer clears that case
       // via an effect. An applied suggestion keeps its Undo affordance and is exempt from these
-      // checks.
+      // checks, and so is one that tells what an undo left, until the author picks a third name.
       const definition = definitionAtCursor(tr.state);
       if (definition) {
         const shownLine = tr.state.doc.lineAt(next.candidate.definitionRange.from).number;
         const line = tr.state.doc.lineAt(definition.range.from).number;
-        // Moving to a different definition drops the current offer (live or applied) at once.
-        if (line !== shownLine) return null;
-        if (next.status !== 'applied') {
+        // Moving to a different definition drops the current offer (live or applied) at once, but not a
+        // list of places to look at: going there is what the author is asked to do.
+        if (line !== shownLine) return next.status === 'unconfirmed' || next.left || next.failureLeft ? next : null;
+        const { oldName, newName } = next.candidate;
+        if (next.status === 'undone' && definition.name !== oldName && definition.name !== newName) {
+          // Not when the cursor only went to another definition on the line, or someone else is typing.
+          const retyped = tr.docChanged && definitionAtCursor(tr.startState)?.name !== definition.name;
+          if (retyped) return null;
+        }
+        if (next.status === 'visible') {
           // Reverting to the original name leaves nothing to rename → drop the offer.
           if (definition.name === next.candidate.oldName) return null;
           // The author typed on to a *different* new name. Keep the dialog open and update it in
@@ -159,7 +161,10 @@ export const suggestionField = StateField.define<RenameSuggestion | null>({
               candidate: { ...next.candidate, newName: definition.name, definitionRange: definition.range },
               collision: false,
               revalidating: true,
-              failure: undefined, // it was about the previous name
+              // They were about the previous name.
+              failure: undefined,
+              question: undefined,
+              isInterrupted: undefined,
             };
           }
         }
@@ -171,13 +176,30 @@ export const suggestionField = StateField.define<RenameSuggestion | null>({
 });
 
 /** The baseline captured when the author begins editing a definition. */
-interface Session {
+interface RenameInWork {
   kind: SymbolKind;
   oldName: string;
+  /** The name at the start, which others can have changed since, or its number. Links can still have it. */
+  firstName: string;
+}
+
+/** The same with what is needed to tell a rename from a name that others changed. */
+interface Session extends RenameInWork {
   lastName: string;
   /** The definition's line number — the session identity; survives name edits, changes per definition. */
   line: number;
+  /** The latest name that stayed the same for long enough to look for its usages. */
+  askedName: string | null;
+  /** The latest name of which it is known who gave it. */
+  knownName: string;
+  /** What was changed since it had that name. */
+  since: ChangesSince;
+  /** The project at that moment. Another one has other texts around the open file. */
+  index: unknown;
 }
+
+/** The part of a session that says from when on changes are looked at. */
+const startingAt = (state: EditorState, knownName: string): Pick<Session, 'knownName' | 'since' | 'index'> => ({ knownName, since: new ChangesSince(state.doc), index: state.facet(projectIndexFacet)() });
 
 const DEFAULT_SETTLE_MS = 1000;
 const DEFAULT_LEAVE_MS = 5000;
@@ -196,11 +218,19 @@ function makePlugin(config: RenameSuggestionConfig) {
       private refreshTimer: ReturnType<typeof setTimeout> | null = null;
       private seq = 0;
       private dismissedName: string | null = null;
-      private undo: (() => Promise<RefactorResult>) | null = null;
+      private undo: AppliedRefactor['undo'] | null = null;
       /** Set on destroy so a late async callback never dispatches on a torn-down view. */
       private destroyed = false;
+      /** Ends the work that is still going on then. */
+      private readonly closed = new AbortController();
       /** True while an apply or undo is in flight, so a double-click cannot fire two renames. */
       private requesting = false;
+      /** The new name of the offer that was accepted before it was known whether the definition still has it. */
+      private accepted: string | null = null;
+      /** Where the definition that the request is about stands by now, as the text moves meanwhile. */
+      private requestRange: DocumentRange = { from: 0, to: 0 };
+      /** The same for the definition that the latest lookup is about. */
+      private lookupRange: DocumentRange = { from: 0, to: 0 };
 
       constructor(private readonly view: EditorView) {}
 
@@ -210,16 +240,33 @@ function makePlugin(config: RenameSuggestionConfig) {
             // Widget button requests arrive as effects; handle them in a microtask so the resulting
             // dispatch never runs while an update is in progress.
             if (effect.is(applyRequestEffect)) void Promise.resolve().then(() => this.apply());
+            else if (effect.is(confirmRequestEffect)) void Promise.resolve().then(() => this.apply(this.view.state.field(suggestionField)?.question));
             else if (effect.is(dismissRequestEffect)) void Promise.resolve().then(() => this.dismiss());
             else if (effect.is(undoRequestEffect)) void Promise.resolve().then(() => this.runUndo());
             else if (effect.is(contentChangedRefreshEffect)) this.scheduleRefresh();
           }
         }
-        if (update.docChanged || update.selectionSet) this.track(update.state);
+        if (update.docChanged) {
+          const map = ({ from, to }: DocumentRange) => ({ from: update.changes.mapPos(from), to: update.changes.mapPos(to) });
+          this.requestRange = map(this.requestRange);
+          this.lookupRange = map(this.lookupRange);
+        }
+        const isOwn = !update.state.facet(isChangeOfOthers)();
+        for (const { changes, docChanged, newDoc } of update.transactions) if (docChanged) this.session?.since.add(changes, newDoc, isOwn);
+        const isFound = isReadAnew(update.startState, update.state) && definitionAtCursor(update.state) !== null;
+        if (update.docChanged || update.selectionSet || isFound) this.track(update.state);
+        if (this.accepted !== null && isReadThrough(update.state)) {
+          const { accepted } = this;
+          this.accepted = null;
+          void Promise.resolve().then(() => {
+            if (this.view.state.field(suggestionField)?.candidate.newName === accepted) return this.apply();
+          });
+        }
       }
 
       destroy() {
         this.destroyed = true;
+        this.closed.abort();
         this.clearSettle();
         this.clearLeave();
         this.clearRefresh();
@@ -232,21 +279,13 @@ function makePlugin(config: RenameSuggestionConfig) {
        */
       private scheduleRefresh() {
         const shown = this.view.state.field(suggestionField);
-        if (!shown || shown.status === 'applied') return;
+        if (shown?.status !== 'visible') return;
         this.clearRefresh();
         this.refreshTimer = setTimeout(() => {
           this.refreshTimer = null;
           const current = this.view.state.field(suggestionField);
-          if (!current || current.status === 'applied') return;
-          const clampedFrom = Math.min(current.candidate.definitionRange.from, this.view.state.doc.length);
-          const line = this.view.state.doc.lineAt(clampedFrom).number;
-          const session: Session = {
-            kind: current.candidate.kind,
-            oldName: current.candidate.oldName,
-            lastName: current.candidate.newName,
-            line,
-          };
-          void this.evaluate(session, current.candidate.newName, current.candidate.definitionRange);
+          if (current?.status !== 'visible') return;
+          void this.evaluate({ ...current.candidate, firstName: current.candidate.oldName }, current.candidate.newName, current.candidate.definitionRange);
         }, refreshMs);
       }
 
@@ -272,7 +311,7 @@ function makePlugin(config: RenameSuggestionConfig) {
           // by the leave timer. Nor may an offer whose rename is under way or has failed, or the author
           // would never read why. Only a live offer disappears after leaving.
           const shown = this.view.state.field(suggestionField);
-          const mayHide = shown && shown.status !== 'applied' && shown.failure === undefined && !this.requesting;
+          const mayHide = shown?.status === 'visible' && shown.failure === undefined && shown.question === undefined && !this.requesting;
           if (mayHide && !this.leaveTimer) {
             this.leaveTimer = setTimeout(() => {
               this.leaveTimer = null;
@@ -286,18 +325,29 @@ function makePlugin(config: RenameSuggestionConfig) {
 
         const line = state.doc.lineAt(definition.range.from).number;
         if (!this.session || this.session.line !== line) {
-          this.session = { kind: definition.kind, oldName: definition.name, lastName: definition.name, line };
+          this.session = { kind: definition.kind, oldName: definition.name, firstName: nameWithoutNumber(state, definition), lastName: definition.name, askedName: null, line, ...startingAt(state, definition.name) };
           this.dismissedName = null;
           this.clearSettle();
           return;
         }
 
         const newName = definition.name;
-        if (newName === this.session.lastName) return; // cursor moved, name unchanged → keep
+        if (newName === this.session.lastName) {
+          // cursor moved, name unchanged → keep
+          if (newName === this.session.knownName) this.takeAsKnown(this.session, state, newName);
+          // The cursor may have left before anybody asked for the usages.
+          const isAsked = [this.session.askedName, this.session.oldName, this.dismissedName].includes(newName);
+          if (!isAsked && !this.settleTimer) this.waitToSettle(this.session, newName, definition.range);
+          return;
+        }
         this.session.lastName = newName;
+        if (!this.session.since.hasOwn) {
+          if (!this.takeFromOthers(this.session, state, newName)) return;
+        } else if (!this.session.since.hasOthers && this.session.index === state.facet(projectIndexFacet)()) this.takeAsKnown(this.session, state, newName);
 
         if (newName === this.session.oldName) {
-          this.clearSettle(); // reverted → the field clears the suggestion synchronously
+          this.clearSettle(); // reverted → the field clears the suggestion synchronously, unless it is for the first name
+          if (this.view.state.field(suggestionField)) void Promise.resolve().then(() => this.clearLiveOffer());
           return;
         }
         if (newName === this.dismissedName) {
@@ -309,20 +359,72 @@ function makePlugin(config: RenameSuggestionConfig) {
           return;
         }
 
+        this.waitToSettle(this.session, newName, definition.range);
+      }
+
+      /** Looks for the usages of a name once it has stayed the same for a while. */
+      private waitToSettle(session: Session, newName: string, seen: DocumentRange): void {
         this.clearSettle();
-        const session = this.session;
         this.settleTimer = setTimeout(() => {
           this.settleTimer = null;
           // Re-read the definition from the CURRENT state so its range reflects any edits (e.g. a
           // collaborator inserting lines above) that happened while the settle was pending.
           const current = definitionAtCursor(this.view.state);
-          const range = current && current.name === newName ? current.range : definition.range;
-          void this.evaluate(session, newName, range);
+          const range = current && current.name === newName ? current.range : seen;
+          void this.settled(session, newName, range);
         }, settleMs);
       }
 
+      /** Notes that it is known who gave a name. While the text is still being read, the changes may give yet another one. */
+      private takeAsKnown(session: Session, state: EditorState, name: string): void {
+        session.knownName = name;
+        if (isReadThrough(state)) Object.assign(session, startingAt(state, name));
+      }
+
+      /**
+       * Takes a name that only others gave, by another title or an attribute, say. That is no rename, but one that is
+       * under way has to lead to the name the definition has by now. Tells whether there is one.
+       */
+      private takeFromOthers(session: Session, state: EditorState, name: string): boolean {
+        const isUnderWay = session.oldName !== session.knownName;
+        if (this.dismissedName === session.knownName) this.dismissedName = name;
+        this.takeAsKnown(session, state, name);
+        if (isUnderWay) return true;
+        session.oldName = name;
+        this.scheduleRefresh(); // an offer from before this session takes the name as well
+        return false;
+      }
+
+      /** Finds out who gave the name where both did something, and then looks for its usages. */
+      private async settled(session: Session, newName: string, range: DocumentRange) {
+        session.askedName = newName;
+        if (session.knownName !== newName) {
+          const name = await this.nameWithoutOwn(session, range.from);
+          // Typed on, or gone to another definition.
+          if (this.destroyed || this.session !== session || session.lastName !== newName) return;
+          const { state } = this.view;
+          if (name === newName) {
+            if (!this.takeFromOthers(session, state, newName) || this.dismissedName === newName) return;
+          } else {
+            // What others gave it is where the rename starts from: links to the name before lead to what they made by now.
+            if (session.oldName === session.knownName) session.oldName = name ?? session.oldName;
+            this.takeAsKnown(session, state, newName);
+          }
+        }
+        await this.evaluate(session, newName, range);
+      }
+
+      /** The name the definition would have had nothing been changed here, or null where it would be none or that is unclear. */
+      private async nameWithoutOwn({ kind, since }: Session, position: number): Promise<string | null> {
+        if (since.isUnclear) return null;
+        const { textOfOthers: text } = since;
+        const place = since.placeWithoutOwn(Math.min(position, this.view.state.doc.length));
+        const reading = kind === 'anchor' ? null : await withPauses(readingOfInSteps(this.view.state, text.toString()), this.closed.signal);
+        return nameInLine(text, reading, place, kind);
+      }
+
       /** After the settle, look up project-wide usages + collision and show or suppress the suggestion. */
-      private async evaluate(session: Session, newName: string, definitionRange: DocumentRange) {
+      private async evaluate(session: RenameInWork, newName: string, lookedUpRange: DocumentRange) {
         // A momentarily-invalid name (mid-typing, or paused on an invalid intermediate) is not an
         // applyable rename; drop a live offer rather than leave it stuck showing an unapplyable name.
         if (!isValidName(session.kind, newName)) {
@@ -335,9 +437,22 @@ function makePlugin(config: RenameSuggestionConfig) {
 
         const apiKind = toApiKind(session.kind);
         const seq = ++this.seq;
-        let usages: SymbolUsage[];
+        this.lookupRange = lookedUpRange;
+        let oldName = session.oldName;
+        let impact: UsageImpact | null = null;
+        let mayHaveMore = false;
         try {
-          usages = await config.findSymbolUsages(projectId, session.oldName, apiKind);
+          for (const name of new Set([session.oldName, session.firstName])) {
+            if (name === newName) continue;
+            const { usages, isComplete } = await config.findSymbolUsages(projectId, name, apiKind);
+            if (this.destroyed || seq !== this.seq) return; // torn down, or a newer settle superseded this one
+            // Where another definition has the first name by now, the links with it lead there.
+            if (name !== session.oldName && usages.some((usage) => usage.kind === 'definition' && !isEditedDefinition(usage, fileNodeId, lookedUpRange))) continue;
+            oldName = name;
+            mayHaveMore = !isComplete;
+            impact = evaluateUsages(usages, { targetFamily: apiKind, definitionFileNodeId: fileNodeId, definitionRange: lookedUpRange, isHeading: session.kind === 'heading' });
+            if (!impact.suppressed) break;
+          }
         } catch {
           // A failed lookup (rate limit / network) can't confirm the offer; clear a live one so it
           // does not hang in 'checking…'. The next edit re-arms detection. Only clear if THIS evaluate
@@ -345,20 +460,17 @@ function makePlugin(config: RenameSuggestionConfig) {
           if (!this.destroyed && seq === this.seq) this.clearUnconfirmedOffer();
           return;
         }
-        if (this.destroyed || seq !== this.seq) return; // torn down, or a newer settle superseded this one
-
-        const impact = evaluateUsages(usages, { targetFamily: apiKind, definitionFileNodeId: fileNodeId, definitionRange });
-        if (impact.suppressed) {
+        if (impact === null || impact.suppressed) {
           // Nothing references the old name → nothing to refactor. Skip the collision lookup: it only
           // gates a suggestion that will not be shown, so firing it every settle just burns the
           // detection rate-limit budget. Never clear an applied offer's Undo affordance here.
-          if (this.view.state.field(suggestionField)?.status !== 'applied') this.setSuggestion(null);
+          if (this.view.state.field(suggestionField)?.status === 'visible') this.setSuggestion(null);
           return;
         }
 
-        let collisionUsages: SymbolUsage[];
+        let withNewName: FoundSymbolUsages;
         try {
-          collisionUsages = await config.findSymbolUsages(projectId, newName, apiKind);
+          withNewName = await config.findSymbolUsages(projectId, newName, apiKind);
         } catch {
           // Couldn't confirm collision → don't leave the offer stuck in 'checking…', but only if this
           // evaluate still owns it (a newer settle may already have shown a valid offer).
@@ -367,6 +479,8 @@ function makePlugin(config: RenameSuggestionConfig) {
         }
         if (this.destroyed || seq !== this.seq) return;
 
+        const definitionRange = this.lookupRange;
+
         // Re-validate: the definition must STILL read newName — the author may have reverted or kept
         // editing it during the async lookups. If it changed, the field has already updated the open
         // offer in place to the current name (and armed a fresh settle), so just bail WITHOUT clearing
@@ -374,113 +488,182 @@ function makePlugin(config: RenameSuggestionConfig) {
         const current = definitionAtCursor(this.view.state);
         if (current && current.name !== newName) return;
 
-        // The captured range may be stale if the definition was deleted during the lookups; never
-        // surface an offer anchored past the document end (buildDecoration would have to clamp it).
-        if (definitionRange.from > this.view.state.doc.length) {
+        // The definition may have been deleted during the lookups. Its range then holds something else, and
+        // applying the offer would point every reference to a name that nothing defines.
+        if (!current && !definesInRange(this.view.state, definitionRange, session.kind, newName)) {
           this.clearLiveOffer();
           return;
         }
 
         // Never overwrite an applied offer's Undo affordance with a fresh 'visible' offer (the author
         // may have kept editing the just-renamed definition, starting a new session mid-flight).
+        // The outcome for another definition makes way, though.
         const shown = this.view.state.field(suggestionField);
-        if (shown?.status === 'applied') return;
+        const { doc } = this.view.state;
+        const lineOf = ({ from }: DocumentRange) => doc.lineAt(Math.min(from, doc.length)).number;
+        if (shown && shown.status !== 'visible' && lineOf(shown.candidate.definitionRange) === lineOf(definitionRange)) return;
 
         // Only a definition the rename would actually rewrite is a real collision. A derived section id
         // that merely coincides with the new name (an unrelated `== New Title` in another file) is a
         // distinct section the rename never touches, so it is not a collision; an explicit `[[id]]`
         // anchor with that id IS (see isRewritableOccurrence).
-        const collision = collisionUsages.some(
+        const collision = withNewName.usages.some(
           (u) =>
             u.kind === 'definition' &&
             isRewritableOccurrence(u, apiKind) &&
-            !isEditedDefinition(u, fileNodeId, definitionRange),
+            !isEditedDefinition(u, fileNodeId, lookedUpRange),
         );
         this.setSuggestion({
-          candidate: { kind: session.kind, oldName: session.oldName, newName, definitionRange },
+          candidate: { kind: session.kind, oldName, newName, definitionRange, definitionFileNodeId: fileNodeId },
           usageCount: impact.usageCount,
           fileCount: impact.fileCount,
+          ...((mayHaveMore || !withNewName.isComplete) && { mayHaveMore: true }),
           status: 'visible',
           collision,
           revalidating: false, // this lookup confirms usage + collision for the current name
-          // A refresh of the same offer does not answer why its rename failed, so the reason stays.
-          failure: shown?.candidate.newName === newName ? shown.failure : undefined,
+          // A refresh of the same offer does not answer why its rename failed or what was asked, so that stays.
+          ...(shown?.candidate.newName === newName && { failure: shown.failure, question: shown.question, isInterrupted: shown.isInterrupted }),
         });
       }
 
+      /** Starts an apply or undo of a suggestion. */
+      private beginRequest(suggestion: RenameSuggestion) {
+        this.requesting = true; // in-flight lock: a second click must not fire a duplicate request
+        this.requestRange = suggestion.candidate.definitionRange;
+      }
+
+      /** The suggestion a request was made for, with its definition where it stands by now. */
+      private moved(suggestion: RenameSuggestion): RenameSuggestion {
+        return { ...suggestion, candidate: { ...suggestion.candidate, definitionRange: this.requestRange } };
+      }
+
       /** Apply via the reused endpoint, then switch the widget to its undo affordance. */
-      private async apply() {
+      private async apply(confirmed?: string) {
         const suggestion = this.view.state.field(suggestionField);
         // Block while revalidating: the author typed on to a new name whose usage/collision the
         // pending lookup has not yet re-confirmed, so `collision` is not authoritative for it yet.
-        if (this.requesting || !suggestion || suggestion.collision || suggestion.revalidating || suggestion.status === 'applied') return;
+        if (this.requesting || !suggestion || suggestion.collision || suggestion.revalidating) return;
+        if (suggestion.status !== 'visible' && suggestion.status !== 'unconfirmed') return;
         // Edit rights may have been lost after the offer appeared — never write on the author's behalf.
         if (config.getCanEdit && !config.getCanEdit()) return;
         const projectId = config.getProjectId();
         if (!projectId) return;
-        const { kind, oldName, newName } = suggestion.candidate;
+        const { kind, oldName, newName, definitionFileNodeId } = suggestion.candidate;
+        if (kind !== 'anchor' && !isReadThrough(this.view.state)) {
+          this.accepted = newName;
+          return;
+        }
         // Re-validate before writing: if the cursor is on a definition that no longer reads newName,
         // the author edited or reverted it after the offer appeared, so applying would rewrite
         // references to a name the definition no longer carries. Drop the stale offer instead.
-        const current = definitionAtCursor(this.view.state);
-        if (current && current.name !== newName) {
-          this.setSuggestion(null);
-          return;
+        if (suggestion.status === 'unconfirmed') {
+          // This box stays while the author is elsewhere, so the definition itself is asked. It can still be undone.
+          if (!definesInRange(this.view.state, suggestion.candidate.definitionRange, kind, newName)) {
+            this.setSuggestion({ ...suggestion, failure: `The definition does not read “${newName}” any more.` });
+            return;
+          }
+        } else {
+          const current = definitionAtCursor(this.view.state);
+          if (current && current.name !== newName) {
+            this.setSuggestion(null);
+            return;
+          }
         }
-        this.requesting = true; // in-flight lock: a second click must not fire a duplicate rename
+        this.beginRequest(suggestion);
         this.clearLeave(); // the answer needs the offer on screen, wherever the cursor has gone
-        if (suggestion.failure !== undefined) this.setSuggestion({ ...suggestion, failure: undefined });
+        if (suggestion.failure !== undefined) this.setSuggestion({ ...suggestion, failure: undefined, failureLeft: undefined });
         try {
-          const { undo } = await applyRename({
+          const { result, undo } = await applyRename({
             projectId,
             symbolKind: toApiKind(kind),
             renamedDefinitionIsSection: kind === 'heading',
+            definitionFileNodeId,
+            retry: suggestion.status === 'unconfirmed' || suggestion.isInterrupted === true,
+            confirmed,
             oldName,
             newName,
             renameSymbol: config.renameSymbol,
           });
           if (this.destroyed) return;
+          if (result.question !== undefined) {
+            this.showAnswer(newName, { question: result.question });
+            return;
+          }
           // A heading rename is not reversible by the tool: it never retyped the heading, so an undo
           // would only rewrite references back to an id no heading carries (a dangling reference). Drop
           // the undo affordance for headings (the widget hides its button for `kind === 'heading'`).
           this.undo = kind === 'heading' ? null : undo;
-          this.dismissedName = newName; // a re-detected mismatch must not re-suggest this settled rename
-          this.session = null;
-          this.clearSettle();
-          // A leave timer armed before Apply (cursor left the definition, then the button was clicked)
-          // must not fire and hide the applied Undo affordance.
-          this.clearLeave();
-          this.setSuggestion({ ...suggestion, status: 'applied', revalidating: false, failure: undefined });
+          const left = result.warnings.length > 0 ? result.warnings : undefined;
+          const offer = { ...this.moved(suggestion), failure: undefined, failureLeft: undefined, question: undefined };
+          if (result.rewrittenFiles > 0) this.settle({ ...offer, status: 'applied', left });
+          else if (left) {
+            // A change that was not confirmed may have been made, so this can be undone as well as retried.
+            this.settle({ ...offer, status: 'unconfirmed', failure: 'The rename could not be completed.', failureLeft: left });
+          } else this.settle({ ...offer, status: 'unused' });
         } catch (error) {
           // The rewrite failed (git at work / name taken / network): keep the offer, say why, and let
           // the author retry or dismiss it, unless they have typed on to another name meanwhile.
-          const shown = this.view.state.field(suggestionField);
-          if (shown?.status === 'visible' && shown.candidate.newName === newName) {
-            this.setSuggestion({ ...shown, failure: renameFailureMessage(error) });
-          }
+          // What an earlier try left is still to be checked.
+          this.showAnswer(newName, { failure: renameFailureMessage(error), failureLeft: suggestion.failureLeft, question: undefined, isInterrupted: suggestion.isInterrupted || isRenameInterrupted(error) });
         } finally {
           this.requesting = false;
         }
+      }
+
+      /** Says in the offer for a name why it was not renamed, unless the author has typed on to another one. */
+      private showAnswer(newName: string, answer: Pick<RenameSuggestion, 'failure' | 'failureLeft' | 'question' | 'isInterrupted'>) {
+        const shown = this.view.state.field(suggestionField);
+        if (shown && (shown.status === 'visible' || shown.status === 'unconfirmed') && shown.candidate.newName === newName) this.setSuggestion({ ...shown, ...answer });
+      }
+
+      /** Ends the offer and shows its outcome, which stays until the author dismisses it. */
+      private settle(suggestion: RenameSuggestion) {
+        this.dismissedName = suggestion.candidate.newName; // a re-detected mismatch must not re-suggest this settled rename
+        const { doc } = this.view.state;
+        const { number } = doc.lineAt(Math.min(suggestion.candidate.definitionRange.from, doc.length));
+        // The author may be typing the name of another definition by now, which gets its own offer.
+        if (this.session?.line === number) {
+          this.session = null;
+          this.clearSettle();
+        }
+        // A leave timer armed before Apply (cursor left the definition, then the button was clicked)
+        // must not fire and hide the applied Undo affordance.
+        this.clearLeave();
+        this.setSuggestion({ ...suggestion, revalidating: false });
       }
 
       private async runUndo() {
         // Undo is a project-wide write; a downgrade after Apply must not let an observer reverse it.
         if (config.getCanEdit && !config.getCanEdit()) return;
         const undo = this.undo;
-        if (!undo || this.requesting) return;
-        this.requesting = true;
+        const suggestion = this.view.state.field(suggestionField);
+        if (!undo || !suggestion || this.requesting) return;
+        const { kind, oldName, newName, definitionRange } = suggestion.candidate;
+        this.beginRequest(suggestion);
         try {
-          await undo();
+          const { rewrittenFiles, warnings } = await undo(definesInRange(this.view.state, definitionRange, kind, oldName));
+          if (warnings.length > 0) {
+            // Keep this.undo, so the author can try again for the places that are left.
+            const renamed = this.moved(suggestion);
+            this.setSuggestion(
+              rewrittenFiles > 0 || suggestion.status === 'undone'
+                ? { ...renamed, status: 'undone', failure: undefined, failureLeft: undefined, left: warnings }
+                : { ...renamed, failure: 'The undo could not be completed.', failureLeft: warnings },
+            );
+            return;
+          }
         } catch (error) {
           // Keep this.undo, so the author can read why and try again.
           const shown = this.view.state.field(suggestionField);
-          if (shown?.status === 'applied') this.setSuggestion({ ...shown, failure: renameFailureMessage(error) });
+          if (shown && shown.status !== 'visible') this.setSuggestion({ ...shown, failure: renameFailureMessage(error) });
           return;
         } finally {
           this.requesting = false;
         }
         this.undo = null;
-        if (!this.destroyed) this.setSuggestion(null);
+        // An offer for another definition may have taken the place of this one meanwhile.
+        const shown = this.view.state.field(suggestionField)?.candidate;
+        if (shown?.kind === kind && shown.oldName === oldName && shown.newName === newName) this.setSuggestion(null);
       }
 
       private dismiss() {
@@ -493,7 +676,7 @@ function makePlugin(config: RenameSuggestionConfig) {
       /** Clear a shown LIVE (non-applied) offer; an applied Undo affordance is preserved. */
       private clearLiveOffer() {
         const shown = this.view.state.field(suggestionField);
-        if (shown && shown.status !== 'applied') this.setSuggestion(null);
+        if (shown?.status === 'visible') this.setSuggestion(null);
       }
 
       /**

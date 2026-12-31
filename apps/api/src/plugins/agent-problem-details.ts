@@ -109,6 +109,7 @@ export function editConflictDtos(conflicts: readonly (EditConflict | ChangedAnch
     reason: 'reason' in conflict ? conflict.reason : 'changed',
     current: conflict.current === null ? null : untrustedText(conflict.current),
     ...('heldBy' in conflict && conflict.heldBy !== null ? holderDto(conflict.heldBy) : {}),
+    ...('hint' in conflict && { hint: conflict.hint }),
   }));
 }
 

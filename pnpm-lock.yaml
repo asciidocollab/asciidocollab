@@ -464,8 +464,8 @@ importers:
         specifier: ^0.5.2
         version: 0.5.2(@codemirror/language@6.12.4)(@codemirror/lint@6.9.7)(@codemirror/state@6.7.1)(@codemirror/view@6.43.8)(@lezer/common@1.5.2)(@lezer/highlight@1.2.3)
       asciidoctor:
-        specifier: 4.0.8
-        version: 4.0.8
+        specifier: 4.4.0
+        version: 4.4.0(highlight.js@11.11.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -931,9 +931,14 @@ packages:
     resolution: {integrity: sha512-tIPRHo1T2SFmAm+j77cDsj0RuaszP7xJxsaVTTAF5CwKyTbazw9TnIVlpIWM5yWfIWAWcAZy92RcnPgMJwny1w==}
     engines: {node: '>=8.11', npm: '>=5.0.0', yarn: '>=1.1.0'}
 
-  '@asciidoctor/core@4.0.8':
-    resolution: {integrity: sha512-Yg/ILwZbjoBIhdQV4PZ5VtCnfn+DQgdt6iBI4wqpZv3y8e7d2tU663os9RsQmaTxSa6XyitASpUn4JxG6PYtFg==}
+  '@asciidoctor/core@4.4.0':
+    resolution: {integrity: sha512-9jSrCqFABI1rvpN/hcNEJaPxnkdtAmrqsYHxPH7phCjNNQQ3k2PfK21REgtPDPAvrwKB4XtlU5ZfQ7n72jQeqg==}
     engines: {node: '>=20'}
+    peerDependencies:
+      highlight.js: ^11.0.0
+    peerDependenciesMeta:
+      highlight.js:
+        optional: true
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -4724,8 +4729,8 @@ packages:
     resolution: {integrity: sha512-zqd6zn1LV+PZ69AP/kEbB00zuPHMIAJY3IX8+aZV+X1qOwatYvKGjsMmdMc5ApfhtkjZ4mYkqiTPJWnEnBiMJg==}
     engines: {node: '>=8.11'}
 
-  asciidoctor@4.0.8:
-    resolution: {integrity: sha512-ODLgL1kQpCGuw4So3EDgdCMqnKXL6BkqW1MAFIFNTFi6IMDL+1LqXW/im3OY+fqeTY6buu2UL93x1MXrpNndjw==}
+  asciidoctor@4.4.0:
+    resolution: {integrity: sha512-3rGt4v0aNdQz8NAcRiUr+wZM7ib/5XbS0Tyhib1uOsRJP9FGYOlGzKU6+nUU++xQzayW1stL/s53BRQqemOoJw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -9192,7 +9197,9 @@ snapshots:
       asciidoctor-opal-runtime: 0.3.4
       unxhr: 1.2.0
 
-  '@asciidoctor/core@4.0.8': {}
+  '@asciidoctor/core@4.4.0(highlight.js@11.11.1)':
+    optionalDependencies:
+      highlight.js: 11.11.1
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -13163,9 +13170,11 @@ snapshots:
       fast-glob: 3.3.3
       unxhr: 1.2.0
 
-  asciidoctor@4.0.8:
+  asciidoctor@4.4.0(highlight.js@11.11.1):
     dependencies:
-      '@asciidoctor/core': 4.0.8
+      '@asciidoctor/core': 4.4.0(highlight.js@11.11.1)
+    transitivePeerDependencies:
+      - highlight.js
 
   asn1@0.2.6:
     dependencies:

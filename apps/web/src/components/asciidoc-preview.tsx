@@ -19,7 +19,7 @@ import { PdfDiagnostics } from '@/components/pdf-diagnostics';
 import type { RenderDiagnostic, DiagnosticCode } from '@asciidocollab/asciidoc-pdf';
 import type { DiagramWarning } from '@/components/diagrams/render-diagrams';
 import { RenderStatsOverlay, type RenderStatRow } from '@/components/preview/render-stats-overlay';
-import type { RenderTimings } from '@/workers/render-protocol';
+import type { RenderPlace, RenderTimings } from '@/workers/render-protocol';
 import { PreviewStyleControl, type PreviewStyleValue } from '@/components/preview-style-control';
 import { PreviewModeToggle, type PreviewMode } from '@/components/preview-mode-toggle';
 import { PreviewZoomControl, usePreviewZoom } from '@/components/preview-zoom-control';
@@ -81,10 +81,12 @@ const DIAGRAM_WARNING_CODE: Record<DiagramWarning['code'], DiagnosticCode> = {
  * engine is a (non-fatal) warning. The block's source line, when known, rides in the resource label.
  *
  * @param warning - One per-diagram warning returned by the client renderer.
- * @param filePath - The previewed file's path, used as the resource label (defaults to "diagram").
+ * @param openFilePath - The previewed file's path, for a warning that names no file of its own (defaults
+ *   to "diagram").
  * @returns The equivalent render diagnostic for the shared diagnostics panel.
  */
-function toPreviewDiagnostic(warning: DiagramWarning, filePath = 'diagram'): RenderDiagnostic {
+function toPreviewDiagnostic(warning: DiagramWarning, openFilePath = 'diagram'): RenderDiagnostic {
+  const filePath = warning.sourceFile ?? openFilePath;
   return {
     severity: warning.code === 'render-failed' ? 'error' : 'warning',
     code: DIAGRAM_WARNING_CODE[warning.code],
@@ -160,13 +162,9 @@ interface AsciiDocPreviewProperties {
   filesVersion?: number;
   /** Project-level render-config attributes (soft-defaulted), applied beneath the document's own. */
   projectAttributes?: Record<string, string>;
-  /**
-   * Project main-file path (root) for cross-document attribute resolution. When set
-   * with {@link openFilePath} and {@link getFiles}, the open file's `{name}` references resolve to the
-   * value in effect at its include-point under this root. Null/unset ⇒ standalone resolution.
-   */
-  rootFilePath?: string | null;
-  /** Project-relative path of the previewed open file, whose inherited attribute scope is seeded. */
+  /** Where the open file stands in the main file. Unset for the main file, and for one it does not have. */
+  place?: RenderPlace;
+  /** Project-relative path of the previewed open file, from which its includes are found. */
   openFilePath?: string;
   /**
    * True when the open file is NOT part of the configured main document's include tree, so it is being
@@ -198,6 +196,8 @@ interface AsciiDocPreviewProperties {
   themePath?: string;
   /** The themes that theme is made of, with those it extends. */
   themeChain?: ThemeChain;
+  /** The name of the theme the document asks for, where the project has none of that name. */
+  missingTheme?: string;
   /**
    * Schedule background fetches for the project asset paths the Print style's fonts need. The
    * application's existing asset mechanism, passed in rather than rebuilt here.
@@ -243,12 +243,12 @@ interface AsciiDocPreviewProperties {
   onOpenInclude?: (path: string) => void;
   /**
    * Called when the user clicks a rendered block (not a link) so the editor can reveal that block's
-   * source. Receives the block's `data-source-line` — a line in the ASSEMBLED (open-file-rooted)
-   * document the worker converts; the layout reverse-maps it to a `{file, line}` and jumps there.
+   * source. The render writes on each block where it came from, so nothing has to be mapped back.
    *
-   * @param assembledLine - The clicked block's 1-based assembled-document line.
+   * @param line - The block's 1-based line in the file it came from.
+   * @param path - That file's project-relative path, or undefined when the render knew only one file.
    */
-  onNavigateToSource?: (assembledLine: number) => void;
+  onNavigateToSource?: (line: number, path: string | undefined) => void;
   /**
    * Called when the user toggles the show-included-files control; when provided, the control renders.
    *
@@ -279,7 +279,7 @@ export function AsciiDocPreview({
   getFiles,
   filesVersion,
   projectAttributes,
-  rootFilePath,
+  place,
   openFilePath,
   outsideMainTree = false,
   scrollToLine = null,
@@ -291,6 +291,7 @@ export function AsciiDocPreview({
   themeText,
   themePath,
   themeChain,
+  missingTheme,
   ensureAssets,
   getAssetBytes,
   assetVersion,
@@ -333,7 +334,7 @@ export function AsciiDocPreview({
     getFiles,
     filesVersion,
     projectAttributes,
-    rootFileId: rootFilePath,
+    place,
     openFileId: openFilePath,
     showIncludes: showIncludedFiles,
   });
@@ -358,6 +359,7 @@ export function AsciiDocPreview({
     ...(themeText === undefined ? {} : { themeText }),
     ...(themePath === undefined ? {} : { themePath }),
     ...(themeChain === undefined ? {} : { themeChain }),
+    ...(missingTheme === undefined ? {} : { missingTheme }),
   });
   const printFonts = usePrintFonts({
     enabled: isPrintStyle,
@@ -582,7 +584,9 @@ export function AsciiDocPreview({
       const sourced = event.target.closest('[data-source-line]');
       if (sourced instanceof HTMLElement && !isSelectionDragClick(sourced)) {
         const line = Number(sourced.dataset['sourceLine']);
-        if (Number.isFinite(line) && line > 0) onNavigateToSourceReference.current?.(line);
+        if (Number.isFinite(line) && line > 0) {
+          onNavigateToSourceReference.current?.(line, sourced.dataset['sourceFile']);
+        }
       }
     };
 

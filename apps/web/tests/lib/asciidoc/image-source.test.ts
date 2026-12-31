@@ -68,7 +68,7 @@ describe('unambiguousImageTarget', () => {
   });
 
   // Asciidoctor writes an image address as the folder and the target joined, spaces encoded as `%20`,
-  // nothing else escaped (Asciidoctor.js 4.0.8, `PathResolver#webPath`). Given the unambiguous target,
+  // nothing else escaped (Asciidoctor.js 4.4.0, `PathResolver#webPath`). Given the unambiguous target,
   // that address reads back to the file the editor and the PDF export resolve the target to, or to
   // nothing where they refuse it.
   const targets = ['50% off%20.png', '50% off .png', 'x%zz%20y.png', 'x%zz y.png', '50%%20.png', '50%.png', 'a b.png',

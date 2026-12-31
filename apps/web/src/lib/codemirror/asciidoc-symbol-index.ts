@@ -1,95 +1,37 @@
-import {
-  buildIncludeGraphWithInheritance,
-  renderGatingAttributes,
-  extractSymbols,
-  extractReferences,
-  extractOwnAttributes,
-  resolveReference,
-  resolveRenderedAttributeScopesAt,
-  effectiveLevelOffset,
-  readsAsUri,
-  IncludedPartsCache,
-  type IncludeGraphResult,
-} from '@asciidocollab/asciidoc-core';
+import { readsAsUri, resolveReference, type FilesOfReading, type ProjectSymbol, type UsesByFile } from '@asciidocollab/asciidoc-core';
 import { resolveSandboxedPath } from '../asciidoc/sandbox-path';
-import { RENDER_INTRINSIC_ATTRIBUTES } from '../asciidoc/render-intrinsics';
-import { withRenderGating } from '../asciidoc/region-scope';
-import type { DocumentTree, ProjectSymbol, Reference } from '@asciidocollab/shared';
-
-// A single shared empty map for files that inherit nothing (the common single-file / root case).
-// Returning a MODULE-level constant — rather than a fresh `new Map()` per index build — keeps
-// `inheritedAttributes(fileId)` identity-stable across rebuilds, so downstream `useMemo`/refresh
-// effects keyed on it (the rename seed, and any future consumer) don't churn every ~250ms rebuild.
-const EMPTY_INHERITED_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
+import { BookReadings, type BookProject } from './book-readings';
+import type { ProjectTexts } from './read-options';
+import { ReadingStore } from './reading-store';
 
 /**
- * Client projection over the shared `asciidoc-model`. This is a
- * read-only cache derived from the shared extraction + include-graph rules — NOT
- * a second parser (architecture-migration-plan). It aggregates symbols/references
- * across the include tree rooted at the configured main file (or the open file
- * when none) and resolves cross-file references. Include/image path
- * resolution goes through the shared `resolveSandboxedPath` (Constitution IX).
+ * What the main file of a project and all that it includes define, for the editor. It is a view of the readings of the
+ * book, which say what each line is.
  */
-
-/** Aggregated, resolvable view of the AsciiDoc symbols/references across a project. */
-export interface ProjectSymbolIndex {
-  /** The include graph rooted at the index root. */
-  tree: DocumentTree;
+export interface ProjectSymbolIndex extends ProjectTexts {
+  /** The files the page or the PDF is made of, in the order of the document. */
+  readonly files: FilesOfReading;
   /**
    * The file currently open in the editor (whose live content is overlaid). Diagnostics scope to
-   * this file, which may differ from the include-graph root when a separate main file is configured.
-   * Defaults to the root when not supplied.
+   * this file, which may differ from the main file when one is configured.
+   * Defaults to the main file when not supplied.
    */
-  activeFileId: string;
-  /** All symbols defined across the tree. */
-  symbols: ProjectSymbol[];
-  /** All references found across the tree. */
-  references: Reference[];
+  readonly activeFileId: string;
+  /** All that the files define, in their order; what a condition leaves out as well. */
+  readonly symbols: readonly ProjectSymbol[];
+  /** The names of the attributes some file sets, in small letters, whatever condition stands around that. */
+  readonly names: ReadonlySet<string>;
+  /** Where the files set attributes, by file, under whatever condition. */
+  readonly definitions: UsesByFile;
+  /** What each line of the project's files is, as the main file shows it. */
+  readonly book: BookReadings;
   /**
-   * Attribute name (lowercase) → value across the entire tree (document order, last definition
-   * wins). A project-wide view used for listing/completion; for resolving a SPECIFIC file's macro
-   * targets prefer {@link ProjectSymbolIndex.effectiveAttributes}, which honours include scoping.
-   */
-  attributes: ReadonlyMap<string, string>;
-  /**
-   * The attributes a file inherits from the files that include it (its ancestors along the
-   * include path from the root), capturing each ancestor's definitions that precede the include
-   * directive leading to this file. Empty for the root and for files unreachable from it.
+   * Reads another file of the project as a document of its own.
    *
-   * @param fileId - Identifier of the file whose inherited attributes are wanted.
-   * @returns The inherited attribute map (lowercase name → value); empty when none.
+   * @param fileId - Any file, be it part of the book or not.
+   * @returns What its lines are; those of the book for the main file.
    */
-  inheritedAttributes(fileId: string): ReadonlyMap<string, string>;
-  /**
-   * The effective attributes in scope for a file: the attributes it {@link inheritedAttributes
-   * inherits} from its parents merged with its own definitions (the file's own win). This is the
-   * map to use when substituting `{attr}` / `:imagesdir:` in that file's own include/image targets.
-   *
-   * @param fileId - Identifier of the file whose effective attributes are wanted.
-   * @returns The effective attribute map (lowercase name → value).
-   */
-  effectiveAttributes(fileId: string): ReadonlyMap<string, string>;
-  /**
-   * The attributes Asciidoctor renders each position of a file with: the project's render options,
-   * then what the includers set above the file's include point, then the file's own lines above the
-   * position and the files those lines include. This is the scope an `image::` target resolves
-   * against, so the editor finds the file the preview shows. A file included from several places takes the include point the walk from the
-   * main file reaches first, the first place the preview shows it.
-   *
-   * @param fileId - Identifier of the file the positions belong to.
-   * @param positions - Character offsets into the file.
-   * @param content - The text the offsets index, when it is newer than the indexed copy (the open
-   *   editor's document); defaults to the indexed content.
-   * @param intrinsics - The attributes the renderer sets itself, which decide `ifdef::backend-…[]`
-   *   regions; defaults to the HTML preview's.
-   * @returns One attribute map (lowercase name → value) per position, in the order of `positions`.
-   */
-  attributeScopesAt(
-    fileId: string,
-    positions: readonly number[],
-    content?: string,
-    intrinsics?: ReadonlyMap<string, string>,
-  ): Array<ReadonlyMap<string, string>>;
+  documentOf(fileId: string): BookReadings;
   /**
    * Resolve an xref target to its defining symbol.
    *
@@ -105,30 +47,6 @@ export interface ProjectSymbolIndex {
    */
   resolveAttribute(name: string): ProjectSymbol | 'unresolved';
   /**
-   * What decides the HTML preview's conditional regions before a document sets anything: the attributes
-   * its renderer sets, with the project's render options over them. The editor's own walks seed it so
-   * they open the regions the preview opens.
-   *
-   * @returns The attributes (lowercase name → value), for conditional regions only.
-   */
-  gatingAttributes(): ReadonlyMap<string, string>;
-  /**
-   * The attributes in effect at the top of a file for the HTML preview: the renderer's attributes and
-   * the project's render options, less those its includers unset above its include, with what it
-   * inherits over them. The editor decides the file's conditional regions from it in document order.
-   *
-   * @param fileId - The file whose top to describe.
-   * @returns The attributes (lowercase name → value), for conditional regions only.
-   */
-  regionStart(fileId: string): ReadonlyMap<string, string>;
-  /**
-   * The level offset a file inherits along the include path.
-   *
-   * @param fileId - Identifier of the file whose inherited offset is wanted.
-   * @returns The accumulated inherited offset.
-   */
-  inheritedOffset(fileId: string): number;
-  /**
    * The project-relative path of a file in the tree (for cross-file go-to-definition).
    *
    * @param fileId - The file id to resolve.
@@ -143,23 +61,6 @@ export interface ProjectSymbolIndex {
    * @returns The 1-based line number; 1 when the file's content is unavailable.
    */
   lineOf(fileId: string, offset: number): number;
-  /**
-   * Returns the content of a file by ID, or null when unavailable.
-   * Used by heading-level computation to trace include-induced leveloffset changes.
-   *
-   * @param fileId - The file whose content to retrieve.
-   * @returns The file's text content, or null when unavailable.
-   */
-  getContent(fileId: string): string | null;
-  /**
-   * Resolves an include target relative to `fromFileId` to a file ID, or null.
-   * Used by heading-level computation to follow include chains.
-   *
-   * @param fromFileId - The file from which the include target is resolved.
-   * @param target - The include target path (relative to `fromFileId`).
-   * @returns The resolved file ID, or null when the target cannot be resolved.
-   */
-  resolveInclude(fromFileId: string, target: string): string | null;
 }
 
 /**
@@ -185,159 +86,52 @@ export function makeIncludeResolver(
   };
 }
 
+/** The project as the index is made of it. */
+export interface IndexedProject extends BookProject {
+  /** The main file, or the open file where none is configured. */
+  readonly rootFileId: string;
+  /** The open file, for what is wrong in it; the main file without it. */
+  readonly activeFileId?: string;
+}
+
 /**
- * Build the project symbol index by walking the include graph from `rootFileId`.
+ * Builds the index of a project from the readings of its main file.
  *
- * @param rootFileId - The main file (or open file when none configured).
- * @param getContent - Returns a file's (live or persisted) content, or null.
- * @param resolveInclude - Resolves an include target to a file id, or null.
- * @param activeFileId - The open file diagnostics should scope to; defaults to the root.
- * @param pathOf - Maps a file id to its project-relative path (for cross-file nav); defaults to none.
- * @param projectAttributes - Returns the project's render options as attribute values (lowercase
- *   name → value, without the `@` soft-default marker), read each time a scope is asked for so a
- *   changed setting applies without a rebuild; defaults to none.
- * @returns The aggregated, resolvable {@link ProjectSymbolIndex}.
+ * @param project - The files, and the attributes the project sets.
+ * @param store - The readings of an index before, of which only what has changed is read again; none by default.
+ * @returns The index, after a step for some thousand lines.
  */
-export function buildProjectSymbolIndex(
-  rootFileId: string,
-  getContent: (fileId: string) => string | null,
-  resolveInclude: (fromFileId: string, target: string) => string | null,
-  activeFileId: string = rootFileId,
-  pathOf: (fileId: string) => string | null = () => null,
-  projectAttributes: () => ReadonlyMap<string, string> = () => EMPTY_INHERITED_ATTRIBUTES,
-): ProjectSymbolIndex {
-  // Seed the render intrinsics so the include-graph walk gates conditional includes exactly as the
-  // preview assembler does (e.g. an `ifdef::backend-html5[]` include is active) — keeping the symbol
-  // index's nodes/edges and inherited attributes consistent with what is actually rendered (#4).
-  // The project's render options decide regions too (an `ifeval` on a project `doctype`), as they do in
-  // the render: the HTML graph is walked with the options this index was built with.
-  const buildOptions = projectAttributes();
-  const htmlGraph = buildIncludeGraphWithInheritance(
-    rootFileId, getContent, resolveInclude, renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, buildOptions),
-  );
-  const { tree, inheritedAttributes } = htmlGraph;
-  // The scopes images resolve against decide each conditional region as the render does: with the
-  // renderer's own attributes (the PDF engine takes other `ifdef::backend-…[]` branches) and the
-  // project's render options over them (an `ifeval` on `{doctype}`). Walked on first use and kept for
-  // this index instance until the options change.
-  const graphs = new Map<ReadonlyMap<string, string>, { options: ReadonlyMap<string, string>; graph: IncludeGraphResult }>([
-    [RENDER_INTRINSIC_ATTRIBUTES, { options: buildOptions, graph: htmlGraph }],
-  ]);
-  const graphFor = (intrinsics: ReadonlyMap<string, string>, options: ReadonlyMap<string, string>): IncludeGraphResult => {
-    const known = graphs.get(intrinsics);
-    if (known !== undefined && known.options === options) return known.graph;
-    const graph = buildIncludeGraphWithInheritance(rootFileId, getContent, resolveInclude, renderGatingAttributes(intrinsics, options));
-    graphs.set(intrinsics, { options, graph });
-    return graph;
-  };
-
+export function* projectSymbolIndexInSteps(project: IndexedProject, store: ReadingStore = new ReadingStore()): Generator<void, ProjectSymbolIndex> {
+  const { rootFileId, activeFileId = rootFileId, getContent } = project;
+  const book = new BookReadings(project, rootFileId, store);
+  const files = yield* book.filesInSteps();
+  // A file shown in a listing is text: it defines nothing and refers to nothing.
+  const read = files.files.filter((file) => !files.examples.has(file) && getContent(file) !== null);
+  const definitions = yield* book.definitionsInSteps(read);
   const symbols: ProjectSymbol[] = [];
-  const references: Reference[] = [];
-  const attributes = new Map<string, string>();
-  for (const fileId of tree.nodes) {
-    const content = getContent(fileId);
-    if (content === null) continue;
-    // Pass the attributes this file inherits from including documents, so extractSymbols resolves
-    // id-generation attributes (`idprefix`/`idseparator`) a parent set above the include — and the
-    // file's own entries applied line-aware on top — matching what the preview renders.
-    symbols.push(...extractSymbols(fileId, content, inheritedAttributes.get(fileId)));
-    references.push(...extractReferences(fileId, content));
-    // A file's OWN net attributes (in document order): `:name:` entries AND inline `{set:}`
-    // assignments alike, so a `{set:}`-defined name is project-wide known. Later files in
-    // tree-node order win for the project-wide view (a coarse last-wins, as before).
-    for (const [name, value] of extractOwnAttributes(content)) attributes.set(name, value);
+  const names = new Set<string>();
+  for (const fileId of read) {
+    for (const symbol of yield* book.symbolsInSteps(fileId)) symbols.push(symbol);
+    for (const { name, value, whole } of definitions.get(fileId) ?? []) {
+      // One that unsets it says nothing of what it is.
+      if (value === null) continue;
+      names.add(name.toLowerCase());
+      symbols.push({ kind: 'attribute', name, fileId, range: whole });
+    }
   }
-
-  const inheritedAttributesOf = (fileId: string): ReadonlyMap<string, string> =>
-    inheritedAttributes.get(fileId) ?? EMPTY_INHERITED_ATTRIBUTES;
-
-  // `inheritedOffset` re-walks the whole include tree from the root (effectiveLevelOffset reads and
-  // scans every file), and it is read on every editor render. Memoize per file for this index
-  // instance so repeated reads are O(1); the index is rebuilt (new instance, fresh cache) whenever
-  // content changes, so the cache can never go stale (#7).
-  const offsetCache = new Map<string, number>();
-  // The render options the cached offsets were walked with; a change empties the cache.
-  let offsetOptions = buildOptions;
-  // The parsed parts of the files includes take, shared by every scope this index answers (each
-  // preview render, completion and link click asks): an included chapter is parsed once per index
-  // instance, not once per question. Like `offsetCache`, it lives as long as the content it read.
-  const parsedParts = new IncludedPartsCache();
-
+  const others = new Map([[rootFileId, book]]);
+  const resolve = (kind: 'xref' | 'attributeRef', target: string): ProjectSymbol | 'unresolved' => resolveReference({ kind, target, fileId: rootFileId, range: { from: 0, to: 0 } }, symbols);
   return {
-    tree,
-    activeFileId,
-    symbols,
-    references,
-    attributes,
-    inheritedAttributes: inheritedAttributesOf,
-    effectiveAttributes: (fileId) => {
-      const effective = new Map(inheritedAttributesOf(fileId));
-      const content = getContent(fileId);
-      // Apply the file's OWN definitions on top of what it inherits (own wins): `:name:` entries AND
-      // inline `{set:}` assignments, via the same document-order model the inheritance walk
-      // uses — so an own `{set:basedir:...}` folds to its value just like a `:name:` entry.
-      if (content !== null) {
-        for (const [name, value] of extractOwnAttributes(content)) effective.set(name, value);
-      }
-      return effective;
+    files, activeFileId, symbols, names, definitions, book, getContent,
+    documentOf: (fileId) => {
+      const document = others.get(fileId) ?? new BookReadings(project, fileId);
+      others.set(fileId, document);
+      return document;
     },
-    attributeScopesAt: (fileId, positions, content, intrinsics = RENDER_INTRINSIC_ATTRIBUTES) => {
-      const options = projectAttributes();
-      const graph = graphFor(intrinsics, options);
-      return resolveRenderedAttributeScopesAt(content ?? getContent(fileId) ?? '', positions, {
-        projectDefaults: options,
-        inherited: graph.inheritedAttributes.get(fileId),
-        inheritedUnsets: graph.inheritedUnsets.get(fileId),
-        includes: { fileId, readContent: getContent, resolveInclude, seedAttributes: renderGatingAttributes(intrinsics, options), parsedParts },
-      });
-    },
-    gatingAttributes: () => renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, projectAttributes()),
-    regionStart: (fileId) => {
-      const options = projectAttributes();
-      const graph = graphFor(RENDER_INTRINSIC_ATTRIBUTES, options);
-      return withRenderGating(
-        graph.inheritedAttributes.get(fileId) ?? new Map(),
-        renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options),
-        graph.inheritedUnsets.get(fileId),
-      );
-    },
-    resolveXref: (target) =>
-      resolveReference({ kind: 'xref', target, fileId: rootFileId, range: { from: 0, to: 0 } }, symbols),
-    resolveAttribute: (name) =>
-      resolveReference({ kind: 'attributeRef', target: name, fileId: rootFileId, range: { from: 0, to: 0 } }, symbols),
-    // The offset the editor applies to a non-root file's headings is the EFFECTIVE offset at its
-    // first include point: the include `leveloffset=` options AND the attribute-form `:leveloffset:`
-    // a parent declares above the include, include-scoped. `computeHeadingLevels`
-    // (the single authority) then composes this base with the file's own attribute-form entries.
-    inheritedOffset: (fileId) => {
-      const options = projectAttributes();
-      if (options !== offsetOptions) {
-        offsetCache.clear();
-        offsetOptions = options;
-      }
-      const cached = offsetCache.get(fileId);
-      if (cached !== undefined) return cached;
-      // Seed the render intrinsics and the project's render options so an include guarded by an
-      // Asciidoctor-injected attribute (`ifdef::backend-html5[]`) or an option (`ifeval` on a project
-      // `doctype`) is gated consistently with the preview assembler (#3).
-      const offset = effectiveLevelOffset({
-        rootFileId, fileId, readContent: getContent, resolveInclude,
-        seedAttributes: renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options),
-      });
-      offsetCache.set(fileId, offset);
-      return offset;
-    },
-    pathOf,
-    lineOf: (fileId, offset) => {
-      const content = getContent(fileId);
-      if (content === null) return 1;
-      let line = 1;
-      for (let index = 0; index < offset && index < content.length; index += 1) {
-        if (content[index] === '\n') line += 1;
-      }
-      return line;
-    },
-    getContent: (fileId) => getContent(fileId),
-    resolveInclude: (fromFileId, target) => resolveInclude(fromFileId, target),
+    resolveXref: (target) => resolve('xref', target),
+    resolveAttribute: (name) => resolve('attributeRef', name),
+    resolveInclude: (from, target) => project.resolveInclude(from, target),
+    pathOf: (fileId) => project.pathOf(fileId),
+    lineOf: (fileId, offset) => (getContent(fileId) ?? '').slice(0, offset).split('\n').length,
   };
 }

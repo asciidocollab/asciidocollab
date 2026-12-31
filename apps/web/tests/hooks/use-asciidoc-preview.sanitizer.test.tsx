@@ -13,6 +13,7 @@
 // written to do — so this file stands apart from it, with no module mock in sight.
 
 import DOMPurify from 'dompurify';
+import { renderWithAsciidoctor } from '../helpers/render-with-asciidoctor';
 
 /** The sanitizer configuration the preview boundary applies, shared by both call shapes below. */
 const PREVIEW_PROFILE = { USE_PROFILES: { html: true } } as const;
@@ -179,6 +180,42 @@ describe('preview sanitization — the same verdict whether it returns markup or
       for (const attribute of element.attributes) {
         expect(attribute.name.startsWith('on')).toBe(false);
         expect(attribute.value.replaceAll(/\s/g, '').toLowerCase()).not.toContain('javascript:');
+      }
+    }
+  });
+
+  it('takes the handler out of HTML that a document hands through, in the preview and in the export', () => {
+    // An empty list of steps and a `pass` macro leave the text as it is written.
+    const content = 'pass:[<img src="x" onerror="alert(1)">]\n\n[subs=]\n<img src="y" onerror="alert(2)">\n';
+    const rendered = renderWithAsciidoctor([{ content }, { content, sourceLineHints: false }]);
+
+    for (const html of rendered) {
+      expect(html.match(/onerror/g)).toHaveLength(2);
+      for (const clean of [sanitizeToMarkup(html), sanitizeToNodesThenRead(html)]) {
+        expect(clean.match(/<img src="[xy]">/g)).toHaveLength(2);
+        expect(clean).not.toContain('onerror');
+      }
+    }
+  });
+
+  it('keeps a heading below the last one HTML has, with its id, so that each entry of the contents finds its target', () => {
+    const content = [
+      '= Manual', ':toc:', ':toclevels: 9', ':leveloffset: 4', '',
+      '== Pumps', '', '=== Seals & rings', '', '[.wide]', '==== `Valves`', '', 'text', '',
+      '[discrete#tools]', '=== Tools', '', '====', '[discrete]', '==== In a box', '====', '', '<<tools>>', '',
+      '++++', '<h7 id="raw" onclick="alert(1)">Raw</h7><div role="heading" onclick="alert(2)">Other</div>', '++++', '',
+    ].join('\n');
+    for (const html of renderWithAsciidoctor([{ content }, { content, sourceLineHints: false }])) {
+      for (const clean of [sanitizeToMarkup(html), sanitizeToNodesThenRead(html)]) {
+        const page = document.createElement('div');
+        page.innerHTML = clean;
+        const targets = [...page.querySelectorAll('a[href^="#"]')].map((link) => page.querySelector(link.getAttribute('href') ?? ''));
+        expect(targets.map((target) => target?.textContent)).toEqual(['Pumps', 'Seals & rings', 'Valves', 'Tools']);
+        expect([...page.querySelectorAll('h6, [aria-level]')].map((heading) => [heading.getAttribute('aria-level'), heading.className, heading.textContent]))
+          .toEqual([[null, '', 'Pumps'], ['7', '', 'Seals & rings'], ['8', '', 'Valves'], ['7', 'discrete', 'Tools'], ['8', 'discrete', 'In a box']]);
+        expect(clean).toContain('<div class="sect7 wide">');
+        // What an author writes as HTML is cleaned as before.
+        expect(clean).not.toMatch(/<h7|id="raw"|onclick|alert/);
       }
     }
   });

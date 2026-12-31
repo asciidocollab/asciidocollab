@@ -1,3 +1,4 @@
+import type { LiveContentDeps } from '../content/live-content';
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
@@ -5,10 +6,8 @@ import { FilePath } from '../../value-objects/files/file-path';
 import { isAsciiDocumentFileName } from '../../value-objects/files/asciidoc-file-name';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { ProjectRenderConfigRepository } from '../../ports/project/project-render-config.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
@@ -21,12 +20,10 @@ import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-foun
 import { CannotDeleteRootFolderError } from '../../errors/file-tree/cannot-delete-root-folder';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
-import { FileNode } from '../../entities/file-node';
-import { Timestamps } from '../../value-objects/common/timestamps';
-import { cascadePathUpdate, buildParentPath, isStillAt, pathForNewName } from './file-tree-helpers';
+import { buildParentPath, isStillAt, pathForNewName } from './file-tree-helpers';
+import { relocateNode } from './relocate-node';
 import {
   rewriteReferencesForPathChanges,
-  capturePathChanges,
   clearMainFileIfMatches,
   type RenderAttributesOf,
   type ReferenceWarning,
@@ -40,7 +37,10 @@ export interface ExpectedMovePaths {
   readonly folder: FilePath;
 }
 
-/** Moves a file or folder to a different parent folder within the same project. */
+/**
+ * Moves a file or folder to a different parent folder within the same project, under its own name or a new
+ * one: it gets both or neither.
+ */
 export class MoveFileUseCase {
   /** Initializes the use case with the repositories and file store required to move a node. */
   constructor(
@@ -51,11 +51,11 @@ export class MoveFileUseCase {
     private readonly logger?: Logger,
     // Optional pair: when both are supplied, references in a file that is a collaborative Document
     // are rewritten through the Yjs source of truth instead of the file store (avoids live-clobber).
-    private readonly documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>,
+    private readonly documentRepo?: LiveContentDeps['documentRepo'],
     private readonly collaborativeContentEditor?: CollaborativeContentEditor,
     // Optional: lets the reference-rewrite SCAN read a referencing file's live Yjs content so an
     // unsaved reference is still found and corrected (mirrors the symbol-rename scan).
-    private readonly collaborativeContentReader?: CollaborativeContentReader,
+    private readonly collaborativeContentReader?: LiveContentDeps['collaborativeContentReader'],
     // Optional: the main file and the project-wide `imagesdir` render option, so an image reference
     // is found where it is rendered from (the main file's `:imagesdir:` reaches the files it includes).
     private readonly projectRepo?: Pick<ProjectRepository, 'findById' | 'save'>,
@@ -75,7 +75,7 @@ export class MoveFileUseCase {
    * @param newName - Its name there; left out, it keeps its own.
    * @param expected - Where both have to be; left out, they may be anywhere in the project.
    * @returns Where it is now and what references could not be rewritten, or why it did not move.
-   * @throws {Error} Only on a storage failure.
+   * @throws {Error} Only on a storage failure; it is then where it was, unless the log says that its files are not.
    */
   async execute(
     actorId: UserId,
@@ -125,30 +125,14 @@ export class MoveFileUseCase {
     if (!named.success) return named;
     const newPath = named.value;
 
-    const moveResult = await this.fileStore.move(projectId, fileNode.path, newPath);
-    if (!moveResult.success) {
-      return { success: false, error: moveResult.error };
-    }
-
-    const updated = new FileNode(
-      fileNode.id,
-      fileNode.projectId,
-      newParentId,
-      name,
-      fileNode.type,
-      newPath,
-      new Timestamps(fileNode.createdAt, new Date()),
+    const relocated = await relocateNode(
+      { fileNodeRepo: this.fileNodeRepo, fileStore: this.fileStore, ...(this.logger && { logger: this.logger }) },
+      fileNode,
+      { parentId: newParentId, name, path: newPath },
     );
-    // Capture the old → new path map BEFORE the cascade rewrites descendant paths,
-    // so references to the moved node (and, for a folder, all its descendants) can
-    // be rewritten below.
-    const pathChanges = await capturePathChanges(this.fileNodeRepo, fileNode, newPath);
-
-    await this.fileNodeRepo.save(updated);
-
-    if (fileNode.type.value === 'folder') {
-      await cascadePathUpdate(this.fileNodeRepo, fileNodeId, fileNode.path.value + '/', newPath.value + '/');
-    }
+    // It or the folder is elsewhere by now, as when a folder above was renamed: looked up again there.
+    if (relocated === null) return this.execute(actorId, projectId, fileNodeId, newParentId, context, newName, expected);
+    if (!relocated.success) return relocated;
 
     // Best-effort: the move has already persisted to disk + DB, so a
     // reference-rewrite I/O failure must not fail the move — log and continue,
@@ -168,7 +152,7 @@ export class MoveFileUseCase {
           ...(this.renderAttributes && { renderAttributes: this.renderAttributes }),
         },
         projectId,
-        pathChanges,
+        relocated.value,
       ));
     } catch (error) {
       this.logger?.warn('Cross-file reference rewrite failed after move', { error, fileNodeId: fileNodeId.value });

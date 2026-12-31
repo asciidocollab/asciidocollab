@@ -458,23 +458,34 @@ describe('the agent interface', () => {
   });
 
   describe('GET /projects/:projectId/files/:fileId/outline', () => {
-    it('lists sections with untrusted titles and the version as entity tag', async () => {
-      server.stubs.outline.mockResolvedValue({
-        success: true,
-        value: {
-          id: FileNodeId.create(FILE_ID),
-          path: 'docs/a.adoc',
-          version: 42,
-          sections: [{ id: '_intro', level: 1, title: { untrusted: true, text: 'Intro' }, lines: { from: 1, to: 9 } }],
-        },
-      });
+    const outline = {
+      id: FileNodeId.create(FILE_ID),
+      path: 'docs/a.adoc',
+      version: 42,
+      sections: [{ id: '_intro', level: 1, title: { untrusted: true as const, text: 'Intro' }, lines: { from: 1, to: 9 } }],
+      unread: ['docs/b.adoc'],
+      mayMissTitles: true,
+      token: 'token-1',
+    };
+
+    it('lists sections with untrusted titles, the files that could not be read and a tag of the answer', async () => {
+      server.stubs.outline.mockResolvedValue({ success: true, value: outline });
       const response = await get(server.app, OUTLINE_URL);
       expect(response.statusCode).toBe(200);
       expect(response.headers['agent-content-trust']).toBe('untrusted');
-      expect(response.headers.etag).toBe('"42"');
+      expect(response.headers.etag).toBe('"token-1"');
+      expect(response.json()).toMatchObject({ version: 42, unread: ['docs/b.adoc'], mayMissTitles: true });
       expect(response.json().sections[0]).toEqual({ id: '_intro', level: 1, title: { untrusted: true, text: 'Intro' }, lines: { from: 1, to: 9 } });
-      const again = await get(server.app, OUTLINE_URL, { 'if-none-match': '"42"' });
+      const again = await get(server.app, OUTLINE_URL, { 'if-none-match': '"token-1"' });
       expect(again.statusCode).toBe(304);
+    });
+
+    it('answers in full when something else than the file has changed the outline', async () => {
+      server.stubs.outline.mockResolvedValue({ success: true, value: { ...outline, token: 'token-2' } });
+      for (const held of ['"token-1"', '"42"']) {
+        const response = await get(server.app, OUTLINE_URL, { 'if-none-match': held });
+        expect([response.statusCode, response.headers.etag, response.json().version]).toEqual([200, '"token-2"', 42]);
+      }
     });
 
     it('answers 404 outside the grant and 403 for a refusal', async () => {

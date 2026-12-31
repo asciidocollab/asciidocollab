@@ -34,4 +34,59 @@ The access token of a git import that failed is deleted at once, and the project
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
 
 When a folder moves while an AI assistant creates, uploads or moves a file into it, the assistant gets an error and no
-file appears at the folder's new place. An assistant also moves or renames a file only from where it found it.
+file appears at the folder's new place, also when both happen at the same moment. An assistant also moves or renames a
+file only from where it found it.
+
+The preview differs from that of an older source build:
+
+- `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
+  the PDF export still obeys it there.
+- The preview no longer freezes on some input.
+- An included file brings exactly its own lines, in the preview and in the PDF. An empty line no longer appears around
+  it, so a paragraph, a list or a table goes on through an include, and a listing shows no extra line. **Leave an empty
+  line between two includes of chapters:** without one, the title of the second can become part of the text above it.
+- `leveloffset=1` on an include sets the level, and only `+1` or `-1` adds to the level above. A level offset in the
+  project settings counts as well.
+- `indent=` on an include works. An include directive behind a space is text, as in Asciidoctor.
+- A missing file included with `opts=optional` leaves no message.
+- Colors, folds, the outline, link checks and completion in the editor show titles, anchors and links as Asciidoctor
+  renders them, also where an include or a condition decides about them. A chapter is previewed with the attributes and
+  the level offset that hold where it is included.
+- A heading that a level offset makes deeper than level 6 is a heading in the editor, the preview and the exports.
+- Find usages, renaming a symbol and moving a file read titles, anchors and links as Asciidoctor does: in attribute
+  values, in both branches of a condition, with the level offset and the attributes of the book. What only looks like a
+  link, as in a listing, stays as it is. Of two titles with the same text, links follow the first.
+- Renaming an attribute changes the conditions that ask for it as well (`ifdef`, `ifndef`, `endif`, `ifeval`), and find
+  usages lists them. The page and the PDF are compared before anything is written: a rename that would change what they
+  show is refused, with the place, and one that changes an id or a name with a meaning of its own (`toc`) is asked about
+  first, as is one whose name has underscores that can be taken for emphasis (`my__name`). A name can now be changed to
+  one that stands only in conditions or in a default, after such a question. A rename that stopped at a file it could not
+  write can be repeated or taken back.
+- Moving a picture updates it in every branch of a condition, on the page and in the PDF, and in a chapter that only one
+  of the two has.
+- AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every
+  level. An edit that names a section means the section they were shown.
+- The PDF shows each attribute with the value it has at its line. A value that a document sets twice, or sets below its
+  header, no longer counts for the whole PDF.
+- `:pdf-theme:` in the header of a document can name a theme by its path (`themes/corp-theme.yml`), and `pdf-themesdir`
+  is obeyed. The PDF of a document whose theme does not exist still has the default theme, but the export and the
+  preview now say so.
+- The editor shows each attribute with the value it has on the page at its line, and marks it as known only where text
+  shows it. Where one has no value, a warning or a hint says why: it is set further down, a later chapter sets it, it
+  needs a condition, or only the PDF has a value there. A setting below the header that counts only in the header
+  (`:toc:`, `:doctype:`) gets a hint.
+- The spelling and grammar checks leave out what the document does not show as text, also where an include or a
+  condition decides about it.
+- The PDF finds the pictures of a chapter that sets its own picture folder, or whose names hold an attribute with a
+  different value in each chapter.
+- The preview of a chapter tells apart what a condition sees and what the text sees, so an attribute set inside a
+  sentence further up shows its value in the text without turning a condition on.
+- Files are found behind a value that goes on in the next line, behind a name that an included file sets, and in
+  included files that do not end in `.adoc`. A chapter that only the PDF has gets no warning about attributes that the
+  PDF sets.
+- In a book of many files, typing takes less time, and the PDF preview starts almost at once.
+- The preview, the outline and the link checks of others show what somebody types after two seconds, also while that
+  person never pauses.
+- After a lost connection the editor loads changed files by itself and keeps showing the older ones until then. A file
+  that does not arrive within 20 seconds no longer holds up the export, nor do many of them one after another; the
+  export names them. So does the dialog that renames a symbol.

@@ -26,10 +26,6 @@ model {
         document the same way.
       '''
 
-      extraction = module 'extraction' {
-        summary 'Headings, references, the include graph, offsets.'
-        description 'Headings, references, the include graph, attribute scope and level offset.'
-      }
       assembly = module 'assembly' {
         summary 'Inlines includes into one document.'
         description 'Inlines includes into one document. The caller supplies the file reader and the sandbox check.'
@@ -37,8 +33,20 @@ model {
       attributes = module 'conditional-regions, attribute-substitution' {
         description 'Which ifdef branches are live, and what an attribute reference resolves to.'
       }
+      reader = module 'reader' {
+        summary 'Reads a document block by block, as Asciidoctor does.'
+        description '''
+          Reads a document block by block, as Asciidoctor does, and says what
+          each line is and where titles, ids, entries, includes and inline
+          markup stand. Titles, anchors, cross references and what a
+          condition leaves out come from here, in the editor and on the
+          server.
+        '''
+      }
 
-      assembly -> extraction 'reads directives with'
+      assembly -> reader 'takes the lines of an include, and the rules for lists and styles, from'
+      assembly -> attributes 'decides regions with'
+      reader -> attributes 'compares values and takes the characters with a name from'
     }
 
     primitives = package 'primitives' {
@@ -115,7 +123,7 @@ model {
       // Agents.
       ucAgent = usecases 'agent' {
         summary 'Grants, tokens, agent reads and writes, streams.'
-        description 'Consent, token, refresh, token exchange, revoke, client registration, adding the preconfigured clients that have no row yet when the API starts (one that has is never changed, so what an administrator decided stays), asking an administrator for a program, reviewing and approving clients, reading an approved client\'s ID page again, AuthenticateAgentRequest, read, outline, search, propose, edit, replies, what waits for a person\'s approval and its executors (delete, move, binary replace, direct write, commit, push, each re-checking at run time), the marks on changed text, files (create, upload, stage, replace, delete, move), git (status, log, diff, commit, push request), sessions, ReportConcurrentChanges, AuthorizeStreamEvent, RecheckStream, changing what an agent may do, agent activity, the project agent policy and the instance setting.'
+        description 'Consent, token, refresh, token exchange, revoke, client registration, adding the preconfigured clients that have no row yet when the API starts (one that has is never changed, so what an administrator decided stays), asking an administrator for a program, reviewing and approving clients, reading an approved client\'s ID page again, AuthenticateAgentRequest, read, outline, search, propose, keeping outlines, edit, replies, what waits for a person\'s approval and its executors (delete, move, binary replace, direct write, commit, push, each re-checking at run time), the marks on changed text, files (create, upload, stage, replace, delete, move), git (status, log, diff, commit, push request), sessions, ReportConcurrentChanges, AuthorizeStreamEvent, RecheckStream, changing what an agent may do, agent activity, the project agent policy and the instance setting.'
       }
       ucLive = usecases 'live' {
         summary 'Run in collab: versions, anchored edits, claims.'
@@ -139,7 +147,7 @@ model {
       }
       carryOver = module 'text' {
         summary 'Carries anchors and edits over later changes.'
-        description 'The edit algebra (carry-over, composed edits, text anchors, changed places) and the "expected text still at the anchor" rule.'
+        description 'The edit algebra (carry-over, composed edits, text anchors, changed places), the "expected text still at the anchor" rule, and the tokens that say whether a text is still the same.'
       }
       agentRepos = port 'Agent repositories' {
         summary 'Clients, grants, tokens, policy, sessions.'
@@ -248,18 +256,19 @@ model {
 
       // Everything else.
       fileStore = port 'ProjectFileStore' {
-        description 'The bytes of every project file.'
+        description 'The bytes of every project file, and a stamp that is another one after each write.'
       }
       yjsStore = port 'YjsStateStore' {
-        description 'The saved Yjs state of each document.'
+        description 'The saved Yjs state of each document, and a stamp that is another one after each save.'
       }
       collabContent = port 'Collaborative content' {
         summary 'Reads or changes a document somebody may have open.'
         description '''
-          CollaborativeContentReader, Editor, Writer, Saver, WritebackFlusher
+          CollaborativeContentReader, TextReader, Editor, Writer, Saver, WritebackFlusher
           and StructuredCollaborativeEditor: how a use case reads or changes a
           document somebody may have open. The Saver hands a person's save to
-          the collaboration server, which writes the file itself.
+          the collaboration server, which writes the file itself. The
+          RoomCloser disconnects everyone from a project that was deleted.
         '''
       }
       extensionSource = port 'PdfExtensionSourcePort' {
@@ -371,6 +380,7 @@ model {
       ucAgent -> consentRequests 'holds consent requests in'
       ucAgent -> usageCounters 'consumes quota through'
       ucAgent -> collabDocService 'edits through'
+      ucAgent -> collabContent 'reads included files through'
       ucAgent -> clientMetadata 'reads ID pages through'
       ucAgent -> eventPorts
       ucAgent -> contentChecks
@@ -467,7 +477,7 @@ model {
       }
       collabClients = adapter 'Collab clients' {
         summary 'Clients of collab\'s internal edit server.'
-        description 'HttpCollaborativeContentEditor and HttpStructuredCollaborativeEditor. The first is also the CollaborativeDocumentService of the agent and review use cases, with a deadline on every write.'
+        description 'HttpCollaborativeContentEditor and HttpStructuredCollaborativeEditor. The first is also the CollaborativeTextReader, and the CollaborativeDocumentService of the agent and review use cases, with a deadline on every write.'
       }
       workerDeregistrar = adapter 'Webhook deregistrar' {
         summary 'Asks the worker to delete a webhook.'

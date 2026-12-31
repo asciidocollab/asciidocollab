@@ -24,9 +24,8 @@ test.describe('editor attribute go-to-definition (Ctrl+click)', () => {
   });
 
   test('Ctrl+click on a reference defined in an INCLUDED file switches to that file', async ({ page }) => {
-    // child.adoc defines :sharedAttr:; main includes it then references {sharedAttr}. Because the
-    // definition lives in a descendant, the reference is NOT folded in main, so it is plain clickable
-    // source text. Ctrl+clicking it must open child.adoc at the definition.
+    // child.adoc defines :sharedAttr:; main includes it, then references {sharedAttr}, so main shows its value
+    // there. Ctrl+clicking the value must open child.adoc at the definition.
     await createAdocFile(page, projectId, 'child.adoc', ':sharedAttr: Acme\n');
     const mainId = await createAdocFile(page, projectId, 'main.adoc', 'include::child.adoc[]\nProvided by {sharedAttr}.\n');
     await setMainFile(page, projectId, mainId);
@@ -34,11 +33,11 @@ test.describe('editor attribute go-to-definition (Ctrl+click)', () => {
     await openProject(page, projectId);
     await openFile(page, 'main.adoc');
     await waitCollabSynced(page);
-    // Let the cross-file symbol index build so the reference resolves.
-    await expect(editorContent(page)).toContainText('sharedAttr', { timeout: 15_000 });
-    await page.waitForTimeout(1500);
+    // The value is there as soon as the files of the book are read.
+    const value = page.locator('.cm-ad-attr-value', { hasText: 'Acme' });
+    await expect(value).toBeVisible({ timeout: 15_000 });
 
-    await editorContent(page).getByText('sharedAttr', { exact: false }).first().click({ modifiers: ['Control'] });
+    await value.click({ modifiers: ['Control'] });
     await expectActiveFile(page, 'child.adoc');
   });
 

@@ -4,6 +4,7 @@ import type { SnapshotFile } from '@/lib/pdf/build-project-snapshot';
 import { useProjectFileChanges } from '@/hooks/use-project-file-changes';
 import { fetchProjectAsset } from '@/lib/pdf/fetch-project-asset';
 import type { ImageRevisionOf } from '@/lib/preview/image-revisions';
+import { inTurnOf, type InTurn } from '@/lib/in-turn';
 
 /**
  * A per-project cache of fetched binary asset bytes for the PDF pipeline, plus the two ways the layout
@@ -88,6 +89,9 @@ export interface ProjectAssetCache {
   imageRevision: number;
 }
 
+/** How many assets are fetched at the same time. A browser sends no more to one server over HTTP/1. */
+const MOST_AT_ONCE = 6;
+
 /** Wrap cached bytes as a binary snapshot file keyed by its project-relative path. */
 function toBinaryFile(path: string, bytes: Uint8Array): SnapshotFile {
   return { path, kind: 'binary', bytes };
@@ -110,10 +114,12 @@ interface AssetStore {
   readonly missing: Set<string>;
   /** The fetch under way for each path, so concurrent renders referencing one image share a request. */
   readonly inFlight: Map<string, Promise<Uint8Array | null>>;
+  /** Lets each request wait until there is room for it. */
+  readonly inTurn: InTurn;
 }
 
 function createAssetStore(): AssetStore {
-  return { bytes: new Map(), stale: new Set(), missing: new Set(), inFlight: new Map() };
+  return { bytes: new Map(), stale: new Set(), missing: new Set(), inFlight: new Map(), inTurn: inTurnOf(MOST_AT_ONCE) };
 }
 
 /** Whether two files have the same content. */
@@ -167,7 +173,7 @@ function fetchInto(
   if (store.missing.has(path)) return Promise.resolve(null);
   const pending = store.inFlight.get(path);
   if (pending !== undefined) return pending;
-  const request: Promise<Uint8Array | null> = fetchProjectAsset(projectId, path).then((bytes) => {
+  const request: Promise<Uint8Array | null> = store.inTurn(() => fetchProjectAsset(projectId, path)).then((bytes) => {
     // The file changed while it was being fetched, so this answer may be the old file's.
     if (store.inFlight.get(path) !== request) return fetchInto(store, projectId, path, onSettled);
     settle(store, path, bytes);

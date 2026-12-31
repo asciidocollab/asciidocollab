@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import type { ScrollRequest } from '@/hooks/use-asciidoc-preview';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
@@ -13,7 +14,7 @@ interface EditorNavigationOptions {
   /** Stable accessor for the latest cross-file symbol index. */
   getProjectIndex: () => ProjectSymbolIndex | null;
   /** Rebuilds the cross-file symbol index after a rename rewrites persisted files. */
-  refreshProjectIndex: () => void;
+  refreshProjectIndex: () => Promise<DocumentLoad>;
 }
 
 interface EditorNavigation {
@@ -57,8 +58,8 @@ interface EditorNavigation {
   openRefactor: (initial?: CursorSymbol | null) => void;
   // Navigates to a usage surfaced by the refactor dialog.
   handleNavigateToUsage: (usage: SymbolUsage) => void;
-  /** After a rename rewrites persisted files, rebuild the index. */
-  handleSymbolRenamed: () => void;
+  /** After a rename rewrites persisted files, rebuild the index. Resolves with what could not be read. */
+  handleSymbolRenamed: () => Promise<DocumentLoad>;
 }
 
 /**
@@ -175,9 +176,7 @@ export function useEditorNavigation({
   // After a rename rewrites persisted files, rebuild the index so usages/diagnostics reflect the new
   // name. The open file's live buffer is collab-owned and updates on its own (matching the move/rename
   // reference-rewrite precedent); the index overlays that live content so it stays consistent.
-  const handleSymbolRenamed = useCallback(() => {
-    refreshProjectIndex();
-  }, [refreshProjectIndex]);
+  const handleSymbolRenamed = useCallback(() => refreshProjectIndex(), [refreshProjectIndex]);
   // Ctrl/Cmd+Shift+R opens the refactoring dialog cold (no cursor-symbol seed).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

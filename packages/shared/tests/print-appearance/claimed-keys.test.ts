@@ -117,7 +117,7 @@ const PROBES: readonly Probe[] = [
   { key: 'heading_margin_top', wrote: 'heading.margin-top', value: 5, at: 'headings.6.marginTopPt', expected: 5 },
   { key: 'heading_margin_bottom', wrote: 'heading.margin-bottom', value: 7, at: 'headings.6.marginBottomPt', expected: 7 },
 
-  ...[1, 2, 3, 4, 5].flatMap((level) => [
+  ...[1, 2, 3, 4, 5, 7].flatMap((level) => [
     ...alignedTypographyProbes(`heading.h${level}`, `heading_h${level}`, `headings.${level}`, {
       family: `Level ${level} Face`,
       size: 30 + level,
@@ -139,7 +139,7 @@ const PROBES: readonly Probe[] = [
   })
     .filter((probe) => probe.key !== 'heading_h6_font_size')
     .map((probe) => ({ ...probe, value: undefined })),
-  // The renderer's default theme sets a font size for all six levels, so the shared `heading.font-size`
+  // The renderer's default theme sets a font size for the first six levels, so the shared `heading.font-size`
   // is shadowed everywhere until a level clears its own. Writing null is how a theme does that, and
   // it is the only arrangement in which the shared key's effect is observable at all.
   { key: 'heading_h6_font_size', wrote: 'heading.h6.font-size', value: null, at: 'headings.6.fontSizePt', expected: 20 },

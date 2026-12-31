@@ -21,16 +21,33 @@ export async function readContentText(response: Response): Promise<string> {
   return withUnixLineEndings(await response.text());
 }
 
-/** Fetches the text content of a document file, its lines separated by `\n`. */
-export async function getDocumentContent(projectId: string, fileNodeId: string): Promise<string> {
-  const response = await fetch(
-    fileContentUrl(projectId, fileNodeId),
-    { credentials: 'include' },
-  );
+/** Thrown when the server does not give the text of a file. */
+export class ContentNotReadError extends Error {
+  /**
+   * @param message - The server's explanation.
+   * @param status - The HTTP status of the answer.
+   */
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ContentNotReadError';
+  }
+}
+
+/**
+ * Fetches the text content of a document file, its lines separated by `\n`.
+ *
+ * @param projectId - The project the file is in.
+ * @param fileNodeId - Which of its files to read.
+ * @param signal - Ends the request when nobody waits for it any more.
+ * @returns The text.
+ * @throws {ContentNotReadError} When the server does not give it.
+ */
+export async function getDocumentContent(projectId: string, fileNodeId: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(fileContentUrl(projectId, fileNodeId), { credentials: 'include', ...(signal && { signal }) });
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body?.error?.message ?? `Failed to fetch content: ${response.status}`);
+    throw new ContentNotReadError(body?.error?.message ?? `Failed to fetch content: ${response.status}`, response.status);
   }
 
   return readContentText(response);

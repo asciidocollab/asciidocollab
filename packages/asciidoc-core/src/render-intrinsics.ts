@@ -1,10 +1,21 @@
 /**
- * The intrinsic attributes Asciidoctor injects for this app's embedded html5/article render — set on
- * every document yet never written as `:name:` lines in the source. They must be in scope wherever the
- * app reasons about what the render will resolve: the preview include assembler's conditional gating
- * and `{attr}` target substitution, and the editor's effective-level walk (so an include guarded by
- * `ifdef::backend-html5[]` is treated consistently in both). Captured from Asciidoctor.js's default
- * attribute set for `load({ safe: 'safe' })` with no explicit doctype/backend override.
+ * What the app's HTML render sets on every document, whatever the project's render options say: `stem`
+ * so math renders without a `:stem:` header, `showtitle` so embedded output has its title. The web's
+ * `htmlRenderAttributes` is what hands them to Asciidoctor.
+ */
+const HTML_APP_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
+  ['stem', ''],
+  ['showtitle', ''],
+]);
+
+/**
+ * The attributes this app's embedded html5/article render sets before the document: the app's own two,
+ * and the intrinsic ones Asciidoctor injects. They are set on every document yet never written as
+ * `:name:` lines in the source. They must be in scope wherever the app reasons about what the render
+ * will resolve: the preview include assembler's conditional gating and `{attr}` target substitution,
+ * and the editor's effective-level walk (so an include guarded by `ifdef::backend-html5[]` is treated
+ * consistently in both). The intrinsic ones are captured from Asciidoctor.js's default attribute set
+ * for `load({ safe: 'safe' })` with no explicit doctype/backend override.
  *
  * **HTML preview only.** These describe what the HTML render resolves, and a PDF snapshot must seed
  * the PDF backend's own set instead.
@@ -23,6 +34,7 @@ export const RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map(
   ['safe-mode-name', 'safe'],
   ['safe-mode-safe', ''],
   ['safe-mode-level', '1'],
+  ...HTML_APP_ATTRIBUTES,
 ]);
 
 /**
@@ -48,15 +60,19 @@ export const RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map(
  * would override that again, which is the whole defect. The `doctype-*` and
  * `backend-…-doctype-…` flags are absent for the same reason.
  *
- * Verified against the canonical toolchain: rendering with exactly these attributes is BYTE-IDENTICAL
+ * The PDF backend is based on `html`, so `ifdef::basebackend-html[]` opens in a PDF as well. A render is not to be
+ * handed the names that start with `basebackend`: Asciidoctor then no longer derives the flags of the doctype from them.
+ * What expands includes and reads conditions by itself needs them.
+ *
+ * Verified against the canonical toolchain: rendering with these attributes, but for those, is BYTE-IDENTICAL
  * to rendering with no attributes at all, which is what an intrinsic set should be — visible to code
  * reasoning about the render, inert in the render itself.
  */
 export const PDF_RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
   ['backend', 'pdf'],
   ['backend-pdf', ''],
-  ['basebackend', 'pdf'],
-  ['basebackend-pdf', ''],
+  ['basebackend', 'html'],
+  ['basebackend-html', ''],
   ['filetype', 'pdf'],
   ['filetype-pdf', ''],
   ['safe-mode-name', 'safe'],
@@ -80,6 +96,8 @@ export function renderGatingAttributes(
   options: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, string> {
   const merged = new Map([...intrinsics, ...options]);
+  // The HTML render puts its own over a project option of the same name.
+  for (const [name, value] of HTML_APP_ATTRIBUTES) if (intrinsics.has(name)) merged.set(name, value);
   // The PDF set leaves the doctype out so the render reads it from the header, and the render then
   // falls back to `article`; a region gated on the doctype must open as it does there.
   const option = options.get('doctype');
@@ -97,63 +115,36 @@ export function renderGatingAttributes(
   return merged;
 }
 
-/** Nothing set or unset: the seed and unsets of a walk whose map already holds what the render sets. */
-const NOTHING: ReadonlyMap<string, string> = new Map();
-const NONE: ReadonlySet<string> = new Set();
-
-/**
- * {@link gatingScope} for a walk whose one running map started from what the render sets and records
- * unsets by deleting.
- *
- * @param attributes - The walk's running attributes, read live.
- * @returns A read-only view in which the doctype flags follow the doctype in effect.
- */
-export function flatGatingScope(attributes: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  return gatingScope(NOTHING, attributes, NONE);
-}
-
 /** A flag Asciidoctor derives from the doctype: `doctype-book`, `backend-pdf-doctype-book`, `basebackend-pdf-doctype-book`. */
 const DOCTYPE_FLAG = /^(?:doctype-|(?:base)?backend-[^-]+-doctype-)/;
 
 /**
- * The attributes a conditional region is decided against during a walk: what the document has set so
- * far over the render's `seed`, read live so opening a region copies nothing. A name the document unset
- * is unset even when the seed sets it, and the flags derived from the doctype follow the doctype in
- * effect (`article` until something sets one, as in Asciidoctor), so a header `:doctype: book` turns
- * `doctype-article` off as it does in the render, whatever flags the seed or the walk's map carry.
+ * The attributes that decide a conditional region while a document is followed, read live, so that opening a region copies
+ * nothing. The flags derived from the doctype follow the doctype in effect (`article` until something sets one, as in
+ * Asciidoctor), so a header `:doctype: book` turns `doctype-article` off as it does in the render, whatever flags the map
+ * carries.
  *
- * @param seed - What the render sets before the document: the output of {@link renderGatingAttributes},
- *   or empty for a walk whose `attributes` started from the seed.
- * @param attributes - The walk's running attributes, which this view reads but never changes.
- * @param unsets - The names the walk has unset and not set again since.
- * @returns A read-only view that tracks both maps as they change.
+ * @param attributes - The attributes so far, which started from what the render sets. They are read and never changed.
+ * @returns A read-only view that follows the map as it changes.
  */
-export function gatingScope(
-  seed: ReadonlyMap<string, string>,
-  attributes: ReadonlyMap<string, string>,
-  unsets: ReadonlySet<string>,
-): ReadonlyMap<string, string> {
-  const plain = (name: string): string | undefined =>
-    attributes.has(name) ? attributes.get(name) : (unsets.has(name) ? undefined : seed.get(name));
-  const doctypeInEffect = (): string => plain('doctype') || 'article';
+export function gatingScope(attributes: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const doctypeInEffect = (): string => attributes.get('doctype') || 'article';
   const derivedFlags = (): Set<string> => {
     const doctype = doctypeInEffect();
     const flags = new Set([`doctype-${doctype}`]);
-    const backend = plain('backend');
+    const backend = attributes.get('backend');
     if (backend) flags.add(`backend-${backend}-doctype-${doctype}`);
-    const basebackend = plain('basebackend');
+    const basebackend = attributes.get('basebackend');
     if (basebackend) flags.add(`basebackend-${basebackend}-doctype-${doctype}`);
     return flags;
   };
   const get = (name: string): string | undefined => {
     if (DOCTYPE_FLAG.test(name)) return derivedFlags().has(name) ? '' : undefined;
     if (name === 'doctype') return doctypeInEffect();
-    return plain(name);
+    return attributes.get(name);
   };
   const merged = (): Map<string, string> => {
-    const all = new Map<string, string>();
-    for (const [name, value] of seed) if (!unsets.has(name)) all.set(name, value);
-    for (const [name, value] of attributes) all.set(name, value);
+    const all = new Map(attributes);
     for (const name of all.keys()) if (DOCTYPE_FLAG.test(name)) all.delete(name);
     for (const flag of derivedFlags()) all.set(flag, '');
     all.set('doctype', doctypeInEffect());

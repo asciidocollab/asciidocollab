@@ -47,7 +47,7 @@ import {
 import { dataCellEnd, directiveAt, endsDataAt, isCommentLine, type DataTableFormat } from './asciidoc-data-table';
 import { normalizeDiagramNotation, type DiagramNotation } from './diagram-notations';
 import {
-  HEADER_START, HEADER_AFTER_TITLE, HEADER_AFTER_AUTHOR, openFences, openTable, headerState, parseCellSpec, cellStyle,
+  BLOCK_STYLES, HEADER_START, HEADER_AFTER_TITLE, HEADER_AFTER_AUTHOR, openFences, openTable, headerState, parseCellSpec, cellStyle,
   openVerbatimFence, pendingStyle, pendingTableFormat, listState, markerEndsParagraph, markerEndsLiteral, continuesOpenList, standsInList, cellSeparators, outerCellSeparators,
   LIST_NONE, LIST_ATTACHING, LIST_ATTACHING_LED, LIST_AFTER_BLANK, LIST_ATTACHED, LIST_BARE_TERM, LIST_METADATA, LIST_TEXT_METADATA, LIST_WRAPPED,
   openDataTable, dataCellStyle,
@@ -1643,7 +1643,7 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
     // An indented line that starts a block is a literal paragraph (an indented line inside a paragraph
     // or a list item's text was absorbed above); under a style it is a paragraph of that style. One under an
     // attribute line with no blank line between it and an item's text is that text too.
-    if (!isGluedToItem(stack) && (firstChar === SPACE || firstChar === TAB) && pendingStyle(stack.context) === null && stack.canShift(verbatimParagraphToken)) {
+    if (!isGluedToItem(stack) && (firstChar === SPACE || firstChar === TAB) && !BLOCK_STYLES.has(pendingStyle(stack.context) ?? '') && stack.canShift(verbatimParagraphToken)) {
       input.acceptTokenTo(verbatimParagraphToken, lineStart + paragraphLength(input, lineStart - input.pos, cellStopsAt(stack),
         (line) => endsLiteral(input, stack, line)));
     }

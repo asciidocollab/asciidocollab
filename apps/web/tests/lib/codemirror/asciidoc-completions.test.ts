@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildParser } from '@lezer/generator';
-import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { LRLanguage, LanguageSupport } from '@codemirror/language';
 import {
   attributeCompletionSource,
   xrefCompletionSource,
-  createXrefCompletionSource,
   createAttributeCompletionSource,
   createIncludeCompletionSource,
   tableSnippetCompletionSource,
@@ -17,7 +16,9 @@ import {
   sourceLanguageCompletionSource,
 } from '@/lib/codemirror/asciidoc-completions';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
-import { resolveRenderedAttributeScopesAt } from '@asciidocollab/asciidoc-core';
+import { projectIndexFacet } from '@/lib/codemirror/document-reading';
+import { projectOf } from './helpers/project-of';
+import { folderForImages } from '@/lib/codemirror/image-folder';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 
 const grammarPath = path.resolve(__dirname, '../../../src/lib/codemirror/asciidoc.grammar');
@@ -33,27 +34,13 @@ const asciidocExtension = new LanguageSupport(asciidocLang);
 
 type CompletionSource = (context: CompletionContext) => Promise<CompletionResult | null> | CompletionResult | null;
 
-/** The attributes at a position as Asciidoctor renders it, under the project imagesdir render option `proj`. */
-function attributesUnderProjectImagesdir(position = 0, content = ''): ReadonlyMap<string, string> {
-  return resolveRenderedAttributeScopesAt(content, [position], { projectDefaults: new Map([['imagesdir', 'proj']]) })[0];
-}
-
 async function getCompletions(source: CompletionSource, documentContent: string, triggerPosition: number) {
   const state = EditorState.create({
     doc: documentContent,
     extensions: [asciidocExtension],
     selection: { anchor: triggerPosition },
   });
-  const context: CompletionContext = {
-    state,
-    pos: triggerPosition,
-    explicit: false,
-    matchBefore: (regex: RegExp) => {
-      const match = state.sliceDoc(0, triggerPosition).match(regex);
-      return match ? { from: triggerPosition - match[0].length, to: triggerPosition, text: match[0] } : null;
-    },
-  } as CompletionContext;
-  return source(context);
+  return source(new CompletionContext(state, triggerPosition, false));
 }
 
 /** Applies the first option and returns what it inserted. */
@@ -289,6 +276,20 @@ describe('AsciiDoc Completion Sources', () => {
       expect(result).toBeNull();
     });
 
+    test.each([
+      ['an open table with a longer fence', '|====\n|a |b |c\n\n|', 3],
+      ['one that holds a shorter fence', '|====\n|a |b |c\n|===\n|', 3],
+      ['one below a closed table', '|===\n|a\n|===\n\n|====\n|a |b |c\n\n|', 3],
+      ['no table, below a closed one', '|====\n|a |b |c\n|====\n|', null],
+    ])('offers a row of the columns of %s', async (_label, document, columns) => {
+      const result = await getCompletions(tableCellCompletionSource, document, document.length);
+      const dispatch = jest.fn();
+      const apply = result?.options[0].apply;
+      if (typeof apply === 'function') Reflect.apply(apply, undefined, [{ dispatch }, result?.options[0], document.length - 1, document.length]);
+      const inserted: string | undefined = dispatch.mock.calls[0]?.[0].changes.insert;
+      expect(inserted?.match(/\|/g)?.length ?? null).toBe(columns);
+    });
+
     test('does not trigger when table is closed', async () => {
       const document = '|===\n|cell\n|===\n|';
       const result = await getCompletions(tableCellCompletionSource, document, document.length);
@@ -351,7 +352,7 @@ describe('AsciiDoc Completion Sources', () => {
     test('offers image paths relative to imagesdir (project-root based)', async () => {
       const source = createImageCompletionSource(
         ['assets/logo.png', 'assets/sub/icon.png'],
-        () => new Map([['imagesdir', 'assets']]),
+        folderForImages(() => projectOf({ 'main.adoc': 'image::' }, { attributes: { imagesdir: 'assets' } })),
       );
       const document = 'image::';
       const result = await getCompletions(source, document, document.length);
@@ -363,10 +364,36 @@ describe('AsciiDoc Completion Sources', () => {
     test('offers image paths relative to the imagesdir in effect at the macro', async () => {
       // As Asciidoctor renders it: the project's imagesdir render option, replaced by `:imagesdir: a`
       // above the macro; the `:imagesdir: c` below it does not reach the macro.
-      const source = createImageCompletionSource(['a/logo.png', 'c/logo.png'], attributesUnderProjectImagesdir);
       const document = ':imagesdir: a\n\nimage::\n\n:imagesdir: c\n';
+      const project = projectOf({ 'main.adoc': document }, { attributes: { imagesdir: 'proj' } });
+      const source = createImageCompletionSource(['a/logo.png', 'c/logo.png'], folderForImages(() => project));
       const result = await getCompletions(source, document, document.indexOf('image::') + 'image::'.length);
       expect(result?.options.map((o) => o.label)).toEqual(['logo.png', '../c/logo.png']);
+    });
+
+    test('waits for the folder in a long document, but not once the text has changed', async () => {
+      jest.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
+      let clock = 0;
+      let isRead = false;
+      const source = createImageCompletionSource(['a/logo.png'], function* () {
+        yield;
+        yield;
+        isRead = true;
+        return 'a';
+      });
+      const listeners: (() => void)[] = [];
+      const ask = () => {
+        const context = new CompletionContext(EditorState.create({ doc: 'image::' }), 'image::'.length, false);
+        jest.spyOn(context, 'addEventListener').mockImplementation((_type, listener) => { listeners.push(listener); });
+        return source(context);
+      };
+      const answer = await ask();
+      expect([answer?.options.map(({ label }) => label), isRead]).toEqual([['logo.png'], true]);
+      isRead = false;
+      const other = ask();
+      for (const abort of listeners) abort();
+      expect([await other, isRead]).toEqual([null, false]);
+      jest.restoreAllMocks();
     });
 
     test('triggers after image: (single colon) and returns image files', async () => {
@@ -617,17 +644,11 @@ describe('completion source guard and tree-path branches', () => {
 
   test('xref anchor capture mirrors the index grammar: no junk ids from role/option shorthand', async () => {
     // `[#multi,role1,role2]` / `[#withopt%opt]` carry roles/options after the id with separators
-    // (`,`, `%`) that are not valid id chars. The symbol index's anchor grammar (`[A-Za-z][\w:.-]*`
-    // with a closing `]` right after) does not recognize these forms, so completion must not offer
-    // the raw bracket contents as an id — that would suggest an xref the index can never resolve. A
-    // plain `[#clean]` and a dotted `[[dotted.id]]` (legal id chars) are still offered.
-    const documentContent = '[#multi,role1,role2]\n[#withopt%opt]\n[#clean]\n[[dotted.id]]\n\nSee <<';
+    // (`,`, `%`), which do not belong to it.
+    const documentContent = '[#multi,role1,role2]\nA\n\n[#withopt%opt]\nB\n\n[#clean]\nC\n\n[[dotted.id]]\nD\n\nSee <<';
     const result = await getCompletions(xrefCompletionSource, documentContent, documentContent.length);
     const labels = result?.options.map((o) => o.label) ?? [];
-    expect(labels).toContain('clean');
-    expect(labels).toContain('dotted.id');
-    expect(labels).not.toContain('multi,role1,role2');
-    expect(labels).not.toContain('withopt%opt');
+    expect(labels).toEqual(['multi', 'withopt', 'clean', 'dotted.id']);
   });
 
   test('include source returns null when the cursor is not after include::', async () => {
@@ -725,18 +746,29 @@ describe('completion apply callbacks dispatch editor changes', () => {
   describe('cross-file completion via the symbol index', () => {
     const fakeIndex = {
       symbols: [
-        { kind: 'anchor', name: 'shared-anchor', fileId: 'other', range: { from: 0, to: 0 } },
-        { kind: 'section', name: '_other_section', fileId: 'other', range: { from: 0, to: 0 } },
         { kind: 'attribute', name: 'product-name', fileId: 'other', range: { from: 0, to: 0 } },
       ],
     } as unknown as ProjectSymbolIndex;
 
-    test('xref completion offers anchors/sections defined in other files', async () => {
-      const source = createXrefCompletionSource(() => fakeIndex);
-      const result = await getCompletions(source, '<<', 2);
-      const labels = result?.options.map((option) => option.label) ?? [];
-      expect(labels).toContain('shared-anchor');
-      expect(labels).toContain('_other_section');
+    /** What a text offers behind its end, in a project. */
+    const offered = async (text: string, index: ProjectSymbolIndex | null): Promise<string[]> => {
+      const state = EditorState.create({ doc: text, extensions: projectIndexFacet.of(() => index) });
+      const result = await xrefCompletionSource(new CompletionContext(state, text.length, false));
+      return result?.options.map((option) => option.label) ?? [];
+    };
+
+    test('xref completion offers the anchors and titles of the other files, each by its id on the page', async () => {
+      const open = '== Use\n\nSee <<';
+      const index = projectOf({ 'book.adoc': ':idprefix: x_\n\n== Use\n\n[[shared]]\nText.\n\ninclude::open.adoc[]\n\n== After\n', 'open.adoc': open }, { open: 'open.adoc' });
+      expect(await offered(open, index)).toEqual(['x_use', 'x_use_2', 'x_after', 'shared']);
+      expect(await offered(open.replace('See', '[[new]]\nSee'), index)).toEqual(['x_use', 'x_use_2', 'x_after', 'shared', 'new']);
+    });
+
+    test('xref completion offers what a reader of the line has on the page', async () => {
+      const text = 'ifdef::draft[]\n[[draft]]\nA\n\nSee <<';
+      expect(await offered(text, projectOf({ 'open.adoc': text }))).toEqual(['draft']);
+      const outside = `ifndef::draft[]\n[[only-released]]\nB\nendif::[]\n\n[[always]]\nC\n\n${text}`;
+      expect(await offered(outside, projectOf({ 'open.adoc': outside }))).toEqual(['always', 'draft']);
     });
 
     test('attribute completion offers attributes defined in other files', async () => {
@@ -746,11 +778,8 @@ describe('completion apply callbacks dispatch editor changes', () => {
       expect(labels).toContain('product-name');
     });
 
-    test('with no index, the factory behaves like the current-file source', async () => {
-      const source = createXrefCompletionSource(() => null);
-      const result = await getCompletions(source, '<<', 2);
-      const labels = result?.options.map((option) => option.label) ?? [];
-      expect(labels).not.toContain('shared-anchor');
+    test('before there is an index, xref completion offers those of the text', async () => {
+      expect(await offered('== Use\n\nSee <<', null)).toEqual(['_use']);
     });
   });
 });

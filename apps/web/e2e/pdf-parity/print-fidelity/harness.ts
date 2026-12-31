@@ -356,7 +356,6 @@ export async function renderSourceWithWorker(source: string, mainPath = 'main.ad
       requestId: 1,
       content: source,
       mainPath,
-      rootFileId: mainPath,
       openFileId: mainPath,
       files: { [mainPath]: source },
       showIncludes: true,

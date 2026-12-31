@@ -1,6 +1,6 @@
 import type { ChangeSpec, EditorState, Line, TransactionSpec } from '@codemirror/state';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { sectionTitleAt } from '@asciidocollab/asciidoc-core';
+import { markedTitleAt } from '@asciidocollab/asciidoc-core';
 import { isVerbatimAt } from './asciidoc-verbatim';
 
 /** The `=` count each heading node of the grammar stands for. */
@@ -104,8 +104,8 @@ export function setHeadingLevel(state: EditorState, level: number): TransactionS
     const removes = current === level;
     change.push({ from: line.from, to: line.from + (removes ? written[0].length : current), insert: removes ? '' : marker });
     // A marker repeated after the title (`== Title ==`) follows the one in front.
-    const title = sectionTitleAt(line.text, undefined);
-    const titleEnd = title === null ? line.to : line.from + written[0].length + title.text.length;
+    const title = markedTitleAt(line.text);
+    const titleEnd = title === null ? line.to : line.from + written[0].length + title.length;
     if (titleEnd < line.from + line.text.trimEnd().length) change.push({ from: titleEnd, to: line.to, insert: removes ? '' : ` ${marker}` });
   }
   const changes = state.changes(change);

@@ -4,7 +4,7 @@ import { FileNode } from '../../entities/file-node';
 import { Document } from '../../entities/document';
 import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
-import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
+import type { CollaborativeTextReader } from '../../ports/storage/collaborative-text-reader';
 import { Logger } from '../../ports/observability/logger';
 
 /** A document file's resolved content plus the collaborative document it came from (if any). */
@@ -24,39 +24,22 @@ export interface ResolvedFileContent {
 export interface LiveContentDeps {
   /** Reads the persisted (projection) content. Always required. */
   fileStore: ProjectFileStore;
-  /** Optional: resolves a file's collaborative document. Needed to detect open files. */
-  documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>;
-  /** Optional: reads the live Yjs content for an open file (the editor's source of truth). */
-  collaborativeContentReader?: CollaborativeContentReader;
+  /** Optional: resolves the files' collaborative documents. Needed to detect open files. */
+  documentRepo?: Pick<DocumentRepository, 'findByFileNodeIds'>;
+  /** Optional: reads the live Yjs content of open files (the editor's source of truth). */
+  collaborativeContentReader?: CollaborativeTextReader;
   /** Optional logger for live-read fallbacks. */
   logger?: Logger;
 }
 
-/**
- * Assemble a {@link LiveContentDeps} from a use case's (optional) collaborator references, omitting
- * absent ones so the spread-in-place stays exactOptionalPropertyTypes-clean. Build it ONCE and
- * reuse it across a scan loop rather than rebuilding per file. Shared by find-usages and the symbol
- * rename so both wire live reads identically.
- *
- * @param parts - The file store plus any optional live-read collaborators.
- * @returns The assembled dependencies for {@link resolveFileContent}.
- */
-export function liveContentDeps(parts: {
-  fileStore: ProjectFileStore;
-  documentRepo?: Pick<DocumentRepository, 'findByFileNodeId'>;
-  collaborativeContentReader?: CollaborativeContentReader;
-  logger?: Logger;
-}): LiveContentDeps {
-  return {
-    fileStore: parts.fileStore,
-    ...(parts.documentRepo && { documentRepo: parts.documentRepo }),
-    ...(parts.collaborativeContentReader && { collaborativeContentReader: parts.collaborativeContentReader }),
-    ...(parts.logger && { logger: parts.logger }),
-  };
+/** A file of a project with its content. */
+export interface ScannedFile extends ResolvedFileContent {
+  /** The file's node in the project tree. */
+  readonly node: FileNode;
 }
 
 /**
- * Reads a document file's CURRENT content for a server-side scan (find-usages, symbol-rename).
+ * Reads the CURRENT content of document files for a server-side scan (find-usages, symbol-rename), asking once for all.
  *
  * For a file that is open in a live collaborative room (has a {@link Document}) with a reader
  * available, this returns the LIVE Yjs text — exactly what the editor shows — so a symbol the user
@@ -65,33 +48,23 @@ export function liveContentDeps(parts: {
  * to the file store with a warning rather than dropping the file from the scan.
  *
  * @param deps - The file store and optional live-read dependencies.
- * @param projectId - The project that owns the file.
- * @param node - The document file node to read.
- * @returns The resolved content and its document, or null when no content exists.
+ * @param projectId - The project that owns the files.
+ * @param nodes - The document file nodes to read.
+ * @returns Those that have any content, in the same order.
  */
-export async function resolveFileContent(
-  deps: LiveContentDeps,
-  projectId: ProjectId,
-  node: FileNode,
-): Promise<ResolvedFileContent | null> {
-  const document = deps.documentRepo ? await deps.documentRepo.findByFileNodeId(node.id) : null;
-
-  if (document && deps.collaborativeContentReader) {
-    const live = await deps.collaborativeContentReader.readContent(projectId, document.yjsStateId);
-    // A non-null value is the live source of truth. A null value means the document has no live
-    // source (a dormant room never opened/edited) — fall through to the file store silently. Only a
-    // genuine read error (collab unreachable) is worth a warning.
-    if (live.success && live.value !== null) return { content: withUnixLineEndings(live.value), original: live.value, document };
-    if (!live.success) {
-      deps.logger?.warn('Live content read failed; falling back to file store', {
-        path: node.path.value,
-        error: live.error.message,
-      });
-    }
+export async function resolveFileContents(deps: LiveContentDeps, projectId: ProjectId, nodes: readonly FileNode[]): Promise<ScannedFile[]> {
+  const found = await deps.documentRepo?.findByFileNodeIds(nodes.map(({ id }) => id));
+  const documents = new Map(found?.map((document) => [document.fileNodeId.value, document]));
+  const states = new Map([...documents.values()].map(({ yjsStateId }) => [yjsStateId.value, null]));
+  const live = states.size === 0 ? undefined : await deps.collaborativeContentReader?.readTexts(projectId, states);
+  if (live?.success === false) deps.logger?.warn('Live content read failed; falling back to file store', { error: live.error.message });
+  const files: ScannedFile[] = [];
+  for (const node of nodes) {
+    const document = documents.get(node.id.value) ?? null;
+    const text = live?.success === true && document !== null ? live.value.get(document.yjsStateId.value) : undefined;
+    const stored = text?.kind === 'text' ? null : await deps.fileStore.read(projectId, node.path);
+    const original = text?.kind === 'text' ? text.content : stored?.toString('utf8');
+    if (original !== undefined) files.push({ node, content: withUnixLineEndings(original), original, document });
   }
-
-  const buffer = await deps.fileStore.read(projectId, node.path);
-  if (!buffer) return null;
-  const original = buffer.toString('utf8');
-  return { content: withUnixLineEndings(original), original, document };
+  return files;
 }

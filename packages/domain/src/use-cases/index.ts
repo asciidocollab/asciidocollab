@@ -2,6 +2,7 @@
 export { CreateProjectUseCase } from './project/create-project';
 export { RenameFileUseCase } from './file-tree/rename-file';
 export { DeleteFileUseCase } from './file-tree/delete-file';
+export { SettleSetAsideFilesUseCase, type SettledFiles } from './file-tree/settle-set-aside-files';
 export { AddMemberUseCase } from './members/add-member';
 export type { AddMemberInput } from './members/add-member';
 export { FindUsersToAddUseCase } from './members/find-users-to-add';
@@ -160,7 +161,8 @@ export { CreateFolderUseCase } from './file-tree/create-folder';
 export { MoveFileUseCase } from './file-tree/move-file';
 export type { ReferenceWarning } from './file-tree/reference-rewrite';
 export { FindReferencesUseCase } from './content/find-references';
-export type { ReferenceUsage } from './content/find-references';
+export type { FoundUsages, ReferenceUsage } from './content/find-references';
+export { ProjectTexts, type ProjectTextsDependencies, type WantedText } from './content/project-texts';
 export { RenameSymbolUseCase } from './content/rename-symbol';
 export type { RenameSymbolInput, RenameSymbolOutcome, RenamableSymbolKind } from './content/rename-symbol';
 export { computeMatches, substitute, selectSpans } from './content/text-match';

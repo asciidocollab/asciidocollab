@@ -1,0 +1,852 @@
+import { indexOf } from './helpers/index-of';
+import type { FileReading, FileTitle } from '@/lib/codemirror/file-reading';
+import { inOneGo } from '@/lib/steps';
+
+// Every expected line and level is what Asciidoctor renders.
+
+/** The files around the one that is looked at, `main.adoc`. */
+interface Project {
+  /** Text by name. */
+  readonly files?: Readonly<Record<string, string>>;
+  /** What the project sets. */
+  readonly options?: ReadonlyMap<string, string>;
+  /** The main file, where `main.adoc` is not the main file itself. */
+  readonly book?: string;
+}
+
+/** What the editor knows of the lines of a text. */
+function readingOf(content: string, { files = {}, options = new Map(), book: main }: Project = {}): FileReading {
+  const project: Readonly<Record<string, string>> = { ...files, 'main.adoc': content, 'book.adoc': main ?? '' };
+  const { book } = indexOf(
+    main === undefined ? 'main.adoc' : 'book.adoc', (file) => project[file] ?? null, (_from, target) => (project[target] === undefined ? null : target), 'main.adoc', (file) => file, options,
+  );
+  return inOneGo(book.linesInSteps('main.adoc', content));
+}
+
+/** The titles of a text as the editor has them. */
+const titlesIn = (content: string, project?: Project): readonly FileTitle[] => readingOf(content, project).titles;
+
+describe('titles and their levels', () => {
+  test('raw levels from marker count (== → 1, === → 2)', () => {
+    const titles = titlesIn('= Title\n\n== One\n\n=== Two\n');
+    expect(titles.map((index) => index.level)).toEqual([0, 1, 2]);
+  });
+
+  test('in-file :leveloffset: +1 shifts subsequent headings (document order)', () => {
+    const source = '== Before\n\n:leveloffset: +1\n\n== After\n';
+    const titles = titlesIn(source);
+    expect(titles[0].level).toBe(1); // before the offset
+    expect(titles[1].level).toBe(2); // shifted by +1
+  });
+
+  test(':leveloffset!: takes a level offset back', () => {
+    const source = ':leveloffset: +2\n\n== A\n\n:leveloffset!:\n\n== B\n';
+    const titles = titlesIn(source);
+    expect(titles[0].level).toBe(3); // 1 + 2
+    expect(titles[1].level).toBe(1); // reset
+  });
+
+  test('absolute :leveloffset: 0 then relative', () => {
+    const source = ':leveloffset: 1\n\n== A\n\n:leveloffset: +1\n\n== B\n';
+    const titles = titlesIn(source);
+    expect(titles[0].level).toBe(2); // 1 + 1
+    expect(titles[1].level).toBe(3); // 1 + 1 + 1
+  });
+
+  test.each([['a listing', '----'], ['a passthrough', '++++'], ['a quote', '____'], ['an example', '====']])('a file has its titles and their levels where it is included below %s that shows it as well', (_, fence) => {
+    const shown = `${fence}\ninclude::main.adoc[leveloffset=+2]\n${fence}`;
+    const read = 'include::main.adoc[leveloffset=+1]';
+    for (const book of [`= Book\n\n${shown}\n\n${read}\n`, `= Book\n\n${read}\n\n${shown}\n`]) {
+      expect(titlesIn('== A\n\nword\n\nifdef::x[]\n=== With x\nendif::[]\n', { book }).map(({ title, level }) => [title, level])).toEqual([['A', 2], ['With x', 3]]);
+    }
+  });
+
+  test.each([['a listing', '----'], ['a passthrough', '++++'], ['a quote', '____'], ['an example', '====']])('a file has them as well where only a condition includes it outside %s', (_, fence) => {
+    const shown = `${fence}\ninclude::main.adoc[]\n${fence}`;
+    const read = 'ifdef::pdf[]\ninclude::main.adoc[leveloffset=+1]\nendif::[]';
+    for (const book of [`= Book\n\n${shown}\n\n${read}\n`, `= Book\n\n${read}\n\n${shown}\n`]) {
+      const { titles, leftOut } = readingOf('== A\n\nword\n\nifdef::x[]\n=== With x\nendif::[]\n', { book });
+      expect(titles.map(({ title, level, isShown }) => [title, level, isShown])).toEqual([['A', 2, false], ['With x', 3, false]]);
+      expect([...leftOut]).toEqual([6]);
+    }
+  });
+
+  test('inherited offset is added to every heading', () => {
+    const titles = titlesIn('== A\n', { book: 'include::main.adoc[leveloffset=+2]\n' });
+    expect(titles[0].level).toBe(3);
+  });
+
+  // ── Attribute-form :leveloffset: combined with the inherited include offset ──
+  // The file's structural understanding must reflect BOTH the offset inherited from ancestor
+  // includes (leveloffset= option / parent attribute form) AND an attribute-form `:leveloffset:`
+  // applied in document order within the file, exactly as the assembled preview renders it.
+
+  test('attribute-form :leveloffset: +1 composes with a non-zero inherited offset', () => {
+    const source = '== Before\n\n:leveloffset: +1\n\n== After\n';
+    const titles = titlesIn(source, { book: 'include::main.adoc[leveloffset=+1]\n' });
+    expect(titles[0].level).toBe(2); // 1 (raw) + 1 (inherited)
+    expect(titles[1].level).toBe(3); // 1 (raw) + 1 (inherited) + 1 (attribute form)
+  });
+
+  test('an unset level offset counts nothing any more, also in a file included with one', () => {
+    const source = ':leveloffset: +2\n\n== A\n\n:leveloffset!:\n\n== B\n';
+    const titles = titlesIn(source, { book: 'include::main.adoc[leveloffset=+1]\n' });
+    expect(titles[0].level).toBe(4); // 1 (raw) + 1 (inherited) + 2 (attribute form)
+    expect(titles[1].level).toBe(1);
+  });
+
+  test('an absolute level offset replaces the one a file is included with, also when it is unset below', () => {
+    const source = ':leveloffset: 2\n\n== A\n\n:leveloffset!:\n\n== B\n';
+    const titles = titlesIn(source, { book: 'include::main.adoc[leveloffset=+1]\n' });
+    expect(titles[0].level).toBe(3); // 1 (raw) + 2 (absolute set)
+    expect(titles[1].level).toBe(1);
+  });
+
+  test('a level has no greatest value', () => {
+    expect(titlesIn(':leveloffset: +5\n\n====== Deep\n').map(({ level }) => level)).toEqual([10]);
+  });
+
+  test('[discrete] / [float] headings are recognised', () => {
+    const source = '[discrete]\n== Discrete One\n\n[float]\n=== Float Two\n\n== Normal\n';
+    const titles = titlesIn(source);
+    expect(titles[0].isDiscrete).toBe(true);
+    expect(titles[1].isDiscrete).toBe(true);
+    expect(titles[2].isDiscrete).toBe(false);
+  });
+
+  test('headings inside a verbatim block are not counted', () => {
+    const source = '== Real\n\n----\n== Not a heading\n----\n\n== Also Real\n';
+    const titles = titlesIn(source);
+    expect(titles.map((index) => index.line)).toEqual([1, 7]);
+  });
+
+  test('a title below other text has the number of its own line', () => {
+    expect(titlesIn('intro\n\n== Section\n').map(({ line }) => line)).toEqual([3]);
+  });
+
+  // ── Block-boundary rule (paragraph absorption) ───────────────────────────────
+  // A `==`-line glued to preceding prose (no blank line) is paragraph text, not a heading,
+  // so it must never be folded or font-styled as one. Mirrors Asciidoctor + the Lezer grammar.
+
+  test('a heading glued under prose is absorbed into the paragraph (not a heading)', () => {
+    const titles = titlesIn('Some prose text\n== Section Foo\n');
+    expect(titles).toHaveLength(0);
+  });
+
+  test('a heading after a closed delimited block (no blank line) is a heading', () => {
+    // Asciidoctor renders `<h2>` here — a closing delimiter is a block boundary.
+    const titles = titlesIn('****\nSidebar block\n****\n== Section Foo\n');
+    expect(titles.map((info) => info.line)).toEqual([4]);
+  });
+
+  test('a blank line ends the paragraph so the next heading is recognised', () => {
+    const titles = titlesIn('Some prose text\n\n== Section Foo\n');
+    expect(titles.map((info) => info.line)).toEqual([3]);
+  });
+
+  test('headings glued under single-line block constructs are still headings', () => {
+    for (const opener of ['[#myid]', '[.lead]', '.Block title', '// a comment', ':attr: val', 'image::pic.png[]']) {
+      const titles = titlesIn(`${opener}\n== Heading\n`);
+      expect(titles.map((info) => info.line)).toEqual([2]);
+    }
+  });
+
+  test('a heading is suppressed after a list item with no blank line', () => {
+    const titles = titlesIn('* item\n== Heading\n');
+    expect(titles).toHaveLength(0);
+  });
+
+  test('only the first of a prose-glued heading run is absorbed; later sections still parse', () => {
+    const titles = titlesIn('intro\n== Glued\n\n== Real\n');
+    expect(titles.map((info) => info.line)).toEqual([4]);
+  });
+});
+
+describe('the level offset of included files', () => {
+  test('an include inside an inactive ifdef block does NOT contribute its leveloffset', () => {
+    // flag is not defined anywhere → ifdef::flag[] region is inactive.
+    const files = {
+      'main.adoc': 'ifdef::flag[]\ninclude::child.adoc[]\nendif::[]\n== After\n',
+      'child.adoc': ':leveloffset: +1\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    // == After should be at level 1 (include inside inactive ifdef was skipped)
+    expect(headings[0]?.level).toBe(1);
+  });
+
+  test('a file included via two sibling paths (diamond) contributes its leveloffset per occurrence', () => {
+    // main → a → shared; main → b → shared. shared sets :leveloffset: +1 (attribute form, persists).
+    // Ground truth (real Asciidoctor): includes are EXPANDED per occurrence, so the +1 is applied once
+    // per path → == After renders at level 3 (<h4>).
+    const files = {
+      'main.adoc': 'include::a.adoc[]\ninclude::b.adoc[]\n== After\n',
+      'a.adoc': 'include::shared.adoc[]\n',
+      'b.adoc': 'include::shared.adoc[]\n',
+      'shared.adoc': ':leveloffset: +1\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    // == After at level 3: offset +2 (shared expanded once per path).
+    expect(headings[0]?.level).toBe(3);
+  });
+
+  test('a file included twice as direct siblings accumulates its persisting leveloffset each time', () => {
+    // main includes shared TWICE; shared sets :leveloffset: +1 (persists). Ground truth (real
+    // Asciidoctor): A after the first include is <h3> (offset +1); B after the second is <h4> (offset
+    // +2). Each occurrence is expanded, so the offset accumulates rather than being counted once.
+    const files = {
+      'main.adoc': 'include::shared.adoc[]\n\n== A\n\ninclude::shared.adoc[]\n\n== B\n',
+      'shared.adoc': ':leveloffset: +1\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.find((h) => h.line === 3)?.level).toBe(2); // == A → offset +1
+    expect(headings.find((h) => h.line === 7)?.level).toBe(3); // == B → offset +2
+  });
+
+  test('attribute-form :leveloffset: from an included file shifts headings in the parent', () => {
+    const files = {
+      'main.adoc': 'include::child.adoc[]\n== After Include\n',
+      'child.adoc': ':leveloffset: +1\n== In Child\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    // == After Include: raw level 1, child set :leveloffset: +1 (attribute form), so effective = 1 + 1 = 2
+    const afterHeading = headings[0];
+    expect(afterHeading?.level).toBe(2);
+  });
+
+  test('leveloffset= option form does NOT shift headings in the parent (scoped)', () => {
+    const files = {
+      'main.adoc': 'include::child.adoc[leveloffset=+1]\n== After Include\n',
+      'child.adoc': '== In Child\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    // Option form is scoped: == After Include stays at level 1
+    const afterHeading = headings[0];
+    expect(afterHeading?.level).toBe(1);
+  });
+
+  test('an include of a file that is not there leaves a line of text, and the title right below goes on with it', () => {
+    const document = 'include::child.adoc[]\n== After Include\n';
+    const headings = titlesIn(document);
+    expect(headings).toEqual([]);
+  });
+});
+
+describe('an include in a condition', () => {
+  const files = {
+    'main.adoc': 'ifdef::flavor[]\ninclude::shifter.adoc[]\nendif::[]\n== After\n',
+    'shifter.adoc': ':leveloffset: +2\n',
+  };
+
+  test('whose attribute the project sets shifts what is below', () => {
+    const headings = titlesIn(files['main.adoc'], { files, options: new Map([['flavor', '']]) });
+    expect(headings[0]?.level).toBe(3);
+  });
+
+  test('shifts the same on the line of its condition', () => {
+    const content = 'ifdef::flavor[include::shifter.adoc[]]\n== After\n';
+    const levels = (options?: ReadonlyMap<string, string>) =>
+      titlesIn(content, { files, options }).map(({ level }) => level);
+    expect(levels(new Map([['flavor', '']]))).toEqual([3]);
+    expect(levels()).toEqual([1]);
+  });
+
+  test('shifts nothing where the attribute is not set', () => {
+    const headings = titlesIn(files['main.adoc'], { files });
+    // flavor undefined → ifdef inactive → include skipped → == After stays at level 1.
+    expect(headings[0]?.level).toBe(1);
+  });
+});
+
+describe('a condition on the doctype', () => {
+  test('the header decides against what the project says', () => {
+    const files = {
+      'main.adoc': '= Book\n:doctype: book\n\nifdef::doctype-book[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const options = new Map([['doctype', 'article'], ['doctype-article', '']]);
+    const after = titlesIn(files['main.adoc'], { files, options }).at(-1);
+    expect(after?.level).toBe(3);
+  });
+});
+
+describe('a region the HTML preview leaves out', () => {
+  const html = new Map([['backend-html5', ''], ['basebackend-html', '']]);
+
+  test('a :leveloffset: there moves no heading below it, in a file with no include', () => {
+    const headings = titlesIn('ifdef::backend-pdf[]\n:leveloffset: +1\nendif::[]\n\n== After\n', { options: html });
+    expect(headings.at(-1)?.level).toBe(1);
+  });
+
+  test('a :leveloffset: in a region the HTML preview keeps moves the headings below it', () => {
+    const headings = titlesIn('ifdef::backend-html5[]\n:leveloffset: +1\nendif::[]\n\n== After\n', { options: html });
+    expect(headings.at(-1)?.level).toBe(2);
+  });
+
+  test('a region that an option of the project brings in counts', () => {
+    const text = 'ifeval::["{doctype}" == "book"]\n:leveloffset: +1\nendif::[]\n\n== After\n';
+    expect(titlesIn(text, { options: new Map([...html, ['doctype', 'book']]) }).at(-1)?.level).toBe(2);
+  });
+
+  test('is known without options of the project too', () => {
+    const headings = titlesIn('ifdef::backend-pdf[]\n:leveloffset: +1\nendif::[]\n\n== After\n');
+    expect(headings.at(-1)?.level).toBe(1);
+  });
+
+  test('an attribute set there opens no later region', () => {
+    const files = {
+      'main.adoc': 'ifdef::backend-pdf[]\n:chapters:\nendif::[]\n\nifdef::chapters[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    expect(titlesIn(files['main.adoc'], { files, options: html }).at(-1)?.level).toBe(1);
+  });
+});
+
+describe('attribute entries and conditions in blocks', () => {
+  // An attribute entry INSIDE a verbatim (listing) block is literal sample text; it must not enter
+  // the gating state. Ground truth (real Asciidoctor S6): After stays h2 (level 1).
+  test('an attribute set inside a listing block does NOT gate a later include', () => {
+    const files = {
+      'main.adoc': '----\n:flavor: x\n----\n\nifdef::flavor[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    // flavor is inside the code block → ifdef inactive → shifter skipped → == After at level 1.
+    expect(headings[0]?.level).toBe(1);
+  });
+
+  test('an attribute entry in the middle of a paragraph does NOT gate a later include', () => {
+    const files = {
+      'main.adoc': 'Intro\n\nText\n:flavor: x\n\nifdef::flavor[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.map((heading) => heading.level)).toEqual([1]);
+  });
+
+  test('an attribute entry in a file included with a level right under a paragraph line of an example still counts, unshifted', () => {
+    const files = {
+      'main.adoc': 'Intro\n\n====\nText\ninclude::flag.adoc[leveloffset=+1]\n====\n\nifdef::flag[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'flag.adoc': ':flag:\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.map((heading) => heading.level)).toEqual([3]);
+  });
+
+  test('a level offset in a paragraph of an example shifts no heading below it', () => {
+    const headings = titlesIn('Intro\n\n====\nText\n:leveloffset: 1\n====\n\n== After\n');
+    expect(headings.map((heading) => heading.level)).toEqual([1]);
+  });
+
+  test('an attribute entry in a file included right under a paragraph line of an example shifts no heading', () => {
+    const files = {
+      'main.adoc': 'Intro\n\n====\nText\ninclude::shifter.adoc[]\n====\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.map((heading) => heading.level)).toEqual([1]);
+  });
+
+  test('a conditional directive inside a listing block opens a gating region, as the preprocessor reads it', () => {
+    // Asciidoctor's preprocessor reads directives before any block, a listing's lines included: real
+    // Asciidoctor 4.4.0 reports this `ifdef` as unterminated and renders nothing after it. So the
+    // title is left out. Its level is the one it has where the condition holds.
+    const files = {
+      'main.adoc': '----\nifdef::env-github[]\n----\n\ninclude::shifter.adoc[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.map(({ level, isShown }) => [level, isShown])).toEqual([[3, false]]);
+  });
+
+  // An attribute DEFINED in a `leveloffset=` option include persists and can gate a later include
+  // (the option scopes only the OFFSET, not other attributes). Ground truth (real Asciidoctor S5):
+  // After = h5 → level 4 (offset 3 from the ifdef-gated shifter).
+  test('an attribute from a leveloffset= option include gates a later include (offset persists)', () => {
+    const files = {
+      'main.adoc': 'include::setup.adoc[leveloffset=+1]\n\nifdef::feature[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'setup.adoc': ':feature:\n',
+      'shifter.adoc': ':leveloffset: +3\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.at(-1)?.level).toBe(4);
+  });
+});
+
+// A STRUCTURAL delimited block (example `====`, open `--`, sidebar `****`, quote `____`, table `|===`)
+// is NOT verbatim: Asciidoctor still reads attribute entries, evaluates conditionals, and expands
+// includes inside it, and an attribute-form `:leveloffset:` set inside persists AFTER the block. Only a
+// VERBATIM fence (listing `----`, literal `....`, passthrough `++++`, comment `////`) makes its body
+// literal.
+describe('entries and includes inside blocks that hold blocks', () => {
+  test('a :leveloffset: set inside an open block persists after the block', () => {
+    // Ground truth: `== After` → <h4> (level 3).
+    const titles = titlesIn('= Doc\n\n--\n:leveloffset: +2\n--\n\n== After\n');
+    const after = titles.at(-1);
+    expect(after?.level).toBe(3);
+  });
+
+  test('a :leveloffset: set inside an example block persists after the block', () => {
+    const titles = titlesIn('= Doc\n\n====\n:leveloffset: +2\n====\n\n== After\n');
+    expect(titles.at(-1)?.level).toBe(3);
+  });
+
+  test('the SAME entry inside a verbatim listing block stays literal (does NOT persist)', () => {
+    // Contrast: a `----` fence is verbatim, so `:leveloffset: +2` inside is sample text → == After
+    // stays at level 1 (<h2>). Ground truth (real Asciidoctor).
+    const titles = titlesIn('= Doc\n\n----\n:leveloffset: +2\n----\n\n== After\n');
+    expect(titles.at(-1)?.level).toBe(1);
+  });
+
+  test('an include inside an example block that sets a persisting :leveloffset: shifts later headings', () => {
+    // Ground truth: `== After` → <h4> (level 3): the include is expanded inside the example
+    // block and its :leveloffset: +2 persists after the block.
+    const files = {
+      'main.adoc': '= Doc\n\n====\ninclude::shifter.adoc[]\n====\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.at(-1)?.level).toBe(3);
+  });
+
+  test('an attribute set inside an open block gates a later ifdef-wrapped include', () => {
+    // Ground truth: `== After` → <h4> (level 3): `:flavor:` defined inside the open block is
+    // in scope, so ifdef::flavor[] is active and shifter's :leveloffset: +2 persists.
+    const files = {
+      'main.adoc': '= Doc\n\n--\n:flavor: x\n--\n\nifdef::flavor[]\ninclude::shifter.adoc[]\nendif::[]\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +2\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.at(-1)?.level).toBe(3);
+  });
+
+  test('a verbatim listing NESTED in an example block stays literal (its include is not expanded)', () => {
+    // A `----` fence inside a `====` example is a code sample: the include it shows must NOT be walked,
+    // even though the surrounding example block IS processed. Ground truth (real Asciidoctor): == After
+    // stays at level 1 (<h2>) because shifter's :leveloffset: +3 never takes effect.
+    const files = {
+      'main.adoc': '====\nSample:\n----\ninclude::shifter.adoc[]\n----\n====\n\n== After\n',
+      'shifter.adoc': ':leveloffset: +3\n',
+    };
+    const headings = titlesIn(files['main.adoc'], { files });
+    expect(headings.at(-1)?.level).toBe(1);
+  });
+
+  test('a heading INSIDE an open block is not recognised as a section', () => {
+    // A `==` line inside a delimited block is block content, not a section — no heading is emitted for
+    // it (matches Asciidoctor). Only `== After` (below the closed block) is a heading.
+    const titles = titlesIn('--\n== Inside\n--\n\n== After\n');
+    expect(titles.map((info) => info.line)).toEqual([5]);
+  });
+});
+
+describe('a heading under an attribute line glued to the text above', () => {
+  test('is one below a paragraph, as the grammar reads it', () => {
+    expect(titlesIn('Prose line\n[[sec]]\n== Real\n\ntext').map((info) => info.line)).toEqual([3]);
+    expect(titlesIn('Prose line\n[discrete]\n== Real\n')[0].isDiscrete).toBe(true);
+  });
+
+  test('is the text of a list item', () => {
+    expect(titlesIn('* item\n[[sec]]\n== Text\n')).toEqual([]);
+  });
+});
+
+describe('Markdown and two-line titles', () => {
+  test('are headings at their level', () => {
+    const titles = titlesIn('## Md\n\ntext\n\nTwo\n---\n\nThree\n~~~~~\n\n[discrete]\nFour\n----\n');
+    expect(titles.map(({ line, level, isUnderlined, isDiscrete }) => [line, level, isUnderlined, isDiscrete])).toEqual([
+      [1, 1, false, false], [5, 1, true, false], [8, 2, true, false], [12, 1, true, true],
+    ]);
+  });
+
+  test('are text in a paragraph or a block, and an underline opens no listing', () => {
+    expect(titlesIn('para\nTwo\n---\n')).toEqual([]);
+    expect(titlesIn('====\nTwo\n---\n====\n')).toEqual([]);
+    expect(titlesIn('Three\n-----\n\n== Next\n').map(({ line }) => line)).toEqual([1, 4]);
+  });
+});
+
+describe('headings around fences and terms', () => {
+  test.each([
+    ['a listing right under a paragraph', 'A text line\n----\n== c\n----\n== H\n', [5]],
+    ['a block right under an item', '* item\n====\n\n== in\n\n====\n', []],
+    ['Markdown fenced code', '```ruby\n## k\n```\n## M\n', [4]],
+    ['an attribute line right under a description', 'x:: y\n[.r]\n## M\n', [3]],
+  ])('%s', (_label, source, lines) => {
+    expect(titlesIn(source).map(({ line }) => line)).toEqual(lines);
+  });
+});
+
+test.each(['|===', '|====', ',===', ',====', ':===', ':====', '!===', '!===='])('the headings around a table fenced with %s', (fence) => {
+  expect(titlesIn(`== A\n\n${fence}\n|a |b\n\n== in\n${fence}\n== B\n`).map(({ line }) => line)).toEqual([1, 8]);
+  expect(titlesIn(`${fence}\n|a\n\n${fence}=\n\n== in\n${fence}\n== B\n`).map(({ line }) => line)).toEqual([8]);
+});
+
+test.each([
+  ['. num\nimage::a.png[]\n## M\n', []],
+  ['x:: y\n.Title\n== H\n', []],
+  ['* item\n+\n[.r]\n## M\n', []],
+  ['* item\n+\n\nThree\n-----\n', []],
+  ['* item\n+\n|===\n|a\n|===\nThree\n-----\n', []],
+  ['x::\n\n== H\n', []],
+  ['* item\n[discrete]\n== D\n=== Hh\n', [3]],
+  ['x:: y\n* item\n[[id]]\n## M\n', [4]],
+  ['* item\n\n== H\n', [3]],
+  ['* item\n+\n\n\n== H\n', [5]],
+  ['====\n----\n====\n== H\n', [4]],
+])('a section title stands outside list items, and below a block that holds an open listing, in %j', (source, lines) => {
+  expect(titlesIn(source).map(({ line }) => line)).toEqual(lines);
+});
+
+test.each([
+  ['x::\n// c\n\n== H\n', [4]],
+  ['x::\n\n// c\n== H\n', []],
+  ['x:: y\n[.r]\n+\n\n== H\n', [5]],
+  ['x:: y\n+\n+\n\n== H\n', [5]],
+  ['* y\n+\n.T\n+\n\n== H\n', []],
+  ['* item\n[discrete#x]\n== D\n', [3]],
+  ['* item\n[discrete]\n[[id]]\n== D\n', [4]],
+  ['* item\n[discrete]\nimage::a.png[]\n== D\n', []],
+  ['* item\n\n== Using std:: things\n', []],
+])('the titles outside the items of a list, in %j', (content, expected) => {
+  expect(titlesIn(content).map(({ line }) => line)).toEqual(expected);
+});
+
+test.each([
+  ['= Doc\n:ns: std::\n\n== Section\n', [1, 4]],
+  ['[source,cpp]\nusing std::\n\n== Three\n', [4]],
+  ['[verse]\nusing std::\n\n== Three\n', [4]],
+  ['image::x.png[a:: b]\n== Two\n', [2]],
+  ['.Using std::\nimage::x.png[]\n\n== Two\n', [4]],
+  ['[quote]\nusing std::\n\n== Text\n', []],
+  ['* item\n\n[source,cpp]\nusing std::\n\n== Three\n', [6]],
+  ['x:: y\n[source,cpp]\nusing std::\n\n== Three\n', [5]],
+  ['x:: y\n[.r]\nusing std::\n\n== Text\n', []],
+  ['[verse]\n== Title\n\nterm::\n\n== Text\n', [2]],
+  ['x:: y\n[source]\n* item\n\n[.lead]\nterm::\n\n== Text\n', []],
+  ['[source]\n[quote]\nusing std::\n\n== Text\n', []],
+  ['[source]\n[.lead]\nusing std::\n\n== Three\n', [5]],
+  ['foo::x[a:: b]\n== Text\n', []],
+])('a line that only looks like a list term opens no list, in %j', (content, expected) => {
+  expect(titlesIn(content).map(({ line }) => line)).toEqual(expected);
+});
+
+test.each([
+  ['ifndef::x[:leveloffset: 1]\n\n== H\n', 2],
+  ['ifdef::x[:leveloffset: 1]\n\n== H\n', 1],
+  ['ifndef::x[:x:]\n\nifdef::x[]\n:leveloffset: 1\nendif::[]\n\n== H\n', 2],
+  ['Text\nifndef::x[:leveloffset: 1]\n\n== H\n', 1],
+])('a level a conditional on one line sets counts when the render reads it, in %j', (content, level) => {
+  expect(titlesIn(content).map(({ level }) => level)).toEqual([level]);
+});
+
+test.each([
+  ['ifdef::x[]\n[source]\n----\nendif::[]\nifndef::x[]\n[source,ruby]\n----\nendif::[]\n== code\n----\n\n== H\n', [[12, 1]]],
+  ['ifdef::x[]\n////\nendif::[]\n\n== A\n\nifdef::x[]\n////\nendif::[]\n\n== B\n', [[5, 1], [11, 1]]],
+  ['ifdef::x[]\n////\nendif::[]\n\n:leveloffset: 1\n\n== A\n', [[7, 2]]],
+  ['ifdef::x[]\n====\nendif::[]\nifndef::x[]\n****\nendif::[]\nText\n****\n\n== H\n', [[10, 1]]],
+  ['ifdef::x[----]\nifndef::x[....]\n== code\n....\n\n== H\n', [[6, 1]]],
+  ['----\nifdef::x[]\n----\nendif::[]\n== code\n----\n\n== H\n', [[8, 1]]],
+  ['text\nifdef::x[]\n\nendif::[]\n== text\n\n== H\n', [[7, 1]]],
+  ['ifdef::x[]\n== In\n\ntext\nendif::[]\n== H\n', [[2, 1], [6, 1]]],
+  ['////\nifndef::x[////]\nnote\n////\n\n== H\n', [[6, 1]]],
+  ['[comment]\n--\n:leveloffset: 1\n--\n\n== H\n', [[6, 1]]],
+])('what a region the render skips holds moves no title below it, in %j', (content, expected) => {
+  expect(titlesIn(content).map(({ line, level }) => [line, level])).toEqual(expected);
+});
+
+test('an include below a listing opened once per output moves the titles below it', () => {
+  const content = 'ifdef::x[]\n----\nendif::[]\nifndef::x[]\n....\nendif::[]\ncode\n....\n\ninclude::child.adoc[]\n\n== H\n';
+  expect(titlesIn(content, { files: { 'child.adoc': ':leveloffset: +1\n' } }).map(({ level }) => level)).toEqual([2]);
+});
+
+test.each([
+  '====\n----\n====\n',
+  '====\n////\n====\n',
+  '====\n----\n====\n\nTitle One\n---------\n',
+  '====\n----\n====\n\nTitle One\n---------\n\n////\nifdef::x[]\n////\n',
+  'term::\n\nTitle One\n---------\ncode\n---------\n',
+])('a level set below %j counts, as every block above it has ended', (above) => {
+  const levels = titlesIn(`${above}\n:leveloffset: 1\n\n== After\n`);
+  expect(levels.at(-1)?.level).toBe(2);
+});
+
+/** The line and the level of each heading of a file, which may include `child.adoc` and that `sibling.adoc`. */
+function levels(main: string, child?: string, sibling = ''): number[][] {
+  const files = { 'sibling.adoc': sibling, ...(child === undefined ? {} : { 'child.adoc': child }) };
+  return titlesIn(main, { files })
+    .map(({ line, level }) => [line, level]);
+}
+
+/** The lines of the headings of a file, which may include `child.adoc`. */
+function titles(main: string, child = ''): number[] {
+  return levels(main, child).map(([line]) => line);
+}
+
+describe('a level offset under a document header or a paragraph', () => {
+  // Every expected level is what Asciidoctor renders.
+  test.each([
+    ['under the author', '= Doc\nAna Rita\n:leveloffset: +1\n\n== After\n', [[1, 0], [5, 2]]],
+    ['right above a title, under the author and the revision', '= Doc\nAna Rita\nv1.0\n:leveloffset: +1\n== After\n', [[1, 0], [5, 2]]],
+    ['under the header of a two-line title', 'Doc\n===\n:toc:\n// note\nAna Rita\n////\nx\n////\nv1.0\n:leveloffset: +1\n== After\n', [[1, 0], [11, 2]]],
+    ['under a value that goes on over lines', '= Doc\nAna Rita\nv1.0\n:description: a \\\n  b \\\n  c\n:leveloffset: +1\n\n== After\n', [[1, 0], [9, 2]]],
+    ['under the text of a term', 'term:: text\n:leveloffset: +1\n\n== After\n', [[4, 2]]],
+    ['under the text of a later term', 'term:: text\nmore\nb:: text\n:toc:\n:leveloffset: +1\n\n== After\n', [[7, 2]]],
+    ['under the second line of a term, where it is text', 'term:: text\nmore\n:leveloffset: +1\n\n== After\n', [[5, 1]]],
+    ['under a line like a term in prose, where it is text', 'Text\na:: b\n:leveloffset: +1\n\n== After\n', [[5, 1]]],
+    ['under a term with no text, where it is text', 'term::\n:leveloffset: +1\n\n== After\n', [[4, 1]]],
+    ['in a source paragraph that begins like a term', '[source]\nstd:: x\n:leveloffset: +1\n\n== After\n', [[5, 1]]],
+    ['under a path that ends in a backslash', ':dir: C:\\temp\\\n:leveloffset: +1\n== After\n', [[3, 2]]],
+    ['under an unset entry of the header', '= Doc\nAna Rita\nv1.0\n:!toc:\n:leveloffset: +1\n== After\n', [[1, 0], [6, 2]]],
+    ['under a lone plus in prose, where it is text', 'Text\n+\n:leveloffset: +1\n\n== After\n', [[5, 1]]],
+    ['reset under the text of a term', ':leveloffset: +1\n\nterm:: text\n:leveloffset!:\n\n== After\n', [[6, 1]]],
+    ['under prose, where it is text', 'Text\n:leveloffset: +1\n\n== After\n', [[4, 1]]],
+    ['under prose below the header, where it is text', '= Doc\nAna Rita\nv1.0\nProse\n:leveloffset: +1\n\n== After\n', [[1, 0], [7, 1]]],
+    ['under a paragraph with a region in it, where it is text', 'Text\nifdef::x[]\nmore\nendif::[]\n:leveloffset: +1\n\n== After\n', [[7, 1]]],
+    ['under a list item, where it is text', '* item\n:leveloffset: +1\n\n== After\n', [[4, 1]]],
+  ])('%s', (_label, source, expected) => {
+    expect(levels(source)).toEqual(expected);
+  });
+
+  test.each([
+    ['a blank line', '\n:leveloffset: +1\n', 2],
+    ['prose and a blank line', 'more\n\n:leveloffset: +1\n', 2],
+    ['a comment block', '////\nx\n////\n:leveloffset: +1\n', 2],
+    ['an anchor', '[[a]]\n:leveloffset: +1\n', 2],
+    ['a sibling that ends in a blank line', 'include::sibling.adoc[]\n:leveloffset: +1\n', 2],
+    ['a part that ends in prose', 'more\n\nmore\n:leveloffset: +1\n', 1],
+    ['nothing', ':leveloffset: +1\n', 1],
+    ['prose', 'more\n:leveloffset: +1\n', 1],
+  ])('in a file included right under prose, below %s', (_label, child, level) => {
+    expect(levels('Text\ninclude::child.adoc[]\n\n== After\n', child, 'x\n\n')).toEqual([[4, level]]);
+  });
+
+  test('set back to none in a file included right under prose', () => {
+    expect(levels(':leveloffset: +1\n\nText\ninclude::child.adoc[]\n\n== After\n', '\n:leveloffset: 0\n')).toEqual([[6, 1]]);
+  });
+
+  test('under prose that an include brings below a term, where it is text', () => {
+    expect(levels('term:: text\ninclude::child.adoc[]\n:leveloffset: +1\n\n== After\n', 'more\n')).toEqual([[5, 1]]);
+  });
+
+  test('in a part of the file an include under prose does not take', () => {
+    expect(levels('Text\ninclude::child.adoc[lines=1]\n\n== After\n', 'more\n\n:leveloffset: +1\n')).toEqual([[4, 1]]);
+  });
+
+  test('in a file that a file with an include in a paragraph without markup includes', () => {
+    const files: Record<string, string> = { 'part.adoc': '[subs=quotes]\nSome text\ninclude::settings.adoc[]\n', 'settings.adoc': '\n:leveloffset: +1\n' };
+    expect(titlesIn('= Doc\n\ninclude::part.adoc[]\n\n== After\n', { files }).map(({ level }) => level)).toEqual([0, 2]);
+  });
+
+  test.each([
+    ['an included chapter', 'include::child.adoc[]\n\n', 1],
+    ['the title of a section', '== One {set:compat-mode:}\n\n', 1],
+    ['a paragraph below [subs=quotes], which assigns nothing', '[subs=quotes]\n{set:flag:}\n\n', 1],
+    ['the title of a section, to another name', '== One {set:flag:}\n\n', 2],
+  ])('in a region decided by an attribute set in %s', (_where, setter, level) => {
+    const source = `= Doc\n\n${setter}ifdef::compat-mode,flag[]\n:leveloffset: +1\nendif::[]\n\n== After\n`;
+    expect(levels(source, ':compat-mode:\n').at(-1)?.[1]).toBe(level);
+  });
+
+  test('in a file included under the author', () => {
+    expect(levels('= Doc\nAna Rita\ninclude::child.adoc[]\n\n== After\n', ':leveloffset: +1\n')).toEqual([[1, 0], [5, 2]]);
+  });
+});
+
+test('an attribute under the author in a file that goes on with the header of another opens a region', () => {
+  const text = 'Ana Rita\n:flag:\n\nifdef::flag[]\ninclude::child.adoc[]\nendif::[]\n\n== After\n';
+  const project = { files: { 'child.adoc': ':leveloffset: +1\n' }, book: '= Doc\ninclude::main.adoc[]\n' };
+  expect(titlesIn(text, project).map(({ line, level }) => [line, level])).toEqual([[8, 2]]);
+});
+
+describe('a title right under a document header or an include in a paragraph', () => {
+  test('is one below the author and the revision, but is itself the revision right under the author', () => {
+    expect(titles('= Doc\nAna Rita\nv1.0\n== First\n')).toEqual([1, 4]);
+    expect(titles('= Doc\nAna Rita\n:toc:\n== First\n\n== Next\n')).toEqual([1, 6]);
+    expect(titles('= Doc\nAna Rita\n[[a]]\n== First\n')).toEqual([1, 4]);
+    expect(titles('= Doc\n:!toc:\nAna Rita\n== First\n\n== Next\n')).toEqual([1, 6]);
+    expect(titles('= Doc\n[[a]]\nProse\n== First\n')).toEqual([1, 4]);
+  });
+
+  test('is text below prose under a title that is not the document title', () => {
+    expect(titles('image::a.png[]\n\n= Part\nOne line\nmore\n== First\n')).toEqual([3]);
+    expect(titles('[preface]\n= Part\nOne line\nmore\n== First\n')).toEqual([2]);
+    expect(titles('[[top]]\n= Doc\nAna Rita\nv1.0\n== First\n')).toEqual([2, 5]);
+    expect(titles('Intro\n\n= Part\nOne line\nv1.0\n== First\n')).toEqual([3]);
+  });
+
+  test.each([
+    ['in prose', '', 'more\n', []],
+    ['in a blank line', '', 'more\n\n', [3]],
+    ['in an attribute entry past a blank line', '', '\n:x: y\n', [3]],
+    ['with nothing in it', '', '', []],
+    ['with a level of its own', 'leveloffset=+1', 'more\n', [3]],
+  ])('below an include that ends %s', (_label, options, child, lines) => {
+    expect(titles(`Text\ninclude::child.adoc[${options}]\n== After\n`, child)).toEqual(lines);
+  });
+
+  test('below a blank line that ends a list, though a value goes on above it', () => {
+    expect(titles('* item\n[[a]]\n:a: b \\\n\n== After\n')).toEqual([5]);
+  });
+
+  test('below an include in the header that ends it', () => {
+    expect(titles('= Doc\nAna Rita\ninclude::child.adoc[leveloffset=+1]\n== Two\n', '= One\n\ntext\n')).toEqual([1, 4]);
+    expect(titles('= Doc\ninclude::child.adoc[]\nProse\nmore\n== Text\n', 'Intro\n\npara\n\n')).toEqual([1]);
+    expect(titles('= Doc\ninclude::child.adoc[]\nAna Rita\nv1.0\n== First\n', ':toc:\n')).toEqual([1, 5]);
+  });
+
+  test('below a region that an entry stands above the end of', () => {
+    expect(titles('ifdef::x[]\n:a: b \\\nendif::[]\n== First\ninclude::child.adoc[]\n')).toEqual([4]);
+    expect(levels('ifdef::x[]\n:a: b \\\nendif::[]\n\n:leveloffset: +1\n\n== First\ninclude::child.adoc[]\n', '')).toEqual([[7, 2]]);
+  });
+
+  test('below an include in a list item that ends in a blank line', () => {
+    expect(titles('* item\ninclude::child.adoc[]\n== After\n', 'more\n\n')).toEqual([3]);
+  });
+});
+
+/** The line, the level and the text of each title that is shown, with `draft` set by the project. */
+const headings = (content: string): unknown[] =>
+  titlesIn(content, { options: new Map([['draft', '']]) }).filter(({ isShown }) => isShown).map(({ line, level, title }) => [line, level, title]);
+
+describe('a heading that a conditional holds on its line', () => {
+  test('is one where the condition holds, at the level in effect', () => {
+    expect(headings(':leveloffset: +1\n\nifdef::draft[== Draft notes]\nifndef::draft[== Released]\n\n=== Sub\n')).toEqual([
+      [3, 2, 'Draft notes'], [6, 3, 'Sub'],
+    ]);
+    expect(headings('ifdef::draft[Draft notes]\n-----------\n\n== Next\n')).toEqual([[1, 1, 'Draft notes'], [4, 1, 'Next']]);
+  });
+
+  test('is known also where the condition leaves it out', () => {
+    const content = 'ifdef::draft[== Draft]\nifndef::draft[== Released]\n';
+    expect(titlesIn(content).map(({ line, isShown }) => [line, isShown])).toEqual([[1, false], [2, true]]);
+    expect(titlesIn('ifdef::draft[Draft version.]\n== One\n').map(({ line }) => line)).toEqual([2]);
+  });
+
+  test('stands where the line would without the condition', () => {
+    expect(headings('Text\nifdef::draft[== No]\n\n* item\nifdef::draft[== No]\n\nifdef::draft[== Yes]\n')).toEqual([[7, 1, 'Yes']]);
+    expect(headings('[discrete]\nifdef::draft[== Aside]\n')).toEqual([[2, 1, 'Aside']]);
+    expect(headings('ifdef::draft[= Draft guide]\nifndef::draft[= Guide]\nAna Rita\nv1.0\n== First\n')).toEqual([[1, 0, 'Draft guide'], [5, 1, 'First']]);
+  });
+
+  test('is text under other text that its line brings, and none is where the condition fails', () => {
+    expect(headings('ifdef::draft[Draft version.]\n== No\n\n== Yes\n')).toEqual([[4, 1, 'Yes']]);
+    expect(headings('ifndef::draft[Final version.]\n== Yes\n')).toEqual([[2, 1, 'Yes']]);
+  });
+});
+
+/** The levels of the titles of a text, in order. */
+const levelsOf = (text: string, project?: Project): number[] => titlesIn(text, project).map(({ level }) => level);
+
+describe('the level of a title below attribute lines', () => {
+  test.each([
+    ['= Doc\n\n[appendix]\n= Extra\n', [0, 1]],
+    ['= Doc\n\n[appendix]\n=== Extra\n', [0, 2]],
+    ['= Doc\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['= Doc\n:doctype: book\n\n[abstract]\n=== Short\n', [0, 1]],
+    ['= Doc\nAna\nv1\n:doctype: book\n[abstract]\n=== Short\n', [0, 1]],
+    // Only the header says what kind of document this is.
+    ['= Doc\n\n----\n:doctype: book\n----\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['= Doc\n\n:doctype: book\n\n[abstract]\n=== Short\n', [0, 2]],
+    ['.About\n[source]\n:doctype: book\n\n[abstract]\n=== Short\n', [1]],
+    ['[source]\ntext\n\n:doctype: book\n\n[abstract]\n=== Short\n', [2]],
+    ['= Doc\n\n[id=top]\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n----\n----\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n====\n====\n= Part\n', [0, 0]],
+    ['= Doc\n\n[appendix]\n////\n////\n= Part\n', [0, 1]],
+    // The style and the brackets above count for the lines the render reads, not for those it leaves out.
+    [':x:\n\nifndef::x[]\n[appendix]\nendif::[]\n= Part\n', [0]],
+    ['\u{FEFF}ifdef::x[]\n[source]\na\nendif::[]\n[#b]\n== Title\n', [1]],
+  ])('of %j is %j', (text, levels) => {
+    expect(levelsOf(text)).toEqual(levels);
+  });
+
+  test('is that of a special section after a level offset, but no less than 1', () => {
+    expect(levelsOf(':leveloffset: -1\n\ntext\n\n[appendix]\n== Extra\n')).toEqual([1]);
+    expect(levelsOf('text\n\n[appendix]\n== Extra\n', { book: 'include::main.adoc[leveloffset=+1]\n' })).toEqual([2]);
+  });
+
+  test('is that of an abstract where the project says that the document is a book', () => {
+    const text = 'ifdef::x[]\nendif::[]\n\n[abstract]\n=== Short\n';
+    expect(levelsOf(text, { options: new Map([['doctype', 'book']]) })).toEqual([1]);
+    expect(levelsOf('a\n\n[abstract]\n=== Short\n', { options: new Map([['doctype', 'book']]) })).toEqual([1]);
+  });
+
+  test.each(['', 'ifdef::x[]\nendif::[]\n\n'])('is that of an abstract in an article where the header says so against the project, with %j below it', (region) => {
+    const book = new Map([['doctype', 'book']]);
+    expect(levelsOf(`= Doc\n:doctype: article\n\n${region}[abstract]\n=== Short\n`, { options: book })).toEqual([0, 2]);
+    expect(levelsOf(`= Doc\n\n:doctype: article\n\n${region}[abstract]\n=== Short\n`, { options: book })).toEqual([0, 1]);
+  });
+
+  test('is that of an abstract in a book where a file included in the header says so', () => {
+    expect(levelsOf('= Doc\ninclude::settings.adoc[]\n\n[abstract]\n=== Short\n', { files: { 'settings.adoc': ':doctype: book\n' } })).toEqual([0, 1]);
+  });
+
+  test.each([
+    ['takes no line', 'include::a.adoc[lines=9]', [1]],
+    ['takes a line', 'include::a.adoc[]', [0]],
+  ])('waits for the title below an include that %s', (_label, include, levels) => {
+    const files = { 'main.adoc': `text\n\n[appendix]\n${include}\n\n= Part\n`, 'a.adoc': 'a\n' };
+    expect(levelsOf(files['main.adoc'], { files })).toEqual(levels);
+  });
+
+  test.each([
+    ['ends a listing paragraph with its blank line', 'x\n\n', [1]],
+    ['goes on with it', 'x\n', []],
+  ])('is none in a paragraph below an include that %s', (_label, included, levels) => {
+    const files = { 'main.adoc': '[source]\n$ q\ninclude::a.adoc[]\n[appendix]\n== Title\n', 'a.adoc': included };
+    expect(levelsOf(files['main.adoc'], { files })).toEqual(levels);
+  });
+
+  test('is none in a paragraph that shows its lines as they are, up to a blank line or a list continuation', () => {
+    expect(levelsOf('[source]\n$ q\n[appendix]\n== Not\n')).toEqual([]);
+    expect(levelsOf('[source]\n$ q\n\n[appendix]\n== Title\n')).toEqual([1]);
+    expect(levelsOf('[source]\n$ q\n+\n[appendix]\n== Title\n')).toEqual([1]);
+  });
+});
+
+/** The titles of a chapter with their lines and levels, and the lines that are left out. */
+const look = (text: string, book: string) => {
+  const { titles, leftOut, unknown } = readingOf(text, { book });
+  return { titles: titles.map(({ line, level, title, isShown }) => `${line} ${level} ${title}${isShown ? '' : ' (left out)'}`), leftOut: [...leftOut].toSorted((one, other) => one - other), unknown: [...unknown] };
+};
+
+describe('a file of which the book takes only a part', () => {
+  const PART = '== Out\n\nout\n\n// tag::a[]\n== In\n\nifdef::never[]\n== Hidden\nendif::[]\n// end::a[]\n\nifdef::never[]\nafter\nendif::[]\n\n== Last\n';
+  const PLAIN = PART.replaceAll(/ifdef::never\[]\n|endif::\[]\n/g, '');
+
+  test.each([['tag=a'], ['lines=5..11'], ['lines=1..3']])('has all its titles, and leaves out only what a condition does, with %s', (part) => {
+    const book = `= Book\n\ninclude::main.adoc[${part},leveloffset=+1]\n`;
+    expect(look(PART, book)).toEqual({ titles: ['1 2 Out', '6 2 In', '9 2 Hidden (left out)', '17 2 Last'], leftOut: [9, 14], unknown: [] });
+    expect(look(PLAIN, book)).toEqual({ titles: ['1 2 Out', '6 2 In', '8 2 Hidden', '13 2 Last'], leftOut: [], unknown: [] });
+  });
+
+  test.each([['tag=none'], ['lines=99']])('is read by itself where the book takes nothing of it, with %s', (part) => {
+    expect(look(PART, `= Book\n\ninclude::main.adoc[${part}]\n`)).toEqual({ titles: ['1 1 Out', '6 1 In', '9 1 Hidden (left out)', '17 1 Last'], leftOut: [9, 14], unknown: [] });
+  });
+
+  test('is read by itself as soon as a key takes away the part, but for its blank lines', () => {
+    const files: Readonly<Record<string, string>> = { 'book.adoc': 'include::main.adoc[tag=a]\n', 'main.adoc': '// tag::a[]\n== In\n// end::a[]' };
+    const { book } = indexOf('book.adoc', (file) => files[file] ?? null, (_from, target) => target, 'main.adoc');
+    inOneGo(book.linesInSteps('main.adoc', files['main.adoc']));
+    const { titles, leftOut } = inOneGo(book.linesInSteps('main.adoc', '// tag::b[]\n== In\n// end::b[]'));
+    expect([titles.map(({ line, title }) => [line, title]), [...leftOut]]).toEqual([[[2, 'In']], []]);
+  });
+
+  test('is known where there are so many conditions that not each is met', () => {
+    // Whatever is set opens one more condition and closes the last one, so that nothing ever shows the line.
+    const conditions = Array.from({ length: 10 }, (_, index) => `ifdef::a${index},b${index}[]\n`).join('');
+    const { titles, leftOut, unknown } = readingOf(`ifdef::x[]\n== Found\nendif::[]\n${conditions}ifndef::a0,b0[]\n== Never\nendif::[]\n${'endif::[]\n'.repeat(10)}`);
+    expect(titles.map(({ title }) => title)).toEqual(['Found']);
+    expect([leftOut.has(15), [...unknown].includes(15), unknown.has(2)]).toEqual([true, true, false]);
+  });
+
+  test('has a title in a table that nothing closes', () => {
+    expect(titlesIn('|===\na|\n== In\n').map(({ title, isInCell }) => [title, isInCell])).toEqual([['In', true]]);
+  });
+
+  test('is judged by the include that takes a line where there is one', () => {
+    const book = '= Book\n\ninclude::main.adoc[tag=a]\n\nifdef::never[]\ninclude::main.adoc[leveloffset=+2]\nendif::[]\n';
+    expect(look('== Out\n\n// tag::a[]\n== In\n// end::a[]\n', book)).toEqual({ titles: ['1 3 Out (left out)', '4 1 In'], leftOut: [], unknown: [] });
+  });
+});

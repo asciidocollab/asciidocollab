@@ -127,7 +127,7 @@ export class CreateProposalUseCase {
     if (!fileSuggestions.success) return fileSuggestions;
     // Each file is one suggestion; the text changes may split into as many as are left.
     const limit = suggestionsPerProposal - fileSuggestions.value.length;
-    const drafted = await draftSuggestions(this.dependencies.collaboration, targets, { origin, now, limit });
+    const drafted = await draftSuggestions(this.dependencies, targets, { grant, origin, now, limit });
     if (!drafted.success) return refuseDraft(this.dependencies, request, grant, targets, drafted.error);
     if (drafted.value.kind === 'too_many') return refuseForQuota(this.dependencies, grant, 'suggestions_per_proposal', request.context);
     const suggestions = [...drafted.value.suggestions, ...fileSuggestions.value];

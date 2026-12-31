@@ -5,6 +5,7 @@ import {
   UserId,
   ProjectId,
   PermissionDeniedError,
+  RenameInterruptedError,
   ValidationError,
 } from '@asciidocollab/domain';
 import { getAuthenticatedUserId } from '../../plugins/require-auth';
@@ -82,7 +83,7 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
 
       return reply.status(200).send({
         data: {
-          usages: result.value.map((usage) => ({
+          usages: result.value.usages.map((usage) => ({
             fileNodeId: usage.fileNodeId.value,
             path: usage.path,
             kind: usage.kind,
@@ -91,6 +92,8 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
             ...(usage.definitionKind && { definitionKind: usage.definitionKind }),
             range: { from: usage.range.from, to: usage.range.to },
           })),
+          // False where the project is so large that some usages may be missing.
+          isComplete: result.value.isComplete,
         },
       });
     },
@@ -104,6 +107,9 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
       newName: string;
       definitionAlreadyRenamed?: boolean;
       renamedDefinitionIsSection?: boolean;
+      renamedDefinitionFileId?: string;
+      continues?: 'repeat' | 'undo';
+      confirmed?: string;
     };
   }>(
     '/projects/:projectId/symbol-rename',
@@ -120,6 +126,12 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
             newName: { type: 'string', minLength: 1, maxLength: 200 },
             definitionAlreadyRenamed: { type: 'boolean' },
             renamedDefinitionIsSection: { type: 'boolean' },
+            // The file whose title was retyped. Only compared with the files of the project.
+            renamedDefinitionFileId: { type: 'string', format: 'uuid' },
+            continues: { type: 'string', enum: ['repeat', 'undo'] },
+            // The question that the first request was answered with, sent back with a yes. It can hold the id of a long
+            // title twice, and is only compared.
+            confirmed: { type: 'string', maxLength: 100_000 },
           },
         },
       },
@@ -164,6 +176,9 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
             newName: request.body.newName,
             definitionAlreadyRenamed: request.body.definitionAlreadyRenamed ?? false,
             renamedDefinitionIsSection: request.body.renamedDefinitionIsSection ?? false,
+            renamedDefinitionFileId: request.body.renamedDefinitionFileId,
+            continues: request.body.continues,
+            confirmed: request.body.confirmed,
           },
           requestContextFrom(request),
         );
@@ -174,6 +189,10 @@ export async function projectRefactoringRoutes(app: FastifyInstance): Promise<vo
           }
           if (result.error instanceof ValidationError) {
             return reply.status(400).send({ error: { code: 'INVALID_SYMBOL_RENAME', message: result.error.message } });
+          }
+          if (result.error instanceof RenameInterruptedError) {
+            request.log.error({ err: result.error.cause, projectId: projectId.value }, 'A rename stopped at a file that could not be written');
+            return reply.status(500).send({ error: { code: 'RENAME_INTERRUPTED', message: result.error.message } });
           }
           return reply.status(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Failed to rename symbol' } });
         }

@@ -5,6 +5,7 @@ import { projectPathOfImageSource } from '@/lib/asciidoc/image-source';
 interface FakeEngine {
   makeBlock: (attributes: Record<string, string>, documentAttributes: Record<string, string>) => FakeNode;
   makeInline: (target: string, type: string, documentAttributes: Record<string, string>) => FakeNode;
+  makeDocument: (names: Array<string | number>, html: string, numbers: number[]) => object;
 }
 
 /** What a test reads back from a stand-in node after a conversion. */
@@ -60,7 +61,21 @@ jest.mock('asciidoctor', () => {
     const joined = typeof directory === 'string' && directory !== '' ? `${directory}/${String(target)}` : String(target);
     return joined.replaceAll(' ', '%20');
   };
+  class Document {
+    constructor(
+      public footnotes: Array<{ index: string | number }>,
+      public html: string,
+      public numbers: number[],
+    ) {}
+  }
   class Html5Converter {
+    // Asciidoctor numbers a footnote while it converts the text of the first place that uses it.
+    async convert_embedded(node: Document | string): Promise<string> {
+      if (typeof node === 'string') return node;
+      for (const [index, number] of node.numbers.entries()) node.footnotes[index]!.index = number;
+      return node.html;
+    }
+
     async convert_image(node: Block): Promise<string> {
       return `<img src="${address(node, node.getAttribute('target'))}">`;
     }
@@ -72,12 +87,15 @@ jest.mock('asciidoctor', () => {
   return {
     __esModule: true,
     Block,
+    Document,
     Inline,
     Html5Converter,
     makeBlock: (attributes: Record<string, string>, documentAttributes: Record<string, string>) =>
       new Block(attributes, documentAttributes),
     makeInline: (target: string, type: string, documentAttributes: Record<string, string>) =>
       new Inline(target, type, documentAttributes),
+    makeDocument: (names: Array<string | number>, html: string, numbers: number[]) =>
+      new Document(names.map((index) => ({ index })), html, numbers),
   };
 });
 
@@ -88,11 +106,14 @@ function sourceOf(html: string): string {
   return /src="([^"]*)"/.exec(html)?.[1] ?? '';
 }
 
+/** What Asciidoctor writes for the number of a footnote until it knows it. */
+const name = (index: number): string => `\u{1}\u{1}fn:${index}\u{1}\u{1}`;
+
 describe('PreviewHtml5Converter', () => {
   const converter = new PreviewHtml5Converter('html5');
 
   it.each([
-    // Real Asciidoctor.js 4.0.8 writes these same addresses through this converter.
+    // Real Asciidoctor.js 4.4.0 writes these same addresses through this converter.
     ['50% off%20.png', 'pics/50%25%20off%2520.png', null],
     ['50% off .png', 'pics/50%25%20off%20.png', 'pics/50% off .png'],
     ['x%zz%20y.png', 'pics/x%25zz%2520y.png', null],
@@ -128,5 +149,33 @@ describe('PreviewHtml5Converter', () => {
   it('leaves an icon to the engine', async () => {
     const node = engine.makeInline('50% off%20', 'icon', {});
     expect(sourceOf(await converter.convert_inline_image(node))).toBe('50%%20off%20');
+  });
+
+  it('writes the number of a footnote wherever Asciidoctor left its name', async () => {
+    const node = engine.makeDocument([name(0), name(1)], `a [${name(1)}] b [${name(0)}] c [${name(1)}] fn:1`, [1, 2]);
+    expect(await converter.convert_embedded(node)).toBe('a [2] b [1] c [2] fn:1');
+  });
+
+  it('leaves the text of a document as it is when Asciidoctor has numbered every footnote', async () => {
+    expect(await converter.convert_embedded(engine.makeDocument([name(0)], 'a [1] b [1]', [1]))).toBe('a [1] b [1]');
+    expect(await converter.convert_embedded(engine.makeDocument([1], 'a [1] \u{1}\u{1}b', [1]))).toBe('a [1] \u{1}\u{1}b');
+    expect(await converter.convert_embedded(engine.makeDocument([], 'a', []))).toBe('a');
+  });
+
+  it('leaves what is no document to Asciidoctor', async () => {
+    expect(await converter.convert_embedded('a')).toBe('a');
+  });
+
+  it('leaves an image it cannot read the target or the folder of to Asciidoctor', async () => {
+    const withoutTarget = engine.makeBlock({}, { imagesdir: 'pics' });
+    expect(sourceOf(await converter.convert_image(withoutTarget))).toBe('pics/null');
+    const withoutFolder = engine.makeBlock({ target: '50% off%20.png' }, {});
+    expect(sourceOf(await converter.convert_image(withoutFolder))).toBe('50%25%20off%2520.png');
+    // The stand-in reads the folder of an inline image for any node, and one of the other kind is no such image.
+    const inline = engine.makeInline('a.png', 'image', {});
+    const block = engine.makeBlock({ target: 'a.png' }, {});
+    expect(sourceOf(await converter.convert_image(inline))).toBe('null');
+    expect(sourceOf(await converter.convert_inline_image(block))).toBe('undefined');
+    expect(sourceOf(await converter.convert_inline_image(inline))).toBe('a.png');
   });
 });

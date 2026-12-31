@@ -21,7 +21,6 @@ import { textBefore } from '../../text/journaled-edit';
 import { TextPlaces } from '../../text/text-anchor';
 import type { Result } from '../../types/result';
 import type { RegionClaim } from '../../value-objects/live/region-claim';
-import { outlineOf } from '../agent/get-file-outline';
 
 /** Attempts made at finding the places in a document that is typed in during every one of them. */
 const MAX_ATTEMPTS = 5;
@@ -128,7 +127,7 @@ function sortOut(
 
 /** Anchors changes that wait for a person, with the line each is on. */
 function holdBack(live: LiveTextDocument, text: string, clean: readonly CleanChange[]): HeldChange[] {
-  const places = new TextPlaces(text, () => []);
+  const places = new TextPlaces(text);
   return clean.map(({ index, range }) => ({ index, anchor: live.anchorFor(range), line: places.lineAt(range.from) }));
 }
 
@@ -251,7 +250,7 @@ export class ApplyAnchoredEditsUseCase {
   private locate(live: LiveTextDocument, edits: readonly AnchoredEdit[], revisions: Parameters<typeof textBefore>[1]): Search {
     const text = live.text();
     const base = textBefore(text, revisions);
-    const places = new TextPlaces(base, () => outlineOf('', base));
+    const places = new TextPlaces(base);
     const lost: AnchoredEditOutcome[] = [];
     const placed: (Change & { readonly range: TextRange })[] = [];
     for (const [index, edit] of edits.entries()) {

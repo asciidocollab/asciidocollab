@@ -8,6 +8,9 @@ import {
   foldRangeForBlock,
   foldRangeForTable,
 } from '@/lib/codemirror/asciidoc-fold';
+import { workInOneGo } from '../../helpers/work-in-one-go';
+
+workInOneGo();
 
 function state(documentContent: string): EditorState {
   return EditorState.create({ doc: documentContent });
@@ -44,6 +47,19 @@ describe('foldRangeForSection', () => {
   test('a non-heading line is not a foldable section', () => {
     const editorState = state(source);
     expect(foldRangeForSection(editorState, lineStart(editorState, 5))).toBeNull();
+  });
+
+  test('a title that a level offset moves below level 5 folds as any other', () => {
+    const text = ':leveloffset: +6\n\n== Deep\n\nbody\n\n=== Deeper\n\nmore\n\n== Next\n';
+    const editorState = state(text);
+    expect(foldRangeForSection(editorState, lineStart(editorState, 3))).toEqual({ from: text.indexOf('== Deep') + 7, to: text.indexOf('more') + 4 });
+  });
+
+  test('a title in a cell of a table neither folds nor ends a section', () => {
+    const text = '== One\n\n|===\na|== In the cell\n|===\n\nend\n';
+    const editorState = state(text);
+    expect(foldRangeForSection(editorState, lineStart(editorState, 4))).toBeNull();
+    expect(foldRangeForSection(editorState, 0)).toEqual({ from: 6, to: text.length - 1 });
   });
 
   test('a discrete heading does not start a section fold', () => {

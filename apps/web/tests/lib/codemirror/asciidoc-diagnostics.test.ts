@@ -1,15 +1,36 @@
-import type { EditorView } from '@codemirror/view';
-import { asciidocDiagnosticsSource, computeDiagnostics } from '@/lib/codemirror/asciidoc-diagnostics';
-import { buildProjectSymbolIndex, makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { readStructure } from '@asciidocollab/asciidoc-core';
+import { inOneGo } from '@/lib/steps';
+import { openFileDiagnosticsInSteps } from '@/lib/codemirror/asciidoc-diagnostics';
+import { makeIncludeResolver } from '@/lib/codemirror/asciidoc-symbol-index';
+import { computeDiagnostics, indexOf } from './helpers/index-of';
+import { readOptionsFor } from '@/lib/codemirror/read-options';
+import { projectOf } from './helpers/project-of';
+import { valueAt } from './helpers/value-at';
 
 function indexFor(files: Record<string, { path: string; content: string }>, root: string) {
   const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-  return buildProjectSymbolIndex(
+  return indexOf(
     root,
     (id) => files[id]?.content ?? null,
     makeIncludeResolver((id) => files[id]?.path ?? null, (p) => pathToId[p] ?? null),
   );
 }
+
+/** The blocks reported as never closed, each as `LINE FENCE`. */
+function unclosedIn(content: string, others: Record<string, { path: string; content: string }> = {}, file = 'a', root = 'a'): string[] {
+  const index = indexFor({ ...others, [file]: { path: `${file}.adoc`, content } }, root);
+  return computeDiagnostics(index, file, content)
+    .filter(({ code }) => code === 'unterminated-block')
+    .map(({ message, range }) => {
+      const fence = content.slice(range.from, range.to);
+      expect(message).toBe(`Unterminated block: ${fence}`);
+      return `${content.slice(0, range.from).split('\n').length} ${fence}`;
+    });
+}
+
+/** A main file that sets some attributes and includes `ch.adoc`. */
+const mainFileWith = (entries: string) => ({ main: { path: 'main.adoc', content: `= Book\n${entries}\ninclude::ch.adoc[]\n` } });
+const including = (options: string) => ({ main: { path: 'main.adoc', content: `= Book\n\ninclude::ch.adoc[${options}]\n` } });
 
 describe('computeDiagnostics', () => {
   test('flags an unknown xref', () => {
@@ -45,7 +66,7 @@ describe('computeDiagnostics', () => {
   });
 
   test('flags an undefined attribute but allows built-ins', () => {
-    const content = 'Value {nope} and {toc}.\n:defined: x\nUse {defined}.\n';
+    const content = 'Value {nope} and {toc}.\n\n:defined: x\n\nUse {defined}.\n:text: x\nUse {text}.\n';
     const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
     const flagged = computeDiagnostics(index, 'a', content)
       .filter((d) => d.code === 'undefined-attribute')
@@ -53,12 +74,30 @@ describe('computeDiagnostics', () => {
     expect(flagged).toContain('nope');
     expect(flagged).not.toContain('toc'); // built-in
     expect(flagged).not.toContain('defined'); // defined earlier in the doc
+    expect(flagged).toContain('text'); // within a paragraph the entry is text of it
   });
 
   test('flags a duplicate id', () => {
     const content = '[[dup]]\nA\n\n[[dup]]\nB\n';
     const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
     expect(computeDiagnostics(index, 'a', content).some((d) => d.code === 'duplicate-id')).toBe(true);
+  });
+
+  test.each([
+    ['headings of which a conditional leaves out one', 'ifdef::book[== Install]\nifndef::book[=== Install]\n', []],
+    ['two titles with one text, as the second gets a number', '== Use\n\n== Use\n', []],
+    ['anchors of which a conditional leaves out one', 'ifdef::book[]\n[[use]]one\nendif::[]\nifndef::book[]\n[[use]]two\nendif::[]\n', []],
+    ['anchors that a setting shows together', 'ifdef::book[]\n[[use]]one [[use]]two\nendif::[]\n\n[[use]]three\n', ['Duplicate id: use', 'Duplicate id: use', 'Duplicate id: use']],
+  ])('flags an id only where a reader can meet it twice: %s', (_, content, messages) => {
+    const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
+    expect(computeDiagnostics(index, 'a', content).filter((d) => d.code === 'duplicate-id').map((d) => d.message)).toEqual(messages);
+  });
+
+  test('leaves a duplicate id in other files to those', () => {
+    const content = 'Text.\n\ninclude::b.adoc[]\n';
+    const index = indexFor({ a: { path: 'a.adoc', content }, b: { path: 'b.adoc', content: '[[x]]one [[x]]two\n' } }, 'a');
+    expect(computeDiagnostics(index, 'a', content)).toEqual([]);
+    expect(computeDiagnostics(index, 'b', '[[x]]one [[x]]two\n')).toHaveLength(2);
   });
 
   test('does not flag same-text headings when an explicit id disambiguates them', () => {
@@ -71,6 +110,20 @@ describe('computeDiagnostics', () => {
     const content = 'include::nope.adoc[]\n';
     const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
     expect(computeDiagnostics(index, 'a', content).some((d) => d.code === 'unresolved-include')).toBe(true);
+  });
+
+  test('an unresolved include in a listing says how to show the directive itself', () => {
+    const content = '----\ninclude::part.adoc[]\n----\n\n----\n\\include::part.adoc[]\n----\n';
+    const index = indexFor({ a: { path: 'a.adoc', content } }, 'a');
+    expect(computeDiagnostics(index, 'a', content).map(({ message }) => message)).toEqual([
+      String.raw`Unresolved include: part.adoc. To show the directive itself, write \include::.`,
+    ]);
+  });
+
+  test('an unresolved include in a file that is only shown as an example says so too', () => {
+    const files = { a: { path: 'a.adoc', content: '----\ninclude::b.adoc[]\n----\n' }, b: { path: 'b.adoc', content: 'include::part.adoc[]\n' } };
+    const index = indexFor(files, 'a');
+    expect(index.files.missing.map(({ file, isExample }) => [file, isExample])).toEqual([['b', true]]);
   });
 
   test('resolves an include whose target uses an attribute reference', () => {
@@ -100,6 +153,76 @@ describe('computeDiagnostics', () => {
     expect(computeDiagnostics(index, 'a', content).some((d) => d.code === 'unterminated-block')).toBe(false);
   });
 
+  test.each([
+    ['a longer line of dashes in a listing', '----\nname\n-------\nAda\n----\n'],
+    ['a line of dashes in a source paragraph', '[source]\nname\n-------\nAda\n\nText\n'],
+    ['fences in a comment block', '////\n----\n====\n////\n'],
+    ['a title underlined with dashes', 'Title\n-----\n\nText\n'],
+    ['a fence below a cell, which the table ends', '|===\n|a\n\n....\n|===\n'],
+    ['a listing whose first fence depends on a condition', 'ifdef::x[]\n[source,ruby]\n----\nendif::[]\nifndef::x[]\n[source]\n----\nendif::[]\ncode\n----\n'],
+    ['a block that opens and closes under the same condition', 'ifdef::x[]\n====\nendif::[]\ntext\nifdef::x[]\n====\nendif::[]\n'],
+  ])('does not flag %s', (_, content) => {
+    expect(unclosedIn(content)).toEqual([]);
+  });
+
+  test.each([
+    ['----\ncode\n', ['1 ----']], ['text\n\n|===\n|a\n', ['3 |===']], ['```ruby\nputs 1\n', ['1 ```ruby']], ['--\na\n', ['1 --']], ['====\n----\nx\n====\n', ['2 ----']],
+    ['* a\n+\n----\nx\n', ['3 ----']], ['|===\na|b\n\n----\nc\n|===\n', ['4 ----']],
+  ])('flags each block of %j that is never closed', (content, expected) => {
+    expect(unclosedIn(content)).toEqual(expected);
+  });
+
+  test('flags a block that is never closed in a region the preview leaves out', () => {
+    expect(unclosedIn('ifdef::backend-pdf[]\n----\ncode\nendif::[]\n\nText\n')).toEqual(['2 ----']);
+  });
+
+  test('knows a block that an included file closes', () => {
+    const others = { b: { path: 'b.adoc', content: 'code\n----\n' }, c: { path: 'c.adoc', content: '----\ncode\n' } };
+    expect(unclosedIn('----\ninclude::b.adoc[]\n\nText\n', others)).toEqual([]);
+    // The one in the included file is flagged there.
+    expect(unclosedIn('include::c.adoc[]\n\nText\n', others)).toEqual([]);
+  });
+
+  test('reads a chapter with the attributes the main file gives it', () => {
+    const chapter = 'ifdef::code[]\n----\nendif::[]\ncode\nifdef::print[]\n----\nendif::[]\n';
+    expect(unclosedIn(chapter, mainFileWith(':code:\n'), 'ch', 'main')).toEqual(['2 ----']);
+    expect(unclosedIn(chapter, mainFileWith(':code:\n:print:\n'), 'ch', 'main')).toEqual([]);
+  });
+
+  test.each([
+    ['a default the main file has unset', ':figure-caption!:\n', '', 'ifndef::figure-caption[]'],
+    ['the title the preview always shows', '', ':showtitle!:\n:notitle:\n\n', 'ifdef::showtitle[]'],
+    ['the page the preview puts nowhere', '', '', 'ifdef::embedded[]'],
+  ])('decides a condition of a chapter by %s', (_, entries, start, condition) => {
+    expect(unclosedIn(`${start}----\ncode\n${condition}\n----\nendif::[]\n`, mainFileWith(entries), 'ch', 'main')).toEqual([]);
+  });
+
+  test('takes no fence below an author line for unclosed in a document the main file shows in a listing', () => {
+    const article = '= Article\nAna Rita\n:draft:\n\n----\ncode\nifdef::draft[]\n----\nendif::[]\n';
+    expect(unclosedIn(article, { main: { path: 'main.adoc', content: '----\ninclude::article.adoc[]\n----\n' } }, 'article', 'main')).toEqual([]);
+  });
+
+  test('takes no fence below an author line for unclosed in a document the main file does not include', () => {
+    const article = '= Article\nAna Rita\n:draft:\n\n----\ncode\nifdef::draft[]\n----\nendif::[]\n';
+    expect(unclosedIn(article, mainFileWith(''), 'article', 'main')).toEqual([]);
+  });
+
+  test('reads the lines below the title of a chapter as its preview does', () => {
+    const chapter = '= Installing\nAna Rita\n:draft:\n\n----\nsome code\nifdef::draft[]\n----\nendif::[]\n';
+    expect(unclosedIn(chapter, including(''), 'ch', 'main')).toEqual([]);
+    // Below a section the third line is text, so the entry in it sets nothing.
+    expect(unclosedIn(chapter, including('leveloffset=1'), 'ch', 'main')).toEqual(['5 ----']);
+  });
+
+  test('does not go round files that include each other', () => {
+    const others = { b: { path: 'b.adoc', content: 'include::a.adoc[]\ninclude::a.adoc[]\n' } };
+    const content = 'include::b.adoc[]\ninclude::b.adoc[]\n\n----\ncode\n';
+    const { file, resolveInclude } = indexFor({ ...others, a: { path: 'a.adoc', content } }, 'a').book.optionsFor('a');
+    const { events } = readStructure(content, { file, resolveInclude });
+    expect(events.filter((event) => event.type === 'include').map(({ outcome }) => outcome)).toEqual(['read', 'missing', 'missing', 'read', 'missing', 'missing']);
+    expect(unclosedIn(content, others)).toEqual(['4 ----']);
+  });
+
   test('a duplicate id defined across two files is only flagged in the linted file', () => {
     // The same anchor id is defined in both files; computeDiagnostics for `a`
     // reports only `a`'s occurrence (the other file's duplicate is filtered out).
@@ -126,6 +249,50 @@ describe('computeDiagnostics', () => {
   });
 });
 
+const namesIn = (content: string, attributes?: Record<string, string>): string[] =>
+  computeDiagnostics(projectOf({ 'main.adoc': content }, { attributes }), 'main.adoc', content).filter(({ code }) => code === 'undefined-attribute').map(({ message }) => message.replace('Undefined attribute: ', ''));
+
+describe('an attribute without a value whose line is dropped', () => {
+  test.each([
+    ['a paragraph', 'Text with {gone}.\n'],
+    ['an item of a list', '* One\n* {gone}\n'],
+    ['a title', '== Part {gone}\n\nText\n'],
+    ['the title of a block', '.About {gone}\n----\ncode\n----\n'],
+  ])('is warned of although nothing is left of %s', (_, content) => {
+    expect(namesIn(`:attribute-missing: drop-line\n\n${content}`)).toEqual(['gone']);
+    expect(namesIn(content, { 'attribute-missing': 'drop-line' })).toEqual(['gone']);
+  });
+});
+
+describe('a chapter that only the PDF has', () => {
+  const chapter = '== Print\n\nSee <<_start>> and {product}, <<nowhere>> and {nothing}.\n\nimage::x.png[]\n';
+  const files = {
+    main: { path: 'main.adoc', content: '= Book\n:product: Lamp\n:imagesdir: pics\n\n== Start\n\nifdef::backend-pdf[]\ninclude::ch.adoc[]\nendif::[]\n' },
+    ch: { path: 'ch.adoc', content: chapter },
+  };
+
+  test('is warned of only for what the PDF does not find', () => {
+    const wrong = computeDiagnostics(indexFor(files, 'main'), 'ch', chapter).map(({ code, message }) => `${code} ${message}`);
+    expect(wrong).toEqual([expect.stringMatching(/^unknown-xref .*nowhere/), expect.stringMatching(/^undefined-attribute .*nothing/)]);
+  });
+
+  test('has the attributes of the PDF on its lines', () => {
+    expect(valueAt(indexFor(files, 'main').book, { file: 'ch', content: chapter }, 5, 'imagesdir')).toBe('pics');
+  });
+});
+
+describe('readOptionsFor', () => {
+  const FROM_THE_START = { book: new Map(), views: null, levelOffset: null };
+
+  test('gives the text of an included file, and says where it is not there or not loaded yet', () => {
+    const texts: Record<string, string> = { main: 'include::code.adoc[]\n', 'code.adoc': 'run\n' };
+    const index = indexOf('main', (id) => texts[id] ?? null, (_from, target) => (target === 'gone.adoc' ? null : target));
+    const resolve = readOptionsFor(index, 'main', FROM_THE_START).resolveInclude;
+    const open = new Set(['main']);
+    expect(['code.adoc', 'gone.adoc', 'late.adoc', 'main'].map((target) => resolve?.(target, 'main', open))).toEqual([{ file: 'code.adoc', content: 'run\n' }, 'missing', 'unavailable', 'missing']);
+  });
+});
+
 describe('buildProjectSymbolIndex activeFileId', () => {
   test('defaults activeFileId to the root file', () => {
     const index = indexFor({ a: { path: 'a.adoc', content: 'x\n' } }, 'a');
@@ -138,7 +305,7 @@ describe('buildProjectSymbolIndex activeFileId', () => {
       chapter: { path: 'chapter.adoc', content: 'See <<ghost>>.\n' },
     };
     const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-    const index = buildProjectSymbolIndex(
+    const index = indexOf(
       'main',
       (id) => files[id as keyof typeof files]?.content ?? null,
       makeIncludeResolver(
@@ -151,11 +318,9 @@ describe('buildProjectSymbolIndex activeFileId', () => {
   });
 });
 
-function fakeView(content: string): EditorView {
-  return { state: { doc: { toString: () => content } } } as unknown as EditorView;
-}
+const diagnosticsOf = (...file: Parameters<typeof openFileDiagnosticsInSteps>) => inOneGo(openFileDiagnosticsInSteps(...file));
 
-describe('asciidocDiagnosticsSource (open-file scope)', () => {
+describe('openFileDiagnosticsInSteps (open-file scope)', () => {
   test('lints the open file, not the configured main-file root', () => {
     // main.adoc (root) is valid; the open chapter.adoc has an unknown xref.
     const files = {
@@ -163,7 +328,7 @@ describe('asciidocDiagnosticsSource (open-file scope)', () => {
       chapter: { path: 'chapter.adoc', content: 'See <<ghost>>.\n' },
     };
     const pathToId = Object.fromEntries(Object.entries(files).map(([id, f]) => [f.path, id]));
-    const index = buildProjectSymbolIndex(
+    const index = indexOf(
       'main',
       (id) => files[id as keyof typeof files]?.content ?? null,
       makeIncludeResolver(
@@ -172,35 +337,36 @@ describe('asciidocDiagnosticsSource (open-file scope)', () => {
       ),
       'chapter',
     );
-    const source = asciidocDiagnosticsSource(() => index);
-    const messages = source(fakeView(files.chapter.content)).map((d) => d.message);
+    const messages = diagnosticsOf(files.chapter.content, () => index).map((d) => d.message);
     expect(messages).toContain('Unknown cross-reference: ghost');
   });
 });
 
-describe('asciidocDiagnosticsSource current-file fallback', () => {
+describe('openFileDiagnosticsInSteps current-file fallback', () => {
   test('with no cross-file index getter, lints the open document alone', () => {
     // The default getIndex returns null, so the source builds a current-file-only
     // index from the open buffer and still flags same-file issues.
-    const source = asciidocDiagnosticsSource();
     const content = 'See <<ghost>>.\nUse {undef}.\n----\nunterminated\n';
-    const messages = source(fakeView(content)).map((d) => d.message);
+    const messages = diagnosticsOf(content).map((d) => d.message);
     expect(messages).toContain('Unknown cross-reference: ghost');
     expect(messages).toContain('Undefined attribute: undef');
     expect(messages.some((m) => m.startsWith('Unterminated block:'))).toBe(true);
   });
 
+  test('says of no block that it is not closed where an include nobody has read yet could decide that', () => {
+    expect(diagnosticsOf('include::attributes.adoc[]\n\n----\ncode\nifdef::print[]\n----\nendif::[]\n').map((d) => d.message)).not.toContain('Unterminated block: ----');
+    expect(diagnosticsOf('include::attributes.adoc[]\n\n----\ncode\n').map((d) => d.message)).toContain('Unterminated block: ----');
+  });
+
   test('an explicit null-returning getter also uses the current-file fallback', () => {
-    const source = asciidocDiagnosticsSource(() => null);
     const content = '[[a]]\nA\n\n[[a]]\nB\n';
-    const codes = source(fakeView(content)).map((d) => d.severity);
+    const codes = diagnosticsOf(content, () => null).map((d) => d.severity);
     // duplicate-id is an error severity in the mapped lint diagnostic.
     expect(codes).toContain('error');
   });
 
   test('current-file fallback produces no diagnostics for a clean document', () => {
-    const source = asciidocDiagnosticsSource();
     const content = '[[here]]\n== Here\n\nSee <<here>>.\n';
-    expect(source(fakeView(content))).toEqual([]);
+    expect(diagnosticsOf(content)).toEqual([]);
   });
 });

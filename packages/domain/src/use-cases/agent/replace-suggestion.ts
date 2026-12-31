@@ -45,7 +45,7 @@ export class ReplaceSuggestionUseCase {
     request: AgentReadRequest,
     input: ReplaceSuggestionInput,
   ): Promise<Result<readonly ReviewComment[], CreateProposalError | ReviewOperationInvalidError>> {
-    const { reviews, proposals, collaboration, clock, events } = this.dependencies;
+    const { reviews, proposals, clock, events } = this.dependencies;
     const { projectId, suggestionId, change } = input;
     const targets = await targetChanges(this.dependencies, projectId, [change]);
     const [outdated] = await reviews.findSuggestions(projectId, [suggestionId]);
@@ -65,9 +65,10 @@ export class ReplaceSuggestionUseCase {
 
     const { proposalId = null, answersThreadId = null, requestedById = null } = outdated.suggestion ?? {};
     const drafted = await draftSuggestions(
-      collaboration,
+      this.dependencies,
       [{ ...targets[0], change: { ...change, rationale: change.rationale ?? outdated.body } }],
       {
+        grant,
         origin: { authorId: grant.userId, grantId: grant.id, proposalId, answersThreadId, requestedById },
         now: clock.now(),
         limit: grant.quotas.suggestionsPerProposal,

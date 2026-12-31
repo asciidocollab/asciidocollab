@@ -51,6 +51,7 @@ describe('render phase constants', () => {
       'unsupported-image',
       'missing-glyph',
       'font-unavailable',
+      'theme-unavailable',
       'diagram-unsupported',
       'malformed-diagram',
       'malformed-math',

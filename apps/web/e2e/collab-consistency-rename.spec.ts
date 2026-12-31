@@ -46,11 +46,11 @@ test.describe('Collab consistency — rename suggestion tracks live edits', () =
       await expect(contentB).toHaveAttribute('contenteditable', 'true', { timeout: 15_000 });
 
       // B live-adds another `{edition}` reference → A's suggestion count rises to 3.
-      await appendLine(pageB, 'And again {edition}.');
+      await appendBelowBlankLine(pageB, 'And again {edition}.');
       await expect(suggestion).toContainText('3 refs', { timeout: 20_000 });
 
       // B live-adds a colliding `:release:` definition → A's Apply is blocked while it persists.
-      await appendLine(pageB, ':release: 9');
+      await appendBelowBlankLine(pageB, ':release: 9');
       await expect(suggestion).toHaveAttribute('data-collision', 'true', { timeout: 20_000 });
     } finally {
       await contextB.close();
@@ -58,12 +58,15 @@ test.describe('Collab consistency — rename suggestion tracks live edits', () =
   });
 });
 
-/** Live-edit: place the cursor at the end of the document and append a new line. */
-async function appendLine(page: Page, line: string): Promise<void> {
+/**
+ * Live-edit: append a line below a blank one at the end of the document. Directly below a paragraph,
+ * AsciiDoc reads `:name: value` as text, so it would define nothing.
+ */
+async function appendBelowBlankLine(page: Page, line: string): Promise<void> {
   const content = editorContent(page);
   await content.click();
   await page.keyboard.press('Control+End');
-  await page.keyboard.type(`\n${line}`);
+  await page.keyboard.type(`\n\n${line}`);
   // Assert the literal typed line: `{edition}` is unresolved in the standalone child (no main file /
   // include defines it), so the editor shows it verbatim with its braces — not folded to a value.
   await expect(content).toContainText(line, { timeout: 10_000 });
