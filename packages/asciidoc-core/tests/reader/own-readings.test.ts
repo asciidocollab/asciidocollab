@@ -110,6 +110,14 @@ describe('the reading a line is judged by', () => {
     }
   });
 
+  it('gets the lines of the document in one go where the reader has taken them ahead, and not the blank ones first', () => {
+    // The first section of a man page is read once to look for the names, and its lines are noted in a later piece.
+    const words = 'word\n'.repeat(40);
+    const text = `= cmd(1)\n:doctype: manpage\n\n== One\n\nifdef::x[]\n${words}\n${words}endif::[]`;
+    const [, inCondition] = ownOf(text);
+    expect([...inCondition.lines]).toEqual(Array.from({ length: 81 }, (_, index) => index + 7));
+  });
+
   it('starts from what conditions are told anyway', () => {
     expect(settingOf(inside('ifdef::x+y[]'), 'HERE', { answers: { x: true } })).toEqual({ x: true, y: true });
   });
