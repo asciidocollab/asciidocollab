@@ -1203,6 +1203,7 @@ The API deletes records nobody needs any more, once an hour. Each kind is kept f
 | `ASCIIDOCOLLAB_CLEAN_UP_UNAPPROVED_AGENT_CLIENTS_DAYS` | `30`    | Programs that asked to be let in and got no answer             |
 | `ASCIIDOCOLLAB_CLEAN_UP_INVITATIONS_DAYS`              | `90`    | Invitations, counted from when they expired                    |
 | `ASCIIDOCOLLAB_CLEAN_UP_GIT_OPERATIONS_DAYS`           | `90`    | Finished git operations                                        |
+| `ASCIIDOCOLLAB_CLEAN_UP_UNFINISHED_PROJECTS_DAYS`      | `7`     | Projects nobody got because their import or creation failed    |
 
 | Variable                                  | Default | Purpose                                      |
 |-------------------------------------------|---------|----------------------------------------------|
@@ -1214,6 +1215,8 @@ Every value is a whole number from 1. To keep something for good, set a very lar
 - **Never deleted:** changes, decisions and refusals in the audit log, and everything people did there.
 - **Deleted as soon as they expire:** sign-in sessions, and the links that reset a password, change an email address or
   verify one.
+- **Failed imports:** the access token of an import that failed is deleted at once, that of one that never started after
+  an hour, and the project it was for after the days above. A project that has members, or on which something still runs, is never deleted.
 - **Git operations:** the newest 20 of each kind in each project stay, because undoing a pull needs them.
 
 Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_DAYS` (90 days).

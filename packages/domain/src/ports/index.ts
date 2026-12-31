@@ -219,6 +219,7 @@ export type { AuditLogRepository, AuditLogFilters, PaginationOptions, PagedResul
 export type { AuthAttemptTelemetryRepository, AuthAttemptTelemetryFilters, RecordAuthAttemptInput } from './admin/auth-attempt-telemetry.repository';
 export { EXPIRED_RECORD_KINDS, GIT_OPERATIONS_KEPT_PER_KIND } from './admin/expired-records';
 export type { ExpiredRecordKind, ExpiredRecords } from './admin/expired-records';
+export type { UnfinishedProjects } from './project/unfinished-projects';
 export type { SystemSettingRepository } from './admin/system-setting.repository';
 
 // observability/

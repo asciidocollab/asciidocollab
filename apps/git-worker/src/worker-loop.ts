@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import type { AuditLogRepository, GitOperation, GitOperationRepository } from '@asciidocollab/domain';
+import type { AuditLogRepository, GitOperation, GitOperationRepository, UnfinishedProjects } from '@asciidocollab/domain';
 import {
   recordAuditSuccess,
   AUDIT_GIT_OPERATION_SUCCEEDED,
@@ -67,6 +67,8 @@ export interface GitWorkerLoopDeps {
   gitOperationRepository: GitOperationRepository;
   /** Best-effort sink for the terminal-outcome audit entry. */
   auditLogRepository: AuditLogRepository;
+  /** Forgets the access token of an import that ended without a project. */
+  unfinishedProjects: Pick<UnfinishedProjects, 'dropCredentials'>;
   /** The kind → use-case dispatch registry (see `dispatch/git-operation-dispatcher.ts`). */
   handlers: GitOperationHandlerRegistry;
   /**
@@ -228,6 +230,19 @@ export function createGitWorkerLoop(deps: GitWorkerLoopDeps): GitWorkerLoop {
       },
       deps.logger,
     );
+    if (operation.kind === 'IMPORT' && toState !== 'SUCCEEDED') await forgetCredential(operation);
+  }
+
+  /**
+   * Deletes the access token of an import that ended without a project: nobody can use it any more. A failure
+   * is only logged, because the API's clean-up of old records does the same later.
+   */
+  async function forgetCredential({ id, projectId }: GitOperation): Promise<void> {
+    try {
+      await deps.unfinishedProjects.dropCredentials(projectId);
+    } catch (error) {
+      deps.logger.warn({ err: error, operationId: id.value }, 'git-worker: could not delete the access token of a failed import');
+    }
   }
 
   /**

@@ -138,7 +138,8 @@ type ImportOutcome =
  * commit point. A run that fails at any point before that write leaves nothing an owner-scoped
  * read path will ever surface; the cleanup below removes the tree (and stored bytes) this run
  * itself materialized, but deliberately leaves the invisible `Project` row, the `GitRepository`
- * link, and the credential intact — they persist so the operation stays pollable for a retry.
+ * link, and the credential intact: they are the business of whoever ends the operation, which stays
+ * readable for as long as the project does.
  *
  * This use case is deliberately just the execution logic — cloning, tree-building, and the
  * all-or-nothing commit — and does not itself claim, transition, or otherwise touch any
@@ -417,9 +418,10 @@ export class ImportRepositoryUseCase {
 
   /**
    * Undoes an abandoned import, so a run that failed leaves nothing behind but the pre-existing,
-   * invisible `Project` row, its `GitRepository` link, and the stored credential — all three
-   * persist on purpose (route-owned, and needed for the operation to stay pollable), so none of
-   * them is touched here.
+   * invisible `Project` row, its `GitRepository` link, and the stored credential. None of them is
+   * touched here: another worker may still take the operation over, and needs all three. Once the
+   * operation has ended, the worker loop deletes the credential, and `RemoveUnfinishedProjectsUseCase`
+   * the project some days later.
    *
    * Only what this run itself materialized is removed: the tree (and the stored bytes underneath
    * it) rooted at the folder this run created. Deleting it is safe before the commit point only: nothing but a

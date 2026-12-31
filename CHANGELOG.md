@@ -29,3 +29,6 @@ address, and names the project when it searches. How often one person may search
 refused administration page is limited; [the limits can be changed](CONFIGURATION.md#limits-per-person). The audit log
 takes at most 60 refused requests of one person a minute, and the API's log says how many more there were. The logs of
 the API and of Caddy no longer show what somebody searched for.
+
+The access token of a git import that failed is deleted at once, and the project it was for seven days later. This also
+removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
