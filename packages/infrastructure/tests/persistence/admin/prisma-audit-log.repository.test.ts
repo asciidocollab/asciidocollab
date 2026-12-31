@@ -1,4 +1,4 @@
-import { AuditLog, AuditLogRepository, UserRepository, ProjectRepository, Email } from '@asciidocollab/domain';
+import { AuditLog, AuditLogRepository, UserRepository, ProjectRepository, Email, recordAuthorizationDenial } from '@asciidocollab/domain';
 import { PrismaClient } from '@prisma/client';
 import { PrismaAuditLogRepository } from '../../../src/persistence/admin/prisma-audit-log.repository';
 import { PrismaUserRepository } from '../../../src/persistence/user/prisma-user.repository';
@@ -54,6 +54,20 @@ describe('PrismaAuditLogRepository', () => {
     expect(all).toHaveLength(1);
     expect(all[0].action).toBe('project.deleted');
     expect(all[0].userId).toBeNull();
+  });
+
+  it('keeps a refusal for a project that does not exist, without a project and naming the one asked for', async () => {
+    const user = createTestUser();
+    await userRepo.save(user);
+    const { id } = createTestProject();
+    const logger = { warn: jest.fn() };
+
+    await recordAuthorizationDenial(repo, { actorId: user.id, projectId: id, resourceType: 'Project', resourceId: id.value, reason: 'not_a_project_member' }, logger);
+
+    expect(await repo.findAll()).toEqual([
+      expect.objectContaining({ projectId: null, resourceId: id.value, metadata: { reason: 'not_a_project_member', projectId: id.value } }),
+    ]);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('should find audit logs by project id', async () => {

@@ -9,11 +9,14 @@ import { AuditLogId } from '../../value-objects/ids/audit-log-id';
 import { UserRepository } from '../../ports/user/user.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
+import { Logger } from '../../ports/observability/logger';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { UserNotFoundError } from '../../errors/auth/user-not-found';
 import { ProjectMemberAlreadyExistsError } from '../../errors/members/project-member-already-exists';
 import { DomainError } from '../../errors/domain-error';
+import { RequestContext } from '../../types/request-context';
 import { Result } from '../../types/result';
+import { recordAuthorizationDenial } from '../audit-recording';
 import { randomUUID } from 'crypto';
 
 /**
@@ -26,6 +29,7 @@ export class InviteUserUseCase {
     private readonly userRepo: UserRepository,
     private readonly projectMemberRepo: ProjectMemberRepository,
     private readonly auditLogRepo: AuditLogRepository,
+    private readonly logger?: Logger,
   ) {}
 
   /**
@@ -35,6 +39,7 @@ export class InviteUserUseCase {
    * @param projectId - The project to invite the user into.
    * @param email - The email of the user to invite.
    * @param role - The role to assign to the invited user.
+   * @param context - Where the request came from, for the record of a refusal.
    * @returns The created `ProjectMember` and the invited `User` on success.
    * On failure returns `PermissionDeniedError` if the caller is not an owner,
    * `UserNotFoundError` if no user is found for the given email, or
@@ -45,9 +50,22 @@ export class InviteUserUseCase {
     projectId: ProjectId,
     email: Email,
     role: Role,
+    context?: RequestContext,
   ): Promise<Result<{ member: ProjectMember; user: User }, DomainError>> {
     const callerMembership = await this.projectMemberRepo.findByCompositeKey(projectId, actorId);
     if (callerMembership?.role.value !== 'owner') {
+      await recordAuthorizationDenial(
+        this.auditLogRepo,
+        {
+          actorId,
+          projectId,
+          resourceType: 'Project',
+          resourceId: projectId.value,
+          reason: callerMembership ? 'insufficient_role' : 'not_a_project_member',
+          context,
+        },
+        this.logger,
+      );
       return { success: false, error: new PermissionDeniedError() };
     }
 

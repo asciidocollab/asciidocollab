@@ -85,6 +85,18 @@ describe('InviteUserUseCase', () => {
     if (!result.success) {
       expect(result.error).toBeInstanceOf(PermissionDeniedError);
     }
+    expect(await auditLogRepo.findByProjectId(projectId)).toMatchObject([
+      { action: 'authz.denied', userId: viewerId, resourceId: projectId.value, metadata: { reason: 'insufficient_role' } },
+    ]);
+  });
+
+  test('somebody who is no member can not add anybody, and the refusal is recorded', async () => {
+    const result = await useCase.execute(inviteeId, projectId, inviteEmail, Role.create('editor'));
+
+    expect(result).toMatchObject({ success: false, error: expect.any(PermissionDeniedError) });
+    expect(await auditLogRepo.findByProjectId(projectId)).toMatchObject([
+      { action: 'authz.denied', userId: inviteeId, metadata: { reason: 'not_a_project_member' } },
+    ]);
   });
 
   test('duplicate member rejected - returns ProjectMemberAlreadyExistsError', async () => {

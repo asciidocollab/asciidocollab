@@ -59,11 +59,12 @@ export interface AuditSuccessRecord {
  *
  * @param record - The action to record.
  * @param at - When it happened.
+ * @param id - The id of the entry; a new one without it.
  * @returns The entry, not stored yet.
  */
-export function auditEntryOf(record: AuditSuccessRecord, at = new Date()): AuditLog {
+export function auditEntryOf(record: AuditSuccessRecord, at = new Date(), id = AuditLogId.create(randomUUID())): AuditLog {
   return new AuditLog(
-    AuditLogId.create(randomUUID()),
+    id,
     record.actorId,
     record.projectId,
     record.action,
@@ -109,10 +110,53 @@ export interface AuthorizationDenial {
   readonly context?: RequestContext;
 }
 
+/** Most refusals of one person that are recorded in a window. */
+const DENIALS_PER_WINDOW = 60;
+
+/** How long a window lasts, from the first refusal in it. */
+const DENIAL_WINDOW_MS = 60_000;
+
+/** The refusals of one person in the window that runs. */
+interface DenialWindow {
+  count: number;
+  /** Where to say how many were left out; that of the latest refusal that had one. */
+  logger?: Logger;
+}
+
+/** The windows that run in this process, by person. Each removes itself when it ends. */
+const denialWindows = new Map<string, DenialWindow>();
+
+/**
+ * Counts a refusal, and tells whether it is still one of those that are recorded. How many were not is logged once,
+ * when the window ends.
+ *
+ * @param actorId - Who was refused.
+ * @param logger - Where to say how many were left out.
+ * @returns False once this person has as many entries as a window takes.
+ */
+function isWithinDenialLimit(actorId: UserId, logger?: Logger): boolean {
+  const running = denialWindows.get(actorId.value);
+  const window: DenialWindow = running ?? { count: 0 };
+  if (running === undefined) {
+    denialWindows.set(actorId.value, window);
+    setTimeout(() => {
+      denialWindows.delete(actorId.value);
+      const leftOut = window.count - DENIALS_PER_WINDOW;
+      if (leftOut > 0) window.logger?.warn('refused requests were left out of the audit log', { actorId: actorId.value, leftOut });
+    }, DENIAL_WINDOW_MS).unref();
+  }
+  window.count += 1;
+  window.logger = logger ?? window.logger;
+  return window.count <= DENIALS_PER_WINDOW;
+}
+
 /**
  * Best-effort record of an `authz.denied` governance event. Centralizes the
  * denial-record shape so the ~dozen authorization boundaries don't hand-roll it,
  * and so a denial-record failure can never convert a clean 403 into a 500.
+ *
+ * An entry can only belong to a project that exists. When it cannot be stored with its project, it is stored without
+ * one and names the project that was asked for in its metadata. Of one person, 60 refusals a minute are recorded.
  *
  * @param repo - Audit-log repository.
  * @param denial - The denial details.
@@ -123,18 +167,18 @@ export async function recordAuthorizationDenial(
   denial: AuthorizationDenial,
   logger?: Logger,
 ): Promise<void> {
-  await saveAuditBestEffort(
-    repo,
-    () => new AuditLog(
-      AuditLogId.create(randomUUID()),
-      denial.actorId,
-      denial.projectId,
-      AUDIT_AUTHZ_DENIED,
-      denial.resourceType,
-      denial.resourceId,
-      new Date(),
-      withOrigin({ reason: denial.reason }, denial.context),
-    ),
-    logger,
-  );
+  if (!isWithinDenialLimit(denial.actorId, logger)) return;
+  const { projectId, reason } = denial;
+  // One id for both tries: when the first was stored after all, the second is not another entry.
+  const [at, id] = [new Date(), AuditLogId.create(randomUUID())];
+  const entry = (scope: ProjectId | null, metadata: Record<string, unknown>) => auditEntryOf({ ...denial, projectId: scope, action: AUDIT_AUTHZ_DENIED, metadata }, at, id);
+  if (projectId !== null) {
+    try {
+      await repo.save(entry(projectId, { reason }));
+      return;
+    } catch {
+      // Tried again below, where a failure is logged.
+    }
+  }
+  await saveAuditBestEffort(repo, () => entry(null, projectId === null ? { reason } : { reason, projectId: projectId.value }), logger);
 }

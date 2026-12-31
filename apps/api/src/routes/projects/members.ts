@@ -16,6 +16,7 @@ import {
   CannotRemoveLastOwnerError,
 } from "@asciidocollab/domain";
 import { getAuthenticatedUserId } from "../../plugins/require-auth";
+import { requireProjectMembership } from "../../lib/git-write-lock";
 import { requestContextFrom } from "../../lib/request-context";
 import { requestLogger } from "../../lib/request-logger";
 
@@ -51,11 +52,8 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
     const sessionUserId = getAuthenticatedUserId(request);
 
     try {
-      const callerMembership = await request.server.repos.projectMember.findByCompositeKey(
-        ProjectId.create(id),
-        UserId.create(sessionUserId),
-      );
-      if (!callerMembership) {
+      const membership = await requireProjectMembership(request, UserId.create(sessionUserId), ProjectId.create(id));
+      if (!membership.success) {
         return reply.status(403).send({ error: { code: "FORBIDDEN", message: "Not a member of this project" } });
       }
 
@@ -121,6 +119,7 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
       request.server.repos.user,
       request.server.repos.projectMember,
       request.server.repos.auditLog,
+      requestLogger(request),
     );
 
     const result = await useCase.execute(
@@ -128,6 +127,7 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
       ProjectId.create(id),
       Email.create(email),
       Role.create(role),
+      requestContextFrom(request),
     );
 
     if (!result.success) {
