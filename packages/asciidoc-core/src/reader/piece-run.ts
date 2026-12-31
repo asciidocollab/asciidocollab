@@ -101,61 +101,118 @@ export interface EndOfRun<Reason> {
   readonly linesRead: number;
 }
 
+/** Which of its places a piece keeps the values of, by what was used of the limits above it and at its end. */
+function valuesKept(above: Spent, below: Spent): Piece['keepsValues'] {
+  if (keepsValues(below)) return 'all';
+  return keepsValues(above) ? 'some' : 'none';
+}
+
+/** Goes on in a document and cuts what it reads into pieces. */
+class PieceCutter<Reason> {
+  private readonly run: ReadingRun;
+  private readonly leastLines: number;
+  /** Where the piece starts that is read. */
+  private above: Mark | null;
+  private asked: AskedInclude[] = [];
+  private looked = new Set<string>();
+  private spentAbove: Spent;
+  private linesAbove = 0;
+  private reason: EndOfRun<Reason>['reason'] = 'end';
+
+  constructor(
+    private readonly text: DocumentText,
+    private readonly options: ReadOptions,
+    private readonly settings: PieceRunOptions<Reason>,
+  ) {
+    const { start, spent, pace = new Pace(), starts, ahead } = settings;
+    this.above = start;
+    this.spentAbove = { ...spent };
+    this.leastLines = isAlone(options) ? LINES_IN_PIECE_ALONE : LINES_IN_PIECE;
+    const resolveInclude: IncludeResolver = (...question) => this.resolve(question);
+    const look = (name: string): void => {
+      this.looked.add(name);
+    };
+    this.run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look, starts });
+  }
+
+  *read(): Generator<void, EndOfRun<Reason>> {
+    const { spent, isWhole } = this.settings;
+    const searchedBefore = spent.searched;
+    const attributes = yield* this.run.read(isWhole ? undefined : (state) => this.isEnd(state));
+    // Where it has only come to that behind the last place, too.
+    if (this.includesItself) this.reason = 'itself';
+    else if (this.reason === 'end') this.cut(null);
+    const { reason } = this;
+    const mark = reason === 'end' || reason === 'itself' ? null : this.above;
+    const linesSearched = Math.floor((spent.searched - searchedBefore) / CHARACTERS_SEARCHED_AS_LINE);
+    return { reason, mark, attributes, linesRead: this.run.source.linesTaken + linesSearched };
+  }
+
+  private resolve(question: AskedInclude['question']): IncludeAnswer {
+    const answer = this.options.resolveInclude?.(...question) ?? 'unavailable';
+    this.asked.push({ question, answer });
+    return answer;
+  }
+
+  private get includesItself(): boolean {
+    return !this.settings.isWhole && this.run.timesOf(this.text.file) > 0;
+  }
+
+  private isEnd(state: BodyState): boolean {
+    const found = this.reasonAt(state);
+    this.reason = found ?? this.reason;
+    return found !== null;
+  }
+
+  /** Why to stop between two blocks, or null to go on. The piece above ends here in both cases if it is long enough. */
+  private reasonAt(state: BodyState): EndOfRun<Reason>['reason'] | null {
+    if (this.includesItself) return 'itself';
+    const { place, source } = this.run;
+    if (place === null || source.linesTaken === 0) return null;
+    let made: Mark | null = null;
+    const mark = (): Mark => (made ??= this.run.markAt(place, state, this.above));
+    const reason = this.settings.stopAt(place, mark, (file) => this.run.timesOf(file));
+    if (reason === null && source.linesTaken - this.linesAbove < this.leastLines) return null;
+    this.cut(mark());
+    return reason;
+  }
+
+  /** Ends a piece, below which the next one starts. */
+  private cut(next: Mark | null): void {
+    const { recorder, source } = this.run;
+    const { spent, keep, add } = this.settings;
+    const found = keep(recorder.takePart(next?.files ?? [], next?.regions));
+    // The first id stands in this very piece.
+    if (this.spentAbove.ids === 0) this.looked.delete(ASKED_FOR_ID.later);
+    const piece: Piece = {
+      start: this.above,
+      from: this.above?.from ?? 0,
+      to: next === null ? Infinity : Math.max(source.linesSeen, next.from + 1),
+      asked: this.asked,
+      looked: this.looked,
+      spent: differenceOf(spent, this.spentAbove),
+      keepsValues: valuesKept(this.spentAbove, spent),
+      found,
+    };
+    add(piece, next);
+    this.above = next;
+    this.asked = [];
+    this.looked = new Set();
+    this.spentAbove = { ...spent };
+    this.linesAbove = source.linesTaken;
+  }
+}
+
 /**
  * Reads on in a document from a place between two blocks, and cuts what it reads into pieces.
  *
  * @param text - The document.
  * @param options - What it is read with.
- * @param run - Where to start and to stop.
+ * @param settings - Where to start and to stop.
  * @returns Why and where it has stopped. Between two steps of some thousand lines something else may run.
  */
-export function* runOn<Reason>(text: DocumentText, options: ReadOptions, { start, spent, pace = new Pace(), starts, ahead, isWhole, keep, stopAt, add }: PieceRunOptions<Reason>): Generator<void, EndOfRun<Reason>> {
-  const leastLines = isAlone(options) ? LINES_IN_PIECE_ALONE : LINES_IN_PIECE;
-  let above = start;
-  let asked: AskedInclude[] = [];
-  let looked = new Set<string>();
-  const searchedBefore = spent.searched;
-  let spentAbove = { ...spent };
-  let linesAbove = 0;
-  let reason: EndOfRun<Reason>['reason'] = 'end';
-  const resolveInclude: IncludeResolver = (...question) => {
-    const answer = options.resolveInclude?.(...question) ?? 'unavailable';
-    asked.push({ question, answer });
-    return answer;
-  };
-  const run = new ReadingRun(text, { ...options, resolveInclude }, { mark: start, spent, pace, ahead, look: (name) => looked.add(name), starts });
-  const cut = (next: Mark | null): void => {
-    const found = keep(run.recorder.takePart(next?.files ?? [], next?.regions));
-    // The first id stands in this very piece.
-    if (spentAbove.ids === 0) looked.delete(ASKED_FOR_ID.later);
-    add({ start: above, from: above?.from ?? 0, to: next === null ? Infinity : Math.max(run.source.linesSeen, next.from + 1), asked, looked, spent: differenceOf(spent, spentAbove), keepsValues: keepsValues(spent) ? 'all' : (keepsValues(spentAbove) ? 'some' : 'none'), found }, next);
-    above = next;
-    asked = [];
-    looked = new Set();
-    spentAbove = { ...spent };
-    linesAbove = run.source.linesTaken;
-  };
-  const includesItself = (): boolean => !isWhole && run.timesOf(text.file) > 0;
-  const reasonAt = (state: BodyState): EndOfRun<Reason>['reason'] | null => {
-    if (includesItself()) return 'itself';
-    const { place } = run;
-    if (place === null || run.source.linesTaken === 0) return null;
-    let made: Mark | null = null;
-    const mark = (): Mark => (made ??= run.markAt(place, state, above));
-    const asked = stopAt(place, mark, (file) => run.timesOf(file));
-    if (asked === null && run.source.linesTaken - linesAbove < leastLines) return null;
-    cut(mark());
-    return asked;
-  };
-  const isEnd = (state: BodyState): boolean => {
-    const found = reasonAt(state);
-    reason = found ?? reason;
-    return found !== null;
-  };
-  const attributes = yield* run.read(isWhole ? undefined : isEnd);
-  // Where it has only come to that behind the last place, too.
-  if (includesItself()) reason = 'itself';
-  else if (reason === 'end') cut(null);
-  const linesSearched = Math.floor((spent.searched - searchedBefore) / CHARACTERS_SEARCHED_AS_LINE);
-  return { reason, mark: reason === 'end' || reason === 'itself' ? null : above, attributes, linesRead: run.source.linesTaken + linesSearched };
-}
+export const runOn = <Reason>(
+  text: DocumentText,
+  options: ReadOptions,
+  settings: PieceRunOptions<Reason>,
+): Generator<void, EndOfRun<Reason>> => new PieceCutter(text, options, settings).read();
