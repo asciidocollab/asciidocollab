@@ -146,7 +146,8 @@ export class PrismaFileNodeRepository implements FileNodeRepository {
         if (before === null) return null;
         if (parentId !== null && parentId !== before.parentId) {
           const parent = await transaction.fileNode.findUnique({ where: { id: parentId }, select: { path: true } });
-          if (parent === null || !fileNode.path.value.startsWith(parent.path === '/' ? '/' : `${parent.path}/`)) return null;
+          // Its path stays as read here: whatever changes it waits for this turn.
+          if (parent === null || fileNode.path.value !== `${parent.path === '/' ? '' : parent.path}/${fileNode.name}`) return null;
         }
         await transaction.fileNode.update({ where: { id }, data: toPersistenceFileNode(fileNode) });
         const below: { path: string; type: string }[] = [];

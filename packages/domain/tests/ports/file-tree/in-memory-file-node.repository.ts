@@ -79,7 +79,12 @@ export class InMemoryFileNodeRepository implements FileNodeRepository {
     previousPath: FilePath,
     moveFiles: (newPaths: readonly FilePath[]) => Promise<Result<void, FileConflictError>>,
   ): Promise<Result<void, FileConflictError> | null> {
-    if (!this.storage.get(fileNode.id.value)?.path.equals(previousPath)) return null;
+    const before = this.storage.get(fileNode.id.value);
+    if (!before?.path.equals(previousPath)) return null;
+    if (fileNode.parentId && !before.parentId?.equals(fileNode.parentId)) {
+      const parent = this.storage.get(fileNode.parentId.value);
+      if (parent === undefined || fileNode.path.value !== `${parent.path.value === '/' ? '' : parent.path.value}/${fileNode.name}`) return null;
+    }
     const below = fileNode.type.value === 'folder' ? `${previousPath.value}/` : null;
     const moved = [...this.storage.values()]
       .filter((node) => below !== null && node.projectId.value === fileNode.projectId.value && node.path.value.startsWith(below))

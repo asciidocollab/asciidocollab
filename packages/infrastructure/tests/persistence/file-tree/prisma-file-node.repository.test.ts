@@ -32,8 +32,8 @@ function folderAt(folder: FileNode, path: string): FileNode {
 }
 
 /** A new file for a folder. */
-function nodeIn(folder: FileNode, name: string): FileNode {
-  return createTestFileNode(folder.projectId, { parentId: folder.id, name, path: createPath(`${folder.path.value}/${name}`) });
+function nodeIn(folder: FileNode, name: string, type = FileNodeType.create('file')): FileNode {
+  return createTestFileNode(folder.projectId, { parentId: folder.id, name, type, path: createPath(`${folder.path.value}/${name}`) });
 }
 
 describe('PrismaFileNodeRepository', () => {
@@ -227,6 +227,22 @@ describe('PrismaFileNodeRepository', () => {
 
     expect(move).not.toHaveBeenCalled();
     expect(await pathsOf(folder, file)).toEqual(['/b', undefined]);
+  });
+
+  it('relocates nothing into a folder that is further up by now', async () => {
+    const { project, folder, file } = await setupFolderWithFile();
+    const target = nodeIn(folder, 'to', FileNodeType.create('folder'));
+    const other = nodeIn(folder, 'y.adoc');
+    for (const node of [target, other]) await repo.save(node);
+    await repo.relocate(folderAt(folder, '/b'), folder.path, filesMove);
+    await repo.relocate(new FileNode(target.id, project.id, null, 'a', target.type, createPath('/a')), createPath('/b/to'), filesMove);
+    const move = jest.fn(filesMove);
+
+    const intoTarget = new FileNode(other.id, project.id, target.id, 'y.adoc', other.type, createPath('/a/to/y.adoc'));
+    expect(await repo.relocate(intoTarget, createPath('/b/y.adoc'), move)).toBeNull();
+
+    expect(move).not.toHaveBeenCalled();
+    expect(await pathsOf(folder, file, target, other)).toEqual(['/b', '/b/x.adoc', '/a', '/b/y.adoc']);
   });
 
   describe('work on a file in its place', () => {
