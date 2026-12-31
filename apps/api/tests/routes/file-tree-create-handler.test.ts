@@ -243,6 +243,15 @@ describe('POST /projects/:projectId/files — file creation', () => {
     expect(body.error.code).toBe('NOT_FOUND');
   });
 
+  test.each(['file', 'folder'])('returns 404 for a new %s in a folder of another project', async (type) => {
+    const app = buildTestServer({ findByIdResult: { ...parentFolderNode, projectId: { value: PARENT_ID } } });
+    const response = await app.inject({ method: 'POST', url: POST_URL, payload: { type, parentId: PARENT_ID, name: 'doc.adoc' } });
+    expect(response.statusCode).toBe(404);
+    expect(app.stores.fileStore.createExclusive).not.toHaveBeenCalled();
+    expect(app.stores.fileStore.createDirectory).not.toHaveBeenCalled();
+    expect(app.repos.fileNode.save).not.toHaveBeenCalled();
+  });
+
   test('returns 409 when file already exists (store conflict)', async () => {
     const app = buildTestServer({ fileConflict: true });
     const response = await app.inject({

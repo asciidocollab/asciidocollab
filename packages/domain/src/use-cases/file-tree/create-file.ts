@@ -88,7 +88,7 @@ export class CreateFileUseCase {
     }
 
     const parent = await this.fileNodeRepo.findById(parentId);
-    if (!parent || parent.type.value !== 'folder' || !isStillAt(parent, folderPath)) {
+    if (!parent || parent.type.value !== 'folder' || parent.projectId.value !== projectId.value || !isStillAt(parent, folderPath)) {
       return { success: false, error: new FileNodeNotFoundError(parentId.value) };
     }
 

@@ -19,7 +19,7 @@ import {
   AUDIT_AGENT_FILE_MOVED,
   AUDIT_FILE_CREATED,
 } from '../../../src/audit-actions';
-import { GRANT, NOW, PROJECT, USER, uuid } from './agent-read-world';
+import { GRANT, NOW, OTHER_PROJECT, PROJECT, USER, uuid } from './agent-read-world';
 import { fileWorld, UPLOAD_LIMIT, type FileWorld } from './agent-file-world';
 
 const REQUEST = { principal: { grantId: GRANT } };
@@ -460,6 +460,16 @@ describe('MoveAgentFile', () => {
     const file = await world.textFile(PROJECT, 'draft.adoc', 'text', 800);
     expect(await reasonOf(move(world, file, 'final.adoc', revokeWhileCharging(world, { deleteMove: 'NEVER' })))).toBe('project_switch');
     expect(await world.nodeAt('draft.adoc')).toBeDefined();
+  });
+});
+
+describe('a file of another project', () => {
+  it('is answered as a missing one, whether an agent wants to move or to delete it', async () => {
+    const world = await fileWorld();
+    const file = await world.textFile(OTHER_PROJECT, 'draft.adoc', 'text', 800);
+    expect(await reasonOf(move(world, file, 'final.adoc'))).toBe('not_in_grant');
+    expect(await reasonOf(remove(world, file))).toBe('not_in_grant');
+    expect(await world.fileNodes.findById(file)).not.toBeNull();
   });
 });
 

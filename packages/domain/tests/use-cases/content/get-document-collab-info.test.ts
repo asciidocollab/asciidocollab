@@ -104,6 +104,13 @@ describe('GetDocumentCollabInfoUseCase', () => {
     }
   });
 
+  it('returns FileNodeNotFoundError for a file of a different project', async () => {
+    const otherProjectId = ProjectId.create('ee0e8400-e29b-41d4-a716-446655440099');
+    await projectMemberRepo.addMember(new ProjectMember(otherProjectId, editorId, Role.create('editor')));
+    const result = await useCase.execute(editorId, otherProjectId, fileNodeId);
+    expect(result.success ? null : result.error).toBeInstanceOf(FileNodeNotFoundError);
+  });
+
   it('returns FileNodeNotFoundError for an unknown node', async () => {
     const unknownId = FileNodeId.create('ff0e8400-e29b-41d4-a716-446655440099');
     const result = await useCase.execute(editorId, projectId, unknownId);
