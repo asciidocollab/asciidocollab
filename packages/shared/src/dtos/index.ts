@@ -3,7 +3,7 @@ export type { CreateProjectDto, CreateProjectResultDto } from './create-project.
 export type { CloneProjectDto } from './clone-project.dto';
 export type { RenameFileDto, RenameFileResultDto } from './rename-file.dto';
 export type { DeleteFileDto } from './delete-file.dto';
-export type { InviteUserDto } from './invite-user.dto';
+export type { AddMemberDto } from './add-member.dto';
 export type { RemoveMemberDto } from './remove-member.dto';
 export type { ChangeMemberRoleDto } from './change-member-role.dto';
 export type { GetProjectTreeDto, FileTreeNodeDto, GetProjectTreeResultDto } from './get-project-tree.dto';

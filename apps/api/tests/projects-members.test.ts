@@ -71,6 +71,11 @@ describe('Project Members', () => {
     return cookie ? `${cookie.name}=${cookie.value}` : '';
   }
 
+  async function idOf(email: string): Promise<string> {
+    const user = await testContext.client.user.findUniqueOrThrow({ where: { email } });
+    return user.id;
+  }
+
   async function createProject(cookie: string, name: string): Promise<string> {
     const response = await app.inject({
       method: 'POST',
@@ -135,7 +140,7 @@ describe('Project Members', () => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/projects/some-id/members',
-        payload: { email: 'someone@example.com', role: 'viewer' },
+        payload: { userId: randomUUID(), role: 'viewer' },
       });
       expect(response.statusCode).toBe(401);
       expect(response.json().error.code).toBe('UNAUTHORIZED');
@@ -154,7 +159,7 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: memberEmail, role: 'viewer' },
+        payload: { userId: await idOf(memberEmail), role: 'viewer' },
       });
 
       expect(response.statusCode).toBe(201);
@@ -188,7 +193,7 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: `nonexistent-${ts}@example.com`, role: 'viewer' },
+        payload: { userId: randomUUID(), role: 'viewer' },
       });
 
       expect(response.statusCode).toBe(404);
@@ -209,14 +214,14 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: viewerEmail, role: 'viewer' },
+        payload: { userId: await idOf(viewerEmail), role: 'viewer' },
       });
 
       const response = await app.inject({
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: viewerCookie },
-        payload: { email: targetEmail, role: 'viewer' },
+        payload: { userId: await idOf(targetEmail), role: 'viewer' },
       });
 
       expect(response.statusCode).toBe(403);
@@ -235,7 +240,7 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: memberEmail, role: 'editor' },
+        payload: { userId: await idOf(memberEmail), role: 'editor' },
       });
 
       const listResponse = await app.inject({
@@ -279,7 +284,7 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: memberEmail, role: 'viewer' },
+        payload: { userId: await idOf(memberEmail), role: 'viewer' },
       });
       const memberId = inviteResponse.json().data.userId;
 
@@ -319,7 +324,7 @@ describe('Project Members', () => {
         method: 'POST',
         url: `/api/projects/${projectId}/members`,
         headers: { cookie: adminCookie },
-        payload: { email: memberEmail, role: 'viewer' },
+        payload: { userId: await idOf(memberEmail), role: 'viewer' },
       });
       const memberId = inviteResponse.json().data.userId;
 

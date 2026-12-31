@@ -16,7 +16,7 @@ image::collaboration-together.webp["Two other people's cursors and a selection i
 
 == Decide who can change what
 
-Add people to a project by name or email and choose a role for each one.
+Add people to a project by name or full email address and choose a role for each one.
 
 Viewer:: Reads the documents, the preview and the comments.
 Editor:: Writes, comments, and works with Git.

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { User, UserId, Email, Timestamps, UserRepository, ProjectId } from '@asciidocollab/domain';
-import type { RegistrationMethod, SaveChangesOptions } from '@asciidocollab/domain';
+import { User, UserId, Email, Timestamps, UserRepository, USER_SEARCH_MAX_RESULTS } from '@asciidocollab/domain';
+import type { RegistrationMethod, SaveChangesOptions, UserSearchFilter } from '@asciidocollab/domain';
 
 /**
  * Prisma-backed implementation of the `UserRepository` interface.
@@ -97,23 +97,25 @@ export class PrismaUserRepository implements UserRepository {
     return this.prisma.user.count({ where: { isAdmin: true } });
   }
 
-  /** Searches users by display name or email, optionally excluding members of a given project. */
-  async search(query: string, excludeProjectId?: ProjectId): Promise<User[]> {
+  /**
+   * Finds users by a part of their display name, in any case. Prisma hands the text to `ILIKE` as it is, so the
+   * characters that mean something there are escaped.
+   *
+   * @param part - What the name has to contain.
+   * @param filter - Which of them to leave out.
+   * @param filter.notInProject - Its members are not found.
+   * @param filter.verifiedOnly - True to leave out everybody whose address is not verified.
+   * @returns The first of them by name.
+   */
+  async searchByName(part: string, { notInProject, verifiedOnly }: UserSearchFilter): Promise<User[]> {
     const records = await this.prisma.user.findMany({
       where: {
-        OR: [
-          { displayName: { contains: query, mode: 'insensitive' } },
-          { email: { contains: query, mode: 'insensitive' } },
-        ],
-        ...(excludeProjectId
-          ? {
-              NOT: {
-                memberships: { some: { projectId: excludeProjectId.value } },
-              },
-            }
-          : {}),
+        displayName: { contains: part.replaceAll(/[\\%_]/g, String.raw`\$&`), mode: 'insensitive' },
+        memberships: { none: { projectId: notInProject.value } },
+        ...(verifiedOnly ? { emailVerified: true } : {}),
       },
-      take: 10,
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+      take: USER_SEARCH_MAX_RESULTS,
     });
     return records.map(toDomainUser);
   }

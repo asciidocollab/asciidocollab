@@ -16,7 +16,47 @@
 #
 # A Next.js page under one of these prefixes is unreachable, because the request
 # goes to the service above. Check this list when adding a top-level page.
+
+# How a log line is written. The addresses in it keep their query, without the values
+# that are a secret or a personal detail: the ones the api blanks in its own log
+# (apps/api/src/lib/log-redaction.ts). The page that sent the request can have them in
+# its address too.
+(without_sensitive_values) {
+	format filter {
+		wrap {args[0]}
+		fields {
+			request>uri query {
+				import sensitive_parameters
+			}
+			request>headers>Referer query {
+				import sensitive_parameters
+			}
+		}
+	}
+}
+(sensitive_parameters) {
+	replace password REDACTED
+	replace currentPassword REDACTED
+	replace newPassword REDACTED
+	replace token REDACTED
+	replace email REDACTED
+	replace accountUsername REDACTED
+	replace requestId REDACTED
+	replace q REDACTED
+	replace refresh_token REDACTED
+	replace access_token REDACTED
+	replace code REDACTED
+	replace code_verifier REDACTED
+	replace client_secret REDACTED
+}
+
 {
+	# Everything but the requests that were answered as usual. A request whose service
+	# could not be reached is written here, with its address.
+	log default {
+		import without_sensitive_values json
+	}
+
 	# A browser that connects to a bare IP address sends no SNI. Without this, Caddy
 	# finds no matching site and aborts the handshake, so IP and LAN deployments
 	# do not work.
@@ -196,6 +236,6 @@
 	# Authorization, and the log would then hold working ones.
 	log {
 		output stdout
-		format console
+		import without_sensitive_values console
 	}
 }

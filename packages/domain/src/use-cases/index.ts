@@ -2,7 +2,10 @@
 export { CreateProjectUseCase } from './project/create-project';
 export { RenameFileUseCase } from './file-tree/rename-file';
 export { DeleteFileUseCase } from './file-tree/delete-file';
-export { InviteUserUseCase } from './auth/invite-user';
+export { AddMemberUseCase } from './members/add-member';
+export type { AddMemberInput } from './members/add-member';
+export { FindUsersToAddUseCase } from './members/find-users-to-add';
+export type { FindUsersToAddInput } from './members/find-users-to-add';
 export { RemoveMemberUseCase } from './members/remove-member';
 export { ChangeMemberRoleUseCase } from './members/change-member-role';
 export { GetProjectTreeUseCase } from './file-tree/get-project-tree';

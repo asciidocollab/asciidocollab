@@ -1,7 +1,8 @@
 /** @file Barrel re-exports for all domain port interfaces. */
 
 // user/
-export type { SaveChangesOptions, UserRepository } from './user/user.repository';
+export { USER_SEARCH_MAX_RESULTS } from './user/user.repository';
+export type { SaveChangesOptions, UserRepository, UserSearchFilter } from './user/user.repository';
 export type { SessionRepository } from './user/session.repository';
 export type { KeyBindingRepository } from './user/key-binding.repository';
 export type { UserInvitationRepository } from './user/user-invitation.repository';

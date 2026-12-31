@@ -21,3 +21,11 @@ The first release.
 that people ignored in such a version are shown again, once. People who never confirmed their email address cannot sign
 in until they do; the sign-in page sends them a new link, or you can
 [turn this off](CONFIGURATION.md#verifying-email-addresses).
+
+An owner adds people to a project by any part of their name or by their whole email address; part of an address no
+longer finds anybody, and the search shows addresses shortened. People who still have to confirm their address cannot be
+added until they do. A program that adds members over the web API now sends the person's `userId` instead of an email
+address, and names the project when it searches. How often one person may search for people, add them, and report a
+refused administration page is limited; [the limits can be changed](CONFIGURATION.md#limits-per-person). The audit log
+takes at most 60 refused requests of one person a minute, and the API's log says how many more there were. The logs of
+the API and of Caddy no longer show what somebody searched for.

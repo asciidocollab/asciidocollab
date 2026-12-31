@@ -20,7 +20,7 @@ import { CreateProjectDto, CreateProjectResultDto } from '../../src/dtos/create-
 import { RenameFileDto, RenameFileResultDto } from '../../src/dtos/rename-file.dto';
 import { CloneProjectDto } from '../../src/dtos/clone-project.dto';
 import { DeleteFileDto } from '../../src/dtos/delete-file.dto';
-import { InviteUserDto } from '../../src/dtos/invite-user.dto';
+import { AddMemberDto } from '../../src/dtos/add-member.dto';
 import { RemoveMemberDto } from '../../src/dtos/remove-member.dto';
 import { ChangeMemberRoleDto } from '../../src/dtos/change-member-role.dto';
 import { GetProjectTreeDto, FileTreeNodeDto, GetProjectTreeResultDto } from '../../src/dtos/get-project-tree.dto';
@@ -86,15 +86,10 @@ describe('DeleteFile DTO', () => {
   });
 });
 
-describe('InviteUser DTO', () => {
-  test('InviteUserDto shape', () => {
-    const dto: InviteUserDto = {
-      actorId: '550e8400-e29b-41d4-a716-446655440000',
-      projectId: '550e8400-e29b-41d4-a716-446655440001',
-      email: 'user@example.com',
-      role: 'editor',
-    };
-    expect(dto.email).toBe('user@example.com');
+describe('AddMember DTO', () => {
+  test('AddMemberDto shape', () => {
+    const dto: AddMemberDto = { userId: '550e8400-e29b-41d4-a716-446655440000', role: 'editor' };
+    expect(dto.userId).toBe('550e8400-e29b-41d4-a716-446655440000');
     expect(dto.role).toBe('editor');
   });
 });

@@ -2,11 +2,12 @@ import { User } from '../../../src/entities/user';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Email } from '../../../src/value-objects/identity/email';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
-import { SaveChangesOptions, UserRepository } from '../../../src/ports/user/user.repository';
+import { SaveChangesOptions, USER_SEARCH_MAX_RESULTS, UserRepository, UserSearchFilter } from '../../../src/ports/user/user.repository';
 
 /** In-memory implementation of UserRepository for use in tests. */
 export class InMemoryUserRepository implements UserRepository {
   private readonly storage = new Map<string, User>();
+  private readonly memberships = new Set<string>();
 
   /** Returns the user with the given ID, or null if not found. */
   async findById(id: UserId): Promise<User | null> {
@@ -69,15 +70,19 @@ export class InMemoryUserRepository implements UserRepository {
     return this.storage.size > 0;
   }
 
-  async search(query: string, _excludeProjectId?: ProjectId): Promise<User[]> {
-    const lower = query.toLowerCase();
+  /** Finds users by part of their name; the members of a project are those {@link putInProject} was told of. */
+  async searchByName(part: string, { notInProject, verifiedOnly }: UserSearchFilter): Promise<User[]> {
+    const lower = part.toLowerCase();
     return [...this.storage.values()]
-      .filter(
-        (u) =>
-          u.displayName.toLowerCase().includes(lower) ||
-          u.email.value.toLowerCase().includes(lower),
-      )
-      .slice(0, 10);
+      .filter((user) => user.displayName.toLowerCase().includes(lower))
+      .filter((user) => (user.emailVerified || !verifiedOnly) && !this.memberships.has(`${notInProject.value} ${user.id.value}`))
+      .toSorted((a, b) => a.displayName.localeCompare(b.displayName))
+      .slice(0, USER_SEARCH_MAX_RESULTS);
+  }
+
+  /** Tells the search by name that a user is a member of a project, which a database reads from its own table. */
+  putInProject(projectId: ProjectId, userId: UserId): void {
+    this.memberships.add(`${projectId.value} ${userId.value}`);
   }
 
   async findAll(): Promise<User[]> {

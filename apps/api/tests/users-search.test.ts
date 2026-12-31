@@ -17,6 +17,7 @@ describe('GET /api/users/search', () => {
   let passwordHash: string;
   let sessionCookie: string;
   let projectId: string;
+  const findableId = randomUUID();
 
   beforeAll(async () => {
     setupTestEnvironment();
@@ -47,10 +48,9 @@ describe('GET /api/users/search', () => {
     });
     projectId = projectResponse.json().data.id;
 
-    const userId = randomUUID();
     await testContext.client.user.create({
       data: {
-        id: userId, email: 'searchable@example.com',
+        id: findableId, email: 'searchable@example.com',
         displayName: 'Findable User', passwordHash,
         passwordHistory: [], samlSubject: null, mfaSecret: null,
         createdAt: new Date(), updatedAt: new Date(),
@@ -63,59 +63,52 @@ describe('GET /api/users/search', () => {
     await stopTestContainer(testContext);
   });
 
+  function search(query: Record<string, string>) {
+    return app.inject({ method: 'GET', url: '/api/users/search', query, headers: { cookie: sessionCookie } });
+  }
+
   test('returns 401 without session', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/users/search?q=find' });
+    const response = await app.inject({ method: 'GET', url: '/api/users/search', query: { q: 'find', projectId } });
     expect(response.statusCode).toBe(401);
   });
 
-  test('returns 400 when q is missing', async () => {
-    const response = await app.inject({
-      method: 'GET', url: '/api/users/search',
-      headers: { cookie: sessionCookie },
-    });
-    expect(response.statusCode).toBe(400);
-  });
-
-  test('returns 400 when q is too short (1 char)', async () => {
-    const response = await app.inject({
-      method: 'GET', url: '/api/users/search?q=a',
-      headers: { cookie: sessionCookie },
-    });
-    expect(response.statusCode).toBe(400);
-  });
-
-  test('returns matching users by display name', async () => {
-    const response = await app.inject({
-      method: 'GET', url: '/api/users/search?q=Findable',
-      headers: { cookie: sessionCookie },
-    });
+  test('finds somebody by any part of their name, with a shortened address', async () => {
+    const response = await search({ q: 'dable', projectId });
     expect(response.statusCode).toBe(200);
-    const { users } = response.json().data;
-    expect(users.some((u: { displayName: string }) => u.displayName === 'Findable User')).toBe(true);
+    expect(response.json()).toEqual({
+      data: { users: [{ userId: findableId, displayName: 'Findable User', maskedEmail: 's•••@example.com' }] },
+    });
   });
 
-  test('excludes members of excludeProjectId', async () => {
-    await app.inject({
+  test('finds somebody by their whole address, and by no part of it', async () => {
+    const whole = await search({ q: 'Searchable@example.com', projectId });
+    expect(whole.json().data.users).toMatchObject([{ userId: findableId }]);
+    const part = await search({ q: 'searchable@exam', projectId });
+    expect(part.json().data.users).toEqual([]);
+    const domain = await search({ q: 'example', projectId });
+    expect(domain.json().data.users).toEqual([]);
+  });
+
+  test('leaves out the members of the project, however they are searched for', async () => {
+    const added = await app.inject({
       method: 'POST', url: `/api/projects/${projectId}/members`,
       headers: { cookie: sessionCookie },
-      payload: { email: 'searchable@example.com', role: 'viewer' },
+      payload: { userId: findableId, role: 'viewer' },
     });
+    expect(added.statusCode).toBe(201);
 
-    const response = await app.inject({
-      method: 'GET', url: `/api/users/search?q=Findable&excludeProjectId=${projectId}`,
-      headers: { cookie: sessionCookie },
-    });
-    expect(response.statusCode).toBe(200);
-    const { users } = response.json().data;
-    expect(users.some((u: { email: string }) => u.email === 'searchable@example.com')).toBe(false);
+    const byName = await search({ q: 'Findable', projectId });
+    expect(byName.json().data.users).toEqual([]);
+    const byAddress = await search({ q: 'searchable@example.com', projectId });
+    expect(byAddress.json().data.users).toEqual([]);
   });
 
-  test('returns at most 10 results', async () => {
-    const response = await app.inject({
-      method: 'GET', url: '/api/users/search?q=example',
-      headers: { cookie: sessionCookie },
+  test("refuses to search for a project of somebody else's", async () => {
+    const other = await testContext.client.project.create({
+      data: { id: randomUUID(), name: 'Of somebody else', createdAt: new Date(), updatedAt: new Date() },
     });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().data.users.length).toBeLessThanOrEqual(10);
+    const response = await search({ q: 'Findable', projectId: other.id });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('FORBIDDEN');
   });
 });

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
-import { signIn, createProject, cleanupProject } from './helpers/test-project';
+import { addMemberByAddress, signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, openProject, openFile, getEditorText, editorContent } from './helpers/editor';
 
 // Project-wide find/replace (feature 037): search across open + dormant files, replace on an open
@@ -8,16 +8,11 @@ import { createAdocFile, openProject, openFile, getEditorText, editorContent } f
 // exclude, an audit entry, and per-file undo. Requires apps/api AND apps/collab running (the
 // structured apply routes through the collaboration server's Yjs source of truth).
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
-
 async function inviteEditor(page: Page, projectId: string): Promise<{ email: string; password: string }> {
   const email = `fr-editor-${Date.now()}@example.com`;
   const password = 'EditorP@ssw0rd123!';
   await createInvitedUser(page, email, password, 'FR Editor');
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role: 'editor' },
-  });
-  if (!response.ok()) throw new Error(`inviteEditor failed: ${response.status()} ${await response.text()}`);
+  await addMemberByAddress(page, projectId, email, 'editor');
   return { email, password };
 }
 

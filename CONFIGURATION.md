@@ -210,10 +210,18 @@ until then.
 These limits count each signed-in person on their own, wherever they connect from. Whoever asks more often gets HTTP 429
 until the window is over. Every value is a whole number from 1, and windows are in milliseconds.
 
-| Variable                                              | Default | What it limits                                                              |
-|-------------------------------------------------------|---------|-----------------------------------------------------------------------------|
-| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX`    | `30`    | Audit entries for opening administration pages without being an administrator |
-| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW` | `60000` | The window for it                                                           |
+| Variable                                              | Default   | What it limits                                                                |
+|-------------------------------------------------------|-----------|-------------------------------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_MAX`       | `30`      | Searches for people to add to a project                                       |
+| `ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_WINDOW`    | `60000`   | The window for them                                                           |
+| `ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_MAX`     | `60`      | People added to projects, refused attempts included                           |
+| `ASCIIDOCOLLAB_PROJECT_MEMBER_ADD_RATE_LIMIT_WINDOW`  | `3600000` | The window for them                                                           |
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX`    | `30`      | Audit entries for opening administration pages without being an administrator |
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW` | `60000`   | The window for them                                                           |
+
+An owner finds people to add by any part of their name, or by their whole email address. The results show the address
+shortened, such as `a•••@example.com`. Accounts whose address is still to be verified are neither found nor added, unless
+[verification is turned off](#verifying-email-addresses).
 
 ## PDF converter extensions
 

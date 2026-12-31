@@ -33,7 +33,7 @@ export function InviteMemberForm({ projectId, onSuccess }: InviteMemberFormPrope
 
     try {
       const response = await membersApi.invite(projectId, {
-        email: selectedUser.email,
+        userId: selectedUser.userId,
         role,
       });
       onSuccess?.(response.data);
@@ -58,7 +58,6 @@ export function InviteMemberForm({ projectId, onSuccess }: InviteMemberFormPrope
           projectId={projectId}
           value={selectedUser}
           onChange={setSelectedUser}
-          placeholder="Search by name or email…"
           disabled={loading}
         />
       </div>

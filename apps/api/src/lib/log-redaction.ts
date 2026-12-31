@@ -19,7 +19,8 @@ const AGENT_CREDENTIAL_FIELDS = [
 
 /**
  * Parameters that carry a secret or a personal detail, by name, in a body or a query string. The
- * consent page's request id stands in for an authorization request.
+ * consent page's request id stands in for an authorization request, and the text of a search (`q`) can be
+ * somebody's address or a passage of a document. `docker/Caddyfile` names the same parameters for the proxy's log.
  */
 const SENSITIVE_PARAMETERS: ReadonlySet<string> = new Set([
   'password',
@@ -29,6 +30,7 @@ const SENSITIVE_PARAMETERS: ReadonlySet<string> = new Set([
   'email',
   'accountUsername',
   'requestId',
+  'q',
   ...AGENT_CREDENTIAL_FIELDS,
 ]);
 

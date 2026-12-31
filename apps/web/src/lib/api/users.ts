@@ -1,27 +1,20 @@
 /**
  * User-directory API client (user search).
  */
+import type { UserSearchResultDto } from '@asciidocollab/shared';
 import { apiRequest } from '@/lib/api/transport';
 
-/** Represents a user returned from the user search endpoint. */
-export interface UserSearchResult {
-  /** Unique identifier of the user. */
-  userId: string;
-  /** Display name of the user. */
-  displayName: string;
-  /** Email address of the user. */
-  email: string;
-}
+/** Somebody an owner can add to their project, their address shortened. */
+export type UserSearchResult = UserSearchResultDto;
 
 export const usersApi = {
   async search(
     query: string,
-    excludeProjectId?: string,
+    projectId: string,
   ): Promise<{ /** Wrapper object containing the search results. */
-  data: { /** List of users matching the query. */
+  data: { /** People who can be added to the project. */
   users: UserSearchResult[] } }> {
-    const parameters = new URLSearchParams({ q: query });
-    if (excludeProjectId) parameters.set('excludeProjectId', excludeProjectId);
+    const parameters = new URLSearchParams({ q: query, projectId });
     return apiRequest(`/api/users/search?${parameters.toString()}`);
   },
 };

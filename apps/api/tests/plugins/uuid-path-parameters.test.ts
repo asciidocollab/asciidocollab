@@ -35,6 +35,7 @@ function serverWithTheRule(): FastifyInstance {
     auditLog: { save: jest.fn() },
   });
   decorateApp(app, 'agent', { endAgentGrant: { removeMember: jest.fn().mockResolvedValue([]) } });
+  decorateApp(app, 'config', { project: { memberAdd: { rateLimitMax: 100, rateLimitWindow: 60_000 } } });
   app.register(memberRoutes);
   app.get('/things/:projectId/files/:fileId', echoParameters);
   app.get('/things/:projectId/pdf-extensions/:extensionId', echoParameters);

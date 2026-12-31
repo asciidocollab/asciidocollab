@@ -37,6 +37,10 @@ async function buildTestServer(role: 'viewer' | null) {
     document: { findByFileNodeIds: jest.fn().mockResolvedValue([]) },
     auditLog: { save: saveAudit },
   });
+  decorateApp(app, 'config', {
+    auth: { emailVerification: { required: true } },
+    project: { memberAdd: { rateLimitMax: 100, rateLimitWindow: 60_000 } },
+  });
   await app.register(projectRoutes);
   await app.register(memberRoutes);
   await app.register(eventsRoutes);
@@ -45,7 +49,7 @@ async function buildTestServer(role: 'viewer' | null) {
   return { app, saveAudit };
 }
 
-const ADD_MEMBER = { method: 'POST', url: `/api/projects/${PROJECT_ID}/members`, payload: { email: 'new@example.com', role: 'viewer' } } as const;
+const ADD_MEMBER = { method: 'POST', url: `/api/projects/${PROJECT_ID}/members`, payload: { userId: '550e8400-e29b-41d4-a716-446655440009', role: 'viewer' } } as const;
 
 describe('a refused request to a project is recorded', () => {
   it.each([

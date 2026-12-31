@@ -167,7 +167,7 @@ test('collaboration', async ({ browser }) => {
 
   await ana.goto(`${url}/members`);
   await expect(ana.getByText('João').first()).toBeVisible();
-  const members = await around([ana.getByRole('heading', { name: 'Current Members' }), ana.getByRole('heading', { name: 'Manage Members' }), ana.getByRole('button', { name: /Remove/ }).last(), ana.getByRole('heading', { name: 'Invite Member' }), ana.getByPlaceholder('Search by name or email…')], 32);
+  const members = await around([ana.getByRole('heading', { name: 'Current Members' }), ana.getByRole('heading', { name: 'Manage Members' }), ana.getByRole('button', { name: /Remove/ }).last(), ana.getByRole('heading', { name: 'Invite Member' }), ana.getByPlaceholder('Search by name or full email address…')], 32);
   await shot(ana, 'collaboration-members', members);
 });
 

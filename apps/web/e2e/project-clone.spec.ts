@@ -8,6 +8,7 @@ import {
   logoutViaApi,
 } from './helpers/test-user';
 import {
+  addMemberByAddress,
   archiveProject,
   cleanupProject,
   createProject,
@@ -183,10 +184,7 @@ async function addMember(page: Page, projectId: string, role: 'editor' | 'viewer
   const email = `clone-${role}-${unique()}@example.com`;
   const password = 'MemberP@ssw0rd123!';
   await createInvitedUser(page, email, password, `Clone ${role}`);
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role },
-  });
-  expect(response.ok(), `adding a ${role} to ${projectId}`).toBe(true);
+  await addMemberByAddress(page, projectId, email, role);
   return { email, password };
 }
 

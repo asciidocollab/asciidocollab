@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { addMemberByAddress } from './test-project';
 import { createInvitedUser } from './test-user';
 
 /**
@@ -30,12 +31,7 @@ export async function addMemberToProject(
   const email = `${role}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
   const password = 'MemberP@ssw0rd123!';
   await createInvitedUser(page, email, password, `Review ${role}`);
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role },
-  });
-  if (!response.ok()) {
-    throw new Error(`addMemberToProject(${role}) failed: ${response.status()} ${await response.text()}`);
-  }
+  await addMemberByAddress(page, projectId, email, role);
   return { email, password };
 }
 

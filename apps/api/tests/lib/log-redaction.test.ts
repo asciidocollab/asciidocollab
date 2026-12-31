@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import Fastify from 'fastify';
 import pino from 'pino';
 import { API_LOG_REDACT_PATHS, API_LOG_SERIALIZERS } from '../../src/lib/log-redaction';
@@ -56,6 +58,7 @@ describe('API log redaction', () => {
     'token',
     'email',
     'password',
+    'q',
   ])('blanks %s in a logged request’s query string, keeping every other parameter', async (field) => {
     const lines: string[] = [];
     const app = await loggingServer(lines);
@@ -81,6 +84,13 @@ describe('API log redaction', () => {
     const logged = JSON.parse(lines[0]);
     expect(logged.req.body[field]).toBe('[Redacted]');
     expect(logged.req.body.grant_type).toBe('refresh_token');
+  });
+
+  it('blanks the same parameters as the log of the proxy in front of it', () => {
+    const caddyfile = readFileSync(path.join(__dirname, '../../../../docker/Caddyfile'), 'utf8');
+    const inProxy = [...caddyfile.matchAll(/^\treplace (\w+) REDACTED$/gm)].map(([, name]) => name);
+    const inApi = API_LOG_REDACT_PATHS.filter((path_) => path_.startsWith('req.body.')).map((path_) => path_.slice('req.body.'.length));
+    expect(inProxy.toSorted()).toEqual(inApi.toSorted());
   });
 
   it('blanks the consent page’s request id in a logged request body', () => {

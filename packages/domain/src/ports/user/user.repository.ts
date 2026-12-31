@@ -9,6 +9,17 @@ export interface SaveChangesOptions {
   readonly samePassword?: boolean;
 }
 
+/** Most users one search returns. */
+export const USER_SEARCH_MAX_RESULTS = 10;
+
+/** Whom a search by name leaves out. */
+export interface UserSearchFilter {
+  /** Its members are not found. */
+  readonly notInProject: ProjectId;
+  /** True to leave out everybody whose address is not verified. */
+  readonly verifiedOnly: boolean;
+}
+
 /**
  * Repository interface for managing User persistence.
  * Handles storage and retrieval of User entities by their identifiers.
@@ -61,14 +72,13 @@ export interface UserRepository {
   hasAny(): Promise<boolean>;
 
   /**
-   * Searches users by display name or email (case-insensitive), optionally excluding
-   * members of a given project.
+   * Finds users by a part of their display name, in any case. Every character of it stands for itself.
    *
-   * @param query - The search string matched against displayName and email.
-   * @param excludeProjectId - When provided, users already in this project are excluded.
-   * @returns Up to 10 matching users.
+   * @param part - What the name has to contain.
+   * @param filter - Which of them to leave out.
+   * @returns At most {@link USER_SEARCH_MAX_RESULTS} of them, in the order of their names.
    */
-  search(query: string, excludeProjectId?: ProjectId): Promise<User[]>;
+  searchByName(part: string, filter: UserSearchFilter): Promise<User[]>;
 
   /**
    * Returns all users in the system.

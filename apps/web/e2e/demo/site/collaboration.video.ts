@@ -43,7 +43,7 @@ test('collaboration', async ({ browser }) => {
 
   const invite = async (name: string, role: string): Promise<void> => {
     const { page } = ana;
-    await ana.click(page.getByPlaceholder('Search by name or email…'));
+    await ana.click(page.getByPlaceholder('Search by name or full email address…'));
     await ana.type(name.slice(0, 4));
     await ana.click(page.getByRole('button', { name: new RegExp(name) }).or(page.getByRole('option', { name: new RegExp(name) })).last());
     await ana.click(page.getByRole('combobox', { name: 'Role *' }));

@@ -1,22 +1,15 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
-import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
+import { addMemberByAddress, signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 
 // A late joiner receives the full current document state
 // from Yjs sync (no manual reload) within ~2s. Requires apps/api AND apps/collab.
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 async function createEditorInProject(page: Page, projectId: string): Promise<{ email: string; password: string }> {
   const email = `late-editor-${Date.now()}@example.com`;
   const password = 'EditorP@ssw0rd123!';
   await createInvitedUser(page, email, password, 'Late Editor');
-  const response = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email, role: 'editor' },
-  });
-  if (!response.ok()) {
-    throw new Error(`createEditorInProject failed: ${response.status()} ${await response.text()}`);
-  }
+  await addMemberByAddress(page, projectId, email, 'editor');
   return { email, password };
 }
 

@@ -30,7 +30,7 @@ class SingleUserRepository implements UserRepository {
     return true;
   }
 
-  async search(): Promise<User[]> {
+  async searchByName(): Promise<User[]> {
     return [];
   }
 

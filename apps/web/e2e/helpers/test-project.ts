@@ -127,6 +127,31 @@ export async function deleteTestFileNode(
   }
 }
 
+/**
+ * Adds somebody to a project as its owner would: finds them by their whole address, then adds the person found.
+ *
+ * @param page - A page signed in as an owner of the project.
+ * @param projectId - The project.
+ * @param email - The person's whole address.
+ * @param role - Their role in the project.
+ */
+export async function addMemberByAddress(
+  page: Page,
+  projectId: string,
+  email: string,
+  role: 'owner' | 'editor' | 'viewer',
+): Promise<void> {
+  const search = new URLSearchParams({ q: email, projectId });
+  const found = await page.request.get(`${API_URL}/api/users/search?${search.toString()}`);
+  if (!found.ok()) throw new Error(`Finding ${email} failed: ${found.status()} ${await found.text()}`);
+  const answer: { data: { users: { userId: string }[] } } = await found.json();
+  // The account with the address comes first.
+  const person = answer.data.users.at(0);
+  if (person === undefined) throw new Error(`Nobody with the address ${email} can be added to ${projectId}`);
+  const added = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, { data: { userId: person.userId, role } });
+  if (!added.ok()) throw new Error(`Adding ${email} failed: ${added.status()} ${await added.text()}`);
+}
+
 export interface ViewerCredentials {
   email: string;
   password: string;
@@ -145,12 +170,7 @@ export async function createViewerInProject(
 
   await createInvitedUser(page, viewerEmail, viewerPassword, 'Test Viewer');
 
-  const inviteResp = await page.request.post(`${API_URL}/api/projects/${projectId}/members`, {
-    data: { email: viewerEmail, role: 'viewer' },
-  });
-  if (!inviteResp.ok()) {
-    throw new Error(`createViewerInProject failed: ${inviteResp.status()} ${await inviteResp.text()}`);
-  }
+  await addMemberByAddress(page, projectId, viewerEmail, 'viewer');
 
   return { email: viewerEmail, password: viewerPassword };
 }

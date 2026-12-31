@@ -9,7 +9,7 @@ jest.mock('@/lib/api', () => ({
   membersApi: { invite: (...arguments_: unknown[]) => mockInvite(...arguments_) },
 }));
 
-const fakeUser: UserSearchResult = { userId: 'u1', displayName: 'Alice', email: 'alice@example.com' };
+const fakeUser: UserSearchResult = { userId: 'u1', displayName: 'Alice', maskedEmail: 'a•••@example.com' };
 
 // Replace the combobox with a simple button that selects a fixed user, so the form's
 // own behaviour (submit, role selection, error/loading) can be tested in isolation.
@@ -27,7 +27,7 @@ jest.mock('@/components/user-search-combobox', () => ({
       <button type="button" disabled={disabled} onClick={() => onChange(fakeUser)}>
         select-user
       </button>
-      <span data-testid="selected-user">{value ? value.email : 'none'}</span>
+      <span data-testid="selected-user">{value ? value.maskedEmail : 'none'}</span>
     </div>
   ),
 }));
@@ -74,7 +74,7 @@ describe('InviteMemberForm', () => {
     submit();
 
     await waitFor(() => {
-      expect(mockInvite).toHaveBeenCalledWith('p1', { email: 'alice@example.com', role: 'editor' });
+      expect(mockInvite).toHaveBeenCalledWith('p1', { userId: 'u1', role: 'editor' });
     });
     expect(onSuccess).toHaveBeenCalledWith(invitedMember);
     await waitFor(() => expect(screen.getByTestId('selected-user')).toHaveTextContent('none'));
@@ -88,7 +88,7 @@ describe('InviteMemberForm', () => {
     submit();
 
     await waitFor(() => {
-      expect(mockInvite).toHaveBeenCalledWith('p1', { email: 'alice@example.com', role: 'viewer' });
+      expect(mockInvite).toHaveBeenCalledWith('p1', { userId: 'u1', role: 'viewer' });
     });
   });
 

@@ -110,7 +110,7 @@ export interface AuthConfig {
   };
   /** User search rate limiting configuration. */
   userSearch: {
-    /** Maximum user search requests per IP per window. */
+    /** Maximum user search requests per person per window. */
     rateLimitMax: number;
     /** User search rate limit window in milliseconds. */
     rateLimitWindow: number;
@@ -424,14 +424,14 @@ export const authSchema: convict.Schema<AuthConfig> = {
   },
   userSearch: {
     rateLimitMax: {
-      doc: 'Maximum user search requests per IP per window.',
-      format: 'integer',
+      doc: 'Maximum user search requests per person per window.',
+      format: 'positive-int',
       default: 30,
       env: 'ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_MAX',
     },
     rateLimitWindow: {
       doc: 'User search rate limit window in milliseconds.',
-      format: 'integer',
+      format: 'positive-int',
       default: 60_000,
       env: 'ASCIIDOCOLLAB_AUTH_USER_SEARCH_RATE_LIMIT_WINDOW',
     },
