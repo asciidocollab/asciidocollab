@@ -73,6 +73,74 @@ export function needsTogether(waiting: Iterable<ConditionAnswers>): ConditionAns
   return together;
 }
 
+/** Reads a document again and again until the lines of its file have been seen. */
+class RegionReader {
+  private readonly readings: Reading[] = [];
+  private unreadLines: readonly number[] = [];
+  private readonly tried = new Set<string>();
+  private linesRead = 0;
+
+  constructor(private readonly file: string, private readonly read: ReadInSteps) {}
+
+  *readAll(answers: ConditionAnswers): Generator<void, RegionReadings> {
+    const first = yield* this.read(answers);
+    this.tried.add(keyOf(answers));
+    this.readings.push(first);
+    this.linesRead = first.work;
+    this.unreadLines = kindsIn(first, this.file).flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : []));
+    // Region by region first, as those that are read together can be variants of each other.
+    yield* this.readOneByOne(first);
+    yield* this.readTogether(first);
+    return { readings: this.readings, unreadLines: this.unreadLines };
+  }
+
+  private *readOneByOne(first: Reading): Generator<void, void> {
+    const waiting = [first];
+    // Those that are added on the way come up here as well.
+    for (const reading of waiting) {
+      for (const region of reading.skippedRegions) {
+        if (!this.mayHelp(region) || this.isSpent) continue;
+        const answers = new Map([...reading.answers, ...region.needs]);
+        const key = keyOf(answers);
+        if (this.tried.has(key)) continue;
+        this.tried.add(key);
+        const next = yield* this.read(answers);
+        this.add(next);
+        waiting.push(next);
+      }
+    }
+  }
+
+  /** Reads on with as many of the regions left at once as go together, a few times, as those can have others in them. */
+  private *readTogether(first: Reading): Generator<void, void> {
+    let last = first;
+    for (let count = 0; count < MAX_READINGS_TOGETHER && this.linesRead <= MAX_LINES_READ_TOGETHER; count++) {
+      const waiting = last.skippedRegions.filter((region) => this.mayHelp(region));
+      const needs = needsTogether(waiting.map((region) => region.needs));
+      if (needs.size === 0) return;
+      last = yield* this.read(new Map([...last.answers, ...needs]));
+      this.add(last);
+    }
+  }
+
+  private get isSpent(): boolean {
+    return this.readings.length >= MAX_READINGS || this.tried.size > MAX_TRIES || this.linesRead > MAX_LINES_READ;
+  }
+
+  /** Whether a region can have a line of the file that no reading has shown yet. */
+  private mayHelp({ lines, place }: SkippedRegion): boolean {
+    if (!lines.has(this.file)) return false;
+    return place.file !== this.file || (this.unreadLines.at(-1) ?? 0) >= place.line;
+  }
+
+  private add(reading: Reading): void {
+    this.linesRead += reading.work;
+    const left = this.unreadLines.filter((line) => !readsLine(reading, this.file, line));
+    if (left.length < this.unreadLines.length) this.readings.push(reading);
+    this.unreadLines = left;
+  }
+}
+
 /** Reads a document with some answers given. */
 export function readWith(answers: ConditionAnswers, content: string, options: ReadOptions): Reading {
   const { known, answersAreAttributes = false } = options;
@@ -103,44 +171,10 @@ export function readEveryRegion(content: string, options: ReadOptions): RegionRe
  * @param read - Reads the document with some answers.
  * @returns What {@link readEveryRegion} finds.
  */
-export function* readRegionsInSteps({ file, answers: start = NO_ANSWERS }: Pick<ReadOptions, 'file' | 'answers'>, read: ReadInSteps): Generator<void, RegionReadings> {
-  const first = yield* read(start);
-  const readings = [first];
-  let unreadLines = kindsIn(first, file).flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : []));
-  const tried = new Set([keyOf(start)]);
-  const queue = [first];
-  let linesRead = first.work;
-  const mayHelp = ({ lines, place }: SkippedRegion): boolean => lines.has(file) && (place.file !== file || (unreadLines.at(-1) ?? 0) >= place.line);
-  const add = (reading: Reading): void => {
-    linesRead += reading.work;
-    const left = unreadLines.filter((line) => !readsLine(reading, file, line));
-    if (left.length < unreadLines.length) readings.push(reading);
-    unreadLines = left;
-  };
-  // Region by region first, as those that are read together can be variants of each other.
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    for (const region of next.skippedRegions) {
-      if (!mayHelp(region) || readings.length >= MAX_READINGS || tried.size > MAX_TRIES || linesRead > MAX_LINES_READ) continue;
-      const answers = new Map([...next.answers, ...region.needs]);
-      const key = keyOf(answers);
-      if (tried.has(key)) continue;
-      tried.add(key);
-      const reading = yield* read(answers);
-      add(reading);
-      queue.push(reading);
-    }
-  }
-  // Then on with as many of the regions left at once as go together, a few times, as those can have others in them.
-  let last = first;
-  for (let count = 0; count < MAX_READINGS_TOGETHER && linesRead <= MAX_LINES_READ_TOGETHER; count++) {
-    const waiting = last.skippedRegions.filter((region) => mayHelp(region));
-    const needs = needsTogether(waiting.map((region) => region.needs));
-    if (needs.size === 0) break;
-    last = yield* read(new Map([...last.answers, ...needs]));
-    add(last);
-  }
-  return { readings, unreadLines };
-}
+export const readRegionsInSteps = (
+  { file, answers = NO_ANSWERS }: Pick<ReadOptions, 'file' | 'answers'>,
+  read: ReadInSteps,
+): Generator<void, RegionReadings> => new RegionReader(file, read).readAll(answers);
 
 /** Whether a reading has a line of a file, and no condition leaves it out. */
 export const readsLine = (reading: DocumentStructure, file: string, line: number): boolean => reading.lines.get(file)?.[line - 1] !== 'skipped';
@@ -172,7 +206,10 @@ function filesBelow(includes: readonly IncludeEvent[], unknown: ReadonlyMap<stri
   const below = new Set<string>();
   for (let count = -1; count < below.size; ) {
     count = below.size;
-    for (const { file, place } of includes) if (file !== null && (below.has(place.file) || place.line > (unknown.get(place.file) ?? Infinity))) below.add(file);
+    for (const { file, place } of includes) {
+      const isBelow = below.has(place.file) || place.line > (unknown.get(place.file) ?? Infinity);
+      if (file !== null && isBelow) below.add(file);
+    }
   }
   return below;
 }
@@ -208,10 +245,20 @@ const UNSURE_KINDS: ReadonlySet<LineKind> = new Set(['skipped', 'too-deep', 'unr
 export function unsureLines(structure: DocumentStructure, file: string): number[] {
   const includes = structure.events.filter((event) => event.type === 'include');
   const lastSure = lastSureLines(structure)(file);
-  const linesAbove = new Set(includes.flatMap(({ outcome, above }) => (outcome === 'unavailable' && above?.file === file ? [above.line] : [])));
+  const linesAbove = new Set(
+    includes.flatMap(({ outcome, above }) => (outcome === 'unavailable' && above?.file === file ? [above.line] : [])),
+  );
   // A title is none any more when the include puts something between it and the line that underlines it.
-  const underlined = new Set(structure.events.flatMap((event) => (event.type === 'heading' && event.isUnderlined && event.place.file === file ? [event.place.line] : [])));
-  const isUnsure = (kind: LineKind, line: number): boolean =>
-    UNSURE_KINDS.has(kind) || line > lastSure || structure.doubtfulLines.get(file)?.has(line) === true || (linesAbove.has(line) && (TITLE_KINDS.has(kind) || (kind === 'title' && underlined.has(line))));
+  const headings = structure.events.filter((event) => event.type === 'heading');
+  const underlined = new Set(
+    headings.filter(({ isUnderlined, place }) => isUnderlined && place.file === file).map(({ place }) => place.line),
+  );
+  const doubtful = structure.doubtfulLines.get(file);
+  const canBeTitle = (kind: LineKind, line: number): boolean =>
+    TITLE_KINDS.has(kind) || (kind === 'title' && underlined.has(line));
+  const isUnsure = (kind: LineKind, line: number): boolean => {
+    if (UNSURE_KINDS.has(kind) || line > lastSure || doubtful?.has(line) === true) return true;
+    return linesAbove.has(line) && canBeTitle(kind, line);
+  };
   return kindsIn(structure, file).flatMap((kind, index) => (isUnsure(kind, index + 1) ? [index + 1] : []));
 }

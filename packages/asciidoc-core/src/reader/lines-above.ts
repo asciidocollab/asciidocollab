@@ -1,17 +1,22 @@
 import { BlockAttributes } from './block-attributes';
 import { IMAGE_FOLDER } from './attribute-uses';
 import type { DocumentAttributes } from './document-attributes';
-import { asShown } from './entities';
 import { readEntryName, readKeptName } from './entry-names';
 import { stepsOfValue } from './entry-values';
-import { anchorAtEndOf, attributeListOf, blockAnchorOf, blockTitleOf, entryOf, isCommentFence, isLineComment, titleOf, type EntryLine, type TitleLine } from './line-grammar';
+import {
+  attributeListOf,
+  blockAnchorOf,
+  blockTitleOf,
+  entryOf,
+  isCommentFence,
+  isLineComment,
+  type EntryLine,
+} from './line-grammar';
 import type { LineReader } from './line-reader';
 import { partOf, type SourceLine } from './source-line';
-import type { NotedText } from './noted-text';
-import { placeOf, type Changeable, type HeadingEvent, type UseEvent } from './structure';
+import { placeOf, type Changeable, type UseEvent } from './structure';
 import type { StructureRecorder } from './structure-recorder';
-import { plainTitle, sectionId } from './section-id';
-import { NORMAL_SUBSTITUTIONS, type Substitution } from './substitutions';
+import type { Substitution } from './substitutions';
 
 /** What the header and the body of a document share. */
 export interface DocumentContext {
@@ -23,26 +28,18 @@ export interface DocumentContext {
   readonly isNested: boolean;
 }
 
-/** A title at the line that is next. */
-export interface TitleAhead extends TitleLine {
-  /** The line it stands on. */
-  readonly line: SourceLine;
-}
-
-/** A title that was read. */
-export interface ReadTitle {
-  /** The id above it or at its end, or null for none. */
-  readonly id: string | null;
-  /** Its text, without an anchor at its end. */
-  readonly text: string;
-  /** Where that stands. */
+/** The value of an entry with the lines it is wrapped over. */
+interface WrappedValue {
+  /** What gives the attribute its value, as it is written. */
   readonly written: readonly SourceLine[];
-  /** What was noted of it, or null where it stands in no file. */
-  readonly noted: NotedText | null;
+  /** The value, with the lines joined. */
+  readonly value: string;
+  /** The line it ends on. */
+  readonly last: SourceLine;
 }
 
-/** What in a title can change an attribute. */
-const CAN_SET = /\{|footnote/;
+/** A line of a wrapped value without what says that it goes on below. */
+const withoutMark = (text: string): string => text.slice(0, -2).trimEnd();
 
 /** Reads what stands above blocks and titles: entries, attribute lists, anchors, block titles and comments. */
 export class LinesAboveReader {
@@ -113,87 +110,6 @@ export class LinesAboveReader {
     }
   }
 
-  /**
-   * The title the next line holds, unless the style above it makes it one of no section (`Parser.isNextLineSection`).
-   *
-   * @param reader - Stands at the line.
-   * @param above - What stands above it.
-   * @returns The title, or null.
-   */
-  titleAhead(reader: LineReader, above: BlockAttributes): TitleAhead | null {
-    if (above.style === 'discrete' || above.style === 'float') return null;
-    const line = reader.peek();
-    if (line === undefined) return null;
-    // Asciidoctor looks at the line below each time. For a title with a marker that only counts where the title sets
-    // something, as the conditions between the two are decided before it does.
-    const marked = CAN_SET.test(line.text) ? null : titleOf(line.text, undefined);
-    const title = marked ?? titleOf(line.text, reader.peekBelow(above.style === 'comment')?.text);
-    return title && { ...title, line };
-  }
-
-  /** What the references in a text are replaced with. Only a `{set:}` or a counter changes any of it. */
-  private attributesFor(text: string, attributes = this.context.attributes): DocumentAttributes {
-    return text.includes('{') && text.includes(':') ? attributes.copy() : attributes;
-  }
-
-  /**
-   * Replaces the attribute references in a title, and counts nothing by that.
-   *
-   * @param text - As it is written.
-   * @param seen - The attributes it sees; those of the lines around it by default.
-   * @returns What the page has for it here, with its markup and without.
-   */
-  titlesFor(text: string, seen?: DocumentAttributes): Pick<HeadingEvent, 'shownTitle' | 'namedTitle'> {
-    return { namedTitle: asShown(text.includes('{') ? this.attributesFor(text, seen).substitute(text) : text), shownTitle: plainTitle(text, this.attributesFor(text, seen)) };
-  }
-
-  /**
-   * Takes a title and notes the heading (`Parser.parseSectionTitle`).
-   *
-   * @param reader - Stands at its line.
-   * @param title - What {@link titleAhead} found.
-   * @param above - What stands above it, whose id goes before one at the end of the title.
-   * @param role - What it is the title of.
-   * @param level - Its level in the render.
-   * @param waiting - What it sees where the render replaces its references only after all has been read, and makes no id.
-   * @returns What it says. What the title of a document uses is known at the end of the header.
-   */
-  readTitle(reader: LineReader, title: TitleAhead, above: BlockAttributes, role: HeadingEvent['role'], level: number, waiting?: DocumentAttributes): ReadTitle {
-    const { recorder, isNested, attributes } = this.context;
-    const { line } = title;
-    recorder.mark(reader.take(), 'title');
-    if (title.isUnderlined) recorder.mark(reader.take(), 'underline');
-    // The render takes the anchor off the title of a document, but gives nothing the id.
-    const anchor = above.id === null || role === 'document' ? anchorAtEndOf(title.text) : null;
-    const text = anchor?.title ?? title.text;
-    const place = placeOf(line, title.start, title.start + text.length);
-    const written = [partOf(line, title.start, title.start + text.length)];
-    const id = above.id?.id ?? anchor?.id ?? null;
-    if (place === null) return { id, text, written, noted: null };
-    // The render replaces the references of a title at once, so that a `{set:}` in it counts for the lines below, and so
-    // does a footnote. One of a section waits when nobody needs an id made of it.
-    const isIdMade = role !== 'document' && id === null && attributes.has('sectids');
-    const isReadAtOnce = role !== 'document' && (role === 'discrete' || isIdMade || Boolean(id));
-    const isWaiting = !isReadAtOnce && waiting !== undefined && id === null;
-    let seen = attributes;
-    if (isWaiting) seen = waiting;
-    else if (role === 'section' && id === '') seen = attributes.inLateTitles;
-    const made = isIdMade || (isReadAtOnce && text.includes('{')) ? sectionId(text, this.attributesFor(text), attributes) : null;
-    recorder.add({
-      type: 'heading', role, level, writtenLevel: title.level, title: text, ...this.titlesFor(text, seen), place, isUnderlined: title.isUnderlined, id, reference: anchor?.reference || above.get('reftext') || null, madeId: isIdMade ? made : null, copies: recorder.copies, isTarget: true, isNested,
-    });
-    const uses = recorder.usesIn(written, seen, NORMAL_SUBSTITUTIONS);
-    // One of no section can get an empty id, which no other block has then.
-    const isEmptyId = role === 'discrete' && made?.id === '';
-    if (isEmptyId) attributes.takeId('');
-    if (isEmptyId || (role !== 'document' && (id || made?.id))) recorder.noteId();
-    if (isReadAtOnce || isWaiting) seen.carryOut(written);
-    const noted = recorder.addMarkup({ substitutions: NORMAL_SUBSTITUTIONS, isNested, written, ...uses, ...(role === 'document' && { lines: written }) });
-    const idPlace = anchor === null ? null : placeOf(line, title.start + anchor.start, title.start + anchor.start + anchor.id.length);
-    if (anchor !== null && idPlace !== null) recorder.add({ type: 'anchor', id: anchor.id, reference: null, place: idPlace, isTarget: role !== 'document' || (above.id === null && !isNested), isNested });
-    return { id, text, written, noted };
-  }
-
   /** Takes in one line, which is left with the reader. An entry or a comment block leaves its last one. */
   private takes(reader: LineReader, line: SourceLine, above: BlockAttributes, isTextOnly: boolean): boolean {
     const { text } = line;
@@ -258,16 +174,34 @@ export class LinesAboveReader {
 
   /** Reads an entry with the lines its value is wrapped over (`Parser.processAttributeEntry`). */
   private readEntry(reader: LineReader, first: SourceLine, entry: EntryLine, above: BlockAttributes | null): void {
-    const { recorder, attributes, isNested } = this.context;
-    const mark = entry.value.slice(-2);
-    let last = first;
+    const { recorder, attributes } = this.context;
+    const { written, value, last } = this.takeWrapped(reader, first, entry);
+    const { name, isUnset } = readEntryName(entry.name);
+    this.noteEntry(first, last, entry.name, { name, value: isUnset ? null : value });
+    if (!isUnset) {
+      const isRead = attributes.takesEntry(readKeptName(entry.name).name);
+      this.noteValue(written, { steps: stepsOfValue(name, value), isRead });
+    }
+    const stored = attributes.store(entry.name, value);
+    if (stored === null) return;
+    recorder.noteGrowth((stored.value?.length ?? 0) - value.length);
+    above?.entries.push(stored);
+    recorder.starts?.wait(stored);
+  }
+
+  /** Takes the lines that the value of an entry is wrapped over, all but the last one. */
+  private takeWrapped(reader: LineReader, first: SourceLine, entry: EntryLine): WrappedValue {
+    const { recorder } = this.context;
     recorder.mark(first, 'entry');
-    let isOpen = mark === ' \\' || mark === ' +';
-    // In parts, of which only the end is looked at: a value can be wrapped over very many lines.
-    const start = isOpen ? entry.value.slice(0, -2).trimEnd() : entry.value;
-    const parts = [start];
     const written = [partOf(first, entry.name.length + 2)];
+    const mark = entry.value.slice(-2);
+    if (mark !== ' \\' && mark !== ' +') return { written, value: entry.value, last: first };
+    let last = first;
+    const start = withoutMark(entry.value);
+    // In parts, of which only the end is looked at: a value can be wrapped over very many lines.
+    const parts = [start];
     let end = start.slice(-2);
+    let isOpen = true;
     while (isOpen) {
       reader.take();
       const line = reader.peek();
@@ -277,21 +211,27 @@ export class LinesAboveReader {
       last = line;
       const text = line.text.trimStart();
       isOpen = text.endsWith(mark);
-      const part = (end === ' +' ? '\n' : ' ') + (isOpen ? text.slice(0, -2).trimEnd() : text);
+      const part = (end === ' +' ? '\n' : ' ') + (isOpen ? withoutMark(text) : text);
       parts.push(part);
       end = (end + part).slice(-2);
     }
-    const value = parts.join('');
-    const { name, isUnset } = readEntryName(entry.name);
+    return { written, value: parts.join(''), last };
+  }
+
+  private noteEntry(
+    first: SourceLine,
+    last: SourceLine,
+    written: string,
+    { name, value }: { readonly name: string; readonly value: string | null },
+  ): void {
+    const { recorder, attributes, isNested } = this.context;
     const place = placeOf(first);
-    const namePlace = placeOf(first, entry.name.startsWith('!') ? 2 : 1, 1 + entry.name.length - (entry.name.endsWith('!') ? 1 : 0));
-    if (place !== null && namePlace !== null) recorder.add({ type: 'entry', name, namePlace, value: isUnset ? null : value, place, end: placeOf(last) ?? place, isNested, ...(!isNested && !attributes.isInHeader && { isInBody: true }) });
-    if (!isUnset) this.noteValue(written, { steps: stepsOfValue(name, value), isRead: attributes.takesEntry(readKeptName(entry.name).name) });
-    const stored = attributes.store(entry.name, value);
-    if (stored === null) return;
-    recorder.noteGrowth((stored.value?.length ?? 0) - value.length);
-    above?.entries.push(stored);
-    recorder.starts?.wait(stored);
+    const nameEnd = written.length + (written.endsWith('!') ? 0 : 1);
+    const namePlace = placeOf(first, written.startsWith('!') ? 2 : 1, nameEnd);
+    if (place === null || namePlace === null) return;
+    const isInBody = !isNested && !attributes.isInHeader;
+    const end = placeOf(last) ?? place;
+    recorder.add({ type: 'entry', name, namePlace, value, place, end, isNested, ...(isInBody && { isInBody }) });
   }
 
   /**

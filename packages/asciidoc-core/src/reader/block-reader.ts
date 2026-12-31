@@ -20,7 +20,8 @@ import {
   type ItemLine,
 } from './line-grammar';
 import { LineList, LineReader } from './line-reader';
-import { LinesAboveReader, type DocumentContext, type TitleAhead } from './lines-above';
+import { LinesAboveReader, type DocumentContext } from './lines-above';
+import { TitleReader, type TitleAhead } from './title-reader';
 import { takeItemLines } from './list-item-lines';
 import { Nesting } from './nesting';
 import { noteUses } from './noted-text';
@@ -78,6 +79,7 @@ function contextOf(fence: Fence, style: string | null): string {
  */
 export class BlockReader {
   private readonly linesAbove: LinesAboveReader;
+  private readonly titles: TitleReader;
   private readonly text: BlockText;
   private readonly starter: BlockStarter;
   private readonly paragraphs: ParagraphReader;
@@ -95,6 +97,7 @@ export class BlockReader {
    */
   constructor(private readonly context: BlockReaderContext) {
     this.linesAbove = new LinesAboveReader(context);
+    this.titles = new TitleReader(context);
     this.text = new BlockText(context);
     this.starter = new BlockStarter(context, this.text, this.linesAbove);
     this.nesting = new Nesting(context.depth);
@@ -116,7 +119,7 @@ export class BlockReader {
   *readDocument(reader: LineReader, hasHeader: boolean, isEnd: StopCheck = NEVER): Generator<void, DocumentAttributes> {
     const { attributes, recorder, isNested } = this.context;
     const { above, title: headerTitle, hasTitle } = hasHeader
-      ? new HeaderReader(this.context, this.linesAbove).read(reader)
+      ? new HeaderReader(this.context, this.linesAbove, this.titles).read(reader)
       : { above: new BlockAttributes(), hasTitle: true, title: [] };
     above.entries.length = 0;
     this.startText(headerTitle);
@@ -126,7 +129,7 @@ export class BlockReader {
     const placement = attributes.contentsPlacement;
     if (!isNested) recorder.contentsPlacement = placement;
     // Below the name of a man page without a title, a line is looked at as a title before it is as what stands above a block.
-    const title = attributes.doctype === 'manpage' && !hasTitle ? this.linesAbove.titleAhead(reader, above) : null;
+    const title = attributes.doctype === 'manpage' && !hasTitle ? this.titles.titleAhead(reader, above) : null;
     yield* this.readBody(reader, title === null ? above : this.startSection(reader, title, above), isEnd);
     if (isNested && this.hasContents(placement)) recorder.noteContentsInCell();
     this.text.countNow();
@@ -178,7 +181,7 @@ export class BlockReader {
       const next = this.linesAbove.readOn(reader, above);
       if (next === null) continue;
       if (next === undefined) break;
-      const title = this.linesAbove.titleAhead(reader, above);
+      const title = this.titles.titleAhead(reader, above);
       if (title !== null) above = this.startSection(reader, title, above);
       else if (yield* this.readsBodyBlock(reader, above, next)) above = new BlockAttributes();
     }
@@ -243,7 +246,8 @@ export class BlockReader {
     this.introductions.startSection(level, style);
     this.starter.start(above, { title: 'below' });
     const { shown } = this.text;
-    const { written: [text] } = this.linesAbove.readTitle(reader, title, above, 'section', level, shown.inImageTitles);
+    const use = { role: 'section', level, waiting: shown.inImageTitles } as const;
+    const { written: [text] } = this.titles.read(reader, title, above, use);
     if (above.id?.id === '') attributes.carryOutLate(text, shown, false);
     const below = new BlockAttributes();
     below.title = above.title;
@@ -402,7 +406,7 @@ export class BlockReader {
       shown = { ...title, ...titleOf(first.text, below.text), line: first };
     }
     const level = Math.max(0, shown.level + this.context.attributes.levelOffset);
-    this.linesAbove.readTitle(reader, shown, above, 'discrete', level);
+    this.titles.read(reader, shown, above, { role: 'discrete', level });
     return true;
   }
 

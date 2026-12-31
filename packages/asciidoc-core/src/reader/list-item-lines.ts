@@ -28,8 +28,12 @@ class ItemLines {
   }
 
   *read(pace: Pace): Generator<void, readonly SourceLine[]> {
-    for (let line = this.reader.take(); line !== undefined && this.takes(line); line = this.reader.take()) if (pace.isDue()) yield;
-    if (this.detachedJoint !== null) this.lines[this.detachedJoint] = { ...this.lines[this.detachedJoint], text: '' };
+    for (let line = this.reader.take(); line !== undefined && this.takes(line); line = this.reader.take()) {
+      if (pace.isDue()) yield;
+    }
+    if (this.detachedJoint !== null) {
+      this.lines[this.detachedJoint] = { ...this.lines[this.detachedJoint], text: '' };
+    }
     for (let last = this.lines.at(-1); last !== undefined && (last.isJoint || last.text === ''); last = this.lines.at(-1)) {
       this.lines.pop();
       if (last.isJoint) break;
@@ -41,20 +45,25 @@ class ItemLines {
     if (this.isSibling(read)) return this.endBefore([read]);
     const line = read.text === '+' ? this.asJoint(read) : read;
     const above = this.lines.at(-1);
-    if (above?.isJoint) {
-      this.startJoining(above);
-      if (line.isJoint) {
-        if (this.continuation !== 'frozen') this.lines.push(line);
-        this.continuation = 'frozen';
-        return true;
-      }
-    }
+    if (above?.isJoint) this.startJoining(above);
+    if (above?.isJoint && line.isJoint) return this.takesSecondJoint(line);
     const fence = fenceOf(line.text);
     if (fence !== null) return this.takesBlock(line, fence);
     const isJoined = this.continuation === 'joins';
     if (this.item.type === 'dlist' && !isJoined && isAttributeLine(line.text)) return this.takesAttributes(line);
     if (isJoined && !isBlank(line)) return this.takesJoined(line);
     if (above !== undefined && isBlank(above)) return this.takesBelowBlank(line);
+    return this.takesText(line);
+  }
+
+  /** A second `+` below the first one joins nothing, and neither does the first one then. */
+  private takesSecondJoint(line: SourceLine): true {
+    if (this.continuation !== 'frozen') this.lines.push(line);
+    this.continuation = 'frozen';
+    return true;
+  }
+
+  private takesText(line: SourceLine): true {
     if (!isBlank(line)) this.hasText = true;
     if (!isBlank(line) && !line.isJoint) this.noteNestedList(line, this.hasNestedList ? ['dlist'] : NESTABLE_LISTS);
     this.lines.push(line);

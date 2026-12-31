@@ -15,7 +15,16 @@ import { keyOf, kindsIn, lastSureLines } from './read-structure';
 import { linesOf, type SourceLine } from './source-line';
 import { inParts, LINES_IN_STEP, Pace } from './steps';
 import { nextOf } from './stretches';
-import { rangesOf, type LineKind, type MarkupText, type Place, type UseEvent } from './structure';
+import {
+  rangesOf,
+  type EntryEvent,
+  type ImageEvent,
+  type LineKind,
+  type MarkupText,
+  type Place,
+  type StructureEvent,
+  type UseEvent,
+} from './structure';
 
 /** A place that defines or uses an attribute, shows an image or includes a file. */
 export interface FoundUse {
@@ -135,20 +144,32 @@ export class UseCollector {
     }
     // The document as it is comes before other settings, and what is shown before what is not. A text that is replaced
     // twice, as the title of a section for its id and for the page, needs one value.
-    const isBetter = before.isInDocument === use.isInDocument && (use.isShown || !before.isShown) && typeof before.value !== 'string' && typeof use.value === 'string';
+    const isAsGood = before.isInDocument === use.isInDocument && (use.isShown || !before.isShown);
+    const isBetter = isAsGood && typeof before.value !== 'string' && typeof use.value === 'string';
     if (isBetter) uses.set(key, use);
-    else if (before.folders !== undefined && use.folders !== undefined) uses.set(key, this.join(before, use, before.folders, use.folders));
+    else if (before.folders !== undefined && use.folders !== undefined) {
+      uses.set(key, this.join(before, use, before.folders, use.folders));
+    }
   }
 
   /** Puts together what two readings say of an image. The same sets grow with each of them, as there can be very many. */
   private join(before: FoundUse, use: FoundUse, folders: Folders, more: Folders): FoundUse {
     const known = this.joined.get(before);
-    const { html, pdf, targets } = known ?? { html: new Set(folders.html), pdf: new Set(folders.pdf), targets: new Set(before.targets) };
+    const { html, pdf, targets } = known ?? {
+      html: new Set(folders.html),
+      pdf: new Set(folders.pdf),
+      targets: new Set(before.targets),
+    };
     for (const folder of more.html) html.add(folder);
     for (const folder of more.pdf) pdf.add(folder);
     for (const target of use.targets ?? []) targets.add(target);
     if (known !== undefined && (before.isUnsure || !use.isUnsure)) return before;
-    const all: FoundUse = { ...before, folders: { html, pdf }, ...(targets.size > 0 && { targets }), ...(use.isUnsure && { isUnsure: true }) };
+    const all: FoundUse = {
+      ...before,
+      folders: { html, pdf },
+      ...(targets.size > 0 && { targets }),
+      ...(use.isUnsure && { isUnsure: true }),
+    };
     this.joined.set(all, { html, pdf, targets });
     return all;
   }
@@ -161,9 +182,13 @@ export class UseCollector {
 
   /** All of them, by file and in the order they stand there. */
   get byFile(): UsesByFile {
-    return new Map([...this.found].map(([file, uses]) => [file, [...uses.values()].toSorted((one, other) => one.place.from - other.place.from)]));
+    return new Map([...this.found].map(([file, uses]) => [file, inOrder(uses)]));
   }
 }
+
+/** The uses in a file as they stand there. */
+const inOrder = (uses: ReadonlyMap<number, FoundUse>): FoundUse[] =>
+  [...uses.values()].toSorted((one, other) => one.place.from - other.place.from);
 
 const KINDS: Readonly<Record<AttributeUse['kind'], FoundUse['kind']>> = { reference: 'reference', set: 'definition', counter: 'definition', condition: 'condition' };
 
@@ -198,7 +223,13 @@ export class ReadingUses {
    * @param kinds - Those that are wanted.
    * @param lastSure - Says for a file which lines are sure. It has to know the whole document, not only the parts.
    */
-  constructor(private readonly reading: Pick<Reading, 'attributes' | 'events' | 'markup'>, private readonly texts: ReadonlyMap<string, string>, private readonly take: (use: Omit<FoundUse, 'isInDocument'>) => void, private readonly kinds = ALL_KINDS, private readonly lastSure = sureLinesOf([reading])) {
+  constructor(
+    private readonly reading: Pick<Reading, 'attributes' | 'events' | 'markup'>,
+    private readonly texts: ReadonlyMap<string, string>,
+    private readonly take: (use: Omit<FoundUse, 'isInDocument'>) => void,
+    private readonly kinds = ALL_KINDS,
+    private readonly lastSure = sureLinesOf([reading]),
+  ) {
     this.isCompatible = reading.attributes.has('compat-mode');
   }
 
@@ -208,50 +239,59 @@ export class ReadingUses {
    * @param pace - Says when something else may run.
    */
   *read(pace: Pace): Generator<void, void> {
-    const { kinds } = this;
-    const areAttributesWanted = [...kinds].some((kind) => kind !== 'image' && kind !== 'include');
     for (const event of this.reading.events) {
       pace.count();
       if (pace.isDue()) yield;
-      switch (event.type) {
-        case 'use': {
-          this.addAll(event.uses, event.isRead);
-          this.last = byPlace(event.uses);
-          if (event.folders !== undefined && kinds.has('image')) this.addWritten(event, event.folders);
-          break;
-        }
-        case 'entry': {
-          if (!kinds.has('definition')) break;
-          const { from } = event.place;
-          this.add({ kind: 'definition', name: event.name, ...placedAt(event.place, event.namePlace), whole: { from, to: endOf(event.place, event.end) }, value: event.value, ...(event.isInBody && { isInBody: true }) }, true);
-          break;
-        }
-        case 'image': {
-          if (kinds.has('image')) this.add({ kind: 'image', name: event.target, ...placedAt(event.place, event.targetPlace), ...targetsOf(event.target, event.targetPlace, this.last), ...asSets(event.folders) }, true);
-          break;
-        }
-        case 'include': {
-          if (kinds.has('include')) this.addInclude(event.place);
-          break;
-        }
-        default:
-      }
+      this.addEvent(event);
     }
+    const areAttributesWanted = [...this.kinds].some((kind) => kind !== 'image' && kind !== 'include');
     for (const text of this.reading.markup) {
-      pace.count((text.uses?.length ?? 0) % LINES_IN_STEP);
+      const { uses = [], isShown, isDropped = false } = text;
+      pace.count(uses.length % LINES_IN_STEP);
       if (pace.isDue()) yield;
-      if (areAttributesWanted) yield* inParts(text.uses ?? [], pace, (uses) => { this.addAll(uses, text.isShown || text.isDropped === true); });
-      if (kinds.has('image')) yield* this.addImages(text, pace);
+      if (areAttributesWanted) {
+        yield* inParts(uses, pace, (part) => {
+          this.addAll(part, isShown || isDropped);
+        });
+      }
+      if (this.kinds.has('image')) yield* this.addImages(text, pace);
     }
+  }
+
+  private addEvent(event: StructureEvent): void {
+    if (event.type === 'use') {
+      this.addAll(event.uses, event.isRead);
+      this.last = byPlace(event.uses);
+      if (event.folders !== undefined && this.kinds.has('image')) this.addWritten(event, event.folders);
+    }
+    if (event.type === 'entry' && this.kinds.has('definition')) this.addEntry(event);
+    if (event.type === 'image' && this.kinds.has('image')) this.addImage(event);
+    if (event.type === 'include' && this.kinds.has('include')) this.addInclude(event.place);
+  }
+
+  private addEntry({ name, value, place, namePlace, end, isInBody }: EntryEvent): void {
+    const placed = placedAt(place, namePlace);
+    const whole = { from: place.from, to: endOf(place, end) };
+    this.add({ kind: 'definition', name, ...placed, whole, value, ...(isInBody && { isInBody }) }, true);
+  }
+
+  private addImage({ target, targetPlace, place, folders }: ImageEvent): void {
+    const placed = placedAt(place, targetPlace);
+    const targets = targetsOf(target, targetPlace, this.last);
+    this.add({ kind: 'image', name: target, ...placed, ...targets, ...asSets(folders) }, true);
   }
 
   private add(use: Omit<FoundUse, 'isShown' | 'isInDocument'>, isShown: boolean): void {
-    this.take({ ...use, isShown, ...(use.kind === 'image' && use.line > this.lastSure(use.file) && { isUnsure: true }) });
+    const isUnsure = use.kind === 'image' && use.line > this.lastSure(use.file);
+    this.take({ ...use, isShown, ...(isUnsure && { isUnsure }) });
   }
 
   private addAll(uses: readonly AttributeUse[], isShown: boolean): void {
-    for (const { kind, name, place, namePlace, value, isSetInPdf, isLeftOut } of uses) {
-      if (this.kinds.has(KINDS[kind])) this.add({ kind: KINDS[kind], name, ...placedAt(place, namePlace), ...(value !== undefined && { value }), ...(isSetInPdf && { isSetInPdf }) }, isShown && isLeftOut === undefined);
+    for (const { kind: written, name, place, namePlace, value, isSetInPdf, isLeftOut } of uses) {
+      const kind = KINDS[written];
+      if (!this.kinds.has(kind)) continue;
+      const said = { ...(value !== undefined && { value }), ...(isSetInPdf && { isSetInPdf }) };
+      this.add({ kind, name, ...placedAt(place, namePlace), ...said }, isShown && isLeftOut === undefined);
     }
   }
 
@@ -267,7 +307,12 @@ export class ReadingUses {
   }
 
   private addWritten({ place: first, end: last, isRead }: UseEvent, folders: ImageFolders): void {
-    for (const image of imagesIn(this.textBetween(first, { to: endOf(first, last) }), first.from)) this.add({ ...image, file: first.file, line: first.line, ...targetsOf(image.name, { ...first, ...image.place }, this.last), ...asSets(folders) }, isRead);
+    const { file, line } = first;
+    const written = this.textBetween(first, { to: endOf(first, last) });
+    for (const image of imagesIn(written, first.from)) {
+      const targets = targetsOf(image.name, { ...first, ...image.place }, this.last);
+      this.add({ ...image, file, line, ...targets, ...asSets(folders) }, isRead);
+    }
   }
 
   private *addImages({ folders, foldersInPassed = folders, lines, substitutions, isShown, uses }: MarkupText, pace: Pace): Generator<void, void> {
@@ -275,7 +320,9 @@ export class ReadingUses {
     const whole = lines.map(({ text }) => text).join('\n');
     const { around, read } = passthroughsIn(whole, this.isCompatible);
     const images = [...imagesWritten(around)].map((image) => ({ ...image, places: folders }));
-    for (const { range: [from, to] } of read) for (const image of imagesWritten(whole.slice(0, to + 1), from)) images.push({ ...image, places: foldersInPassed });
+    for (const { range: [from, to] } of read) {
+      for (const image of imagesWritten(whole.slice(0, to + 1), from)) images.push({ ...image, places: foldersInPassed });
+    }
     const ranges = rangesOf(lines);
     const inText = byPlace(uses);
     for (const { whole: [at, end], target: [from, to], places } of images) {
@@ -391,7 +438,9 @@ const isOfFormat = (name: string): boolean => (isComparison(name) ? COMPARES_FOR
  * @returns Null where the answers are true of the page.
  */
 function answersOfRenders(answers: ConditionAnswers, attributes: ReadonlyMap<string, string>): AnswersOfRenders | null {
-  if (!attributes.has('backend-html5') || [...answers].every(([name, answer]) => !isOfFormat(name) || (!isComparison(name) && answer === attributes.has(name)))) return null;
+  const isTrue = (name: string, answer: boolean | string): boolean => !isComparison(name) && answer === attributes.has(name);
+  const areTrue = [...answers].every(([name, answer]) => !isOfFormat(name) || isTrue(name, answer));
+  if (!attributes.has('backend-html5') || areTrue) return null;
   const html = new Map([...answers].filter(([name]) => !isOfFormat(name)));
   const names = [...attributes.keys(), ...answers.keys()].filter((name) => FORMAT.test(name));
   return { html, pdf: new Map([...html, ...names.map((name) => [name, false] as const), ...PDF_FORMAT]) };
@@ -458,6 +507,113 @@ const LINES_LOOKED_UP_AS_ONE = 20;
 
 const isUnread = (kind: LineKind | undefined): boolean => kind === undefined || kind === 'skipped' || kind === 'unread';
 
+/** An image whose folder only another reading can say. */
+const withoutFolders = (use: FoundUse): FoundUse => (use.folders === undefined ? use : { ...use, folders: NO_FOLDERS });
+
+/** An image with the folder that one of the renders looks for it in; nothing for any other use. */
+function imageOfRender({ folders, ...use }: FoundUse, render: keyof Folders): FoundUse | null {
+  return folders === undefined ? null : { ...use, folders: { ...NO_FOLDERS, [render]: folders[render] } };
+}
+
+/** Collects the uses from the readings of a document, one after the other. */
+class UsesInSettings {
+  private readonly pace = new Pace();
+  private readonly collector: UseCollector;
+  /** By the files of the document, the lines that no reading has shown so far. */
+  private readonly unread = new Map<string, readonly SourceLine[]>();
+  /** The answers with which it was read for the page or the PDF alone. */
+  private readonly ofOneRender = new Set<string>();
+  private mayReachMore = true;
+
+  constructor(private readonly source: UseSource) {
+    this.collector = new UseCollector(source.question);
+  }
+
+  *find(): Generator<void, UsesByFile> {
+    const { file, answers = NO_ANSWERS } = this.source;
+    const source = { ...this.source, isEnough: () => this.isEnough };
+    // What is needed of a reading is taken before the next one is made, as each can be large.
+    yield* takeEverySetting(source, answers, file, (reading, isDocument) => this.take(reading, isDocument));
+    if (!this.isEnough) yield* this.addUnread();
+    return this.collector.byFile;
+  }
+
+  private isWanted(file: string): boolean {
+    return this.source.isWanted?.(file) ?? true;
+  }
+
+  /** Whether no file that is left can have another use that somebody asks for. */
+  private get isEnough(): boolean {
+    const { question, texts } = this.source;
+    const canHaveMore = (file: string): boolean => (this.mayReachMore || texts.has(file)) && this.isWanted(file);
+    return question?.left.areIn((file) => canHaveMore(file)) === false;
+  }
+
+  private *take(reading: Reading, isDocument: boolean): Generator<void, void> {
+    const { attributes = NO_ATTRIBUTES, texts, question } = this.source;
+    const ofRenders = answersOfRenders(reading.answers, attributes);
+    if (ofRenders === null) yield* this.add(reading, isDocument);
+    else {
+      yield* this.add(reading, isDocument, withoutFolders);
+      yield* this.addImagesOf('html', ofRenders.html, reading);
+      yield* this.addImagesOf('pdf', ofRenders.pdf, reading);
+    }
+    question?.left.strikeOut();
+    if (question !== undefined && isDocument) this.mayReachMore = canReachMore(reading, texts);
+    if (this.isEnough) return;
+    if (isDocument) this.expectLinesOf(reading);
+    yield* this.strikeOutLinesOf(reading);
+  }
+
+  private add(
+    reading: Reading,
+    isInDocument: boolean,
+    asTaken: (use: FoundUse) => FoundUse | null = (use) => use,
+  ): Generator<void, void> {
+    const take = (use: Omit<FoundUse, 'isInDocument'>): void => {
+      if (!this.isWanted(use.file)) return;
+      const taken = asTaken({ ...use, isInDocument });
+      if (taken !== null) this.collector.add(taken);
+    };
+    return new ReadingUses(reading, this.source.texts, take).read(this.pace);
+  }
+
+  /** Reads the document as one of the renders does, unless that was done, and adds where that looks for the images. */
+  private *addImagesOf(render: keyof Folders, answers: ConditionAnswers, parent: Reading): Generator<void, void> {
+    const key = `${render} ${keyOf(answers)}`;
+    if (this.ofOneRender.has(key)) return;
+    this.ofOneRender.add(key);
+    const reading = yield* this.source.read(answers, parent);
+    yield* this.add(reading, false, (use) => imageOfRender(use, render));
+  }
+
+  private expectLinesOf(document: Reading): void {
+    for (const file of document.lines.keys()) {
+      if (this.isWanted(file)) this.unread.set(file, linesOf(textIn(this.source.texts, file), file));
+    }
+  }
+
+  private *strikeOutLinesOf(reading: Reading): Generator<void, void> {
+    for (const [file, lines] of this.unread) {
+      const kinds = kindsIn(reading, file);
+      this.pace.count(1 + lines.length / LINES_LOOKED_UP_AS_ONE);
+      if (this.pace.isDue()) yield;
+      this.unread.set(file, lines.filter(({ number }) => isUnread(kinds[number - 1])));
+    }
+  }
+
+  /** Adds what the lines use that no reading has shown. */
+  private *addUnread(): Generator<void, void> {
+    for (const [file, lines] of this.unread) {
+      this.pace.count(lines.length % LINES_IN_STEP);
+      if (this.pace.isDue()) yield;
+      yield* inParts(lines, this.pace, (part) => {
+        addWritten(this.collector, part, file);
+      });
+    }
+  }
+}
+
 /**
  * Finds what the files of a document define and use, in every setting of its conditions.
  *
@@ -465,52 +621,4 @@ const isUnread = (kind: LineKind | undefined): boolean => kind === undefined || 
  * @returns Each place once, by its file. A value is that of the first reading with the place, which is the document as it
  *   is where that has it. Between two steps something else may run.
  */
-export function* usesInEverySetting(source: UseSource): Generator<void, UsesByFile> {
-  const { file, answers = NO_ANSWERS, attributes = NO_ATTRIBUTES, texts, isWanted = () => true, question } = source;
-  const pace = new Pace();
-  const collector = new UseCollector(question);
-  /** By the files of the document, the lines that no reading has shown so far. */
-  const unread = new Map<string, readonly SourceLine[]>();
-  /** The answers with which it was read for the page or the PDF alone. */
-  const ofOneRender = new Set<string>();
-  const add = (reading: Reading, isInDocument: boolean, asTaken: (use: FoundUse) => FoundUse | null = (use) => use): Generator<void, void> => new ReadingUses(reading, texts, (use) => {
-    if (!isWanted(use.file)) return;
-    const taken = asTaken({ ...use, isInDocument });
-    if (taken !== null) collector.add(taken);
-  }).read(pace);
-  let mayReachMore = true;
-  const isEnough = (): boolean => question?.left.areIn((name) => (mayReachMore || texts.has(name)) && isWanted(name)) === false;
-  // What is needed of a reading is taken before the next one is made, as each can be large.
-  yield* takeEverySetting({ ...source, isEnough }, answers, file, function* (reading, isDocument) {
-    const ofRenders = answersOfRenders(reading.answers, attributes);
-    if (ofRenders === null) yield* add(reading, isDocument);
-    else {
-      yield* add(reading, isDocument, (use) => (use.folders === undefined ? use : { ...use, folders: NO_FOLDERS }));
-      for (const render of ['html', 'pdf'] as const) {
-        const key = `${render} ${keyOf(ofRenders[render])}`;
-        if (ofOneRender.has(key)) continue;
-        ofOneRender.add(key);
-        yield* add(yield* source.read(ofRenders[render], reading), false, ({ folders, ...use }) => (folders === undefined ? null : { ...use, folders: { ...NO_FOLDERS, [render]: folders[render] } }));
-      }
-    }
-    if (question !== undefined) {
-      question.left.strikeOut();
-      if (isDocument) mayReachMore = canReachMore(reading, texts);
-      if (isEnough()) return;
-    }
-    if (isDocument) for (const name of reading.lines.keys()) if (isWanted(name)) unread.set(name, linesOf(textIn(texts, name), name));
-    for (const [name, lines] of unread) {
-      const kinds = kindsIn(reading, name);
-      pace.count(1 + lines.length / LINES_LOOKED_UP_AS_ONE);
-      if (pace.isDue()) yield;
-      unread.set(name, lines.filter(({ number }) => isUnread(kinds[number - 1])));
-    }
-  });
-  if (isEnough()) return collector.byFile;
-  for (const [name, lines] of unread) {
-    pace.count(lines.length % LINES_IN_STEP);
-    if (pace.isDue()) yield;
-    yield* inParts(lines, pace, (part) => { addWritten(collector, part, name); });
-  }
-  return collector.byFile;
-}
+export const usesInEverySetting = (source: UseSource): Generator<void, UsesByFile> => new UsesInSettings(source).find();
