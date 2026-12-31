@@ -678,7 +678,7 @@ export class BlockReader {
         else this.noteLeadingAnchor(start);
       }
       if (cell.shown > 0) continue;
-      recorder.hideMarkupSince(point);
+      recorder.hideMarkupSince(point, true);
       recorder.hideAnchorsSince(point);
     }
     for (const start of titles) this.noteLeadingAnchor(start);

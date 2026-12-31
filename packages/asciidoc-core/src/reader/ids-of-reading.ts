@@ -197,8 +197,7 @@ export class IdCollector {
    * @param values - What the attributes in its line stand for.
    */
   addLink({ file, line }: Pick<Place, 'file' | 'line'>, target: string, { from, to }: TextRange, values?: ReadonlyMap<string, string>): void {
-    // Another anchor can stand in its text.
-    for (const { left } of this.questions ?? []) left.note(file, this.nameIn(file, { from, to }, target));
+    for (const { left } of this.questions ?? []) left.note(file, { from, to });
     if (this.questions?.some(({ isAskedLink }) => isAskedLink(target)) === false) return;
     const isToFile = !this.isCompatible && leadsToFile(target, this.texts.of(file).startsWith('xref:', from));
     this.links.set(`${from} ${file}`, { kind: 'xref', target, fileId: file, range: { from, to }, line, ...(values && { values }), ...(isToFile && { leadsToFile: true }) });
@@ -208,17 +207,11 @@ export class IdCollector {
     // In another setting a title can have another id, and so can an anchor with an attribute in it.
     const isFixed = kind === 'anchor' && !this.texts.of(fileId).slice(from, to).includes('{');
     for (const { isAsked, left, titles } of this.questions ?? []) {
-      if (isAsked(name) || isFixed) (kind === 'anchor' ? left : titles).note(fileId, kind === 'anchor' ? this.nameIn(fileId, { from, to }, name) : { from, to });
+      if (isAsked(name) || isFixed) (kind === 'anchor' ? left : titles).note(fileId, { from, to });
     }
     if (this.questions?.some(({ isAsked }) => isAsked(name)) === false) return;
     const key = `${kind} ${from} ${name}\n${fileId}`;
     if (!this.symbols.has(key)) this.symbols.set(key, { kind, name, fileId, range: { from, to }, ...(nameRange && { nameRange }) });
-  }
-
-  /** The start of a link or anchor up to the end of its name, or all of it where an attribute makes that. */
-  private nameIn(file: string, { from, to }: TextRange, name: string): TextRange {
-    const at = this.texts.of(file).slice(from, to).indexOf(name);
-    return { from, to: at === -1 ? to : from + at + name.length };
   }
 
   private *addHeadings(reading: Reading): Generator<void, void> {

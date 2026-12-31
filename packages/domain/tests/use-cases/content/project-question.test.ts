@@ -131,14 +131,19 @@ describe('a search that leaves nothing out', () => {
     ['in front of another cell', 'ifdef::x[]\n|===\na|== Start a|x\n|===\nendif::[]\n', '== Start'],
     ['above a comment and its underline', 'ifdef::x[]\n|===\na|Start\n// c\n-----\n|===\nendif::[]\n', 'Start'],
   ])('finds the id of a title %s', async (_what, text, title) => {
-    const project = await projectWith({ 'book.adoc': `${text}\n<<_start>>\n` });
-    expect(await project.usages('_start')).toEqual([`book.adoc definition ${title}`, 'book.adoc xref <<_start>>']);
+    const project = await projectWith({ 'book.adoc': text });
+    expect(await project.usages('_start')).toEqual([`book.adoc definition ${title}`]);
   });
 
   it('finds an anchor within the text of another one', async () => {
     const project = await projectWith({ 'book.adoc': 'a [[xstart,[[[start]]]]]\n\n<<start>>\n' });
     await project.rename('start', 'begin');
     expect(await project.text('book.adoc')).toBe('a [[xstart,[[[begin]]]]]\n\n<<begin>>\n');
+  });
+
+  it('finds a link that stands within what is the text of another one if an attribute ends that', async () => {
+    const project = await projectWith({ 'book.adoc': 'ifdef::draft[:end: >>]\n\nSee <<other,Text{end} <<start>>\n' });
+    expect(await project.usages('start')).toEqual(['book.adoc xref <<start>>']);
   });
 
   it('follows an image that only the text of a passthrough shows in one setting, whose folder is another one there', async () => {

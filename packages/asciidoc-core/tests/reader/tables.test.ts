@@ -257,6 +257,11 @@ describe('an AsciiDoc cell', () => {
     expect(events).toMatchObject([{ type: 'entry', name: 'z', value: '1' }, { type: 'anchor', id: 'm', isTarget: false }]);
   });
 
+  it('tell a text in a row that is dropped from one that only the page leaves out', () => {
+    const { markup } = read(`${table('|a |b\n|c', '[cols=2*]')}\n\n${table('|a |b\na|\n!===\n!d\n!===', '[cols=2*]')}\n\n[partintro]\ne`);
+    expect(markup.filter(({ isShown }) => !isShown).map(({ lines, isInDroppedRow }) => [lines[0]?.text, isInDroppedRow])).toEqual([['c', true], ['d', true], ['e', undefined]]);
+  });
+
   it('may start with a comment that holds a title', () => {
     expect(titlesOf(table('a|\n[comment]\n== A\n\nb'))).toEqual(['section 1 A']);
     expect(titlesOf(table('a|\n[comment]\nA b c\n-----\n\nb'))).toEqual(['section 1 A b c']);

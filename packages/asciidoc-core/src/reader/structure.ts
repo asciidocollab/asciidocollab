@@ -224,6 +224,8 @@ export interface MarkupText {
   readonly isShown: boolean;
   /** Set where the render only leaves it out because no line of it has values for all its attributes. */
   readonly isDropped?: true;
+  /** Set in a row of a table that is dropped, which the PDF does not show either. */
+  readonly isInDroppedRow?: true;
   /** In an AsciiDoc cell of a table. */
   readonly isNested: boolean;
   /** The attributes it uses, in the order they are replaced, those in its dropped lines among them. Missing without any. */
@@ -834,13 +836,14 @@ export class StructureRecorder {
   }
 
   /** Notes that the render shows nothing of the text found since a point. */
-  hideMarkupSince(point: Checkpoint): void {
+  hideMarkupSince(point: Checkpoint, isInDroppedRow?: true): void {
     this.hasPreamble = point.hasPreamble;
     this.hasContentsMacro = point.hasContentsMacro;
     this.hasContentsInCell = point.hasContentsInCell;
     for (const text of this.markup.slice(point.markup)) {
       text.isShown = false;
       delete text.isDropped;
+      if (isInDroppedRow) text.isInDroppedRow = true;
     }
   }
 

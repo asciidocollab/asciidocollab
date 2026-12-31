@@ -23,6 +23,7 @@ async function answerTo(files: Files, oldName: string, newName: string, { option
 
 const PLACE = 'book.adoc, line';
 const BY_HAND = ' If an earlier try of this rename has stopped halfway, change the places that are left by hand.';
+const emphasisIn = (name: string): string => `Asciidoctor can take the underscores in "${name}" for emphasis. The page or the PDF can change in a way that is not checked here.`;
 const TOO_LARGE = 'The project is too large to check this rename.';
 
 describe('the rename of an attribute', () => {
@@ -86,15 +87,45 @@ describe('the rename of an attribute', () => {
     expect(await answerTo(files, 'web', 'online')).toMatchObject({ kind: 'renamed', warnings: ['n.txt uses {web} as well and was not changed.'] });
   });
 
-  it.each([['web', 'my__name', 'my__name'], ['web', 'x_', 'x_'], ['_x', 'web', '_x'], ['a__b', 'c__d', 'a__b']])('asks where underscores can be taken for emphasis: %s to %s', async (oldName, newName, marked) => {
+  it.each([['web', 'my__name', 'my__name'], ['web', 'x_', 'x_'], ['_x', 'web', '_x'], ['a__b', 'c__d', 'a__b'], ['_x_', 'web', '_x_']])('asks where underscores can be taken for emphasis: %s to %s', async (oldName, newName, marked) => {
     const files = { 'book.adoc': `:${oldName}: 1\n\nA {${oldName}} and {${oldName}} b.\n` };
-    const text = `Asciidoctor can take the underscores in "${marked}" for emphasis. The page or the PDF can change in a way that is not checked here. Rename anyway?`;
+    const text = `${emphasisIn(marked)} Rename anyway?`;
     expect(await answerTo(files, oldName, newName)).toMatchObject({ kind: 'question', text, isChanged: false });
     expect(await answerTo(files, oldName, newName, { confirmed: text })).toMatchObject({ kind: 'renamed', isChanged: true });
   });
 
-  it('is made at once with an underscore within a word', async () => {
-    expect(await answerTo({ 'book.adoc': ':web: 1\n\n{web}\n' }, 'web', 'my_name')).toMatchObject({ kind: 'renamed' });
+  it.each<[string, string, Files]>([
+    ['one next to a hyphen', 'a_-b', { 'book.adoc': ':web: 1\n\n_see {web}_\n' }],
+    ['one behind a hyphen', 'a-_b', { 'book.adoc': ':web: 1\n\n_see {WEB}_\n' }],
+    ['two that need no other text', 'a-_b_', { 'book.adoc': ':web: 1\n\nA {web}.\n' }],
+    ['four of them', 'x__y__z', { 'book.adoc': ':web: 1\n\nA {web}.\n' }],
+    ['one in a cell with a blank line', 'x_', { 'book.adoc': ':web: 1\n\n|===\n|_see\n\nA {web}\n|===\n' }],
+    ['one in a listing with a blank line', 'x_', { 'book.adoc': ':web: 1\n\n[subs="quotes,attributes"]\n----\n_see\n\nA {web}\n----\n' }],
+    ['one in a text that goes on in another file', 'x_', { 'book.adoc': ':web: 1\n\nA {web}\ninclude::part.adoc[]\n', 'part.adoc': '_see\n' }],
+    ['one in the first lines of an included file', 'x_', { 'book.adoc': ':web: 1\n\n_see\ninclude::part.adoc[]\n', 'part.adoc': 'A {web}\n\nText\n' }],
+    ['one in the last lines of an included file', 'x_', { 'book.adoc': ':web: 1\n\ninclude::part.adoc[]\n_see_\n', 'part.adoc': 'Text\n\nA {web}\n' }],
+  ])('asks about underscores where the new name has %s', async (_what, newName, files) => {
+    expect(await answerTo(files, 'web', newName)).toMatchObject({ kind: 'question', text: `${emphasisIn(newName)} Rename anyway?`, isChanged: false });
+  });
+
+  it.each<[string, string, string, Files]>([
+    ['within a word', 'web', 'my_name', { 'book.adoc': ':web: 1\n\n_see {web}_\n' }],
+    ['of a name that no text shows', 'web', 'x_', { 'book.adoc': ':web: 1\n\n_see_ a_b_\n' }],
+    ['of a name that only a condition asks for', '_x', 'web', { 'book.adoc': 'ifdef::_x[]\n_see_\nendif::[]\n' }],
+    ['of a name that stands alone in its text', 'web', 'x_', { 'book.adoc': ':web: 1\nifdef::web[]\nSee {web}.\nendif::web[]\n\n_A_ text\n\nAnd {web}.\n' }],
+    ['of such a name in the middle of a file', '__x', 'web', { 'book.adoc': ':__x: 1\n\ninclude::part.adoc[]\n', 'part.adoc': '_Text_\n\nA {__x}\n\n_Text_\n' }],
+  ])('is made at once with underscores %s', async (_what, oldName, newName, files) => {
+    expect(await answerTo(files, oldName, newName)).toMatchObject({ kind: 'renamed', isChanged: true });
+  });
+
+  it.each<[string, Files, string, string, Options | null, string]>([
+    ['underscores and the id of a title', { 'book.adoc': 'x\n\n== {web} and {web}\n\nifdef::web[y]\n' }, 'web', 'x_', null, `${emphasisIn('x_')} The id of the title in ${PLACE} 3, changes from \`_web_and_web\` to \`_x_and_x\`. Links to it from outside this project will stop working.`],
+    ['underscores and a name that is used', { 'book.adoc': ':web: 1\n\n{web} and {web}\n\nifdef::x[{x_}]\n' }, 'web', 'x_', null, `${emphasisIn('x_')} "x_" is used already, in the reference in ${PLACE} 5. After this you cannot tell the two apart.`],
+    ['a name with a meaning of its own that is set', { 'book.adoc': ':web: 1\n' }, 'web', 'toc-title', { 'toc-title': 'In here' }, '"toc-title" has a meaning of its own in Asciidoctor or in the PDF. The page or the PDF can change in a way that is not checked here. "toc-title" is set in the project\'s settings already. After this you cannot tell the two apart.'],
+    ['a value for a name without one, and underscores', { 'book.adoc': ':x_: yes\n\nStatus {draft} {draft}.\n' }, 'draft', 'x_', null, `"draft" has no value anywhere. As "x_" it gets one, and ${PLACE} 3, changes. ${emphasisIn('x_')}`],
+  ])('asks about all there is in one question: %s', async (_what, files, oldName, newName, options, text) => {
+    expect(await answerTo(files, oldName, newName, { options })).toMatchObject({ kind: 'question', text: `${text} Rename anyway?`, isChanged: false });
+    expect(await answerTo(files, oldName, newName, { options, confirmed: `${text} Rename anyway?` })).toMatchObject({ kind: 'renamed' });
   });
 
   it.each<[string, string]>([
@@ -140,6 +171,30 @@ describe('the rename of an attribute', () => {
     ['another level', ':web: 1\n\nx\n\n:leveloffset: {online}\n\n== T\n', 5],
   ])('sees %s', async (_what, text, line) => {
     expect(await answerTo({ 'book.adoc': text, 'a.adoc': 'x\n' }, 'web', 'online')).toMatchObject({ kind: 'refused', text: `Cannot rename "web" to "online": "online" is used already, and ${PLACE} ${line}, would change.${BY_HAND}` });
+  });
+
+  it.each<[string, string]>([
+    ['the only cell of a row', ':web: 1\n\n{web}\n\n[cols=2*]\n|===\n|a |b\n|{online}\n|===\n'],
+    ['such a cell that is a document', ':web: 1\n\n{web}\n\n[cols=2*]\n|===\n|a |b\na|{online}\n|===\n'],
+    ['such a cell where the PDF alone has a value', '{set:web:1}\n\n{web}\n\n[cols=2*]\n|===\n|a |b\n|{online}\n|===\n'],
+  ])('asks where only a row that every render drops has another value: %s', async (_what, text) => {
+    const line = text.split('\n').findIndex((written) => written.includes('{online}')) + 1;
+    expect(await answerTo({ 'book.adoc': text }, 'web', 'online')).toMatchObject({ kind: 'question', isChanged: false, text: `"online" is used already, in the reference in ${PLACE} ${line}. After this you cannot tell the two apart. Rename anyway?` });
+  });
+
+  it.each<[string, string]>([
+    ['a row that is shown', ':web: 1\n\n{web}\n\n[cols=2*]\n|===\n|a |b\n|{online} |c\n|===\n'],
+    ['such a row where the PDF alone has a value', '{set:web:1}\n\n{web}\n\n[cols=2*]\n|===\n|a |b\n|{online} |c\n|===\n'],
+    ['a part introduction that the page leaves out and the PDF shows', ':web: 1\n\n{web}\n\n[partintro]\nAbout {online}\n'],
+    ['a line that the page drops for want of a value that the PDF has', ':attribute-missing: drop-line\n\n{set:web:1}\n\n{web}\n\n* {online}\n'],
+  ])('is refused where a value changes in %s', async (_what, text) => {
+    const line = text.split('\n').findIndex((written) => written.includes('{online}')) + 1;
+    expect(await answerTo({ 'book.adoc': text }, 'web', 'online')).toMatchObject({ kind: 'refused', isChanged: false, text: `Cannot rename "web" to "online": "online" is used already, and ${PLACE} ${line}, would change.${BY_HAND}` });
+  });
+
+  it('is made at once where only a dropped row takes a value from the settings, which are left', async () => {
+    const answer = await answerTo({ 'book.adoc': '[cols=2*]\n|===\n|a |b\n|{web}\n|===\n' }, 'web', 'online', { options: { web: 'yes' } });
+    expect(answer).toMatchObject({ kind: 'renamed', texts: ['[cols=2*]\n|===\n|a |b\n|{online}\n|===\n'], warnings: ['The project\'s settings still set "web".'] });
   });
 
   it('sees that a file is not read any more', async () => {

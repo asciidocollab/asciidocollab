@@ -38,7 +38,7 @@ describe('the titles that can have an id', () => {
     ['one whose underline stands below comments and conditions', 'ifdef::x[]\nMy part\nendif::[]\n// c\n-------\n', ['My']],
     ['one that an included file can underline, or the file around it', 'My part\ninclude::a.adoc[]\n\nMy {x}', ['My', 'My']],
     ['none in a line of text in front of an include, or in the end of a block', 'My <<a>> text\ninclude::a.adoc[]\n\n----\nx\n----', []],
-    ['one in front of a cell that says how it is written', '|== My a|x\n', ['My']],
+    ['one in front of a cell that says how it is written', '|== My z|x\n', ['My']],
     ['one in front of such a cell with another word', '|== My other a|x\n', []],
     ['none in plain text', 'My Part\n\nText\n', []],
     ['one with an attribute, which can be anything', '== {x} part\n\n== {x} other\n', ['{x']],

@@ -148,7 +148,7 @@ export class PageNotes {
     const entries = events.filter((event) => event.type === 'entry');
     this.notes.set(kept, {
       events: events.map((event) => ({ place: event.place, text: this.named(shownBy(event)) })),
-      texts: markup.map(({ isShown, uses: inText = [], folders, foldersInPassed, lines }) => ({ place: lines[0].place, text: this.named([isShown, valuesOf(inText), folders, foldersInPassed]) })),
+      texts: markup.map(({ isShown, isInDroppedRow, uses: inText = [], folders, foldersInPassed, lines }) => ({ place: lines[0].place, text: this.named(isInDroppedRow ?? [isShown, valuesOf(inText), folders, foldersInPassed]) })),
       used: [...uses, ...entries].flatMap(({ name, namePlace }) => (this.names.has(name.toLowerCase()) ? [keyOfPlace(namePlace)] : [])),
     });
     return kept;
@@ -257,6 +257,37 @@ function linkTo(id: string, { documents }: ProjectIds): Pick<Place, 'file' | 'li
   return null;
 }
 
+/** The underscores in a name that can start or end emphasis: those at one of its ends or next to a hyphen, and two together. */
+const MARKS = /(?:^|-)_|_(?:-|$)|__/;
+
+/** Where a text goes on behind a blank line: in the cells of a table, and in a block that says itself what is done to it. */
+const HAS_LONG_TEXTS = /^[!,:|]={3}|\bsubs=/m;
+
+/** The names in entries and conditions, which stand in no text. */
+const IN_NO_TEXT = /^:[^\n:]+:|^(?:ifn?def|endif)::[^\n[]*/gm;
+
+/**
+ * Whether the render can take underscores in the name of an attribute for emphasis. It looks for that before it puts in
+ * the values: in `{a__b} and {a__b}` it is what stands between the two. With no other underscore around it a reference
+ * is shown as any other.
+ */
+function canBeEmphasis(name: string, { documents }: ProjectIds, pages: ReadonlySet<string>): boolean {
+  if (!MARKS.test(name)) return false;
+  const reference = `{${name.toLowerCase()}}`;
+  const isEnough = (/(?:^|-)_/.test(name) && /_(?:-|$)/.test(name.slice(1))) || name.split('__').length > 2;
+  return documents.some(({ fileId, content }) => {
+    const text = content?.toLowerCase() ?? '';
+    if (!text.includes(reference)) return false;
+    const blocks = HAS_LONG_TEXTS.test(text) ? [text] : text.split(/\n[^\n\S]*\n/);
+    return blocks.some((block, index) => {
+      if (!block.includes(reference)) return false;
+      // The text of another file can stand around it.
+      const isOpen = block.includes('include::') || (!pages.has(fileId) && (index === 0 || index === blocks.length - 1));
+      return isEnough || isOpen || block.replaceAll(IN_NO_TEXT, '').replace(reference, '').includes('_');
+    });
+  });
+}
+
 const KIND_NAMES: Partial<Readonly<Record<FoundUse['kind'], string>>> = { condition: 'the condition', definition: 'the definition', reference: 'the reference' };
 
 /**
@@ -273,31 +304,33 @@ export async function judgeRename(rename: PlannedRename): Promise<Verdict> {
   const at = ({ file, line }: Pick<Place, 'file' | 'line'>): string => `${before.pathOf(file)}, line ${line}`;
   const [old, now] = [oldName.toLowerCase(), newName.toLowerCase()];
   const isOption = before.renderOptions.has(old);
-  const question = (text: string): Verdict => ({ kind: 'question', text: `${text} Rename anyway?` });
+  const isTaken = taken.length > 0 || before.renderOptions.has(now) || isSetByRender(now);
+  // All of it at once: whoever says yes to one question would not see the next one.
+  const texts: string[] = [];
   if (page !== null) {
     const change = `${at(page)}, would change`;
     const getsValue = before.renderOptions.has(now) || isSetByRender(now) || taken.some(({ kind }) => kind === 'definition');
-    if (getsValue && !hasValue && !hasOldName && !isOption && !isSetByRender(old)) return question(`"${oldName}" has no value anywhere. As "${newName}" it gets one, and ${at(page)}, changes.`);
     if (isOption) return { kind: 'refused', text: `Cannot rename "${oldName}": the project's settings set it, and ${change}. Rename it in the settings and in the documents by hand.` };
     if (isSetByRender(old)) return { kind: 'refused', text: `Cannot rename "${oldName}": every page is made with this attribute, and ${change}.` };
-    const isTaken = taken.length > 0 || before.renderOptions.has(now) || isSetByRender(now);
-    return { kind: 'refused', text: `Cannot rename "${oldName}" to "${newName}": ${isTaken ? `"${newName}" is used already, and ` : ''}${change}.${taken.length > 0 ? BY_HAND : ''}` };
+    if (!getsValue || hasValue || hasOldName) return { kind: 'refused', text: `Cannot rename "${oldName}" to "${newName}": ${isTaken ? `"${newName}" is used already, and ` : ''}${change}.${taken.length > 0 ? BY_HAND : ''}` };
+    texts.push(`"${oldName}" has no value anywhere. As "${newName}" it gets one, and ${at(page)}, changes.`);
   }
   const special = [oldName, newName].find((name) => hasMeaningOfItsOwn(name));
-  if (special !== undefined) return question(`"${special}" has a meaning of its own in Asciidoctor or in the PDF. The page or the PDF can change in a way that is not checked here.`);
-  // Asciidoctor looks for emphasis before it puts in the values: in `{a__b} and {a__b}` it is what stands between the two.
-  const marked = [oldName, newName].find((name) => /^_|__|_$/.test(name));
-  if (marked !== undefined) return question(`Asciidoctor can take the underscores in "${marked}" for emphasis. The page or the PDF can change in a way that is not checked here.`);
+  if (special !== undefined) texts.push(`"${special}" has a meaning of its own in Asciidoctor or in the PDF. The page or the PDF can change in a way that is not checked here.`);
+  const pages = new Set(rename.documents);
+  const marked = ([[oldName, before], [newName, after]] as const).find(([name, project]) => canBeEmphasis(name, project, pages));
+  if (marked !== undefined) texts.push(`Asciidoctor can take the underscores in "${marked[0]}" for emphasis. The page or the PDF can change in a way that is not checked here.`);
   if (id !== null) {
     const link = linkTo(id.old, after);
     const what = id.event === 'heading' ? 'The id of the title in' : 'The id in';
-    return question(`${what} ${at(id.place)}, changes from \`${id.old}\` to \`${id.now}\`. ${link === null ? 'Links to it from outside this project will stop working.' : `The link to it in ${at(link)}, will stop working.`}`);
+    texts.push(`${what} ${at(id.place)}, changes from \`${id.old}\` to \`${id.now}\`. ${link === null ? 'Links to it from outside this project will stop working.' : `The link to it in ${at(link)}, will stop working.`}`);
   }
-  if (plain !== null) return question(`${at(plain)}, uses "${oldName}" in one setting of the conditions and shows it as plain text in another. That text changes too.`);
-  if (taken.length > 0) {
+  if (plain !== null) texts.push(`${at(plain)}, uses "${oldName}" in one setting of the conditions and shows it as plain text in another. That text changes too.`);
+  // The value it gets says that already.
+  if (page === null && taken.length > 0) {
     const [first] = taken;
     const places = taken.length === 1 ? 'in' : `in ${taken.length} places, for example in`;
-    return question(`"${newName}" is used already, ${places} ${KIND_NAMES[first.kind]} in ${at(first)}. After this you cannot tell the two apart.`);
-  }
-  return before.renderOptions.has(now) ? question(`"${newName}" is set in the project's settings already. After this you cannot tell the two apart.`) : null;
+    texts.push(`"${newName}" is used already, ${places} ${KIND_NAMES[first.kind]} in ${at(first)}. After this you cannot tell the two apart.`);
+  } else if (page === null && before.renderOptions.has(now)) texts.push(`"${newName}" is set in the project's settings already. After this you cannot tell the two apart.`);
+  return texts.length === 0 ? null : { kind: 'question', text: `${texts.join(' ')} Rename anyway?` };
 }
