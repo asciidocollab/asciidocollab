@@ -1,7 +1,7 @@
 import { authorAttributes, revisionAttributes, splitAuthors } from './author-and-revision';
 import type { AttributeUse } from './attribute-uses';
 import { BlockAttributes } from './block-attributes';
-import { withEntities } from './document-attributes';
+import { withEntities } from './entities';
 import { anchorAtEndOf, INNER_BREAK } from './line-grammar';
 import type { LineReader } from './line-reader';
 import type { DocumentContext, LinesAboveReader, ReadTitle, TitleAhead } from './lines-above';

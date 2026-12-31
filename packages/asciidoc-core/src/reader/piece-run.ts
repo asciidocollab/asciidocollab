@@ -1,5 +1,5 @@
 import type { BodyState } from './block-reader';
-import type { ValuesAhead } from './document-attributes';
+import type { ValuesAhead } from './text-body';
 import type { DocumentPart } from './document-parts';
 import type { DocumentText } from './document-text';
 import type { FileStarts } from './file-starts';

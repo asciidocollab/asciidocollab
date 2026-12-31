@@ -1,5 +1,6 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import type { FileViews, ValuesAhead } from './document-attributes';
+import type { FileViews } from './document-attributes';
+import type { ValuesAhead } from './text-body';
 import { DocumentText } from './document-text';
 import { FileStarts } from './file-starts';
 import { usesInEverySetting, type UseQuestion, type UsesByFile } from './found-uses';

@@ -1,5 +1,6 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import { withAnswers, type ValuesAhead } from './document-attributes';
+import { withAnswers } from './document-attributes';
+import type { ValuesAhead } from './text-body';
 import { joinDocument } from './document-parts';
 import { DocumentText } from './document-text';
 import type { Reading, ReadInSteps, ReadOptions } from './read-options';

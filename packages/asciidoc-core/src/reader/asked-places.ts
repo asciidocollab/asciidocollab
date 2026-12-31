@@ -1,5 +1,5 @@
 import type { TextRange } from '../types';
-import { currentNameOf, readEntryName } from './document-attributes';
+import { currentNameOf, readEntryName } from './entry-names';
 
 /**
  * Finds by the text alone where a file may have an answer to a question. A place too many costs time, as it is looked for

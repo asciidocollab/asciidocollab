@@ -1,6 +1,7 @@
 import { BlockReader, type BlockReaderContext, type BodyState, type StopCheck } from './block-reader';
 import { NO_ANSWERS } from './conditions';
-import { DocumentAttributes, type AnswerSource, type ValuesAhead } from './document-attributes';
+import { DocumentAttributes, type AnswerSource } from './document-attributes';
+import type { ValuesAhead } from './text-body';
 import type { DocumentText } from './document-text';
 import type { FileStarts } from './file-starts';
 import { LineReader } from './line-reader';

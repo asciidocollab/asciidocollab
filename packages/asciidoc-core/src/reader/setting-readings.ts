@@ -1,5 +1,6 @@
 import type { ConditionAnswers } from './conditions';
-import { withAnswers, withCharacters } from './document-attributes';
+import { withAnswers } from './document-attributes';
+import { withCharacters } from './entities';
 import { CHARACTERS_AS_LINE, skippedRegionsIn, workOfCells, type DocumentPart } from './document-parts';
 import { addNamesInValues, decidingLinesOf, namesIn, setsAny, type DecidingLine } from './deciding-lines';
 import type { TextChange } from './document-text';

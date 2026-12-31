@@ -1,7 +1,7 @@
 import { builtInCharacterAttribute } from '../attribute-substitution';
 import { readAttributeList } from './attribute-list';
 import type { AttributeUse } from './attribute-uses';
-import { asShown } from './document-attributes';
+import { asShown } from './entities';
 import type { Reading } from './read-options';
 import { passthroughsIn, rangeAt } from './passthroughs';
 import { nextOf } from './stretches';

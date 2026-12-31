@@ -1,4 +1,4 @@
-import { asShown } from './document-attributes';
+import { asShown } from './entities';
 
 const TAG = /<[^<>]*>/g;
 

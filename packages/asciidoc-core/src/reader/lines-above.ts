@@ -1,6 +1,9 @@
 import { BlockAttributes } from './block-attributes';
 import { IMAGE_FOLDER } from './attribute-uses';
-import { asShown, readEntryName, readKeptName, stepsOfValue, type DocumentAttributes } from './document-attributes';
+import type { DocumentAttributes } from './document-attributes';
+import { asShown } from './entities';
+import { readEntryName, readKeptName } from './entry-names';
+import { stepsOfValue } from './entry-values';
 import { anchorAtEndOf, attributeListOf, blockAnchorOf, blockTitleOf, entryOf, isCommentFence, isLineComment, titleOf, type EntryLine, type TitleLine } from './line-grammar';
 import type { LineReader } from './line-reader';
 import { partOf, type SourceLine } from './source-line';

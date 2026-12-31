@@ -1,5 +1,5 @@
 import { IdCollector, type FileTexts, type IdsOfReading, type Link } from './ids-of-reading';
-import { asShown } from './document-attributes';
+import { asShown } from './entities';
 import { isShown, kindIn } from './file-places';
 import { holdsDirectives } from './include-selection';
 import { EXTENSION, hashIn, idsWithValues, leadsToFile, referencesWritten, withValues } from './inline-ids';

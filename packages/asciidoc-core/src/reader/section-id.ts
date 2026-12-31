@@ -1,5 +1,6 @@
 import { readAttributeList } from './attribute-list';
-import { asShown, withEntities, type DocumentAttributes } from './document-attributes';
+import type { DocumentAttributes } from './document-attributes';
+import { asShown, withEntities } from './entities';
 import { holdsDirectives } from './include-selection';
 import { withoutPassthroughs } from './passthroughs';
 import { MAX_QUOTED_LENGTH, withQuotes } from './quotes';

@@ -1,5 +1,6 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import { isSameAhead, withAnswers, type ValuesAhead } from './document-attributes';
+import { withAnswers } from './document-attributes';
+import { isSameAhead, type ValuesAhead } from './text-body';
 import { joinDocument, movedPart, type DocumentPart } from './document-parts';
 import type { DocumentText, TextChange } from './document-text';
 import { isBehind, isSameMark, movedMark, placeKeyOf, timesIncluded, withNewerLines, type Mark, type Until } from './mark';

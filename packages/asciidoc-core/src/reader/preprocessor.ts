@@ -1,7 +1,8 @@
 import { MAX_INCLUDE_DEPTH, holdsDirectives } from './include-selection';
 import { readAttributeList, textOf, type ListedAttributes } from './attribute-list';
 import { conditionOf } from './conditions';
-import { withCharacters, type AnswerSource, type DocumentAttributes } from './document-attributes';
+import type { AnswerSource, DocumentAttributes } from './document-attributes';
+import { withCharacters } from './entities';
 import { asksForPart, includedLines, startsRows, withoutPlainText } from './included-lines';
 import { canBeUnderlined, directiveOf, type Directive } from './line-grammar';
 import type { LineSource } from './line-reader';
