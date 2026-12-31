@@ -49,6 +49,9 @@ admin:
   auditLog:
     rateLimitMax: 10000
     rateLimitWindow: 60000
+  accessDenied:
+    rateLimitMax: 10000
+    rateLimitWindow: 60000
 
 downloads:
   zip:

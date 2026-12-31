@@ -245,6 +245,11 @@ services:
       ASCIIDOCOLLAB_CLEAN_UP_INTERVAL_MINUTES:
       ASCIIDOCOLLAB_CLEAN_UP_BATCH_SIZE:
 
+      # What one signed-in person may ask for in a time; passed through like the git settings above. See
+      # CONFIGURATION.md, "Limits per person".
+      ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX:
+      ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW:
+
       # Email. The api refuses to start without EMAIL_FROM.
       ASCIIDOCOLLAB_AUTH_EMAIL_FROM: ${ASCIIDOCOLLAB_AUTH_EMAIL_FROM:?set this in docker/.env}
       ASCIIDOCOLLAB_AUTH_SMTP_HOST: ${ASCIIDOCOLLAB_AUTH_SMTP_HOST:-}

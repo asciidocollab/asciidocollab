@@ -205,6 +205,16 @@ it, even if they are signed in. Until then they cannot open documents, and their
 assistants keep their access and continue once the address is verified. Restart the collaboration server together with the API: documents that are already open stay open
 until then.
 
+## Limits per person
+
+These limits count each signed-in person on their own, wherever they connect from. Whoever asks more often gets HTTP 429
+until the window is over. Every value is a whole number from 1, and windows are in milliseconds.
+
+| Variable                                              | Default | What it limits                                                              |
+|-------------------------------------------------------|---------|-----------------------------------------------------------------------------|
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX`    | `30`    | Audit entries for opening administration pages without being an administrator |
+| `ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW` | `60000` | The window for it                                                           |
+
 ## PDF converter extensions
 
 Projects can enable converter extensions that change how their PDF is produced —

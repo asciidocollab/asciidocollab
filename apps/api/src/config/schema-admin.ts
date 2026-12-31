@@ -23,6 +23,13 @@ export interface AdminConfig {
     /** Audit log rate limit window in milliseconds. */
     rateLimitWindow: number;
   };
+  /** Limits on the reports of refused administration pages. */
+  accessDenied: {
+    /** Maximum reports per person per window. */
+    rateLimitMax: number;
+    /** Report rate limit window in milliseconds. */
+    rateLimitWindow: number;
+  };
 }
 
 /** Failed sign-in telemetry configuration. */
@@ -81,6 +88,20 @@ export const adminSchema: convict.Schema<AdminConfig> = {
       format: 'integer',
       default: 60_000,
       env: 'ASCIIDOCOLLAB_ADMIN_AUDIT_LOG_RATE_LIMIT_WINDOW',
+    },
+  },
+  accessDenied: {
+    rateLimitMax: {
+      doc: 'Maximum reports of a refused administration page per person per window.',
+      format: 'positive-int',
+      default: 30,
+      env: 'ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_MAX',
+    },
+    rateLimitWindow: {
+      doc: 'Refused-page report rate limit window in milliseconds.',
+      format: 'positive-int',
+      default: 60_000,
+      env: 'ASCIIDOCOLLAB_ADMIN_ACCESS_DENIED_RATE_LIMIT_WINDOW',
     },
   },
 };
