@@ -119,6 +119,14 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     ['a link in a formula', '<math><mrow href="https://example.com/docs"><mi id="words">E</mi></mrow></math>'],
     ['a formula that is a link', '<math href="https://example.com/docs"><mi id="words">E</mi></math>'],
     ['a link in a diagram with an XLink address', '<svg><a xlink:href="https://example.com/docs"><text id="words">docs</text></a></svg>'],
+    [
+      'a diagram link around a label that only has a tooltip',
+      '<svg><a xlink:href="https://example.com/docs"><a xlink:title="Docs"><text id="words">docs</text></a></a></svg>',
+    ],
+    [
+      'a text link around a formula whose own address was dropped',
+      '<a href="https://example.com/docs"><math><a><mi id="words">E</mi></a></math></a>',
+    ],
     ['an area of an image map', '<map name="m"><area id="words" href="https://example.com/docs"></map>'],
   ])('opens %s in a new tab, so that the editor stays', (_name, markup) => {
     const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);

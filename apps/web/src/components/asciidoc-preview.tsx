@@ -98,9 +98,16 @@ function toPreviewDiagnostic(warning: DiagramWarning, openFilePath = 'diagram'):
 /** The elements that a browser, or only some browsers, follow: links, areas of an image map, and links in a formula. */
 const LINK_SELECTOR = 'a, area, math[href], math [href]';
 
-/** The address of a link, also of one in a diagram that gives it as an XLink. Undefined when it leads nowhere. */
-function addressOf(link: Element | null): string | undefined {
-  return link?.getAttribute('href') ?? link?.getAttribute('xlink:href') ?? undefined;
+/**
+ * The address of the nearest link around an element that has one. It may be given as an XLink, as diagrams do.
+ * A link without an address, such as one that only carries a tooltip, can stand inside a link that has one.
+ */
+function addressAround(element: Element): string | undefined {
+  for (let link = element.closest(LINK_SELECTOR); link; link = link.parentElement?.closest(LINK_SELECTOR) ?? null) {
+    const address = link.getAttribute('href') ?? link.getAttribute('xlink:href');
+    if (address !== null) return address;
+  }
+  return undefined;
 }
 
 /**
@@ -571,7 +578,7 @@ export function AsciiDocPreview({
 
       // A link inside the preview is followed (internal xref scroll / external new tab) rather than
       // treated as a jump-to-source click.
-      const address = addressOf(event.target.closest(LINK_SELECTOR));
+      const address = addressAround(event.target);
       if (address !== undefined) {
         followPreviewLink(event, address, container);
         return;
