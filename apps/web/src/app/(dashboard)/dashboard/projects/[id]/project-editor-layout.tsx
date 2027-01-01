@@ -251,9 +251,7 @@ export function ProjectEditorLayout({
     cursorLine: currentLine,
     gitProgress: gitOperation ? `${gitOperation.id}:${gitOperation.state}` : null,
     savedRevision: changedFileNodeId === selectedFile?.nodeId ? renameRefreshNonce : 0,
-    onDocumentReplaced: () => {
-      if (selectedFile) handleSelectFile(selectedFile.nodeId, selectedFile.nodeName, selectedFile.path, selectedFile.nodeType);
-    },
+    onDocumentReplaced: (found) => handleDocumentReplaced(found),
   });
   // For copying what nothing can save any more.
   const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
@@ -425,7 +423,7 @@ export function ProjectEditorLayout({
 
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
-  const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
+  const { handleSelectFile, handleDocumentReplaced, handleCursorLineChange, initialLine } = useEditorRestoration({
     userId, projectId, selectedFile, contentState, selectFile, clearSelection, revealRequest, resetReveal,
   });
 

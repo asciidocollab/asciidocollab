@@ -512,3 +512,18 @@ describe('useCollabDocument — text the server has not acknowledged', () => {
     act(() => { held.open(); held.sync(); });
   });
 });
+
+const createFakeProvider: CreateCollabProvider = (arguments_) => new FakeProvider(arguments_);
+
+test('the text of one room is never handed out as that of another', () => {
+  const seen: Array<[string, Y.Doc | null]> = [];
+  const { rerender } = renderHook(({ yjsStateId }) => {
+    const { doc } = useCollabDocument({ projectId: 'p', yjsStateId, enabled: true, createProvider: createFakeProvider });
+    seen.push([yjsStateId, doc]);
+  }, { initialProps: { yjsStateId: 'first' } });
+  rerender({ yjsStateId: 'second' });
+  const textsIn = (room: string) => new Set(seen.filter(([id, doc]) => id === room && doc !== null).map(([, doc]) => doc));
+  expect(textsIn('first').size).toBe(1);
+  expect(textsIn('second').size).toBe(1);
+  expect(textsIn('first')).not.toEqual(textsIn('second'));
+});

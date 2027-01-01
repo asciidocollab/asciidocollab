@@ -48,8 +48,7 @@ export interface UseCollabDocumentResult {
   /** Why the session was turned away, while `connectionState` is `refused`; otherwise null. */
   refusal: SessionRefusal | null;
   /**
-   * The project of a session that ended because its project was deleted; otherwise null. After a change of
-   * project the old session is still here for one render, so this is not always the project asked for.
+   * The project of a session that ended because its project was deleted; otherwise null.
    */
   deletedProjectId: string | null;
   /** Whether `doc` has held the file's text since it was opened; before that it is an empty document. */
@@ -70,7 +69,9 @@ export function useCollabDocument(options: UseCollabDocumentOptions): UseCollabD
   const optionsReference = useRef(options);
   optionsReference.current = options;
 
-  const [session, setSession] = useState<DocumentSession | null>(null);
+  const [acquiredSession, setSession] = useState<DocumentSession | null>(null);
+  // For one render after a change of room the old session is still here. Its text is not that of the new room.
+  const session = acquiredSession?.options.yjsStateId === yjsStateId ? acquiredSession : null;
 
   useEffect(() => {
     if (!enabled) {

@@ -136,7 +136,6 @@ jest.mock('@/hooks/use-last-selection', () => ({
   readLastSelection: () => null,
   useLastSelection: () => ({
     readLastSelection: () => null,
-    readCursorLine: () => undefined,
     rememberFile: jest.fn(),
     rememberLine: jest.fn(),
     clearLastSelection: jest.fn(),
@@ -408,9 +407,10 @@ const strips = () => screen.queryAllByText(/This project was deleted/);
 test('ProjectEditorLayout — a file whose document was replaced is opened again', async () => {
   mockConnectionState = 'refused';
   mockRefusal = 'file-deleted';
-  mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y2', documentId: 'd1', role: 'observer' });
+  const found = { yjsStateId: 'y2', documentId: 'd1', role: 'observer' };
+  mockGetCollabInfo.mockResolvedValue(found);
   render(<ProjectEditorLayout {...defaultProps} />);
-  await waitFor(() => { expect(mockSelectFile).toHaveBeenCalledWith('n1', 'doc.adoc', '/doc.adoc', 'file'); });
+  await waitFor(() => { expect(mockSelectFile).toHaveBeenCalledWith('n1', 'doc.adoc', '/doc.adoc', 'file', found); });
 });
 
 describe('ProjectEditorLayout — a project that is deleted while it is open', () => {

@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { useReplacedDocument, type ReplacedDocumentOptions } from '@/hooks/use-replaced-document';
+import { useFileSelection } from '@/hooks/use-file-selection';
 import type { ProjectEventHandlers } from '@/hooks/use-file-tree-events';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 
@@ -115,5 +116,25 @@ describe('useReplacedDocument', () => {
     rerender({ ...OPEN, nodeId: 'other', yjsStateId: 'another' });
     await act(async () => { held.resolve(withState('new')); });
     expect(onReplaced).not.toHaveBeenCalled();
+  });
+
+  it('hands over the document it found, so that the file opens without another request', async () => {
+    askApi.mockResolvedValueOnce(withState('old')).mockResolvedValueOnce(withState('new')).mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => {
+      const selection = useFileSelection('demo');
+      const { selectedFile, contentState, selectFile } = selection;
+      useReplacedDocument({
+        projectId: 'demo',
+        nodeId: selectedFile?.nodeId,
+        yjsStateId: contentState.collab?.yjsStateId,
+        isGone: false,
+        onReplaced: (found) => void selectFile('welcome', 'welcome.adoc', '/welcome.adoc', 'file', found),
+      });
+      return selection;
+    });
+    await act(() => result.current.selectFile('welcome', 'welcome.adoc', '/welcome.adoc'));
+    await connectAgain();
+    expect(result.current.contentState).toMatchObject({ collab: withState('new'), error: null, isLoading: false });
+    expect(askApi).toHaveBeenCalledTimes(2);
   });
 });

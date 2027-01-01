@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
+import type { SelectedFileCollab } from '@/hooks/use-file-selection';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 import { askUntilAnswered } from '@/lib/ask-until-answered';
 
@@ -14,8 +15,12 @@ export interface ReplacedDocumentOptions {
   yjsStateId: string | undefined;
   /** Whether the editing session ended because its document is gone. */
   isGone: boolean;
-  /** Opens the file again. */
-  onReplaced: () => void;
+  /**
+   * Opens the file again.
+   *
+   * @param found - The shared document it has now.
+   */
+  onReplaced: (found: SelectedFileCollab) => void;
 }
 
 /**
@@ -43,7 +48,7 @@ export function useReplacedDocument(options: ReplacedDocumentOptions): void {
     return askUntilAnswered(
       () => getCollabDocumentInfo(projectId, nodeId),
       (found) => {
-        if (found !== null && found.yjsStateId !== yjsStateId) onReplaced.current();
+        if (found !== null && found.yjsStateId !== yjsStateId) onReplaced.current(found);
       },
     );
   }, [projectId, nodeId, yjsStateId, isGone, connected]);

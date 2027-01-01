@@ -10,7 +10,7 @@ import { MISSING_TEXT } from '@/components/editor/session-refused-notice';
 import { isDeletion } from '@/lib/collab/deleted-project';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 import type { CollabAuthRole } from '@asciidocollab/shared';
-import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
+import type { SelectedFile, SelectedFileCollab, FileContentState } from '@/hooks/use-file-selection';
 import type { CollabBinding } from '@/components/editor/asciidoc-editor';
 
 interface ManagedCollabOptions {
@@ -24,8 +24,12 @@ interface ManagedCollabOptions {
   gitProgress?: string | null;
   /** Counts the changes others saved to the open file. */
   savedRevision?: number;
-  /** Opens the file again, when it has another shared document than the open one. */
-  onDocumentReplaced: () => void;
+  /**
+   * Opens the file again, when it has another shared document than the open one.
+   *
+   * @param found - The one it has now.
+   */
+  onDocumentReplaced: (found: SelectedFileCollab) => void;
 }
 
 interface ManagedCollab {

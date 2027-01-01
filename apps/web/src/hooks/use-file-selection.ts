@@ -27,6 +27,9 @@ export interface SelectedFile {
   path: string;
 }
 
+/** What selects a file; `known` is its shared document, for a caller that has it already. */
+export type FileToSelect = [nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', known?: SelectedFileCollab];
+
 /** Tracks the loading/loaded/error state of the selected file's content. */
 export interface FileContentState {
   /** The file's text with `\n` line breaks; null while loading or on error. */
@@ -66,14 +69,19 @@ const initialContentState: FileContentState = {
   collabUnavailable: false,
 };
 
-/** Manages file selection state and fetches file content with abort-on-navigate support. */
+/**
+ * Manages file selection state and fetches file content with abort-on-navigate support.
+ *
+ * `selectFile` takes the shared document of the file as `known` when the caller has it already, and then asks the server
+ * nothing.
+ */
 export function useFileSelection(projectId: string) {
   const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
   const [contentState, setContentState] = useState<FileContentState>(initialContentState);
   const abortReference = useRef<AbortController | null>(null);
 
   const selectFile = useCallback(
-    async (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder' = 'file') => {
+    async (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder' = 'file', known?: SelectedFileCollab) => {
       if (abortReference.current) {
         abortReference.current.abort();
       }
@@ -83,6 +91,11 @@ export function useFileSelection(projectId: string) {
 
       if (nodeType !== 'file') {
         setContentState(initialContentState);
+        return;
+      }
+
+      if (known) {
+        setContentState({ ...initialContentState, collab: known });
         return;
       }
 
