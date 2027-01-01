@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '@/lib/api/file-content';
+import { isRetriableStatus } from '@/lib/api/transport';
 
 // Run the localStorage load as a layout effect on the client (a no-op on the server) so it commits
 // BEFORE the browser paints and before any user interaction is possible. This keeps the hydrating
@@ -395,13 +396,6 @@ function updatePrefs(update: (previous: EditorPrefs) => EditorPrefs): EditorPref
   const notify = [...prefsListeners];
   for (const listener of notify) listener();
   return next;
-}
-
-/** Whether a save that failed with this status may succeed if it is simply tried again. */
-function isRetriableStatus(status: number): boolean {
-  // 5xx is the server having a bad moment, 408 and 429 are it asking for the request again later.
-  // Every other refusal is about THIS body or THIS session, and repeating it changes nothing.
-  return status >= 500 || status === 408 || status === 429;
 }
 
 /**

@@ -30,6 +30,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Tells whether a request that failed with this status may succeed if it is simply tried again.
+ *
+ * @param status - The HTTP status of the answer.
+ * @returns False for a refusal of this very request or session, which repeating does not change.
+ */
+export function isRetriableStatus(status: number): boolean {
+  // 5xx is the server having a bad moment, 408 and 429 are it asking for the request again later.
+  return status >= 500 || status === 408 || status === 429;
+}
+
 /** Narrows a parsed JSON value to a keyed object, rejecting arrays and primitives. */
 function isKeyedObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

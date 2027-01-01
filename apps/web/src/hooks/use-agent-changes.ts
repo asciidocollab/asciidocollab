@@ -6,6 +6,7 @@ import type { AgentChangeDto } from '@asciidocollab/shared';
 import { COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
 import { useFileTreeEvents } from '@/hooks/use-file-tree-events';
 import { agentChangesApi } from '@/lib/api/agent-changes';
+import { askUntilAnswered } from '@/lib/ask-until-answered';
 import type { PlacedAgentChange } from '@/lib/codemirror/agent-change-markers';
 import { resolveWrittenRange } from '@/lib/review/anchor';
 
@@ -30,7 +31,8 @@ function placeAll(changes: readonly AgentChangeDto[], ydoc: Y.Doc): PlacedAgentC
 
 /**
  * Reads which text of the open file agents changed directly, and where that text stands now. A file that
- * cannot be read keeps the marks it has: they are a hint beside the text, not worth an error over it.
+ * cannot be read keeps the marks it has and is asked for again: they are a hint beside the text, not worth
+ * an error over it.
  *
  * @param projectId - Whose files are open.
  * @param fileNodeId - The open file, or null when none is.
@@ -43,7 +45,6 @@ export function useAgentChanges(projectId: string, fileNodeId: string | null, yd
 
   useEffect(() => {
     if (ydoc === null || fileNodeId === null) return;
-    let request = 0;
     let known: readonly AgentChangeDto[] = [];
     let timer: ReturnType<typeof setTimeout> | null = null;
     const settle = () => {
@@ -51,16 +52,16 @@ export function useAgentChanges(projectId: string, fileNodeId: string | null, yd
       const next = placeAll(known, ydoc);
       setPlaced((previous) => (samePlaces(previous, next) ? previous : next));
     };
-    const read = async () => {
-      const mine = ++request;
-      try {
-        const changes = await agentChangesApi.list(projectId, fileNodeId);
-        if (mine !== request) return;
-        known = changes;
-        settle();
-      } catch {
-        // The next event reads again.
-      }
+    let stopAsking = () => {};
+    const read = () => {
+      stopAsking();
+      stopAsking = askUntilAnswered(
+        () => agentChangesApi.list(projectId, fileNodeId),
+        (changes) => {
+          known = changes;
+          settle();
+        },
+      );
     };
     const settleSoon = () => {
       if (timer !== null) clearTimeout(timer);
@@ -68,10 +69,10 @@ export function useAgentChanges(projectId: string, fileNodeId: string | null, yd
     };
     const text = ydoc.getText(COLLAB_YTEXT_KEY);
     text.observe(settleSoon);
-    load.current = () => void read();
-    void read();
+    load.current = read;
+    read();
     return () => {
-      request = -1;
+      stopAsking();
       load.current = () => undefined;
       text.unobserve(settleSoon);
       if (timer !== null) clearTimeout(timer);

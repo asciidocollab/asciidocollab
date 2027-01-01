@@ -44,6 +44,12 @@ function run(doc: Y.Doc | null, fileNodeId: string | null = FILE) {
   });
 }
 
+/** Lets the time given pass, on fake timers, and what is on its way arrive. */
+const pass = (ms = 0) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+/** A server that cannot be reached. */
+const offline = () => jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
 describe('useAgentChanges', () => {
   it('reads the changes of the open file and finds their place in it', async () => {
     const doc = shared('One two three.');
@@ -178,6 +184,67 @@ describe('useAgentChanges', () => {
     expect(result.current).toHaveLength(1);
   });
 
+  describe('when the read fails', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps the marks it has and asks again until the new ones arrive', async () => {
+      const doc = shared('One two three.');
+      serve(record(doc, 4, 7));
+      const { result } = run(doc);
+      await pass();
+      const failing = offline();
+      globalThis.fetch = failing;
+      await act(async () => eventHandlers.onAgentEditMarked?.({ type: 'agent-edit-marked', fileNodeId: FILE }));
+      await pass(2000);
+      expect(failing).toHaveBeenCalledTimes(2);
+      expect(result.current.map(({ id }) => id)).toEqual(['c1']);
+
+      serve(record(doc, 4, 7), record(doc, 8, 13, 'c2'));
+      await pass(4000);
+      expect(result.current.map(({ id }) => id)).toEqual(['c1', 'c2']);
+    });
+
+    it('asks at once at the next event, in place of the try that waits', async () => {
+      const doc = shared('One two three.');
+      globalThis.fetch = offline();
+      const { result } = run(doc);
+      await pass();
+      const fetchMock = serve(record(doc, 4, 7));
+      await act(async () => eventHandlers.onContentChanged?.(CONTENT_CHANGED));
+      expect(result.current).toHaveLength(1);
+      await pass(120_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['another file is opened', { fileNodeId: 'f2' }],
+      ['another project is opened', { projectId: 'p2' }],
+    ])('stops asking for the old file when %s', async (_case, next) => {
+      const doc = shared('One two three.');
+      globalThis.fetch = offline();
+      const { rerender } = renderHook(({ projectId, fileNodeId }) => useAgentChanges(projectId, fileNodeId, doc), {
+        initialProps: { projectId: 'p1', fileNodeId: FILE },
+      });
+      await pass();
+      const fetchMock = serve();
+      rerender({ projectId: 'p1', fileNodeId: FILE, ...next });
+      await pass(120_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String(fetchMock.mock.calls[0][0])).not.toContain('/projects/p1/files/f1/');
+    });
+
+    it('stops asking once the editor is gone', async () => {
+      const failing = offline();
+      globalThis.fetch = failing;
+      const { unmount } = run(shared('One.'));
+      await pass();
+      unmount();
+      await pass(120_000);
+      expect(failing).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('shows nothing when the first read fails', async () => {
     const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
     globalThis.fetch = fetchMock;
@@ -195,6 +262,32 @@ describe('useAgentChanges', () => {
     rerender({ doc: null, fileNodeId: 'f2' });
     expect(result.current).toEqual([]);
     rerender({ doc, fileNodeId: null });
+    act(() => eventHandlers.onConnected?.());
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing at an event while no file is open from the start', () => {
+    const fetchMock = serve();
+    run(null, null);
+    act(() => eventHandlers.onConnected?.());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('finds the places once after several edits in a row, and not after the file is closed', async () => {
+    jest.useFakeTimers();
+    const doc = shared('One two three.');
+    serve(record(doc, 4, 7));
+    const { result, unmount } = run(doc);
+    await pass();
+    const text = doc.getText(COLLAB_YTEXT_KEY);
+    act(() => text.insert(0, 'Zero '));
+    act(() => text.insert(0, 'And '));
+    expect(jest.getTimerCount()).toBe(1);
+    await pass(300);
+    expect(result.current).toMatchObject([{ from: 13, to: 16 }]);
+    act(() => text.insert(0, 'So '));
+    unmount();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.useRealTimers();
   });
 });
