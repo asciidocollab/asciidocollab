@@ -1,5 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import * as Y from 'yjs';
+import { Awareness } from 'y-protocols/awareness';
 import { COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
 import {
   useCollabDocument,
@@ -29,7 +30,7 @@ jest.mock('@hocuspocus/provider', () => ({
 
 /** A minimal driveable fake of HocuspocusProvider for the hook's event contract. */
 class FakeProvider implements CollabProvider {
-  awareness = { clientID: 1, setLocalState: jest.fn(), setLocalStateField: jest.fn(), getLocalState: jest.fn(() => null), on: jest.fn(), off: jest.fn() } as unknown as CollabProvider['awareness'];
+  awareness: Awareness | null;
   destroy = jest.fn();
   askAgain = jest.fn();
   disconnect = jest.fn();
@@ -43,6 +44,10 @@ class FakeProvider implements CollabProvider {
     this.url = arguments_.url;
     this.name = arguments_.name;
     this.document = arguments_.document;
+    const awareness = new Awareness(arguments_.document);
+    jest.spyOn(awareness, 'setLocalState');
+    jest.spyOn(awareness, 'setLocalStateField');
+    this.awareness = awareness;
   }
 
   on(event: string, handler: (payload?: unknown) => void): void {
@@ -219,8 +224,7 @@ describe('useCollabDocument', () => {
       }),
     );
 
-    const setField = (provider as FakeProvider).awareness?.setLocalStateField as jest.Mock;
-    expect(setField).toHaveBeenCalledWith(
+    expect(provider?.awareness?.setLocalStateField).toHaveBeenCalledWith(
       'user',
       expect.objectContaining({ userId: 'u-1', name: 'Ada', color: expect.any(String), colorLight: expect.any(String) }),
     );

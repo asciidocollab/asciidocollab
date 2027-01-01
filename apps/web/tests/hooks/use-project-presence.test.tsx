@@ -24,25 +24,31 @@ interface FakeState {
   cursorLine?: number;
 }
 
-function fakeAwareness(localClientId: number, states: Map<number, FakeState>) {
-  const handlers: Array<() => void> = [];
-  const awareness = {
+/** The awareness of a room whose states a test sets by hand, and then reports with `emit`. */
+interface FakeAwareness extends PresenceAwareness {
+  emit: () => void;
+}
+
+function fakeAwareness(localClientId: number, states: Map<number, FakeState>): FakeAwareness {
+  const handlers: Array<Parameters<PresenceAwareness['on']>[1]> = [];
+  return {
     clientID: localClientId,
     getStates: () => states,
     setLocalStateField: jest.fn((field: string, value: unknown) => {
-      const self = states.get(localClientId) ?? {};
-      states.set(localClientId, { ...self, [field]: value } as FakeState);
+      states.set(localClientId, { ...states.get(localClientId), [field]: value });
     }),
     setLocalState: jest.fn(),
-    getLocalState: () => states.get(localClientId) ?? null,
-    on: (event: string, handler: () => void) => { if (event === 'change') handlers.push(handler); },
-    off: (_event: string, handler: () => void) => {
+    getLocalState: () => {
+      const state = states.get(localClientId);
+      return state === undefined ? null : { ...state };
+    },
+    on: (event, handler) => { if (event === 'change') handlers.push(handler); },
+    off: (_event, handler) => {
       const index = handlers.indexOf(handler);
       if (index !== -1) handlers.splice(index, 1);
     },
-    emit: () => { for (const handler of handlers) handler(); },
+    emit: () => { for (const handler of handlers) handler({ added: [], updated: [], removed: [] }, 'test'); },
   };
-  return awareness as unknown as PresenceAwareness & { setLocalStateField: jest.Mock; setLocalState: jest.Mock; emit: () => void };
 }
 
 function render(options: {
