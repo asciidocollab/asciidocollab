@@ -12,6 +12,7 @@ import {
   ProjectId,
 } from '@asciidocollab/domain';
 import { exportFileName } from '@asciidocollab/shared';
+import { refuseForeignDownload } from '../../plugins/refuse-embedded-load';
 import { requireAuth, getAuthenticatedUserId } from '../../plugins/require-auth';
 import { requestLogger } from '../../lib/request-logger';
 import { buildAttachmentDisposition } from '../../lib/sanitize-filename';
@@ -22,6 +23,7 @@ export async function projectDownloadRoute(app: FastifyInstance): Promise<void> 
   app.get<{ Params: { projectId: string } }>(
     '/projects/:projectId/download',
     {
+      onRequest: refuseForeignDownload,
       preHandler: [requireAuth],
       config: {
         rateLimit: {

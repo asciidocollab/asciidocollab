@@ -35,10 +35,20 @@ async function originCheck(app: FastifyInstance): Promise<void> {
     return;
   }
 
-  app.addHook('preHandler', async (request, reply) => {
+  // Before the limits of the routes count, so that the page of another site cannot use up the attempts of
+  // everyone behind its visitor's address.
+  app.addHook('onRequest', async (request, reply) => {
     // Skip in test environment — integration tests use inject() which has no Origin header.
     if (process.env.NODE_ENV === 'test') return;
     if (!MUTATING_METHODS.has(request.method)) return;
+
+    // The web app changes things only from its scripts. A browser says `navigate` when a request opens a
+    // page, as that of a form does; clients that are no browser send no such header.
+    if (request.headers['sec-fetch-mode'] === 'navigate') {
+      return reply.status(403).send({
+        error: { code: 'FORBIDDEN_NAVIGATION', message: 'A page cannot be opened with this request' },
+      });
+    }
 
     const requestOrigin = request.headers.origin;
 

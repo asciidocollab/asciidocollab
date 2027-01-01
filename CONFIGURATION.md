@@ -69,7 +69,8 @@ API directly, and nothing else may. Set `INTERNAL_API_URL` too, because the web
 server has no open page to take an address from.
 
 If the API has its own address instead, also set `ASCIIDOCOLLAB_API_CORS_ORIGINS` to `https://docs.example.com`, so that
-browsers let the app call it.
+browsers let the app call it. Other websites on subdomains of the same domain can then use up the limit on downloads of
+their visitors, which one shared address prevents.
 
 ## Real-time collaboration
 
@@ -1223,15 +1224,20 @@ Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_
 
 ## Behind a reverse proxy
 
-| Variable                           | Default | Purpose                                                            |
-|------------------------------------|---------|--------------------------------------------------------------------|
-| `ASCIIDOCOLLAB_API_TRUST_PROXY`    | `false` | Whose `X-Forwarded-For` and `X-Forwarded-Proto` headers to believe |
-| `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` | `false` | Whether the API itself redirects HTTP to HTTPS                     |
-| `ASCIIDOCOLLAB_API_CORS_ORIGINS`   | empty   | Browser origins allowed to call the API                            |
+| Variable                           | Default | Purpose                                                                                 |
+|------------------------------------|---------|-----------------------------------------------------------------------------------------|
+| `ASCIIDOCOLLAB_API_TRUST_PROXY`    | `false` | Whose `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers to believe  |
+| `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` | `false` | Whether the API itself redirects HTTP to HTTPS                                          |
+| `ASCIIDOCOLLAB_API_CORS_ORIGINS`   | empty   | Browser origins allowed to call the API                                                 |
 
 `ASCIIDOCOLLAB_API_TRUST_PROXY` takes `false` for nobody, or the addresses and CIDR ranges of your proxies, separated by
 commas. `true` believes every caller, so use it only when nothing but your proxy can reach the API. `docker/` sets it to
 the fixed addresses of Caddy and of the web server, whose server rendering forwards the visitor's address.
+
+The proxy has to pass on the `Host` that the browser sent, or send it as `X-Forwarded-Host` from an address in
+`ASCIIDOCOLLAB_API_TRUST_PROXY`. Otherwise the API takes the address that it shares with the app for
+[one of its own](#public-address), and other websites on the same domain can use up the limit on downloads.
+Caddy passes `Host` on by itself; nginx needs `proxy_set_header Host $http_host;`.
 
 Leave `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` off when the proxy already redirects. Otherwise calls inside the network are
 redirected into a failing TLS handshake. `ASCIIDOCOLLAB_API_CORS_ORIGINS` is unnecessary when the app and the API share

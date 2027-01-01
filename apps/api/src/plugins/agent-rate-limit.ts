@@ -393,7 +393,7 @@ export function installAgentRateLimit(scope: FastifyInstance, options: AgentRate
   });
 
   scope.addHook('onSend', async (request, reply, payload) => {
-    if (request.agentCallerRefused === true) return payload;
+    if (request.agentCallerAccepted !== true) return payload;
     const sizes = await options.limits(request);
     reply.header(
       'agent-limits',

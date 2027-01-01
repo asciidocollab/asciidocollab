@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AgentClientNotApprovedError, AgentOAuthError, UserId } from '@asciidocollab/domain';
 import type { AuthorizationQuery, DomainError } from '@asciidocollab/domain';
 import { hasVerifiedEmail } from '../../plugins/require-email-verified';
+import { opensPage } from '../../plugins/refuse-embedded-load';
 import { routeRateLimit } from './oauth-http';
 import '../../types/session';
 
@@ -82,9 +83,8 @@ function failurePage(reply: FastifyReply, error: DomainError): FastifyReply {
  * @param reply - Fastify reply the refusal is sent on.
  * @returns The sent error page, or nothing for a request to go on with.
  */
-async function refuseUnseenLoad(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> {
-  const { 'sec-fetch-dest': destination } = request.headers;
-  if (destination === undefined || destination === 'document') return undefined;
+async function refuseUnseenRequest(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> {
+  if (opensPage(request)) return undefined;
   return errorPage(reply, 403, 'invalid_request', 'This address only works when it is opened as a page of its own.');
 }
 
@@ -101,7 +101,7 @@ async function refuseUnseenLoad(request: FastifyRequest, reply: FastifyReply): P
  */
 export async function oauthAuthorizeRoute(app: FastifyInstance): Promise<void> {
   const config = { rateLimit: routeRateLimit(app.config.agent.oauth.authorize) };
-  app.get('/oauth/authorize', { onRequest: refuseUnseenLoad, config }, async (request, reply) => {
+  app.get('/oauth/authorize', { onRequest: refuseUnseenRequest, config }, async (request, reply) => {
     const { agent } = request.server;
     const { userId } = request.session;
     if (userId === undefined) {
