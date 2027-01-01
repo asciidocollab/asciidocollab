@@ -13,7 +13,7 @@ import { withoutPassthroughMarks } from './passthrough-marks';
 import { limitPassthroughs } from './passthrough-restoring';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
 import type { RenderRequest, RenderResult, RenderDocumentDetails, RenderTimings } from './render-protocol';
-import { SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
+import { isTooLong, SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
 
 // Diagram block styles that render natively on-screen (main thread), mapped to the engine name the
 // preview dispatches on. `vega-lite` normalizes to `vegalite` so `data-diagram-engine` stays within the
@@ -1230,6 +1230,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     } satisfies RenderResult);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    postMessage({ requestId, renderId, ok: false, html: null, error: message } satisfies RenderResult);
+    postMessage({ requestId, renderId, ok: false, html: null, error: message, isTooLong: isTooLong(error) } satisfies RenderResult);
   }
 };

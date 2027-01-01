@@ -69,6 +69,16 @@ describe('prerenderContent', () => {
     expect(document.body.children).toHaveLength(before);
   });
 
+  test('leaves no scratch container behind when the page is too long to write', async () => {
+    const { deps } = capturingDeps({
+      renderMath: async (container) => {
+        Object.defineProperty(container, 'innerHTML', { get: () => { throw new RangeError('Invalid string length'); } });
+      },
+    });
+    await expect(prerenderContent('<p>x</p>', 'asciidocollab', deps)).rejects.toThrow(RangeError);
+    expect(document.querySelector(`.${EXPORT_CONTENT_CLASS}`)).toBeNull();
+  });
+
   test('a failing diagram engine costs its own block, not the export', async () => {
     const result = await prerenderContent('<p>kept</p>', 'asciidocollab', {
       renderDiagrams: async () => {

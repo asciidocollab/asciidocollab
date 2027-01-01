@@ -224,6 +224,19 @@ describe('asciidoc-render.worker', () => {
     expect(result.error).toBe('parse error');
   });
 
+  it.each([
+    ['too long for a string', new RangeError('Invalid string length'), true],
+    ['too long for Firefox', Object.assign(new Error('allocation size overflow'), { name: 'InternalError' }), true],
+    ['too long while it loads', new Error('FAILED', { cause: new RangeError('Invalid string length') }), true],
+    ['wrong in another way', new Error('parse error'), false],
+    ['no error at all', 'parse error', false],
+  ])('tells whether the page is too long when it fails with something %s', async (_, error, isTooLong) => {
+    mockConvert.mockRejectedValueOnce(error);
+    require('@/workers/asciidoc-render.worker');
+    await sendMessage({ requestId: 2, content: 'text' });
+    expect(postMessageMock.mock.calls[0][0]).toMatchObject({ ok: false, isTooLong });
+  });
+
   // (c) requestId is echoed correctly
   it('echoes requestId in the response', async () => {
     require('@/workers/asciidoc-render.worker');

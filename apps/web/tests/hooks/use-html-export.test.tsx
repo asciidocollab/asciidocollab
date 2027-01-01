@@ -1,4 +1,5 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
+import DOMPurify from 'dompurify';
 import { strFromU8, unzipSync } from 'fflate';
 
 // The real factory reaches for `import.meta.url`, which the CommonJS test runtime cannot parse. Every
@@ -24,7 +25,7 @@ jest.mock('@/components/diagrams/render-diagrams', () => ({
 import { useHtmlExport, type HtmlExportRequest } from '@/hooks/use-html-export';
 import type { PackagedExport } from '@/lib/html-export/package-export';
 import type { AssetFetcher } from '@/lib/html-export/inline-assets';
-import { MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
+import { MAX_BROUGHT_TEXT, MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
 
 // ── Worker mock ──────────────────────────────────────────────────────────────
 
@@ -41,6 +42,8 @@ interface WorkerReply {
   diagramsPresent?: boolean;
   /** Set by the worker when the body does not show all the text the document repeats. */
   textLeftOut?: boolean;
+  /** Set by the worker when the page is longer than the browser can hold. */
+  isTooLong?: boolean;
 }
 
 class MockWorker {
@@ -306,6 +309,67 @@ describe('useHtmlExport — failures', () => {
     expect(view.result.current.textLeftOut).toBe(false);
     await finish(view);
     expect(view.result.current.textLeftOut).toBe(false);
+  });
+});
+
+describe('useHtmlExport — a page that is longer than the browser can hold', () => {
+  const TOO_LONG: WorkerReply = { requestId: 1, ok: false, html: null, error: 'Invalid string length', isTooLong: true };
+
+  /** Tells the export that its page is too long, and waits until another worker has the request. */
+  async function failAsTooLong(): Promise<MockWorker> {
+    const first = worker();
+    await act(async () => first.reply(TOO_LONG));
+    await waitFor(() => expect(worker().postMessage).toHaveBeenCalled());
+    return first;
+  }
+
+  test('is made once more with the room of the preview, in a new worker, and the file is saved', async () => {
+    const { view, downloads } = setup();
+    await start(view);
+    const first = await failAsTooLong();
+    expect(MockWorker.instances).toHaveLength(2);
+    expect(first.terminate).toHaveBeenCalled();
+    expect(worker().sent).toEqual({ ...first.sent, maxBroughtText: MAX_BROUGHT_TEXT });
+    expect(view.result.current).toMatchObject({ isExporting: true, phase: 'rendering', error: undefined });
+    await finish(view, { html: '<p>{a}</p>', textLeftOut: true });
+    expect(downloads).toHaveLength(1);
+    expect(view.result.current).toMatchObject({ textLeftOut: true, error: undefined });
+    expect(worker().terminate).toHaveBeenCalled();
+  });
+
+  test('is made once more when only the finished file is too long', async () => {
+    const { view, downloads } = setup(async () => { throw new Error('not asked'); });
+    await start(view);
+    const sanitize = jest.spyOn(DOMPurify, 'sanitize').mockImplementationOnce(() => { throw new RangeError('Invalid string length'); });
+    await act(async () => worker().reply({ requestId: 1, ok: true, html: '<p>Long</p>', error: null }));
+    await waitFor(() => expect(MockWorker.instances).toHaveLength(2));
+    sanitize.mockRestore();
+    await finish(view, { textLeftOut: true });
+    expect(downloads).toHaveLength(1);
+  });
+
+  test('fails with its message when the room of the preview is too much as well', async () => {
+    const { view, downloads } = setup();
+    await start(view);
+    await failAsTooLong();
+    await act(async () => worker().reply(TOO_LONG));
+    await waitFor(() => expect(view.result.current.isExporting).toBe(false));
+    expect(MockWorker.instances).toHaveLength(2);
+    expect(view.result.current.error).toBe('Invalid string length');
+    expect(downloads).toHaveLength(0);
+  });
+
+  test('is not made once more for another error, or when another export has started', async () => {
+    const { view } = setup();
+    await start(view);
+    await act(async () => worker().reply({ ...TOO_LONG, error: 'No.', isTooLong: false }));
+    expect(MockWorker.instances).toHaveLength(1);
+    await start(view);
+    const [, superseded] = MockWorker.instances;
+    await start(view);
+    await act(async () => superseded.reply(TOO_LONG));
+    expect(MockWorker.instances).toHaveLength(3);
+    expect(view.result.current.isExporting).toBe(true);
   });
 });
 

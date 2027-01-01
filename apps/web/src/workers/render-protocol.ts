@@ -24,6 +24,17 @@ export const MAX_BROUGHT_TEXT = 8 * 1024 * 1024;
  */
 export const MAX_BROUGHT_TEXT_IN_EXPORT = 128 * 1024 * 1024;
 
+/**
+ * Tells whether a page could not be made because it is longer than the browser can hold.
+ *
+ * @param error - What was thrown. Firefox has an error of its own for this, and Asciidoctor puts one around it while it loads.
+ * @returns False for every other failure.
+ */
+export function isTooLong(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error instanceof RangeError || error.name === 'InternalError' || isTooLong(error.cause);
+}
+
 /** What the user reads above a page, or after an export, that leaves text out. */
 export const TEXT_LEFT_OUT_NOTICE =
   'The attribute values and other repeated text in this document are too long to show them all. Further down, the page shows the names of attributes instead.';
@@ -196,6 +207,8 @@ export interface RenderResult {
   html: string | null;
   /** The failure message when `ok` is `false`; `null` otherwise. */
   error: string | null;
+  /** True when the render failed because the page is longer than the browser can hold. */
+  isTooLong?: boolean;
   /**
    * True when the rendered document contains STEM (math) output that is in effect, meaning the
    * resolved `:stem:` attribute is set AND Asciidoctor emitted stem markup carrying its delimiters.
