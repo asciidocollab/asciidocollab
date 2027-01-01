@@ -5,6 +5,7 @@ import {
   CollaborativeDocumentUnavailableError,
   DeadlineExceededError,
   FileNodeId,
+  FilePath,
   ProjectId,
   UserId,
   YjsStateId,
@@ -74,6 +75,7 @@ const deadline = (): Date => new Date(Date.now() + 5000);
 /** An agent batch with one change of each anchor kind. */
 const request = () => ({
   document,
+  file: { id: fileNodeId, path: FilePath.create('/notes/a.adoc') },
   baseVersion: 41,
   mode: 'atomic' as const,
   deletionThreshold: { percent: 20, chars: 2000 },
@@ -336,6 +338,7 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
       expect(sent[0]?.body).toEqual({
         projectId: document.projectId.value,
         yjsStateId: document.yjsStateId.value,
+        file: { id: fileNodeId.value, path: '/notes/a.adoc' },
         baseVersion: 41,
         mode: 'atomic',
         deletionThreshold: { percent: 20, chars: 2000 },
@@ -375,6 +378,11 @@ describe('HttpCollaborativeContentEditor as the collaborative document service',
       expect(result).toEqual({ success: true, value: { kind: 'too_old', version: 50 } });
       expect(sent[0]?.body).toMatchObject({ attribution: { userId: userId.value } });
       expect(sent[0]?.body).not.toHaveProperty('deletionThreshold');
+    });
+
+    it('reads that the file is elsewhere by now', async () => {
+      const { adapter } = adapterAnswering(() => Response.json({ moved: true }));
+      expect(await adapter.applyAnchoredEdits(request())).toEqual({ success: true, value: { kind: 'moved' } });
     });
 
     it('reads which changes of a batch overlap', async () => {

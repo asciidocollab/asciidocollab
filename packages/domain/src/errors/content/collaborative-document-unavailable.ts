@@ -7,8 +7,8 @@ import { DomainError } from '../domain-error';
 export class CollaborativeDocumentUnavailableError extends DomainError {
   readonly name = 'CollaborativeDocumentUnavailableError';
 
-  /** Builds the error saying the live side is unavailable. */
-  constructor() {
-    super('The live document service is unavailable');
+  /** @param options - Carries what it failed with as `cause`, for the log. */
+  constructor(options?: ErrorOptions) {
+    super('The live document service is unavailable', options);
   }
 }

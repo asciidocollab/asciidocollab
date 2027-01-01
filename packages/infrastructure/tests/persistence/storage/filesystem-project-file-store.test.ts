@@ -569,6 +569,73 @@ describe('FilesystemProjectFileStore', () => {
     });
   });
 
+  describe('a project set aside for its deletion', () => {
+    const draft = FilePath.create('/drafts/a.adoc');
+    const other = FilePath.create('/drafts/b.adoc');
+    let state: string;
+
+    beforeEach(async () => {
+      state = path.join(storageRoot, projectId.value, '.collab', 'state');
+      await store.write(projectId, draft, content);
+      await mkdir(path.dirname(state), { recursive: true });
+      await writeFile(state, content);
+    });
+
+    it('is out of its place with all it has, and comes back, by another store too', async () => {
+      await store.setProjectAside(projectId);
+      expect(await store.read(projectId, draft)).toBeNull();
+
+      const [files, ...others] = await new FilesystemProjectFileStore(storageRoot).listProjectsSetAside();
+      expect(others).toEqual([]);
+      expect(files.projectId).toEqual(projectId);
+      await files.putBack();
+
+      expect(await store.read(projectId, draft)).toEqual(content);
+      expect(await readFile(state)).toEqual(content);
+      expect(await store.listProjectsSetAside()).toEqual([]);
+      // Somebody else had put it back.
+      await store.remove(projectId, draft);
+      await files.putBack();
+      expect(await store.read(projectId, draft)).toBeNull();
+    });
+
+    it('comes back beside what was written meanwhile, which stays', async () => {
+      const newer = Buffer.from('newer');
+      await store.write(projectId, other, content);
+      const files = await store.setProjectAside(projectId);
+      await store.write(projectId, draft, newer);
+
+      await files?.putBack();
+
+      expect(await store.read(projectId, draft)).toEqual(newer);
+      expect(await store.read(projectId, other)).toEqual(content);
+      expect(await store.listProjectsSetAside()).toEqual([]);
+    });
+
+    it('is removed for good', async () => {
+      const files = await store.setProjectAside(projectId);
+      await files?.discard();
+      await files?.discard();
+      expect(await store.listProjectsSetAside()).toEqual([]);
+      expect(await store.read(projectId, draft)).toBeNull();
+    });
+
+    it('is nothing when it has no files', async () => {
+      await store.removeProject(projectId);
+      expect(await store.setProjectAside(projectId)).toBeNull();
+      expect(await store.listProjectsSetAside()).toEqual([]);
+    });
+
+    it('is not mistaken for anything else in that folder, nor for a project with single files set aside', async () => {
+      const own = path.join(storageRoot, '.deleted-projects');
+      await mkdir(path.join(own, 'notes'), { recursive: true });
+      await mkdir(path.join(own, projectId.value), { recursive: true });
+      expect(await store.listProjectsSetAside()).toEqual([]);
+      await store.setProjectAside(projectId);
+      expect(await store.listSetAside()).toEqual([]);
+    });
+  });
+
   describe('removeEmptyDirectory', () => {
     const drafts = FilePath.create('/drafts');
 

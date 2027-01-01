@@ -1,4 +1,3 @@
-import { withUnixLineEndings } from '@asciidocollab/asciidoc-core';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNode } from '../../entities/file-node';
 import { Document } from '../../entities/document';
@@ -6,15 +5,17 @@ import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import type { CollaborativeTextReader } from '../../ports/storage/collaborative-text-reader';
 import { Logger } from '../../ports/observability/logger';
+import { editableText } from '../../text/file-text';
 
 /** A document file's resolved content plus the collaborative document it came from (if any). */
 export interface ResolvedFileContent {
   /**
    * The file's current text — live Yjs content for an open file, else the file store projection. Its
-   * line breaks are `\n` whatever the file has, so that offsets mean the same as in the editor.
+   * line breaks are `\n` whatever the file has, and a byte order mark is left out, so that offsets mean the same as in the
+   * editor.
    */
   content: string;
-  /** The same text with the file's own line endings, to restore them when the file is written. */
+  /** The same text as the file holds it, to restore its form when the file is written. */
   original: string;
   /** The collaborative document for this file when it has a live room, else null. */
   document: Document | null;
@@ -64,7 +65,7 @@ export async function resolveFileContents(deps: LiveContentDeps, projectId: Proj
     const text = live?.success === true && document !== null ? live.value.get(document.yjsStateId.value) : undefined;
     const stored = text?.kind === 'text' ? null : await deps.fileStore.read(projectId, node.path);
     const original = text?.kind === 'text' ? text.content : stored?.toString('utf8');
-    if (original !== undefined) files.push({ node, content: withUnixLineEndings(original), original, document });
+    if (original !== undefined) files.push({ node, content: editableText(original), original, document });
   }
   return files;
 }

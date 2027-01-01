@@ -6,6 +6,7 @@ import {
   YjsStateId,
   computeMatches,
   selectSpans,
+  editableText,
   withUnixLineEndings,
   type YjsStateStore,
   type RegexEngine,
@@ -13,9 +14,10 @@ import {
   type SearchQuery,
   type ReplaceSelection,
 } from '@asciidocollab/domain';
-import { carryOver, holdsChange, moveEdits, textVersion, type VersionedEditsOutcome, type VersionedTextEdits } from '@asciidocollab/domain';
+import { CollaborativeDocumentUnavailableError, carryOver, holdsChange, moveEdits, textVersion } from '@asciidocollab/domain';
+import type { VersionedEditsOutcome, VersionedTextEdits } from '@asciidocollab/domain';
 import { rememberFileBytes } from './file-digest.js';
-import { rememberLineEnding } from './line-endings.js';
+import { rememberFileForm } from './line-endings.js';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 
 /**
@@ -163,14 +165,16 @@ const OPEN_WITHIN_MS = 2500;
  * Opens a room for a change, unless that took so long that the API may have given up: a change it reported as
  * failed must not be made all the same. Opening a document nobody has opened before waits for a rename under way.
  *
- * @throws {Error} When it took too long, with nothing changed; or when the room can not be opened.
+ * @throws {CollaborativeDocumentUnavailableError} When it took too long or the room can not be opened; nothing is changed.
  */
 async function openInTime(hocuspocus: Pick<Hocuspocus, 'openDirectConnection'>, roomName: string) {
   const since = performance.now();
-  const connection = await hocuspocus.openDirectConnection(roomName);
+  const connection = await hocuspocus.openDirectConnection(roomName).catch((error: unknown) => {
+    throw new CollaborativeDocumentUnavailableError({ cause: error });
+  });
   if (performance.now() - since <= OPEN_WITHIN_MS) return connection;
   await connection.disconnect({ unloadImmediately: false });
-  throw new Error('Opening the document took too long for the change to be made in time');
+  throw new CollaborativeDocumentUnavailableError({ cause: new Error('Opening the document took too long for the change to be made in time') });
 }
 
 /**
@@ -310,8 +314,8 @@ export async function replaceDocumentContent(
   request: ApplyFullContentRequest,
   heldWritebacks?: HeldWritebacks,
 ): Promise<FullContentOutcome> {
-  const content = withUnixLineEndings(request.content);
-  const base = request.base === undefined ? undefined : withUnixLineEndings(request.base);
+  const content = editableText(request.content);
+  const base = request.base === undefined ? undefined : editableText(request.base);
   const roomName = `${request.projectId}/${request.yjsStateId}`;
   // Nobody has typed into a room that is closed and has nothing waiting for git. If it differs from the
   // base all the same, its stored state is older than the file, and that is not an edit to keep.
@@ -334,7 +338,7 @@ export async function replaceDocumentContent(
         refused.version = textVersion(live);
         return;
       }
-      rememberLineEnding(document, request.content);
+      rememberFileForm(document, request.content);
       if (inFile !== null) rememberFileBytes(document, inFile);
       if (base === undefined || !mayHoldEdits) {
         replaceTextMinimalDiff(text, content);

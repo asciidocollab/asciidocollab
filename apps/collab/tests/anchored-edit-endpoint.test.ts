@@ -18,7 +18,9 @@ import { AwarenessAgentPresencePublisher } from '../src/agent-presence';
 import { parseDocument } from '../src/endpoint-body';
 import { RevisionRecorderExtension } from '../src/extensions/revision-recorder';
 import { READ_VERSIONED_PATH, startInternalEditServer } from '../src/internal-edit-server';
+import { fileStays } from './helpers/file-stays';
 import { YjsLiveDocumentGateway } from '../src/yjs-live-document-gateway';
+import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
 const YJS_STATE_ID = '11111111-e29b-41d4-a716-446655440111';
@@ -27,6 +29,7 @@ const GRANT_ID = '550e8400-e29b-41d4-a716-446655440004';
 const OTHER_GRANT_ID = '550e8400-e29b-41d4-a716-446655440005';
 const ROOM = `${PROJECT_ID}/${YJS_STATE_ID}`;
 const document = { projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID };
+const FILE = { id: '22222222-e29b-41d4-a716-446655440222', path: '/guide.adoc' };
 const attribution = { userId: USER_ID, grantId: GRANT_ID, agentName: 'Claude' };
 
 const unused = async () => {
@@ -66,13 +69,13 @@ async function editWorld(text: string) {
     stamp: unused,
     deleteAllForProject: async () => undefined,
   };
-  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore);
+  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore, fileStays(FILE.path));
   const live = { journal, gateway, clock, claims };
   const internal = await startInternalEditServer({
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { toFileText: unused, toSharedText: unused } as never,
-    projectRooms: { closeProject: async () => 0 },
+    ...noRoomsToClose,
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(live),
@@ -128,7 +131,7 @@ describe('the anchored edit endpoint', () => {
     const world = await editWorld('The old text.\nAnother line.\nLast line.\n');
     try {
       const read = await world.post(READ_VERSIONED_PATH, document);
-      const batch = { ...document, baseVersion: read.body.version, mode: 'atomic', attribution, deadline: world.now() + 60_000 };
+      const batch = { ...document, file: FILE, baseVersion: read.body.version, mode: 'atomic', attribution, deadline: world.now() + 60_000 };
       const applied = await world.post(APPLY_ANCHORED_EDITS_PATH, {
         ...batch,
         edits: [{ anchor: { lines: [1, 1] }, expected: 'The old text.', replacement: 'The new text.' }],
@@ -172,10 +175,32 @@ describe('the anchored edit endpoint', () => {
       await world.close();
     }
   });
+
+  it('applies nothing to a file that is no longer at the path of the request', async () => {
+    const world = await editWorld('The text.\n');
+    try {
+      const read = await world.post(READ_VERSIONED_PATH, document);
+      const answer = await world.post(APPLY_ANCHORED_EDITS_PATH, {
+        ...document,
+        file: { ...FILE, path: '/drafts/guide.adoc' },
+        baseVersion: read.body.version,
+        mode: 'atomic',
+        attribution,
+        deadline: world.now() + 60_000,
+        edits: [{ anchor: { lines: [1, 1] }, expected: 'The text.', replacement: 'Other.' }],
+      });
+      expect(answer).toEqual({ status: 200, body: { moved: true } });
+      expect(await world.text()).toBe('The text.\n');
+      expect(await world.revisions(read.body.version)).toEqual([]);
+    } finally {
+      await world.close();
+    }
+  });
 });
 
 const body = {
   ...document,
+  file: FILE,
   baseVersion: 1,
   mode: 'atomic',
   attribution,
@@ -209,6 +234,10 @@ describe('parsing anchored edit requests', () => {
   it.each([
     ['no JSON', '{'],
     ['another document id', JSON.stringify({ ...body, yjsStateId: 'y' })],
+    ['no file', JSON.stringify({ ...body, file: undefined })],
+    ['another file id', JSON.stringify({ ...body, file: { ...FILE, id: 'f' } })],
+    ['a file without a path', JSON.stringify({ ...body, file: { id: FILE.id } })],
+    ['a path that is none', JSON.stringify({ ...body, file: { ...FILE, path: 'guide.adoc' } })],
     ['no version', JSON.stringify({ ...body, baseVersion: undefined })],
     ['an approval that is no flag', JSON.stringify({ ...body, approved: 'yes' })],
     ['a hold that is no flag', JSON.stringify({ ...body, hold: 'yes' })],

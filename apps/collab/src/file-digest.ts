@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { LocalTransactionOrigin } from '@hocuspocus/server';
 import type * as Y from 'yjs';
-import { withUnixLineEndings } from '@asciidocollab/domain';
+import { BYTE_ORDER_MARK, editableText } from '@asciidocollab/domain';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
-import { FILE_PROPERTIES } from './line-endings.js';
+import { FILE_PROPERTIES, rememberFileForm } from './line-endings.js';
 
 /** Key, in the document's file properties, of the digest of the bytes it last took from its file or wrote to it. */
 const FILE_DIGEST = 'sha256';
 
 /**
  * Key, in the document's file properties, of the digest of the text those bytes hold, as the document
- * holds a text: with `\n` line breaks. A document whose text still has that digest has nothing in it its
+ * holds a text: with `\n` line breaks and no byte order mark. A document whose text still has that digest has nothing in it its
  * file lacks.
  */
 const TEXT_DIGEST = 'textSha256';
@@ -48,7 +48,7 @@ function digestOf(bytes: Uint8Array | string): string {
  */
 export function rememberFileBytes(document: Y.Doc, bytes: Uint8Array, origin?: LocalTransactionOrigin): boolean {
   const digest = digestOf(bytes);
-  const text = withUnixLineEndings(Buffer.from(bytes).toString('utf8'));
+  const text = editableText(Buffer.from(bytes).toString('utf8'));
   syncedTexts.set(document, text);
   const textDigest = digestOf(text);
   const properties = document.getMap(FILE_PROPERTIES);
@@ -75,6 +75,26 @@ export function syncedText(document: Y.Doc): string | null {
   if (document.getMap(FILE_PROPERTIES).get(TEXT_DIGEST) !== digestOf(live)) return null;
   syncedTexts.set(document, live);
   return live;
+}
+
+/**
+ * Takes the byte order mark out of the text of a document that was saved when it still was a part of it. The file keeps
+ * it, and what the document knows to have in common with the file stays known.
+ *
+ * @param document - The shared document, as it was saved.
+ */
+export function dropByteOrderMark(document: Y.Doc): void {
+  const text = document.getText(COLLAB_TEXT_NAME);
+  const live = text.toString();
+  if (!live.startsWith(BYTE_ORDER_MARK)) return;
+  const inFile = syncedText(document);
+  document.transact(() => {
+    text.delete(0, BYTE_ORDER_MARK.length);
+    rememberFileForm(document, live);
+    if (inFile === null) return;
+    syncedTexts.set(document, editableText(inFile));
+    document.getMap(FILE_PROPERTIES).set(TEXT_DIGEST, digestOf(editableText(inFile)));
+  });
 }
 
 /**

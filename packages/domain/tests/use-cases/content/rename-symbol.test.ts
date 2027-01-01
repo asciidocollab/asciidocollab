@@ -174,6 +174,13 @@ describe('RenameSymbolUseCase', () => {
     expect(result.error).toBeInstanceOf(ValidationError);
   });
 
+  it('changes the first line of a file that starts with a byte order mark, and keeps the mark', async () => {
+    await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from('\uFEFF:edition: 2\n\nThe {edition} edition.\n'));
+    const renamed = await useCase.execute(editorId, projectId, { symbolKind: 'attribute', oldName: 'edition', newName: 'revision' });
+    expect(renamed.success).toBe(true);
+    expect(await read('/book.adoc')).toBe('\uFEFF:revision: 2\n\nThe {revision} edition.\n');
+  });
+
   it('sees the headings of a file with Windows line endings, and keeps those', async () => {
     await fileStore.write(projectId, FilePath.create('/book.adoc'), Buffer.from(':edition: 2\r\n\r\nThe {edition} edition.\r\n\r\n== My Section\r\n'));
     const renamed = await useCase.execute(editorId, projectId, { symbolKind: 'attribute', oldName: 'edition', newName: 'revision' });

@@ -236,6 +236,19 @@ describe('ReplaceAgentBinary', () => {
     expect(events).toEqual([{ type: 'agent-file-changed', change: 'replaced', fileNodeId: file.value, grantId: GRANT.value, approved: false }]);
   });
 
+  it('replaces nothing when the file moved since it was found, and answers as for a missing file', async () => {
+    const world = await fileWorld({ policy: WITHOUT });
+    const file = await world.binaryFile(PROJECT, 'cover.png', PNG, 800, digest(PNG));
+    const files = world.movingFileWhileCharging(file, 'private.png');
+
+    expect(await reasonOf(replace(world, file, `sha256:${digest(PNG)}`, NEW_PNG, 'image/png', files))).toBe('not_in_grant');
+
+    expect(await world.stored('private.png')).toEqual(PNG);
+    expect(await world.stored('cover.png')).toBeNull();
+    expect(await actions(world)).toEqual([]);
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
+  });
+
   it('keeps the new bytes aside for approval when the project wants one', async () => {
     const world = await fileWorld();
     const file = await world.binaryFile(PROJECT, 'cover.png', PNG, 800, digest(PNG));

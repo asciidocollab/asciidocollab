@@ -2,6 +2,7 @@ import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
 import { addToFolder } from '../file-tree/add-to-folder';
+import { requireAt } from '../file-tree/file-tree-helpers';
 import { MimeType } from '../../value-objects/files/mime-type';
 import { FileNodeType } from '../../value-objects/files/file-node-type';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
@@ -170,7 +171,8 @@ export class UploadAssetUseCase {
    * @param bytes - The whole new file.
    * @param expectedSha256 - The digest of the bytes the writer read, which the file must still have.
    * @param context - Where the request came from, for the audit.
-   * @returns The file and its path; or a refusal, a size or type problem, a missing file, a text file, or
+   * @param expectedPath - Where the file has to be when its bytes are replaced; left out, it may be anywhere in the project.
+   * @returns The file and its path; or a refusal, a size or type problem, a missing file or one that is elsewhere, a text file, or
    *   `BinaryVersionMismatchError` naming the file's version when its bytes are no longer those read.
    * @throws {Error} Only on a storage failure; the file and its record are then as they were.
    */
@@ -182,6 +184,7 @@ export class UploadAssetUseCase {
     bytes: Buffer,
     expectedSha256: string,
     context?: RequestContext,
+    expectedPath?: FilePath,
   ): Promise<Result<{ fileNodeId: FileNodeId; storagePath: string }, DomainError>> {
     if (!(await this.mayWrite(actorId, projectId, context))) return { success: false, error: new PermissionDeniedError() };
     const node = await this.fileNodeRepo.findById(fileNodeId);
@@ -194,10 +197,17 @@ export class UploadAssetUseCase {
     const checked = await this.validation.check(mimeType.value, bytes, node.path.value);
     if (!checked.success) return checked;
     let storagePath = node.path.value;
-    const swapped = await this.assetRepo.replaceIfSha256(assetOf(fileNodeId, mimeType, bytes), expectedSha256, (path) => {
-      storagePath = path.value;
-      return this.fileStore.stage(projectId, path, bytes);
-    });
+    let swapped: boolean;
+    try {
+      swapped = await this.assetRepo.replaceIfSha256(assetOf(fileNodeId, mimeType, bytes), expectedSha256, (path) => {
+        requireAt(node, path, expectedPath);
+        storagePath = path.value;
+        return this.fileStore.stage(projectId, path, bytes);
+      });
+    } catch (error) {
+      if (error instanceof FileNodeNotFoundError) return { success: false, error };
+      throw error;
+    }
     if (!swapped) {
       const current = await this.assetRepo.findById(fileNodeId);
       if (current === null) return { success: false, error: new FileNodeNotFoundError(fileNodeId.value) };

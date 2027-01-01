@@ -14,6 +14,7 @@ import pino from 'pino';
 import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
 import { UnloadGuardExtension } from './extensions/unload-guard.js';
 import { AwarenessGuardExtension } from './extensions/awareness-guard.js';
+import { destroyFailedLoads } from './failed-loads.js';
 import { RoomSessions } from './room-sessions.js';
 
 const defaultLogger = pino({ redact: [...COLLAB_LOG_REDACT_PATHS] });
@@ -271,13 +272,6 @@ export async function createCollabServer(
     ? createMaxPayloadGuard(config.maxPayloadBytes)
     : undefined;
 
-  // The document of each load, by the connection settings Hocuspocus passes to both the load and its
-  // hooks; they belong to one load alone.
-  const loading = new WeakMap<object, { destroy(): void }>();
-  const rememberLoading: Extension = {
-    onLoadDocument: async ({ connectionConfig, document }) => { loading.set(connectionConfig, document); },
-  };
-
   // Hocuspocus v4: `Server` is a class wrapping the WS server + a Hocuspocus instance. The v2
   // static `Server.configure({...})` is replaced by `new Server({...})`; `ServerConfiguration`
   // extends the Hocuspocus `Configuration`, so the hooks/extensions/debounce config still apply.
@@ -287,7 +281,7 @@ export async function createCollabServer(
     maxDebounce,
     // Every peer draws carets, names and avatars from awareness, so only well-formed states of the
     // signed-in user are relayed.
-    extensions: [new UnloadGuardExtension(), new AwarenessGuardExtension({ logger, ...(config.now && { now: config.now }) }), rememberLoading, ...extensions],
+    extensions: [new UnloadGuardExtension(), new AwarenessGuardExtension({ logger, ...(config.now && { now: config.now }) }), ...extensions],
     ...(onConnect && { onConnect }),
     ...(onDisconnect && { onDisconnect }),
     ...(beforeHandleMessage && { beforeHandleMessage }),
@@ -299,17 +293,7 @@ export async function createCollabServer(
     return accept(socket, request, context);
   };
 
-  // Hocuspocus drops the half-made document of a failed load without destroying it, and the timer inside
-  // keeps it in memory for good.
-  const read = server.hocuspocus.loadDocument.bind(server.hocuspocus);
-  server.hocuspocus.loadDocument = async (documentName, request, socketId, connection, context) => {
-    try {
-      return await read(documentName, request, socketId, connection, context);
-    } catch (error) {
-      loading.get(connection)?.destroy();
-      throw error;
-    }
-  };
+  destroyFailedLoads(server.hocuspocus);
 
   // A failed load is told to every client that waited for it by a rejection here, and nowhere else:
   // Hocuspocus refuses those connections without an onDisconnect, so each gives back what it holds.

@@ -17,6 +17,7 @@ import {
   ProjectId,
   YjsStateId,
 } from '@asciidocollab/domain';
+import { destroyFailedLoads } from '../../src/failed-loads';
 import { UnloadGuardExtension } from '../../src/extensions/unload-guard';
 import { PersistenceExtension } from '../../src/extensions/persistence';
 
@@ -84,8 +85,11 @@ export async function persistedDocumentFixture(
   };
   const yjsStateStore = new FilesystemYjsStateStore(storageRoot);
   const fileStore = new FilesystemProjectFileStore(storageRoot);
+  // Empty, as that of a new document: there is none without.
+  await fileStore.write(projectId, fileNode.path, Buffer.alloc(0));
   const persistence = new PersistenceExtension(yjsStateStore, fileStore, documentRepository, fileNodeRepository, gitActivity, contentWrites);
   const server = new Server({ port: 0, debounce: 5, maxDebounce: 50, extensions: [new UnloadGuardExtension(), persistence, ...extensions] });
+  destroyFailedLoads(server.hocuspocus);
   const roomName = `${projectId.value}/${yjsStateId.value}`;
 
   return {
@@ -96,6 +100,7 @@ export async function persistedDocumentFixture(
     yjsStateStore,
     projectId,
     yjsStateId,
+    fileNodeId,
     roomName,
     fileStore,
     /** Re-points the document's file node, as a landed rename does. */

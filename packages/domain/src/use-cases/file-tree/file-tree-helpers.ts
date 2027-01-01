@@ -1,6 +1,7 @@
 import { FileNode } from '../../entities/file-node';
 import { FilePath } from '../../value-objects/files/file-path';
 import { FileName } from '../../value-objects/files/file-name';
+import { FileNodeNotFoundError } from '../../errors/file-tree/file-node-not-found';
 import { ValidationError } from '../../errors/common/validation-error';
 import { UnsupportedFileNameError } from '../../errors/file-tree/unsupported-file-name';
 import { Result } from '../../types/result';
@@ -22,6 +23,18 @@ export function buildParentPath(parentPathValue: string): string {
  */
 export function isStillAt(node: FileNode, path: FilePath | undefined): boolean {
   return path === undefined || node.path.equals(path);
+}
+
+/**
+ * Stops a change to a file or folder that is under way, once the place it has until the change is over is known.
+ *
+ * @param node - What is changed.
+ * @param path - Where it is.
+ * @param expected - The path the caller was allowed, or undefined when it may be anywhere.
+ * @throws {FileNodeNotFoundError} When it was moved or renamed away from that path.
+ */
+export function requireAt(node: Pick<FileNode, 'id'>, path: FilePath, expected: FilePath | undefined): void {
+  if (expected !== undefined && !path.equals(expected)) throw new FileNodeNotFoundError(node.id.value);
 }
 
 /**

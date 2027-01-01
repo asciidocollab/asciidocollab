@@ -1,17 +1,37 @@
-import { COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
+import { COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
 import { projectsApi } from '@/lib/api/projects';
 import { ApiError } from '@/lib/api/transport';
 
+/** What a session can not come back from: there is nothing left to edit. */
+export type Deletion = 'file-deleted' | 'project-deleted';
+
+/** The reasons of the server that mean a deletion. */
+const DELETIONS: ReadonlyMap<unknown, Deletion> = new Map([
+  [COLLAB_FILE_DELETED, 'file-deleted'],
+  [COLLAB_PROJECT_DELETED, 'project-deleted'],
+]);
+
 /**
- * Reads from a provider's `close` event whether the server ended the session because the project was deleted.
+ * Reads from a provider's `close` event whether the server ended the session because something was deleted.
  *
  * @param payload - What the event carries.
- * @returns True only for that reason; a lost connection has none.
+ * @returns What was deleted, or null for any other end; a lost connection has no reason.
  */
-export function endedByProjectDeletion(payload: unknown): boolean {
-  if (typeof payload !== 'object' || payload === null || !('event' in payload)) return false;
+export function deletionThatEnded(payload: unknown): Deletion | null {
+  if (typeof payload !== 'object' || payload === null || !('event' in payload)) return null;
   const { event } = payload;
-  return typeof event === 'object' && event !== null && 'reason' in event && event.reason === COLLAB_PROJECT_DELETED;
+  if (typeof event !== 'object' || event === null || !('reason' in event)) return null;
+  return DELETIONS.get(event.reason) ?? null;
+}
+
+/**
+ * Tells whether a session has ended for good.
+ *
+ * @param refusal - Why there is no session, if there is none.
+ * @returns True when what it was for is deleted.
+ */
+export function isDeletion(refusal: string | null): refusal is Deletion {
+  return refusal === 'file-deleted' || refusal === 'project-deleted';
 }
 
 /**

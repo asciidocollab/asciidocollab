@@ -1,3 +1,5 @@
+import type { Logger } from '../../../src/ports/observability/logger';
+import { InMemoryCollaborativeRoomCloser } from '../../ports/storage/in-memory-collaborative-room-closer';
 import { DeleteFileUseCase } from '../../../src/use-cases/file-tree/delete-file';
 import { SettleSetAsideFilesUseCase } from '../../../src/use-cases/file-tree/settle-set-aside-files';
 import { FileNodeNotFoundError } from '../../../src/errors/file-tree/file-node-not-found';
@@ -396,6 +398,53 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ path: '/test-file.txt', error: 'read-only file system' }));
   });
 
+  /** Deletes with a collaboration server to tell of it. */
+  function deletingWith(roomCloser: InMemoryCollaborativeRoomCloser, logger?: Logger) {
+    return new DeleteFileUseCase(
+      projectMemberRepo, fileNodeRepo, documentRepo, auditLogRepo, fileStore, yjsStateStore, logger, undefined, roomCloser,
+    );
+  }
+
+  describe('with people who have the file open', () => {
+    test('has them disconnected once the file is gone', async () => {
+      const foundAtClosing: unknown[] = [];
+      const roomCloser = new InMemoryCollaborativeRoomCloser(async () => {
+        foundAtClosing.push(await fileNodeRepo.findById(fileNodeId));
+        return { success: true, value: undefined };
+      });
+
+      await deletingWith(roomCloser).execute(actorId, fileNodeId, projectId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(roomCloser.closedDocumentsOf).toEqual([projectId]);
+      expect(foundAtClosing).toEqual([null]);
+    });
+
+    test('disconnects nobody when nothing that can be open is deleted', async () => {
+      const roomCloser = new InMemoryCollaborativeRoomCloser();
+      await deletingWith(roomCloser).execute(actorId, folderNodeId, projectId);
+      expect(roomCloser.closedDocumentsOf).toEqual([]);
+    });
+
+    test.each([
+      ['answers with an error', async () => ({ success: false as const, error: new Error('unreachable') }), 'unreachable'],
+      ['throws', () => { throw new Error('broken'); }, 'broken'],
+      ['fails without an error', () => Promise.reject(null), 'unknown'],
+    ])('deletes the file all the same when the collaboration server %s', async (_name, answer, error) => {
+      const logger = { warn: jest.fn() };
+      const result = await deletingWith(new InMemoryCollaborativeRoomCloser(answer), logger).execute(actorId, fileNodeId, projectId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(result.success).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith('Could not disconnect people from deleted files', { projectId: projectId.value, error });
+    });
+
+    test('does not wait for a collaboration server that never answers', async () => {
+      const result = await deletingWith(new InMemoryCollaborativeRoomCloser(() => new Promise(() => {}))).execute(actorId, fileNodeId, projectId);
+      expect(result.success).toBe(true);
+    });
+  });
+
   test('yjsStateStore.delete called when document exists', async () => {
     await useCase.execute(actorId, fileNodeId, projectId);
     const state = await yjsStateStore.load(projectId, yjsId);
@@ -549,6 +598,15 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
       expect(fileStore.pathsOf(projectId)).toEqual(['/child-folder/inner/deep.adoc', '/test-file.txt']);
     });
 
+    it.each([['file', deepId], ['folder', innerId]])('deletes a %s whose text is not on the disk any more', async (_kind, id) => {
+      await fileStore.remove(projectId, FilePath.create('/child-folder/inner/deep.adoc'));
+
+      expect(await useCase.execute(actorId, id, projectId)).toMatchObject({ success: true });
+
+      expect(await fileNodeRepo.findById(deepId)).toBeNull();
+      expect(await fileStore.listSetAside()).toEqual([]);
+    });
+
     it.each([
       ['file', deepId, '/child-folder/inner/deep.adoc'],
       ['folder', innerId, '/child-folder/inner'],
@@ -631,13 +689,21 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
       if (isDeleted) await fileNodeRepo.delete(deepId);
       await renameOuter();
 
-      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0 });
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 0 });
       expect(await fileStore.listSetAside()).toHaveLength(1);
       await projectRepo.save(new Project(projectId, ProjectName.create('Book'), null, [], rootFolderId));
       jest.spyOn(fileNodeRepo, 'whileInPlace').mockRejectedValueOnce(new Error('its deletion is under way'));
-      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0 });
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 1 });
       expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(await settling.execute()).toEqual({ putBack: isDeleted ? 0 : 1, removed: isDeleted ? 1 : 0 });
+      const [files] = await fileStore.listSetAside();
+      const disk = jest.spyOn(fileStore, 'listSetAside').mockResolvedValueOnce([
+        { ...files, putBack: jest.fn().mockRejectedValue(new Error('disk')), discard: jest.fn().mockRejectedValue(new Error('disk')) },
+      ]);
+      // Another try soon would fail just the same.
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 0 });
+      expect(logger.warn).toHaveBeenCalledTimes(2);
+      disk.mockRestore();
+      expect(await settling.execute()).toEqual({ putBack: isDeleted ? 0 : 1, removed: isDeleted ? 1 : 0, unsettled: 0 });
 
       expect(fileStore.pathsOf(projectId)).toEqual(paths);
       expect(await fileStore.listSetAside()).toEqual([]);

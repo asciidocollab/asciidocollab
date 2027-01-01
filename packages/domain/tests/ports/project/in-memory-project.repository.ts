@@ -1,4 +1,6 @@
+import type { AuditLog } from '../../../src/entities/audit-log';
 import { Project } from '../../../src/entities/project';
+import type { AuditLogRepository } from '../../../src/ports/admin/audit-log.repository';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Timestamps } from '../../../src/value-objects/common/timestamps';
@@ -43,8 +45,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
    * Creates a new InMemoryProjectRepository.
    *
    * @param membershipMap - Optional map of userId to set of projectIds for membership testing.
+   * @param auditLogRepo - Where the entry of a deletion goes; left out, it is lost.
    */
-  constructor(membershipMap?: Map<string, Set<string>>) {
+  constructor(
+    membershipMap?: Map<string, Set<string>>,
+    private readonly auditLogRepo?: Pick<AuditLogRepository, 'save'>,
+  ) {
     this.membershipMap = membershipMap || new Map();
   }
 
@@ -135,6 +141,25 @@ export class InMemoryProjectRepository implements ProjectRepository {
       project.restore();
       this.storage.set(id.value, project);
     }
+  }
+
+  async deleteWithFiles(id: ProjectId, takeAway: () => Promise<void>, entry: AuditLog): Promise<boolean> {
+    if (!this.storage.has(id.value)) return false;
+    await takeAway();
+    const project = this.storage.get(id.value);
+    await this.delete(id);
+    try {
+      await this.auditLogRepo?.save(entry);
+    } catch (error) {
+      // Both or none, as in one transaction.
+      if (project) this.storage.set(id.value, project);
+      throw error;
+    }
+    return true;
+  }
+
+  async whileThere<T>(id: ProjectId, work: () => Promise<T>): Promise<{ readonly value: T } | null> {
+    return this.storage.has(id.value) ? { value: await work() } : null;
   }
 
   /**

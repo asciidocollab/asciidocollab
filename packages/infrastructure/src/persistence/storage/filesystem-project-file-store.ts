@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, rename, rm, rmdir, open, stat, link, u
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 import path from 'node:path';
-import type { FileStamp, FilesSetAside, PlacedFile, ProjectFileStore, StagedFile } from '@asciidocollab/domain';
+import type { FileStamp, FilesSetAside, PlacedFile, ProjectFileStore, ProjectSetAside, StagedFile } from '@asciidocollab/domain';
 import { ProjectId, FileNodeId, FilePath, FileConflictError, hasReservedMetadataSegment } from '@asciidocollab/domain';
 import { Result } from '@asciidocollab/domain';
 import { COLLAB_DIRECTORY } from './filesystem-yjs-state-store';
@@ -16,6 +16,12 @@ import { writeFileAtomically } from './write-file-atomically';
  * listing or export reads it, and no path of a project's own leads into it. One is named `<node id>.<random id>`.
  */
 const SET_ASIDE_DIRECTORY = path.join(COLLAB_DIRECTORY, 'deleted');
+
+/**
+ * Where the folders of projects being deleted wait, beside those of the projects and on the same volume. One is
+ * named `<project id>.<random id>`.
+ */
+const PROJECTS_SET_ASIDE_DIRECTORY = '.deleted-projects';
 
 /** How many projects are looked through at once for files set aside. */
 const LOOKS_AT_ONCE = 64;
@@ -215,8 +221,8 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
       const looks = projects.slice(start, start + LOOKS_AT_ONCE).map(async (project) => {
         const directory = path.join(this.storageRoot, project, SET_ASIDE_DIRECTORY);
         for (const name of await namesIn(directory)) {
-          const [node, random, ...rest] = name.split('.');
-          if (!UUID.test(node) || !UUID.test(random ?? '') || rest.length > 0) continue;
+          const node = idSetAside(name);
+          if (node === null) continue;
           found.push(this.filesSetAside(ProjectId.create(project), FileNodeId.create(node), path.join(directory, name)));
         }
       });
@@ -235,6 +241,50 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
         await mkdir(path.dirname(target), { recursive: true });
         const entry = await lstat(absAside);
         const isAllBack = await (entry.isDirectory() ? mergeInto(absAside, target) : linkInto(absAside, target));
+        if (!isAllBack) await removeTree(absAside);
+      },
+      discard: () => removeTree(absAside),
+    };
+  }
+
+  /**
+   * Renames the project's folder into the one of projects being deleted.
+   *
+   * @param projectId - The project, whose id goes into the new name.
+   * @returns What was set aside, or null when it has no folder.
+   * @throws {Error} On a storage failure.
+   */
+  async setProjectAside(projectId: ProjectId): Promise<ProjectSetAside | null> {
+    const projectDirectory = this.projectDirectory(projectId);
+    if (!(await isThere(projectDirectory))) return null;
+    const directory = path.join(this.storageRoot, PROJECTS_SET_ASIDE_DIRECTORY);
+    await mkdir(directory, { recursive: true });
+    const absAside = pathWithin(directory, `${projectId.value}.${randomUUID()}`);
+    await rename(projectDirectory, absAside);
+    return this.projectSetAside(projectId, absAside);
+  }
+
+  /**
+   * Looks into the folder of projects being deleted. Whatever has no name that `setProjectAside` gives is left out.
+   *
+   * @returns Every project set aside.
+   * @throws {Error} When the folder can not be read.
+   */
+  async listProjectsSetAside(): Promise<readonly ProjectSetAside[]> {
+    const directory = path.join(this.storageRoot, PROJECTS_SET_ASIDE_DIRECTORY);
+    const names = await namesIn(directory);
+    return names.flatMap((name) => {
+      const id = idSetAside(name);
+      return id === null ? [] : [this.projectSetAside(ProjectId.create(id), path.join(directory, name))];
+    });
+  }
+
+  private projectSetAside(projectId: ProjectId, absAside: string): ProjectSetAside {
+    return {
+      projectId,
+      putBack: async () => {
+        if (!(await isThere(absAside))) return;
+        const isAllBack = await mergeInto(absAside, this.projectDirectory(projectId));
         if (!isAllBack) await removeTree(absAside);
       },
       discard: () => removeTree(absAside),
@@ -381,6 +431,12 @@ async function namesIn(directory: string): Promise<string[]> {
 
 /** An id as the platform makes them. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** The id in a name that was given to something set aside; null for any other name. */
+function idSetAside(name: string): string | null {
+  const [id, random, ...rest] = name.split('.');
+  return UUID.test(id) && UUID.test(random ?? '') && rest.length === 0 ? id : null;
+}
 
 function isEexist(error: unknown): boolean {
   return hasCode(error) && error.code === 'EEXIST';

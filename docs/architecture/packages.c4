@@ -268,7 +268,8 @@ model {
           and StructuredCollaborativeEditor: how a use case reads or changes a
           document somebody may have open. The Saver hands a person's save to
           the collaboration server, which writes the file itself. The
-          RoomCloser disconnects everyone from a project that was deleted.
+          RoomCloser disconnects everyone from a project, or from files, that
+          were deleted.
         '''
       }
       extensionSource = port 'PdfExtensionSourcePort' {

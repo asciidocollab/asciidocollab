@@ -3,7 +3,7 @@ import { setImmediate as othersHaveRun } from 'node:timers/promises';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Logger } from 'pino';
 import * as Y from 'yjs';
-import { tokenOfReadText, tokenOfStamps, withUnixLineEndings } from '@asciidocollab/domain';
+import { editableText, tokenOfReadText, tokenOfStamps, withUnixLineEndings } from '@asciidocollab/domain';
 import type { DocumentRepository, FileNodeId, FileNodeRepository, FilePath, LiveDocumentKey, ProjectFileStore, ProjectId, YjsStateStore } from '@asciidocollab/domain';
 import { DatabaseContentionError } from '@asciidocollab/infrastructure';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
@@ -206,7 +206,10 @@ export class CurrentTexts implements TextReader {
       if (state === null) {
         // During a rename nothing is at the path yet or any more.
         const inPlace = inFile === null ? await fileNodes.whileInPlace(place.id, (path) => files.read(projectId, path), waitMs).catch(heldOrThrow) : null;
-        return inPlace === 'held' ? inPlace : { text: withUnixLineEndings((inFile ?? inPlace?.value)?.toString('utf8') ?? '') };
+        if (inPlace === 'held') return inPlace;
+        const content = inFile ?? inPlace?.value;
+        // Not an empty text: a new empty document has a file.
+        return content ? { text: editableText(content.toString('utf8')) } : 'unreadable';
       }
       const copy = new Y.Doc();
       try {

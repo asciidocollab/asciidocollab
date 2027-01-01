@@ -782,7 +782,9 @@ export function createAgentContainer(input: CreateAgentContainerInput): AgentCon
     ...directEdits,
     fileTree: {
       create: new CreateFileUseCase(members, input.fileNodes, input.documents, input.assets, fileStore, auditLogs, logger),
-      delete: new DeleteFileUseCase(members, input.fileNodes, input.documents, auditLogs, fileStore, input.yjsStateStore, logger, input.projects),
+      delete: new DeleteFileUseCase(
+        members, input.fileNodes, input.documents, auditLogs, fileStore, input.yjsStateStore, logger, input.projects, collaboration,
+      ),
       ...agentPathChanges({ ...input, logger }),
       uploads: new UploadAssetUseCase(
         members,

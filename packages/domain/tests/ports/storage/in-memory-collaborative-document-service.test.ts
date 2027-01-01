@@ -5,6 +5,7 @@ import type {
   ApplyAnchoredEditsResult,
   LiveDocumentKey,
 } from '../../../src/ports/storage/collaborative-document-service';
+import { FilePath } from '../../../src/value-objects/files/file-path';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { YjsStateId } from '../../../src/value-objects/ids/yjs-state-id';
 import { UserId } from '../../../src/value-objects/ids/user-id';
@@ -31,6 +32,7 @@ function setup() {
   const base = service.seed(document, 'alpha\nbeta\ngamma');
   const request = (overrides: Partial<ApplyAnchoredEditsRequest> = {}): ApplyAnchoredEditsRequest => ({
     document,
+    file: { id: FILE, path: FilePath.create('/a.adoc') },
     baseVersion: base,
     mode: 'atomic',
     deletionThreshold: null,

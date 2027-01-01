@@ -13,7 +13,8 @@ import {
 } from './helpers/editor';
 
 // The editor counts a line break as one character, whatever the file has. A file with Windows line
-// endings must take typed text where the caret is, show the same to everybody, and keep its endings.
+// endings must take typed text where the caret is, show the same to everybody, and keep its endings. The same
+// goes for the invisible byte order mark some Windows tools put in front of the text.
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const FILE = 'windows.adoc';
@@ -24,9 +25,9 @@ async function readContent(page: Page, projectId: string, fileNodeId: string): P
   return response.text();
 }
 
-async function openSynced(page: Page, projectId: string): Promise<void> {
+async function openSynced(page: Page, projectId: string, file = FILE): Promise<void> {
   await openProject(page, projectId);
-  await openFile(page, FILE);
+  await openFile(page, file);
   await waitCollabSynced(page);
   await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: EDITOR_EDITABLE_TIMEOUT });
 }
@@ -37,7 +38,7 @@ async function typeInFrontOf(page: Page, line: string, typed: string): Promise<v
   await page.keyboard.type(typed);
 }
 
-test.describe('Editing a file with Windows line endings', () => {
+test.describe('Editing a file that a Windows program wrote', () => {
   test.setTimeout(COLLAB_EDIT_TEST_TIMEOUT);
 
   test.beforeAll(async () => {
@@ -79,5 +80,17 @@ test.describe('Editing a file with Windows line endings', () => {
     await openSynced(page, projectId);
     await expect.poll(() => getEditorText(page)).toBe('one\ntwo\nXthree\nnew\nYfour');
     expect(await readContent(page, projectId, fileNodeId)).toBe(expected);
+  });
+
+  test('shows a title behind a byte order mark as one, and keeps the mark in the file', async ({ page }) => {
+    const marked = 'marked.adoc';
+    const markedId = await createAdocFile(page, projectId, marked, '\uFEFF= Guide\n\nText\n');
+    await openSynced(page, projectId, marked);
+    await expect.poll(() => getEditorText(page)).toBe('= Guide\n\nText\n');
+    await page.getByRole('tab', { name: /outline/i }).click();
+    await expect(page.getByRole('navigation', { name: /section outline/i }).getByRole('button', { name: 'Guide' })).toBeVisible();
+
+    await typeInFrontOf(page, 'Text', 'More ');
+    await expect.poll(() => readContent(page, projectId, markedId), { timeout: 20_000 }).toBe('\uFEFF= Guide\n\nMore Text\n');
   });
 });

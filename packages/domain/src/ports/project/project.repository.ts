@@ -1,3 +1,4 @@
+import type { AuditLog } from '../../entities/audit-log';
 import { Project } from '../../entities/project';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { UserId } from '../../value-objects/ids/user-id';
@@ -79,6 +80,32 @@ export interface ProjectRepository {
    * @returns A promise that resolves when the operation completes.
    */
   restore(id: ProjectId): Promise<void>;
+
+  /**
+   * Removes a project with all its records, records that in the audit log and has its files taken away, all or nothing. No write into one of its
+   * files and no addition to it runs meanwhile.
+   *
+   * @param id - The project.
+   * @param takeAway - Takes its files out of the way; run last. When saving fails after it, they are the caller's
+   *   to put back.
+   * @param entry - What the audit log says of it; not scoped to the project, which is gone by then.
+   * @returns True once it is deleted; false, with nothing done, when there is no such project.
+   * @throws {Error} Whatever `takeAway` throws, or a storage failure; the project is then still there, unless only
+   *   the answer was lost.
+   */
+  deleteWithFiles(id: ProjectId, takeAway: () => Promise<void>, entry: AuditLog): Promise<boolean>;
+
+  /**
+   * Runs work while a project can not be deleted, by any process. When a deletion is under way, the work waits
+   * until that is over.
+   *
+   * @param id - The project to keep.
+   * @param work - What to do; it only touches the disk.
+   * @param waitMs - How long to wait for a deletion under way, in ms; left out, longer than one should take.
+   * @returns What the work returned; null, without running it, when there is no such project.
+   * @throws {Error} Whatever the work throws; or a storage failure, or a deletion that took longer.
+   */
+  whileThere<T>(id: ProjectId, work: () => Promise<T>, waitMs?: number): Promise<{ readonly value: T } | null>;
 
   /**
    * Removes a project by its unique identifier.

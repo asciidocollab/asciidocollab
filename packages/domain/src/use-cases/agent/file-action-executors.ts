@@ -173,7 +173,7 @@ export class DeleteFileExecutor implements PendingActionExecutor {
     if (digest.value !== request.contentSha256) return 'The file changed after the agent asked. Nothing was deleted.';
     const { grant } = allowed.value;
     const { projectId } = approved.action;
-    const deleted = await this.dependencies.fileTree.delete.execute(grant.userId, file.value.id, projectId, approved.context);
+    const deleted = await this.dependencies.fileTree.delete.execute(grant.userId, file.value.id, projectId, approved.context, file.value.path);
     if (!deleted.success) return failureOf(deleted.error);
     const record = { action: AUDIT_AGENT_FILE_DELETED, grant, projectId, fileNodeId: file.value.id, change: 'deleted' as const, details: { path: request.path }, approval: approvalOf(approved), ...contextOf(approved) };
     await settleFileWrite(this.dependencies, record, null);

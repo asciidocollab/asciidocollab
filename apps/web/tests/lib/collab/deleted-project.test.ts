@@ -1,9 +1,26 @@
-import { isProjectDeleted } from '@/lib/collab/deleted-project';
+import { COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
+import { deletionThatEnded, isProjectDeleted } from '@/lib/collab/deleted-project';
 
 const mockFetch = jest.fn();
 globalThis.fetch = mockFetch;
 
 const API_SAYS_GONE = { error: { code: 'NOT_FOUND', message: 'Project not found' } };
+
+describe('the end of a session', () => {
+  test.each([
+    ['a deleted file', { event: { reason: COLLAB_FILE_DELETED } }, 'file-deleted'],
+    ['a deleted project', { event: { reason: COLLAB_PROJECT_DELETED } }, 'project-deleted'],
+    ['another reason', { event: { reason: 'Policy Violation' } }, null],
+    ['no reason', { event: {} }, null],
+    ['an empty event', { event: null }, null],
+    ['an event that is none', { event: 'closed' }, null],
+    ['no event', {}, null],
+    ['nothing', null, null],
+    ['no payload', undefined, null],
+  ])('with %s', (_what, payload, expected) => {
+    expect(deletionThatEnded(payload)).toBe(expected);
+  });
+});
 
 describe('asking whether a project is deleted', () => {
   beforeEach(() => { mockFetch.mockReset(); });

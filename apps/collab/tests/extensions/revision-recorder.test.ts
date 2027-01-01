@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { AgentGrantId, ProjectId, RecordRevisionUseCase, UserId, YjsStateId, textBefore } from '@asciidocollab/domain';
 import type { Clock, LiveDocumentKey } from '@asciidocollab/domain';
 import { InMemoryRevisionJournalStore } from '@asciidocollab/infrastructure';
+import { fileStays } from '../helpers/file-stays';
 import { RevisionRecorderExtension, authorOf, editsFromDelta } from '../../src/extensions/revision-recorder';
 import { YjsLiveDocumentGateway, roomNameOf } from '../../src/yjs-live-document-gateway';
 
@@ -60,7 +61,7 @@ function recorderWorld() {
   const recorder = new RevisionRecorderExtension({ recordRevision: new RecordRevisionUseCase(journal, clock), logger: pino({ level: 'silent' }) });
   const presence: Extension = { async onLoadDocument() {} };
   const server = new Server({ port: 0, extensions: [presence, recorder] });
-  const gateway = new YjsLiveDocumentGateway(server.hocuspocus, { load: async () => null });
+  const gateway = new YjsLiveDocumentGateway(server.hocuspocus, { load: async () => null }, fileStays());
   return { server, journal, gateway, now };
 }
 

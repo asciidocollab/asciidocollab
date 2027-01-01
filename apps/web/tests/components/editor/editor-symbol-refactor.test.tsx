@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { EditorSymbolRefactor } from '@/components/editor/editor-symbol-refactor';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import type { FoundSymbolUsages, SymbolUsage, RenameSymbolResult } from '@/lib/api/projects';
+import { continuingStoppedRenames } from '@/lib/api/stopped-renames';
 import { pickOption } from '../../helpers/select';
 
 const USAGES: SymbolUsage[] = [
@@ -24,12 +25,16 @@ function setup(overrides: Partial<React.ComponentProps<typeof EditorSymbolRefact
   const properties: React.ComponentProps<typeof EditorSymbolRefactor> = {
     open: true, projectId: 'p1', canEdit: true, initial: { kind: 'anchor', name: 'intro' }, findUsages, renameSymbol, onNavigate, onRenamed, onClose, ...overrides,
   };
-  const { rerender } = render(<EditorSymbolRefactor {...properties} />);
+  const { rerender, unmount } = render(<EditorSymbolRefactor {...properties} />);
   const reopen = async () => {
     rerender(<EditorSymbolRefactor {...properties} open={false} />);
     await act(async () => rerender(<EditorSymbolRefactor {...properties} />));
   };
-  return { findUsages, renameSymbol, onNavigate, onRenamed, onClose, reopen };
+  const reload = async () => {
+    unmount();
+    await act(async () => { render(<EditorSymbolRefactor {...properties} />); });
+  };
+  return { findUsages, renameSymbol, onNavigate, onRenamed, onClose, reopen, reload };
 }
 
 /** Renames `intro` to `overview` in the dialog, with the given answer from the server. */
@@ -43,6 +48,12 @@ async function renameWith(answer: RenameSymbolResult, onRenamed?: () => Promise<
 const press = async (name: string) => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 };
+
+/** Sends the rename again in a dialog that was opened anew. */
+async function renameAgain() {
+  fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'online' } });
+  await press('Rename');
+}
 
 describe('EditorSymbolRefactor', () => {
   test('renders nothing when closed', () => {
@@ -243,6 +254,8 @@ describe('EditorSymbolRefactor', () => {
     const nothing: RenameSymbolResult = { rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: QUESTION };
     const done: RenameSymbolResult = { rewrittenFiles: 1, updatedReferences: 2, warnings: [] };
 
+    beforeEach(() => sessionStorage.clear());
+
     /** Asks for the rename with the given answers to come, in order. */
     async function renameWeb(...answers: (RenameSymbolResult | Error)[]) {
       const renameSymbol = jest.fn(async (): Promise<RenameSymbolResult> => {
@@ -250,11 +263,11 @@ describe('EditorSymbolRefactor', () => {
         if (next === undefined || next instanceof Error) throw next ?? new Error('no answer prepared');
         return next;
       });
-      const { onRenamed, reopen } = setup({ renameSymbol, initial: { kind: 'attribute', name: 'web' } });
+      const { onRenamed, reopen, reload } = setup({ renameSymbol: continuingStoppedRenames(renameSymbol, 'ana'), initial: { kind: 'attribute', name: 'web' } });
       await screen.findByText('book.adoc');
       fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'online' } });
       await press('Rename');
-      return { renameSymbol, onRenamed, reopen };
+      return { renameSymbol, onRenamed, reopen, reload };
     }
     const failure = (code: string) => Object.assign(new Error('The rename stopped before it reached every file'), { code });
 
@@ -321,15 +334,22 @@ describe('EditorSymbolRefactor', () => {
       }
     });
 
-    test.each<[string, RenameSymbolResult | Error, boolean]>([
-      ['one that stopped', failure('RENAME_INTERRUPTED'), true],
-      ['no other', { ...done, warnings: LEFT }, false],
-    ])('remembers %s while the dialog is closed', async (_what, first, isContinued) => {
-      const { renameSymbol, reopen } = await renameWeb(first, done);
+    test('does not go on by itself with one that left places once the dialog was closed', async () => {
+      const { renameSymbol, reopen } = await renameWeb({ ...done, warnings: LEFT }, done);
       await reopen();
-      fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'online' } });
-      await press('Rename');
-      expect(renameSymbol).toHaveBeenLastCalledWith('p1', isContinued ? { ...NAMES, continues: 'repeat' } : NAMES);
+      await renameAgain();
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', NAMES);
+    });
+
+    test.each(['the dialog was closed', 'the page was reloaded'])('asks before it goes on with one that stopped before %s', async (what) => {
+      const { renameSymbol, reopen, reload } = await renameWeb(failure('RENAME_INTERRUPTED'), failure('INVALID_SYMBOL_RENAME'), done);
+      await (what === 'the page was reloaded' ? reload() : reopen());
+      await renameAgain();
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', NAMES);
+      expect(screen.getByRole('status')).toHaveTextContent('An earlier rename stopped halfway');
+      await press('Rename anyway');
+      expect(renameSymbol).toHaveBeenLastCalledWith('p1', { ...NAMES, continues: 'repeat' });
+      expect(screen.getByText(/Renamed across 1 file/)).toBeInTheDocument();
     });
   });
 

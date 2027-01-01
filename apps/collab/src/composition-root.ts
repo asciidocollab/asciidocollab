@@ -41,6 +41,7 @@ import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from './agent
 import { PersistenceExtension } from './extensions/persistence.js';
 import { resolveAllowedOrigins } from './extensions/allowed-origins.js';
 import { AuthHookExtension } from './extensions/auth-hook.js';
+import { DeletedDocumentsExtension } from './extensions/deleted-documents.js';
 import { DeletedProjectsExtension } from './extensions/deleted-projects.js';
 import { ConnectionLimitExtension } from './extensions/connection-limit.js';
 import { ChangeNotifierExtension } from './extensions/change-notifier.js';
@@ -148,6 +149,13 @@ export async function compositionRoot() {
   const regionClaims = new InMemoryRegionClaimStore();
   const agentPresence = new AwarenessAgentPresencePublisher(() => server.hocuspocus);
   const deletedProjects = new DeletedProjectsExtension(() => server.hocuspocus, agentPresence, fileNodeRepository);
+  const deletedDocuments = new DeletedDocumentsExtension({
+    hocuspocus: () => server.hocuspocus,
+    documentRepo: documentRepository,
+    fileNodeRepo: fileNodeRepository,
+    projectRooms: deletedProjects,
+    logger,
+  });
   const revisionRecorder = new RevisionRecorderExtension({ recordRevision: new RecordRevisionUseCase(revisionJournal, clock), logger });
 
   const server = await createCollabServer(
@@ -161,6 +169,7 @@ export async function compositionRoot() {
       revisionRecorder,
       new AgentPresenceExtension(agentPresence),
       deletedProjects,
+      deletedDocuments,
     ],
     systemSettingRepo,
     {
@@ -173,7 +182,7 @@ export async function compositionRoot() {
     documentRepository,
   );
 
-  const liveGateway = new YjsLiveDocumentGateway(server.hocuspocus, yjsStateStore, persistenceExtension);
+  const liveGateway = new YjsLiveDocumentGateway(server.hocuspocus, yjsStateStore, fileNodeRepository, persistenceExtension, logger);
   const liveSide = {
     journal: revisionJournal,
     gateway: liveGateway,
@@ -224,6 +233,8 @@ export async function compositionRoot() {
     persistenceExtension,
     // Exposed so the internal endpoint can disconnect people from a deleted project.
     deletedProjects,
+    // Exposed so the internal endpoint and the watchdog can disconnect people from deleted files.
+    deletedDocuments,
     // Exposed so the internal structured-apply endpoint re-matches with the same engine as search.
     regexEngine,
     openCollaborationSessionUseCase,

@@ -168,29 +168,30 @@ export class ApplyAnchoredEditsUseCase {
    *
    * @param request - The document, the version the agent read, the changes, how much they may remove,
    *   whether to hold them, whether a person approved them, who they are attributed to and the deadline.
-   * @returns What became of each change; or, with nothing applied, that the version is older than the
+   * @returns What became of each change; or, with nothing applied, that the file is elsewhere by now, that the version is older than the
    *   journal, that the batch is held for a person, that two changes overlap, that the deadline passed, or
    *   "unavailable" when typing never paused long enough to find the places.
-   * @throws {Error} When the document cannot be loaded, or on a storage failure.
+   * @throws {CollaborativeDocumentUnavailableError} When the document cannot be loaded, or its file not be held until the deadline; nothing is applied.
+   * @throws {Error} On a storage failure.
    */
   async execute(
     request: ApplyAnchoredEditsRequest,
   ): Promise<Result<ApplyAnchoredEditsResult, DeadlineExceededError | CollaborativeDocumentUnavailableError>> {
     const { journal, gateway, claims, clock } = this.deps;
-    const { document, attribution, mode, deletionThreshold, hold, approved, deadline } = request;
+    const { document, file, attribution, mode, deletionThreshold, hold, approved, deadline } = request;
     const late = (): boolean => clock.now().getTime() > deadline.getTime();
     return gateway.exclusive(document, async () => {
       if (late()) return { success: false, error: new DeadlineExceededError() };
       const search = await this.find(request);
       if (search === null) return { success: false, error: new CollaborativeDocumentUnavailableError() };
-      if (search.kind !== 'found') return { success: true, value: search };
+      if (search.kind !== 'found') return { success: true, value: (await this.isInPlace(request)) ? search : { kind: 'moved' } };
       const { grantId } = attribution;
       // Claims keep agents apart; a person, who may have approved the change, is never held up by one.
       const held = grantId === null || approved ? [] : await claims.liveFor(document, clock.now());
       const inTheWay = held.filter((claim) => grantId !== null && !claim.isHeldBy(grantId));
 
       // Loading a dormant document takes time, so the deadline is looked at again before anything changes.
-      const landed = await gateway.transact(document, attribution, (live) => {
+      const ran = await gateway.transactAt(document, attribution, file, deadline, (live) => {
         if (late()) return null;
         const text = live.text();
         const { clean, refused } = sortOut(live, text, search.found, inTheWay);
@@ -207,6 +208,8 @@ export class ApplyAnchoredEditsUseCase {
         const outcomes = [...failed, ...putIn(live, applying)].toSorted((a, b) => a.index - b.index);
         return { kind: 'evaluated' as const, outcomes, ...size };
       });
+      if (ran === null) return { success: true, value: { kind: 'moved' } };
+      const landed = ran.value;
       if (landed === null) return { success: false, error: new DeadlineExceededError() };
       if (landed.kind === 'held') return { success: true, value: landed };
       const last = landed.outcomes.findLast((outcome) => outcome.status === 'applied' && outcome.range !== null);
@@ -215,6 +218,11 @@ export class ApplyAnchoredEditsUseCase {
       const version = await journal.current(document, clock.now());
       return { success: true, value: { ...landed, version: version.value } };
     });
+  }
+
+  /** Whether the file is still where the agent may edit it; anything else is not to be told of one that is not. */
+  private async isInPlace({ document, attribution, file, deadline }: ApplyAnchoredEditsRequest): Promise<boolean> {
+    return (await this.deps.gateway.transactAt(document, attribution, file, deadline, () => true)) !== null;
   }
 
   /** Moves the agent, in what people see of its sessions on the document, to the text it changed last. */

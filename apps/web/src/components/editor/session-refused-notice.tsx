@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { GitOperationKind } from '@asciidocollab/shared';
 import { Button } from '@/components/ui/button';
 import { CopyTextButton } from '@/components/editor/copy-text-button';
+import { isDeletion } from '@/lib/collab/deleted-project';
 import type { SessionRefusal } from '@/hooks/use-collab-document';
 
 interface SessionRefusedNoticeProperties {
@@ -20,6 +21,14 @@ interface SessionRefusedNoticeProperties {
   /** Opens the conflicts; left out for people who may not resolve them. */
   onOpenConflicts?: () => void;
 }
+
+/** Said of a file whose text is missing: what is wrong, what happens by itself, and what can be done. */
+export const MISSING_TEXT = [
+  'The text of this file is not on the server at the moment.',
+  'This file is read-only; the page keeps trying, and editing returns by itself.',
+  'If this lasts, ask an administrator to check the project storage.',
+  'The file can also be deleted and created again.',
+].join(' ');
 
 /** Names the operation the way it starts a sentence. */
 function operationName(kind: GitOperationKind | null): string {
@@ -40,10 +49,13 @@ function operationName(kind: GitOperationKind | null): string {
 }
 
 function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: SessionRefusedNoticeProperties): string {
-  if (refusal === 'file-deleted') return 'This file was deleted.';
+  if (refusal === 'file-deleted') return 'This file was deleted. Nothing in it can be edited or saved any more.';
   if (refusal === 'project-deleted') return 'This project was deleted. Nothing in it can be edited or saved any more.';
   if (refusal === 'not-accepted') {
     return 'The collaboration server is not accepting this editing session. This file is read-only; the page keeps trying, and editing returns by itself.';
+  }
+  if (refusal === 'text-missing') {
+    return MISSING_TEXT;
   }
   const operation = operationName(operationKind);
   if (!awaitsDecision) {
@@ -60,15 +72,20 @@ function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: Se
  */
 export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties) {
   const { refusal, awaitsDecision, keepsTyping, getText, onOpenConflicts } = properties;
-  const willBeSaved = refusal !== 'file-deleted' && refusal !== 'project-deleted';
+  const isGone = isDeletion(refusal);
+  // The text of a deleted file or a missing one is nowhere but on this page, whether or not the last of it was sent.
+  const isOnlyHere = isGone || refusal === 'text-missing';
+  const mayBeCopied = isOnlyHere || (keepsTyping && refusal !== 'git-operation');
   return (
     <>
       <span>
         {explain(properties)}
-        {keepsTyping && willBeSaved && ' What you typed last is not saved yet: keep this page open and it is saved then.'}
-        {keepsTyping && !willBeSaved && ' What you typed last was not saved. Copy the text if you still need it.'}
+        {keepsTyping && !isGone && ' What you typed last is not saved yet: keep this page open and it is saved then.'}
+        {keepsTyping && isGone && ' What you typed last was not saved.'}
+        {isGone && getText && ' Copy the text if you still need it.'}
+        {refusal === 'text-missing' && getText && ' Copy the text first: this page still has it.'}
       </span>
-      {keepsTyping && getText && refusal !== 'git-operation' && <CopyTextButton getText={getText} />}
+      {mayBeCopied && getText && <CopyTextButton getText={getText} />}
       {refusal === 'project-deleted' && (
         <Button asChild size="compact" variant="outline">
           <Link href="/dashboard">Back to projects</Link>

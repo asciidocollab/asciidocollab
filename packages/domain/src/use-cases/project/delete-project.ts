@@ -1,20 +1,29 @@
 import type { EndAgentGrant } from '../../services/end-agent-grant';
+import type { AuditLog } from '../../entities/audit-log';
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
-import { ProjectFileStore } from '../../ports/storage/project-file-store';
+import { ProjectFileStore, ProjectSetAside } from '../../ports/storage/project-file-store';
 import { YjsStateStore } from '../../ports/storage/yjs-state-store';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { ProjectNotFoundError } from '../../errors/project/project-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { RequestContext } from '../../types/request-context';
-import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
+import { auditEntryOf, recordAuthorizationDenial } from '../audit-recording';
+import { disconnectPeople } from '../disconnect-people';
+import { PROJECT_DELETED } from './settle-projects-set-aside';
 import { Logger } from '../../ports/observability/logger';
 import type { CollaborativeRoomCloser } from '../../ports/storage/collaborative-room-closer';
 import type { PendingWebhookDeregistrationRepository } from '../../ports/git/pending-webhook-deregistration-repository';
+
+/** How often the database is asked whether it deleted a project after all: a short restart's worth. */
+const QUESTIONS = 5;
+
+/** How long to wait for the end of a deletion it still holds, and before the next question, in ms. */
+const MS_PER_QUESTION = 500;
 
 /**
  * Permanently deletes a project and all its associated data.
@@ -24,7 +33,7 @@ export class DeleteProjectUseCase {
   /**
    * @param projectRepo - Reads and deletes the project.
    * @param projectMemberRepo - Checks the caller owns the project.
-   * @param auditLogRepo - Records the deletion and refused attempts.
+   * @param auditLogRepo - Records refused attempts; a deletion is recorded together with itself.
    * @param endAgentGrant - Takes the project out of every agent's grant before its rows are deleted.
    * @param fileStore - Removes the project's files, when wired.
    * @param yjsStateStore - Removes the project's collaborative state, when wired.
@@ -71,45 +80,93 @@ export class DeleteProjectUseCase {
       return { success: false, error: new PermissionDeniedError() };
     }
 
-    await recordAuditSuccess(this.auditLogRepo, {
+    await this.recordWebhookCleanup(projectId);
+    await this.endAgentGrant.removeProject(projectId, { actorId, ...(context === undefined ? {} : { context }) });
+    const aside = await this.deleteWithFiles(projectId, auditEntryOf({
       actorId,
-      projectId,
-      action: 'project.deleted',
+      projectId: null,
+      action: PROJECT_DELETED,
       resourceType: 'Project',
       resourceId: projectId.value,
       context,
-    }, this.logger);
+    }));
+    const { roomCloser } = this;
+    if (roomCloser) void disconnectPeople('the deleted project', projectId, () => roomCloser.closeProject(projectId), this.logger);
 
-    await this.recordWebhookCleanup(projectId);
-    await this.endAgentGrant.removeProject(projectId, { actorId, ...(context === undefined ? {} : { context }) });
-    await this.projectRepo.delete(projectId);
-    void this.disconnectEveryone(projectId);
-
-    if (this.fileStore) {
-      await this.fileStore.removeProject(projectId);
-    }
-    if (this.yjsStateStore) {
-      await this.yjsStateStore.deleteAllForProject(projectId);
-    }
+    await this.removeFiles(projectId, aside);
 
     return { success: true, value: undefined };
   }
 
   /**
-   * Best-effort and not waited for: a collaboration server that is down or slow must not hold up the
-   * deletion. Nothing anyone still types can come back, because their documents no longer exist.
+   * Deletes the project's records, with its files set aside while the database still holds them, and puts the files
+   * back when the project stays. Should this process end before either, `SettleProjectsSetAsideUseCase` does it.
+   *
+   * @param projectId - Whose records and files go.
+   * @param entry - What the audit log says of the deletion. It is saved together with it, as the clean-up goes by it.
+   * @returns The files that were set aside; null when there were none or the disk refused.
+   * @throws {Error} When the project could not be deleted.
    */
-  private async disconnectEveryone(projectId: ProjectId): Promise<void> {
-    if (this.roomCloser === undefined) return;
-    const failure = await this.roomCloser.closeProject(projectId).then(
-      (closed) => (closed.success ? null : closed.error),
-      (error: unknown) => error,
-    );
-    if (failure === null) return;
-    this.logger?.warn('Could not disconnect people from the deleted project', {
-      projectId: projectId.value,
-      error: failure instanceof Error ? failure.message : 'unknown',
-    });
+  private async deleteWithFiles(projectId: ProjectId, entry: AuditLog): Promise<ProjectSetAside | null> {
+    let isLastStep = false;
+    let aside: ProjectSetAside | null = null;
+    const setAside = async (): Promise<void> => {
+      isLastStep = true;
+      try {
+        aside = (await this.fileStore?.setProjectAside(projectId)) ?? null;
+      } catch (error) {
+        // They stay until the deletion is saved, so that a failure of the database costs nothing.
+        this.logger?.warn('Could not set the files of a project aside for its deletion', { projectId: projectId.value, error });
+      }
+    };
+    try {
+      await this.projectRepo.deleteWithFiles(projectId, setAside, entry);
+    } catch (error) {
+      // The answer of a deletion that was saved can get lost.
+      if (!isLastStep || (await this.isStillThere(projectId, aside))) throw error;
+    }
+    return aside;
+  }
+
+  /**
+   * Asks whether a project whose deletion failed is still there, a few times when the database does not answer, and gives
+   * it its files back if it is. Without an answer they stay set aside: `SettleProjectsSetAsideUseCase` asks on, while
+   * files of a deleted project that were put back would stay for good.
+   *
+   * @returns False when it was deleted after all.
+   */
+  private async isStillThere(projectId: ProjectId, aside: ProjectSetAside | null): Promise<boolean> {
+    let failure: unknown;
+    for (let question = 1; question <= QUESTIONS; question += 1) {
+      try {
+        return (await this.projectRepo.whileThere(projectId, async () => aside?.putBack(), MS_PER_QUESTION)) !== null;
+      } catch (error) {
+        failure = error;
+        await new Promise((resolve) => setTimeout(resolve, MS_PER_QUESTION));
+      }
+    }
+    const about = { projectId: projectId.value, error: failure };
+    this.logger?.warn('Could not find out whether a project was deleted, or give it its files back; they are settled later', about);
+    return true;
+  }
+
+  /**
+   * Removes the files of a deleted project, and then what is in their place: all of them when the disk refused to set
+   * them aside, or what somebody saved who did not know of the deletion yet.
+   */
+  private async removeFiles(projectId: ProjectId, aside: ProjectSetAside | null): Promise<void> {
+    const steps = [
+      async () => aside?.discard(),
+      async () => this.fileStore?.removeProject(projectId),
+      async () => this.yjsStateStore?.deleteAllForProject(projectId),
+    ];
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (error) {
+        this.logger?.warn('Could not remove all files of a deleted project', { projectId: projectId.value, error });
+      }
+    }
   }
 
   /**

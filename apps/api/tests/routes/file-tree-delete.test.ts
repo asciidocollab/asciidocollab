@@ -12,6 +12,8 @@ jest.mock('../../src/plugins/require-auth', () => ({
 const PROJECT_ID = '550e8400-e29b-41d4-a716-446655440002';
 const FILE_NODE_ID = '550e8400-e29b-41d4-a716-446655440003';
 
+const closeDeletedDocuments = jest.fn().mockResolvedValue({ success: true, value: undefined });
+
 function buildTestServer(options: {
   activeSession?: boolean;
   memberRole?: string;
@@ -61,6 +63,7 @@ function buildTestServer(options: {
     yjsStateStore: {
       delete: jest.fn().mockResolvedValue(undefined),
     },
+    collaborativeContentEditor: { closeDeletedDocuments },
   });
 
   decorateApp(app, 'fileTreeEventBus', {
@@ -87,6 +90,7 @@ describe('DELETE /projects/:projectId/files/:fileNodeId', () => {
 
   test('deleting succeeds (204) even when a collaboration session is active (guard relaxed)', async () => {
     const app = buildTestServer({ activeSession: true });
+    closeDeletedDocuments.mockClear();
     const mockDocument = { id: { value: '550e8400-e29b-41d4-a716-446655440010' } };
     const repos = (app as unknown as { repos: { document: { findByFileNodeIds: jest.Mock } } }).repos;
     repos.document.findByFileNodeIds.mockResolvedValue([mockDocument]);
@@ -96,6 +100,8 @@ describe('DELETE /projects/:projectId/files/:fileNodeId', () => {
       url: `/projects/${PROJECT_ID}/files/${FILE_NODE_ID}`,
     });
     expect(response.statusCode).toBe(204);
+    // Whoever has it open is disconnected.
+    expect(closeDeletedDocuments.mock.calls.map(([projectId]) => projectId.value)).toEqual([PROJECT_ID]);
   });
 
   test('returns 403 FORBIDDEN when use case fails with PermissionDeniedError', async () => {

@@ -1,38 +1,22 @@
-import type { DocumentRepository } from '@asciidocollab/domain';
-import pino from 'pino';
-import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
-import { parseRoomName } from './server.js';
+import type { DocumentRooms } from './extensions/deleted-documents.js';
 
-const logger = pino({ redact: [...COLLAB_LOG_REDACT_PATHS] });
-
-interface HocuspocusServer {
-  documents: Map<string, { destroy(): void }>;
-}
-
-/** Periodically checks for rooms whose documents no longer exist in the DB and destroys them. */
-export function startOrphanedRoomWatchdog(
-  server: HocuspocusServer,
-  documentRepository: DocumentRepository,
-  intervalMs: number,
-): ReturnType<typeof setInterval> {
+/**
+ * Looks from time to time for open rooms whose document no longer exists, and disconnects everyone from them. The
+ * API and the git worker tell of their deletions at once; this is for those whose message did not arrive.
+ *
+ * A document has to be gone at two looks in a row: the demo project is deleted and built again under the same ids,
+ * and one look may fall in between.
+ *
+ * @param rooms - Finds such rooms and ends their sessions.
+ * @param intervalMs - How often to look.
+ * @returns The timer, for the caller to stop.
+ */
+export function startOrphanedRoomWatchdog(rooms: DocumentRooms, intervalMs: number): ReturnType<typeof setInterval> {
+  let goneBefore: readonly string[] = [];
   return setInterval(async () => {
-    for (const [roomName, document] of server.documents) {
-      let yjsStateIdParsed;
-      try {
-        const { yjsStateId } = parseRoomName(roomName);
-        yjsStateIdParsed = yjsStateId;
-      } catch {
-        // Room name is not in the expected <projectId>/<yjsStateId> format — skip.
-        continue;
-      }
-      try {
-        const document_ = await documentRepository.findByYjsStateId(yjsStateIdParsed);
-        if (!document_) {
-          document.destroy();
-        }
-      } catch (error) {
-        logger.error({ err: error, roomName }, 'Watchdog: error checking document existence');
-      }
-    }
+    const gone = await rooms.findDeleted();
+    const goneSince = gone.filter((name) => goneBefore.includes(name));
+    goneBefore = gone;
+    await rooms.end(goneSince);
   }, intervalMs);
 }

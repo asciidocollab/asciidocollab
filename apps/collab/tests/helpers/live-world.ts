@@ -24,8 +24,10 @@ import pino from 'pino';
 import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from '../../src/agent-presence';
 import { RevisionRecorderExtension } from '../../src/extensions/revision-recorder';
 import { startInternalEditServer } from '../../src/internal-edit-server';
+import { fileStays } from './file-stays';
 import { YjsLiveDocumentGateway } from '../../src/yjs-live-document-gateway';
 import { until } from './until';
+import { noRoomsToClose } from './no-rooms-to-close';
 
 /** Ids of the one document of the world. */
 export const IDS = {
@@ -94,7 +96,7 @@ export async function liveServer(text: string) {
     MimeType.create('text/asciidoc'),
   );
   const documents = { findByFileNodeId: async (id: FileNodeId) => (id.equals(document.fileNodeId) ? document : null) };
-  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore);
+  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore, fileStays());
   const deps = { journal, gateway, clock, claims, publisher, activity, documents };
   const updatePresence = new UpdateAgentPresenceUseCase({ ...deps, takeRegionClaims: new TakeRegionClaimsUseCase(deps) });
   const readChanges = new ReadChangesSinceUseCase(deps);
@@ -102,7 +104,7 @@ export async function liveServer(text: string) {
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { fileText: async (_room, live) => live.getText('codemirror').toString(), matchesFile: async () => true },
-    projectRooms: { closeProject: async () => 0 },
+    ...noRoomsToClose,
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(deps),

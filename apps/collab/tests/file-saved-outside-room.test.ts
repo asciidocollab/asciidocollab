@@ -1,3 +1,4 @@
+import { fileStays } from './helpers/file-stays';
 import { createRequire } from 'node:module';
 import type { Logger } from 'pino';
 
@@ -43,7 +44,7 @@ async function documentAnAgentRead(gitAtWork: () => boolean = () => false) {
   });
   const fixture = await persistedDocumentFixture({ isChangingContent: async () => gitAtWork() }, undefined, [recorder]);
   await fixture.fileStore.write(fixture.projectId, INTRO, Buffer.from(FIRST, 'utf8'));
-  const gateway = new YjsLiveDocumentGateway(fixture.server.hocuspocus, fixture.yjsStateStore, fixture.persistence);
+  const gateway = new YjsLiveDocumentGateway(fixture.server.hocuspocus, fixture.yjsStateStore, fileStays(), fixture.persistence);
   const key = { projectId: fixture.projectId, yjsStateId: fixture.yjsStateId };
   const read = () => gateway.transact(key, null, (live) => live.text());
   expect(await read()).toBe(FIRST);

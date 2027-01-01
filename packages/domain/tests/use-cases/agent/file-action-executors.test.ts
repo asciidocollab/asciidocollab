@@ -6,6 +6,7 @@ import {
   DeleteAgentFile,
   DeleteFileExecutor,
   DirectWriteExecutor,
+  FilePath,
   HeldEditExecutor,
   MimeType,
   MoveAgentFile,
@@ -382,6 +383,47 @@ describe('approving a move whose folder moves while it is made', () => {
     expect(failureReason).toBe('The file or its folder was moved, renamed or deleted in the meantime. Nothing was changed.');
     expect(await world.nodeAt('a.adoc')).toBeDefined();
     expect(await world.nodeAt('private/a.adoc')).toBeUndefined();
+  });
+});
+
+describe('approving a change to a file that moves while it is made', () => {
+  const MOVED = 'The file or its folder was moved, renamed or deleted in the meantime. Nothing was changed.';
+
+  it('fails, deleting nothing', async () => {
+    const world = await executorWorld();
+    const file = await world.textFile(PROJECT, 'a.adoc', 'text', 800);
+    await world.fileStore.write(PROJECT, FilePath.create('/a.adoc'), Buffer.from('text'));
+    const actionId = await pending(new DeleteAgentFile(world.files).execute(REQUEST, { projectId: PROJECT, fileNodeId: file }));
+    const deleteWithFiles = world.fileNodes.deleteWithFiles.bind(world.fileNodes);
+    jest.spyOn(world.fileNodes, 'deleteWithFiles').mockImplementation(async (...node) => {
+      await world.moveFile(file, 'private.adoc');
+      return deleteWithFiles(...node);
+    });
+
+    expect(await world.approve(actionId)).toMatchObject({ success: true, value: { state: 'FAILED' } });
+
+    const { failureReason } = await world.action(actionId);
+    expect(failureReason).toBe(MOVED);
+    const kept = await world.stored('private.adoc');
+    expect(kept?.toString()).toBe('text');
+  });
+
+  it('fails, replacing nothing', async () => {
+    const world = await executorWorld();
+    const file = await world.binaryFile(PROJECT, 'cover.png', PNG, 800, digest(PNG));
+    const input = { projectId: PROJECT, fileNodeId: file, ifMatch: `sha256:${digest(PNG)}`, mediaType: 'image/png', bytes: NEW_PNG };
+    const actionId = await pending(new ReplaceAgentBinary(world.files).execute(REQUEST, input));
+    const replaceIfSha256 = world.assets.replaceIfSha256.bind(world.assets);
+    jest.spyOn(world.assets, 'replaceIfSha256').mockImplementation(async (...asset) => {
+      await world.moveFile(file, 'private.png');
+      return replaceIfSha256(...asset);
+    });
+
+    expect(await world.approve(actionId)).toMatchObject({ success: true, value: { state: 'FAILED' } });
+
+    const { failureReason } = await world.action(actionId);
+    expect(failureReason).toBe(MOVED);
+    expect(await world.stored('private.png')).toEqual(PNG);
   });
 });
 

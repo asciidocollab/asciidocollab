@@ -1,5 +1,7 @@
 import { Readable } from 'stream';
-import type { FileConflictError, FilePath, FileStamp, FilesSetAside, ProjectFileStore, ProjectId, Result, StagedFile } from '@asciidocollab/domain';
+import type {
+  FileConflictError, FilePath, FileStamp, FilesSetAside, ProjectFileStore, ProjectId, ProjectSetAside, Result, StagedFile,
+} from '@asciidocollab/domain';
 
 /**
  * A local, minimal in-memory `ProjectFileStore` fake for this app's tests. See
@@ -90,6 +92,14 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
   }
 
   async listSetAside(): Promise<readonly FilesSetAside[]> {
+    return [];
+  }
+
+  async setProjectAside(): Promise<null> {
+    throw new Error('the worker deletes no project');
+  }
+
+  async listProjectsSetAside(): Promise<readonly ProjectSetAside[]> {
     return [];
   }
 

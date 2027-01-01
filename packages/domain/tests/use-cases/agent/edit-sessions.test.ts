@@ -3,6 +3,7 @@ import {
   AgentRefusedError,
   CollaborativeDocumentUnavailableError,
   FileNodeId,
+  FilePath,
   GetFileOutlineUseCase,
   RegionClaimedError,
   ValidationError,
@@ -246,6 +247,7 @@ describe('OpenEditSession', () => {
     const edit = (grantId: typeof GRANT) =>
       world.collaboration.applyAnchoredEdits({
         document: world.chapterText,
+        file: { id: world.chapter, path: FilePath.create('/chapter.adoc') },
         baseVersion: NOW.getTime(),
         mode: 'atomic',
         deletionThreshold: null,

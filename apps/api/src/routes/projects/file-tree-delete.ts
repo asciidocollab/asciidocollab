@@ -31,6 +31,7 @@ export async function fileTreeDeleteRoutes(app: FastifyInstance): Promise<void> 
         request.server.stores.yjsStateStore,
         requestLogger(request),
         request.server.repos.project,
+        request.server.stores.collaborativeContentEditor,
       );
 
       const fileNodeBeforeDelete = await request.server.repos.fileNode.findById(fileNodeId);

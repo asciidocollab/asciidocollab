@@ -344,9 +344,12 @@ export class ReplaceAgentBinary {
           effects: [`Replaces ${path} with new ${mediaType.value.value} bytes (${bytes.length} bytes)`],
         }),
       });
-    return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, (again) =>
-      replaceFile(this.dependencies, { file, baseSha256: current, mediaType: mediaType.value, bytes, grant: again.grant, approval: null, ...contextOf(request) }),
-    );
+    return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, async (again) => {
+      const write = { file, baseSha256: current, mediaType: mediaType.value, bytes, grant: again.grant, approval: null, ...contextOf(request) };
+      const replaced = await replaceFile(this.dependencies, write);
+      // The file is no longer where the agent may change something.
+      return !replaced.success && replaced.error instanceof FileNodeNotFoundError ? notFound() : replaced;
+    });
   }
 }
 
@@ -456,7 +459,7 @@ export async function contentDigest(
 
 /**
  * Replaces a binary file's bytes through the people's replacement, when they are still those the agent
- * read, and settles it.
+ * read and the file is where it was found, and settles it.
  *
  * @param dependencies - The people's replacement and what settling touches.
  * @param write - The file, the digest it must still have, the new bytes and who acts.
@@ -468,7 +471,9 @@ export async function replaceFile(dependencies: AgentFileDependencies, write: Re
   const current = await currentDigest(dependencies, file);
   if (current === null) return notFound();
   if (current !== write.baseSha256) return { success: false, error: new BinaryVersionMismatchError(`${SHA256_VERSION}${current}`) };
-  const replaced = await dependencies.fileTree.uploads.replaceContent(grant.userId, file.projectId, file.id, mediaType, bytes, current, write.context);
+  const replaced = await dependencies.fileTree.uploads.replaceContent(
+    grant.userId, file.projectId, file.id, mediaType, bytes, current, write.context, file.path,
+  );
   if (!replaced.success) return replaced;
   const path = agentPath(file);
   const record = {

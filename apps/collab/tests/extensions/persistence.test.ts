@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { COLLAB_TEXT_MISSING } from '@asciidocollab/shared';
 import { PersistenceExtension } from '../../src/extensions/persistence';
 import type {
   YjsStateStore,
@@ -138,21 +139,49 @@ describe('PersistenceExtension', () => {
       expect(yjsStateStore.save).toHaveBeenCalledTimes(1);
     });
 
-    it('(b) does not bootstrap if file content is null', async () => {
-      const { yjsStateStore, projectFileStore, documentRepository, fileNodeRepository } =
-        makeStores({ yjsState: null, fileContent: null });
+    it('refuses to open a recorded document that has neither a state nor a file, and tells the page why', async () => {
+      const { yjsStateStore, projectFileStore, documentRepository, fileNodeRepository } = makeStores();
+      const extension = new PersistenceExtension(yjsStateStore, projectFileStore, documentRepository, fileNodeRepository);
+
+      const refused = await extension.onLoadDocument({ documentName, document: makeDocument() }).catch((error: unknown) => error);
+
+      expect(refused).toMatchObject({ message: expect.stringContaining('is not in the storage'), reason: COLLAB_TEXT_MISSING });
+      expect(yjsStateStore.save).not.toHaveBeenCalled();
+      expect(projectFileStore.write).not.toHaveBeenCalled();
+    });
+
+    it('opens a new document whose file is empty', async () => {
+      const { yjsStateStore, projectFileStore, documentRepository, fileNodeRepository } = makeStores({ fileContent: Buffer.alloc(0) });
       const extension = new PersistenceExtension(yjsStateStore, projectFileStore, documentRepository, fileNodeRepository);
 
       const document = makeDocument();
-      await extension.onLoadDocument({ documentName, document: document, context: {} } as never);
+      await extension.onLoadDocument({ documentName, document });
 
+      expect(document.getText('codemirror').toString()).toBe('');
+      expect(yjsStateStore.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes the state that came back with the file after the first look', async () => {
+      const { yjsStateStore, projectFileStore, documentRepository, fileNodeRepository } = makeStores({ fileContent: Buffer.from('in the file') });
+      const saved = makeDocument();
+      saved.getText('codemirror').insert(0, 'typed, and not in the file yet');
+      yjsStateStore.load.mockResolvedValueOnce(null).mockResolvedValue(Buffer.from(Y.encodeStateAsUpdate(saved)));
+      const extension = new PersistenceExtension(yjsStateStore, projectFileStore, documentRepository, fileNodeRepository);
+
+      const document = makeDocument();
+      await extension.onLoadDocument({ documentName, document });
+
+      expect(document.getText('codemirror').toString()).toBe('typed, and not in the file yet');
       expect(yjsStateStore.save).not.toHaveBeenCalled();
     });
   });
 
   describe('resolveFilePath edge cases', () => {
-    it('does not bootstrap when document record is missing (findByYjsStateId returns null)', async () => {
-      const { yjsStateStore, projectFileStore, fileNodeRepository } = makeStores();
+    it.each([
+      ['nothing is left of it', null],
+      ['its state is still there', Buffer.from(Y.encodeStateAsUpdate(makeDocument()))],
+    ])('refuses to open a document without a record when %s', async (_what, yjsState) => {
+      const { yjsStateStore, projectFileStore, fileNodeRepository } = makeStores({ yjsState });
       const documentRepository = {
         findByYjsStateId: jest.fn().mockResolvedValue(null),
         findById: jest.fn(),
@@ -163,10 +192,8 @@ describe('PersistenceExtension', () => {
       } as unknown as jest.Mocked<DocumentRepository>;
 
       const extension = new PersistenceExtension(yjsStateStore, projectFileStore, documentRepository, fileNodeRepository);
-      const document = makeDocument();
-      await extension.onLoadDocument({ documentName, document: document, context: {} } as never);
+      await expect(extension.onLoadDocument({ documentName, document: makeDocument() })).rejects.toThrow('is deleted');
 
-      // No state, no file lookup (resolveFilePath returned null)
       expect(projectFileStore.read).not.toHaveBeenCalled();
       expect(yjsStateStore.save).not.toHaveBeenCalled();
     });
@@ -227,7 +254,7 @@ describe('PersistenceExtension', () => {
       expect(projectFileStore.write).not.toHaveBeenCalled();
     });
 
-    it('does not bootstrap in onLoadDocument when the file node behind the document is gone', async () => {
+    it('refuses to open a document when the file node behind it is gone', async () => {
       const { yjsStateStore, projectFileStore, documentRepository } = makeStores({ yjsState: null });
       const fileNodeRepository = {
         findById: jest.fn().mockResolvedValue(null),
@@ -247,7 +274,7 @@ describe('PersistenceExtension', () => {
 
       await expect(
         extension.onLoadDocument({ documentName, document, context: {} } as never),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow('is deleted');
 
       expect(projectFileStore.read).not.toHaveBeenCalled();
       expect(yjsStateStore.save).not.toHaveBeenCalled();

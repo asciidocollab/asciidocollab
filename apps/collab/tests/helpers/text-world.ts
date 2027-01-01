@@ -7,6 +7,7 @@ import { ContentId, Document, DocumentId, FileNode, FileNodeId, FileNodeType, Fi
 import type { DocumentRepository, FileNodeRepository, LiveDocumentKey } from '@asciidocollab/domain';
 import { DatabaseContentionError, FilesystemProjectFileStore, FilesystemYjsStateStore } from '@asciidocollab/infrastructure';
 import { PersistenceExtension } from '../../src/extensions/persistence';
+import { destroyFailedLoads } from '../../src/failed-loads';
 import { UnloadGuardExtension } from '../../src/extensions/unload-guard';
 import { CurrentTexts, type TextNow } from '../../src/read-texts';
 import { roomNameOf } from '../../src/yjs-live-document-gateway';
@@ -50,6 +51,7 @@ export async function textWorld() {
   const git = { isAtWork: false };
   const persistence = new PersistenceExtension(states, files, documents, fileNodes, { isChangingContent: async () => git.isAtWork });
   const server = new Server({ port: 0, debounce: 1, maxDebounce: 5, extensions: [new UnloadGuardExtension(), persistence] });
+  destroyFailedLoads(server.hocuspocus);
   const logger = { error: jest.fn() };
   const makeTexts = () => new CurrentTexts({ hocuspocus: server.hocuspocus, states, files, documents, fileNodes, persistence, logger, now: () => clock.now() });
   const texts = makeTexts();

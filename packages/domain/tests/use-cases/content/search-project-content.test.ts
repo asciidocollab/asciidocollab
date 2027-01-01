@@ -202,6 +202,13 @@ describe('SearchProjectContentUseCase', () => {
     expect(result.value.groups[0].matches[0].lineText).toBe('foo on a windows line');
   });
 
+  it('counts the columns of the first line without the byte order mark', async () => {
+    await seedFile(alphaId, 'alpha.adoc', '\uFEFFfoo\n');
+    const result = await build().execute(memberId, projectId, { query: literal('foo'), limits: LIMITS });
+    if (!result.success) throw result.error;
+    expect(result.value.groups[0].matches[0]).toMatchObject({ line: 1, column: 1, lineText: 'foo' });
+  });
+
   it('ignores a file node that has no bytes in the store', async () => {
     await fileNodeRepo.save(new FileNode(alphaId, projectId, rootId, 'ghost.adoc', FileNodeType.create('file'), FilePath.create('/ghost.adoc')));
     await seedFile(betaId, 'beta.adoc', 'foo\n');

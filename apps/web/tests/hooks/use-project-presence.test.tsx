@@ -350,9 +350,8 @@ describe('useProjectPresence — cursorLine (feature 032)', () => {
   });
 });
 
-function join() {
+function join(onProjectDeleted?: () => void) {
   const handlers = new Map<string, (payload?: unknown) => void>();
-  const onProjectDeleted = jest.fn();
   const provider: PresenceProvider = {
     awareness: fakeAwareness(1, new Map<number, FakeState>()),
     destroy: jest.fn(),
@@ -365,21 +364,28 @@ function join() {
     }),
   );
   const receive = (event: string, payload: unknown) => act(async () => { handlers.get(event)?.(payload); });
-  return { onProjectDeleted, receive };
+  return receive;
 }
 
 describe('useProjectPresence in a project that is deleted', () => {
   test('says so when the server ends the session with that reason, and only then', async () => {
-    const { onProjectDeleted, receive } = join();
+    const onProjectDeleted = jest.fn();
+    const receive = join(onProjectDeleted);
     await receive('close', { event: { code: 1006, reason: '' } });
     expect(onProjectDeleted).not.toHaveBeenCalled();
     await receive('close', { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } });
     expect(onProjectDeleted).toHaveBeenCalledTimes(1);
   });
 
+  test('ends quietly where nobody asked to be told', async () => {
+    const receive = join();
+    await expect(receive('close', { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } })).resolves.toBeUndefined();
+  });
+
   test('finds out when it is refused after coming back', async () => {
     mockGetProject.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Project not found'));
-    const { onProjectDeleted, receive } = join();
+    const onProjectDeleted = jest.fn();
+    const receive = join(onProjectDeleted);
     await receive('authenticationFailed', { reason: 'Policy Violation' });
     expect(mockGetProject).toHaveBeenCalledWith('p');
     expect(onProjectDeleted).toHaveBeenCalledTimes(1);
@@ -387,7 +393,8 @@ describe('useProjectPresence in a project that is deleted', () => {
 
   test('says nothing when it is refused for another reason', async () => {
     mockGetProject.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'));
-    const { onProjectDeleted, receive } = join();
+    const onProjectDeleted = jest.fn();
+    const receive = join(onProjectDeleted);
     await receive('authenticationFailed', { reason: 'Policy Violation' });
     expect(onProjectDeleted).not.toHaveBeenCalled();
   });

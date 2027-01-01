@@ -277,8 +277,13 @@ Each line is a non-negotiable rule; the arrow names the file that explains it.
   path looked up before may be stale. Only touch the disk in it: a query could wait for that very row. A read that
   decides what is written goes in it too. New files and folders go through `addToFolder`, which holds the folder;
   `relocate` moves the files inside the transaction that holds the rows of all nodes it moves, and `deleteWithFiles`
-  sets the files aside in its own (`.collab/deleted`, unseen by users and git). What a process that died leaves there,
-  the API puts back or removes when it starts. Git's own changes are kept apart by `ProjectContentWrites` instead. →
+  sets the files aside in its own (`.collab/deleted`, unseen by users and git), as the one of a project does with its
+  whole folder (`.deleted-projects` in the storage root). What a process that died leaves there, the API puts back or
+  removes when it starts, and then every few seconds while the database still holds it. It removes a project only when this
+  database's audit log says that it was deleted, so that entry is saved in the transaction of the deletion. A recorded
+  document with neither a state nor a file is never opened or read as an empty one, by nobody: its text may come back.
+  So write the file, an empty one too, before the record of its document. Git's own changes are kept apart by
+  `ProjectContentWrites` instead. →
   `packages/infrastructure/src/persistence/file-tree/file-in-place.ts`
 - **Collaboration**: document rooms `<projectId>/<yjsStateId>` and read-only presence rooms `presence/<projectId>`;
   API→collab edits go through `POST /internal/collab/apply-edits` (Yjs source of truth), never a file-store write under

@@ -89,6 +89,8 @@ function makeDeps(overrides?: { failDocumentSave?: string; failWith?: unknown })
     },
     archive: async () => undefined,
     restore: async () => undefined,
+    deleteWithFiles: async () => { throw new Error('the demo project is removed without its files'); },
+    whileThere: async () => { throw new Error('nothing of the demo project is set aside'); },
     delete: async (id) => {
       state.projects.delete(id.value);
       // `ProjectDictionaryTerm.projectId` is `onDelete: Cascade`, so a torn-down demo takes its
@@ -357,6 +359,17 @@ describe('provisionDemoProject', () => {
     // has the Guided Tour receives a newly-added term.
     expect(state.dictionaryTerms.size).toBe(DEMO_DICTIONARY_TERMS.length);
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ refreshed: true }), expect.any(String));
+  });
+
+  it('leaves nothing of an older demo whose removal was cut short after its records were gone', async () => {
+    const { deps, state } = makeDeps();
+    const leftBehind = `${DEMO_PROJECT_ID}/.collab/550e8400-e29b-41d4-a716-446655440999`;
+    state.fileBytes.set(leftBehind, Buffer.from('a saved state that would outrank the new file'));
+
+    await provisionDemoProject(deps);
+
+    expect(state.fileBytes.has(leftBehind)).toBe(false);
+    expect(state.fileBytes.size).toBe(DEMO_FILES.length);
   });
 
   it('rolls back a partial creation and does not persist a half-built project', async () => {

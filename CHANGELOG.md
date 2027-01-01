@@ -34,8 +34,24 @@ The access token of a git import that failed is deleted at once, and the project
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
 
 When a folder moves while an AI assistant creates, uploads or moves a file into it, the assistant gets an error and no
-file appears at the folder's new place, also when both happen at the same moment. An assistant also moves or renames a
-file only from where it found it.
+file appears at the folder's new place, also when both happen at the same moment. An assistant also moves, renames,
+edits, replaces or deletes a file only where it found it; when the file has moved since, the assistant gets an error.
+
+When somebody deletes a file, everyone who has it open is told at once, can no longer type in it, and can copy its text.
+
+The text of a file or project that is deleted while it is being saved no longer stays on the server. It still can when
+the collaboration server gets no answer from the database at that moment and is stopped within half a minute.
+
+When the server stops in the middle of deleting a project, its files no longer stay behind: they are removed at the next
+start, or are all there again when the project was not deleted yet. A project deleted while its files can not be removed
+shows as deleted, and the log of the API says what was left. Files marked as deleted that the connected database knows
+nothing about are kept in `.deleted-projects` in the project storage.
+
+A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
+missing and keeps trying, and the file can be deleted and created again.
+
+A file that starts with a byte order mark, as some Windows programs write, works like any other: its first line can be a
+title, an attribute or an include that is found, shown and renamed. The mark stays in the file and is not in the editor.
 
 The preview differs from that of an older source build:
 
@@ -64,7 +80,7 @@ The preview differs from that of an older source build:
   show is refused, with the place, and one that changes an id or a name with a meaning of its own (`toc`) is asked about
   first, as is one whose name has underscores that can be taken for emphasis (`my__name`). A name can now be changed to
   one that stands only in conditions or in a default, after such a question. A rename that stopped at a file it could not
-  write can be repeated or taken back.
+  write can be repeated or taken back; after the page was reloaded, you are asked first.
 - Moving a picture updates it in every branch of a condition, on the page and in the PDF, and in a chapter that only one
   of the two has.
 - AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every

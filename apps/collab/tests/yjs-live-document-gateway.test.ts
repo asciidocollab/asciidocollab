@@ -1,15 +1,18 @@
+import { fileStays } from './helpers/file-stays';
+import { waitUntil } from './helpers/wait-until';
 import { Server, type Extension } from '@hocuspocus/server';
 import * as Y from 'yjs';
-import { AgentGrantId, FileNodeId, ProjectId, UserId, YjsStateId } from '@asciidocollab/domain';
+import { AgentGrantId, CollaborativeDocumentUnavailableError, FileNodeId, FilePath, ProjectId, UserId, YjsStateId } from '@asciidocollab/domain';
 import type { LiveDocumentKey } from '@asciidocollab/domain';
 import { packRelativePositionPair } from '@asciidocollab/shared';
 import { describeLiveDocumentGatewayContract } from '../../../packages/domain/tests/ports/live/live-document-gateway.contract';
 import { liveContractFixtures } from '../../../packages/domain/tests/ports/live/live-contract-fixtures';
+import { destroyFailedLoads } from '../src/failed-loads';
 import { offsetOfPosition } from '../src/anchor-positions';
 import { LIVE_ATTRIBUTION_CONTEXT_KEY, YjsLiveDocumentGateway, roomNameOf } from '../src/yjs-live-document-gateway';
 
 /** A collab server whose saved states live in a map, with the gateway over it. */
-function gatewayWorld() {
+function gatewayWorld(fileNodes = fileStays(), logger?: { error: jest.Mock }) {
   const states = new Map<string, Uint8Array>();
   const loads: string[] = [];
   const origins: unknown[] = [];
@@ -26,14 +29,15 @@ function gatewayWorld() {
       states.set(documentName, Y.encodeStateAsUpdate(document));
     },
   };
-  const server = new Server({ port: 0, extensions: [extension] });
+  const server = new Server({ port: 0, debounce: 5, extensions: [extension] });
+  destroyFailedLoads(server.hocuspocus);
   const yjsStateStore = {
     load: async (projectId: ProjectId, yjsStateId: YjsStateId) => {
       const state = states.get(`${projectId.value}/${yjsStateId.value}`);
       return state === undefined ? null : Buffer.from(state);
     },
   };
-  const gateway = new YjsLiveDocumentGateway(server.hocuspocus, yjsStateStore);
+  const gateway = new YjsLiveDocumentGateway(server.hocuspocus, yjsStateStore, fileNodes, undefined, logger);
   return {
     server,
     gateway,
@@ -87,6 +91,16 @@ describe('YjsLiveDocumentGateway', () => {
     }
   });
 
+  it('is unavailable for a change of a room that can not be loaded', async () => {
+    const world = gatewayWorld();
+    try {
+      world.states.set(roomNameOf(document), new Uint8Array([255]));
+      await expect(world.gateway.transact(document, attribution, () => 'done')).rejects.toThrow(CollaborativeDocumentUnavailableError);
+    } finally {
+      await world.server.destroy();
+    }
+  });
+
   it('reads a loaded room from the live document', async () => {
     const world = gatewayWorld();
     const editor = await world.server.hocuspocus.openDirectConnection(roomNameOf(document));
@@ -116,6 +130,104 @@ describe('YjsLiveDocumentGateway', () => {
     } finally {
       await world.server.destroy();
     }
+  });
+
+  describe('a change for a file at one path', () => {
+    const file = { id: FileNodeId.create('22222222-e29b-41d4-a716-446655440222'), path: FilePath.create('/guide.adoc') };
+    const shout = (world: ReturnType<typeof gatewayWorld>) =>
+      world.gateway.transactAt(document, attribution, file, new Date(Date.now() + 5000), (live) => {
+        live.replace({ from: 0, to: 4 }, 'TEXT');
+        return 'done';
+      });
+
+    it('lands while the file is held there, in a room that is loaded before', async () => {
+      const steps: string[] = [];
+      const { whileInPlace } = fileStays(file.path.value);
+      const world = gatewayWorld({
+        whileInPlace: async (...held) => {
+          steps.push(`held with ${world.loads.length} room loaded and ${world.origins.length} changes made`);
+          const result = await whileInPlace(...held);
+          steps.push(`let go with ${world.origins.length} change made`);
+          return result;
+        },
+      });
+      try {
+        world.seed(document, 'text');
+        expect(await shout(world)).toEqual({ value: 'done' });
+        expect(steps).toEqual(['held with 1 room loaded and 0 changes made', 'let go with 1 change made']);
+        expect(await world.gateway.transact(document, null, (live) => live.text())).toBe('TEXT');
+      } finally {
+        await world.server.destroy();
+      }
+    });
+
+    it.each([['elsewhere', '/drafts/guide.adoc'], ['gone', null]])('is not made when the file is %s, and the room closes', async (_where, at) => {
+      const world = gatewayWorld(fileStays(at));
+      try {
+        world.seed(document, 'text');
+        expect(await shout(world)).toBeNull();
+        await waitUntil(async () => !(await world.gateway.isLoaded(document)));
+        expect(await world.gateway.transact(document, null, (live) => live.text())).toBe('text');
+      } finally {
+        await world.server.destroy();
+      }
+    });
+
+    it('is answered as it is when leaving the room fails, which is logged', async () => {
+      const failure = new Error('the session row could not be looked up');
+      const logger = { error: jest.fn() };
+      const world = gatewayWorld(fileStays(null), logger);
+      world.server.hocuspocus.configuration.extensions.push({ onDisconnect: async () => { throw failure; } });
+      try {
+        world.seed(document, 'text');
+        expect(await shout(world)).toBeNull();
+        await waitUntil(async () => logger.error.mock.calls.length > 0);
+        expect(logger.error).toHaveBeenCalledWith({ err: failure }, expect.stringContaining('failed'));
+      } finally {
+        await world.server.destroy();
+      }
+    });
+
+    it('is unavailable, not unknown, when the file can not be held, and waits for it no longer than until the deadline', async () => {
+      const held = new Error('held by another transaction');
+      const waits: (number | undefined)[] = [];
+      const world = gatewayWorld({
+        whileInPlace: async (_id, _work, waitMs) => {
+          waits.push(waitMs);
+          throw held;
+        },
+      });
+      try {
+        world.seed(document, 'text');
+        const refused = await shout(world).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(CollaborativeDocumentUnavailableError);
+        expect(refused).toHaveProperty('cause', held);
+        await world.gateway.transactAt(document, attribution, file, new Date(0), () => 'late').catch(() => undefined);
+        expect(waits).toEqual([expect.any(Number), 0]);
+        expect(waits[0]).toBeGreaterThan(0);
+        expect(waits[0]).toBeLessThanOrEqual(5000);
+        expect(await world.gateway.transact(document, null, (live) => live.text())).toBe('text');
+      } finally {
+        await world.server.destroy();
+      }
+    });
+
+    it('fails with what went wrong once it was made, as nobody knows then what became of it', async () => {
+      const lost = new Error('connection lost');
+      const { whileInPlace } = fileStays(file.path.value);
+      const world = gatewayWorld({
+        whileInPlace: async (...held) => {
+          await whileInPlace(...held);
+          throw lost;
+        },
+      });
+      try {
+        world.seed(document, 'text');
+        await expect(shout(world)).rejects.toBe(lost);
+      } finally {
+        await world.server.destroy();
+      }
+    });
   });
 
   it('resolves no position that names another part of the document, and adds nothing to it', async () => {

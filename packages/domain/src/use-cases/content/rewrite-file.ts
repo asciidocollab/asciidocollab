@@ -1,9 +1,9 @@
-import { restoreLineEndings } from '@asciidocollab/asciidoc-core';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNode } from '../../entities/file-node';
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { CollaborativeContentEditor } from '../../ports/storage/collaborative-content-editor';
 import { TextEdit } from '../../text/carry-over';
+import { asFileText } from '../../text/file-text';
 import { textVersion } from '../../text/text-version';
 import { LiveContentDeps, ResolvedFileContent, resolveFileContents } from './live-content';
 
@@ -146,7 +146,7 @@ async function rewriteInRounds(deps: RewriteFileDeps, projectId: ProjectId, file
       current = now;
       continue;
     }
-    const next = restoreLineEndings(applyEdits(current.content, edits), current.original);
+    const next = asFileText(applyEdits(current.content, edits), current.original);
     let isWritten = false;
     try {
       const turn = await deps.fileNodeRepo.whileInPlace(file.node.id, async (path) => {

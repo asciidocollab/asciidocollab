@@ -177,6 +177,22 @@ describe('PrismaAuditLogRepository', () => {
       expect(result.items[0].action).toBe('USER_LOGIN');
     });
 
+    it('finds what was done to something that is deleted by now', async () => {
+      const user = createTestUser();
+      await userRepo.save(user);
+      const [deleted, other] = [createTestProject(), createTestProject()];
+      for (const project of [deleted, other]) {
+        await projectRepo.save(project);
+        await repo.save(createTestAuditLog(user.id, { projectId: project.id, action: 'project.deleted', resourceId: project.id.value }));
+      }
+      await projectRepo.delete(deleted.id);
+
+      const found = await repo.findWithFilters({ actionType: 'project.deleted', resourceId: deleted.id.value }, { page: 1, limit: 1 });
+
+      expect(found.total).toBe(1);
+      expect(found.items.map((entry) => entry.resourceId)).toEqual([deleted.id.value]);
+    });
+
     it('filters by agent: what is recorded on its grant and what names the grant as its origin', async () => {
       const user = createTestUser();
       await userRepo.save(user);

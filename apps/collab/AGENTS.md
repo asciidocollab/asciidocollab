@@ -81,28 +81,45 @@ knows is not there: a rename the database lost has its files put back within thr
 anew.
 
 **Deleted files and projects:** the API deletes the records and takes away what is on disk. A deletion waits for a write
-into its file, but not for one of the Yjs state, or of a file the database lost hold of. Every write in
-`persistence.ts` therefore looks at the records once it is made; send a new write through `writeUnlessGone`. When its
+of the file or of the Yjs state that holds the node's row (`whileInPlace`), and removes what it wrote. It does not wait
+for one the database lost hold of, or did not get to in time. Every write in `persistence.ts` therefore looks at the
+records once it is made, and only such a write leaves something to remove later, which a restart forgets; send a new write through `writeUnlessGone`. When its
 document is gone it counts as not made, and nothing is removed at once: 30 seconds later the records are read afresh and
 only what that write left goes, if it is still unrecorded (`removeIfGone`; never a whole folder with its contents), because creating a file puts its bytes in place before its record,
 and the demo project is rebuilt under the same ids. A removal that keeps failing is given up after a fixed number of
 tries, with one error; waiting for git is no try. A removal is announced to git as a write is, but unlike a write it does not
 go ahead when git's state can not be read. A lookup that fails counts as "still there". After deleting a project the API calls
 `POST /internal/collab/close-project`, best-effort: `extensions/deleted-projects.ts` ends every session of its rooms
-with the shared reason `project_deleted`. The demo rebuild does not, as its project comes back. A connection refused
+with the shared reason `project_deleted`. The demo rebuild does not, as its project comes back. After
+deleting files the API and the git worker call `POST /internal/collab/close-deleted-documents` the same way:
+`extensions/deleted-documents.ts` looks up itself which rooms of the project have no document any more, and ends their
+sessions with `file_deleted`. The watchdog asks it for all projects, for a call that did not arrive, and ends a room
+only when its document is gone at two looks in a row. Somebody who joins such a room is looked at twice as well, and only
+their own connection is ended. A document without a record is not loaded, nor one with
+neither a state nor a file (`text_missing`), and the page asks again. There is no exception: whoever wants one has to know
+that the text never comes back. A connection refused
 because its document is gone is logged at info.
 
+**A change that is allowed at one path only**, such as an agent's edit, goes through
+`LiveDocumentGateway.transactAt`: it holds the file's row while the change is made, and makes none when the file is
+elsewhere. Load the room before the row is held, because loading queries the database. What fails before the change began
+is a `CollaborativeDocumentUnavailableError` and answered with 503, which promises the API that nothing was changed.
+
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`
-in it shifts every offset behind it. Text that enters a document goes through `seedFromFile` or
-`withUnixLineEndings`, and text that leaves it for a file or the API through `PersistenceExtension.fileText`. That puts
-the file's endings back line by line from the file itself, and falls back on the usual one kept in the document's
-`file` map (`src/line-endings.ts`).
+in it shifts every offset behind it. The byte order mark a file may start with stays out as well. The text of a whole file
+enters a document through `seedFromFile` or `editableText`, a piece of text through `withUnixLineEndings`, and text that
+leaves it for a file or the API goes through `PersistenceExtension.fileText`. That puts the mark and the file's endings
+back from the file itself, and falls back on what the document's `file` map keeps of them (`src/line-endings.ts`). A state
+saved with the mark in its text loses it when it is loaded or read, before the journal observes it (`dropByteOrderMark`): a
+closed document and its open room give the same text for the same version.
 
 **Hocuspocus gaps we close; do not remove these without the tests in `apps/collab/tests/`:**
 
 - A client that leaves during setup, or whose document fails to load, gets no `onDisconnect`. `server.ts` gives back its
   session row and connection slot itself. `room-sessions.ts` orders the row's open and close per room. A row left behind
   makes the file refuse every save and delete.
+- The document of a load that fails is not destroyed, and its timer runs for ever. `failed-loads.ts` destroys it; a test that
+  makes its own `Server` calls `destroyFailedLoads` too, or Jest does not exit.
 - A closed room is unloaded twice, so reopening it in between gives two diverging documents.
   `extensions/unload-guard.ts` prevents that.
 

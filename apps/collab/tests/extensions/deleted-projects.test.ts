@@ -1,52 +1,9 @@
-import { HocuspocusProvider } from '@hocuspocus/provider';
-import type { Extension, Hocuspocus } from '@hocuspocus/server';
-import * as Y from 'yjs';
-import { AgentGrantId, FileNodeId, ProjectId, type FileNodeRepository } from '@asciidocollab/domain';
+import { AgentGrantId, FileNodeId, ProjectId } from '@asciidocollab/domain';
 import { COLLAB_PROJECT_DELETED, presenceRoomName } from '@asciidocollab/shared';
-import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from '../../src/agent-presence';
-import { DeletedProjectsExtension } from '../../src/extensions/deleted-projects';
-import { persistedDocumentFixture } from '../helpers/persisted-document';
+import { openProject } from '../helpers/open-project';
 import { waitUntil } from '../helpers/wait-until';
 
 const OTHER_PROJECT = '880e8400-e29b-41d4-a716-446655440003';
-
-/** A running server with the project's document, and people who open its rooms. */
-async function openProject(alsoRuns: Extension = {}) {
-  let live: Pick<Hocuspocus, 'documents'> = { documents: new Map() };
-  const agents = new AwarenessAgentPresencePublisher(() => live);
-  const lookups: Pick<FileNodeRepository, 'findByProjectId'> = { findByProjectId: async () => [] };
-  const rooms = new DeletedProjectsExtension(() => live, agents, lookups);
-  const fixture = await persistedDocumentFixture(undefined, undefined, [alsoRuns, new AgentPresenceExtension(agents), rooms]);
-  live = fixture.server.hocuspocus;
-  lookups.findByProjectId = (projectId) => fixture.fileNodeRepository.findByProjectId(projectId);
-  fixture.server.configuration.quiet = true;
-  fixture.server.configuration.stopOnSignals = false;
-  await fixture.server.listen();
-  const people: HocuspocusProvider[] = [];
-  return {
-    ...fixture,
-    rooms,
-    agents,
-    /** Joins a room, recording why the server ends the session, if it does. */
-    join(name: string) {
-      const ends: string[] = [];
-      const provider = new HocuspocusProvider({
-        url: `ws://127.0.0.1:${fixture.server.address.port}`,
-        name,
-        token: 'anyone',
-        document: new Y.Doc(),
-        onClose: ({ event }) => { ends.push(event.reason); },
-      });
-      people.push(provider);
-      return { provider, ends };
-    },
-    async close() {
-      for (const provider of people) provider.destroy();
-      await agents.close();
-      await fixture.cleanup();
-    },
-  };
-}
 
 describe('closing the rooms of a deleted project', () => {
   it('ends every session of its documents and its presence, and says why', async () => {

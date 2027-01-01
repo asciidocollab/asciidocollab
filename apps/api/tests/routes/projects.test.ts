@@ -64,7 +64,7 @@ function buildTestServer(recordForProject?: jest.Mock) {
   });
   decorateApp(app, 'services', { pendingWebhookDeregistrations: recordForProject === undefined ? undefined : { recordForProject } });
   decorateApp(app, 'repos', {
-    project: { findById: jest.fn().mockResolvedValue(mockProject), save: jest.fn(), delete: jest.fn() },
+    project: { findById: jest.fn().mockResolvedValue(mockProject), save: jest.fn(), deleteWithFiles: jest.fn(async () => true) },
     projectMember: {
       findByProjectId: jest.fn().mockResolvedValue([mockOwnerMember, mockMember]),
       findByCompositeKey: jest.fn().mockResolvedValue(mockOwnerMember),
@@ -530,8 +530,9 @@ describe('DELETE /api/projects/:id', () => {
       order.push('agents');
       return [];
     });
-    jest.mocked(app.repos.project.delete).mockImplementation(async () => {
+    jest.mocked(app.repos.project.deleteWithFiles).mockImplementation(async () => {
       order.push('delete');
+      return true;
     });
 
     const response = await app.inject({ method: 'DELETE', url: `/api/projects/${PROJECT_ID}` });
@@ -551,6 +552,7 @@ describe('DELETE /api/projects/:id', () => {
 
     expect(response.statusCode).toBe(200);
     expect(closeProject.mock.calls.map(([projectId]) => projectId.value)).toEqual([PROJECT_ID]);
-    expect(app.repos.project.delete).toHaveBeenCalledTimes(1);
+    expect(app.repos.project.deleteWithFiles).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(app.repos.project.deleteWithFiles).mock.calls[0].at(2)).toMatchObject({ action: 'project.deleted', resourceId: PROJECT_ID });
   });
 });

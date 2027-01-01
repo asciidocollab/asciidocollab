@@ -590,6 +590,13 @@ describe('UploadAssetUseCase', () => {
       expect(entry.metadata).toEqual({ path: '/brand.png', sizeBytes: newBytes.length });
     });
 
+    it('does not take a failure of the disk for a file that is gone', async () => {
+      const failure = new Error('disk full');
+      jest.spyOn(fileStore, 'stage').mockRejectedValue(failure);
+      await expect(useCase.replaceContent(actorId, projectId, imageId, MimeType.create('image/png'), newBytes, oldDigest)).rejects.toBe(failure);
+      expect(await auditLogRepo.findAll()).toEqual([]);
+    });
+
     it('refuses new bytes that fail the upload checks and leaves the file as it was', async () => {
       sniffer.refuseType('image/png');
       const result = await useCase.replaceContent(actorId, projectId, imageId, MimeType.create('image/png'), newBytes, oldDigest);

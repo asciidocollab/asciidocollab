@@ -192,8 +192,8 @@ export class DeleteAgentFile {
       });
     };
     return writeGuarded(this.dependencies, request, projectId, question, allowed.value, hold, async ({ grant }) => {
-      const deleted = await this.dependencies.fileTree.delete.execute(grant.userId, file.id, projectId, request.context);
-      if (!deleted.success) return deleted;
+      const deleted = await this.dependencies.fileTree.delete.execute(grant.userId, file.id, projectId, request.context, file.path);
+      if (!deleted.success) return deleted.error instanceof FileNodeNotFoundError ? notFound() : deleted;
       const record = { action: AUDIT_AGENT_FILE_DELETED, grant, projectId, fileNodeId: file.id, change: 'deleted' as const, details: { path }, approval: null, ...contextOf(request) };
       await settleFileWrite(this.dependencies, record, null);
       return { success: true, value: { kind: 'applied', value: { fileNodeId: file.id } } };

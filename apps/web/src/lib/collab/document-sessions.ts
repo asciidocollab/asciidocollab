@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import { collabRoomName } from '@/lib/editor-config';
+import { isDeletion } from '@/lib/collab/deleted-project';
 import { DocumentSession, type DocumentSessionOptions, type SessionFile } from '@/lib/collab/document-session';
 
 /*
@@ -49,7 +50,7 @@ function listHeldTexts(): HeldText[] {
     // Connected and accepted, it is on its way: not worth mentioning after every quick file switch.
     const onItsWay = session.view.connectionState === 'synced' && !session.readOnly;
     if (users > 0 || onItsWay) continue;
-    const blocked = session.readOnly || session.view.refusal === 'not-accepted';
+    const blocked = session.readOnly || session.view.refusal === 'not-accepted' || session.view.refusal === 'text-missing';
     held.push({ id, fileName: session.options.file?.name ?? 'a file', state: blocked ? 'blocked' : 'waiting' });
   }
   return held;
@@ -59,7 +60,7 @@ function update(): void {
   for (const [room, entry] of entries) {
     const { session } = entry;
     if (entry.users > 0) continue;
-    const gone = session.view.refusal === 'file-deleted' || session.view.refusal === 'project-deleted';
+    const gone = isDeletion(session.view.refusal);
     if (session.unsent && !entry.abandoned && !gone) continue;
     if (session.unsent && !entry.abandoned) {
       undeliverable.set(`deleted-${nextUndeliverableId}`, {
@@ -175,6 +176,17 @@ export function unsentStateOf(sharedDocument: Y.Doc | null | undefined): UnsentS
   const session = sharedDocument ? entriesByDocument.get(sharedDocument)?.session : undefined;
   if (!session?.unsent) return null;
   return session.view.connectionState === 'synced' && !session.readOnly ? 'sending' : 'waiting';
+}
+
+/**
+ * Whether the server still keeps the text of an open document.
+ *
+ * @param sharedDocument - The document of an open editor.
+ * @returns False when its file or project was deleted, or its text is missing there; true also without a session.
+ */
+export function isKeptByServer(sharedDocument: Y.Doc | null | undefined): boolean {
+  const refusal = (sharedDocument && entriesByDocument.get(sharedDocument)?.session.view.refusal) ?? null;
+  return refusal !== 'text-missing' && !isDeletion(refusal);
 }
 
 /**

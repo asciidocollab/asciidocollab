@@ -87,6 +87,16 @@ describe('SaveDocumentContentUseCase', () => {
     expect(result.success).toBe(true);
   });
 
+  it.each([
+    ['against no version', undefined],
+    ['against a version', textVersion('')],
+  ])('writes nothing %s while the text of the document is not on the disk', async (_what, baseVersion) => {
+    await fileStore.remove(projectId, filePath);
+    const result = await useCase.execute(actorId, projectId, fileNodeId, newContent, undefined, baseVersion);
+    expect(result.success).toBe(false);
+    expect(await fileStore.read(projectId, filePath)).toBeNull();
+  });
+
   it('subsequent read returns new content', async () => {
     await useCase.execute(actorId, projectId, fileNodeId, newContent);
     const stored = await fileStore.read(projectId, filePath);
@@ -99,6 +109,9 @@ describe('SaveDocumentContentUseCase', () => {
       ['the ending of every line where they are mixed', 'one\r\ntwo\nthree\r\n', 'one\ntwo\nXthree\n', 'one\r\ntwo\nXthree\r\n'],
       ['the endings that the content brings itself', 'one\r\ntwo\r\n', 'one\ntwo\r\n', 'one\ntwo\r\n'],
       ['Windows line endings that are new to the file', 'one\ntwo\n', 'one\r\ntwo\r\n', 'one\r\ntwo\r\n'],
+      ['the byte order mark the file starts with', '\uFEFFone\ntwo\n', 'one\nXtwo\n', '\uFEFFone\nXtwo\n'],
+      ['one byte order mark when the content brings it as well', '\uFEFFone\r\n', '\uFEFFtwo\n', '\uFEFFtwo\r\n'],
+      ['the byte order mark beside line endings that the content brings', '\uFEFFone\r\n', 'two\r\n', '\uFEFFtwo\r\n'],
     ])('keeps %s', async (_what, before, sent, after) => {
       await fileStore.write(projectId, filePath, Buffer.from(before));
       const result = await useCase.execute(actorId, projectId, fileNodeId, Buffer.from(sent));
@@ -106,6 +119,12 @@ describe('SaveDocumentContentUseCase', () => {
       const stored = await fileStore.read(projectId, filePath);
       expect(stored?.toString('utf8')).toBe(after);
     });
+  });
+
+  it('takes a text read without the byte order mark of its file for the version the file has', async () => {
+    await fileStore.write(projectId, filePath, Buffer.from('\uFEFFone\n'));
+    const saved = await useCase.execute(actorId, projectId, fileNodeId, Buffer.from('two\n'), undefined, textVersion('one\n'));
+    expect(saved.success && saved.value.version).toBe(textVersion('two\n'));
   });
 
   it('returns PermissionDeniedError for non-member', async () => {

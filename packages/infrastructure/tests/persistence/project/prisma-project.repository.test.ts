@@ -5,8 +5,12 @@ import { PrismaProjectMemberRepository } from '../../../src/persistence/project/
 import { PrismaFileNodeRepository } from '../../../src/persistence/file-tree/prisma-file-node.repository';
 import { PrismaUserRepository } from '../../../src/persistence/user/prisma-user.repository';
 import { startTestContainer, stopTestContainer, TestContainer } from '../../helpers/prisma-test-container';
-import { createTestUser, createTestProject, createTestProjectMember, createTestFileNode } from '../../helpers/test-data';
-import { ProjectId } from '@asciidocollab/domain';
+import { createTestUser, createTestProject, createTestProjectMember, createTestFileNode, createTestAuditLog } from '../../helpers/test-data';
+import { ProjectId, UserId } from '@asciidocollab/domain';
+
+/** What the audit log says of a project's deletion. */
+const deletionOf = (project: Project, userId: UserId | null = null) =>
+  createTestAuditLog(userId, { action: 'project.deleted', resourceType: 'Project', resourceId: project.id.value });
 
 describe('PrismaProjectRepository', () => {
   let container: TestContainer;
@@ -45,6 +49,99 @@ describe('PrismaProjectRepository', () => {
   it('should return null when finding by non-existent id', async () => {
     const result = await repo.findById(ProjectId.create('00000000-0000-4000-8000-000000000001'));
     expect(result).toBeNull();
+  });
+
+  /** A saved project with its root folder. */
+  async function savedProject() {
+    const project = createTestProject();
+    await repo.save(project);
+    const root = createTestFileNode(project.id, { type: FileNodeType.create('folder'), path: FilePath.create('/'), name: 'root' });
+    const nodes = new PrismaFileNodeRepository(client);
+    await nodes.save(root);
+    return { project, root, nodes };
+  }
+
+  /** How often its deletion is in the audit log. */
+  const recorded = (project: Project) => client.auditLog.count({ where: { action: 'project.deleted', resourceId: project.id.value } });
+
+  describe('deleting a project with its files', () => {
+    it('takes the files away while nobody else sees the project gone yet', async () => {
+      const { project, root, nodes } = await savedProject();
+      let isThereMeanwhile = false;
+
+      const isDeleted = await repo.deleteWithFiles(project.id, async () => {
+        isThereMeanwhile = (await repo.findById(project.id)) !== null;
+      }, deletionOf(project));
+
+      expect([isDeleted, isThereMeanwhile]).toEqual([true, true]);
+      expect(await recorded(project)).toBe(1);
+      expect(await repo.findById(project.id)).toBeNull();
+      expect(await nodes.findById(root.id)).toBeNull();
+    });
+
+    it('deletes nothing when the files can not be taken away', async () => {
+      const { project, root, nodes } = await savedProject();
+      await expect(repo.deleteWithFiles(project.id, async () => { throw new Error('disk'); }, deletionOf(project))).rejects.toThrow('disk');
+      expect(await recorded(project)).toBe(0);
+      expect(await repo.findById(project.id)).not.toBeNull();
+      expect(await nodes.findById(root.id)).not.toBeNull();
+    });
+
+    it('takes nothing away for a project that is not there', async () => {
+      const takeAway = jest.fn(async () => {});
+      const project = createTestProject();
+      expect(await repo.deleteWithFiles(project.id, takeAway, deletionOf(project))).toBe(false);
+      expect(takeAway).not.toHaveBeenCalled();
+      expect(await recorded(project)).toBe(0);
+    });
+
+    it('deletes nothing and takes nothing away when the deletion can not be recorded', async () => {
+      const { project, root, nodes } = await savedProject();
+      const takeAway = jest.fn(async () => {});
+      // Nobody has this id.
+      const entry = deletionOf(project, UserId.create('00000000-0000-4000-8000-000000000009'));
+      await expect(repo.deleteWithFiles(project.id, takeAway, entry)).rejects.toThrow();
+      expect(takeAway).not.toHaveBeenCalled();
+      expect(await nodes.findById(root.id)).not.toBeNull();
+    });
+
+    it('waits for a write into one of its files', async () => {
+      const { project, root, nodes } = await savedProject();
+      const order: string[] = [];
+      let deleting: Promise<boolean> | undefined;
+      await nodes.whileInPlace(root.id, async () => {
+        deleting = repo.deleteWithFiles(project.id, async () => { order.push('taken away'); }, deletionOf(project));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        order.push('written');
+      });
+      expect(await deleting).toBe(true);
+      expect(order).toEqual(['written', 'taken away']);
+    });
+
+    it('keeps work on the project from running until it is over', async () => {
+      const { project } = await savedProject();
+      const work = jest.fn(async () => 'done');
+      await repo.deleteWithFiles(project.id, async () => {
+        await expect(repo.whileThere(project.id, work, 50)).rejects.toThrow();
+      }, deletionOf(project));
+      expect(await repo.whileThere(project.id, work)).toBeNull();
+      expect(work).not.toHaveBeenCalled();
+    });
+
+    it('waits for work on a project that is there', async () => {
+      const { project } = await savedProject();
+      const order: string[] = [];
+      let deleting: Promise<boolean> | undefined;
+      const worked = await repo.whileThere(project.id, async () => {
+        deleting = repo.deleteWithFiles(project.id, async () => { order.push('taken away'); }, deletionOf(project));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        order.push('worked');
+        return 1;
+      });
+      expect(worked).toEqual({ value: 1 });
+      expect(await deleting).toBe(true);
+      expect(order).toEqual(['worked', 'taken away']);
+    });
   });
 
   it('should delete a project', async () => {

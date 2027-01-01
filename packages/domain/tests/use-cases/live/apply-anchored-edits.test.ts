@@ -4,6 +4,7 @@ import {
   CollaborativeDocumentUnavailableError,
   DeadlineExceededError,
   FileNodeId,
+  FilePath,
   RecordRevisionUseCase,
   RegionClaim,
   YjsStateId,
@@ -14,6 +15,7 @@ import { InMemoryRegionClaimStore } from '../../ports/live/in-memory-region-clai
 import { ALICE, DOCUMENT, GRANT, liveWorld } from './live-world';
 
 const OTHER_GRANT = AgentGrantId.create('550e8400-e29b-41d4-a716-446655440059');
+const FILE = { id: FileNodeId.create('550e8400-e29b-41d4-a716-446655440060'), path: FilePath.create('/a.adoc') };
 const ATTRIBUTION = { userId: ALICE.userId, grantId: GRANT, agentName: 'Claude' };
 
 /** A change of lines `from` to `to`. */
@@ -57,6 +59,7 @@ async function opened(text: string) {
   ): Promise<ApplyAnchoredEditsResult> => {
     const result = await useCase.execute({
       document: DOCUMENT,
+      file: FILE,
       baseVersion: version.value,
       mode: 'atomic',
       deletionThreshold: null,
@@ -90,6 +93,22 @@ async function cursorsOf({ publisher }: { publisher: InMemoryAgentPresencePublis
 }
 
 describe('ApplyAnchoredEditsUseCase', () => {
+  it('changes nothing in a file that is no longer where the agent may edit it', async () => {
+    const { world, apply, text } = await opened('one\ntwo');
+    world.gateway.movedFiles.add(FILE.id.value);
+    expect(await apply([lines(2, 2, 'two', 'zwei')])).toEqual({ kind: 'moved' });
+    expect(text()).toBe('one\ntwo');
+  });
+
+  it.each([
+    ['its version is too old', [lines(2, 2, 'two', 'zwei')], { baseVersion: -1 }],
+    ['its changes overlap', [lines(1, 2, 'one\ntwo', 'x'), lines(2, 2, 'two', 'zwei')], {}],
+  ])('says that the file is elsewhere before it says that %s', async (_why, edits, overrides) => {
+    const { world, apply } = await opened('one\ntwo');
+    world.gateway.movedFiles.add(FILE.id.value);
+    expect(await apply(edits, overrides)).toEqual({ kind: 'moved' });
+  });
+
   it('applies the whole batch as one change of the agent, whatever order it is in', async () => {
     const { world, apply, text } = await opened('one\ntwo\nthree\n');
     const result = await apply([lines(3, 3, 'three', '3'), lines(1, 1, 'one', 'uno'), occurrence('two', 1, 'dos dos')]);

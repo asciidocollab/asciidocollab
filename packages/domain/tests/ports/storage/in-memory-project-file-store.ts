@@ -1,5 +1,5 @@
 import { Readable } from 'stream';
-import { FilesSetAside, ProjectFileStore, StagedFile } from '../../../src/ports/storage/project-file-store';
+import { FilesSetAside, ProjectFileStore, ProjectSetAside, StagedFile } from '../../../src/ports/storage/project-file-store';
 import type { FileStamp } from '../../../src/ports/storage/file-stamp';
 import { FileNodeId } from '../../../src/value-objects/ids/file-node-id';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
@@ -136,6 +136,31 @@ export class InMemoryProjectFileStore implements ProjectFileStore {
 
   async listSetAside(): Promise<readonly FilesSetAside[]> {
     return [...this.aside].map(({ files }) => files);
+  }
+
+  private readonly projectsAside = new Set<ProjectSetAside>();
+
+  async setProjectAside(projectId: ProjectId): Promise<ProjectSetAside | null> {
+    const prefix = `${projectId.value}:`;
+    const stored = [...this.storage].filter(([key]) => key.startsWith(prefix));
+    if (stored.length === 0) return null;
+    for (const [key] of stored) this.storage.delete(key);
+    const files: ProjectSetAside = {
+      projectId,
+      putBack: async () => {
+        for (const [key, content] of stored) if (!this.storage.has(key)) this.storage.set(key, content);
+        this.projectsAside.delete(files);
+      },
+      discard: async () => {
+        this.projectsAside.delete(files);
+      },
+    };
+    this.projectsAside.add(files);
+    return files;
+  }
+
+  async listProjectsSetAside(): Promise<readonly ProjectSetAside[]> {
+    return [...this.projectsAside];
   }
 
   async createDirectory(_projectId: ProjectId, _directoryPath: FilePath): Promise<void> {

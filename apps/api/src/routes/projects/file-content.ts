@@ -14,7 +14,7 @@ import {
   CollaborativeDocumentUnavailableError,
   TextChangedError,
   isEditableTextContent,
-  textVersion,
+  fileTextVersion,
 } from '@asciidocollab/domain';
 import type { CollabDocumentInfo } from '@asciidocollab/shared';
 import { getAuthenticatedUserId } from '../../plugins/require-auth';
@@ -72,7 +72,7 @@ export async function fileContentRoutes(app: FastifyInstance): Promise<void> {
       if (contentId) {
         reply.header('ETag', `"${contentId}"`);
         // The version a save of this text is made against, so a save never replaces a newer one unseen.
-        if (isEditableTextContent(content)) reply.header('Text-Version', textVersion(content.toString('utf8')));
+        if (isEditableTextContent(content)) reply.header('Text-Version', fileTextVersion(content.toString('utf8')));
       }
       return content;
     },

@@ -31,6 +31,7 @@ export interface HeldEditExecutorDependencies extends AgentEditSettlement {
 
 /** Says why nothing changed, or null when the change was made. */
 function failureOf(result: ApplyAnchoredEditsResult): ExecutionFailure {
+  if (result.kind === 'moved') return 'The file was moved, renamed or deleted in the meantime. Nothing was changed.';
   if (result.kind !== 'evaluated') return 'The change does not fit the file any more. Nothing was changed.';
   const all = result.outcomes.every(({ status }) => status === 'applied');
   return all ? null : 'The text was changed after the agent asked. Nothing was changed.';
@@ -67,6 +68,7 @@ export class HeldEditExecutor implements PendingActionExecutor {
     }
     const answer = await collaboration.applyAnchoredEdits({
       document: { projectId, yjsStateId: document.yjsStateId },
+      file: { id: file.id, path: file.path },
       baseVersion: null,
       mode: 'atomic',
       // The person approved exactly this removal.

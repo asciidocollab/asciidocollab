@@ -1,4 +1,4 @@
-import { AgentGrantId, CollaborativeDocumentUnavailableError, UserId } from '@asciidocollab/domain';
+import { AgentGrantId, CollaborativeDocumentUnavailableError, FileNodeId, FilePath, UserId } from '@asciidocollab/domain';
 import type {
   AnchoredEdit,
   AnchoredEditOutcome,
@@ -6,6 +6,7 @@ import type {
   ApplyAnchoredEditsUseCase,
   ChangeAttribution,
   DeletionThreshold,
+  FileAtPath,
   LiveEditAnchor,
 } from '@asciidocollab/domain';
 import { BASE64_REGEX, INVALID, isCount, isRecord, parseDocument, parseJson, parseList, toBase64, UUID_REGEX, type EndpointAnswer } from './endpoint-body.js';
@@ -51,6 +52,17 @@ function parseAttribution(value: unknown): ChangeAttribution | null {
   return { userId: UserId.create(userId), grantId: grantId === undefined ? null : AgentGrantId.create(grantId), agentName: agentName ?? null };
 }
 
+function parseFile(value: unknown): FileAtPath | null {
+  if (!isRecord(value)) return null;
+  const { id, path } = value;
+  if (typeof id !== 'string' || !UUID_REGEX.test(id) || typeof path !== 'string') return null;
+  try {
+    return { id: FileNodeId.create(id), path: FilePath.create(path) };
+  } catch {
+    return null;
+  }
+}
+
 function parseThreshold(value: unknown): DeletionThreshold | null {
   return isRecord(value) && isCount(value.percent) && isCount(value.chars) ? { percent: value.percent, chars: value.chars } : null;
 }
@@ -65,18 +77,19 @@ export function parseApplyAnchoredEditsBody(raw: string): ApplyAnchoredEditsRequ
   const json = parseJson(raw);
   if (json === null) return null;
   const document = parseDocument(json);
+  const file = parseFile(json.file);
   const attribution = parseAttribution(json.attribution);
   const edits = parseList(json.edits, parseEdit);
   const deletionThreshold = parseThreshold(json.deletionThreshold);
   const { baseVersion = null, hold = false, approved = false, mode, deadline } = json;
-  if (document === null || attribution === null || edits === null) return null;
+  if (document === null || file === null || attribution === null || edits === null) return null;
   if (json.deletionThreshold !== undefined && deletionThreshold === null) return null;
   // Only an anchor that followed the text can be found without a version.
   if (baseVersion !== null && !isCount(baseVersion)) return null;
   if (baseVersion === null && edits.some(({ anchor }) => anchor.kind !== 'followed')) return null;
   if (typeof hold !== 'boolean' || typeof approved !== 'boolean') return null;
   if (!isCount(deadline) || (mode !== 'atomic' && mode !== 'partial')) return null;
-  return { document, baseVersion, mode, deletionThreshold, hold, approved, attribution, edits, deadline: new Date(deadline) };
+  return { document, file, baseVersion, mode, deletionThreshold, hold, approved, attribution, edits, deadline: new Date(deadline) };
 }
 
 function outcomeToWire(outcome: AnchoredEditOutcome): Record<string, unknown> {
@@ -102,6 +115,9 @@ export async function answerApplyAnchoredEdits(raw: string, { applyAnchoredEdits
   switch (value.kind) {
     case 'too_old': {
       return { status: 200, body: { tooOld: true, version: value.version } };
+    }
+    case 'moved': {
+      return { status: 200, body: { moved: true } };
     }
     case 'held': {
       const { overThreshold, held, refused, removedChars, documentChars } = value;

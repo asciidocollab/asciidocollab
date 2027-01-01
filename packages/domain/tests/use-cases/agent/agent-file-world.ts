@@ -49,6 +49,22 @@ export interface FileWorld extends EditWorld {
    */
   movingFolderWhileCharging(id: FileNodeId, name: string): AgentFileDependencies;
   /**
+   * The dependencies of a write during which somebody moves the file itself, after the access was checked.
+   *
+   * @param id - The file.
+   * @param path - Where it goes, without a leading slash.
+   * @returns The dependencies.
+   */
+  movingFileWhileCharging(id: FileNodeId, path: string): AgentFileDependencies;
+  /**
+   * Moves a file, as a person would.
+   *
+   * @param id - The file.
+   * @param path - Where it goes, without a leading slash.
+   * @returns Resolves once it is there.
+   */
+  moveFile(id: FileNodeId, path: string): Promise<void>;
+  /**
    * Builds the dependencies of a write in whose last moment something else changes.
    *
    * @param change - Runs after the access was checked for the last time and before the write.
@@ -127,6 +143,13 @@ export async function fileWorld(setup: ReadWorldSetup = {}): Promise<FileWorld> 
         ),
     },
   });
+  const moveFile: FileWorld['moveFile'] = async (id, path) => {
+    const node = await fileNodes.findById(id);
+    const to = FilePath.create(`/${path}`);
+    if (node === null) throw new Error('no file to move');
+    await fileStore.move(PROJECT, node.path, to);
+    await fileNodes.save(new FileNode(id, PROJECT, node.parentId, path.split('/').at(-1) ?? '', node.type, to));
+  };
   return {
     ...world,
     files,
@@ -140,6 +163,8 @@ export async function fileWorld(setup: ReadWorldSetup = {}): Promise<FileWorld> 
       return id;
     },
     movingFolderWhileCharging: (id, name) => changingWhileCharging(() => place(id, name)),
+    movingFileWhileCharging: (id, path) => changingWhileCharging(() => moveFile(id, path)),
+    moveFile,
     changingWhileCharging,
     stored: (path) => fileStore.read(PROJECT, FilePath.create(`/${path}`)),
     async nodeAt(path) {

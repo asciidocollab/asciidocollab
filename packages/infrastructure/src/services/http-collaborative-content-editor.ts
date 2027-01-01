@@ -79,6 +79,9 @@ export const COLLAB_FLUSH_WRITEBACKS_PATH = '/internal/collab/flush-writebacks';
 /** Path of the internal close-project endpoint on the collaboration server. */
 export const COLLAB_CLOSE_PROJECT_PATH = '/internal/collab/close-project';
 
+/** Path of the internal close-deleted-documents endpoint on the collaboration server. */
+export const COLLAB_CLOSE_DELETED_DOCUMENTS_PATH = '/internal/collab/close-deleted-documents';
+
 /** Path of the internal versioned-read endpoint on the collaboration server. */
 export const COLLAB_READ_VERSIONED_PATH = '/internal/collab/read-versioned';
 
@@ -377,6 +380,18 @@ export class HttpCollaborativeContentEditor
    */
   async closeProject(projectId: ProjectId): Promise<Result<void, Error>> {
     const posted = await this.post(COLLAB_CLOSE_PROJECT_PATH, { projectId: projectId.value }, 'close-project');
+    return posted.success ? { success: true, value: undefined } : posted;
+  }
+
+  /**
+   * Asks the collab server to disconnect everyone from the documents of a project that no longer exist.
+   *
+   * @param projectId - The project, which is still there.
+   * @returns Success once they are disconnected, or why the request failed.
+   * @throws {Error} Never.
+   */
+  async closeDeletedDocuments(projectId: ProjectId): Promise<Result<void, Error>> {
+    const posted = await this.post(COLLAB_CLOSE_DELETED_DOCUMENTS_PATH, { projectId: projectId.value }, 'close-deleted-documents');
     return posted.success ? { success: true, value: undefined } : posted;
   }
 

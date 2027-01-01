@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import {
+  type AuditLog,
   Project,
   ProjectId,
   UserId,
@@ -11,6 +12,11 @@ import {
   PaginatedProjects,
   isSpellcheckLanguage,
 } from '@asciidocollab/domain';
+import { toPersistenceAuditLog } from '../admin/prisma-audit-log.repository';
+import { NOT_YET, takeTurn, WORK_TIMEOUT_MS } from '../file-tree/file-in-place';
+
+/** How long a deletion may take, in ms: far longer than that of the largest project does. */
+const DELETE_TIMEOUT_MS = 600_000;
 
 /**
  * Prisma-backed implementation of the `ProjectRepository` interface.
@@ -111,6 +117,47 @@ export class PrismaProjectRepository implements ProjectRepository {
       where: { id: id.value },
       data: { archivedAt: null },
     });
+  }
+
+  /**
+   * Deletes the project's row, and with it every row that belongs to it, adds the audit entry, and has the files taken
+   * away right before the commit. The rows of its files are held from then on, so a write into one is over or finds it gone.
+   *
+   * @param id - Whose row goes.
+   * @param takeAway - Takes its files out of the way.
+   * @param entry - What the audit log says of it.
+   * @returns True once deleted; false when there is no such project.
+   * @throws {DatabaseContentionError} When the database ended the transaction for another's sake.
+   * @throws {Error} Whatever `takeAway` throws, or a database failure.
+   */
+  async deleteWithFiles(id: ProjectId, takeAway: () => Promise<void>, entry: AuditLog): Promise<boolean> {
+    return takeTurn(this.prisma, DELETE_TIMEOUT_MS, async (transaction) => {
+      const { count } = await transaction.project.deleteMany({ where: { id: id.value } });
+      if (count === 0) return false;
+      await transaction.auditLog.create({ data: toPersistenceAuditLog(entry) });
+      await takeAway();
+      return true;
+    });
+  }
+
+  /**
+   * Holds the project's row, shared, in a transaction around the work, which keeps a deletion waiting.
+   *
+   * @param id - Whose row is held.
+   * @param work - What to do; it must not query the database.
+   * @param waitMs - How long to wait for a deletion under way.
+   * @returns What the work returned; null, without running it, when there is no such project.
+   * @throws {DatabaseContentionError} When a deletion under way did not end in time.
+   * @throws {Error} Whatever the work throws, or a database failure.
+   */
+  async whileThere<T>(id: ProjectId, work: () => Promise<T>, waitMs?: number): Promise<{ readonly value: T } | null> {
+    return takeTurn(this.prisma, WORK_TIMEOUT_MS, async (transaction) => {
+      const [project] = await transaction.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Project" WHERE "id" = ${id.value}::uuid FOR KEY SHARE SKIP LOCKED
+      `;
+      if (project) return { value: await work() };
+      return (await transaction.project.count({ where: { id: id.value } })) === 0 ? null : NOT_YET;
+    }, waitMs);
   }
 
   /**

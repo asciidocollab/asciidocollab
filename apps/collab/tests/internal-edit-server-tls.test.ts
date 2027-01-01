@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:net';
+import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
 // The mTLS listener's security posture lives entirely in the OPTIONS object handed to
 // https.createServer: `requestCert` decides whether a client certificate is asked for at all and
@@ -51,7 +52,7 @@ function startOptions(logger: { info: jest.Mock; error: jest.Mock }) {
     yjsStateStore: {} as never,
     live: {} as never,
     fileTexts: { fileText: async () => '', matchesFile: async () => true },
-    projectRooms: { closeProject: async () => 0 },
+    ...noRoomsToClose,
     regexEngine: {} as never,
     host: '127.0.0.1',
     port: 4321,

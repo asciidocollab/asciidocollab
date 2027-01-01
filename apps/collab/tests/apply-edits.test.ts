@@ -390,9 +390,10 @@ describe('applyEditsToDocument', () => {
       },
     };
     const edits = [{ from: 0, to: 2, insert: 'Bye' }];
+    const tooLong: unknown = expect.objectContaining({ message: expect.stringContaining('too long') });
     try {
-      await expect(applyEditsToDocument(slow, { ...document, baseVersion: textVersion(seed), edits })).rejects.toThrow('too long');
-      await expect(replaceDocumentContent(slow, { ...document, content: 'x' })).rejects.toThrow('too long');
+      await expect(applyEditsToDocument(slow, { ...document, baseVersion: textVersion(seed), edits })).rejects.toMatchObject({ cause: tooLong });
+      await expect(replaceDocumentContent(slow, { ...document, content: 'x' })).rejects.toMatchObject({ cause: tooLong });
       const outcome = await applyEditsToDocument(hocuspocus, { ...document, baseVersion: textVersion(seed), edits });
       expect(outcome).toEqual({ kind: 'applied', leftOut: 0 });
     } finally {

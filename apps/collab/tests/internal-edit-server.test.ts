@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import * as Y from 'yjs';
 import { Server as CollabServer, type Extension } from '@hocuspocus/server';
 import type { Logger } from 'pino';
-import { AgentGrantId, DeadlineExceededError, FileNodeId, textVersion } from '@asciidocollab/domain';
+import { AgentGrantId, CollaborativeDocumentUnavailableError, DeadlineExceededError, FileNodeId, textVersion } from '@asciidocollab/domain';
 import type { ActiveAgent, AgentFileActivityReport, LiveDocumentKey, ProjectId } from '@asciidocollab/domain';
 import { Re2RegexEngine } from '@asciidocollab/infrastructure';
 import {
@@ -14,6 +14,7 @@ import {
   READ_CONTENT_PATH,
   FLUSH_WRITEBACKS_PATH,
   CLOSE_PROJECT_PATH,
+  CLOSE_DELETED_DOCUMENTS_PATH,
   READ_VERSIONED_PATH,
   AGENT_ACTIVITY_PATH,
   createApplyEditsRequestHandler,
@@ -28,6 +29,8 @@ import {
 import { AGENT_PRESENCE_PATH } from '../src/presence-endpoints';
 import { READ_TEXTS_PATH, type TextNow } from '../src/read-texts';
 import { ANCHOR_PLACES_PATH } from '../src/suggestion-endpoints';
+import type { DocumentRooms } from '../src/extensions/deleted-documents';
+import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
 const YJS_STATE_ID = '11111111-e29b-41d4-a716-446655440111';
@@ -59,6 +62,7 @@ interface HandlerDoubles {
   readContent: jest.Mock;
   flushWritebacks: jest.Mock;
   closeProject: jest.Mock;
+  closeDeletedDocuments: jest.Mock;
   readVersioned: jest.Mock;
   listActiveAgents: jest.Mock;
   liveEdits: ReturnType<typeof idleLiveEdits>;
@@ -112,6 +116,7 @@ function handlerDoubles(): HandlerDoubles {
     readContent: jest.fn(async () => 'live-text'),
     flushWritebacks: jest.fn(async () => 2),
     closeProject: jest.fn(async () => 3),
+    closeDeletedDocuments: jest.fn(async () => 2),
     readVersioned: jest.fn(async () => ({ success: true, value: { content: 'live-text', version: 1_797_768_000_000 } })),
     listActiveAgents: jest.fn(async () => []),
     liveEdits: idleLiveEdits(),
@@ -195,9 +200,10 @@ function fakeHocuspocus(initial = 'a', loadedRooms: Map<string, Y.Doc> = new Map
       text = text.slice(0, index) + value + text.slice(index);
     },
   };
+  const properties = new Y.Doc();
   const connection = {
-    transact: async (function_: (document: { getText: () => typeof ytext }) => void) =>
-      function_({ getText: () => ytext }),
+    transact: async (function_: (document: { getText: () => typeof ytext; getMap: Y.Doc['getMap'] }) => void) =>
+      function_({ getText: () => ytext, getMap: (name) => properties.getMap(name) }),
     disconnect: async () => {},
   };
   return { openDirectConnection: jest.fn().mockResolvedValue(connection), documents: loadedRooms } as never;
@@ -460,13 +466,13 @@ describe('internal edit server (HTTP)', () => {
     await new Promise<void>((resolve) => target.once('listening', () => resolve()));
   }
 
-  async function startWith(options: { secret?: string } = {}): Promise<void> {
+  async function startWith(options: { secret?: string; documentRooms?: DocumentRooms } = {}): Promise<void> {
     server = await startInternalEditServer({
       hocuspocus: fakeHocuspocus(),
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
-      projectRooms: { closeProject: async () => 0 },
+      ...noRoomsToClose,
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -528,6 +534,21 @@ describe('internal edit server (HTTP)', () => {
       body: JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, query: 'nope', replacement: '', selections: [] }),
     });
     expect(response.status).toBe(400);
+  });
+
+  it('closes the rooms of the deleted documents it finds, and says how many people that were', async () => {
+    const deleted = [`${PROJECT_ID}/${YJS_STATE_ID}`];
+    const documentRooms = { findDeleted: jest.fn(async () => deleted), end: jest.fn(async () => 3) };
+    await startWith({ documentRooms });
+    const response = await fetch(`${baseUrl}${CLOSE_DELETED_DOCUMENTS_PATH}`, {
+      method: 'POST',
+      headers: { connection: 'close' },
+      body: JSON.stringify({ projectId: PROJECT_ID }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ closed: 3 });
+    expect(documentRooms.findDeleted).toHaveBeenCalledWith(PROJECT_ID);
+    expect(documentRooms.end).toHaveBeenCalledWith(deleted);
   });
 
   it('applies full content and returns { ok: true }', async () => {
@@ -622,7 +643,7 @@ describe('internal edit server (HTTP)', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
-        projectRooms: { closeProject: async () => 0 },
+        ...noRoomsToClose,
         regexEngine,
         host: '127.0.0.1',
         port: inUsePort,
@@ -641,7 +662,7 @@ describe('internal edit server (HTTP)', () => {
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
-      projectRooms: { closeProject: async () => 0 },
+      ...noRoomsToClose,
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -663,14 +684,19 @@ describe('internal edit server (HTTP)', () => {
     expect(response.status).toBe(400);
   });
 
-  it('returns 500 when applying the edits throws', async () => {
-    // openDirectConnection rejects → applyEditsToDocument throws → 500 (no secret required here).
-    const hocuspocus = { openDirectConnection: jest.fn().mockRejectedValue(new Error('room boom')), documents: new Map() } as never;
-    server = await startInternalEditServer({ hocuspocus, yjsStateStore: fakeStateStore(), live: idleLive(), fileTexts: plainTexts, projectRooms: { closeProject: async () => 0 }, regexEngine, host: '127.0.0.1', port: 0, logger: silentLogger });
+  it.each([
+    [503, 'the document can not be opened', jest.fn().mockRejectedValue(new Error('room boom'))],
+    [500, 'applying the edits throws', jest.fn().mockResolvedValue({ transact: jest.fn().mockRejectedValue(new Error('boom')), disconnect: jest.fn() })],
+  ])('returns %i when %s', async (status, _what, openDirectConnection) => {
+    const hocuspocus = { openDirectConnection, documents: new Map() } as never;
+    server = await startInternalEditServer({
+      hocuspocus, yjsStateStore: fakeStateStore(), live: idleLive(), fileTexts: plainTexts, ...noRoomsToClose,
+      regexEngine, host: '127.0.0.1', port: 0, logger: silentLogger,
+    });
     await waitListening(server);
     const address = server.address() as AddressInfo;
     const response = await fetch(`http://127.0.0.1:${address.port}${APPLY_EDITS_PATH}`, { method: 'POST', body });
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(status);
   });
 });
 
@@ -886,39 +912,46 @@ describe('createApplyEditsRequestHandler', () => {
     expect(doubles.flushWritebacks).not.toHaveBeenCalled();
   });
 
-  it('closes the rooms of the project and answers how many connections that ended', async () => {
-    const doubles = handlerDoubles();
-    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
-    expect(response.statusCode).toBe(200);
-    expect(response.headers).toEqual(JSON_HEADERS);
-    expect(response.body).toBe('{"closed":3}');
-    expect(doubles.closeProject).toHaveBeenCalledWith(PROJECT_ID);
-  });
+  describe.each([
+    { path: CLOSE_PROJECT_PATH, operation: 'close-project', close: 'closeProject', closed: 3 },
+    { path: CLOSE_DELETED_DOCUMENTS_PATH, operation: 'close-deleted-documents', close: 'closeDeletedDocuments', closed: 2 },
+  ] as const)('$operation', ({ path, operation, close, closed }) => {
+    const named = JSON.stringify({ projectId: PROJECT_ID });
 
-  it.each([['not json'], ['{}'], [JSON.stringify({ projectId: 'not-a-uuid' })]])('refuses to close the rooms named by %s', async (body) => {
-    const doubles = handlerDoubles();
-    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), body);
-    expect(response.statusCode).toBe(400);
-    expect(response.body).toBe('{"error":"Invalid body"}');
-    expect(doubles.closeProject).not.toHaveBeenCalled();
-  });
+    it('closes the rooms and answers how many connections that ended', async () => {
+      const doubles = handlerDoubles();
+      const response = await handle(doubles, fakeRequest('POST', path), recordingResponse(), named);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers).toEqual(JSON_HEADERS);
+      expect(response.body).toBe(JSON.stringify({ closed }));
+      expect(doubles[close]).toHaveBeenCalledWith(PROJECT_ID);
+    });
 
-  it('logs a failure to close the rooms and answers 500', async () => {
-    const boom = new Error('boom');
-    const doubles = handlerDoubles();
-    doubles.closeProject.mockRejectedValue(boom);
-    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
-    expect(response.statusCode).toBe(500);
-    expect(response.body).toBe('{"error":"close-project failed"}');
-    expect(doubles.logger.error).toHaveBeenCalledWith({ err: boom }, 'close-project failed');
-  });
+    it.each([['not json'], ['{}'], [JSON.stringify({ projectId: 'not-a-uuid' })]])('refuses to close the rooms named by %s', async (body) => {
+      const doubles = handlerDoubles();
+      const response = await handle(doubles, fakeRequest('POST', path), recordingResponse(), body);
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toBe('{"error":"Invalid body"}');
+      expect(doubles[close]).not.toHaveBeenCalled();
+    });
 
-  it.each([[undefined], ['wrong']])('refuses to close rooms for the secret %s', async (sent) => {
-    const doubles = { ...handlerDoubles(), secret: 's3cret' };
-    const headers = sent === undefined ? {} : { 'x-collab-internal-secret': sent };
-    const response = await handle(doubles, fakeRequest('POST', CLOSE_PROJECT_PATH, headers), recordingResponse(), JSON.stringify({ projectId: PROJECT_ID }));
-    expect(response.statusCode).toBe(401);
-    expect(doubles.closeProject).not.toHaveBeenCalled();
+    it('logs a failure to close the rooms and answers 500', async () => {
+      const boom = new Error('boom');
+      const doubles = handlerDoubles();
+      doubles[close].mockRejectedValue(boom);
+      const response = await handle(doubles, fakeRequest('POST', path), recordingResponse(), named);
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toBe(JSON.stringify({ error: `${operation} failed` }));
+      expect(doubles.logger.error).toHaveBeenCalledWith({ err: boom }, `${operation} failed`);
+    });
+
+    it.each([[undefined], ['wrong']])('refuses to close rooms for the secret %s', async (sent) => {
+      const doubles = { ...handlerDoubles(), secret: 's3cret' };
+      const headers = sent === undefined ? {} : { 'x-collab-internal-secret': sent };
+      const response = await handle(doubles, fakeRequest('POST', path, headers), recordingResponse(), named);
+      expect(response.statusCode).toBe(401);
+      expect(doubles[close]).not.toHaveBeenCalled();
+    });
   });
 
   it('answers structured-apply with the applied count as JSON', async () => {
@@ -1083,6 +1116,17 @@ describe('createApplyEditsRequestHandler', () => {
     expect(response.statusCode).toBeUndefined();
     expect(response.ended).toBe(false);
   });
+
+  it.each<[string, string, 'applyEdits' | 'applyFullContent' | 'applyStructuredReplacement']>([
+    [APPLY_EDITS_PATH, applyBody, 'applyEdits'],
+    [APPLY_FULL_CONTENT_PATH, fullContentBody, 'applyFullContent'],
+    [APPLY_STRUCTURED_REPLACEMENT_PATH, structuredBody, 'applyStructuredReplacement'],
+  ])('answers 503 to %s when the change did not begin, as the text is missing for instance', async (path, body, handler) => {
+    const doubles = handlerDoubles();
+    doubles[handler].mockRejectedValue(new CollaborativeDocumentUnavailableError());
+    const response = await handle(doubles, fakeRequest('POST', path), recordingResponse(), body);
+    expect([response.statusCode, response.body]).toEqual([503, '{"error":"unavailable"}']);
+  });
 });
 
 describe('startInternalEditServer wiring', () => {
@@ -1103,7 +1147,7 @@ describe('startInternalEditServer wiring', () => {
       yjsStateStore: fakeStateStore(),
       live: idleLive(),
       fileTexts: plainTexts,
-      projectRooms: { closeProject: async () => 0 },
+      ...noRoomsToClose,
       regexEngine,
       host: '127.0.0.1',
       port: 0,
@@ -1139,7 +1183,7 @@ describe('startInternalEditServer wiring', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
-        projectRooms: { closeProject: async () => 0 },
+        ...noRoomsToClose,
         regexEngine,
         host: '127.0.0.1',
         port: 0,
@@ -1174,7 +1218,7 @@ describe('startInternalEditServer wiring', () => {
         yjsStateStore: fakeStateStore(),
       live: idleLive(),
         fileTexts: plainTexts,
-        projectRooms: { closeProject: async () => 0 },
+        ...noRoomsToClose,
         regexEngine,
         host: '127.0.0.1',
         port: 0,
@@ -1273,15 +1317,18 @@ describe('agent endpoints', () => {
     expect(doubles.logger.error).toHaveBeenCalled();
   });
 
-  it('logs and answers 500 when a suggestion use case fails', async () => {
+  it.each([
+    [500, 'fails', new Error('store down')],
+    [503, 'could not begin its work', new CollaborativeDocumentUnavailableError({ cause: new Error('store down') })],
+  ])('logs and answers %i when a suggestion use case %s', async (status, _what, error) => {
     const doubles = handlerDoubles();
     doubles.liveEdits.anchorPlaces.execute = async () => {
-      throw new Error('store down');
+      throw error;
     };
     const body = JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, baseVersion: 1, places: [] });
     const response = await handle(doubles, fakeRequest('POST', ANCHOR_PLACES_PATH), recordingResponse(), body);
-    expect(response.statusCode).toBe(500);
-    expect(doubles.logger.error).toHaveBeenCalled();
+    expect(response.statusCode).toBe(status);
+    expect(doubles.logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: error }), expect.any(String));
   });
 
   it('passes domain ids to the live use cases', async () => {
@@ -1291,7 +1338,7 @@ describe('agent endpoints', () => {
       yjsStateStore: fakeStateStore(),
       live,
       fileTexts: plainTexts,
-      projectRooms: { closeProject: async () => 0 },
+      ...noRoomsToClose,
       regexEngine,
       host: '127.0.0.1',
       port: 0,

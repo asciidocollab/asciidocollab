@@ -22,7 +22,8 @@ import { ActiveCollaborationSessionError } from '../../errors/content/active-col
 import { CollaborativeDocumentUnavailableError } from '../../errors/content/collaborative-document-unavailable';
 import { ApplyOutcomeUnknownError } from '../../errors/content/apply-outcome-unknown';
 import { TextChangedError } from '../../errors/content/text-changed';
-import { textVersion } from '../../text/text-version';
+import { BYTE_ORDER_MARK } from '../../text/file-text';
+import { fileTextVersion } from '../../text/text-version';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { Document } from '../../entities/document';
@@ -35,14 +36,23 @@ import { randomUUID } from 'crypto';
  */
 function movedOnFrom(baseVersion: string | undefined, stored: Buffer | null, saved: Buffer): string | null {
   if (baseVersion === undefined || stored === null || stored.equals(saved)) return null;
-  const current = textVersion(stored.toString('utf8'));
-  return current === baseVersion || current === textVersion(saved.toString('utf8')) ? null : current;
+  const current = fileTextVersion(stored.toString('utf8'));
+  return current === baseVersion || current === fileTextVersion(saved.toString('utf8')) ? null : current;
 }
 
 /** The content to save, with the stored file's line endings unless it brings its own. */
-function inLineEndingsOf(stored: Buffer | null, content: Buffer): Buffer {
-  if (!stored?.includes('\r') || content.includes('\r')) return content;
+function inLineEndingsOf(stored: Buffer, content: Buffer): Buffer {
+  if (!stored.includes('\r') || content.includes('\r')) return content;
   return Buffer.from(restoreLineEndings(content.toString('utf8'), stored.toString('utf8')), 'utf8');
+}
+
+/** The content to save in the form of the stored file: a browser leaves its byte order mark out of the text it reads. */
+function inFormOf(stored: Buffer | null, content: Buffer): Buffer {
+  if (stored === null || !isEditableTextContent(content)) return content;
+  const saved = inLineEndingsOf(stored, content);
+  const mark = Buffer.from(BYTE_ORDER_MARK, 'utf8');
+  const isMissing = stored.subarray(0, mark.length).equals(mark) && !saved.subarray(0, mark.length).equals(mark);
+  return isMissing ? Buffer.concat([mark, saved]) : saved;
 }
 
 /**
@@ -144,7 +154,7 @@ export class SaveDocumentContentUseCase {
     const read = await this.readInPlace(projectId, fileNodeId);
     if (!read.success) return read;
     const stored = read.value;
-    const saved = inLineEndingsOf(stored, content);
+    const saved = inFormOf(stored, content);
     const updated = new Document(
       document.id,
       document.fileNodeId,
@@ -182,7 +192,7 @@ export class SaveDocumentContentUseCase {
       );
     }
 
-    return { success: true, value: { contentId: landed.contentId.value, version: textVersion(saved.toString('utf8')) } };
+    return { success: true, value: { contentId: landed.contentId.value, version: fileTextVersion(saved.toString('utf8')) } };
   }
 
   /** Reads the file where it is at this moment, null when it is not on disk; "not found" when its record is gone or the disk refuses. */
@@ -235,6 +245,8 @@ export class SaveDocumentContentUseCase {
     baseVersion: string | undefined,
   ): Promise<Document | TextChangedError | FileNodeNotFoundError | ApplyOutcomeUnknownError> {
     const notFound = new FileNodeNotFoundError(document.fileNodeId.value);
+    // Its text may come back, and would be lost under this one.
+    if (stored === null) return notFound;
     const current = movedOnFrom(baseVersion, stored, saved);
     if (current !== null) return new TextChangedError(current);
     // What the disk refuses is a file that can not be written; anything else is the database's, and no word on the file.
@@ -264,7 +276,7 @@ export class SaveDocumentContentUseCase {
         const now = await this.readInPlace(projectId, document.fileNodeId);
         const winner = await this.documentRepo.findById(document.id);
         if (!now.success || !now.value || winner === null) return notFound;
-        return now.value.equals(saved) ? winner : new TextChangedError(textVersion(now.value.toString('utf8')));
+        return now.value.equals(saved) ? winner : new TextChangedError(fileTextVersion(now.value.toString('utf8')));
       }
     } catch (error) {
       if (disk.hasFailed) return notFound;

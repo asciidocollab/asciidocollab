@@ -128,6 +128,19 @@ describe('a text somebody types in while its file changes its place', () => {
     }
   });
 
+  it('leaves no live state behind when a file, or the folder it is in, is deleted while its state is saved', async () => {
+    const folder = await project.addFolder(project.rootId, '/doomed');
+    const file = await project.addFile(folder, '/doomed/inside.adoc', TITLE);
+    const single = await project.addFile(project.rootId, '/alone.adoc', TITLE);
+    for (const [doomed, typed] of [[folder, file], [single.id, single]] as const) {
+      const deleted = project.whileStateIsSaved(() => project.remove(doomed));
+      const stop = await project.type(typed);
+      await deleted;
+      await stop();
+      expect(await project.savedStates()).toEqual([]);
+    }
+  });
+
   it('keeps every word when a file and the folder it is in are renamed at once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const outer = await project.addFolder(project.rootId, `/outer${round}`);
@@ -212,7 +225,7 @@ describe('a text somebody types in while its file changes its place', () => {
           await typeDuring(file, async () => {
             expect(await project.removeAndDie(doomed, step)).toBe('');
             expect(await project.setAside()).toBe(setAside);
-            expect(await project.settle()).toEqual({ putBack: setAside, removed: 0 });
+            expect(await project.settle()).toEqual({ putBack: setAside, removed: 0, unsettled: 0 });
           });
         }
         await project.remove(folder);
@@ -224,7 +237,7 @@ describe('a text somebody types in while its file changes its place', () => {
       await typeDuring(file, async () => {
         expect(await project.removeAndDie(folder, 'before the deletion is saved')).toBe('');
         await new Promise((resolve) => setTimeout(resolve, 7000));
-        expect(await project.settle()).toEqual({ putBack: 1, removed: 0 });
+        expect(await project.settle()).toEqual({ putBack: 1, removed: 0, unsettled: 0 });
       });
       await project.remove(folder);
     });
@@ -237,7 +250,7 @@ describe('a text somebody types in while its file changes its place', () => {
           expect(await project.pathOf(doomed)).toBeNull();
           // A single file is gone at once.
           const isGone = doomed === file.id && step === 'while the files are removed';
-          expect(await project.settle()).toEqual({ putBack: 0, removed: isGone ? 0 : 1 });
+          expect(await project.settle()).toEqual({ putBack: 0, removed: isGone ? 0 : 1, unsettled: 0 });
           expect(await project.differences()).toEqual({ orphans: [], missing: [] });
           expect(await project.setAside()).toBe(0);
         }

@@ -1,3 +1,4 @@
+import { fileStays } from '../helpers/file-stays';
 import { FilePath, type FileStamp, type LiveDocumentKey } from '@asciidocollab/domain';
 import { YjsLiveDocumentGateway } from '../../src/yjs-live-document-gateway';
 import { textWorld } from '../helpers/text-world';
@@ -37,7 +38,7 @@ async function session(seed: number, fault: Fault): Promise<{ stale: number; not
     files.stamp = async (projectId, at) => stampOf(at.value, await files.read(projectId, at));
     states.stamp = async (projectId, id) => stampOf(id.value, await states.load(projectId, id));
 
-    const gateway = new YjsLiveDocumentGateway(world.server.hocuspocus, states, world.persistence);
+    const gateway = new YjsLiveDocumentGateway(world.server.hocuspocus, states, fileStays(), world.persistence);
     const documents: { document: LiveDocumentKey; at: string }[] = [];
     for (let k = 0; k < 3; k += 1) documents.push({ document: await world.add(`/${k}.adoc`, 'one\ntwo\nthree\n'), at: `/${k}.adoc` });
     const kept = new Map<string, { token: string; content: string }>();

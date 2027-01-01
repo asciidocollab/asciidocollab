@@ -239,6 +239,16 @@ export function isRenameInterrupted(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'RENAME_INTERRUPTED';
 }
 
+/**
+ * Whether the server refused a rename for what the project holds.
+ *
+ * @param error - What the rename request threw.
+ * @returns True where the server said so.
+ */
+export function isRenameRefused(error: unknown): error is Error {
+  return error instanceof Error && 'code' in error && error.code === 'INVALID_SYMBOL_RENAME';
+}
+
 function refactoringError(response: Response, body: { error?: { message?: string; code?: string } }, fallback: string): Error & { status?: number; code?: string } {
   const error: Error & { status?: number; code?: string } = new Error(body?.error?.message ?? `${fallback}: ${response.status}`);
   error.status = response.status;

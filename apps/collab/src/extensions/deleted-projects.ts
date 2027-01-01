@@ -4,7 +4,7 @@ import { COLLAB_PROJECT_DELETED, presenceRoomName } from '@asciidocollab/shared'
 import type { AwarenessAgentPresencePublisher } from '../agent-presence.js';
 
 /** How a session ends whose project was deleted; the browser shows the reason and stays away. */
-const PROJECT_DELETED = { code: 1008, reason: COLLAB_PROJECT_DELETED };
+export const PROJECT_DELETED = { code: 1008, reason: COLLAB_PROJECT_DELETED };
 
 /** Ends the sessions of a project that no longer exists. */
 export interface ProjectRooms {

@@ -34,7 +34,7 @@ describe('apps/collab graceful shutdown', () => {
         server: mockServer,
         collaborationSessionRepo: mockCollaborationSessionRepo,
         prisma: mockPrisma,
-        documentRepository: { findByYjsStateId: jest.fn() },
+        deletedDocuments: { findDeleted: jest.fn().mockResolvedValue([]), end: jest.fn().mockResolvedValue(0) },
         live: { releaseIdleJournals: { execute: mockReleaseIdleJournals }, updatePresence: { expire: mockExpirePresence } },
         agentPresence: { close: mockClosePresence },
         config: {

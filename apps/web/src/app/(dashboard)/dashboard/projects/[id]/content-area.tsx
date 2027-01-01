@@ -1,4 +1,5 @@
 'use client';
+import type { RenameSymbol } from '@/lib/api/stopped-renames';
 import type { UseIgnoredIssues } from '@/hooks/use-ignored-issues';
 import type { ComponentProps } from 'react';
 import { isThemeFilePath } from '@asciidocollab/shared';
@@ -69,6 +70,8 @@ interface ContentAreaProperties {
   onNavigateToXref?: (target: XrefTarget) => void;
   // Bumped when a collaborator changes any project file, so a visible rename offer re-queries.
   renameRefreshNonce?: number;
+  /** Renames a symbol across the project, and remembers a rename that stopped at a file. */
+  renameSymbol?: RenameSymbol;
   // Live request to reveal a line in the open editor (same-file go-to-definition).
   revealRequest?: { line: number; nonce: number } | null;
   // Ctrl+click on a link or URL — opens it in a new tab.
@@ -166,6 +169,7 @@ export function ContentArea({
   onNavigateToFile,
   onNavigateToXref,
   renameRefreshNonce,
+  renameSymbol,
   revealRequest,
   onOpenUrl,
   onChange,
@@ -276,6 +280,7 @@ export function ContentArea({
       onNavigateToFile={onNavigateToFile}
       onNavigateToXref={onNavigateToXref}
       renameRefreshNonce={renameRefreshNonce}
+      onRenameSymbol={renameSymbol}
       revealRequest={revealRequest}
       onOpenUrl={onOpenUrl}
       onChange={onChange}

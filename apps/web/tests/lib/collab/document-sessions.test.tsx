@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { awarenessIdTakenMessage, COLLAB_PROJECT_DELETED, type CollabDocumentInfo } from '@asciidocollab/shared';
+import {
+  awarenessIdTakenMessage, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_TEXT_MISSING, type CollabDocumentInfo,
+} from '@asciidocollab/shared';
 import {
   abandonAllSessions,
   acquireSession,
@@ -109,6 +111,15 @@ describe('text typed in a file that is closed before the server has it', () => {
     expect(notice()).not.toBeInTheDocument();
   });
 
+  test('can be copied or given up while the text of its file is missing on the server', () => {
+    render(<HeldTextNotice userId="ada" />);
+    const { provider } = leaveUnsentText();
+    act(() => { provider.connect(); provider.refuse(COLLAB_TEXT_MISSING); });
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Discard text' })).toBeInTheDocument();
+    expect(provider.destroyed).toBe(false);
+  });
+
   test('says so when copying is not possible', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('denied')) } });
     render(<HeldTextNotice userId="ada" />);
@@ -164,23 +175,24 @@ describe('text typed in a file that is closed before the server has it', () => {
   });
 });
 
-describe('a project that is deleted while a file of it is open', () => {
+describe.each([
+  ['file', COLLAB_FILE_DELETED, 'file-deleted'],
+  ['project', COLLAB_PROJECT_DELETED, 'project-deleted'],
+])('a session the server ends because the %s was deleted', (_what, reason, refusal) => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.useRealTimers(); });
 
-  const ENDED = { connectionState: 'refused', refusal: 'project-deleted' };
-
-  test('ends the session for good and disconnects', async () => {
+  test('ends for good and disconnects', async () => {
     const { session, provider } = open();
     provider.connect();
     provider.accept();
 
-    provider.end(COLLAB_PROJECT_DELETED);
+    provider.end(reason);
     provider.refuse();
     provider.drop();
     await jest.advanceTimersByTimeAsync(120_000);
 
-    expect(session.view).toMatchObject(ENDED);
+    expect(session.view).toMatchObject({ connectionState: 'refused', refusal });
     expect(provider.disconnected).toBe(true);
     expect(provider.timesAsked).toBe(0);
     releaseSession(session);
@@ -191,7 +203,7 @@ describe('a project that is deleted while a file of it is open', () => {
     provider.connect();
     provider.accept();
     provider.type('typed last');
-    provider.end(COLLAB_PROJECT_DELETED);
+    provider.end(reason);
     expect(session.text()).toBe('typed last');
 
     releaseSession(session);
@@ -199,6 +211,13 @@ describe('a project that is deleted while a file of it is open', () => {
     expect(getHeldTexts()).toMatchObject([{ fileName: 'guide.adoc', state: 'deleted' }]);
     expect(provider.destroyed).toBe(true);
   });
+});
+
+describe('a project that is deleted while a file of it is open', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const ENDED = { connectionState: 'refused', refusal: 'project-deleted' };
 
   test('goes on when the server ends a session for another reason', () => {
     const { session, provider } = open();
@@ -261,6 +280,29 @@ describe('the status bar of an open file', () => {
   const bar = (session: DocumentSession) => (
     <EditorStatusBar line={1} col={1} totalLines={1} document={session.doc} />
   );
+
+  test.each<[string, (provider: FakeCollabProvider) => void]>([
+    ['the file was deleted', (provider) => provider.end(COLLAB_FILE_DELETED)],
+    ['the project was deleted', (provider) => provider.end(COLLAB_PROJECT_DELETED)],
+    ['its text is missing on the server', (provider) => provider.refuse(COLLAB_TEXT_MISSING)],
+  ])('does not say "Saved" when %s', (_what, lose) => {
+    const { session, provider } = open();
+    act(() => { provider.connect(); provider.accept(); });
+    render(bar(session));
+    act(() => lose(provider));
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    act(() => releaseSession(session));
+  });
+
+  test('says "Saved" again when a missing text is back, and while the session is refused for another reason', () => {
+    const { session, provider } = open();
+    act(() => { provider.connect(); provider.accept(); provider.refuse(COLLAB_TEXT_MISSING); provider.accept(); });
+    render(bar(session));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    act(() => provider.refuse(COLLAB_REFUSED_DURING_GIT_OPERATION));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    act(() => releaseSession(session));
+  });
 
   test('says "Saved" only when the server has everything', () => {
     const { session, provider } = open();

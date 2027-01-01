@@ -27,13 +27,7 @@ async function main() {
 
   await collaborationSessionRepo.closeAll();
 
-  const watchdogIntervalMs = config.get('watchdogIntervalMs');
-  // v4: the live-document map lives on the inner Hocuspocus instance, not the Server wrapper.
-  const watchdogInterval = startOrphanedRoomWatchdog(
-    server.hocuspocus,
-    root.documentRepository,
-    watchdogIntervalMs,
-  );
+  const watchdogInterval = startOrphanedRoomWatchdog(root.deletedDocuments, config.get('watchdogIntervalMs'));
 
   // Releases the revision journals no loaded room or recent agent request keeps, and takes agents that went
   // silent and claims that lapsed out of sight.
@@ -64,6 +58,7 @@ async function main() {
     heldWritebacks: root.persistenceExtension,
     fileTexts: root.persistenceExtension,
     projectRooms: root.deletedProjects,
+    documentRooms: root.deletedDocuments,
     regexEngine: root.regexEngine,
     live: root.live,
     host: config.get('internalEditHost'),
