@@ -1,7 +1,7 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
 import { language } from '@codemirror/language';
-import type { Parser } from '@lezer/common';
+import type { Parser, Tree } from '@lezer/common';
 import { inlineTextRange } from './asciidoc-inline-nesting';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
@@ -101,6 +101,39 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
   return isDoubled ? { from: from - 1, to: to + 1, markerLength: 2 } : { from, to, markerLength: 1 };
 }
 
+/** The marks of a style, and the role in front of them; the backticks of curved quotes are none. */
+const STYLE_MARKUP_RE = /(?<!\w)\[[^[\]]+\](?=#)|[*_#~^]|(?<!["'])`(?!["'])/g;
+
+/** Letters in place of `text`, as many as it has characters. */
+function blank(text: string): string {
+  return 'x'.repeat(text.length);
+}
+
+/**
+ * Parses a line so that no style begins outside the words of a link, or the like, and ends in them.
+ *
+ * In `*see link:x[a *bold* c] now*` Asciidoctor takes the first two marks for a pair, and so does the grammar. Removing
+ * those two would leave half of each style behind. So the links are looked for with all marks blanked out, and the styles
+ * with the words of the links blanked out, which are read on their own.
+ *
+ * @param parser - The document's AsciiDoc parser.
+ * @param text - The line.
+ * @returns Its tree; the positions are those of `text`.
+ */
+function parseInPairs(parser: Parser, text: string): Tree {
+  let read = text;
+  parser.parse(text.replaceAll(STYLE_MARKUP_RE, blank)).iterate({
+    enter(node) {
+      const words = inlineTextRange(node.name, text.slice(node.from, node.to));
+      if (words === null) return;
+      const from = node.from + words.from;
+      const to = node.from + words.to;
+      read = read.slice(0, from) + blank(text.slice(from, to)) + read.slice(to);
+    },
+  });
+  return parser.parse(read);
+}
+
 /**
  * The style spans of `line` containing `[lineFrom, lineTo]` (relative to `line`), shifted by `lineBase`, innermost
  * last, added to `found`. `nested` marks a style's content rather than a line, which is read as inline text.
@@ -114,11 +147,11 @@ function spansIn(
   const from = lineFrom + lead;
   const to = lineTo + lead;
   const inner: Array<[number, number]> = [];
-  parser.parse(text).iterate({
+  parseInPairs(parser, text).iterate({
     enter(node) {
       const format = FORMAT_OF_NODE[node.name];
       if (format === undefined) {
-        // The words of a role span, a link, a cross-reference or a footnote hold styles of their own.
+        // The text of a role span, and the words of a link and the like, hold styles of their own.
         const words = inlineTextRange(node.name, text.slice(node.from, node.to));
         if (words !== null && node.from + words.from <= from && to <= node.from + words.to) inner.push([node.from + words.from, node.from + words.to]);
         return;
@@ -148,7 +181,7 @@ function meetsRoleSpan(parser: Parser, line: string, lineFrom: number, lineTo: n
   const to = lineTo + lead;
   let met = false;
   const inner: Array<[number, number]> = [];
-  parser.parse(text).iterate({
+  parseInPairs(parser, text).iterate({
     enter(node) {
       if (met) return false;
       const range = inlineTextRange(node.name, text.slice(node.from, node.to));

@@ -56,6 +56,16 @@ describe('text the checkers read in nested markup', () => {
   });
 });
 
+test.each([
+  ['an index term', 'See ((a *bold* term)) now.\n'],
+  ['the text of an anchor', 'See [[id,a *bold* term]]now.\n'],
+  ['curved quotes', 'See "`a *bold* term`" now.\n'],
+])('a bold word in %s is bold in the editor and keeps the color around it', (_where, source) => {
+  expect(nodesAt(source, 'bold')).toContain('Bold');
+  expect(drawnAt(source, 'bold', 'color')).toBe(drawnAt(source, 'a *', 'color'));
+  expect(drawnAt(source, 'bold', 'font-weight')).toBeDefined();
+});
+
 describe('markup nested in a formatting span', () => {
   test.each([
     ['A *see _this_ now* b.\n', '_this_', 'Italic', 'Bold'],

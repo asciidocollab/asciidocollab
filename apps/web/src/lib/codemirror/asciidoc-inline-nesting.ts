@@ -1,6 +1,12 @@
 import { dataCellTextRange } from './asciidoc-data-table';
 import type { Input, NestedParse, Parser, SyntaxNodeRef } from '@lezer/common';
 
+/** Where a text lies in the node it belongs to. */
+interface TextBounds {
+  from: number;
+  to: number;
+}
+
 /** The formatting spans whose text is parsed for the markup inside it, and the mark each is written with. */
 const SPAN_MARKS: Readonly<Record<string, string>> = {
   Bold: '*', Italic: '_', Monospace: '`', Highlight: '#', RoleSpan: '#', Subscript: '~', Superscript: '^',
@@ -23,7 +29,7 @@ const MARKUP_RE = /[*_`#~^<[{(&+:"'\\]/;
  * @param span - The span as written, marks included.
  * @returns The text's range within the span, or `null` when the node is no formatting span.
  */
-export function spanTextRange(name: string, span: string): { from: number; to: number } | null {
+export function spanTextRange(name: string, span: string): TextBounds | null {
   const mark = SPAN_MARKS[name];
   if (mark === undefined) return null;
   const open = span.startsWith('[') ? span.indexOf(']') + 1 : 0;
@@ -33,7 +39,7 @@ export function spanTextRange(name: string, span: string): { from: number; to: n
 }
 
 /** `[from, to)` of `text` without surrounding whitespace, or `null` when nothing else is left. */
-function trimmedRange(text: string, from: number, to: number): { from: number; to: number } | null {
+function trimmedRange(text: string, from: number, to: number): TextBounds | null {
   const inner = text.slice(from, to);
   const start = from + inner.length - inner.trimStart().length;
   const end = from + inner.trimEnd().length;
@@ -46,6 +52,16 @@ const PASSED_TARGET_RE = /^link:(?:\+{3}.+?\+{3}|\+{2}.+?\+{2}|\${2}.+?\${2}|pas
 /** Brackets that open with a named attribute (`[window=_blank]`): the link shows its target, not a label. */
 const ATTRIBUTE_FIRST_RE = /^[ \t]*[\p{L}\p{N}_][\p{L}\p{N}_.-]*[ \t]*=/u;
 
+/** A superscript as Asciidoctor finds one, or an escaped one, which stays text. */
+const SUPERSCRIPT_RE = /\\?\^\S[^\s^]*\^/g;
+
+/** Whether `words` end with the `^` that opens the link in a new window, and not with one that closes a superscript. */
+function endsWithWindowMark(words: string): boolean {
+  if (!words.endsWith('^')) return false;
+  const last = [...words.matchAll(SUPERSCRIPT_RE)].at(-1);
+  return last === undefined || last[0].startsWith('\\') || last.index + last[0].length < words.length;
+}
+
 /**
  * The label a link or cross-reference shows in place of its target (`<<id,the guide>>`,
  * `link:url[the guide^]`, `https://url[the guide,window=_blank]`, `mailto:me@x.org[me,Subject]`).
@@ -55,21 +71,22 @@ const ATTRIBUTE_FIRST_RE = /^[ \t]*[\p{L}\p{N}_][\p{L}\p{N}_.-]*[ \t]*=/u;
  * @returns The label's range in it, without quotes, the `^` new-window mark or trailing attributes, or
  *   `null` when it shows none.
  */
-export function labelRange(name: string, source: string): { from: number; to: number } | null {
+export function labelRange(name: string, source: string): TextBounds | null {
   if (name === 'XrefLabel') return trimmedRange(source, 0, source.length);
   if (name !== 'InlineMacro' || !LABELLED_MACRO_RE.test(source) || !source.endsWith(']')) return null;
   const from = source.indexOf('[', PASSED_TARGET_RE.exec(source)?.[0].length ?? 0) + 1;
   let to = source.length - 1;
-  if (source[from] === '"') {
-    const close = source.indexOf('"', from + 1);
-    return close === -1 || close >= to ? null : trimmedRange(source, from + 1, close);
-  }
-  // Attributes follow the label once one is named; an email link's subject and body need no name.
   const content = source.slice(from, to);
+  // Attributes follow the label once one is named; an email link's subject and body need no name.
+  const hasAttributes = content.includes(',') && (content.includes('=') || source.startsWith('mailto:'));
+  if (hasAttributes && content.startsWith('"')) {
+    const close = source.indexOf('"', from + 1);
+    if (close === -1 || close >= to) return null;
+    return trimmedRange(source, from + 1, endsWithWindowMark(source.slice(from + 1, close)) ? close - 1 : close);
+  }
   if (ATTRIBUTE_FIRST_RE.test(content)) return null;
-  const comma = content.indexOf(',');
-  if (comma !== -1 && (content.includes('=') || source.startsWith('mailto:'))) to = from + comma;
-  if (source[to - 1] === '^') to--;
+  if (hasAttributes) to = from + content.indexOf(',');
+  if (endsWithWindowMark(source.slice(from, to))) to--;
   return trimmedRange(source, from, to);
 }
 
@@ -80,26 +97,48 @@ export function labelRange(name: string, source: string): { from: number; to: nu
  * @param source - The macro as written.
  * @returns The text's range, or `null` when the macro only refers to a footnote by its id.
  */
-export function footnoteTextRange(source: string): { from: number; to: number } | null {
+export function footnoteTextRange(source: string): TextBounds | null {
   const open = source.indexOf('[') + 1;
   const comma = source.startsWith('footnoteref:') ? source.indexOf(',', open) + 1 : open;
   return comma === 0 ? null : trimmedRange(source, comma, source.length - 1);
 }
 
-/** The inline nodes beside the formatting spans that hold text with markup of its own. */
-const LABEL_NODES = new Set(['InlineMacro', 'XrefLabel', 'Footnote']);
+/** The macro forms of an index term that is shown and of an anchor; both take their text in brackets. */
+const TERM_OR_ANCHOR_MACRO_RE = /^(?:indexterm2:|anchor:[^[]*)\[/;
+
+/** The words of a link or of another macro whose brackets hold text. */
+function macroTextRange(source: string): TextBounds | null {
+  const open = TERM_OR_ANCHOR_MACRO_RE.exec(source)?.[0].length;
+  return open === undefined ? labelRange('InlineMacro', source) : trimmedRange(source, open, source.length - 1);
+}
+
+/** The text of an anchor, `[[id,text]]`, which the references to it show. */
+function anchorTextRange(source: string): TextBounds | null {
+  const comma = source.indexOf(',');
+  return comma === -1 ? null : trimmedRange(source, comma + 1, source.length - 2);
+}
+
+/** Finds the text in each inline node, beside the formatting spans, that holds text with markup of its own. */
+const TEXT_RANGES: Readonly<Record<string, (source: string) => TextBounds | null>> = {
+  InlineMacro: macroTextRange,
+  XrefLabel: (source) => labelRange('XrefLabel', source),
+  Footnote: footnoteTextRange,
+  InlineAnchor: anchorTextRange,
+  // `((term))` and "`quoted`": two characters on each side.
+  IndexTerm: (source) => trimmedRange(source, 2, source.length - 2),
+  SmartQuote: (source) => trimmedRange(source, 2, source.length - 2),
+};
 
 /**
  * Where the text lies in an inline node that can hold markup of its own: between the marks of a formatting span, or the
- * words that a link, a cross-reference or a footnote shows.
+ * words of a link, a cross-reference, a footnote, an anchor, an index term or a quotation in curved quotes.
  *
  * @param name - The node's name.
  * @param source - The node as written.
  * @returns The text's range in it, or `null` when the node shows no such text.
  */
-export function inlineTextRange(name: string, source: string): { from: number; to: number } | null {
-  if (LABEL_NODES.has(name)) return name === 'Footnote' ? footnoteTextRange(source) : labelRange(name, source);
-  return spanTextRange(name, source);
+export function inlineTextRange(name: string, source: string): TextBounds | null {
+  return name in TEXT_RANGES ? TEXT_RANGES[name](source) : spanTextRange(name, source);
 }
 
 /** The cells of a delimited-data table whose text holds inline markup; a literal cell's is verbatim. */
@@ -134,7 +173,7 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
 }
 
 /**
- * Parse the text of a formatting span, a link's label or a footnote for the markup nested in it
+ * Parse the text of a formatting span, or the words of a link and the like, for the markup nested in it
  * (`*see _this_ link:a[the `x` page]*`).
  *
  * The tokenizer reads a span as one token, since only it can apply the word-boundary rules; the nested
@@ -146,7 +185,7 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
  * @returns The nested parse, or `null` for any other node or a text with no markup in it.
  */
 export function nestInlineMarkup(node: SyntaxNodeRef, input: Input, parserFor: (span: string) => Parser): NestedParse | null {
-  if (SPAN_MARKS[node.name] === undefined && !LABEL_NODES.has(node.name)) return null;
+  if (SPAN_MARKS[node.name] === undefined && !(node.name in TEXT_RANGES)) return null;
   const span = input.read(node.from, node.to);
   const range = inlineTextRange(node.name, span);
   if (range === null || range.from >= range.to || !MARKUP_RE.test(span.slice(range.from, range.to))) return null;

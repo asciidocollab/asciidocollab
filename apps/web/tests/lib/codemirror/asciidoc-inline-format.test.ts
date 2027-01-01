@@ -187,15 +187,25 @@ describe('a selection of a styled text with its marks', () => {
   });
 });
 
-describe('the words of a link, a cross-reference or a footnote', () => {
+describe('the words of a link and the like', () => {
   const PLACES = [
     ['a link', 'link:x.html[a ', ' c]'],
     ['a web address', 'https://a.org[a ', ' c]'],
+    ['a link whose words start with a quotation', 'link:x.html["a" b ', ' c]'],
+    ['a link with an open quote', 'link:x.html["a ', ' c]'],
+    ['an email link with quoted words', 'mailto:me@a.org["a, ', ' c",Subject]'],
     ['an email link', 'mailto:me@a.org[a ', ' c,Subject]'],
     ['a link with quoted words', 'link:x.html["a ', ', c",role=x]'],
     ['a cross-reference macro', 'xref:a[a ', ' c]'],
     ['a cross-reference', '<<a,a ', ' c>>'],
     ['a footnote', 'Text.footnote:[a ', ' c]'],
+    ['a visible index term', 'See ((a ', ' c)) now'],
+    ['an index term macro', 'See indexterm2:[a ', ' c] now'],
+    ['the text of an anchor', 'See [[id,a ', ' c]]now'],
+    ['the text of an anchor macro', 'See anchor:id[a ', ' c] now'],
+    ['a link in curved quotes', '"`link:x[a ', ' c]`"'],
+    ['double curved quotes', 'See "`a ', ' c`" now'],
+    ['single curved quotes', "See '`a ", " c`' now"],
     ['a link in a style', '_see link:x.html[a ', ' c] now_'],
     ['a link in a table cell', '|===\n|see link:x.html[a ', ' c]\n|==='],
   ] as const;
@@ -205,6 +215,44 @@ describe('the words of a link, a cross-reference or a footnote', () => {
       expect(active(`${before}${mark}bo‸ld${mark}${after}`)).toContain(format);
       expect(toggle(`${before}${mark}bo‸ld${mark}${after}`, format).doc).toBe(`${before}bold${after}`);
     }
+  });
+
+  test.each([
+    ['https://a.org[10^‸6^]', 'https://a.org[106]'],
+    ['link:x.html[^bo‸ld^]', 'link:x.html[bold]'],
+    ['link:x.html[10^‸6^^]', 'link:x.html[106^]'],
+    ['link:x.html[10^‸6^,role=x]', 'link:x.html[106,role=x]'],
+    ['link:x.html["10^‸6^^",role=x]', 'link:x.html["106^",role=x]'],
+  ])('a superscript at the end of a link is found in %s', (source, without) => {
+    expect(active(source)).toEqual(['superscript']);
+    expect(toggle(source, 'superscript').doc).toBe(without);
+  });
+
+  describe('with the same style around them', () => {
+    test.each([
+      ['a link', 'link:x[a ', ' c]'],
+      ['a cross-reference', '<<x,a ', ' c>>'],
+      ['a footnote', 'footnote:[a ', ' c]'],
+      ['an index term', '((a ', ' c))'],
+      ['curved quotes', '"`a ', ' c`"'],
+    ])('only the marks in %s go, or only those around it', (_where, before, after) => {
+      for (const [format, mark] of [['bold', '*'], ['highlight', '#'], ['italic', '_']] as const) {
+        const both = (text: string, inner: string) => `${mark}${text} ${before}${mark}${inner}${mark}${after} d${mark}`;
+        expect(toggle(both('b', 'bo‸ld'), format).doc).toBe(`${mark}b ${before}bold${after} d${mark}`);
+        expect(toggle(both('‸b', 'bold'), format).doc).toBe(`b ${before}${mark}bold${mark}${after} d`);
+      }
+    });
+
+    test('also with two links, and with another style between', () => {
+      expect(toggle('*b link:x[a *c* d] link:y[e *f‸* g] h*', 'bold').doc).toBe('*b link:x[a *c* d] link:y[e f g] h*');
+      expect(toggle('*b _i link:x[a _j_ *b‸old* c] d_ e*', 'bold').doc).toBe('*b _i link:x[a _j_ bold c] d_ e*');
+    });
+
+    test('the role inside a link stays, whatever is around the link', () => {
+      expect(active('#b link:x[a [.role]#te‸xt# c] d#')).toEqual(['highlight']);
+      expect(toggle('#b link:x[a [.role]#te‸xt# c] d#', 'highlight').doc).toBe('b link:x[a [.role]#text# c] d');
+      expect(toggleInlineFormatChange(asciidocState('*b link:x[a [.role]#te‸xt# *c* d] e*'), 'highlight')).toBeNull();
+    });
   });
 
   test('italic is found and removed there too', () => {
@@ -220,6 +268,8 @@ describe('the words of a link, a cross-reference or a footnote', () => {
   test('what the link does not show has no style', () => {
     expect(active('link:x*y‸*z.html[words]')).toEqual([]);
     expect(active('link:x.html[words,role=*b‸*]')).toEqual([]);
+    expect(active('[[i*d‸*]]words')).toEqual([]);
+    expect(active('link:x.html["words,role=*b‸*]')).toEqual([]);
   });
 
   test('words without the style get it', () => {
