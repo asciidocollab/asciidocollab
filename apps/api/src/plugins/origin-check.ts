@@ -40,6 +40,14 @@ async function originCheck(app: FastifyInstance): Promise<void> {
     if (process.env.NODE_ENV === 'test') return;
     if (!MUTATING_METHODS.has(request.method)) return;
 
+    // The web app changes things only from its scripts. A browser says `navigate` when a request opens a
+    // page, as that of a form does; clients that are no browser send no such header.
+    if (request.headers['sec-fetch-mode'] === 'navigate') {
+      return reply.status(403).send({
+        error: { code: 'FORBIDDEN_NAVIGATION', message: 'A page cannot be opened with this request' },
+      });
+    }
+
     const requestOrigin = request.headers.origin;
 
     // No Origin header means a non-browser client (curl, mobile SDK, server-to-server).

@@ -70,6 +70,33 @@ describe('originCheckPlugin', () => {
     expect(JSON.parse(response.body).error.code).toBe('FORBIDDEN_ORIGIN');
   });
 
+  test.each(['POST', 'PATCH', 'DELETE'] as const)('%s that opens a page returns 403', async (method) => {
+    const response = await app.inject({
+      method, url: '/test',
+      headers: { origin: ALLOWED_ORIGIN, 'sec-fetch-mode': 'navigate' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(JSON.parse(response.body).error.code).toBe('FORBIDDEN_NAVIGATION');
+  });
+
+  test('POST that opens a page returns 403 without an Origin too', async () => {
+    const response = await app.inject({ method: 'POST', url: '/test', headers: { 'sec-fetch-mode': 'navigate' } });
+    expect(response.statusCode).toBe(403);
+  });
+
+  test.each(['cors', 'same-origin', 'no-cors'])('POST from a script of the web app passes (%s)', async (mode) => {
+    const response = await app.inject({
+      method: 'POST', url: '/test',
+      headers: { origin: ALLOWED_ORIGIN, 'sec-fetch-mode': mode },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  test('GET that opens a page passes', async () => {
+    const response = await app.inject({ method: 'GET', url: '/test', headers: { 'sec-fetch-mode': 'navigate' } });
+    expect(response.statusCode).toBe(200);
+  });
+
   test('POST with missing Origin passes (non-browser clients are not CSRF-vulnerable)', async () => {
     const response = await app.inject({ method: 'POST', url: '/test' });
     expect(response.statusCode).toBe(200);
