@@ -2,8 +2,8 @@ import React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { usePanelResize } from '@/hooks/use-panel-resize';
 
-const pointer = (clientX: number) =>
-  ({ clientX, preventDefault: jest.fn() }) as unknown as React.PointerEvent;
+const pointer = (clientX: number, button = 0) =>
+  ({ clientX, button, preventDefault: jest.fn() }) as unknown as React.PointerEvent;
 const key = (k: string, shiftKey = false) =>
   ({ key: k, shiftKey, preventDefault: jest.fn() }) as unknown as React.KeyboardEvent;
 
@@ -18,16 +18,37 @@ describe('usePanelResize', () => {
   it('a start panel grows when the divider is dragged right', () => {
     const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'start' }));
     act(() => result.current.onPointerDown(pointer(300)));
-    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 350 })); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 350, buttons: 1 })); });
     expect(result.current.width).toBe(250);
     act(() => { document.dispatchEvent(new MouseEvent('pointerup')); });
     expect(result.current.isResizing).toBe(false);
   });
 
+  it.each([
+    ['the browser takes the pointer away', new MouseEvent('pointercancel')],
+    ['the pointer moves without a button, as after a menu that kept the end of the press', new MouseEvent('pointermove', { clientX: 380 })],
+  ])('the drag is over when %s', (_case, end) => {
+    const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'start', storageKey: 'width' }));
+    act(() => result.current.onPointerDown(pointer(300)));
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 350, buttons: 1 })); });
+    act(() => { document.dispatchEvent(end); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 390, buttons: 1 })); });
+    expect(result.current).toMatchObject({ width: 250, isResizing: false });
+    expect(document.body.style.cursor).toBe('');
+    expect(localStorage.getItem('width')).toBe('250');
+  });
+
+  it.each([1, 2])('a press with button %i starts no drag', (button) => {
+    const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'start' }));
+    act(() => result.current.onPointerDown(pointer(300, button)));
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 350, buttons: 4 })); });
+    expect(result.current).toMatchObject({ width: 200, isResizing: false });
+  });
+
   it('an end panel grows when the divider is dragged left', () => {
     const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'end' }));
     act(() => result.current.onPointerDown(pointer(500)));
-    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 460 })); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 460, buttons: 1 })); });
     expect(result.current.width).toBe(240);
     act(() => { document.dispatchEvent(new MouseEvent('pointerup')); });
   });
@@ -35,9 +56,9 @@ describe('usePanelResize', () => {
   it('clamps the width to [min, max]', () => {
     const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 150, max: 250, side: 'start' }));
     act(() => result.current.onPointerDown(pointer(0)));
-    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 5000 })); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 5000, buttons: 1 })); });
     expect(result.current.width).toBe(250);
-    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: -5000 })); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: -5000, buttons: 1 })); });
     expect(result.current.width).toBe(150);
     act(() => { document.dispatchEvent(new MouseEvent('pointerup')); });
   });
@@ -59,7 +80,7 @@ describe('usePanelResize', () => {
   it('works without a storageKey (no persistence)', () => {
     const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'start' }));
     act(() => result.current.onPointerDown(pointer(100)));
-    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 130 })); });
+    act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientX: 130, buttons: 1 })); });
     act(() => { document.dispatchEvent(new MouseEvent('pointerup')); });
     expect(result.current.width).toBe(230);
   });

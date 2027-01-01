@@ -52,12 +52,18 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
   }, [storageKey]);
 
   const onPointerDown = useCallback((event: React.PointerEvent) => {
+    // Another button opens a menu or scrolls, and its end may never arrive here.
+    if (event.button !== 0) return;
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = widthReference.current;
     setIsResizing(true);
 
     const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.buttons === 0) {
+        onUp();
+        return;
+      }
       const dx = moveEvent.clientX - startX;
       const delta = side === 'end' ? -dx : dx;
       setWidth(clamp(startWidth + delta, min, max));
@@ -66,6 +72,7 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
       setIsResizing(false);
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       persist(widthReference.current);
@@ -73,6 +80,7 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
 
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   }, [side, min, max, persist]);
