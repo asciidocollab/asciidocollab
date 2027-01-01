@@ -917,11 +917,17 @@ function withReplacements(document: object, text: string): string {
   return typeof replace === 'function' ? String(Reflect.apply(replace, document, [text])) : text;
 }
 
-/** The resolved header, for the line above the document and for the title of an exported file. */
+/** The authors in a row. An entry can take a name away and leave the author, who is then left out. */
+function authorsOf(document: LoadedDocument): string | undefined {
+  const names: readonly (string | undefined)[] | undefined = document.authors?.().map(({ name }) => name);
+  return names?.flatMap((name) => (name ? [withReplacements(document, name)] : [])).join(', ');
+}
+
+/** The header, for the line above the document and for the title of an exported file. Conversion leaves what the text sets last. */
 function detailsOf(document: LoadedDocument): RenderDocumentDetails {
   const details: RenderDocumentDetails = {
     title: readWhole(document, () => document.doctitle?.({ sanitize: true }))?.toString(),
-    author: readWhole(document, () => document.authors?.().map(({ name }) => withReplacements(document, name)).join(', ')),
+    author: readWhole(document, () => authorsOf(document)),
   };
   for (const name of ['revnumber', 'revdate', 'lang'] as const) {
     // The double of a test may have no attributes.
@@ -1063,6 +1069,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     });
     textAttributes.applyTo(asciidocDocument);
     const parseMs = performance.now() - parseStartedAt;
+    const details = detailsOf(asciidocDocument);
 
     // Collect source locations BEFORE conversion. Blocks that have no ID get a
     // synthetic one so we can inject data-source-line via a post-processing pass
@@ -1220,7 +1227,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       mathPresent,
       diagramsPresent,
       textLeftOut: leavesTextOut(asciidocDocument),
-      details: detailsOf(asciidocDocument),
+      details,
       timings,
     } satisfies RenderResult);
   } catch (error) {
