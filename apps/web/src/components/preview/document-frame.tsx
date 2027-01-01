@@ -70,13 +70,12 @@ export function DocumentFrame({ page, onPage, css, lang, children }: DocumentFra
   useEffect(() => {
     const view = page?.defaultView;
     if (!view) return;
-    const leave = () => onPage(null);
-    view.addEventListener('pagehide', leave);
-    for (const type of PASSED_EVENTS) view.addEventListener(type, passToApp);
-    return () => {
-      view.removeEventListener('pagehide', leave);
-      for (const type of PASSED_EVENTS) view.removeEventListener(type, passToApp);
-    };
+    // A signal ends the listening, as the window refuses every call once another page is in the frame.
+    const listening = new AbortController();
+    const { signal } = listening;
+    view.addEventListener('pagehide', () => onPage(null), { signal });
+    for (const type of PASSED_EVENTS) view.addEventListener(type, passToApp, { signal });
+    return () => listening.abort();
   }, [page, onPage]);
 
   // A drag that starts in the app, such as that of a divider, goes on above the page. The page would keep

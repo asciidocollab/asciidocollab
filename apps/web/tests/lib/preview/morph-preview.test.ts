@@ -497,6 +497,14 @@ describe('morphPreview', () => {
     editor.remove();
   });
 
+  it('does not take the keyboard to the preview for a link in a drawing that is gone', () => {
+    const { container } = mount('<p>one</p><svg><a href="#target" tabindex="0"></a></svg>');
+    container.querySelector<SVGAElement>('svg a')?.focus();
+    expect(container.contains(document.activeElement)).toBe(true);
+
+    expect(morphPreview(container, incomingFragment('<p>one</p>')).focusRestored).toBe(false);
+  });
+
   it('falls back to the preview itself when the focused element is gone from the new render', () => {
     const { container } = mount(`${paragraph(1, 'one')}<div class="paragraph" id="__src_main_3"><p><a href="#target">link</a></p></div>`);
     container.querySelector('a')?.focus();

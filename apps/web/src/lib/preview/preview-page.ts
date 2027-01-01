@@ -47,14 +47,14 @@ body { padding: 1rem; }
 }`;
 
 /**
- * Whether a frame holds the preview's page, complete and with its policy. Nothing of a document goes into any
+ * Whether a frame holds the preview's page, written by the app, complete and with its policy. Nothing of a document goes into any
  * other page.
  *
  * @param page - The document of the frame, or null when it cannot be reached.
  * @returns Whether a document may be shown in it.
  */
 export function isPreviewPage(page: Document | null | undefined): page is Document {
-  return page?.readyState === 'complete' && page.head.querySelector(POLICY_SELECTOR) !== null;
+  return page?.URL === 'about:srcdoc' && page.readyState === 'complete' && page.head.querySelector(POLICY_SELECTOR) !== null;
 }
 
 /**

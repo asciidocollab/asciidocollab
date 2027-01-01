@@ -57,4 +57,8 @@ describe('isSelectionDragClick', () => {
     selectInside(block);
     expect(isSelectionDragClick(block)).toBe(false);
   });
+
+  it('takes a click on the page itself for a plain click', () => {
+    expect(isSelectionDragClick(document)).toBe(false);
+  });
 });

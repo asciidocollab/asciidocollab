@@ -256,6 +256,17 @@ test.describe('the page of the preview', () => {
     await previewContent(page).getByText('the docs').hover();
   });
 
+  test('the document comes back, and the app stays, when another page was opened in the frame', async ({ page }) => {
+    await open(page);
+    await previewScroller(page).evaluate((root) => {
+      const view = root.ownerDocument.defaultView;
+      if (view !== null) view.location.href = 'http://127.0.0.1:4/';
+    });
+    await expect(previewContent(page)).toContainText('The last words.', { timeout: 20_000 });
+    await expect(editorContent(page)).toBeVisible();
+    await expectNoScriptRuns(page, 'after another page');
+  });
+
   test('it can be scrolled and clicked after a press in the app that opened a menu', async ({ page }) => {
     await open(page);
     await editorContent(page).click({ button: 'right' });

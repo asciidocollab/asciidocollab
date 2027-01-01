@@ -90,6 +90,7 @@ if (typeof HTMLIFrameElement !== 'undefined') {
       const page: Document | null = original?.get?.call(this) ?? null;
       if (page === null || this.srcdoc === '' || written.has(page)) return page;
       written.add(page);
+      Object.defineProperty(page, 'URL', { value: 'about:srcdoc' });
       page.documentElement.innerHTML = new DOMParser().parseFromString(this.srcdoc, 'text/html').documentElement.innerHTML;
       Object.defineProperty(page, 'readyState', { value: 'complete' });
       // jsdom has no layout: what a test gives its window for it, the window of the page has as well.

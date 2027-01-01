@@ -2,7 +2,9 @@ import { ASCIIDOCTOR_CSS, DARK_TOKENS_CSS, LIGHT_TOKENS_CSS, PRINT_CSS } from '@
 import { composeExportCss } from '@/lib/html-export/build-standalone-html';
 import { EMPTY_PREVIEW_PAGE, isPreviewPage, PREVIEW_SANDBOX, previewPageCss } from '@/lib/preview/preview-page';
 
-const parsed = () => new DOMParser().parseFromString(EMPTY_PREVIEW_PAGE, 'text/html');
+/** The preview's page, as a frame has it under an address. */
+const parsed = (address = 'about:srcdoc') =>
+  Object.defineProperty(new DOMParser().parseFromString(EMPTY_PREVIEW_PAGE, 'text/html'), 'URL', { value: address });
 
 describe('the page of the preview', () => {
   it('says before anything else what a document cannot do there', () => {
@@ -17,11 +19,12 @@ describe('the page of the preview', () => {
     expect(PREVIEW_SANDBOX).not.toMatch(/top-navigation|forms|modals|downloads/);
   });
 
-  it('is told from a page without the policy, one that is still loading, and none', () => {
+  it('is told from a page without the policy, one from an address, one that is still loading, and none', () => {
     const page = parsed();
     expect(isPreviewPage(page)).toBe(true);
     page.head.querySelector('[http-equiv]')?.remove();
     expect(isPreviewPage(page)).toBe(false);
+    expect(isPreviewPage(parsed('https://docs.example.test/page.html'))).toBe(false);
     const loading = parsed();
     Object.defineProperty(loading, 'readyState', { value: 'loading' });
     expect(isPreviewPage(loading)).toBe(false);

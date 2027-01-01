@@ -68,6 +68,23 @@ describe('a document on a page of its own', () => {
   });
 });
 
+describe('a page out of reach', () => {
+  it('makes way for the preview, and the app stays as it is', () => {
+    render(<Panel />);
+    const view = pages.at(-1)?.defaultView;
+    if (!view) throw new Error('The frame has no page.');
+    jest.spyOn(view, 'removeEventListener').mockImplementation(() => {
+      throw new DOMException('Blocked a frame from accessing a cross-origin frame.', 'SecurityError');
+    });
+    act(() => {
+      view.dispatchEvent(new Event('pagehide'));
+    });
+    expect(pages.at(-1)).toBeNull();
+    fireEvent.load(frame());
+    expect(inPreview().getByTestId('text')).toBeTruthy();
+  });
+});
+
 describe('the keys and presses in the page', () => {
   it('reach the listeners of the app, which can take a key for themselves', () => {
     render(<Panel />);
