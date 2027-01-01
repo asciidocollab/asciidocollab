@@ -1,3 +1,4 @@
+import { history, undo } from '@codemirror/commands';
 import { activeInlineFormats, inlineFormatAt, toggleInlineFormatChange, type InlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 import { asciidocState } from './helpers/asciidoc-test-language';
 
@@ -26,6 +27,8 @@ describe('activeInlineFormats', () => {
     ['highlight', 'some ##mar‸ked## text'],
     ['subscript', 'H~2‸~O'],
     ['superscript', 'E=mc^2‸^'],
+    ['subscript', 'H~~2‸~~O'],
+    ['subscript', 'x ~ H~2‸~O'],
   ] as const)('finds %s in %s', (format, source) => {
     expect(active(source)).toEqual([format]);
   });
@@ -106,8 +109,13 @@ describe('toggleInlineFormatChange', () => {
     expect(next.selection.main.head).toBe(7);
   });
 
+  test('removes both marks of a doubled subscript', () => {
+    expect(toggle('H~~‸2‸~~O', 'subscript')).toEqual({ doc: 'H2O', selected: '2' });
+  });
+
   test('removes a role-prefixed bold with its role, which would otherwise show as text', () => {
     expect(toggle('a [.role]*‸x‸* b', 'bold')).toEqual({ doc: 'a x b', selected: 'x' });
+    expect(toggle('a[.role]**‸x‸**b', 'bold')).toEqual({ doc: 'axb', selected: 'x' });
   });
 
   test('removes a highlight already written inside a role span, keeping the span', () => {
@@ -177,4 +185,61 @@ describe('a selection of a styled text with its marks', () => {
     expect(active('----\ncode\n----\n‸*bold*‸ text')).toContain('bold');
     expect(toggle('----\ncode\n----\n‸*bold*‸ text', 'bold').doc).toBe('----\ncode\n----\nbold text');
   });
+});
+
+describe('the words of a link, a cross-reference or a footnote', () => {
+  const PLACES = [
+    ['a link', 'link:x.html[a ', ' c]'],
+    ['a web address', 'https://a.org[a ', ' c]'],
+    ['an email link', 'mailto:me@a.org[a ', ' c,Subject]'],
+    ['a link with quoted words', 'link:x.html["a ', ', c",role=x]'],
+    ['a cross-reference macro', 'xref:a[a ', ' c]'],
+    ['a cross-reference', '<<a,a ', ' c>>'],
+    ['a footnote', 'Text.footnote:[a ', ' c]'],
+    ['a link in a style', '_see link:x.html[a ', ' c] now_'],
+    ['a link in a table cell', '|===\n|see link:x.html[a ', ' c]\n|==='],
+  ] as const;
+
+  test.each(PLACES)('a style in %s is found and removed', (_where, before, after) => {
+    for (const [format, mark] of [['bold', '*'], ['monospace', '`'], ['highlight', '#'], ['subscript', '~'], ['superscript', '^']] as const) {
+      expect(active(`${before}${mark}bo‸ld${mark}${after}`)).toContain(format);
+      expect(toggle(`${before}${mark}bo‸ld${mark}${after}`, format).doc).toBe(`${before}bold${after}`);
+    }
+  });
+
+  test('italic is found and removed there too', () => {
+    expect(active('link:x.html[a _bo‸ld_ c]')).toEqual(['italic']);
+    expect(toggle('link:x.html[a _bo‸ld_ c]', 'italic').doc).toBe('link:x.html[a bold c]');
+  });
+
+  test('a style that is the whole text is found, and one around the link as well', () => {
+    expect(active('https://a.org[*bo‸ld*]')).toEqual(['bold']);
+    expect(active('_see link:x.html[a *bo‸ld* c]_')).toEqual(['bold', 'italic']);
+  });
+
+  test('what the link does not show has no style', () => {
+    expect(active('link:x*y‸*z.html[words]')).toEqual([]);
+    expect(active('link:x.html[words,role=*b‸*]')).toEqual([]);
+  });
+
+  test('words without the style get it', () => {
+    expect(toggle('link:x.html[a ‸bold‸ c]', 'bold')).toEqual({ doc: 'link:x.html[a *bold* c]', selected: 'bold' });
+  });
+
+  test('no highlight is written at a role span in the words', () => {
+    const state = asciidocState('<<a,a [.role]#te‸xt# c>>');
+    expect(toggleInlineFormatChange(state, 'highlight')).toBeNull();
+  });
+});
+
+test.each([
+  ['bold', 'link:x.html[a *bo‸ld* c]'],
+  ['bold', 'link:x.html[a ‸bold‸ c]'],
+] as const)('one undo takes back a change of %s in %s', (format, source) => {
+  const state = asciidocState(source, history());
+  const change = toggleInlineFormatChange(state, format);
+  if (change === null) throw new Error('nothing changed');
+  let after = state.update(change).state;
+  undo({ state: after, dispatch: (transaction) => { after = transaction.state; } });
+  expect(after.doc.toString()).toBe(state.doc.toString());
 });

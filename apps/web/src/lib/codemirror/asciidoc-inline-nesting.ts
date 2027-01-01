@@ -89,6 +89,19 @@ export function footnoteTextRange(source: string): { from: number; to: number } 
 /** The inline nodes beside the formatting spans that hold text with markup of its own. */
 const LABEL_NODES = new Set(['InlineMacro', 'XrefLabel', 'Footnote']);
 
+/**
+ * Where the text lies in an inline node that can hold markup of its own: between the marks of a formatting span, or the
+ * words that a link, a cross-reference or a footnote shows.
+ *
+ * @param name - The node's name.
+ * @param source - The node as written.
+ * @returns The text's range in it, or `null` when the node shows no such text.
+ */
+export function inlineTextRange(name: string, source: string): { from: number; to: number } | null {
+  if (LABEL_NODES.has(name)) return name === 'Footnote' ? footnoteTextRange(source) : labelRange(name, source);
+  return spanTextRange(name, source);
+}
+
 /** The cells of a delimited-data table whose text holds inline markup; a literal cell's is verbatim. */
 const INLINE_DATA_CELLS = new Set([
   'DataCell', 'HeaderDataCell', 'HeaderStyleDataCell', 'StrongDataCell', 'EmphasisDataCell', 'MonospaceDataCell',
@@ -135,7 +148,7 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
 export function nestInlineMarkup(node: SyntaxNodeRef, input: Input, parserFor: (span: string) => Parser): NestedParse | null {
   if (SPAN_MARKS[node.name] === undefined && !LABEL_NODES.has(node.name)) return null;
   const span = input.read(node.from, node.to);
-  const range = node.name === 'Footnote' ? footnoteTextRange(span) : (spanTextRange(node.name, span) ?? labelRange(node.name, span));
+  const range = inlineTextRange(node.name, span);
   if (range === null || range.from >= range.to || !MARKUP_RE.test(span.slice(range.from, range.to))) return null;
   return { parser: parserFor(node.name), overlay: [{ from: node.from + range.from, to: node.from + range.to }] };
 }

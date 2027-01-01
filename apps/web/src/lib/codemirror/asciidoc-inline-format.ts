@@ -2,6 +2,7 @@ import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
 import { language } from '@codemirror/language';
 import type { Parser } from '@lezer/common';
+import { inlineTextRange } from './asciidoc-inline-nesting';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -82,6 +83,24 @@ const ROLE_SPAN_NODE = 'RoleSpan';
  */
 const INLINE_LEAD = 'x ';
 
+/** The styled text that the grammar found in `[from, to)` of `text`, with the marks it is written with. */
+function styleSpan(text: string, from: number, to: number, format: InlineFormat): InlineSpan {
+  const { mark, doubledNode } = FORMATS[format];
+  // A role in front of the marks (`[.role]*bold*`) is part of the span's opening markup.
+  if (text[from] === '[') {
+    const role = text.indexOf(']', from) + 1 - from;
+    const markerLength = text[from + role + 1] === mark && text[to - 2] === mark ? 2 : 1;
+    return { from, to, markerLength, openLength: role + markerLength };
+  }
+  const doubled = mark.repeat(2);
+  if (doubledNode) {
+    const isDoubled = to - from >= 4 && text.startsWith(doubled, from) && text.slice(to - 2, to) === doubled;
+    return { from, to, markerLength: isDoubled ? 2 : 1 };
+  }
+  const isDoubled = text[from - 1] === mark && text[to] === mark;
+  return isDoubled ? { from: from - 1, to: to + 1, markerLength: 2 } : { from, to, markerLength: 1 };
+}
+
 /**
  * The style spans of `line` containing `[lineFrom, lineTo]` (relative to `line`), shifted by `lineBase`, innermost
  * last, added to `found`. `nested` marks a style's content rather than a line, which is read as inline text.
@@ -97,42 +116,21 @@ function spansIn(
   const inner: Array<[number, number]> = [];
   parser.parse(text).iterate({
     enter(node) {
-      if (node.name === ROLE_SPAN_NODE) {
-        const open = text.indexOf(']', node.from) + 1;
-        const markerLength = text[open + 1] === '#' && text[node.to - 2] === '#' ? 2 : 1;
-        if (open > 0 && open + markerLength <= from && to <= node.to - markerLength) {
-          inner.push([open + markerLength, node.to - markerLength]);
-        }
-        return;
-      }
       const format = FORMAT_OF_NODE[node.name];
-      if (format === undefined) return;
-      const { mark, doubledNode } = FORMATS[format];
-      let start = node.from;
-      let end = node.to;
-      let markerLength = 1;
-      // A role in front of the marks (`[.role]*bold*`) is part of the span's opening markup.
-      const role = text[start] === '[' ? text.indexOf(']', start) + 1 - start : 0;
-      if (role > 0) {
-        markerLength = text[start + role + 1] === mark && text[end - 2] === mark ? 2 : 1;
-        const coversSpan = from === start && to === end;
-        if (!coversSpan && (start + role + markerLength > from || to > end - markerLength)) return;
-        found.set(format, { from: base + start, to: base + end, markerLength, openLength: role + markerLength });
-        inner.push([start + role + markerLength, end - markerLength]);
+      if (format === undefined) {
+        // The words of a role span, a link, a cross-reference or a footnote hold styles of their own.
+        const words = inlineTextRange(node.name, text.slice(node.from, node.to));
+        if (words !== null && node.from + words.from <= from && to <= node.from + words.to) inner.push([node.from + words.from, node.from + words.to]);
         return;
       }
-      if (doubledNode && text.startsWith(mark.repeat(2), start) && end - start >= 4 && text.slice(end - 2, end) === mark.repeat(2)) {
-        markerLength = 2;
-      } else if (!doubledNode && text[start - 1] === mark && text[end] === mark) {
-        start -= 1;
-        end += 1;
-        markerLength = 2;
-      }
+      const span = styleSpan(text, node.from, node.to, format);
+      const contentFrom = span.from + (span.openLength ?? span.markerLength);
+      const contentTo = span.to - span.markerLength;
       // Inside means within the marks, or a selection of exactly the styled text marks included.
-      const covered = from === start && to === end;
-      if (!covered && (start + markerLength > from || to > end - markerLength)) return;
-      found.set(format, { from: base + start, to: base + end, markerLength });
-      inner.push([start + markerLength, end - markerLength]);
+      const isCovered = from === span.from && to === span.to;
+      if (!isCovered && (contentFrom > from || to > contentTo)) return;
+      found.set(format, { ...span, from: base + span.from, to: base + span.to });
+      inner.push([contentFrom, contentTo]);
     },
   });
   // A style written inside another is one opaque token to the grammar, so its content is read again on its own.
@@ -153,16 +151,13 @@ function meetsRoleSpan(parser: Parser, line: string, lineFrom: number, lineTo: n
   parser.parse(text).iterate({
     enter(node) {
       if (met) return false;
-      const isRoleSpan = node.name === ROLE_SPAN_NODE;
-      if (!isRoleSpan && FORMAT_OF_NODE[node.name] === undefined) return;
-      if (from > node.to || to < node.from) return;
-      if (isRoleSpan) {
+      const range = inlineTextRange(node.name, text.slice(node.from, node.to));
+      if (range === null || from > node.to || to < node.from) return;
+      if (node.name === ROLE_SPAN_NODE) {
         met = true;
         return false;
       }
-      // Inside the marks, past a role in front of them (`[.role]*bold*`).
-      const open = text[node.from] === '[' ? text.indexOf(']', node.from) + 1 : node.from;
-      inner.push([open + 1, node.to - 1]);
+      inner.push([node.from + range.from, node.from + range.to]);
     },
   });
   return met || inner.some(([start, end]) => end > start && meetsRoleSpan(parser, text.slice(start, end), from - start, to - start, true));
