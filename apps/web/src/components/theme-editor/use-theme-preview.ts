@@ -25,6 +25,7 @@ import type {
   RenderError,
 } from '@asciidocollab/asciidoc-pdf';
 import { judgeName, readThemeSource, resolveThemeChain, type ThemeChain } from '@asciidocollab/shared/theme';
+import { askUntilAnswered } from '@/lib/ask-until-answered';
 import { usePdfPreview } from '@/hooks/use-pdf-preview';
 import { useReferencedAssets } from '@/hooks/use-referenced-assets';
 import type { ProjectAssetCache } from '@/hooks/use-project-asset-cache';
@@ -264,13 +265,15 @@ interface ThemeResources {
 /**
  * Warn about files the theme needs that are not in the sample, once it is known that they do not come.
  *
- * A file on its way is not mentioned: telling a member to take out a font that is there would harm the theme.
+ * A file on its way is not mentioned: telling a member to take out a font that is there would harm the theme. Nor is any
+ * other until the files of the project are known, since only they tell a missing file from one that failed to load.
  *
  * @param resources - The files, and what is known of them.
  * @param fonts - The fonts among them that the PDF needs.
  * @returns One warning per missing file, in path order.
  */
 function unresolvedThemeResources({ referenced, available, isAnswered, projectPaths }: ThemeResources, fonts: NeededFonts): RenderDiagnostic[] {
+  if (projectPaths === undefined) return [];
   // Only what is referenced is ever asked for: a path that leads out of the project gets no answer.
   const asked = new Set(referenced);
   const needed = new Set([...referenced.filter((path) => !isFontPath(path)), ...fonts.paths]);
@@ -279,8 +282,7 @@ function unresolvedThemeResources({ referenced, available, isAnswered, projectPa
     .toSorted()
     .map((resource): RenderDiagnostic => {
       const isFont = isFontPath(resource);
-      // Without the list of files, a failed download does not tell that there is no such file.
-      const isAbsent = projectPaths !== undefined && !projectPaths.has(resource);
+      const isAbsent = !projectPaths.has(resource);
       const problem = isAbsent ? 'is named by this theme but is not in the project at that path' : 'could not be loaded from the project';
       const effect = isFont && fonts.stopsPdf ? 'The PDF cannot be made without it.' : 'The sample is made without it.';
       const remedy = isFont && fonts.stopsPdf ? 'Add the file there, or take the font out of the theme.' : 'Add the file there to see it applied.';
@@ -335,10 +337,6 @@ export function unavailableCalloutGlyphs(chain: ThemeChain): RenderDiagnostic[] 
     },
   ];
 }
-
-/** How long to wait before a theme that did not arrive is asked for again. It doubles each time, up to the longest. */
-const FIRST_RETRY_MS = 2000;
-const LONGEST_RETRY_MS = 60_000;
 
 /**
  * Render the built-in sample document under the theme currently being edited.
@@ -399,22 +397,13 @@ export function useThemePreview(
   const projectPaths = themeFiles?.projectPaths;
   const whenListed = themeFiles?.whenAuxiliaryFilesLoaded;
   useEffect(() => {
-    if (!isEnabled || missingKey === '' || loadThemeParents === undefined || whenListed === undefined) return;
-    let isOver = false;
-    let wait = FIRST_RETRY_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = async (): Promise<void> => {
+    if (!isEnabled || loadThemeParents === undefined || whenListed === undefined) return;
+    // The list of files is asked for again too when it could not be read: nothing is said of a missing font without it.
+    if (missingKey === '' && projectPaths !== undefined) return;
+    return askUntilAnswered(async () => {
       const unread = await loadThemeParents(themePath, renderedText);
-      const isListed = (await whenListed()) !== undefined;
-      if (isOver || (isListed && unread.length === 0)) return;
-      timer = setTimeout(() => void ask(), wait);
-      wait = Math.min(wait * 2, LONGEST_RETRY_MS);
-    };
-    void ask();
-    return () => {
-      isOver = true;
-      clearTimeout(timer);
-    };
+      if ((await whenListed()) === undefined || unread.length > 0) throw new Error('The files of the theme are not there yet.');
+    }, () => {});
     // `renderedText` is left out: another text matters only when it extends something else.
   }, [isEnabled, missingKey, themePath, loadThemeParents, whenListed, projectPaths, themeFilesVersion]);
 

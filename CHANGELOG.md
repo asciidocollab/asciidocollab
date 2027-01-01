@@ -161,3 +161,5 @@ The preview differs from that of an older source build:
 - The Heading buttons leave the lines that open and close a block (`====`, `----`, `|===`) as they are. *Heading 4* and
   *Heading 5* on an empty line write a title to type over, because `====` alone opens an example block.
 - Bold and the other style buttons find and remove a style in the words of a link, a cross-reference or a footnote.
+- The theme editor warns of a font only once it knows the files of the project. Before, it could first say that a font
+  could not be loaded when the project does not have it.

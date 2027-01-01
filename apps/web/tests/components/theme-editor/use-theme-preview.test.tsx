@@ -424,6 +424,19 @@ describe('useThemePreview — themes it extends', () => {
     }
   });
 
+  it('asks for that list again for a theme that extends no other, as no font can be said to be missing without it', async () => {
+    jest.useFakeTimers();
+    try {
+      const whenAuxiliaryFilesLoaded = jest.fn(async (): Promise<readonly string[] | undefined> => undefined);
+      const { unmount } = renderSample({ ...themeFiles({}), projectPaths: undefined, whenAuxiliaryFilesLoaded }, 'page: {}\n');
+      await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(whenAuxiliaryFilesLoaded).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('asks for the list of files again when that could not be read', async () => {
     jest.useFakeTimers();
     try {
@@ -521,11 +534,20 @@ describe('useThemePreview — a font that is in the project', () => {
     expect(warningsWhen(true)).toEqual(['brand.ttf could not be loaded from the project. The PDF cannot be made without it. Reload the page to try again.']);
   });
 
-  it('is not called absent while the files of the project are not known', () => {
+  it('is not mentioned until the files of the project are known, whatever came of asking for it', () => {
     const { cache } = cacheWith([]);
-    const files = { ...themeFiles({}), projectPaths: undefined };
-    const { result } = renderHook(() => useThemePreview('font:\n  catalog:\n    Brand: brand.ttf\n', true, [], undefined, 'house-theme.yml', cache, files));
-    expect(result.current.diagnostics.map(({ message }) => message)).toEqual([expect.stringContaining('could not be loaded from the project')]);
+    const unknown: ProjectAuxiliaryTextCache = { ...themeFiles({}), projectPaths: undefined };
+    const { result, rerender } = renderHook(
+      ({ files }: { files: ProjectAuxiliaryTextCache }) =>
+        useThemePreview('font:\n  catalog:\n    Brand: brand.ttf\n    Other: ../other.ttf\n', true, [], undefined, 'house-theme.yml', cache, files),
+      { initialProps: { files: unknown } },
+    );
+    expect(result.current.diagnostics).toEqual([]);
+    rerender({ files: { ...unknown, projectPaths: ['brand.ttf'] } });
+    expect(result.current.diagnostics.map(({ message }) => message)).toEqual([
+      expect.stringContaining('../other.ttf is named by this theme but is not in the project'),
+      expect.stringContaining('brand.ttf could not be loaded from the project'),
+    ]);
   });
 
   it('is reported when its path leads out of the project, though nobody asks for it', () => {
