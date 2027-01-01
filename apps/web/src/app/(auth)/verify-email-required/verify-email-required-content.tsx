@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -35,28 +35,27 @@ export function VerifyEmailRequiredContent({ agentAuthorization }: VerifyEmailRe
   const [touched, setTouched] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
 
   const validation = addressSchema.safeParse(email);
   const problem = touched && !validation.success ? z.flattenError(validation.error).formErrors[0] : null;
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
     if (!validation.success) return;
 
     setSentTo(null);
     setFailed(false);
-    startTransition(async () => {
-      try {
-        await adminApi.resendVerification(email);
-        // What comes after an await is a transition only when it says so. Then the answer and the button
-        // that can be pressed again appear together.
-        startTransition(() => setSentTo(email));
-      } catch {
-        startTransition(() => setFailed(true));
-      }
-    });
+    setIsSending(true);
+    try {
+      await adminApi.resendVerification(email);
+      setSentTo(email);
+    } catch {
+      setFailed(true);
+    } finally {
+      setIsSending(false);
+    }
   }
 
   return (
@@ -96,10 +95,10 @@ export function VerifyEmailRequiredContent({ agentAuthorization }: VerifyEmailRe
             <Button
               type="submit"
               layout="fill"
-              busy={isPending}
+              busy={isSending}
               disabledReason={!validation.success && "Enter your email address first"}
             >
-              {isPending ? "Sending…" : "Send a new link"}
+              {isSending ? "Sending…" : "Send a new link"}
             </Button>
           </div>
         </form>
