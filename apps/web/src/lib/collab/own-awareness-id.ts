@@ -44,16 +44,19 @@ export interface MovableAwareness {
   off(event: 'update', handler: (changes: AwarenessChanges, origin: unknown) => void): void;
 }
 
+/** A message from the server, the document in step with it again, or the connection closed. */
+export type AwarenessIdEvent = 'stateless' | 'synced' | 'close';
+
 /** The provider events this module listens to. */
 export interface AwarenessIdEvents {
   /**
    * Subscribes to a provider event.
    *
-   * @param event - `stateless` (a message from the server) or `synced` (the document is in step again).
+   * @param event - The event to listen for.
    * @param handler - Called with the event payload.
    * @returns Anything; ignored.
    */
-  on(event: 'stateless' | 'synced', handler: (payload?: unknown) => void): unknown;
+  on(event: AwarenessIdEvent, handler: (payload?: unknown) => void): unknown;
   /**
    * Unsubscribes a handler.
    *
@@ -61,7 +64,7 @@ export interface AwarenessIdEvents {
    * @param handler - The handler to remove.
    * @returns Anything; ignored.
    */
-  off(event: 'stateless' | 'synced', handler: (payload?: unknown) => void): unknown;
+  off(event: AwarenessIdEvent, handler: (payload?: unknown) => void): unknown;
 }
 
 /** The origin of the removal of the state left under an id this client moved away from. */
@@ -103,7 +106,9 @@ function sendEmptyState(awareness: Awareness, clientId: number): void {
  *
  * It also republishes the state each time the document is in step with the server again: the server
  * keeps the last clock it saw from this client, so a state resent unchanged after a reconnect would be
- * ignored, and peers would not see this client until its next change.
+ * ignored, and peers would not see this client until its next change. The other way round it is the same:
+ * the provider drops the peers when the connection closes but keeps their last clocks, so the states the
+ * server sends on reconnecting would be ignored. Those clocks are forgotten with the peers.
  *
  * @param document - The Yjs document whose client id the awareness follows.
  * @param awareness - The provider's awareness.
@@ -153,6 +158,12 @@ export function keepOwnAwarenessId(document: Y.Doc, awareness: MovableAwareness,
   const onSynced = (): void => {
     if (own !== null) awareness.setLocalState({ ...own });
   };
+  const onClose = (): void => {
+    if (!(awareness instanceof Awareness)) return;
+    for (const clientId of awareness.meta.keys()) {
+      if (!awareness.getStates().has(clientId) && clientId !== awareness.clientID) awareness.meta.delete(clientId);
+    }
+  };
   const onTransactionCleanup = (): void => {
     if (document.clientID !== awareness.clientID) moveTo(document.clientID);
   };
@@ -160,11 +171,13 @@ export function keepOwnAwarenessId(document: Y.Doc, awareness: MovableAwareness,
   awareness.on('update', onUpdate);
   provider.on('stateless', onStateless);
   provider.on('synced', onSynced);
+  provider.on('close', onClose);
   document.on('afterTransactionCleanup', onTransactionCleanup);
   return () => {
     awareness.off('update', onUpdate);
     provider.off('stateless', onStateless);
     provider.off('synced', onSynced);
+    provider.off('close', onClose);
     document.off('afterTransactionCleanup', onTransactionCleanup);
   };
 }

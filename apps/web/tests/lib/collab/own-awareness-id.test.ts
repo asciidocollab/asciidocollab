@@ -1,10 +1,10 @@
 import * as Y from 'yjs';
-import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { awarenessIdTakenMessage } from '@asciidocollab/shared';
-import { keepOwnAwarenessId, type AwarenessIdEvents } from '@/lib/collab/own-awareness-id';
+import { keepOwnAwarenessId, type AwarenessIdEvent, type AwarenessIdEvents } from '@/lib/collab/own-awareness-id';
 
 /** A provider that emits what the test tells it to. */
-function fakeProvider(): AwarenessIdEvents & { emit(event: 'stateless' | 'synced', payload?: unknown): void } {
+function fakeProvider(): AwarenessIdEvents & { emit(event: AwarenessIdEvent, payload?: unknown): void } {
   const handlers = new Map<string, Set<(payload?: unknown) => void>>();
   return {
     on(event, handler) {
@@ -165,6 +165,22 @@ describe('keepOwnAwarenessId', () => {
     provider.emit('synced', { state: true });
 
     expect(changes).toEqual([[awareness.clientID]]);
+  });
+
+  test('sees its peers at once when it connects again, at the clock they had', () => {
+    const bob = { user: { userId: 'u-bob', name: 'Bob' } };
+    peer.setLocalState(bob);
+    const snapshot = (): Uint8Array => encodeAwarenessUpdate(peer, [peer.clientID]);
+    applyAwarenessUpdate(awareness, snapshot(), 'remote');
+    expect(awareness.getStates().get(peer.clientID)).toEqual(bob);
+
+    // The provider does this before it says that the connection closed.
+    removeAwarenessStates(awareness, [peer.clientID], 'remote');
+    provider.emit('close', { event: { code: 1006, reason: '' } });
+    expect(awareness.getLocalState()).toEqual(ada);
+    applyAwarenessUpdate(awareness, snapshot(), 'remote');
+
+    expect(awareness.getStates().get(peer.clientID)).toEqual(bob);
   });
 
   test('publishes nothing on a sync while it has no state', () => {
