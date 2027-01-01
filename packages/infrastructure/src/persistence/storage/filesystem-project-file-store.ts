@@ -259,7 +259,7 @@ export class FilesystemProjectFileStore implements ProjectFileStore {
     if (!(await isThere(projectDirectory))) return null;
     const directory = path.join(this.storageRoot, PROJECTS_SET_ASIDE_DIRECTORY);
     await mkdir(directory, { recursive: true });
-    const absAside = path.join(directory, `${projectId.value}.${randomUUID()}`);
+    const absAside = pathWithin(directory, `${projectId.value}.${randomUUID()}`);
     await rename(projectDirectory, absAside);
     return this.projectSetAside(projectId, absAside);
   }
