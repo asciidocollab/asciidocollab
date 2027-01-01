@@ -3,6 +3,8 @@ import * as Y from 'yjs';
 import {
   AgentGrantId,
   ApplyAnchoredEditsUseCase,
+  FileNodeId,
+  FilePath,
   ProjectId,
   ReadVersionedDocumentUseCase,
   RecordRevisionUseCase,
@@ -16,6 +18,7 @@ import pino from 'pino';
 import { randomSequence } from '../../../../packages/domain/tests/text/random-sequence';
 import { AwarenessAgentPresencePublisher } from '../../src/agent-presence';
 import { RevisionRecorderExtension } from '../../src/extensions/revision-recorder';
+import { fileStays } from '../helpers/file-stays';
 import { YjsLiveDocumentGateway } from '../../src/yjs-live-document-gateway';
 
 /** @file Random interleavings of people typing and agents editing one document: nothing a person typed is ever lost. */
@@ -144,7 +147,7 @@ async function run(seed: number) {
     extensions: [load, new RevisionRecorderExtension({ recordRevision: new RecordRevisionUseCase(journal, clock), logger })],
   });
   const states = { load: async () => null, save: async () => undefined, delete: async () => undefined, deleteAllForProject: async () => undefined };
-  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, states);
+  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, states, fileStays());
   // Between any two steps of an edit people may go on typing, as while a dormant document loads.
   const busy: LiveDocumentGateway = {
     exclusive: (document, work) => gateway.exclusive(document, work),
@@ -153,6 +156,10 @@ async function run(seed: number) {
     transact: async (document, attribution, work) => {
       if (attribution !== null || random() < 0.3) everyoneTypes();
       return gateway.transact(document, attribution, work);
+    },
+    transactAt: async (document, attribution, file, deadline, work) => {
+      everyoneTypes();
+      return gateway.transactAt(document, attribution, file, deadline, work);
     },
   };
   const live = { journal, gateway: busy, clock, claims: new InMemoryRegionClaimStore(), publisher: new AwarenessAgentPresencePublisher(() => collab.hocuspocus) };
@@ -241,7 +248,8 @@ async function run(seed: number) {
     const watched: LiveDocumentGateway = {
       exclusive: (document, work) => gateway.exclusive(document, work),
       isLoaded: (document) => gateway.isLoaded(document),
-    people: (document) => gateway.people(document),
+      people: (document) => gateway.people(document),
+      transactAt: gateway.transactAt.bind(gateway),
       transact: (document, attribution, work) =>
         gateway.transact(document, attribution, (now) => {
           seenAtRead = { content: text.toString(), batch: batchOf(random, text, count.batches) };
@@ -264,6 +272,7 @@ async function run(seed: number) {
       const seen = landings.length;
       const request: ApplyAnchoredEditsRequest = {
         document: DOCUMENT,
+        file: { id: FileNodeId.create('22222222-e29b-41d4-a716-446655440222'), path: FilePath.create('/guide.adoc') },
         baseVersion: version,
         mode: random() < 0.5 ? 'atomic' : 'partial',
         deletionThreshold: null,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  CreateFileUseCase, DomainError, FileNode, FileNodeId, FileNodeNotFoundError, FileNodeType, FilePath, MimeType, MoveFileUseCase,
+  CreateFileUseCase, DeleteFileUseCase, DomainError, FileNode, FileNodeId, FileNodeNotFoundError, FileNodeType, FilePath, MimeType, MoveFileUseCase,
   ProjectId, ProjectMember, RenameFileUseCase, Role, UploadAssetUseCase, UserId, type Result,
 } from '../../../src';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
@@ -27,6 +27,11 @@ class BusyFileNodes extends InMemoryFileNodeRepository {
   override async add(...values: Parameters<InMemoryFileNodeRepository['add']>) {
     await this.happen();
     return super.add(...values);
+  }
+
+  override async deleteWithFiles(...values: Parameters<InMemoryFileNodeRepository['deleteWithFiles']>) {
+    await this.happen();
+    return super.deleteWithFiles(...values);
   }
 
   override async relocate(...values: Parameters<InMemoryFileNodeRepository['relocate']>) {
@@ -81,6 +86,7 @@ async function setUp() {
     move: (folderPath?: FilePath) =>
       new MoveFileUseCase(members, fileNodes, fileStore, audit)
         .execute(USER, PROJECT, outside.id, notes.id, undefined, 'new.adoc', folderPath && { node: OUTSIDE, folder: folderPath }),
+    remove: (path?: FilePath) => new DeleteFileUseCase(members, fileNodes, documents, audit, fileStore).execute(USER, draft.id, PROJECT, undefined, path),
     rename: (path?: FilePath) => rename.execute(USER, draft.id, 'new.adoc', PROJECT, undefined, path),
   };
 }
@@ -101,6 +107,7 @@ describe.each<[string, Change, readonly string[]]>([
   ['a new file', (world, isBound) => world.create(isBound ? NOTES : undefined), ['/outside.adoc', '/private/draft.adoc', '/private/new.adoc']],
   ['an upload', (world, isBound) => world.upload(isBound ? NOTES : undefined), ['/outside.adoc', '/private/draft.adoc', '/private/new.adoc']],
   ['a move', (world, isBound) => world.move(isBound ? NOTES : undefined), ['/private/draft.adoc', '/private/new.adoc']],
+  ['a deletion', (world, isBound) => world.remove(isBound ? DRAFT : undefined), ['/outside.adoc']],
   ['a rename', (world, isBound) => world.rename(isBound ? DRAFT : undefined), ['/outside.adoc', '/private/new.adoc']],
 ])('%s whose folder is renamed at the last moment', (_what, change, followed) => {
   it('is not made when it was meant for the old path alone', async () => {
@@ -122,4 +129,13 @@ describe.each<[string, Change, readonly string[]]>([
 
     expect(await places(world)).toEqual({ files: followed, stored: followed });
   });
+});
+
+it.each(['a deletion', 'a rename'])('%s is refused for a file that is elsewhere from the start', async (what) => {
+  const world = await setUp();
+  const change = what === 'a deletion' ? world.remove : world.rename;
+  const result = await change(OUTSIDE);
+  expect(result.success ? null : result.error).toBeInstanceOf(FileNodeNotFoundError);
+  const untouched = ['/notes/draft.adoc', '/outside.adoc'];
+  expect(await places(world)).toEqual({ files: untouched, stored: untouched });
 });

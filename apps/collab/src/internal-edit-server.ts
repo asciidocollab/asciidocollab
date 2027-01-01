@@ -4,9 +4,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Logger } from 'pino';
-import { ProjectId, YjsStateId } from '@asciidocollab/domain';
+import { CollaborativeDocumentUnavailableError, ProjectId, YjsStateId } from '@asciidocollab/domain';
 import type {
-  CollaborativeDocumentUnavailableError,
   ListActiveAgentsUseCase,
   ReadVersionedDocumentUseCase,
   RegexEngine,
@@ -329,6 +328,12 @@ export function parseAgentActivityBody(raw: string): AgentActivityRequest | null
   return { projectId };
 }
 
+/** Says that a change failed. One that did not begin may be asked for again; of any other nobody knows what it did. */
+function answerFailure(response: ServerResponse, error: unknown, problem: string): void {
+  const [status, reason] = error instanceof CollaborativeDocumentUnavailableError ? [503, 'unavailable'] : [500, problem];
+  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: reason }));
+}
+
 /** Ends the sessions of the project a request names, and answers how many that were. */
 async function answerClosing(
   operation: string,
@@ -541,7 +546,7 @@ export function createApplyEditsRequestHandler(
         response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
       } catch (error) {
         deps.logger.error({ err: error, path }, 'live edit endpoint failed');
-        response.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'live edit endpoint failed' }));
+        answerFailure(response, error, 'live edit endpoint failed');
       }
       return;
     }
@@ -584,7 +589,7 @@ export function createApplyEditsRequestHandler(
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
       } catch (error) {
         deps.logger.error({ err: error }, 'apply-full-content failed');
-        response.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'apply-full-content failed' }));
+        answerFailure(response, error, 'apply-full-content failed');
       }
       return;
     }
@@ -600,7 +605,7 @@ export function createApplyEditsRequestHandler(
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ applied }));
       } catch (error) {
         deps.logger.error({ err: error }, 'apply-structured-replacement failed');
-        response.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'apply-structured-replacement failed' }));
+        answerFailure(response, error, 'apply-structured-replacement failed');
       }
       return;
     }
@@ -617,7 +622,7 @@ export function createApplyEditsRequestHandler(
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
     } catch (error) {
       deps.logger.error({ err: error }, 'apply-edits failed');
-      response.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'apply-edits failed' }));
+      answerFailure(response, error, 'apply-edits failed');
     }
   };
 }

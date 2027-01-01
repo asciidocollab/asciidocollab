@@ -142,6 +142,7 @@ describe('the presence endpoints', () => {
       const read = await version();
       await world.post(APPLY_ANCHORED_EDITS_PATH, {
         ...DOCUMENT,
+        file: { id: fileNodeId, path: '/guide.adoc' },
         baseVersion: read,
         mode: 'atomic',
         attribution: { userId, grantId, agentName: 'Claude' },

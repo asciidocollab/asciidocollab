@@ -1,5 +1,5 @@
 import type { UserId } from '../../value-objects/ids/user-id';
-import type { ChangeAttribution, FollowingRange, LiveDocumentKey } from '../storage/collaborative-document-service';
+import type { ChangeAttribution, FileAtPath, FollowingRange, LiveDocumentKey } from '../storage/collaborative-document-service';
 
 /** A range of a live text, in character offsets. */
 export interface LiveRange {
@@ -82,9 +82,31 @@ export interface LiveDocumentGateway {
    * @param work - The work on the text. It decides before it replaces: a throw after a replace leaves
    *   the replaces made so far applied, as one change.
    * @returns What the work returns.
-   * @throws {Error} When the document cannot be loaded, or whatever the work throws.
+   * @throws {CollaborativeDocumentUnavailableError} When the document cannot be loaded; the work did not begin.
+   * @throws {Error} Whatever the work throws, or a failure after it.
    */
   transact<T>(document: LiveDocumentKey, attribution: ChangeAttribution | null, work: (live: LiveTextDocument) => T): Promise<T>;
+
+  /**
+   * Like `transact`, for a change that is only allowed while the document's file is at a path. Nobody moves, renames
+   * or deletes the file while the work runs.
+   *
+   * @param document - The live document; loaded when nobody has it open.
+   * @param attribution - Who the replaces are attributed to.
+   * @param file - The file and where it has to be.
+   * @param deadline - Until when to wait for a move of the file under way.
+   * @param work - The work on the text, as for `transact`.
+   * @returns What the work returns; null, without running it, when the file is elsewhere or gone.
+   * @throws {CollaborativeDocumentUnavailableError} As `transact`; also when the move did not end in time.
+   * @throws {Error} Whatever the work throws, or a storage failure after it.
+   */
+  transactAt<T>(
+    document: LiveDocumentKey,
+    attribution: ChangeAttribution,
+    file: FileAtPath,
+    deadline: Date,
+    work: (live: LiveTextDocument) => T,
+  ): Promise<{ readonly value: T } | null>;
 
   /**
    * Tells whether the document is loaded now (someone has it open, or work is running on it).

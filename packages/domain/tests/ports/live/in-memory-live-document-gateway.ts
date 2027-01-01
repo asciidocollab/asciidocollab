@@ -1,5 +1,5 @@
 import type { LiveDocumentGateway, LivePerson, LiveRange, LiveTextDocument } from '../../../src/ports/live/live-document-gateway';
-import type { ChangeAttribution, LiveDocumentKey } from '../../../src/ports/storage/collaborative-document-service';
+import type { ChangeAttribution, FileAtPath, LiveDocumentKey } from '../../../src/ports/storage/collaborative-document-service';
 
 interface LiveText {
   text: string;
@@ -41,6 +41,8 @@ export class InMemoryLiveDocumentGateway implements LiveDocumentGateway {
   private nextAnchor = 1;
   /** Who has which document open. */
   private readonly present = new Map<string, readonly LivePerson[]>();
+  /** Files that are not where anyone expects them any more, by id. */
+  readonly movedFiles = new Set<string>();
   /** Every change made, in order. */
   readonly changes: RecordedChange[] = [];
   /** Runs at the start of every transaction, as a person typing just then would; null for none. */
@@ -131,6 +133,17 @@ export class InMemoryLiveDocumentGateway implements LiveDocumentGateway {
     } finally {
       if (replaces > 0) this.changes.push({ document: keyOf(document), attribution, replaces });
     }
+  }
+
+  async transactAt<T>(
+    document: LiveDocumentKey,
+    attribution: ChangeAttribution,
+    file: FileAtPath,
+    _deadline: Date,
+    work: (live: LiveTextDocument) => T,
+  ): Promise<{ readonly value: T } | null> {
+    if (this.movedFiles.has(file.id.value)) return null;
+    return { value: await this.transact(document, attribution, work) };
   }
 
   async isLoaded(document: LiveDocumentKey): Promise<boolean> {

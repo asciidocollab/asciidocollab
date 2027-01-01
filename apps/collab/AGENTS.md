@@ -100,6 +100,11 @@ neither a state nor a file (`text_missing`), and the page asks again. There is n
 that the text never comes back. A connection refused
 because its document is gone is logged at info.
 
+**A change that is allowed at one path only**, such as an agent's edit, goes through
+`LiveDocumentGateway.transactAt`: it holds the file's row while the change is made, and makes none when the file is
+elsewhere. Load the room before the row is held, because loading queries the database. What fails before the change began
+is a `CollaborativeDocumentUnavailableError` and answered with 503, which promises the API that nothing was changed.
+
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`
 in it shifts every offset behind it. Text that enters a document goes through `seedFromFile` or
 `withUnixLineEndings`, and text that leaves it for a file or the API through `PersistenceExtension.fileText`. That puts

@@ -326,6 +326,7 @@ export class EditAgentFile {
     const forApproval = heldForApproval || needsApproval;
     const answer = await collaboration.applyAnchoredEdits({
       document: { projectId: input.projectId, yjsStateId: target.document.yjsStateId },
+      file: { id: target.file.id, path: target.file.path },
       baseVersion: input.baseVersion,
       mode: input.mode,
       deletionThreshold: { percent: policy.deletionThresholdPercent, chars: policy.deletionThresholdChars },
@@ -397,6 +398,9 @@ export class EditAgentFile {
     switch (result.kind) {
       case 'too_old': {
         return { success: false, error: new StaleVersionError(result.version) };
+      }
+      case 'moved': {
+        return notFound();
       }
       case 'overlapping': {
         return { success: false, error: new ValidationError(`Changes ${result.indexes.join(' and ')} reach into the same text`) };

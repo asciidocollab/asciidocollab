@@ -13,7 +13,8 @@ import {
   type SearchQuery,
   type ReplaceSelection,
 } from '@asciidocollab/domain';
-import { carryOver, holdsChange, moveEdits, textVersion, type VersionedEditsOutcome, type VersionedTextEdits } from '@asciidocollab/domain';
+import { CollaborativeDocumentUnavailableError, carryOver, holdsChange, moveEdits, textVersion } from '@asciidocollab/domain';
+import type { VersionedEditsOutcome, VersionedTextEdits } from '@asciidocollab/domain';
 import { rememberFileBytes } from './file-digest.js';
 import { rememberLineEnding } from './line-endings.js';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
@@ -163,14 +164,16 @@ const OPEN_WITHIN_MS = 2500;
  * Opens a room for a change, unless that took so long that the API may have given up: a change it reported as
  * failed must not be made all the same. Opening a document nobody has opened before waits for a rename under way.
  *
- * @throws {Error} When it took too long, with nothing changed; or when the room can not be opened.
+ * @throws {CollaborativeDocumentUnavailableError} When it took too long or the room can not be opened; nothing is changed.
  */
 async function openInTime(hocuspocus: Pick<Hocuspocus, 'openDirectConnection'>, roomName: string) {
   const since = performance.now();
-  const connection = await hocuspocus.openDirectConnection(roomName);
+  const connection = await hocuspocus.openDirectConnection(roomName).catch((error: unknown) => {
+    throw new CollaborativeDocumentUnavailableError({ cause: error });
+  });
   if (performance.now() - since <= OPEN_WITHIN_MS) return connection;
   await connection.disconnect({ unloadImmediately: false });
-  throw new Error('Opening the document took too long for the change to be made in time');
+  throw new CollaborativeDocumentUnavailableError({ cause: new Error('Opening the document took too long for the change to be made in time') });
 }
 
 /**

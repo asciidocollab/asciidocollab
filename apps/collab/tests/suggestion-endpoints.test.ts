@@ -19,6 +19,7 @@ import pino from 'pino';
 import { RevisionRecorderExtension } from '../src/extensions/revision-recorder';
 import { READ_VERSIONED_PATH, startInternalEditServer } from '../src/internal-edit-server';
 import { ANCHOR_PLACES_PATH, APPLY_SUGGESTIONS_PATH, parseAnchorPlacesBody, parseApplySuggestionsBody, SUGGESTION_ENDPOINTS } from '../src/suggestion-endpoints';
+import { fileStays } from './helpers/file-stays';
 import { YjsLiveDocumentGateway } from '../src/yjs-live-document-gateway';
 import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
@@ -66,7 +67,7 @@ async function suggestionWorld(text: string) {
     stamp: unused,
     deleteAllForProject: async () => undefined,
   };
-  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore);
+  const gateway = new YjsLiveDocumentGateway(collab.hocuspocus, yjsStateStore, fileStays());
   const live = { journal, gateway, clock };
   const internal = await startInternalEditServer({
     hocuspocus: collab.hocuspocus,

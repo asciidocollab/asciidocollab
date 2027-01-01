@@ -1,4 +1,5 @@
 import type { AgentGrantId } from '../../value-objects/ids/agent-grant-id';
+import type { FilePath } from '../../value-objects/files/file-path';
 import type { FileNodeId } from '../../value-objects/ids/file-node-id';
 import type { ProjectId } from '../../value-objects/ids/project-id';
 import type { UserId } from '../../value-objects/ids/user-id';
@@ -152,10 +153,20 @@ export interface DeletionThreshold {
   readonly chars: number;
 }
 
+/** A file at the path it was found at. */
+export interface FileAtPath {
+  /** The file. */
+  readonly id: FileNodeId;
+  /** Its path then. */
+  readonly path: FilePath;
+}
+
 /** An agent's edit batch. */
 export interface ApplyAnchoredEditsRequest {
   /** The document. */
   readonly document: LiveDocumentKey;
+  /** Its file, at the path the agent may edit; nothing is applied once it is elsewhere. */
+  readonly file: FileAtPath;
   /**
    * The version the agent read; anchors resolve there and are carried over later revisions. Null when
    * every change has an anchor that followed the text, which needs no version and outlives the journal.
@@ -266,6 +277,10 @@ export type ApplyAnchoredEditsResult =
       readonly removedChars: number;
       /** Length of the document. */
       readonly documentChars: number;
+    }
+  | {
+      /** The file is no longer at the path of the request, or is gone; nothing applied. */
+      readonly kind: 'moved';
     }
   | {
       /** Two changes of the batch reach into the same text; nothing applied. */

@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import * as Y from 'yjs';
 import { Server as CollabServer, type Extension } from '@hocuspocus/server';
 import type { Logger } from 'pino';
-import { AgentGrantId, DeadlineExceededError, FileNodeId, textVersion } from '@asciidocollab/domain';
+import { AgentGrantId, CollaborativeDocumentUnavailableError, DeadlineExceededError, FileNodeId, textVersion } from '@asciidocollab/domain';
 import type { ActiveAgent, AgentFileActivityReport, LiveDocumentKey, ProjectId } from '@asciidocollab/domain';
 import { Re2RegexEngine } from '@asciidocollab/infrastructure';
 import {
@@ -683,9 +683,11 @@ describe('internal edit server (HTTP)', () => {
     expect(response.status).toBe(400);
   });
 
-  it('returns 500 when applying the edits throws', async () => {
-    // openDirectConnection rejects → applyEditsToDocument throws → 500 (no secret required here).
-    const hocuspocus = { openDirectConnection: jest.fn().mockRejectedValue(new Error('room boom')), documents: new Map() } as never;
+  it.each([
+    [503, 'the document can not be opened', jest.fn().mockRejectedValue(new Error('room boom'))],
+    [500, 'applying the edits throws', jest.fn().mockResolvedValue({ transact: jest.fn().mockRejectedValue(new Error('boom')), disconnect: jest.fn() })],
+  ])('returns %i when %s', async (status, _what, openDirectConnection) => {
+    const hocuspocus = { openDirectConnection, documents: new Map() } as never;
     server = await startInternalEditServer({
       hocuspocus, yjsStateStore: fakeStateStore(), live: idleLive(), fileTexts: plainTexts, ...noRoomsToClose,
       regexEngine, host: '127.0.0.1', port: 0, logger: silentLogger,
@@ -693,7 +695,7 @@ describe('internal edit server (HTTP)', () => {
     await waitListening(server);
     const address = server.address() as AddressInfo;
     const response = await fetch(`http://127.0.0.1:${address.port}${APPLY_EDITS_PATH}`, { method: 'POST', body });
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(status);
   });
 });
 
@@ -1113,6 +1115,17 @@ describe('createApplyEditsRequestHandler', () => {
     expect(response.statusCode).toBeUndefined();
     expect(response.ended).toBe(false);
   });
+
+  it.each<[string, string, 'applyEdits' | 'applyFullContent' | 'applyStructuredReplacement']>([
+    [APPLY_EDITS_PATH, applyBody, 'applyEdits'],
+    [APPLY_FULL_CONTENT_PATH, fullContentBody, 'applyFullContent'],
+    [APPLY_STRUCTURED_REPLACEMENT_PATH, structuredBody, 'applyStructuredReplacement'],
+  ])('answers 503 to %s when the change did not begin, as the text is missing for instance', async (path, body, handler) => {
+    const doubles = handlerDoubles();
+    doubles[handler].mockRejectedValue(new CollaborativeDocumentUnavailableError());
+    const response = await handle(doubles, fakeRequest('POST', path), recordingResponse(), body);
+    expect([response.statusCode, response.body]).toEqual([503, '{"error":"unavailable"}']);
+  });
 });
 
 describe('startInternalEditServer wiring', () => {
@@ -1303,15 +1316,18 @@ describe('agent endpoints', () => {
     expect(doubles.logger.error).toHaveBeenCalled();
   });
 
-  it('logs and answers 500 when a suggestion use case fails', async () => {
+  it.each([
+    [500, 'fails', new Error('store down')],
+    [503, 'could not begin its work', new CollaborativeDocumentUnavailableError({ cause: new Error('store down') })],
+  ])('logs and answers %i when a suggestion use case %s', async (status, _what, error) => {
     const doubles = handlerDoubles();
     doubles.liveEdits.anchorPlaces.execute = async () => {
-      throw new Error('store down');
+      throw error;
     };
     const body = JSON.stringify({ projectId: PROJECT_ID, yjsStateId: YJS_STATE_ID, baseVersion: 1, places: [] });
     const response = await handle(doubles, fakeRequest('POST', ANCHOR_PLACES_PATH), recordingResponse(), body);
-    expect(response.statusCode).toBe(500);
-    expect(doubles.logger.error).toHaveBeenCalled();
+    expect(response.statusCode).toBe(status);
+    expect(doubles.logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: error }), expect.any(String));
   });
 
   it('passes domain ids to the live use cases', async () => {

@@ -283,6 +283,14 @@ describe('ApprovePendingAction', () => {
     expect(await entryOf(world, AUDIT_AGENT_EDITED)).toMatchObject({ metadata: { outcome: 'unknown' } });
   });
 
+  it('fails, changing nothing, when the file moved while the change was made', async () => {
+    const world = await waitingWorld();
+    world.collaboration.movedFiles.add(world.file.value);
+    expect(await world.approve()).toMatchObject({ value: { state: 'FAILED' } });
+    expect(await world.stored()).toMatchObject({ failureReason: 'The file was moved, renamed or deleted in the meantime. Nothing was changed.' });
+    expect(await world.text(world.file)).toBe(CHAPTER);
+  });
+
   it('never leaves an approved action hanging when running it breaks', async () => {
     const world = await waitingWorld();
     world.collaboration.applyAnchoredEdits = async () => {

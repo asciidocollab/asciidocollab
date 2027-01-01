@@ -241,6 +241,7 @@ export function anchoredEditsToWire(request: ApplyAnchoredEditsRequest): JsonRec
   return {
     projectId: request.document.projectId.value,
     yjsStateId: request.document.yjsStateId.value,
+    file: { id: request.file.id.value, path: request.file.path.value },
     ...(request.baseVersion === null ? {} : { baseVersion: request.baseVersion }),
     mode: request.mode,
     ...(request.hold ? { hold: true } : {}),
@@ -314,6 +315,7 @@ function heldChangeFromWire(value: unknown): HeldChange | null {
 export function anchoredEditsResultFromWire(body: unknown): ApplyAnchoredEditsResult | null {
   if (!isRecord(body)) return null;
   if (body.tooOld === true) return isCount(body.version) ? { kind: 'too_old', version: body.version } : null;
+  if (body.moved === true) return { kind: 'moved' };
   if (Array.isArray(body.overlapping)) {
     const [first, second]: unknown[] = body.overlapping;
     return isCount(first) && isCount(second) ? { kind: 'overlapping', indexes: [first, second] } : null;

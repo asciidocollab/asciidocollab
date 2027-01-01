@@ -1,9 +1,13 @@
+import pino from 'pino';
 import * as Y from 'yjs';
-import type { Document, Hocuspocus } from '@hocuspocus/server';
-import { UserId } from '@asciidocollab/domain';
+import type { DirectConnection, Document, Hocuspocus } from '@hocuspocus/server';
+import { CollaborativeDocumentUnavailableError, UserId } from '@asciidocollab/domain';
 import { COLLAB_TEXT_NAME, packRelativePositionPair } from '@asciidocollab/shared';
 import type {
   ChangeAttribution,
+  FileAtPath,
+  FileNodeRepository,
+  FilePath,
   FollowingRange,
   LiveDocumentGateway,
   LiveDocumentKey,
@@ -14,6 +18,9 @@ import type {
 } from '@asciidocollab/domain';
 import { offsetOfPosition, resolveAnchorRange } from './anchor-positions.js';
 import type { FileTexts } from './apply-edits.js';
+import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
+
+const defaultLogger = pino({ redact: [...COLLAB_LOG_REDACT_PATHS] });
 
 /**
  * Key of the direct-connection context that carries who a change is attributed to; the revision
@@ -100,13 +107,17 @@ export class YjsLiveDocumentGateway implements LiveDocumentGateway {
   /**
    * @param hocuspocus - The server owning the live documents.
    * @param yjsStateStore - Saved states, read for a dormant room.
+   * @param fileNodes - Keeps a file where it is while a change that depends on its path is made.
    * @param files - Tells whether a saved state still matches its file; a state the file moved on from is
    *   loaded instead, which brings the file's text into it. Left out where no file backs a document.
+   * @param logger - Hears of a room that could not be left properly, which fails no edit.
    */
   constructor(
     private readonly hocuspocus: Pick<Hocuspocus, 'openDirectConnection' | 'documents'>,
     private readonly yjsStateStore: Pick<YjsStateStore, 'load'>,
+    private readonly fileNodes: Pick<FileNodeRepository, 'whileInPlace'>,
     private readonly files?: Pick<FileTexts, 'matchesFile'>,
+    private readonly logger: Pick<pino.Logger, 'error'> = defaultLogger,
   ) {}
 
   /**
@@ -140,7 +151,8 @@ export class YjsLiveDocumentGateway implements LiveDocumentGateway {
    * @param attribution - Who the change is attributed to, or null for a read.
    * @param work - The work on the text.
    * @returns What the work returns.
-   * @throws {Error} When the room cannot be loaded, or whatever the work throws.
+   * @throws {CollaborativeDocumentUnavailableError} When the room cannot be loaded.
+   * @throws {Error} Whatever the work throws, or a failure after it.
    */
   async transact<T>(document: LiveDocumentKey, attribution: ChangeAttribution | null, work: (live: LiveTextDocument) => T): Promise<T> {
     const name = roomNameOf(document);
@@ -159,17 +171,76 @@ export class YjsLiveDocumentGateway implements LiveDocumentGateway {
         }
       }
     }
-    const connection = await this.hocuspocus.openDirectConnection(name, { [LIVE_ATTRIBUTION_CONTEXT_KEY]: attribution });
-    try {
-      const results: T[] = [];
+    return this.inRoom(document, attribution, (run) => run(work));
+  }
+
+  /**
+   * Makes a change while the document's file is at a path. The room is loaded before the file is held and written back
+   * after, because both query the database.
+   *
+   * @param document - Document worked on.
+   * @param attribution - Who the change is attributed to.
+   * @param file - The file and where it has to be.
+   * @param deadline - Until when to wait for the file to be held.
+   * @param work - The work on the text.
+   * @returns What the work returns; null, without running it, when the file is elsewhere or gone.
+   * @throws {CollaborativeDocumentUnavailableError} When the room cannot be loaded or the file not be held.
+   * @throws {Error} Whatever the work throws, or a failure after it.
+   */
+  async transactAt<T>(
+    document: LiveDocumentKey,
+    attribution: ChangeAttribution,
+    file: FileAtPath,
+    deadline: Date,
+    work: (live: LiveTextDocument) => T,
+  ): Promise<{ readonly value: T } | null> {
+    return this.inRoom(document, attribution, async (run) => {
+      const change = async (path: FilePath) => (path.equals(file.path) ? { value: await run(work) } : null);
+      const held = await this.fileNodes.whileInPlace(file.id, change, Math.max(0, deadline.getTime() - Date.now()));
+      return held === null ? null : held.value;
+    });
+  }
+
+  /**
+   * Opens a room, loading a dormant one, for work that gets a way to run one transaction in it; closes it after.
+   * Whatever fails before that transaction began changed nothing, and is told apart from a failure after it.
+   */
+  private async inRoom<T>(
+    document: LiveDocumentKey,
+    attribution: ChangeAttribution | null,
+    work: (run: <R>(change: (live: LiveTextDocument) => R) => Promise<R>) => Promise<T>,
+  ): Promise<T> {
+    let hasBegun = false;
+    const run = async <R>(connection: DirectConnection, change: (live: LiveTextDocument) => R): Promise<R> => {
+      const results: R[] = [];
       await connection.transact((live) => {
-        results.push(work(new YjsLiveText(live, attribution !== null)));
+        hasBegun = true;
+        results.push(change(new YjsLiveText(live, attribution !== null)));
       });
       if (results.length !== 1) throw new Error('The transaction did not run');
       return results[0];
-    } finally {
-      await connection.disconnect();
+    };
+    try {
+      const connection = await this.hocuspocus.openDirectConnection(roomNameOf(document), { [LIVE_ATTRIBUTION_CONTEXT_KEY]: attribution });
+      try {
+        return await work((change) => run(connection, change));
+      } finally {
+        await this.leave(connection, hasBegun);
+      }
+    } catch (error) {
+      throw hasBegun ? error : new CollaborativeDocumentUnavailableError({ cause: error });
     }
+  }
+
+  /**
+   * Closes a connection to a room, which writes a changed document back first. When nothing was changed nobody waits
+   * for that: leaving a room empty writes it back too, and may wait for the very file that could not be held.
+   */
+  private async leave(connection: DirectConnection, hasChanged: boolean): Promise<void> {
+    if (hasChanged) return connection.disconnect();
+    connection.disconnect({ unloadImmediately: false }).catch((error: unknown) => {
+      this.logger.error({ err: error }, 'Leaving a document that was not changed failed');
+    });
   }
 
   /**

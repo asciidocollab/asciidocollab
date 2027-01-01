@@ -34,8 +34,8 @@ The access token of a git import that failed is deleted at once, and the project
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
 
 When a folder moves while an AI assistant creates, uploads or moves a file into it, the assistant gets an error and no
-file appears at the folder's new place, also when both happen at the same moment. An assistant also moves or renames a
-file only from where it found it.
+file appears at the folder's new place, also when both happen at the same moment. An assistant also moves, renames,
+edits, replaces or deletes a file only where it found it; when the file has moved since, the assistant gets an error.
 
 When somebody deletes a file, everyone who has it open is told at once, can no longer type in it, and can copy its text.
 

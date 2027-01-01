@@ -232,6 +232,17 @@ describe('EditAgentFile', () => {
     expect(await errorOf(world.edit([OLD]))).toMatchObject({ conflicts: [{ index: 0, reason: 'claimed', current: null }] });
   });
 
+  it('changes nothing once the file is elsewhere, and answers as for a missing file', async () => {
+    const world = await chapterWorld();
+    world.collaboration.movedFiles.add(world.file.value);
+    expect(await reasonOf(world.edit([OLD]))).toBe('not_in_grant');
+    expect(world.sent[0].file.path.value).toBe('/chapters/one.adoc');
+    expect(await world.text(world.file)).toBe(CHAPTER);
+    expect(await editRecord(world)).toBeUndefined();
+    expect(await sweep(world)).toBe(0);
+    expect(await used(world)).toBe(0);
+  });
+
   it('refuses changes that reach into the same text', async () => {
     const world = await chapterWorld();
     expect(await errorOf(world.edit([OLD, OLD]))).toBeInstanceOf(ValidationError);

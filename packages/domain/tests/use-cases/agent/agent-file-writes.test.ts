@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import {
   AgentRefusedError,
   CreateAgentFile,
+  DeleteFileUseCase,
+  PermissionDeniedError,
   DeleteAgentFile,
   FileConflictError,
   FileNodeId,
@@ -273,6 +275,31 @@ describe('DeleteAgentFile', () => {
     const entry = await entryOf(world, AUDIT_AGENT_FILE_DELETED);
     expect(entry?.metadata).toMatchObject({ via: 'agent', path: 'old.adoc' });
     expect(agentEvents(world)).toEqual([{ type: 'agent-file-changed', change: 'deleted', fileNodeId: file.value, grantId: GRANT.value, approved: false }]);
+  });
+
+  it('says that the person may not delete when that is the reason', async () => {
+    const world = await fileWorld();
+    await world.setPolicy({ deleteMove: 'WITHOUT_APPROVAL' });
+    const file = await world.textFile(PROJECT, 'old.adoc', 'text', 800);
+    jest.spyOn(DeleteFileUseCase.prototype, 'execute').mockResolvedValueOnce({ success: false, error: new PermissionDeniedError() });
+
+    expect(await remove(world, file)).toEqual({ success: false, error: new PermissionDeniedError() });
+    expect(await actions(world)).toEqual([]);
+  });
+
+  it('deletes nothing when the file moved since it was found, and answers as for a missing file', async () => {
+    const world = await fileWorld();
+    await world.setPolicy({ deleteMove: 'WITHOUT_APPROVAL' });
+    const file = await world.textFile(PROJECT, 'old.adoc', 'text', 800);
+    await world.fileStore.write(PROJECT, FilePath.create('/old.adoc'), Buffer.from('text'));
+
+    expect(await reasonOf(remove(world, file, world.movingFileWhileCharging(file, 'private.adoc')))).toBe('not_in_grant');
+
+    const kept = await world.stored('private.adoc');
+    expect(kept?.toString()).toBe('text');
+    expect(await world.nodeAt('private.adoc')).toBeDefined();
+    expect(await actions(world)).toEqual([]);
+    expect(await world.usage.usedOn(GRANT, DAY)).toBe(0);
   });
 
   it('refuses when the project never lets agents delete', async () => {

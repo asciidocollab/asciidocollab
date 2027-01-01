@@ -100,6 +100,7 @@ export async function persistedDocumentFixture(
     yjsStateStore,
     projectId,
     yjsStateId,
+    fileNodeId,
     roomName,
     fileStore,
     /** Re-points the document's file node, as a landed rename does. */

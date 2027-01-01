@@ -190,6 +190,7 @@ export type {
   AnchoredEdit,
   ChangeAttribution,
   DeletionThreshold,
+  FileAtPath,
   ApplyAnchoredEditsRequest,
   FollowingRange,
   AnchoredEditOutcome,

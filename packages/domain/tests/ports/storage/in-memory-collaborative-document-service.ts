@@ -143,6 +143,8 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
   private readonly people = new Map<string, readonly PersonInFile[]>();
   /** What `reportSessions` was asked, one entry per call, for assertions. */
   readonly reports: (readonly SessionToReport[])[] = [];
+  /** Files that are not where anyone expects them any more, by id. */
+  readonly movedFiles = new Set<string>();
   private readonly failures: ScriptedFailure[] = [];
   /** Every presence touch, in order, for assertions. */
   readonly touches: { grantId: string; fileNodeId: string | null }[] = [];
@@ -251,6 +253,7 @@ export class InMemoryCollaborativeDocumentService implements CollaborativeDocume
   ): Promise<Result<ApplyAnchoredEditsResult, CollaborativeWriteError>> {
     const scripted = this.beforeWrite(request.deadline);
     if (scripted !== null && scripted !== 'apply_then_lose') return { success: false, error: scripted };
+    if (this.movedFiles.has(request.file.id.value)) return { success: true, value: { kind: 'moved' } };
     const live = this.require(request.document);
     const text = live.content ?? '';
     const from = request.baseVersion ?? live.version;
