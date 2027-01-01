@@ -68,6 +68,23 @@ describe('VerifyEmailRequiredContent', () => {
     expect(screen.getByRole('button', { name: /send a new link/i })).toBeEnabled();
   });
 
+  test('shows the failure together with a button that can be pressed again', async () => {
+    fetchMock.mockRejectedValue(new Error('network down'));
+    render(<VerifyEmailRequiredContent agentAuthorization={null} />);
+    const labelsBesideTheFailure: (string | null)[] = [];
+    const observer = new MutationObserver(() => {
+      if (screen.queryByRole('alert') !== null) labelsBesideTheFailure.push(screen.getByRole('button').textContent);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    askFor('ana@example.com');
+    await screen.findByRole('button', { name: /send a new link/i });
+    await screen.findByRole('alert');
+    observer.disconnect();
+
+    expect(new Set(labelsBesideTheFailure)).toEqual(new Set(['Send a new link']));
+  });
+
   test('clears an earlier failure when asked again', async () => {
     fetchMock.mockRejectedValueOnce(new Error('network down'));
     fetchMock.mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ message: 'on its way' }) });
