@@ -1,4 +1,4 @@
-import { AgentClientId, AgentGrant, AgentGrantId, ProjectId, StopAgentWork, UserId } from '../../src';
+import { AgentClientId, AgentGrant, AgentGrantId, ProjectId, StopAgentWork, Timestamps, UserId } from '../../src';
 import type { AgentRefusalReason } from '@asciidocollab/primitives';
 import { InMemoryAgentGrantRepository } from '../ports/agent/in-memory-agent-grant.repository';
 import { InMemoryStreamRegistry } from '../ports/events/in-memory-stream-registry';
@@ -19,22 +19,25 @@ async function setUp() {
   const grants = new InMemoryAgentGrantRepository();
   for (const id of [GRANT, OTHER_GRANT]) {
     await grants.save(
-      AgentGrant.create({
-        id,
-        userId: USER,
-        agentClientId: CLIENT,
-        scopes: ['files:read'],
-        pathPatterns: [],
-        allowRequestsFromEditors: false,
-        expiresAt: new Date('2027-01-01T00:00:00Z'),
-        lastUsedAt: NOW,
-        state: 'ACTIVE',
-        pauseReason: null,
-        pausedAt: null,
-        revokedReason: null,
-        quotas: { editsPerDay: 10, openSuggestionsPerProject: 10, suggestionsPerProposal: 10 },
-        projects: [PROJECT, OTHER_PROJECT].map((projectId) => ({ projectId, removedAt: null, removedReason: null })),
-      }),
+      AgentGrant.create(
+        {
+          id,
+          userId: USER,
+          agentClientId: CLIENT,
+          scopes: ['files:read'],
+          pathPatterns: [],
+          allowRequestsFromEditors: false,
+          expiresAt: new Date('2027-01-01T00:00:00Z'),
+          lastUsedAt: NOW,
+          state: 'ACTIVE',
+          pauseReason: null,
+          pausedAt: null,
+          revokedReason: null,
+          quotas: { editsPerDay: 10, openSuggestionsPerProject: 10, suggestionsPerProposal: 10 },
+          projects: [PROJECT, OTHER_PROJECT].map((projectId) => ({ projectId, removedAt: null, removedReason: null })),
+        },
+        new Timestamps(NOW, NOW),
+      ),
     );
   }
   const streams = new InMemoryStreamRegistry();
