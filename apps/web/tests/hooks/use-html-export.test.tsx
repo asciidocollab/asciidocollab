@@ -38,6 +38,8 @@ interface WorkerReply {
   details?: { title?: string; author?: string; revnumber?: string; revdate?: string; lang?: string };
   /** Set by the worker when the body carries diagram placeholders for the main thread to finish. */
   diagramsPresent?: boolean;
+  /** Set by the worker when the body does not show all the text the document repeats. */
+  textLeftOut?: boolean;
 }
 
 class MockWorker {
@@ -285,6 +287,18 @@ describe('useHtmlExport — failures', () => {
     expect(view.result.current.failures).toEqual([
       { source: 'images/gone.png', reason: 'could not be retrieved' },
     ]);
+  });
+
+  test('a document that leaves text out is saved, and the next one tells anew', async () => {
+    const { view, downloads } = setup();
+    await start(view);
+    await finish(view, { html: '<p>{a}</p>', textLeftOut: true });
+    expect(downloads).toHaveLength(1);
+    expect(view.result.current.textLeftOut).toBe(true);
+    await start(view);
+    expect(view.result.current.textLeftOut).toBe(false);
+    await finish(view);
+    expect(view.result.current.textLeftOut).toBe(false);
   });
 });
 

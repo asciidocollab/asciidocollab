@@ -19,6 +19,7 @@ export {
 } from './reference-target';
 export { RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES, renderGatingAttributes, apiAttributeSeed, gatingScope } from './render-intrinsics';
 export { readsAsUri, startsLikeUriScheme } from './uri-target';
+export { attributesAtLines, type AttributesAtLine } from './attributes-at-lines';
 export { mermaidSettings, renderedLines, type MermaidBlock, type MermaidSettings } from './mermaid-settings';
 export { readMermaidConfig } from './mermaid-config';
 export { countsOnlyInHeader, hasMeaningOfItsOwn } from './known-attributes';

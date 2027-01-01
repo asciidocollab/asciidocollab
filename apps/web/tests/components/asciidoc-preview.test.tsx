@@ -99,6 +99,15 @@ beforeEach(() => {
 // ── Component tests ──────────────────────────────────────────────────────────
 
 describe('AsciiDocPreview', () => {
+  it('says above the page when it leaves attribute values out', () => {
+    withHtml();
+    const { rerender } = render(panel());
+    expect(screen.queryByTestId('text-left-out-notice')).not.toBeInTheDocument();
+    mockUsePreview.mockReturnValue(previewHookResult({ html: '<p>{a}</p>', state: 'up-to-date', renderNonce: 2, textLeftOut: true }));
+    rerender(panel());
+    expect(screen.getByTestId('text-left-out-notice')).toHaveTextContent(/too long to show them all/);
+  });
+
   // (a) the panel supplies the element the render is committed into
   it('hands the scoped output element to the hook to commit renders into', () => {
     const { container } = render(panel());

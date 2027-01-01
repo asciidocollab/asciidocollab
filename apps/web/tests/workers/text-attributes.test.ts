@@ -50,6 +50,12 @@ describe('the attributes of the text of an included file', () => {
     expect(textsOf(place, { a: '1' })).toEqual({ early: { b: '2' }, text: { a: '1' } });
   });
 
+  it('hold none of the characters that Asciidoctor has for itself', () => {
+    const change = { a: { before: null, after: 'x\u{96}' }, b: { before: '\u{97}', after: null } };
+    expect(textsOf({ inText: change }, { b: '\u{95}' })).toEqual({ early: { b: '\u{95}' }, text: { a: 'x\u{95}' } });
+    expect(textsOf({ inTextReadEarly: change }, {}).early).toEqual({ a: 'x\u{95}' });
+  });
+
   it('are what the file has set itself', () => {
     const change = { a: { before: '1', after: '2' } };
     expect(textsOf({ inText: change, inTextReadEarly: change }, { a: 'own' })).toEqual({ early: { a: 'own' }, text: { a: 'own' } });

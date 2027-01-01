@@ -1001,6 +1001,13 @@ describe('useAsciidocPreview', () => {
     expect(lastCall.files['main.adoc']).toContain(':flag!:');
   });
 
+  it.each([{ textLeftOut: true }, { textLeftOut: false }, {}])('says whether the page leaves attribute values out: %j', (said) => {
+    const { result } = renderHook(() => useAsciidocPreview({ content: '{a}', isEnabled: true, scrollToLine: null }));
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<p>{a}</p>', error: null, ...said }));
+    expect(result.current.textLeftOut).toBe(said.textLeftOut === true);
+  });
+
   // diagramsPresent gating: mirrors mathPresent — the hook exposes the worker's flag so a consumer
   // can lazy-load the heavy diagram engines (mermaid/vega/graphviz) only when a diagram is present.
   it('exposes diagramsPresent=true when the worker reports a diagram placeholder', () => {

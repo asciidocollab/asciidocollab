@@ -33,6 +33,8 @@ export const metRegionsIn = ({ steps }: Pick<Stretch, 'steps'>): PlacedRegion[] 
 export class FileInReadings {
   /** All of the document. */
   readonly document: Stretch;
+  /** The conditions that were asked for last: many lines can stand in the same steps. */
+  private last: { readonly steps: readonly Step[]; readonly regions: PlacedRegions } | null = null;
 
   /**
    * Starts with what the document says.
@@ -72,7 +74,12 @@ export class FileInReadings {
 
   /** The conditions that a stretch does not meet. Those of the document are looked up once for all files. */
   regionsIn({ reading, steps }: Stretch): PlacedRegions {
-    return reading === null ? this.settings.track.regionsLeftOut : new PlacedRegions(steps);
+    if (reading === null) return this.settings.track.regionsLeftOut;
+    const { last } = this;
+    if (last?.steps.length === steps.length && last.steps.every((step, index) => step === steps[index])) return last.regions;
+    const regions = new PlacedRegions(steps);
+    this.last = { steps, regions };
+    return regions;
   }
 
   /**

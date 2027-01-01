@@ -8,7 +8,7 @@
  * for the same block — otherwise the seed misses and the worker falls back to its DOM-less mermaid shim.
  *
  * Parity is guaranteed structurally rather than by copying constants: this module drives the exact same
- * {@link detectRenderableBlocks} detector, the exact same mermaid {@link createMermaidShim} (so both the
+ * {@link detectMermaidBlocks} detector, the exact same mermaid {@link createMermaidShim} (so both the
  * `version` fed to the hash and the emitted bytes come from one code path), and the exact same
  * {@link computeSourceHash} the stage uses — over the block's own `source` and `params` (which already
  * carry the synthetic `asciidoc-block-notation` param), with the text of its configuration file added by the
@@ -23,7 +23,7 @@
 
 import {
   computeSourceHash,
-  detectRenderableBlocks,
+  detectMermaidBlocks,
   diagramSourceReferencesRemoteResource,
   withDiagramConfig,
   type DiagnosticCode,
@@ -33,9 +33,6 @@ import {
 
 import { readDiagramConfig, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { createMermaidShim, type MermaidRenderer } from '@/workers/shims/mermaid';
-
-/** The diagram engine this pre-pass owns; every other engine renders headlessly in the worker. */
-const MERMAID_NOTATION = 'mermaid';
 
 /** The format the mermaid shim is asked for first (it never rasterizes; PNG is a math/vega fallback). */
 const PREFERRED_FORMAT = 'svg' as const;
@@ -167,9 +164,7 @@ export function createMermaidPrerenderer(deps: MermaidPrerendererDeps = {}): Mer
     const signal = run?.signal;
     const isStale = (): boolean => token !== latestToken || signal?.aborted === true;
 
-    const blocks = detectRenderableBlocks(text, run?.attributes).filter(
-      (block) => block.category === 'diagram' && block.notation === MERMAID_NOTATION,
-    );
+    const blocks = detectMermaidBlocks(text, run?.attributes);
 
     const configPaths = new Set(blocks.flatMap(({ config }) => (config === undefined ? [] : [config])));
     const configs = run?.readFile === undefined || configPaths.size === 0 ? new Map<string, string>() : await readConfigs(configPaths, run.readFile);

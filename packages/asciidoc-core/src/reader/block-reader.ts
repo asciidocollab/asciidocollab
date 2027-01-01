@@ -121,7 +121,7 @@ export class BlockReader {
     const { above, title: headerTitle, hasTitle } = hasHeader
       ? new HeaderReader(this.context, this.linesAbove, this.titles).read(reader)
       : { above: new BlockAttributes(), hasTitle: true, title: [] };
-    above.entries.length = 0;
+    above.takeEntries();
     this.startText(headerTitle);
     const isBook = attributes.doctype === 'book';
     this.introductions = new Introductions(isBook, hasTitle);

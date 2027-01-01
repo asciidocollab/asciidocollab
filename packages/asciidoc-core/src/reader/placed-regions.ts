@@ -49,6 +49,7 @@ export class PlacedRegions {
   /** All of them, in their order. */
   readonly all: readonly PlacedRegion[];
   private byFile: ReadonlyMap<string, readonly PlacedRegion[]> | null = null;
+  private readonly byLine = new Map<string, ReadonlyMap<number, readonly PlacedRegion[]>>();
   private bySpot: ReadonlyMap<string, readonly PlacedRegion[]> | null = null;
 
   /**
@@ -70,6 +71,23 @@ export class PlacedRegions {
       this.all.flatMap((one) => [...one.region.lines.keys()].map((name) => [name, one] as const)),
     );
     return this.byFile.get(file) ?? [];
+  }
+
+  /**
+   * Those that leave out one of some lines of a file, in their order.
+   *
+   * @param file - Its name.
+   * @param lines - The numbers of the lines.
+   */
+  around(file: string, lines: ReadonlySet<number>): readonly PlacedRegion[] {
+    const byLine = this.byLine.get(file) ?? this.linesOf(file);
+    this.byLine.set(file, byLine);
+    const around = new Set([...lines].flatMap((line) => byLine.get(line) ?? []));
+    return around.size < 2 ? [...around] : this.of(file).filter((one) => around.has(one));
+  }
+
+  private linesOf(file: string): ReadonlyMap<number, readonly PlacedRegion[]> {
+    return listsByKey(this.of(file).flatMap((one) => linesLeftOut(one.region, file).map((line) => [line, one] as const)));
   }
 
   /**

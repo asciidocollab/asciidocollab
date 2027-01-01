@@ -119,6 +119,8 @@ export interface UseAsciidocPreviewResult {
    * lazy-load the heavy diagram engines (mermaid/vega/graphviz) only when a diagram is present.
    */
   diagramsPresent: boolean;
+  /** True when the latest page leaves out some values of attributes and other repeated text, as it would be too long. */
+  textLeftOut: boolean;
   /**
    * What the most recent SUCCESSFUL render cost, by stage, or null before the first one completes.
    *
@@ -200,6 +202,7 @@ export function useAsciidocPreview({
   const [error, setError] = useState<string | null>(null);
   const [mathPresent, setMathPresent] = useState(false);
   const [diagramsPresent, setDiagramsPresent] = useState(false);
+  const [textLeftOut, setTextLeftOut] = useState(false);
   const [timings, setTimings] = useState<RenderTimings | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
   const [renderNonce, setRenderNonce] = useState(0);
@@ -357,6 +360,7 @@ export function useAsciidocPreview({
           // The `adc-diagram` placeholders survive DOMPurify (a plain div with data-* attributes), so
           // the sanitized HTML still carries the blocks the lazily-loaded engine will hydrate.
           setDiagramsPresent(result.diagramsPresent === true);
+          setTextLeftOut(result.textLeftOut === true);
           // Only ever replaced by another successful render's figures — see `timings` on the result type.
           if (result.timings !== undefined) {
             setTimings(result.timings);
@@ -723,6 +727,7 @@ export function useAsciidocPreview({
     outputRef: outputReference,
     mathPresent,
     diagramsPresent,
+    textLeftOut,
     timings,
     engineFailed,
     retryEngine,

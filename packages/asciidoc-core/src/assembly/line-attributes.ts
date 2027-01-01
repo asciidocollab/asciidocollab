@@ -1,5 +1,6 @@
 /** What single lines do to the attributes, for the include assembler, which follows a file line by line. */
-import { INLINE_SET_RE, substitutePathAttributes } from '../attribute-substitution';
+import { INLINE_SET_RE, keptValue, substitutePathAttributes } from '../attribute-substitution';
+import type { CountedValues } from './counted-values';
 import { passthroughsIn, rangeAt } from '../reader/passthroughs';
 import { ATTR_ENTRY_LINE_RE, SOFT_SET_SUFFIX, VALUE_CONTINUATION_RE } from './line-patterns';
 import { HEADER_ATTRIBUTE } from './paragraph-scope';
@@ -39,16 +40,20 @@ export function wrappedValue(first: string, lines: readonly string[], index: num
 /**
  * Sets or unsets one attribute. A value with `@` at its end is only for an attribute that is not set yet. The references
  * in a value are replaced at once, with what is set so far, as Asciidoctor does.
+ *
+ * @returns The entry that does the same, or null where the attribute stays as it is.
  */
-function apply(attributes: Map<string, string>, written: string, value: string | null): void {
+function apply(attributes: CountedValues, written: string, value: string | null): string | null {
   const name = written.toLowerCase();
   if (value === null) {
     attributes.delete(name);
-    return;
+    return `:${name}!:`;
   }
   const isSoft = value.endsWith(SOFT_SET_SUFFIX);
-  if (isSoft && attributes.has(name)) return;
-  attributes.set(name, substitutePathAttributes(isSoft ? value.slice(0, -SOFT_SET_SUFFIX.length).trimEnd() : value, attributes));
+  if (isSoft && attributes.has(name)) return null;
+  const set = isSoft ? value.slice(0, -SOFT_SET_SUFFIX.length).trimEnd() : value;
+  attributes.set(name, keptValue(set, substitutePathAttributes(set, attributes), attributes.characters));
+  return `:${name}: ${set}`;
 }
 
 /** The assignments in the text of a line, without those that a `pass:` macro shows as they are. */
@@ -69,11 +74,18 @@ function assignmentsIn(line: string, isCompatible: boolean): RegExpExecArray[] {
  * @param attributes - The attributes so far, which are changed.
  * @param isText - True when the line goes on with a paragraph, where only its assignments count.
  * @param isBelowHeader - True when the header of the document is over, below which one attribute can no longer be set.
+ * @returns An entry for each that it set or unset, in their order, with the value as it is written.
  */
-export function applyLineAttributes(line: string, attributes: Map<string, string>, isText = false, isBelowHeader = false): void {
+export function applyLineAttributes(line: string, attributes: CountedValues, isText = false, isBelowHeader = false): string[] {
+  const changed: string[] = [];
+  const change = (name: string, value: string | null): void => {
+    const entry = apply(attributes, name, value);
+    if (entry !== null) changed.push(entry);
+  };
   const entry = isText ? null : ATTR_ENTRY_LINE_RE.exec(line);
-  if (entry !== null) apply(attributes, entry[1] ?? entry[3] ?? entry[4], entry[2]?.trimEnd() ?? null);
+  if (entry !== null) change(entry[1] ?? entry[3] ?? entry[4], entry[2]?.trimEnd() ?? null);
   for (const [, name, value = null] of assignmentsIn(line, attributes.has(HEADER_ATTRIBUTE))) {
-    if (!isBelowHeader || name.toLowerCase() !== HEADER_ATTRIBUTE) apply(attributes, name, value);
+    if (!isBelowHeader || name.toLowerCase() !== HEADER_ATTRIBUTE) change(name, value);
   }
+  return changed;
 }

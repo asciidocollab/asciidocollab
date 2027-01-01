@@ -435,6 +435,7 @@ export function useEditorRenderPipeline({
     phase: htmlExportPhase,
     error: htmlExportError,
     failures: htmlExportFailures,
+    textLeftOut: htmlExportLeavesTextOut,
   } = useHtmlExport({ projectId });
 
   const handleExportHtml = useCallback(() => exportOrTell('HTML', async () => {
@@ -776,6 +777,7 @@ export function useEditorRenderPipeline({
     htmlExportPhase,
     htmlExportError,
     htmlExportFailures,
+    htmlExportLeavesTextOut,
     handleExportHtml,
     previewMode,
     setPreviewMode,

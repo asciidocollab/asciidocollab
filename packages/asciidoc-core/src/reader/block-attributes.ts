@@ -29,14 +29,36 @@ export class BlockAttributes {
   /** What was noted of the title. What it uses is known once the block is read. */
   notedTitle: NotedText | null = null;
   /** The entries among the lines, which count for shown text from this block on. */
-  readonly entries: StoredAttribute[] = [];
+  private readonly stored = new Map<string, StoredAttribute>();
   private readonly listed: ListedAttributes = new Map();
   /** The values in single quotes, by name and place. */
   private readonly markup = new Map<string, SourceLine>();
 
   /** Whether nothing stands above the block. */
   get isEmpty(): boolean {
-    return this.entries.length === 0 && this.hasOnlyEntries;
+    return this.stored.size === 0 && this.hasOnlyEntries;
+  }
+
+  /**
+   * Takes what an entry has stored. Of an attribute only the last value counts, so that very many entries do not keep all
+   * they have set.
+   *
+   * @param entry - The attribute as it is now.
+   */
+  addEntry(entry: StoredAttribute): void {
+    this.stored.delete(entry.name);
+    this.stored.set(entry.name, entry);
+  }
+
+  /**
+   * Hands out what the entries have stored, in their order, and forgets it.
+   *
+   * @returns Each attribute once.
+   */
+  takeEntries(): readonly StoredAttribute[] {
+    const entries = [...this.stored.values()];
+    this.stored.clear();
+    return entries;
   }
 
   /** Whether nothing above the block says anything about it. */

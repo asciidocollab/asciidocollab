@@ -1,5 +1,6 @@
 import {
   createDiagramsMathStage,
+  detectMermaidBlocks,
   detectRenderableBlocks,
   type RenderableBlock,
 } from '../../../src/pipeline/stages/diagrams-math';
@@ -17,6 +18,8 @@ import {
   type ShimOutput,
 } from '../../../src/ports/shim';
 import { GeneratedAssetCache, computeSourceHash } from '../../../src/cache/content-address';
+import * as stemNotation from '../../../src/pipeline/stages/stem-notation';
+import { MAX_PAGE_FORMAT_SOURCE_BYTES } from '../../../src/pipeline/document-size-limit';
 import type { RenderRequest } from '../../../src/protocol';
 import type { AssembledDocument, IncludeAssembler } from '../../../src/ports/include-assembler';
 
@@ -287,5 +290,36 @@ describe('detectRenderableBlocks', () => {
 
     expect(detectorHashes).toEqual(stageHashes);
     expect(detectorHashes.size).toBe(4);
+  });
+});
+
+describe('detectMermaidBlocks', () => {
+  const MERMAID = '[mermaid,theme=dark]\n----\ngraph TD\n----\n\n[mermaid]\n----\ngraph LR\n----';
+  const OTHERS = ':mermaid-theme: forest\n:stem: latexmath\n\n[graphviz]\n----\ndigraph {}\n----\n\n'
+    + '[stem]\n++++\nx\n++++\n\nA stem:[y] and words.\n\n----\nverbatim\n----\n\n';
+
+  it('finds the mermaid diagrams as the detector of everything does, and nothing else', () => {
+    const all = detectRenderableBlocks(OTHERS + MERMAID);
+    const found = detectMermaidBlocks(OTHERS + MERMAID);
+    expect(found).toEqual(all.filter(({ notation }) => notation === 'mermaid'));
+    expect(found.map(({ params }) => params.theme)).toEqual(['dark', 'forest']);
+  });
+
+  it('asks nothing about the formulas of the document', () => {
+    const reading = jest.spyOn(stemNotation, 'areInTex');
+    detectMermaidBlocks(OTHERS);
+    expect(reading).not.toHaveBeenCalled();
+    detectRenderableBlocks(OTHERS);
+    expect(reading).toHaveBeenCalled();
+    reading.mockRestore();
+  });
+
+  it('finds none where the text is too long for the renderer, whatever the diagrams add to its length', () => {
+    const long = `${'word '.repeat(MAX_PAGE_FORMAT_SOURCE_BYTES / 5)}\n\n`;
+    const note = `////\n${long}////\n\n`;
+    const drawing = `[mermaid]\n----\n${long}----\n\n`;
+    expect(detectMermaidBlocks(`${long}more\n\n${MERMAID}`)).toEqual([]);
+    expect(detectMermaidBlocks(`----\n${note}----\n\n${MERMAID}`)).toEqual([]);
+    expect(detectMermaidBlocks(drawing + MERMAID)).toHaveLength(3);
   });
 });

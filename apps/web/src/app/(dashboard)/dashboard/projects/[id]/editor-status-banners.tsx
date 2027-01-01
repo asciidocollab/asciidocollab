@@ -1,5 +1,6 @@
 'use client';
 import { PdfDiagnostics } from '@/components/pdf-diagnostics';
+import { TEXT_LEFT_OUT_NOTICE } from '@/workers/render-protocol';
 import type { useProjectGit } from './use-project-git';
 import type { useEditorRenderPipeline } from './use-editor-render-pipeline';
 
@@ -14,7 +15,7 @@ interface EditorStatusBannersProperties {
  */
 export function EditorStatusBanners({ git, pipeline }: EditorStatusBannersProperties) {
   const { pull, push, branches, undoMessage, remoteRefresh } = git;
-  const { documentLoadFailure, exportError, exportDiagnostics, htmlExportError, htmlExportFailures, handleDiagnosticLocation } = pipeline;
+  const { documentLoadFailure, exportError, exportDiagnostics, handleDiagnosticLocation } = pipeline;
   return (
     <>
       {/* Pull outcome: a synchronous start failure, or the polled operation settling into something
@@ -98,9 +99,20 @@ export function EditorStatusBanners({ git, pipeline }: EditorStatusBannersProper
         </div>
       )}
 
-      {/* HTML export outcome, on the same terms: a fatal failure, and — separately — the images that
-          could not be retrieved. The second is not a failure: the file downloaded, but those pictures
-          are missing from it, which the author can only know if we say so. */}
+      <HtmlExportBanners pipeline={pipeline} />
+    </>
+  );
+}
+
+/**
+ * HTML export outcome, on the same terms as that of the PDF: a fatal failure, and, separately, the images that could not be
+ * retrieved and the text that was left out. Those are not failures: the file downloaded, but something is missing from
+ * it, which the author can only know if we say so.
+ */
+function HtmlExportBanners({ pipeline }: Pick<EditorStatusBannersProperties, 'pipeline'>) {
+  const { htmlExportError, htmlExportFailures, htmlExportLeavesTextOut } = pipeline;
+  return (
+    <>
       {htmlExportError && (
         <div role="alert" className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {`Export to HTML failed: ${htmlExportError}`}
@@ -111,6 +123,11 @@ export function EditorStatusBanners({ git, pipeline }: EditorStatusBannersProper
           {`${htmlExportFailures.length} image${htmlExportFailures.length === 1 ? '' : 's'} could not be included in the exported HTML: ${htmlExportFailures
             .map((failure) => failure.source)
             .join(', ')}`}
+        </div>
+      )}
+      {htmlExportLeavesTextOut && (
+        <div role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
+          {`Exported to HTML. ${TEXT_LEFT_OUT_NOTICE}`}
         </div>
       )}
     </>

@@ -28,7 +28,7 @@ export const ASKED_FOR_ID = { first: '\tfirst id', later: '\tlater id' } as cons
 /** What of that a piece may not have looked at that comes below others. */
 export const otherIdBelow = ({ ids }: Pick<Spent, 'ids'>): string => (ids === 0 ? ASKED_FOR_ID.later : ASKED_FOR_ID.first);
 
-/** How many characters are looked through at most for parts of files. The render has no such limit. */
+/** How many characters are looked through at most for parts of files: each time, all of the file counts. */
 export const MAX_SEARCHED_CHARACTERS = 16 * MAX_INCLUDED_CHARACTERS;
 
 /** How many of these characters take about as long as a line that is read. */

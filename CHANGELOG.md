@@ -41,7 +41,10 @@ The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
   the PDF export still obeys it there.
-- The preview no longer freezes on some input.
+- The preview no longer freezes on some input, and the PDF export no longer fails on it.
+- Text that a document repeats has a limit in the preview and the HTML export: the values of attributes, captions, titles
+  in cross references and passthroughs. Where it would make the page several books long, the names of the attributes
+  stand there from then on, and the preview and the export say so.
 - An included file brings exactly its own lines, in the preview and in the PDF. An empty line no longer appears around
   it, so a paragraph, a list or a table goes on through an include, and a listing shows no extra line. **Leave an empty
   line between two includes of chapters:** without one, the title of the second can become part of the text above it.
@@ -68,6 +71,8 @@ The preview differs from that of an older source build:
   level. An edit that names a section means the section they were shown.
 - The PDF shows each attribute with the value it has at its line. A value that a document sets twice, or sets below its
   header, no longer counts for the whole PDF.
+- Formulas in the PDF are read in the notation that `stem` names, as on the page: `:stem: latexmath` in the header or
+  further down, the project settings, and `[stem,latexmath]` on a block. The preview now obeys the project settings too.
 - `:pdf-theme:` in the header of a document can name a theme by its path (`themes/corp-theme.yml`), and `pdf-themesdir`
   is obeyed. The PDF of a document whose theme does not exist still has the default theme, but the export and the
   preview now say so.

@@ -82,8 +82,8 @@ describe('text no author would write', () => {
   });
 
   it('does not let the lines of one value fill the memory', () => {
-    const start = `:a: ${'x'.repeat(65_000)}\n`;
-    expect(read(`${start}:b: ${'{a} + \\\n'.repeat(9000)}`).attributes.get('b')?.length).toBeLessThan(100_000);
+    const [start, lines] = [`:a: ${'x'.repeat(65_000)}\n`, '{a} + \\\n'.repeat(9000)];
+    expect(read(`${start}:b: ${lines}`).attributes.get('b')?.length).toBeLessThan(65_000 + lines.length);
   });
 
   it('does not let the indent of an include fill the memory', () => {

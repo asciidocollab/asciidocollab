@@ -8,6 +8,9 @@ import { TextAttributes } from './text-attributes';
 import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
+import { attributeOf, leavesTextOut, limitBroughtText } from './brought-text';
+import { withoutPassthroughMarks } from './passthrough-marks';
+import { limitPassthroughs } from './passthrough-restoring';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
 import type { RenderRequest, RenderResult, RenderDocumentDetails, RenderTimings } from './render-protocol';
 import { SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
@@ -911,6 +914,9 @@ const renderOrdinals = new Map<number, number>();
 /** The stream a render that names no consumer belongs to. Not an id the holder can ever allocate. */
 const ANONYMOUS_CONSUMER = 0;
 
+limitPassthroughs();
+limitBroughtText();
+
 // The engine exposes `load` and `convert` as module functions and both are asynchronous, so the
 // handler is asynchronous too. Two consequences worth stating, because neither is obvious from the
 // diff: there is no processor object to build or keep — the module IS the processor, so the render
@@ -1028,10 +1034,10 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     };
     const parseStartedAt = performance.now();
     const textAttributes = new TextAttributes(place);
-    const asciidocDocument = await loadAsciidoc(source, {
+    const asciidocDocument = await loadAsciidoc(withoutPassthroughMarks(source), {
       safe: 'safe',
       sourcemap: true,
-      attributes,
+      attributes: Object.fromEntries(Object.entries(attributes).map(([name, value]) => [name, withoutPassthroughMarks(value)])),
       ...textAttributes.options,
       // An image path that does not decode is handed to Asciidoctor with its `%` escaped, so the address
       // it writes reads back to the target as written (rewriteImageSources below).
@@ -1131,7 +1137,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // Gate client-side math on the RESOLVED `:stem:` value (cross-document scope already seeded
     // above), not on the raw delimiters Asciidoctor always emits for stem macros.
     const stemAttribute =
-      typeof asciidocDocument.getAttribute === 'function' ? asciidocDocument.getAttribute('stem') : undefined;
+      typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, 'stem') : undefined;
     const mathPresent = detectMathPresent(stemAttribute, source, html);
 
     // The resolved header, for a consumer rendering this outside the app's chrome (see `details`).
@@ -1139,7 +1145,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     // `getAttribute` degrades to "no header metadata" instead of throwing mid-render.
     const readAttribute = (name: string): string | undefined => {
       const value =
-        typeof asciidocDocument.getAttribute === 'function' ? asciidocDocument.getAttribute(name) : undefined;
+        typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, name) : undefined;
       return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
     };
     // `authors` carries every author when the header names several; `author` alone is the first of them.
@@ -1217,6 +1223,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       error: null,
       mathPresent,
       diagramsPresent,
+      textLeftOut: leavesTextOut(asciidocDocument),
       details,
       timings,
     } satisfies RenderResult);

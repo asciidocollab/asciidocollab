@@ -3,9 +3,10 @@
  * the document's `:mermaid-theme:` and `:mermaid-config:`. The preview and the PDF both ask here, so a
  * diagram looks alike in both.
  */
+import { attributesAtLines } from './attributes-at-lines';
 import { substitutePathAttributes } from './attribute-substitution';
 import { singleLineConditional } from './conditional-regions';
-import { DocumentReadings, readStructure, type IncludeResolver, type LineKind } from './reader';
+import { readStructure, type LineKind } from './reader';
 import { kindsIn } from './reader/read-structure';
 
 /** What a block can ask for: the names of its attributes. */
@@ -22,23 +23,8 @@ export interface MermaidBlock {
   readonly settings: MermaidSettings;
 }
 
-/** The name the document is read under, and the start of the names of the files that are put into it to ask at their place. */
+/** The name the document is read under. */
 const DOCUMENT = '';
-const PLACE = 'mermaid-block-';
-
-/** Gives the text of a place. The other includes are in place already; one that is left names a file that cannot be read. */
-const resolveInclude: IncludeResolver = (target) => (target.startsWith(PLACE) ? { file: target, content: `:${target}:` } : 'missing');
-
-/**
- * The attributes in effect where some blocks start, by their lines. Above each block the document gets an include of an
- * entry, which can stand wherever a block starts: the reader knows what holds where a file starts.
- */
-function scopesAt(content: string, starts: ReadonlySet<number>, start: ReadonlyMap<string, string>): (line: number) => ReadonlyMap<string, string> {
-  if (starts.size === 0) return () => start;
-  const asked = content.split('\n').flatMap((text, index) => (starts.has(index + 1) ? [`include::${PLACE}${index + 1}[]`, text] : [text]));
-  const readings = new DocumentReadings(asked.join('\n'), { file: DOCUMENT, attributes: start, resolveInclude });
-  return (line) => readings.startOf(`${PLACE}${line}`)?.text ?? start;
-}
 
 /** What starts a line that decides which others are read. */
 const CONDITION = /^(?:ifn?def|ifeval|endif)::/m;
@@ -80,10 +66,10 @@ export function mermaidSettings(
   const depending = blocks.filter(({ settings }) =>
     SETTINGS.some((name) => (settings[name] === undefined ? inDocument : settings[name].includes('{'))),
   );
-  const scopeAt = scopesAt(content, new Set(depending.map(({ line }) => line)), start);
+  const scopeAt = attributesAtLines(content, new Set(depending.map(({ line }) => line)), start);
 
   return blocks.map(({ line, settings }) => {
-    const scope = scopeAt(line);
+    const scope = scopeAt(line).text;
     const found: MermaidSettings = {};
     for (const name of SETTINGS) {
       const own = settings[name]?.replace(/^(["'])(.*)\1$/, '$2');

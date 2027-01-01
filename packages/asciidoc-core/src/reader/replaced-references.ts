@@ -58,6 +58,8 @@ interface Replacing {
   readonly missing: MissingPolicy;
   /** Finds the part a character is in; without it, all of the line is one part. */
   readonly partAt?: PartFinder;
+  /** By how many characters references have made the lines above longer, where these belong to the same text. */
+  readonly added?: number;
   /**
    * Takes each use in the line.
    *
@@ -107,8 +109,10 @@ class LineOfReferences {
   }
 
   private replace(from: number, to: number, value: string): void {
-    // Many references to a long value would fill the memory.
-    if (this.result.length < MAX_VALUE_LENGTH) this.result += this.text.slice(this.copied, from) + value;
+    // Once they have made the text much longer, the other references stay as they are written. A single value may be longer.
+    const added = (this.how.added ?? 0) + this.result.length - this.copied;
+    const hasRoom = added <= 0 || added + value.length <= MAX_VALUE_LENGTH;
+    this.result += this.text.slice(this.copied, from) + (hasRoom ? value : this.text.slice(from, to));
     this.copied = to;
   }
 

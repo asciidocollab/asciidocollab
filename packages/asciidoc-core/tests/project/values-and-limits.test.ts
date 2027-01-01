@@ -1,4 +1,9 @@
-import { definitionSymbols, markedTitleAt, setextTitleLevel, renderGatingAttributes, RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES } from '../../src';
+import {
+  definitionSymbols, markedTitleAt, readStructure, setextTitleLevel,
+  renderGatingAttributes, RENDER_INTRINSIC_ATTRIBUTES, PDF_RENDER_INTRINSIC_ATTRIBUTES,
+} from '../../src';
+import { keptValue, MAX_LENGTH_OF_VALUES } from '../../src/attribute-substitution';
+import { CountedValues } from '../../src/assembly/counted-values';
 import { applyLineAttributes } from '../../src/assembly/line-attributes';
 import { applyLevelOffsetEntry } from '../../src/assembly/level-offset';
 import { entriesIn, filesFrom, positionsAt, scopesAt, shownValuesIn } from './project';
@@ -63,7 +68,7 @@ describe('the lines of a listing', () => {
 
 describe('applyLineAttributes', () => {
   test('applies a set entry, an unset, and an inline `{set:}` in document order', () => {
-    const attributes = new Map<string, string>();
+    const attributes = new CountedValues();
     applyLineAttributes(':author: Ada', attributes);
     expect(attributes.get('author')).toBe('Ada');
 
@@ -82,21 +87,74 @@ describe('applyLineAttributes', () => {
     ['pass:a[{set:a:1}] {set:b:1}', ['a', 'b']],
     ['pass:n[+{set:a:1}+ {set:b:1}]', ['b']],
   ])('leaves out what a passthrough shows as it is, in %j', (line, names) => {
-    const attributes = new Map<string, string>();
+    const attributes = new CountedValues();
     applyLineAttributes(line, attributes);
     expect([...attributes.keys()]).toEqual(names);
   });
 
   test('sets a value with the mark of a default only where the attribute has none', () => {
-    const attributes = new Map([['theme', 'neo']]);
+    const attributes = new CountedValues([['theme', 'neo']]);
     for (const line of [':theme: base@', ':look: {theme} @', ':look: other@']) applyLineAttributes(line, attributes);
     expect([...attributes]).toEqual([['theme', 'neo'], ['look', 'neo']]);
   });
 
+  test('says which entries do the same as the text of a line, and none for what stays as it is', () => {
+    const attributes = new CountedValues([['a', '1']]);
+    expect(applyLineAttributes('{set:a:@} {set:A:2} {set:b:3@} {set:a!}', attributes)).toEqual([':a: 2', ':b: 3', ':a!:']);
+    expect([...attributes]).toEqual([['b', '3']]);
+  });
+
   test('takes plus signs for monospaced text in the compatibility mode', () => {
-    const attributes = new Map([['compat-mode', '']]);
+    const attributes = new CountedValues([['compat-mode', '']]);
     applyLineAttributes('pass:n[+{set:a:1}+]', attributes);
     expect(attributes.get('a')).toBe('1');
+  });
+});
+
+const LONG = 'x'.repeat(50_000);
+
+/** What the assembler and the reader make of some entries. */
+function valuesOf(lines: readonly string[]): ReadonlyArray<ReadonlyMap<string, string>> {
+  const assembled = new CountedValues();
+  for (const line of lines) applyLineAttributes(line, assembled);
+  return [assembled, readStructure(lines.join('\n'), { file: 'main.adoc' }).attributes];
+}
+
+describe('the values of a document', () => {
+  test('are kept whole as they are written out, however long a picture in one is', () => {
+    const picture = `data:image/png;base64,${'A'.repeat(200_000)}`;
+    for (const values of valuesOf([`:logo: ${picture}`, `:name: {empty}${picture}{empty}`])) {
+      expect(values.get('logo')).toBe(picture);
+      expect(values.get('name')).toBe(picture);
+    }
+  });
+
+  test('take in what references bring up to a limit, and keep the other references as they are written', () => {
+    for (const values of valuesOf([`:long: ${LONG}`, ':once: {long}', ':twice: {long} {long}'])) {
+      expect(values.get('once')).toBe(LONG);
+      expect(values.get('twice')).toBe(`${LONG} {long}`);
+    }
+  });
+
+  test('have room together up to a limit, and again once others are gone', () => {
+    expect(keptValue('{a}', 'value', MAX_LENGTH_OF_VALUES - 5)).toBe('value');
+    expect(keptValue('{a}', 'value', MAX_LENGTH_OF_VALUES - 4)).toBe('{a}');
+    const attributes = new CountedValues([['a', 'value'], ['full', 'x'.repeat(MAX_LENGTH_OF_VALUES)]]);
+    applyLineAttributes(':b: {a}', attributes);
+    expect(attributes.get('b')).toBe('{a}');
+    applyLineAttributes(':full!:', attributes);
+    applyLineAttributes(':b: {a}', attributes);
+    expect(attributes.get('b')).toBe('value');
+  });
+
+  test('are counted whatever way they change', () => {
+    const values = new CountedValues([['a', 'xx'], ['b', 'yyy']]);
+    values.set('a', 'x').set('c', '');
+    expect(values.characters).toBe(4);
+    expect([values.delete('b'), values.delete('b')]).toEqual([true, false]);
+    expect(values.characters).toBe(1);
+    values.clear();
+    expect([values.characters, values.size]).toEqual([0, 0]);
   });
 });
 
@@ -412,11 +470,13 @@ describe('renderGatingAttributes', () => {
     );
   });
 
-  test('an option does not replace what the HTML render sets over it, and does decide the PDF render', () => {
-    const options = new Map([['stem', 'latexmath']]);
-    expect(renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options).get('stem')).toBe('');
+  test('an option names the notation of formulas for both renders, and does not replace what the HTML render sets over it', () => {
+    const options = new Map([['stem', 'latexmath'], ['showtitle', 'no']]);
+    const page = renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, options);
+    expect([page.get('stem'), page.get('showtitle')]).toEqual(['latexmath', '']);
+    expect(renderGatingAttributes(RENDER_INTRINSIC_ATTRIBUTES, new Map()).get('stem')).toBe('');
     expect(renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, options).get('stem')).toBe('latexmath');
-    expect(renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, options).has('showtitle')).toBe(false);
+    expect(renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, new Map()).has('showtitle')).toBe(false);
   });
 
   test('a PDF render that no option gives a doctype is gated as the article it renders', () => {

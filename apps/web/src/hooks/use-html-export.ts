@@ -43,6 +43,7 @@ interface RenderResult {
   error: string | null;
   mathPresent?: boolean;
   diagramsPresent?: boolean;
+  textLeftOut?: boolean;
   details?: ExportDocumentDetails & { title?: string; lang?: string };
 }
 
@@ -101,6 +102,8 @@ export interface UseHtmlExportResult {
   error?: string;
   /** Images the last export could not retrieve; their references were left pointing where they were. */
   failures: readonly AssetFailure[];
+  /** True when the last export leaves out some values of attributes and other repeated text, as it would be too long. */
+  textLeftOut: boolean;
 }
 
 /** The body the render worker produced, plus the document header it resolved. */
@@ -113,6 +116,8 @@ interface RenderedDocument {
   readonly math: boolean;
   /** Whether the body carries diagram placeholders, so the diagram engines are only loaded for them. */
   readonly diagrams: boolean;
+  /** Whether the body leaves text out. */
+  readonly textLeftOut: boolean;
 }
 
 /**
@@ -144,6 +149,7 @@ function requestRender(worker: Worker, request: HtmlExportRequest): Promise<Rend
           html: result.html,
           math: result.mathPresent === true,
           diagrams: result.diagramsPresent === true,
+          textLeftOut: result.textLeftOut === true,
           ...(details.title === undefined ? {} : { title: details.title }),
           ...(details.lang === undefined ? {} : { lang: details.lang }),
           details: {
@@ -284,6 +290,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
   const [phase, setPhase] = useState<HtmlExportPhase | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [failures, setFailures] = useState<readonly AssetFailure[]>(NO_FAILURES);
+  const [textLeftOut, setTextLeftOut] = useState(false);
 
   // Read at export time, not captured: `exportHtml` is a stable callback, so closing over these would
   // pin whichever values existed when the hook first ran.
@@ -317,6 +324,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
     setPhase('rendering');
     setError(undefined);
     setFailures(NO_FAILURES);
+    setTextLeftOut(false);
 
     const isCurrent = () => runReference.current === run;
 
@@ -392,6 +400,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
         (download ?? downloadExport)(packaged);
 
         setFailures(resolved.failures.length > 0 ? resolved.failures : NO_FAILURES);
+        setTextLeftOut(rendered.textLeftOut);
         setIsExporting(false);
         setPhase(undefined);
       } catch (error_) {
@@ -408,5 +417,5 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
     })();
   }, []);
 
-  return { exportHtml, isExporting, phase, error, failures };
+  return { exportHtml, isExporting, phase, error, failures, textLeftOut };
 }

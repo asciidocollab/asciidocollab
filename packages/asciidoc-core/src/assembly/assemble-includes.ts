@@ -1,15 +1,17 @@
 import { VALUE_CONTINUATION_RE } from './line-patterns';
 import { setextTitleLevel } from '../titles';
 import { gatingScope } from '../render-intrinsics';
-import { substitutePathAttributes } from '../attribute-substitution';
+import { MAX_LENGTH_OF_VALUES, substitutePathAttributes } from '../attribute-substitution';
 import { readsAsUri } from '../uri-target';
 import { applyLevelOffsetEntry } from './level-offset';
 import { TopLevelBlocks } from './top-level-blocks';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
+import { CountedValues } from './counted-values';
 import { applyLineAttributes, wrappedValue } from './line-attributes';
 import { readAttributeList, textOf } from '../reader/attribute-list';
-import { includedLines } from '../reader/included-lines';
-import { withoutTrailingBlanks, type SourceLine } from '../reader/source-line';
+import { asksForPart, includedLines } from '../reader/included-lines';
+import { MAX_SEARCHED_CHARACTERS } from '../reader/spent';
+import { FileLines, withoutTrailingBlanks, type SourceLine } from '../reader/source-line';
 
 export { MAX_INCLUDED_CHARACTERS } from '../reader/include-selection';
 
@@ -363,7 +365,7 @@ export function assembleIncludes(
   dependencies: AssembleIncludesDependencies,
   options: AssembleIncludesOptions = {},
 ): AssembleIncludesResult {
-  const { readFile, resolveSandboxedPath, buildPlaceholder } = dependencies;
+  const { resolveSandboxedPath, buildPlaceholder } = dependencies;
   const maxDepth = options.maxDepth ?? MAX_INCLUDE_DEPTH;
   const maxExpansions = options.maxExpansions ?? MAX_INCLUDE_EXPANSIONS;
   const maxIncludedCharacters = options.maxIncludedCharacters ?? MAX_INCLUDED_CHARACTERS;
@@ -371,12 +373,14 @@ export function assembleIncludes(
   let expansions = 0;
   // Characters the expanded includes took so far, across every path of the walk — the global size budget.
   let includedCharacters = 0;
+  // Characters of the files of which some lines were asked for, each time all of them: they are looked through for these.
+  let searchedCharacters = 0;
   const unresolved: AssembledIncludeRejection[] = [];
   // Attribute values accumulate across the assembled tree so `include::{partsdir}/x.adoc[]`
   // resolves like Asciidoctor (document order; a parent's definitions are in scope for its includes).
   // Seeded with the attributes already in effect at the root (intrinsics + API attributes) so gating
   // and path substitution match the render; in-document entries override them in document order.
-  const attributes = new Map<string, string>(options.seedAttributes);
+  const attributes = new CountedValues(options.seedAttributes);
   // What conditions read: `attributes`, with the doctype flags following the doctype in effect.
   const conditionScope = gatingScope(attributes);
   // When false, hide included bodies and emit attribute-entry lines only.
@@ -387,10 +391,30 @@ export function assembleIncludes(
     const value = attributes.get(name);
     return value === undefined || value === options.seedAttributes?.get(name) || /[&<>]/.test(value);
   };
+  // By how many characters the values have made the lines of the text longer. What comes behind the limit stays as it is
+  // written, for the render to replace.
+  let grownBy = 0;
+  const withValues = (line: string): string => {
+    if (grownBy > MAX_LENGTH_OF_VALUES) return line;
+    const shown = substitutePathAttributes(line, attributes, isLeftToRender);
+    grownBy += Math.max(0, shown.length - line.length);
+    return shown;
+  };
   // Source-map accumulator: collects one entry per assembled output line when withSourceMap is true.
   // Indexed in the same order as content.split('\n'). Null when not requested (avoids overhead).
   const withSM = options.withSourceMap === true;
   const sourceMapAccumulator: AssembledSourceMapEntry[] = [];
+
+  // A file can be included thousands of times: it is read and taken apart once.
+  const contents = new Map<string, string | null>();
+  const readFile = (path: string): string | null => {
+    const known = contents.get(path);
+    if (known !== undefined) return known;
+    const content = dependencies.readFile(path);
+    contents.set(path, content);
+    return content;
+  };
+  const fileLines = new FileLines();
 
   const root = readFile(rootPath);
   if (root === null) return { content: '', unresolved: [{ from: '', target: rootPath, reason: 'not-found' }], files: new Map() };
@@ -555,9 +579,13 @@ export function assembleIncludes(
       const exceedsBudget = (size: number): boolean => includedCharacters + size > maxIncludedCharacters;
       const isWhole = !['lines', 'tag', 'tags'].some((name) => listed.has(name));
       if (isWhole && exceedsBudget(rawContent.length)) return refuse('limit', resolved.path);
+      if (asksForPart(listed)) {
+        searchedCharacters += rawContent.length;
+        if (searchedCharacters > MAX_SEARCHED_CHARACTERS) return refuse('limit', resolved.path);
+      }
       // An option for front matter does nothing in Asciidoctor itself.
       if (isPdf) listed.delete('skip-front-matter-option');
-      const taken = [...includedLines(rawContent, resolved.path, holdsDirectives(resolved.path), listed)];
+      const taken = [...includedLines(rawContent, resolved.path, holdsDirectives(resolved.path), listed, fileLines)];
       const size = taken.reduce((sum, { text }) => sum + text.length, Math.max(0, taken.length - 1));
       if (exceedsBudget(size)) return refuse('limit', resolved.path);
       expansions += 1;
@@ -720,34 +748,22 @@ export function assembleIncludes(
           // A listing shows its lines as they are.
           const emittedLine =
             hideMode && !isShown && !ATTR_ENTRY_RE.test(text)
-              ? substitutePathAttributes(line, attributes, isLeftToRender)
+              ? withValues(line)
               : line;
           out.push(emittedLine);
           noteSource(lineIndex);
         } else {
           // emit:false — keep bookkeeping but only emit attribute-entry lines.
-          // Snapshot the attribute map to detect inline {set:} mutations on non-attribute-entry prose.
           if (isShown) continue;
           const isAttributeEntry = !isText && ATTR_ENTRY_RE.test(text);
-          const previousSnapshot = isAttributeEntry ? null : new Map(attributes);
-          applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
+          const changed = applyLineAttributes(text, attributes, isText, blocks.isBelowHeader());
           if (movesLevel) offset = applyLevelOffsetEntry(text, offset);
           if (isAttributeEntry) {
             // Attribute-entry lines are always emitted so the renderer sees them in document order.
             out.push(text);
-          } else if (previousSnapshot !== null) {
-            // Prose line: check whether an inline {set:name:value} mutated the attribute map and, if
-            // so, emit synthetic `:name: value` lines so the change survives into the assembled output.
-            for (const [key, value] of attributes) {
-              if (previousSnapshot.get(key) !== value) {
-                out.push(`:${key}: ${value}`);
-              }
-            }
-            for (const key of previousSnapshot.keys()) {
-              if (!attributes.has(key)) {
-                out.push(`:${key}!:`);
-              }
-            }
+          } else {
+            // Prose line: an entry for each attribute its text sets or unsets, so that the change reaches the render.
+            out.push(...changed);
           }
         }
         continue;

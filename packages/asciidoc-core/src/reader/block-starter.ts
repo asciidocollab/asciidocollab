@@ -99,7 +99,7 @@ export class BlockStarter {
    */
   replayEntries(above: BlockAttributes): void {
     const { shown } = this.text;
-    for (const entry of above.entries.splice(0)) shown.replay(entry);
+    for (const entry of above.takeEntries()) shown.replay(entry);
     this.context.recorder.starts?.replayed();
     this.linesAbove.placeImages(shown);
   }

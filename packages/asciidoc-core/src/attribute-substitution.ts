@@ -57,8 +57,23 @@ export function builtInCharacterAttribute(name: string): string | undefined {
   return BUILT_IN_CHARACTER_ATTRIBUTES.get(name.toLowerCase());
 }
 
-/** The longest value kept, and the most text that references may bring into one line; a single one may bring more. */
+/** The most text that references may bring into one line or value; a single one may bring more. */
 export const MAX_VALUE_LENGTH = 65_536;
+
+/** How many characters the values of a document may have together, and how many they may bring into its text: several books. */
+export const MAX_LENGTH_OF_VALUES = 4 * 1024 * 1024;
+
+/**
+ * The value that is kept of an entry. One that all values together have no room for stays as it is written.
+ *
+ * @param written - The value with its references.
+ * @param value - The same with the references replaced.
+ * @param others - How many characters the values of the document have so far.
+ * @returns One of the two.
+ */
+export function keptValue(written: string, value: string, others: number): string {
+  return others + value.length > MAX_LENGTH_OF_VALUES ? written : value;
+}
 
 /** How often the values that references bring in are looked through for more of them. */
 const MAX_PASSES = 10;

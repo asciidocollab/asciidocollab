@@ -1,4 +1,4 @@
-import { builtInCharacterAttribute, MAX_VALUE_LENGTH } from '../attribute-substitution';
+import { builtInCharacterAttribute, keptValue } from '../attribute-substitution';
 import type { NoteUse, UseTaker, ValuesInPdf } from './attribute-uses';
 import { AttributeValues, type ValueLayer } from './attribute-values';
 import { carriedOut } from './carried-out-text';
@@ -551,7 +551,8 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
       this.values.delete(name);
       return { name, value: null };
     }
-    const stored = this.valueOf(name === 'leveloffset' ? this.offsetAfter(value) : value).slice(0, MAX_VALUE_LENGTH);
+    const entry = name === 'leveloffset' ? this.offsetAfter(value) : value;
+    const stored = keptValue(entry, this.valueOf(entry), this.values.characters);
     if (name === 'doctype' && this.isInHeader) this.setDoctype(stored);
     else if (name === 'backend' && this.isInHeader) changeBackend(this.values, stored, this.currentDoctype, this.locked.has('outfilesuffix'));
     else this.values.set(name, stored);
@@ -580,14 +581,12 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
   substituteOrDrop(text: string, missing: MissingPolicy = this.missingPolicy): string | null {
     if (!text.includes('{')) return text;
     const lines: string[] = [];
-    let length = 0;
+    let added = 0;
     for (const written of text.split('\n')) {
-      const line = replacedReferences(written, this, { missing });
+      const line = replacedReferences(written, this, { missing, added });
       if (line === null) continue;
       lines.push(line);
-      length += line.length;
-      // What is longer is cut in the end, and each line could be a long value.
-      if (length > MAX_VALUE_LENGTH) break;
+      added += line.length - written.length;
     }
     return lines.length === 0 ? null : lines.join('\n');
   }
@@ -662,7 +661,7 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
     return shown;
   }
 
-  /** The level offset an entry leads to. One without a number, on which Asciidoctor.js never ends, adds nothing. */
+  /** The level offset an entry leads to. One without a number adds nothing. */
   private offsetAfter(value: string): string {
     if (value.startsWith('+')) return String(this.levelOffset + wholeNumber(value.slice(1)));
     return value.startsWith('-') ? String(this.levelOffset - wholeNumber(value.slice(1))) : value;

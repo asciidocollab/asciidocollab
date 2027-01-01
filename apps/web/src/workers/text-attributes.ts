@@ -1,16 +1,25 @@
 import { Extensions, type Document } from 'asciidoctor';
+import { attributeOf } from './brought-text';
+import { withoutPassthroughMarks } from './passthrough-marks';
 import type { AttributeChange, RenderPlace } from './render-protocol';
 
 type Changes = Readonly<Record<string, AttributeChange>>;
 
 const valueIn = (document: Document, name: string): string | null => {
-  const value: unknown = document.getAttribute(name);
+  const value = attributeOf(document, name);
   return typeof value === 'string' ? value : null;
 };
 
 function put(document: Document, name: string, value: string | null): void {
   if (value === null) document.removeAttribute(name);
   else document.setAttribute(name, value);
+}
+
+const cleaned = (value: string | null): string | null => value && withoutPassthroughMarks(value);
+
+/** The changes with values that hold none of the characters which Asciidoctor has for passthroughs, as in the text itself. */
+function withoutMarks(changes: Changes): Changes {
+  return Object.fromEntries(Object.entries(changes).map(([name, { before, after }]) => [name, { before: cleaned(before), after: cleaned(after) }]));
 }
 
 /** Gives the text of an included file the attributes that text finds there, which conditions and includes do not. */
@@ -27,8 +36,8 @@ export class TextAttributes {
    * @param place - Where the file is included. Nothing changes without one.
    */
   constructor({ inText = {}, inTextReadEarly = {} }: Partial<RenderPlace> = {}) {
-    this.inText = inText;
-    const early = Object.entries(inTextReadEarly);
+    this.inText = withoutMarks(inText);
+    const early = Object.entries(withoutMarks(inTextReadEarly));
     if (early.length === 0) {
       this.options = {};
       return;
