@@ -40,4 +40,9 @@ describe('the page of a document that hides its header', () => {
     expect(details).toEqual({ title: 'Notes' });
     expect(html).toMatch(/^<div id="preamble">\s*<div class="sectionbody">\s*<div [^>]*data-source-line="6"/);
   });
+
+  it.each(['noheader', 'notitle'])('with :%s: takes no heading of its text for the title', (name) => {
+    const [{ html }] = answersOfAsciidoctor([{ content: `= Notes\n:${name}:\n\n++++\n<h1>Raw</h1>\n++++`, sourceLineHints: true }]);
+    expect(html).toContain('<h1>Raw</h1>');
+  }, 60_000);
 });

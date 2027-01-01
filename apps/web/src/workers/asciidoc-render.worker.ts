@@ -1113,7 +1113,8 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         block.getLevel() === 0 &&
         block === asciidocDocument.getHeader()
       ) {
-        documentTitleOrigin = originOf(lineNumber);
+        // A document can hide its header, and the first <h1> of its text is then not its title.
+        if (!asciidocDocument.isNoheader?.()) documentTitleOrigin = originOf(lineNumber);
         continue;
       }
 

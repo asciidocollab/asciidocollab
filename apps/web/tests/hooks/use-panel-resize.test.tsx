@@ -29,6 +29,7 @@ describe('usePanelResize', () => {
 
   it.each([
     ['the browser takes the pointer away', moved('pointercancel')],
+    ['the divider goes away under the finger', moved('lostpointercapture')],
     ['the pointer moves without a button, as after a menu that kept the end of the press', moved('pointermove', { clientX: 380 })],
   ])('the drag is over when %s', (_case, end) => {
     const { result } = renderHook(() => usePanelResize({ initialWidth: 200, min: 100, max: 400, side: 'start', storageKey: 'width' }));
@@ -49,6 +50,7 @@ describe('usePanelResize', () => {
       document.dispatchEvent(moved('pointermove', { pointerId: 2, clientX: 390, buttons: 1 }));
       document.dispatchEvent(moved('pointerup', { pointerId: 2 }));
       document.dispatchEvent(moved('pointercancel', { pointerId: 2 }));
+      document.dispatchEvent(moved('lostpointercapture', { pointerId: 2 }));
       result.current.onPointerDown({ ...pointer(310), pointerId: 2 });
       document.dispatchEvent(moved('pointermove', { pointerId: 2, clientX: 390, buttons: 1 }));
     });

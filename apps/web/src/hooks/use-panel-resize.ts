@@ -80,6 +80,7 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
       document.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('lostpointercapture', onUp);
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       persist(widthReference.current);
@@ -88,6 +89,8 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
     document.addEventListener('pointercancel', onUp);
+    // A finger belongs to the divider until it is lifted. When the divider goes away first, only this says so.
+    document.addEventListener('lostpointercapture', onUp);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   }, [side, min, max, persist]);

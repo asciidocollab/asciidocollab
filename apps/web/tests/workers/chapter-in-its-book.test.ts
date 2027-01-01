@@ -1,7 +1,7 @@
 /** What the preview of an included file shows by itself, against what the page of the whole book shows of it. */
 import { placeOf } from '@/lib/asciidoc/render-start-attributes';
 import { projectOf } from '../lib/codemirror/helpers/project-of';
-import { renderWithAsciidoctor } from '../helpers/render-with-asciidoctor';
+import { answersOfAsciidoctor, renderWithAsciidoctor } from '../helpers/render-with-asciidoctor';
 
 const MAIN = 'main.adoc';
 const CHAPTER = 'chapter.adoc';
@@ -48,4 +48,12 @@ describe('the preview of a chapter', () => {
     expect(chapters[index]).toBe(shown);
     expect(withoutIncludes[index]).toBe(shown);
   });
+
+  it.each(['noheader', 'notitle'])('shows its own title, author and contents when the book has :%s:', (name) => {
+    const chapter = '= Part one\nEva Lee\n\n== Lamps\n\nText';
+    const files = { [MAIN]: `= Book\n:doctype: book\n:toc:\n:${name}:\n\ninclude::${CHAPTER}[]\n`, [CHAPTER]: chapter };
+    const [{ html, details }] = answersOfAsciidoctor([{ content: chapter, openFileId: CHAPTER, files, place: placeOf(projectOf(files, { open: CHAPTER }).book, CHAPTER, {}) }]);
+    expect(textOf(String(html))).toBe('Part one Table of Contents Lamps Lamps Text');
+    expect(details).toEqual({ title: 'Part one', author: 'Eva Lee' });
+  }, 60_000);
 });
