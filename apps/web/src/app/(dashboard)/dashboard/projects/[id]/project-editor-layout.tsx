@@ -54,6 +54,7 @@ import { membersApi } from '@/lib/api/members';
 import { EditorGoToSymbol } from '@/components/editor/editor-go-to-symbol';
 import { EditorSymbolRefactor } from '@/components/editor/editor-symbol-refactor';
 import { findSymbolUsages, renameSymbol } from '@/lib/api/projects';
+import { continuingStoppedRenames } from '@/lib/api/stopped-renames';
 import { useProjectEditorState } from '@/app/(dashboard)/dashboard/projects/[id]/use-project-editor-state';
 import { useManagedCollab } from '@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab';
 import { COLLAB_YTEXT_KEY } from '@/lib/editor-config';
@@ -137,6 +138,7 @@ export function ProjectEditorLayout({
   // when there IS a remembered selection, restoration handles it and this stays false so nothing is
   // auto-selected over it. `readLastSelection` is guarded against an absent localStorage (SSR), where
   // it reads as "first open" — harmless, because the auto-select is an effect that only runs client-side.
+  const renameOrContinue = useMemo(() => continuingStoppedRenames(renameSymbol, userId), [userId]);
   const [isFirstOpen] = useState(() => readLastSelection(userId, projectId) === null);
 
   // Layout-shell + live-content state: main-file selection, sidebar visibility, and the live editor
@@ -806,6 +808,7 @@ export function ProjectEditorLayout({
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}
               renameRefreshNonce={renameRefreshNonce}
+              renameSymbol={renameOrContinue}
               revealRequest={revealRequest}
               onOpenUrl={handleOpenUrl}
               onChange={handleChange}
@@ -1056,7 +1059,7 @@ export function ProjectEditorLayout({
         canEdit={canEdit}
         initial={refactorInitial}
         findUsages={findSymbolUsages}
-        renameSymbol={renameSymbol}
+        renameSymbol={renameOrContinue}
         onNavigate={handleNavigateToUsage}
         onRenamed={handleSymbolRenamed}
         onClose={() => setRefactorOpen(false)}

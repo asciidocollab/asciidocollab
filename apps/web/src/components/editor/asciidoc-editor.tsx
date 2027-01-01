@@ -3,6 +3,7 @@ import './editor-themes.css';
 import React from 'react';
 import { useState, useCallback, useMemo, useRef, useEffect, lazy, Suspense } from 'react';
 import type * as Y from 'yjs';
+import type { RenameSymbol } from '@/lib/api/stopped-renames';
 import type { Awareness } from 'y-protocols/awareness';
 import type { CollabAuthRole, CreateAnchorInput, CreateSuggestionInput } from '@asciidocollab/shared';
 import type { PassageAnswer } from '@/components/review';
@@ -219,6 +220,8 @@ interface AsciiDocEditorProperties {
   onNavigateToXref?: (target: XrefTarget) => void;
   /** Bumped when a collaborator changes any project file, so a visible rename offer re-queries its counts. */
   renameRefreshNonce?: number;
+  /** Renames a symbol across the project, for the offer the editor makes; the plain request when left out. */
+  onRenameSymbol?: RenameSymbol;
   /** Live request to reveal a line in the open editor (same-file go-to-definition). */
   revealRequest?: { line: number; nonce: number } | null;
   onOpenUrl?: (url: string) => void;
@@ -370,6 +373,7 @@ export function AsciiDocEditor({
   onNavigateToFile,
   onNavigateToXref,
   renameRefreshNonce,
+  onRenameSymbol = renameSymbol,
   revealRequest,
   onOpenUrl,
   onLineClick,
@@ -504,6 +508,8 @@ export function AsciiDocEditor({
   fileNodeIdReference.current = fileNodeId;
   const canEditReference = useRef(effectiveCanEdit);
   canEditReference.current = effectiveCanEdit;
+  const renameSymbolReference = useRef(onRenameSymbol);
+  renameSymbolReference.current = onRenameSymbol;
   const renameSuggestionExtension = useMemo(
     () =>
       renameSuggestion({
@@ -511,7 +517,7 @@ export function AsciiDocEditor({
         getFileNodeId: () => fileNodeIdReference.current,
         getCanEdit: () => canEditReference.current,
         findSymbolUsages,
-        renameSymbol,
+        renameSymbol: (...request) => renameSymbolReference.current(...request),
       }),
     [],
   );

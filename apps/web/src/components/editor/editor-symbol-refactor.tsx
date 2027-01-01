@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import { isRenameInterrupted, type FoundSymbolUsages, type SymbolUsage, type RenameSymbolInput, type RenameSymbolKind, type RenameSymbolResult } from '@/lib/api/projects';
+import { goesOnWith, isSameRename } from '@/lib/api/stopped-renames';
 import { Replace } from 'lucide-react';
 import { AppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,7 @@ interface EditorSymbolRefactorProperties {
   initial?: { kind: RenameSymbolKind; name: string } | null;
   // Lists every cross-file usage of a symbol name, restricted to the kind.
   findUsages: (projectId: string, name: string, kind: RenameSymbolKind) => Promise<FoundSymbolUsages>;
-  // Renames the symbol across the project.
+  // Renames the symbol across the project, and goes on with a rename that stopped at a file.
   renameSymbol: (projectId: string, input: RenameSymbolInput) => Promise<RenameSymbolResult>;
   // Navigates to a usage (file + offset range).
   onNavigate: (usage: SymbolUsage) => void;
@@ -37,13 +38,6 @@ function describeUnread({ unreadable, fileListRead, incomplete }: DocumentLoad):
   if (unreadable.length === 0) return null;
   return `Could not read ${unreadable.join(', ')} again after the rename: the older text is shown until the server sends the new one.`;
 }
-
-const isSameRename = (a: RenameSymbolInput, b: RenameSymbolInput): boolean =>
-  a.symbolKind === b.symbolKind && a.oldName === b.oldName && a.newName === b.newName;
-
-/** Whether a request goes on with a rename that has reached some files, or takes it back. */
-const goesOnWith = (begun: RenameSymbolInput, next: RenameSymbolInput): boolean =>
-  isSameRename(begun, next) || isSameRename(begun, { ...next, oldName: next.newName, newName: next.oldName });
 
 /**
  * Cross-file refactoring dialog: find-usages and rename
@@ -71,9 +65,8 @@ export function EditorSymbolRefactor({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RenameSymbolResult | null>(null);
   const [asked, setAsked] = useState<{ input: RenameSymbolInput; question: string } | null>(null);
-  // The rename that may have reached some files but not all, so that another try has to say so. One that stopped at a file
-  // is remembered also while the dialog is closed.
-  const [begun, setBegun] = useState<{ input: RenameSymbolInput; hasStopped: boolean } | null>(null);
+  // The rename that has not reached all places while the dialog is open, so that another try has to say so.
+  const [begun, setBegun] = useState<RenameSymbolInput | null>(null);
   // Guards against a slow in-flight find overwriting the results of a newer one.
   const findToken = useRef(0);
 
@@ -110,7 +103,7 @@ export function EditorSymbolRefactor({
     setError(null);
     setResult(null);
     setAsked(null);
-    setBegun((before) => (before?.hasStopped ? before : null));
+    setBegun(null);
     if (initial?.name) void runFind(initial.name, seededKind);
   }, [open, initial, runFind]);
 
@@ -125,12 +118,12 @@ export function EditorSymbolRefactor({
     setLoading(true);
     setError(null);
     try {
-      const isRepeat = begun !== null && goesOnWith(begun.input, target);
+      const isRepeat = begun !== null && goesOnWith(begun, target);
       const renameResult = await renameSymbol(projectId, { ...target, ...(isRepeat && { continues: 'repeat' }), ...(confirmed !== null && { confirmed }) });
       setAsked(renameResult.question === undefined ? null : { input: target, question: renameResult.question });
       if (renameResult.question !== undefined) return;
       setResult(renameResult);
-      if (renameResult.warnings.length > 0) setBegun({ input: target, hasStopped: isRepeat && begun.hasStopped });
+      if (renameResult.warnings.length > 0) setBegun(target);
       else if (isRepeat) setBegun(null);
       void onRenamed(renameResult, kind, target.oldName, target.newName).then((load) => {
         const unread = describeUnread(load);
@@ -139,7 +132,7 @@ export function EditorSymbolRefactor({
       });
     } catch (error_) {
       setAsked(null);
-      if (isRenameInterrupted(error_)) setBegun({ input: target, hasStopped: true });
+      if (isRenameInterrupted(error_)) setBegun(target);
       setError(error_ instanceof Error ? error_.message : 'Rename failed');
     } finally {
       setLoading(false);

@@ -77,7 +77,7 @@ The preview differs from that of an older source build:
   show is refused, with the place, and one that changes an id or a name with a meaning of its own (`toc`) is asked about
   first, as is one whose name has underscores that can be taken for emphasis (`my__name`). A name can now be changed to
   one that stands only in conditions or in a default, after such a question. A rename that stopped at a file it could not
-  write can be repeated or taken back.
+  write can be repeated or taken back; after the page was reloaded, you are asked first.
 - Moving a picture updates it in every branch of a condition, on the page and in the PDF, and in a chapter that only one
   of the two has.
 - AI assistants get the outline of a file as Asciidoctor makes it from the files it includes, with titles of every

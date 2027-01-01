@@ -409,6 +409,15 @@ describe('AsciiDocEditor', () => {
     expect(fetchSpy).toHaveBeenLastCalledWith(expect.stringContaining('/projects/p1/symbol-usages?name=web&kind=attribute'), expect.anything());
     Object.assign(globalThis, { fetch: originalFetch });
   });
+  it('sends its renames the way the page does, which remembers one that stopped', async () => {
+    const onRenameSymbol = jest.fn(async () => ({ rewrittenFiles: 1, updatedReferences: 1, warnings: [] }));
+    render(<AsciiDocEditor content=":web: 1" canEdit projectId="p1" fileNodeId="f1" onRenameSymbol={onRenameSymbol} />);
+    const [config] = jest.mocked(renameSuggestion).mock.calls.at(-1)!;
+    const names = { symbolKind: 'attribute', oldName: 'web', newName: 'online' } as const;
+    await config.renameSymbol('p1', names);
+    expect(onRenameSymbol).toHaveBeenCalledWith('p1', names);
+  });
+
 
   test('renders a CM6 editor element (not a <pre>) when given text content', () => {
     render(<AsciiDocEditor content="= Hello World\n\nSome text." canEdit={true} />);
