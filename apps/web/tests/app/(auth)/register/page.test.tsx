@@ -1,7 +1,9 @@
 // RegisterForm component tests and RegisterPage server component redirect behavior.
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { RegisterForm } from '@/app/(auth)/register/register-form';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 import type { PasswordPolicyDto } from '@asciidocollab/shared';
 
 const defaultPolicy: PasswordPolicyDto = {
@@ -181,6 +183,24 @@ describe('RegisterForm (first-run setup)', () => {
     });
   });
 
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    const push = jest.fn(go);
+    jest.spyOn(require('next/navigation'), 'useRouter').mockReturnValue({ push });
+    authApi.register.mockResolvedValue({ message: 'Account created' });
+    render(<Page><RegisterForm isFirstRun={true} passwordPolicy={defaultPolicy} /></Page>);
+    fillValidForm();
+    fireEvent.submit(screen.getByRole('form'));
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Creating account…');
+    expect(labels().filter((label) => label !== 'Creating account…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Create account');
+  });
+
   test('shows the check-email screen when verification is required', async () => {
     authApi.register.mockResolvedValue({ requiresEmailVerification: true });
     render(<RegisterForm isFirstRun={true} passwordPolicy={defaultPolicy} />);
@@ -259,6 +279,19 @@ describe('RegisterForm (first-run setup)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/registration failed\. please try again/i);
     });
+  });
+
+  test('shows a failure together with a button that can be pressed again', async () => {
+    authApi.register.mockRejectedValue(new Error('network down'));
+    render(<RegisterForm isFirstRun={false} passwordPolicy={defaultPolicy} />);
+    fillValidForm();
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Create account' });
+
+    expect(labels()).toEqual(['Create account']);
   });
 
   test('shows the non-first-run copy when isFirstRun is false', () => {

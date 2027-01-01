@@ -1,7 +1,7 @@
 "use client";
 
 import { Pressable } from "@/components/ui/pressable";
-import { useDeferredValue, useEffect, useRef, useState, useTransition } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -69,7 +69,7 @@ export function DisplayNameCard({ displayName: initialDisplayName, avatarKey: in
   }, []);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
   const successTimerReference = useRef<ReturnType<typeof setTimeout>>(null);
   const { touch, isTouched } = useTouchedFields(FIELDS);
   // The 46 previews (the variant grid and the hovered or focused style tiles animated) redraw at a lower priority than the keystroke that renamed them.
@@ -90,29 +90,30 @@ export function DisplayNameCard({ displayName: initialDisplayName, avatarKey: in
     return fieldErrors[field]?.[0];
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     setSuccessMessage(null);
 
     if (!isFormValid || isUnchanged) return;
 
-    startTransition(async () => {
-      try {
-        await authApi.updateProfile({ displayName, avatarKey: selectedAvatarKey });
-        if (successTimerReference.current) clearTimeout(successTimerReference.current);
-        setSuccessMessage("Saved");
-        // Re-run the server layout so the top-right menu (name + avatar) reflects the change immediately.
-        router.refresh();
-        successTimerReference.current = setTimeout(() => setSuccessMessage(null), 3000);
-      } catch (error_) {
-        setSubmitError(
-          error_ instanceof ApiError
-            ? error_.message
-            : "Failed to update display name. Please try again.",
-        );
-      }
-    });
+    setIsSaving(true);
+    try {
+      await authApi.updateProfile({ displayName, avatarKey: selectedAvatarKey });
+      if (successTimerReference.current) clearTimeout(successTimerReference.current);
+      setSuccessMessage("Saved");
+      // Re-run the server layout so the top-right menu (name + avatar) reflects the change immediately.
+      router.refresh();
+      successTimerReference.current = setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error_) {
+      setSubmitError(
+        error_ instanceof ApiError
+          ? error_.message
+          : "Failed to update display name. Please try again.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -209,10 +210,10 @@ export function DisplayNameCard({ displayName: initialDisplayName, avatarKey: in
             )}
             <Button
               type="submit"
-              busy={isPending}
+              busy={isSaving}
               disabledReason={isUnchanged ? "Nothing has changed" : (!displayName || !isFormValid) && "Enter a valid display name first"}
             >
-              {isPending ? "Saving…" : "Save"}
+              {isSaving ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>

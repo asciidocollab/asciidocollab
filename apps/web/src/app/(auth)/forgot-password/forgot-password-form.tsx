@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
   const { touch, touchAll, isTouched } = useTouchedFields(FIELDS);
 
   const validation = schema.safeParse({ email });
@@ -39,25 +39,26 @@ export function ForgotPasswordForm() {
     return fieldErrors[field]?.[0];
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     touchAll();
 
     if (!isFormValid) return;
 
-    startTransition(async () => {
-      try {
-        await authApi.requestPasswordReset(email);
-        setSubmitted(true);
-      } catch (error_) {
-        setSubmitError(
-          error_ instanceof ApiError
-            ? error_.message
-            : "Something went wrong. Please try again.",
-        );
-      }
-    });
+    setIsSending(true);
+    try {
+      await authApi.requestPasswordReset(email);
+      setSubmitted(true);
+    } catch (error_) {
+      setSubmitError(
+        error_ instanceof ApiError
+          ? error_.message
+          : "Something went wrong. Please try again.",
+      );
+    } finally {
+      setIsSending(false);
+    }
   }
 
   if (submitted) {
@@ -108,8 +109,8 @@ export function ForgotPasswordForm() {
                 {submitError}
               </p>
             )}
-            <Button type="submit" layout="fill" busy={isPending} disabledReason={!isFormValid && "Fill in every field correctly first"}>
-              {isPending ? "Sending…" : "Send reset link"}
+            <Button type="submit" layout="fill" busy={isSending} disabledReason={!isFormValid && "Fill in every field correctly first"}>
+              {isSending ? "Sending…" : "Send reset link"}
             </Button>
           </div>
         </form>

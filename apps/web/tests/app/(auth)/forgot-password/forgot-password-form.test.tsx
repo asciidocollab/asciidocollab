@@ -2,6 +2,7 @@
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ForgotPasswordForm } from '@/app/(auth)/forgot-password/forgot-password-form';
+import { watchBeside } from '../../../helpers/shown-together';
 
 jest.mock('@/lib/api', () => ({
   ApiError: jest.requireActual('@/lib/api').ApiError,
@@ -70,6 +71,19 @@ describe('ForgotPasswordForm', () => {
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'user@example.com' } });
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() => expect(screen.getByText(/something went wrong\. please try again/i)).toBeInTheDocument());
+  });
+
+  test('shows a failure together with a button that can be pressed again', async () => {
+    authApi.requestPasswordReset.mockRejectedValue(new Error('network down'));
+    render(<ForgotPasswordForm />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'user@example.com' } });
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Send reset link' });
+
+    expect(labels()).toEqual(['Send reset link']);
   });
 
   test('shows the pending label while the request is in flight', () => {

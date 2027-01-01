@@ -1,7 +1,9 @@
 // AcceptInviteForm component tests.
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AcceptInviteForm } from '@/app/(auth)/accept-invite/accept-invite-form';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 import type { PasswordPolicyDto } from '@asciidocollab/shared';
 
 const defaultPolicy: PasswordPolicyDto = {
@@ -163,6 +165,26 @@ describe('AcceptInviteForm', () => {
     });
   });
 
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    const push = jest.fn(go);
+    jest.spyOn(require('next/navigation'), 'useRouter').mockReturnValue({ push });
+    mockValidPreview();
+    adminApi.acceptInvite.mockResolvedValue(undefined);
+    render(<Page><AcceptInviteForm token="tok" /></Page>);
+    await screen.findByText(/complete your registration/i);
+    fillValidForm();
+    submitForm();
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Creating account…');
+    expect(labels().filter((label) => label !== 'Creating account…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Create account');
+  });
+
   test('shows the API error message when acceptInvite throws an ApiError', async () => {
     mockValidPreview();
     adminApi.acceptInvite.mockRejectedValue(new ApiError(409, 'CONFLICT', 'Token already used'));
@@ -175,6 +197,21 @@ describe('AcceptInviteForm', () => {
     await waitFor(() => {
       expect(screen.getByText(/token already used/i)).toBeInTheDocument();
     });
+  });
+
+  test('shows a failure together with a button that can be pressed again', async () => {
+    mockValidPreview();
+    adminApi.acceptInvite.mockRejectedValue(new Error('network down'));
+    render(<AcceptInviteForm token="tok" />);
+    await screen.findByText(/complete your registration/i);
+    fillValidForm();
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    submitForm();
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Create account' });
+
+    expect(labels()).toEqual(['Create account']);
   });
 
   test('shows a generic error when acceptInvite throws a non-ApiError', async () => {

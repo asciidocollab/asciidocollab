@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { VerifyEmailRequiredContent } from '@/app/(auth)/verify-email-required/verify-email-required-content';
 import { navigateTo } from '@/lib/navigate';
+import { watchBeside } from '../../../helpers/shown-together';
 
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }));
 
@@ -71,18 +72,26 @@ describe('VerifyEmailRequiredContent', () => {
   test('shows the failure together with a button that can be pressed again', async () => {
     fetchMock.mockRejectedValue(new Error('network down'));
     render(<VerifyEmailRequiredContent agentAuthorization={null} />);
-    const labelsBesideTheFailure: (string | null)[] = [];
-    const observer = new MutationObserver(() => {
-      if (screen.queryByRole('alert') !== null) labelsBesideTheFailure.push(screen.getByRole('button').textContent);
-    });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
 
     askFor('ana@example.com');
     await screen.findByRole('button', { name: /send a new link/i });
     await screen.findByRole('alert');
-    observer.disconnect();
 
-    expect(new Set(labelsBesideTheFailure)).toEqual(new Set(['Send a new link']));
+    expect(labels()).toEqual(['Send a new link']);
+  });
+
+  test('a request that never ends does not hold back the answer once the form is opened again', async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => {})).mockRejectedValue(new Error('network down'));
+    const { unmount } = render(<VerifyEmailRequiredContent agentAuthorization={null} />);
+    askFor('ana@example.com');
+    unmount();
+
+    render(<VerifyEmailRequiredContent agentAuthorization={null} />);
+    askFor('ana@example.com');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be sent/i);
+    expect(screen.getByRole('button', { name: 'Send a new link' })).toBeEnabled();
   });
 
   test('clears an earlier failure when asked again', async () => {
@@ -98,13 +107,16 @@ describe('VerifyEmailRequiredContent', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  test('shows that it is working while the request runs', () => {
-    fetchMock.mockReturnValue(new Promise(() => {}));
+  test('shows that it is working while the request runs', async () => {
+    const { promise, resolve } = Promise.withResolvers<object>();
+    fetchMock.mockReturnValue(promise);
     render(<VerifyEmailRequiredContent agentAuthorization={null} />);
 
     askFor('ana@example.com');
 
     expect(screen.getByRole('button', { name: /sending/i })).toBeDisabled();
+    await act(async () => resolve({ ok: true, status: 202, json: async () => ({ message: 'on its way' }) }));
+    expect(screen.getByRole('button', { name: 'Send a new link' })).toBeEnabled();
   });
 
   test('does not ask for something that is no address, and says why', () => {

@@ -52,7 +52,8 @@ export function AcceptInviteForm({ token }: AcceptInviteFormProperties) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
+  const [isLeaving, startLeaving] = useTransition();
 
   useEffect(() => {
     if (!token) {
@@ -95,23 +96,24 @@ export function AcceptInviteForm({ token }: AcceptInviteFormProperties) {
     setTouched({ displayName: true, password: true, confirmPassword: true });
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     touchAll();
 
     if (!isFormValid) return;
 
-    startTransition(async () => {
-      try {
-        await adminApi.acceptInvite(token, displayName, password);
-        router.push("/dashboard");
-      } catch (error) {
-        setSubmitError(
-          error instanceof ApiError ? error.message : "Registration failed. Please try again.",
-        );
-      }
-    });
+    setIsSending(true);
+    try {
+      await adminApi.acceptInvite(token, displayName, password);
+      startLeaving(() => router.push("/dashboard"));
+    } catch (error) {
+      setSubmitError(
+        error instanceof ApiError ? error.message : "Registration failed. Please try again.",
+      );
+    } finally {
+      setIsSending(false);
+    }
   }
 
   if (tokenState === "loading") {
@@ -200,8 +202,8 @@ export function AcceptInviteForm({ token }: AcceptInviteFormProperties) {
             {submitError && (
               <p role="alert" className="text-sm text-destructive">{submitError}</p>
             )}
-            <Button type="submit" layout="fill" busy={isPending} disabledReason={(!isFormValid || !passwordPolicy) && "Fill in every field correctly first"}>
-              {isPending ? "Creating account…" : "Create account"}
+            <Button type="submit" layout="fill" busy={isSending || isLeaving} disabledReason={(!isFormValid || !passwordPolicy) && "Fill in every field correctly first"}>
+              {isSending || isLeaving ? "Creating account…" : "Create account"}
             </Button>
           </div>
         </form>

@@ -45,7 +45,8 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
   // Until the server says otherwise, and also when it cannot be asked.
   const [emailVerificationRequired, setEmailVerificationRequired] = useState(true);
   const [signInFailed, setSignInFailed] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
+  const [isLeaving, startLeaving] = useTransition();
 
   const safeRedirect = isInternalPath(redirectTo) ? redirectTo : "/dashboard";
   // An agent's request waits for the confirmation; the page asking for it leads back there.
@@ -60,7 +61,7 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
     }).catch(() => {});
   }, []);
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setLockoutMessage(null);
@@ -76,26 +77,27 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
       return;
     }
 
-    startTransition(async () => {
-      try {
-        await authApi.login(email, password);
-        // An agent authorization continues on the API: load it in full, not through the app router.
-        if (isAgentAuthorizationPath(safeRedirect)) navigateTo(safeRedirect);
-        else router.push(safeRedirect);
-      } catch (error_) {
-        setSignInFailed(true);
-        if (error_ instanceof ApiError && error_.status === 429) {
-          const minutes = error_.retryAfter
-            ? Math.ceil(error_.retryAfter / 60)
-            : 15;
-          setLockoutMessage(
-            `Too many failed attempts — please try again in ${minutes} minutes`
-          );
-        } else {
-          setError("Invalid email or password");
-        }
+    setIsSending(true);
+    try {
+      await authApi.login(email, password);
+      // An agent authorization continues on the API: load it in full, not through the app router.
+      if (isAgentAuthorizationPath(safeRedirect)) navigateTo(safeRedirect);
+      else startLeaving(() => router.push(safeRedirect));
+    } catch (error_) {
+      setSignInFailed(true);
+      if (error_ instanceof ApiError && error_.status === 429) {
+        const minutes = error_.retryAfter
+          ? Math.ceil(error_.retryAfter / 60)
+          : 15;
+        setLockoutMessage(
+          `Too many failed attempts — please try again in ${minutes} minutes`
+        );
+      } else {
+        setError("Invalid email or password");
       }
-    });
+    } finally {
+      setIsSending(false);
+    }
   }
 
   return (
@@ -157,8 +159,8 @@ export function LoginForm({ redirectTo, showExpiredNotice }: LoginFormProperties
                 Forgot password?
               </Link>
             </div>
-            <Button type="submit" layout="fill" busy={isPending}>
-              {isPending ? "Signing in…" : "Sign in"}
+            <Button type="submit" layout="fill" busy={isSending || isLeaving}>
+              {isSending || isLeaving ? "Signing in…" : "Sign in"}
             </Button>
             {openRegistration && (
               <p className="text-center text-sm text-muted-foreground">

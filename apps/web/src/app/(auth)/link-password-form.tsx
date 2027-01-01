@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +29,8 @@ interface LinkPasswordFormProperties {
    * @returns Resolves once confirmed.
    */
   confirm: (password: string) => Promise<void>;
+  /** Whether the next page is on its way, which keeps the button busy. */
+  isLeaving: boolean;
   /** Called when the server says that the link is used or expired. */
   onUnusableLink: () => void;
   /** What a new password means for the link, said next to the way to one. */
@@ -58,26 +60,27 @@ function problemOf(error: unknown): string {
  * Asks for the password of the account on the page behind a mailed link. Opening such a link changes nothing, because
  * programs that check mail open links as well. A wrong password keeps the form for another try.
  */
-export function LinkPasswordForm({ title, description, action, confirm, onUnusableLink, forgotNote, children }: LinkPasswordFormProperties) {
+export function LinkPasswordForm({ title, description, action, confirm, isLeaving, onUnusableLink, forgotNote, children }: LinkPasswordFormProperties) {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (password === "") {
       setProblem("Password is required");
       return;
     }
     setProblem(null);
-    startTransition(async () => {
-      try {
-        await confirm(password);
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "INVALID_TOKEN") onUnusableLink();
-        else setProblem(problemOf(error));
-      }
-    });
+    setIsSending(true);
+    try {
+      await confirm(password);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "INVALID_TOKEN") onUnusableLink();
+      else setProblem(problemOf(error));
+    } finally {
+      setIsSending(false);
+    }
   }
 
   return (
@@ -110,8 +113,8 @@ export function LinkPasswordForm({ title, description, action, confirm, onUnusab
               </Link>
               {forgotNote !== undefined && <p className="text-sm text-muted-foreground">{forgotNote}</p>}
             </div>
-            <Button type="submit" layout="fill" busy={isPending}>
-              {isPending ? "Confirming…" : action}
+            <Button type="submit" layout="fill" busy={isSending || isLeaving}>
+              {isSending || isLeaving ? "Confirming…" : action}
             </Button>
             <p className="text-sm text-muted-foreground">{children}</p>
           </div>

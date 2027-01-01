@@ -37,6 +37,12 @@ for binary assets). The result selects one of two paths:
 
 ---
 
+**Forms that wait for the server** keep a plain busy state and end it in the `finally` of the handler that sets the
+answer, so the answer and the free button appear together (`tests/helpers/shown-together.ts` tests this). Never wait for
+a request in `startTransition(async () => …)`: React ends all async transitions of the page together, so one request
+without an answer holds back the answers of every other form. Only `router.push` goes in a transition, which keeps the
+button busy until the next page is there.
+
 **HTML preview:** Asciidoctor.js runs in a dedicated Web Worker (`apps/web/src/workers/asciidoc-render.worker.ts`) and
 auto-renders on a debounce (`PREVIEW_DEBOUNCE_MS`, 1500 ms) so typing never blocks the editor thread — there is no
 manual Refresh button. The worker post-processes Asciidoctor's HTML with highlight.js (`highlightCodeBlocks`) to add
