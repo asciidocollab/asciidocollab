@@ -5,8 +5,8 @@ import { notFoundHandler } from './error-handler';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** Set when an internal agent route turned the caller away, so that no later hook adds a header that gives the route away. */
-    agentCallerRefused?: boolean;
+    /** Set once the secret was accepted. Until then no hook adds a header that gives an internal agent route away. */
+    agentCallerAccepted?: boolean;
   }
 }
 
@@ -43,8 +43,10 @@ export function comesFromMcpServer(request: FastifyRequest): boolean {
  */
 export function installAgentInternalSecretGuard(scope: FastifyInstance): void {
   scope.addHook('onRequest', async (request, reply) => {
-    if (comesFromMcpServer(request)) return;
-    request.agentCallerRefused = true;
+    if (comesFromMcpServer(request)) {
+      request.agentCallerAccepted = true;
+      return;
+    }
     notFoundHandler(request, reply);
     return reply;
   });

@@ -35,7 +35,9 @@ async function originCheck(app: FastifyInstance): Promise<void> {
     return;
   }
 
-  app.addHook('preHandler', async (request, reply) => {
+  // Before the limits of the routes count, so that the page of another site cannot use up the attempts of
+  // everyone behind its visitor's address.
+  app.addHook('onRequest', async (request, reply) => {
     // Skip in test environment — integration tests use inject() which has no Origin header.
     if (process.env.NODE_ENV === 'test') return;
     if (!MUTATING_METHODS.has(request.method)) return;

@@ -55,6 +55,10 @@ async function build(overrides: Partial<AgentRateLimitOptions> = {}): Promise<Bu
   const failedAuthentication = new FailedAuthenticationLimiter({ rateLimitMax: 2, rateLimitWindow: MINUTE }, () => clock.now);
   await app.register(
     async (scope) => {
+      // As the guard of the scope does for the MCP server.
+      scope.addHook('onRequest', async (request) => {
+        request.agentCallerAccepted = true;
+      });
       installAgentProblemDetails(scope);
       installAgentRateLimit(scope, {
         ...limits(2),
