@@ -486,6 +486,19 @@ describe('useEditorMount revealRequest', () => {
     rendered.unmount();
   });
 
+  test('leaves the next file where it opens, after a line of the one before was asked for', () => {
+    const revealRequest = { line: 3, nonce: 1 };
+    const rendered = mount(baseOptions({ content: 'a\nb\nc\nd\n', revealRequest: null }));
+    act(() => rendered.rerender(baseOptions({ content: 'a\nb\nc\nd\n', revealRequest })));
+    rendered.unmount();
+
+    const next = mount(baseOptions({ content: 'e\nf\ng\nh\n', revealRequest }));
+    expect(next.getView().state.selection.main.head).toBe(0);
+    act(() => next.rerender(baseOptions({ content: 'e\nf\ng\nh\n', revealRequest: { line: 2, nonce: 2 } })));
+    expect(next.getView().state.selection.main.head).toBe(2);
+    next.unmount();
+  });
+
   test('is a no-op when revealRequest stays null', () => {
     const rendered = mount(baseOptions({ content: 'a\nb\nc\n', revealRequest: null }));
     expect(rendered.getView().state.selection.main.head).toBe(0);

@@ -10,6 +10,7 @@ import { collectAppFontFaceCss } from '@/lib/html-export/app-fonts';
 import {
   buildStandaloneHtml,
   composeExportCss,
+  detailsHtml,
   type ExportDocumentDetails,
 } from '@/lib/html-export/build-standalone-html';
 import { readForExport, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
@@ -120,6 +121,11 @@ interface RenderedDocument {
   readonly diagrams: boolean;
   /** Whether the body leaves text out. */
   readonly textLeftOut: boolean;
+}
+
+/** The text that a piece of HTML shows. Nothing in it is loaded or run. */
+function textOf(html: string): string {
+  return new DOMParser().parseFromString(html, 'text/html').documentElement.textContent ?? '';
 }
 
 /**
@@ -339,7 +345,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
         if (!isCurrent()) return;
 
         // Sanitized on the same profile the preview uses, before anything renders into a live DOM.
-        const bodyHtml = DOMPurify.sanitize(rendered.html, { USE_PROFILES: { html: true } });
+        const bodyHtml = DOMPurify.sanitize(detailsHtml(rendered.details) + rendered.html, { USE_PROFILES: { html: true } });
 
         setPhase('diagrams-math');
         const configs = readForExport(request.readFile);
@@ -380,8 +386,7 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
         setPhase('packaging');
         const document_ = {
           bodyHtml: resolved.html,
-          ...(rendered.title === undefined ? {} : { title: rendered.title }),
-          details: rendered.details,
+          ...(rendered.title === undefined ? {} : { title: textOf(rendered.title) }),
           style: request.style,
           theme: request.theme,
           ...(rendered.lang === undefined ? {} : { lang: rendered.lang }),

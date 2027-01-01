@@ -10,6 +10,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
 import { chosenOption, optionNames, pickOption } from '../helpers/select';
+import { inPreview, previewCss, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -49,12 +50,12 @@ beforeEach(() => {
 
 /** The page column: the element the page's own width and the theme's values are set on. */
 function pageColumn(): HTMLElement {
-  return screen.getByTestId('asciidoc-output');
+  return inPreview().getByTestId('asciidoc-output');
 }
 
 /** The scaled box the page occupies, which is what the pane scrolls. */
 function pageViewport(): HTMLElement {
-  return screen.getByTestId('print-page-viewport');
+  return inPreview().getByTestId('print-page-viewport');
 }
 
 /**
@@ -86,8 +87,8 @@ function renderPreview(previewStyle: PreviewStyleValue = 'print') {
  * @param pageHeight - The page column's laid-out height, in CSS pixels.
  */
 function measure(paneWidth: number, pageHeight = 1122): void {
-  const viewport = screen.getByTestId('preview-scroll-container');
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: paneWidth });
+  const pane = previewPage().body;
+  Object.defineProperty(pane, 'clientWidth', { configurable: true, value: paneWidth });
   const page = pageViewport().firstElementChild as HTMLElement;
   Object.defineProperty(page, 'offsetHeight', { configurable: true, value: pageHeight });
   act(() => {
@@ -102,7 +103,8 @@ describe('the previewed page is a page', () => {
     const scaler = pageViewport().firstElementChild as HTMLElement;
     // The column is laid out once at its own width and only then scaled, which is what makes the
     // preview's line breaks the export's line breaks at every zoom rather than only at 100%.
-    expect(scaler.style.width).toBe(`${A4_WIDTH_PX}px`);
+    expect(scaler.style.getPropertyValue('--print-page-width')).toBe(`${A4_WIDTH_PX}px`);
+    expect(previewCss()).toMatch(/\{[^}]*\bwidth: var\(--print-page-width/);
   });
 
   test('the page carries the theme geometry and paper colour as its own values', () => {
@@ -115,14 +117,14 @@ describe('the previewed page is a page', () => {
 
   test('the page is set against a backdrop, so it reads as a page rather than as the pane', () => {
     renderPreview();
-    expect(screen.getByTestId('preview-scroll-container').className).toContain('bg-muted');
+    expect(previewCss()).toMatch(/html \{[^}]*background: [^;]*--muted/);
   });
 
   test('no page framing survives a switch to another style', () => {
     renderPreview('asciidocollab');
     expect(pageColumn().getAttribute('style')).toBeNull();
     expect(pageViewport().getAttribute('style')).toBeNull();
-    expect(pageViewport().className).not.toContain('mx-auto');
+    expect(previewCss()).not.toContain('box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1)');
   });
 });
 
@@ -149,7 +151,7 @@ describe('fitting the page to the pane', () => {
   test('the page is centred in a pane it does not fill', () => {
     renderPreview();
     measure(2000);
-    expect(pageViewport().className).toContain('mx-auto');
+    expect(previewCss()).toMatch(/\.adoc-export-page \{\s*margin: 0 auto;/);
   });
 });
 
@@ -206,7 +208,7 @@ describe('the page is not paginated', () => {
   test('the whole document flows inside the one column', () => {
     renderPreview();
     measure(400);
-    expect(screen.getAllByTestId('print-page-viewport')).toHaveLength(1);
+    expect(inPreview().getAllByTestId('print-page-viewport')).toHaveLength(1);
     expect(pageColumn().textContent).toBe('DocBody text.');
     // One continuous flow: nothing splits the column into separately-scrolling pieces.
     expect(pageColumn().querySelectorAll('[data-page]')).toHaveLength(0);

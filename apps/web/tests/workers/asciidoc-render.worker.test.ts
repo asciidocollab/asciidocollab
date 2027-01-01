@@ -237,6 +237,23 @@ describe('asciidoc-render.worker', () => {
     expect(postMessageMock.mock.calls[0][0]).toMatchObject({ ok: false, isTooLong });
   });
 
+  it('hands out what the header says, with the apostrophes that the engine shows in a name', async () => {
+    mockLoad.mockResolvedValueOnce({
+      findBy: () => [],
+      convert: async () => '<p>Text</p>',
+      getAttribute: (name: string) => (name === 'revnumber' ? '2' : null),
+      doctitle: () => 'The Book',
+      hasHeader: () => true,
+      isNoheader: () => false,
+      getDoctype: () => 'book',
+      authors: () => [{ name: "Ann O'Brien" }, { name: 'Bob' }],
+      subReplacements: (text: string) => text.replaceAll("'", '&#8217;'),
+    });
+    require('@/workers/asciidoc-render.worker');
+    await sendMessage({ requestId: 3, content: 'Text' });
+    expect(postMessageMock.mock.calls[0][0].details).toEqual({ title: 'The Book', author: 'Ann O&#8217;Brien, Bob', revnumber: '2' });
+  });
+
   // (c) requestId is echoed correctly
   it('echoes requestId in the response', async () => {
     require('@/workers/asciidoc-render.worker');
@@ -429,14 +446,14 @@ describe('asciidoc-render.worker', () => {
     expect(options.attributes.imagesdir).toContain('media');
   });
 
-  // (e2) checklist unicode glyphs are swapped for stateful <span class="checklist-box">
-  it('replaces checklist glyphs with stateful checkbox spans', async () => {
-    const checklistHtml =
-      '<ul class="checklist">' +
-      '<li><p>&#10003; done</p></li>' +
-      '<li><p>&#10063; todo</p></li>' +
-      '</ul>';
-    mockConvert.mockResolvedValueOnce(checklistHtml);
+  // (e2) checklist marks are swapped for stateful <span class="checklist-box">
+  it.each([
+    ['glyphs', '&#10003;', '&#10063;'],
+    ['marks of an icon font', '<i class="fa fa-check-square-o"></i>', '<i class="fa fa-square-o"></i>'],
+  ])('replaces checklist %s with stateful checkbox spans', async (_name, done, todo) => {
+    mockConvert.mockResolvedValueOnce(
+      `<ul class="checklist"><li><p>${done} done</p></li><li><p>${todo} todo</p></li></ul>`,
+    );
     mockFindBy.mockReturnValueOnce([]);
     require('@/workers/asciidoc-render.worker');
     await sendMessage({ requestId: 30, content: '* [x] done\n* [ ] todo' });
@@ -444,9 +461,8 @@ describe('asciidoc-render.worker', () => {
     const { html } = postMessageMock.mock.calls[0][0];
     expect(html).toContain('<span class="checklist-box checklist-box--checked" aria-hidden="true"></span>done');
     expect(html).toContain('<span class="checklist-box" aria-hidden="true"></span>todo');
-    // The raw unicode glyphs must be gone.
-    expect(html).not.toContain('&#10003;');
-    expect(html).not.toContain('&#10063;');
+    expect(html).not.toContain(done);
+    expect(html).not.toContain(todo);
   });
 
   // (e3) a table column's width is restored to the CSS form canonical Asciidoctor emits. The engine

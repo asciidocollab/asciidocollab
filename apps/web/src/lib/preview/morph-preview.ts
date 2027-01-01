@@ -19,6 +19,7 @@ import morphdom from 'morphdom';
 import { FAILED_ATTRIBUTE, OUTPUT_CLASS, PLACEHOLDER_CLASS, SOURCE_CLASS } from '@/components/diagrams/render-diagrams';
 // The ids the render worker mints from a block's position, declared beside the wire they arrive on so
 // that a prefix added there cannot go unrecognised here. See POSITIONAL_ID_PREFIXES.
+import { isElement, isHtmlElement } from '@/lib/dom-realm';
 import { POSITIONAL_ID_PREFIXES } from '@/workers/render-protocol';
 
 
@@ -94,7 +95,7 @@ export interface MorphOutcome {
  * @returns A stable identity for the node, or `undefined` when it has none worth trusting.
  */
 function morphKeyOf(node: Node): string | undefined {
-  if (!(node instanceof Element)) return undefined;
+  if (!isElement(node)) return undefined;
   const id = node.id;
   if (id === '' || POSITIONAL_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) return undefined;
   return id;
@@ -174,7 +175,7 @@ function typesetChildrenOf(element: Element): Element[] {
 function sourceFormMarkupOf(element: Element): string {
   const rebuilt = element.ownerDocument.createElement(element.tagName);
   for (const child of element.childNodes) {
-    const typesetFrom = child instanceof Element ? child.getAttribute(MATH_SOURCE_ATTRIBUTE) : null;
+    const typesetFrom = isElement(child) ? child.getAttribute(MATH_SOURCE_ATTRIBUTE) : null;
     rebuilt.append(typesetFrom ?? child.cloneNode(true));
   }
   return rebuilt.innerHTML;
@@ -227,21 +228,28 @@ function carryProvenance(fromElement: Element, toElement: Element): void {
 
 /**
  * The nearest ancestor (or the element itself) that actually scrolls — the element holding the
- * reader's position, which is never the preview output itself but the pane around it.
+ * reader's position, which is never the preview output itself but what is around it: the page, where
+ * nothing nearer scrolls.
  */
-function scrollingAncestorOf(element: HTMLElement): HTMLElement | null {
+function scrollingAncestorOf(element: HTMLElement): HTMLElement {
   let current: HTMLElement | null = element;
   while (current !== null) {
     if (SCROLLING_OVERFLOW.has(getComputedStyle(current).overflowY)) return current;
     current = current.parentElement;
   }
-  return null;
+  return element.ownerDocument.documentElement;
 }
 
-/** The focused element when the focus is inside `container`, otherwise null. */
+/**
+ * The focused element when the focus is inside `container`, otherwise null. A page in a frame goes on naming
+ * the element that had the focus when the app has taken it back, so the page around it is asked too.
+ */
 function focusedWithin(container: HTMLElement): HTMLElement | null {
-  const active = container.ownerDocument.activeElement;
-  if (!(active instanceof HTMLElement)) return null;
+  const page = container.ownerDocument;
+  const frame = page.defaultView?.frameElement;
+  if (frame && frame.ownerDocument.activeElement !== frame) return null;
+  const active = page.activeElement;
+  if (!isHtmlElement(active)) return null;
   return container.contains(active) ? active : null;
 }
 
@@ -324,7 +332,7 @@ function incomingRootOf(container: HTMLElement, incoming: DocumentFragment): HTM
 export function morphPreview(container: HTMLElement, incoming: DocumentFragment): MorphOutcome {
   const focused = focusedWithin(container);
   const scroller = scrollingAncestorOf(container);
-  const scrollTop = scroller === null ? 0 : scroller.scrollTop;
+  const { scrollTop } = scroller;
 
   let diagramsSkipped = 0;
   let mathSkipped = 0;
@@ -354,7 +362,7 @@ export function morphPreview(container: HTMLElement, incoming: DocumentFragment)
   });
 
   const focusRestored = focused === null ? false : restoreFocus(container, focused);
-  if (scroller !== null) scroller.scrollTop = scrollTop;
+  scroller.scrollTop = scrollTop;
 
   return { diagramsSkipped, mathSkipped, focusRestored };
 }

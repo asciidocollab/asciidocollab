@@ -12,6 +12,7 @@ import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
 import { tooltipOf } from '../helpers/tooltip';
 import { chosenOption, pickOption } from '../helpers/select';
+import { inPreview, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -53,8 +54,8 @@ function renderPrintPreview() {
     />,
   );
   commitToPreviewOutput('<h1>Doc</h1><p>Body.</p>');
-  const viewport = screen.getByTestId('preview-scroll-container');
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 900 });
+  const pane = previewPage().body;
+  Object.defineProperty(pane, 'clientWidth', { configurable: true, value: 900 });
   act(() => {
     resizeCallback?.([], {} as ResizeObserver);
   });
@@ -83,7 +84,7 @@ describe('the Print style is operable without a mouse', () => {
 
     pickOption(preset, '200%');
     expect(chosenOption(preset)).toBe('200%');
-    expect(Number.parseFloat(screen.getByTestId('print-page-viewport').style.width)).toBeGreaterThan(
+    expect(Number.parseFloat(inPreview().getByTestId('print-page-viewport').style.width)).toBeGreaterThan(
       900,
     );
   });
@@ -116,7 +117,7 @@ describe('the Print style is named for a screen reader on the same terms as the 
     render(
       <AsciiDocPreview content="= Doc" isEnabled projectId="p1" scrollToLine={null} previewStyle="print" />,
     );
-    expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
+    expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
   });
 });
 

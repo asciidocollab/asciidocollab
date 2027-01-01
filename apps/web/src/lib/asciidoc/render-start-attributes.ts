@@ -15,7 +15,7 @@ import { PDF_RENDER_INTRINSIC_ATTRIBUTES, RENDER_INTRINSIC_ATTRIBUTES } from './
  * What a preview of an included file is not handed as an attribute: the flags Asciidoctor derives from the doctype, what
  * makes the title of a page, and the level offset, which is said on its own.
  */
-const LEFT_OUT = /^(?:doctype-|(?:base)?backend-[^-]+-doctype-|(?:title|doctitle|showtitle|notitle|embedded|leveloffset)$)/;
+const LEFT_OUT = /^(?:doctype-|(?:base)?backend-[^-]+-doctype-|(?:title|doctitle|showtitle|notitle|noheader|embedded|leveloffset)$)/;
 
 /** What some text of the file finds that is another than what its conditions find. */
 function changesTo(view: ReadonlyMap<string, string>, parser: ReadonlyMap<string, string>): Record<string, AttributeChange> {

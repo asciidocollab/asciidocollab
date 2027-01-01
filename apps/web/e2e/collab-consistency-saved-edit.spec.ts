@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, writeFileContent } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // A collaborator's plain content SAVE to a related file (no live session)
 // propagates to open dependents best-effort — no reconnect, no structural event, no manual refresh.
@@ -36,7 +37,7 @@ test.describe('Collab consistency — a saved edit to a related file refreshes t
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Product is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     // A collaborator saves an edit to the parent via the REST content endpoint (no live session).

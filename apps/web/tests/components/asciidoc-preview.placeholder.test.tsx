@@ -19,6 +19,7 @@ jest.mock('@/components/math/render-math', () => ({
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { previewPage } from '../helpers/preview-frame';
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
 const PLACEHOLDER_TARGET = 'parts/chapter1.adoc';
@@ -61,9 +62,9 @@ describe('AsciiDocPreview placeholder click/interaction', () => {
   // Test 1: Click on placeholder calls onOpenInclude with target
   it('calls onOpenInclude with the include target when placeholder is clicked', () => {
     const onOpenInclude = jest.fn();
-    const { container } = renderPreview(PLACEHOLDER_HTML, onOpenInclude);
+    renderPreview(PLACEHOLDER_HTML, onOpenInclude);
 
-    const placeholder = container.querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
+    const placeholder = previewPage().querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
     expect(placeholder).toBeInTheDocument();
 
     fireEvent.click(placeholder!);
@@ -75,9 +76,9 @@ describe('AsciiDocPreview placeholder click/interaction', () => {
   // Test 2: Enter key on focused placeholder calls onOpenInclude
   it('calls onOpenInclude with the include target when Enter is pressed on the placeholder', () => {
     const onOpenInclude = jest.fn();
-    const { container } = renderPreview(PLACEHOLDER_HTML, onOpenInclude);
+    renderPreview(PLACEHOLDER_HTML, onOpenInclude);
 
-    const placeholder = container.querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
+    const placeholder = previewPage().querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
     expect(placeholder).toBeInTheDocument();
 
     fireEvent.keyDown(placeholder!, { key: 'Enter' });
@@ -89,9 +90,9 @@ describe('AsciiDocPreview placeholder click/interaction', () => {
   // Test 3: Space key on focused placeholder calls onOpenInclude
   it('calls onOpenInclude with the include target when Space is pressed on the placeholder', () => {
     const onOpenInclude = jest.fn();
-    const { container } = renderPreview(PLACEHOLDER_HTML, onOpenInclude);
+    renderPreview(PLACEHOLDER_HTML, onOpenInclude);
 
-    const placeholder = container.querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
+    const placeholder = previewPage().querySelector(`.${INCLUDE_PLACEHOLDER_CLASS}`);
     expect(placeholder).toBeInTheDocument();
 
     fireEvent.keyDown(placeholder!, { key: ' ' });
@@ -125,9 +126,9 @@ describe('AsciiDocPreview placeholder click/interaction', () => {
   // Test 5: onOpenInclude NOT called when clicking outside a placeholder
   it('does not call onOpenInclude when clicking on a non-placeholder element', () => {
     const onOpenInclude = jest.fn();
-    const { container } = renderPreview('<p id="regular-para">Some regular paragraph text</p>', onOpenInclude);
+    renderPreview('<p id="regular-para">Some regular paragraph text</p>', onOpenInclude);
 
-    const para = container.querySelector('#regular-para');
+    const para = previewPage().querySelector('#regular-para');
     expect(para).toBeInTheDocument();
 
     fireEvent.click(para!);

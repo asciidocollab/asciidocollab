@@ -415,9 +415,30 @@ describe('renderMath', () => {
       node.innerHTML = '<svg><a xlink:href="javascript:run()"><text>E</text></a></svg>';
       tex2chtmlPromiseMock.mockResolvedValueOnce(node);
 
-      await renderMath(makeContainer(String.raw`<p>\(x\)</p>`));
+      const container = makeContainer(String.raw`<p>\(x\)</p>`);
+      await renderMath(container);
 
-      expect(node.outerHTML).not.toContain('javascript');
+      expect(container.querySelector('mjx-container svg')).not.toBeNull();
+      expect(container.innerHTML).not.toContain('javascript');
+    });
+
+    it('lets a click through to the page, also where MathJax would take it for itself', async () => {
+      const node = makeMjxContainer('');
+      node.innerHTML = '<mjx-mrow href="https://example.com/energy">E</mjx-mrow>';
+      const redraw = jest.fn((event: Event) => event.stopPropagation());
+      node.addEventListener('click', redraw);
+      tex2chtmlPromiseMock.mockResolvedValueOnce(node);
+      const container = makeContainer(String.raw`<p>\(x\)</p>`);
+      document.body.append(container);
+      const heard = jest.fn();
+      container.addEventListener('click', heard);
+
+      await renderMath(container);
+      container.querySelector<HTMLElement>('mjx-mrow')?.click();
+      container.remove();
+
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect(redraw).not.toHaveBeenCalled();
     });
   });
 
@@ -448,6 +469,28 @@ describe('renderMath', () => {
     await renderMath(makeContainer(String.raw`<p>\$sqrt(4)\$</p>`));
     expect(documentClearMock).toHaveBeenCalledTimes(1);
     expect(documentUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a page of its own the stylesheet that MathJax keeps in the page of the app, as it is now', async () => {
+    const frame = document.createElement('iframe');
+    const kept = document.createElement('style');
+    kept.id = 'MJX-CHTML-styles';
+    document.body.append(frame, kept);
+    const page = frame.contentDocument!;
+    const container = page.createElement('div');
+    page.body.append(container);
+
+    await renderMath(container);
+    expect(page.querySelectorAll('style')).toHaveLength(0);
+
+    kept.sheet?.insertRule('mjx-mi { display: inline-block; }');
+    await renderMath(container);
+    kept.sheet?.insertRule('mjx-mo { color: red; }');
+    await renderMath(container);
+    expect(page.querySelectorAll('style')).toHaveLength(1);
+    expect(page.querySelector('style')?.textContent).toMatch(/mjx-mo[^]*mjx-mi/);
+    frame.remove();
+    kept.remove();
   });
 
   it('loads MathJax only once across multiple renders (singleton cache)', async () => {
@@ -530,6 +573,19 @@ describe('renderMath', () => {
     await renderMath(container);
     expect(loadCount).toBe(2);
     expect(tex2chtmlPromiseMock).toHaveBeenCalled();
+  });
+
+  it('leaves a formula as it is written when only its notation is missing', async () => {
+    armBundle = () => {
+      defaultBundle();
+      Object.assign(globalThis.MathJax ?? {}, { asciimath2chtmlPromise: undefined });
+    };
+    const container = makeContainer(String.raw`<p>\$sqrt(4)\$ and \(x\)</p>`);
+
+    await renderMath(container);
+
+    expect(container.querySelectorAll('mjx-container')).toHaveLength(1);
+    expect(container.textContent).toContain('sqrt(4)');
   });
 
   it('safely no-ops when MathJax exposes no convert helpers (engine unavailable)', async () => {

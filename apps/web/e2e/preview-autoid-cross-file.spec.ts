@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Auto IDs honor idprefix/idseparator: the main file defines
 // `:idprefix:` and `:idseparator:` before including a child; the child's auto-generated heading
@@ -53,7 +54,7 @@ test.describe('auto IDs honor idprefix/idseparator across files', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // The first heading's auto-ID uses the configured prefix/separator → `sect_my-section`.
     await expect(output.locator('#sect_my-section')).toHaveCount(1, { timeout: 15_000 });
     await expect(output.locator('#sect_my-section')).toHaveText(/My Section/);

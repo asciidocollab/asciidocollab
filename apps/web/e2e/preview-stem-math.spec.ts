@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, waitCollabSynced } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Client-side STEM rendering. A `:stem:` file's math must be typeset by
 // self-hosted MathJax in the live preview — and WITHOUT the stray `$` artifact the old auto
@@ -73,7 +74,7 @@ test.describe('preview STEM (MathJax) rendering', () => {
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
 
     // The test browser (Chromium) supports native MathML, so render-math converts each expression to a
     // native `<math>` element (not CHTML). Generous timeout: the self-hosted MathJax bundle is

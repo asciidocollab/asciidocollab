@@ -418,6 +418,10 @@ export interface ReferenceNormalisationInput {
  *     as a bare text node, which no stylesheet can reach; the app wraps it in a span so the Print
  *     preview can present the marker the way the page format does. The span is unwrapped and its
  *     characters compared, so a separator whose text changed still fails.
+ *   - **restore checklist marks** — the app replaces the empty icon element of a checklist item with
+ *     a box that its stylesheets draw. Put back as the icon of the same state, so a checked item that
+ *     lost its check still fails. An app that stopped drawing the boxes is reported by the
+ *     previous-engine regression gate, which compares them exactly.
  *   - **canonicalise diagram blocks** — the app replaces a diagram block with an inert placeholder for
  *     the main thread to draw; the reference, having no diagram extension, renders it as a listing.
  *     Both become `<adc-diagram type="TYPE">SOURCE</adc-diagram>`, so a changed type or changed source
@@ -517,6 +521,20 @@ export function normaliseForReferenceComparison(input: ReferenceNormalisationInp
   // toolchain emits.
   for (const separator of body.querySelectorAll('span.footnote-separator')) {
     separator.replaceWith(...separator.childNodes);
+  }
+
+  // Pass: restore checklist marks.
+  //
+  // With `icons: font`, Asciidoctor marks a checklist item with an empty `<i>` that only an icon font
+  // can fill. The app has no such font and puts a box in its place, for its stylesheets to draw. Only
+  // that exact pair, the class on the paragraph and the empty box that opens it, is turned back.
+  for (const box of body.querySelectorAll('p.checklist-item > span.checklist-box:first-child:empty')) {
+    const icon = parsed.createElement('i');
+    icon.className = box.classList.contains('checklist-box--checked') ? 'fa fa-check-square-o' : 'fa fa-square-o';
+    const item = box.parentElement;
+    item?.classList.remove('checklist-item');
+    if (item?.classList.length === 0) item.removeAttribute('class');
+    box.replaceWith(icon, ' ');
   }
 
   for (const element of body.querySelectorAll('*')) {

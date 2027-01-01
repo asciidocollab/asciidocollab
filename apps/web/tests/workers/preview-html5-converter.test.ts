@@ -5,7 +5,7 @@ import { projectPathOfImageSource } from '@/lib/asciidoc/image-source';
 interface FakeEngine {
   makeBlock: (attributes: Record<string, string>, documentAttributes: Record<string, string>) => FakeNode;
   makeInline: (target: string, type: string, documentAttributes: Record<string, string>) => FakeNode;
-  makeDocument: (names: Array<string | number>, html: string, numbers: number[]) => object;
+  makeDocument: (names: Array<string | number>, html: string, numbers: number[], attributes?: readonly string[]) => object;
 }
 
 /** What a test reads back from a stand-in node after a conversion. */
@@ -66,14 +66,36 @@ jest.mock('asciidoctor', () => {
       public footnotes: Array<{ index: string | number }>,
       public html: string,
       public numbers: number[],
+      private readonly names: readonly string[],
     ) {}
+
+    hasAttribute(name: string): boolean {
+      return this.names.includes(name);
+    }
+
+    isNotitle(): boolean {
+      return this.hasAttribute('notitle');
+    }
+
+    isNoheader(): boolean {
+      return this.hasAttribute('noheader');
+    }
+
+    isNested(): boolean {
+      return false;
+    }
+
+    content(): string {
+      return this.html;
+    }
   }
   class Html5Converter {
     // Asciidoctor numbers a footnote while it converts the text of the first place that uses it.
     async convert_embedded(node: Document | string): Promise<string> {
       if (typeof node === 'string') return node;
       for (const [index, number] of node.numbers.entries()) node.footnotes[index]!.index = number;
-      return node.html;
+      const title = node.hasAttribute('title') && !node.isNotitle() ? ['title'] : [];
+      return [...title, ...['manpurpose', 'toc'].filter((name) => node.hasAttribute(name)), node.content()].join(' ');
     }
 
     async convert_image(node: Block): Promise<string> {
@@ -94,8 +116,8 @@ jest.mock('asciidoctor', () => {
       new Block(attributes, documentAttributes),
     makeInline: (target: string, type: string, documentAttributes: Record<string, string>) =>
       new Inline(target, type, documentAttributes),
-    makeDocument: (names: Array<string | number>, html: string, numbers: number[]) =>
-      new Document(names.map((index) => ({ index })), html, numbers),
+    makeDocument: (names: Array<string | number>, html: string, numbers: number[], attributes: readonly string[] = []) =>
+      new Document(names.map((index) => ({ index })), html, numbers, attributes),
   };
 });
 
@@ -160,6 +182,12 @@ describe('PreviewHtml5Converter', () => {
     expect(await converter.convert_embedded(engine.makeDocument([name(0)], 'a [1] b [1]', [1]))).toBe('a [1] b [1]');
     expect(await converter.convert_embedded(engine.makeDocument([1], 'a [1] \u{1}\u{1}b', [1]))).toBe('a [1] \u{1}\u{1}b');
     expect(await converter.convert_embedded(engine.makeDocument([], 'a', []))).toBe('a');
+  });
+
+  it('writes nothing above the text when the document hides its header', async () => {
+    const header = ['title', 'manpurpose', 'toc'];
+    expect(await converter.convert_embedded(engine.makeDocument([], 'a', [], header))).toBe('title manpurpose toc a');
+    expect(await converter.convert_embedded(engine.makeDocument([], 'a', [], [...header, 'noheader']))).toBe('a');
   });
 
   it('leaves what is no document to Asciidoctor', async () => {

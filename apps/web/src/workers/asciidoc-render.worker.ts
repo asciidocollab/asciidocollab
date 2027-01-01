@@ -1,4 +1,4 @@
-import { load as loadAsciidoc } from 'asciidoctor';
+import { load as loadAsciidoc, type Document as LoadedDocument } from 'asciidoctor';
 import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
@@ -8,7 +8,7 @@ import { TextAttributes } from './text-attributes';
 import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
-import { attributeOf, leavesTextOut, limitBroughtText } from './brought-text';
+import { attributeOf, leavesTextOut, limitBroughtText, readWhole } from './brought-text';
 import { withoutPassthroughMarks } from './passthrough-marks';
 import { limitPassthroughs } from './passthrough-restoring';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
@@ -521,21 +521,18 @@ function nameMonospacedCells(html: string): string {
   return copied === 0 ? html : out + html.slice(copied);
 }
 
-// Asciidoctor renders checklist items as a leading unicode glyph in the paragraph text
-// (&#10003; "✓" when checked, &#10063; "❏" otherwise) — emitted only as these numeric
-// entities, so matching them is precise and never touches ordinary prose. We swap each for
-// a stateful <span>, letting the preview stylesheets render a real checkbox (brand style) or
-// reproduce the original glyph (faithful Asciidoctor style) instead of the bare character.
+// Asciidoctor renders checklist items as a leading mark in the paragraph: a unicode glyph, emitted only as
+// these numeric entities (&#10003; "✓" when checked, &#10063; "❏" otherwise), or with `icons: font`, the
+// app's default, an empty element for an icon font that the page does not have. Matching them is precise
+// and never touches ordinary prose. We swap each for a stateful <span>, letting the stylesheets render a
+// real checkbox (brand style) or a glyph (the other styles).
+const CHECKLIST_MARK_RE = /<p>(?:&#(10003|10063);|<i class="fa fa-(check-)?square-o"><\/i>) /g;
+
 function styleChecklistMarkers(html: string): string {
-  return html
-    .replaceAll(
-      '<p>&#10003; ',
-      '<p class="checklist-item"><span class="checklist-box checklist-box--checked" aria-hidden="true"></span>',
-    )
-    .replaceAll(
-      '<p>&#10063; ',
-      '<p class="checklist-item"><span class="checklist-box" aria-hidden="true"></span>',
-    );
+  return html.replaceAll(CHECKLIST_MARK_RE, (_, glyph: string | undefined, check: string | undefined) => {
+    const checked = glyph === '10003' || check !== undefined ? ' checklist-box--checked' : '';
+    return `<p class="checklist-item"><span class="checklist-box${checked}" aria-hidden="true"></span>`;
+  });
 }
 
 // A footnote entry's marker: the back-link carrying the number, then the separator Asciidoctor
@@ -914,6 +911,42 @@ const renderOrdinals = new Map<number, number>();
 /** The stream a render that names no consumer belongs to. Not an id the holder can ever allocate. */
 const ANONYMOUS_CONSUMER = 0;
 
+/** A text with the typographic characters that Asciidoctor shows in it, such as the apostrophe of a name. */
+function withReplacements(document: object, text: string): string {
+  const replace: unknown = Reflect.get(document, 'subReplacements');
+  return typeof replace === 'function' ? String(Reflect.apply(replace, document, [text])) : text;
+}
+
+/** The authors in a row. An entry can take a name away and leave the author, who is then left out. */
+function authorsOf(document: LoadedDocument): string | undefined {
+  const names: readonly (string | undefined)[] | undefined = document.authors?.().map(({ name }) => name);
+  return names?.flatMap((name) => (name ? [withReplacements(document, name)] : [])).join(', ');
+}
+
+/** Whether Asciidoctor writes the line with the author and the revision on the page of a document. */
+function hasDetailsLine(document: LoadedDocument): boolean {
+  return document.hasHeader?.() && !document.isNoheader() && document.getDoctype() !== 'manpage';
+}
+
+/** The header, for the line above the document and for the title of an exported file. Conversion leaves what the text sets last. */
+function detailsOf(document: LoadedDocument): RenderDocumentDetails {
+  const valueOf = (name: string): string | undefined => {
+    // The double of a test may have no attributes.
+    const value = typeof document.getAttribute === 'function' ? attributeOf(document, name) : undefined;
+    return typeof value === 'string' ? value : undefined;
+  };
+  const details: RenderDocumentDetails = {
+    title: readWhole(document, () => document.doctitle?.({ sanitize: true }))?.toString(),
+    lang: valueOf('lang'),
+  };
+  if (hasDetailsLine(document)) {
+    details.author = readWhole(document, () => authorsOf(document));
+    details.revnumber = valueOf('revnumber');
+    details.revdate = valueOf('revdate');
+  }
+  return Object.fromEntries(Object.entries(details).filter(([, value]) => value?.trim()));
+}
+
 limitPassthroughs();
 limitBroughtText();
 
@@ -1046,6 +1079,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     });
     textAttributes.applyTo(asciidocDocument);
     const parseMs = performance.now() - parseStartedAt;
+    const details = detailsOf(asciidocDocument);
 
     // Collect source locations BEFORE conversion. Blocks that have no ID get a
     // synthetic one so we can inject data-source-line via a post-processing pass
@@ -1079,7 +1113,8 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
         block.getLevel() === 0 &&
         block === asciidocDocument.getHeader()
       ) {
-        documentTitleOrigin = originOf(lineNumber);
+        // A document can hide its header, and the first <h1> of its text is then not its title.
+        if (!asciidocDocument.isNoheader?.()) documentTitleOrigin = originOf(lineNumber);
         continue;
       }
 
@@ -1140,28 +1175,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     const stemAttribute =
       typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, 'stem') : undefined;
     const mathPresent = detectMathPresent(stemAttribute, source, html);
-
-    // The resolved header, for a consumer rendering this outside the app's chrome (see `details`).
-    // Read through the same `typeof` guard the stem lookup uses, so a processor build without
-    // `getAttribute` degrades to "no header metadata" instead of throwing mid-render.
-    const readAttribute = (name: string): string | undefined => {
-      const value =
-        typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, name) : undefined;
-      return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
-    };
-    // `authors` carries every author when the header names several; `author` alone is the first of them.
-    const author = readAttribute('authors') ?? readAttribute('author');
-    const revnumber = readAttribute('revnumber');
-    const revdate = readAttribute('revdate');
-    const lang = readAttribute('lang');
-    const doctitle = readAttribute('doctitle');
-    const details: RenderDocumentDetails = {
-      ...(doctitle === undefined ? {} : { title: doctitle }),
-      ...(author === undefined ? {} : { author }),
-      ...(revnumber === undefined ? {} : { revnumber }),
-      ...(revdate === undefined ? {} : { revdate }),
-      ...(lang === undefined ? {} : { lang }),
-    };
 
     // Swap each native-diagram block's rendered listing for its inert placeholder (`html`-profile-safe
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's

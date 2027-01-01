@@ -139,7 +139,8 @@ describe('asciidoc-render.worker stage timings', () => {
       return Promise.resolve('<div class="paragraph"><p>text</p></div>');
     });
     // Read only once conversion has finished, so its cost lands in the post-conversion window.
-    mockGetAttribute.mockImplementation(spendsOnce(5, undefined));
+    const readStem = spendsOnce(5, undefined);
+    mockGetAttribute.mockImplementation((name: string) => (name === 'stem' ? readStem() : undefined));
     require('@/workers/asciidoc-render.worker');
 
     await sendMessage({ requestId: 2, content: '= Doc\n\ntext' });

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Attribute relationships resolve mutually consistently in one render: a single assembled
 // preview must reconcile SEVERAL interacting cross-document attributes at once —
@@ -96,7 +97,7 @@ test.describe('preview attribute relationships resolve mutually consistently', (
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
 
     // (1) The heading's auto-ID uses the inherited idprefix/idseparator → `sect_target-section`.
     await expect(output.locator('#sect_target-section')).toHaveCount(1, { timeout: 15_000 });

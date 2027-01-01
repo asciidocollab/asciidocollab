@@ -103,7 +103,8 @@ async function millisecondsUntilPreviewShows(page: Page, needle: string): Promis
     const startedAt = performance.now();
     const deadline = startedAt + 60_000;
     for (;;) {
-      const output = document.querySelector(selector);
+      const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+      const output = preview?.querySelector(selector);
       if (output?.textContent?.includes(text) === true) return performance.now() - startedAt;
       if (performance.now() > deadline) return Number.NaN;
       await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));

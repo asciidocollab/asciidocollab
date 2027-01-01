@@ -3,7 +3,7 @@
 // An exported document is a standalone file with no application around it, so the CSS that dresses
 // the preview on screen has to travel with it. Two things have to be carried:
 //
-//   1. The two preview stylesheets, VERBATIM. The export reuses the preview's own container class
+//   1. The two preview stylesheets, without their comments. The export reuses the preview's own container class
 //      (`.asciidoc-preview-content` + `data-preview-style`), so the selectors already match and no
 //      re-scoping is needed — which also means the exported file renders exactly like the panel.
 //   2. The design-token values. The app's own stylesheet is written against `hsl(var(--foreground))`
@@ -11,8 +11,11 @@
 //      of the app they resolve to nothing and every colour collapses, so the token declarations are
 //      extracted here and re-emitted scoped to the export container.
 //
-// Only custom properties are taken from globals.css — never its layout, resets or Tailwind layers,
-// which belong to the application chrome and would fight the document's own styling.
+// Only custom properties and the colour scheme are taken from globals.css — never its layout, resets or
+// Tailwind layers, which belong to the application chrome and would fight the document's own styling.
+//
+// The preview shows the same page, and has one style that no file has: Print. Its stylesheet is written
+// against Tailwind's reset, so the two are carried together.
 //
 // DO NOT edit the generated output by hand — edit the sources and re-run:
 //   pnpm --filter @asciidocollab/web run build:html-export-css
@@ -32,11 +35,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import postcss from 'postcss';
+import tailwind from '@tailwindcss/postcss';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GLOBALS = resolve(here, '../src/styles/globals.css');
 const COLLAB_CSS = resolve(here, '../src/styles/asciidoc-preview.css');
 const ASCIIDOCTOR_CSS = resolve(here, '../src/styles/asciidoctor-style.generated.css');
+const PRINT_CSS = resolve(here, '../src/styles/print-preview.css');
 const OUTPUT = resolve(here, '../src/lib/html-export/export-css.generated.ts');
 
 /**
@@ -56,7 +61,7 @@ const OUTPUT = resolve(here, '../src/lib/html-export/export-css.generated.ts');
 const EXPORT_SCOPE = ':root, .asciidoc-preview-content';
 
 /**
- * Collect the custom-property declarations from every rule whose selector matches `selectors`.
+ * Collect the custom properties and the colour scheme from every rule whose selector matches `selectors`.
  * Later declarations win, mirroring the cascade within a single stylesheet.
  */
 function collectTokens(root, selectors) {
@@ -65,7 +70,7 @@ function collectTokens(root, selectors) {
     const matches = rule.selectors.some((selector) => selectors.includes(selector.trim()));
     if (!matches) return;
     rule.walkDecls((decl) => {
-      if (decl.prop.startsWith('--')) tokens.set(decl.prop, decl.value.trim());
+      if (decl.prop.startsWith('--') || decl.prop === 'color-scheme') tokens.set(decl.prop, decl.value.trim());
     });
   });
   return tokens;
@@ -102,14 +107,29 @@ if (dark.size === 0) {
 // the dark block does not mention has to come from somewhere — here, explicitly.
 const darkComplete = new Map([...light, ...dark]);
 
-const collabCss = readFileSync(COLLAB_CSS, 'utf8');
-const asciidoctorCss = readFileSync(ASCIIDOCTOR_CSS, 'utf8');
+/** A stylesheet without its comments, except those that carry a licence. */
+function readStylesheet(file) {
+  const root = postcss.parse(readFileSync(file, 'utf8'), { from: file });
+  root.walkComments((comment) => {
+    if (!/MIT License/.test(comment.text)) comment.remove();
+  });
+  return root.toString().trim();
+}
+
+const collabCss = readStylesheet(COLLAB_CSS);
+const asciidoctorCss = readStylesheet(ASCIIDOCTOR_CSS);
+const reset = await postcss([tailwind({ base: resolve(here, '..'), optimize: { minify: true } })]).process(
+  // The second rule is the one globals.css adds to the reset.
+  '@import "tailwindcss/preflight.css" layer(base); @layer base { * { border-color: hsl(var(--border)); } }',
+  { from: GLOBALS },
+);
+const printCss = `${reset.css.trim()}\n${readStylesheet(PRINT_CSS)}`;
 
 const banner = `/**
  * GENERATED FILE — do not edit.
  *
  * Sources: src/styles/globals.css (design tokens), src/styles/asciidoc-preview.css,
- * src/styles/asciidoctor-style.generated.css.
+ * src/styles/asciidoctor-style.generated.css, src/styles/print-preview.css.
  *
  * Re-run: pnpm --filter @asciidocollab/web run build:html-export-css
  */
@@ -122,17 +142,20 @@ export const LIGHT_TOKENS_CSS = ${JSON.stringify(`${EXPORT_SCOPE} {\n${renderTok
 /** The dark design-token palette (light overlaid with the dark overrides), scoped the same way. */
 export const DARK_TOKENS_CSS = ${JSON.stringify(`${EXPORT_SCOPE} {\n${renderTokens(darkComplete, '  ')}\n}`)};
 
-/** The app's own preview stylesheet, verbatim — its selectors already target the export container. */
+/** The app's own preview stylesheet — its selectors already target the export container. */
 export const ASCIIDOCOLLAB_CSS = ${JSON.stringify(collabCss)};
 
 /** The vendored Asciidoctor stylesheet, already scoped to \`[data-preview-style="asciidoctor"]\`. */
 export const ASCIIDOCTOR_CSS = ${JSON.stringify(asciidoctorCss)};
+
+/** The Print style of the preview, with the reset that it is written against. No exported file has it. */
+export const PRINT_CSS = ${JSON.stringify(printCss)};
 `;
 
 const rendered = banner + body;
 const summary =
   `${light.size} light tokens, ${darkComplete.size} dark tokens, ` +
-  `${collabCss.length} + ${asciidoctorCss.length} bytes of CSS`;
+  `${collabCss.length} + ${asciidoctorCss.length} + ${printCss.length} bytes of CSS`;
 
 if (process.argv.includes('--check')) {
   let existing = null;
@@ -144,7 +167,7 @@ if (process.argv.includes('--check')) {
   if (existing !== rendered) {
     console.error(
       `${OUTPUT}\ndoes not match what its sources produce (globals.css, asciidoc-preview.css, ` +
-        'asciidoctor-style.generated.css).\n\n' +
+        'asciidoctor-style.generated.css, print-preview.css).\n\n' +
         'Run: pnpm --filter @asciidocollab/web run build:html-export-css',
     );
     process.exitCode = 1;

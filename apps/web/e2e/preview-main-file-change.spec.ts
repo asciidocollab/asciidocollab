@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, showPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Live re-resolution on main-file change: when the project main-file setting
 // changes, every open file re-resolves its inherited cross-document attribute context and refreshes
@@ -59,7 +60,7 @@ test.describe('preview live re-resolution on main-file change', () => {
     await openFile(page, 'child.adoc');
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Product is Acme.', { timeout: 15_000 });
     await expect(output).not.toContainText('Globex');
 

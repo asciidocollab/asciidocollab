@@ -6,6 +6,7 @@
 import {
   buildStandaloneHtml,
   composeExportCss,
+  detailsHtml,
   EXPORT_CONTENT_CLASS,
   EXPORT_FONT_TOKENS_CSS,
   EXPORT_PAGE_CLASS,
@@ -71,10 +72,9 @@ describe('buildStandaloneHtml — style selection', () => {
     expect(html).not.toContain(ASCIIDOCTOR_CSS);
   });
 
-  test('inlines the vendored stylesheet for the Asciidoctor style and not the app one', () => {
+  test('gives the Asciidoctor style the vendored stylesheet, and then the one of the app with what it lacks', () => {
     const html = build({ style: 'asciidoctor' });
-    expect(html).toContain(ASCIIDOCTOR_CSS);
-    expect(html).not.toContain(ASCIIDOCOLLAB_CSS);
+    expect(html).toContain(`${ASCIIDOCTOR_CSS}\n${ASCIIDOCOLLAB_CSS}`);
   });
 
   test('needs no network: no external stylesheet, script or font reference', () => {
@@ -129,37 +129,27 @@ describe('buildStandaloneHtml — palette', () => {
   });
 });
 
-describe('buildStandaloneHtml — title block', () => {
-  test('restores the author and revision line the preview omits', () => {
-    const html = build({ details: { author: 'Jane Doe', revnumber: '2.1', revdate: '2026-07-25' } });
-    expect(html).toContain('Jane Doe');
-    expect(html).toContain('v2.1');
-    expect(html).toContain('2026-07-25');
+describe('detailsHtml', () => {
+  test('has the author and the revision, as the HTML that they are', () => {
+    const html = detailsHtml({ author: 'Smith &amp; Co', revnumber: '2.1', revdate: '2026-07-25' });
+    expect(html).toBe('<p class="adoc-export-details"><span>Smith &amp; Co</span><span>v2.1</span><span>2026-07-25</span></p>\n');
   });
 
   test('does not double the v prefix on a revision that already has one', () => {
-    expect(build({ details: { revnumber: 'v3' } })).toContain('v3');
-    expect(build({ details: { revnumber: 'v3' } })).not.toContain('vv3');
+    expect(detailsHtml({ revnumber: 'v3' })).toContain('<span>v3</span>');
   });
 
   test('renders nothing at all when the document declares no details', () => {
-    // The class name itself always appears — it is styled in the page CSS. Assert on the ELEMENT.
-    expect(build({ details: undefined })).not.toContain('<p class="adoc-export-details">');
-    expect(build({ details: {} })).not.toContain('<p class="adoc-export-details">');
-  });
-
-  test('places the details above the body content', () => {
-    const html = build({ bodyHtml: '<p>BODY</p>', details: { author: 'Jane Doe' } });
-    expect(html.indexOf('Jane Doe')).toBeLessThan(html.indexOf('<p>BODY</p>'));
+    expect(detailsHtml(undefined)).toBe('');
+    expect(detailsHtml({})).toBe('');
   });
 });
 
 describe('buildStandaloneHtml — escaping', () => {
   test('escapes metadata so a stray angle bracket cannot inject markup', () => {
-    const html = build({ title: '<script>alert(1)</script>', details: { author: '<b>x</b>' } });
+    const html = build({ title: '<script>alert(1)</script>' });
     expect(html).toContain('&lt;script&gt;');
     expect(html).not.toContain('<title><script>');
-    expect(html).not.toContain('<b>x</b>');
   });
 
   test('escapes a closing style tag hidden in the CSS, which would otherwise end the stylesheet early', () => {

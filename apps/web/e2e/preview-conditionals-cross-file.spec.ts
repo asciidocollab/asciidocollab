@@ -11,6 +11,7 @@ import {
   EDITOR_EDITABLE_TIMEOUT,
   COLLAB_EDIT_TEST_TIMEOUT,
 } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Conditional preprocessor directives:
 //  - A content-level conditional gated on a main-file attribute shows/hides content, and toggling the
@@ -58,7 +59,7 @@ test.describe('preview conditionals across files', () => {
     await openFile(page, 'main.adoc', 'Book');
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('GATED CONTENT', { timeout: 15_000 });
     await expect(output).toContainText('Always here.');
 
@@ -97,7 +98,7 @@ test.describe('preview conditionals across files', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // Flag set ⇒ the include is expanded by the assembler and the chapter renders.
     await expect(output).toContainText('Chapter body text.', { timeout: 15_000 });
 

@@ -213,6 +213,19 @@ describe('useHtmlExport — what it produces', () => {
     expect(html).toContain('lang="pt"');
   });
 
+  test('shows the title and the author as Asciidoctor writes them, and keeps nothing in them that the preview would not', async () => {
+    const { view, downloads } = setup();
+    await start(view);
+    await finish(view, {
+      html: '<p>BODY</p>',
+      details: { title: 'Salt &amp; Pepper &lt;/title&gt;', author: 'O&#8217;Brien &amp; Co<img src="x" onerror="alert(1)">', revdate: '<script>alert(2)</script>' },
+    });
+    const html = strFromU8(downloads[0].bytes);
+    expect(html).toContain('<title>Salt &amp; Pepper &lt;/title&gt;</title>');
+    expect(html).toMatch(/<span>O\u2019Brien &amp; Co<img[^>]*><\/span>.*\n?<p>BODY<\/p>/);
+    expect(html).not.toMatch(/onerror|<script/);
+  });
+
   test('embeds every image for a single-file export', async () => {
     const { view, downloads } = setup();
     await start(view);

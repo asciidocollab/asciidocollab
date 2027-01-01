@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, editorContent, expandPreview, liveReplaceLine } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Headings, the assembled outline, the HTML preview, and cross-references stay consistent with a
 // collaborator's live structural edits to a related file. A views the full-document outline AND the
@@ -46,7 +47,7 @@ test.describe('Collab consistency — headings & assembled outline stay live', (
     // the HTML — the preview is the derived view the outline's recompute must NOT leave behind.
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Child Sec', { timeout: 20_000 });
 
     // Client B opens the included child and live-renames its heading.

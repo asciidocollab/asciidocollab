@@ -18,7 +18,7 @@
  * @returns True when the click ended a selection inside `clicked` and should be ignored.
  */
 export function isSelectionDragClick(clicked: Node): boolean {
-  const selection = globalThis.getSelection?.();
+  const selection = clicked.ownerDocument?.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
   // A selection of only whitespace is what a plain click on a text node can leave behind in some
   // browsers; it carries no copyable text, so it is not a drag.

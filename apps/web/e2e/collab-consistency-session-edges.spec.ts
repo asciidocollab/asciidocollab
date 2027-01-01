@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, liveReplaceLine } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Related files with no active session resolve from persisted content and
 // switch to live automatically on session start, then back to persisted on session end — with no
@@ -31,7 +32,7 @@ test.describe('Collab consistency — graceful live↔persisted session edges', 
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Product is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     const contextB = await browser.newContext();

@@ -9,6 +9,7 @@ import {
   expandPreview,
   editorContent,
 } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Cross-document attributes: a `{name}` reference in the previewed open
 // file resolves to the value in effect at the file's first include-point in the assembled tree,
@@ -59,7 +60,7 @@ test.describe('preview cross-document attributes', () => {
     await openFile(page, 'child.adoc', 'Child');
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Product is Acme.', { timeout: 15_000 });
     // The literal reference token must not survive — it resolved to the inherited value.
     await expect(output).not.toContainText('{productName}');
@@ -104,7 +105,7 @@ test.describe('preview cross-document attributes', () => {
     await openFile(page, 'child.adoc', 'Child');
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // Asciidoctor leaves an unresolved attribute reference as the literal `{productName}` token.
     await expect(output).toContainText('{productName}', { timeout: 15_000 });
   });

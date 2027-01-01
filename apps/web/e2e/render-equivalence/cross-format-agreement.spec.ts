@@ -150,7 +150,7 @@ test.describe('cross-format agreement between the two preview formats', () => {
     const webSide =
       '<div class="ulist checklist"><ul class="checklist">' +
       '<li><p>A bullet</p></li>' +
-      '<li><p><i class="fa fa-square-o"></i> A task</p></li>' +
+      '<li><p class="checklist-item"><span class="checklist-box" aria-hidden="true"></span>A task</p></li>' +
       '</ul></div>' +
       '<div class="olist arabic"><ol class="arabic">' +
       '<li><p>First step</p></li>' +

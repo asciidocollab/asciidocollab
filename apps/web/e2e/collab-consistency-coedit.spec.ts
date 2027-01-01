@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, editorContent, getEditorText, liveReplaceLine } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Edge case "concurrent edits to the open document itself": A edits the open document locally
 // WHILE B changes its inherited context live. Both A's own edit and the inherited change must be
@@ -30,7 +31,7 @@ test.describe('Collab consistency — concurrent co-edit', () => {
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Product is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     const contextB = await browser.newContext();

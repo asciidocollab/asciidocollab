@@ -3,6 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import type { Page } from '@playwright/test';
 import { createAdocFile, openProject, openFile, getEditorText, editorContent, renameFirstWord, expandPreview, COLLAB_EDIT_TEST_TIMEOUT } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 /** Select the attribute name in the definition line and replace it, leaving the cursor in it. */
 async function renameDefinitionTo(page: Page, newName: string): Promise<void> {
@@ -57,7 +58,7 @@ test.describe('033 — attribute rename suggestion', () => {
 
     // The preview resolves the renamed reference to the attribute value — zero unresolved refs.
     await expandPreview(page);
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('See 1 for details.', { timeout: 15_000 });
     await expect(output).not.toContainText('{');
 

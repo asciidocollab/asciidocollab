@@ -16,6 +16,7 @@ import {
   showPreview,
 } from './helpers/editor';
 import { requirePrerequisite } from './helpers/prerequisites';
+import { previewContent } from './helpers/preview';
 
 // Both preview formats refresh on a trailing debounce, so a burst of keystrokes collapses into one
 // render once the typing stops. On its own that means an author who never pauses for longer than the
@@ -323,7 +324,8 @@ async function startRecording(
 ): Promise<void> {
   await page.evaluate(
     (options) => {
-      const container = document.querySelector(options.containerSelector);
+      const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+      const container = (preview ?? document).querySelector(options.containerSelector);
       if (container === null) {
         throw new Error(`nothing matches ${options.containerSelector} to observe`);
       }
@@ -436,7 +438,8 @@ async function measuredRenderCostMs(
   await page.keyboard.press('Control+End');
   await page.evaluate(
     (options: { key: string; selector: string; probe: string }) => {
-      const container = document.querySelector(options.selector);
+      const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+      const container = (preview ?? document).querySelector(options.selector);
       if (container === null) {
         throw new Error(`nothing matches ${options.selector} to observe`);
       }
@@ -456,7 +459,7 @@ async function measuredRenderCostMs(
       // Re-queried each frame rather than held: a preview surface that is replaced on re-render
       // would leave a captured node detached, watching an element nothing writes to any more.
       const watch = (): void => {
-        const surface = document.querySelector(options.selector);
+        const surface = (preview ?? document).querySelector(options.selector);
         if ((surface?.textContent ?? '').includes(options.probe)) {
           timing.shownAt = performance.now();
           document.removeEventListener('keydown', onKeyDown, true);
@@ -781,7 +784,7 @@ test.describe('preview refresh during sustained typing', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('A body paragraph');
+    await expect(previewContent(page)).toContainText('A body paragraph');
     // Settle first, so nothing left over from opening the panel is mistaken for a mid-burst refresh.
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: 30_000 });
 
@@ -796,7 +799,7 @@ test.describe('preview refresh during sustained typing', () => {
 
     const { recording, stretch } = await recordSustainedBurst(
       page,
-      '[data-testid="preview-scroll-container"]',
+      'body',
       renderCostMs,
       CHEAP_DOCUMENT_DELAY_MS,
     );
@@ -852,14 +855,14 @@ test.describe('preview refresh during sustained typing', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 60_000 });
 
     await showPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Markers land here.', {
+    await expect(previewContent(page)).toContainText('Markers land here.', {
       timeout: SLOW_FIRST_RENDER_TIMEOUT_MS,
     });
     // Show the included bodies. Hidden, each include is one placeholder block and the preview renders
     // the main file's five lines — nothing this test is about. The volume that makes a render outlast
     // the cap is in the parts, so it only reaches the renderer once they are being rendered.
     await page.getByTestId('show-includes-toggle').click();
-    await expect(page.getByTestId('asciidoc-output')).toContainText('(item 1 1 0)', {
+    await expect(previewContent(page)).toContainText('(item 1 1 0)', {
       timeout: SLOW_FIRST_RENDER_TIMEOUT_MS,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: SLOW_FIRST_RENDER_TIMEOUT_MS });
@@ -904,7 +907,7 @@ test.describe('preview refresh during sustained typing', () => {
 
     const { recording, stretch } = await recordSustainedBurst(
       page,
-      '[data-testid="preview-scroll-container"]',
+      'body',
       renderCostMs,
       EXPENSIVE_DOCUMENT_DELAY_MS,
     );

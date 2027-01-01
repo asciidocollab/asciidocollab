@@ -146,6 +146,9 @@ test.describe('web-format render against the canonical reference build', () => {
       '<div class="imageblock"><div class="content"><img src="assets/x.png" alt="x"></div></div>' +
       '<div class="listingblock"><div class="content"><pre>graph TD;\n  A --&gt; B;</pre></div></div>' +
       '<div class="paragraph"><p id="author-anchor">Prose.</p></div>' +
+      '<div class="ulist checklist"><ul class="checklist">' +
+      '<li><p><i class="fa fa-square-o"></i> Open task</p></li>' +
+      '<li><p><i class="fa fa-check-square-o"></i> Done task</p></li></ul></div>' +
       '<div id="footnotes"><hr>' +
       '<div class="footnote" id="_footnotedef_1"><a href="#_footnoteref_1">1</a>. The note itself.</div></div>';
     // The diagram is the second verbatim block of the reference side; its declared style does not
@@ -161,6 +164,10 @@ test.describe('web-format render against the canonical reference build', () => {
       `<img src="${CAPTURE_IMAGES_DIR}/assets/x.png" alt="x"></div></div>` +
       '<div class="adc-diagram" data-diagram-engine="mermaid" data-source-line="7">graph TD;\n  A --&gt; B;</div>' +
       '<div class="paragraph"><p id="author-anchor">Prose.</p></div>' +
+      '<div class="ulist checklist"><ul class="checklist">' +
+      '<li><p class="checklist-item"><span class="checklist-box" aria-hidden="true"></span>Open task</p></li>' +
+      '<li><p class="checklist-item"><span class="checklist-box checklist-box--checked" aria-hidden="true"></span>' +
+      'Done task</p></li></ul></div>' +
       '<div id="footnotes"><hr>' +
       '<div class="footnote" id="_footnotedef_1"><a href="#_footnoteref_1">1</a>' +
       '<span class="footnote-separator">. </span>The note itself.</div></div>';
@@ -170,7 +177,7 @@ test.describe('web-format render against the canonical reference build', () => {
     const forgiven = new Map<string, string>([
       [
         'everything the app adds at once — token spans, synthetic ids, provenance, the image endpoint, ' +
-          'the diagram placeholder and the named footnote separator',
+          'the diagram placeholder, the named footnote separator and the checklist boxes',
         appSide,
       ],
       ['the app naming its own highlighter', appSide.replace('highlight hljs', 'hljs highlight')],
@@ -203,6 +210,19 @@ test.describe('web-format render against the canonical reference build', () => {
       [
         'a changed footnote separator',
         { markup: appSide.replace('<span class="footnote-separator">. </span>', '<span class="footnote-separator">, </span>') },
+      ],
+      ['a checked task drawn as an open one', { markup: appSide.replace(' checklist-box--checked', '') }],
+      [
+        'an open task drawn as a checked one',
+        { markup: appSide.replace('class="checklist-box"', 'class="checklist-box checklist-box--checked"') },
+      ],
+      [
+        'a checklist item without its box',
+        { markup: appSide.replace('<span class="checklist-box" aria-hidden="true"></span>', '') },
+      ],
+      [
+        'a box that holds text',
+        { markup: appSide.replace('aria-hidden="true"></span>Open', 'aria-hidden="true">x</span>Open') },
       ],
       ['a renamed footnote back-link', { markup: appSide.replace('href="#_footnoteref_1"', 'href="#_footnoteref_2"') }],
       [

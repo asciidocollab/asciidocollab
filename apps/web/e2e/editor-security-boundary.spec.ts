@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, getEditorText } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Phase 16 / Constitution IX (security boundary): the editor + preview must never read outside the
 // project sandbox and must never render untrusted markup as live HTML. The 429 rate-limit on the
@@ -53,7 +54,7 @@ test.describe('editor security boundary (Constitution IX)', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // Every out-of-sandbox target resolves to the "Unresolved directive" marker, not inlined content.
     await expect(output.getByText('Unresolved directive', { exact: false })).toHaveCount(3, { timeout: 15_000 });
     expect(remoteHits).toEqual([]);
@@ -86,11 +87,13 @@ test.describe('editor security boundary (Constitution IX)', () => {
     expect(text).not.toContain('onerror');
 
     await expandPreview(page);
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('safe text', { timeout: 15_000 });
     // The rendered preview carries no executable <script>, and nothing set the XSS sentinel.
     await expect(output.locator('script')).toHaveCount(0);
-    expect(await page.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    for (const shown of page.frames()) {
+      expect(await shown.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    }
   });
 
   // Constitution IX (027): STEM math, conditional, and partial-include paths must not become a
@@ -150,7 +153,7 @@ test.describe('editor security boundary (Constitution IX)', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // The retained (active-branch, in-tag) content renders…
     await expect(output).toContainText('kept slice.', { timeout: 15_000 });
     // …while the dropped tag slice never reaches the preview.
@@ -159,6 +162,8 @@ test.describe('editor security boundary (Constitution IX)', () => {
     // the smuggled <script>/onerror would have set stays unset — proving no sandbox escape.
     await expect(output.locator('script')).toHaveCount(0);
     await expect(output.locator('[onerror]')).toHaveCount(0);
-    expect(await page.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    for (const shown of page.frames()) {
+      expect(await shown.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, fireEvent } from '@testing-library/react';
 import { AsciiDocPreview } from '@/components/asciidoc-preview';
 import type { PreviewStyleValue } from '@/components/preview-style-control';
 
@@ -7,6 +7,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { inPreview, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -86,7 +87,7 @@ describe('what the page frame must not disturb', () => {
     // for a document nobody is typing in never comes. The page frame's wrappers are therefore
     // present under every style, which is exactly what this asserts.
     const harness = renderPreview('<p id="b1" data-source-line="7">Body</p>', 'asciidocollab');
-    const before = screen.getByTestId('asciidoc-output');
+    const before = inPreview().getByTestId('asciidoc-output');
 
     harness.rerender(
       <AsciiDocPreview
@@ -99,17 +100,17 @@ describe('what the page frame must not disturb', () => {
       />,
     );
 
-    const after = screen.getByTestId('asciidoc-output');
+    const after = inPreview().getByTestId('asciidoc-output');
     expect(after).toBe(before);
     expect(after.innerHTML).toBe('<p id="b1" data-source-line="7">Body</p>');
   });
 
   test('clicking a block still reveals its source under the page frame', () => {
-    const { container, onNavigateToSource } = renderPreview(
+    const { onNavigateToSource } = renderPreview(
       '<p id="b1" data-source-line="7">Body</p>',
       'print',
     );
-    fireEvent.click(container.querySelector('#b1')!);
+    fireEvent.click(previewPage().querySelector('#b1')!);
     expect(onNavigateToSource).toHaveBeenCalledWith(7, undefined);
   });
 
@@ -119,24 +120,24 @@ describe('what the page frame must not disturb', () => {
     const scrollSpy = jest.fn();
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scrollSpy;
-    const { container, onNavigateToSource } = renderPreview(
+    const { onNavigateToSource } = renderPreview(
       '<a id="lnk" href="#sec2" data-source-line="4">see</a><h2 id="sec2" data-source-line="9">S</h2>',
       'print',
     );
-    fireEvent.click(container.querySelector('#lnk')!);
+    fireEvent.click(previewPage().querySelector('#lnk')!);
     expect(scrollSpy).toHaveBeenCalledTimes(1);
     expect(onNavigateToSource).not.toHaveBeenCalled();
     HTMLElement.prototype.scrollIntoView = original;
   });
 
   test('finishing a selection drag inside the page still selects rather than navigates', () => {
-    const { container, onNavigateToSource } = renderPreview(
+    const { onNavigateToSource } = renderPreview(
       '<p id="b1" data-source-line="7">Body text to select</p>',
       'print',
     );
-    const block = container.querySelector('#b1')!;
+    const block = previewPage().querySelector('#b1')!;
     // jsdom performs no hit testing, so the selection a drag would leave behind has to be stated.
-    const selection = jest.spyOn(globalThis, 'getSelection').mockReturnValue({
+    const selection = jest.spyOn(previewPage(), 'getSelection').mockReturnValue({
       isCollapsed: false,
       rangeCount: 1,
       anchorNode: block.firstChild,
@@ -160,16 +161,14 @@ describe('what the page frame must not disturb', () => {
     // scroll container was the one way that was not being looked at. jsdom resolves no stylesheet,
     // so the class list has to be read directly.
     renderPreview('<p>Body</p>', 'print');
-    const pane = screen.getByTestId('preview-scroll-container');
+    const pane = previewPage().documentElement;
     const scrolling = [pane, ...pane.querySelectorAll<HTMLElement>('*')].filter(
       (element) => scrollAskedForInline(element) || scrollAskedForByClass(element),
     );
-    expect(scrolling).toEqual([pane]);
-    // …and the one that does scroll really is asking to: an empty list above would otherwise pass
-    // for "no wrapper scrolls" while the pane had quietly stopped scrolling at all.
-    expect(scrollAskedForByClass(pane)).toBe(true);
+    // The page scrolls by itself, without asking.
+    expect(scrolling).toEqual([]);
     // The two elements the page frame itself adds, named so a failure says which one grew a scroll.
-    const viewport = screen.getByTestId('print-page-viewport');
+    const viewport = inPreview().getByTestId('print-page-viewport');
     for (const element of [viewport, viewport.firstElementChild as HTMLElement]) {
       expect(scrollAskedForInline(element)).toBe(false);
       expect(scrollAskedForByClass(element)).toBe(false);

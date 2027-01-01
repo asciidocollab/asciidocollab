@@ -3,6 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { resetEditorPreferences, setEditorPreferences } from './helpers/editor-preferences';
 import { showPreview } from './helpers/editor';
+import { previewContent, previewScroller, printSheet } from './helpers/preview';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -47,8 +48,8 @@ async function openPreview(page: Page, projectId: string, fileName: string): Pro
   // The preview renders the collaboratively-synced document, so wait for the sync before expanding.
   await expect(page.locator('.cm-editor .cm-content')).toContainText('Body text', { timeout: 30_000 });
   await showPreview(page);
-  await expect(page.getByTestId('asciidoc-output')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('asciidoc-output')).toContainText('Body text', { timeout: 15_000 });
+  await expect(previewContent(page)).toBeVisible({ timeout: 20_000 });
+  await expect(previewContent(page)).toContainText('Body text', { timeout: 15_000 });
 }
 
 test.describe('the Print preview style beside a scrollbar that takes space', () => {
@@ -92,18 +93,18 @@ test.describe('the Print preview style beside a scrollbar that takes space', () 
     );
     await page.setViewportSize({ width: 1200, height: 900 });
     await openPreview(page, projectId, 'short.adoc');
-    await expect(page.getByTestId('print-page-viewport')).toBeVisible();
+    await expect(printSheet(page)).toBeVisible();
 
-    const pane = page.getByTestId('preview-scroll-container');
+    const pane = previewScroller(page);
     const geometry = await pane.evaluate((element: HTMLElement) => {
       const box = document.querySelector<HTMLElement>('[data-testid="print-page-viewport"]');
       if (box === null) throw new Error('the page frame is not on screen');
-      const inset = Number.parseFloat(getComputedStyle(element).paddingTop) * 2;
+      const inset = Number.parseFloat(getComputedStyle(document.body).paddingTop) * 2;
       return {
         // What the gutter reserves. Zero would mean scrollbars drawn OVER the content, and then
         // `clientWidth` never depends on one and there is no loop to break.
-        gutter: element.offsetWidth - element.clientWidth,
-        chrome: window.innerHeight - element.clientHeight,
+        gutter: innerWidth - document.body.clientWidth,
+        paneHeight: element.clientHeight,
         boxHeight: box.getBoundingClientRect().height,
         inset,
       };
@@ -113,20 +114,20 @@ test.describe('the Print preview style beside a scrollbar that takes space', () 
     // The window height that puts the scaled page exactly at the pane's own height — the boundary the
     // scrollbar's appearance turns on — and a sweep across the band around it, because the band is a
     // few pixels wide and landing in it by arithmetic alone would be optimistic.
-    const boundary = Math.round(geometry.chrome + geometry.boxHeight + geometry.inset);
+    const boundary = Math.round(900 - geometry.paneHeight + geometry.boxHeight + geometry.inset);
     for (const offset of [-8, -4, 0, 4, 8]) {
       await page.setViewportSize({ width: 1200, height: boundary + offset });
       // Sampled once per animation frame: an oscillation is one flip per frame, so a state read once
       // would report whichever half of it happened to be current. The first samples are allowed to
       // move — a resize really does change the layout — and it is the tail that must stand still.
-      const samples = await pane.evaluate(async (element: HTMLElement) => {
+      const samples = await pane.evaluate(async () => {
         const box = document.querySelector<HTMLElement>('[data-testid="print-page-viewport"]');
         if (box === null) throw new Error('the page frame is not on screen');
         const readings: string[] = [];
         for (let frame = 0; frame < 40; frame += 1) {
           await new Promise<number>((resolve) => requestAnimationFrame(resolve));
           readings.push(
-            `${element.clientWidth}x${Math.round(box.getBoundingClientRect().height)}`,
+            `${document.body.clientWidth}x${Math.round(box.getBoundingClientRect().height)}`,
           );
         }
         return readings;

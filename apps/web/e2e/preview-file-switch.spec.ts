@@ -10,6 +10,7 @@ import {
   collapsePreview,
   showPreview,
 } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // The render engine is built once and held across everything that would otherwise throw it away, and
 // the panel that uses it is mounted and unmounted constantly — another file, the other preview format,
@@ -236,7 +237,8 @@ async function millisecondsUntilPreviewShows(page: Page, needle: string): Promis
       const startedAt = performance.now();
       const deadline = startedAt + options.timeoutMs;
       for (;;) {
-        const output = document.querySelector(options.selector);
+        const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+        const output = preview?.querySelector(options.selector);
         if (output?.textContent?.includes(options.text) === true) return performance.now() - startedAt;
         if (performance.now() > deadline) return Number.NaN;
         await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
@@ -287,7 +289,8 @@ async function millisecondsUntilSwitchLands(
       let previewMs = Number.NaN;
       for (;;) {
         const editor = document.querySelector(options.editor);
-        const output = document.querySelector(options.output);
+        const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+        const output = preview?.querySelector(options.output);
         if (Number.isNaN(editorMs) && editor?.textContent?.includes(options.editorText) === true) {
           editorMs = performance.now() - startedAt;
         }
@@ -350,8 +353,9 @@ async function watchPreviewPanel(page: Page): Promise<void> {
           if (panel.querySelector('[data-testid="engine-failure-notice"]') !== null) {
             note('engine-failure-notice');
           }
-          const output = panel.querySelector(options.output);
-          if (output === null || (output.textContent ?? '').trim() === '') note('blank-panel');
+          const preview = panel.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+          const shown = preview?.querySelector(options.output)?.textContent ?? '';
+          if (shown.trim() === '') note('blank-panel');
         }
         requestAnimationFrame(sample);
       };
@@ -475,7 +479,7 @@ test.describe('preview across file, format and panel switches', () => {
     ).toEqual([]);
 
     // The switching was real: the panel ends on the other document, having been through every round.
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Body text of alpha.');
+    await expect(previewContent(page)).toContainText('Body text of alpha.');
     expect(await renderEngineStarts(page), 'switching file must not start another engine').toBe(1);
   });
 
@@ -491,7 +495,7 @@ test.describe('preview across file, format and panel switches', () => {
     // The page-formatted preview replaces the web-formatted panel outright, so the engine's only
     // consumer goes away here — the moment a consumer-counted lifetime would shut it down.
     await page.getByTestId('preview-mode-pdf').click();
-    await expect(page.locator(OUTPUT_SELECTOR)).toHaveCount(0);
+    await expect(previewContent(page)).toHaveCount(0);
 
     await page.getByTestId('preview-mode-html').click();
     const warmMs = await millisecondsUntilPreviewShows(page, 'Body text of formats.');

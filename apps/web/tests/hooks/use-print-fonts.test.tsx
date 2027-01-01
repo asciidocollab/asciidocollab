@@ -118,7 +118,7 @@ const TWO_FACE_PROJECT_FONT: FontRequirement = {
 describe('loading the typefaces the appearance references', () => {
   test('the catalogue families of the default appearance all load', async () => {
     const fonts = defaultAppearance().fonts;
-    const { result } = renderHook(() => usePrintFonts({ enabled: true, fonts }));
+    const { result } = renderHook(() => usePrintFonts({ page: document, enabled: true, fonts }));
     // ALL of them, which is what the title says: `added.length > 0` was satisfied by one face of one
     // family, so a hook that loaded the body face and silently dropped the mono one passed. Asserted
     // as containment rather than equality because the set carries more than the model's names — each
@@ -131,10 +131,24 @@ describe('loading the typefaces the appearance references', () => {
     expect(result.current.diagnostics).toEqual([]);
   });
 
+  test('the faces are registered once there is a page to show them on, and again on the next page', async () => {
+    const fonts = defaultAppearance().fonts;
+    const { rerender } = renderHook(({ page }: { page: Document | null }) => usePrintFonts({ page, enabled: true, fonts }), {
+      initialProps: { page: null as Document | null },
+    });
+    expect(added).toEqual([]);
+    rerender({ page: document });
+    await waitFor(() => expect(added.length).toBeGreaterThan(0));
+    const onFirst = added.length;
+    rerender({ page: null });
+    rerender({ page: document });
+    await waitFor(() => expect(added).toHaveLength(2 * onFirst));
+  });
+
   test('nothing is fetched or registered while another style is selected', () => {
     const ensureAssets = jest.fn();
     const { result } = renderHook(() =>
-      usePrintFonts({ enabled: false, fonts: [PROJECT_FONT], ensureAssets }),
+      usePrintFonts({ page: document, enabled: false, fonts: [PROJECT_FONT], ensureAssets }),
     );
     expect(ensureAssets).not.toHaveBeenCalled();
     expect(added).toEqual([]);
@@ -144,7 +158,7 @@ describe('loading the typefaces the appearance references', () => {
   test("a project's own faces are asked for through the caller's asset mechanism", async () => {
     const ensureAssets = jest.fn();
     renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: [PROJECT_FONT],
         ensureAssets,
@@ -159,7 +173,7 @@ describe('loading the typefaces the appearance references', () => {
     let bytes: Uint8Array | undefined = undefined;
     const { result, rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           fonts: [PROJECT_FONT],
           getAssetBytes: () => bytes,
@@ -196,7 +210,7 @@ describe('loading the typefaces the appearance references', () => {
   test('a file the browser will not decode is reported, not thrown', async () => {
     failFamilies = ['Bespoke'];
     const { result } = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: [PROJECT_FONT],
         getAssetBytes: () => new Uint8Array([1, 2, 3]),
@@ -219,7 +233,7 @@ describe('loading the typefaces the appearance references', () => {
     // silence mean something — the same plan and the same flush, with the fetch SETTLED, names the
     // family well inside it.
     const settled = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: [PROJECT_FONT],
         getAssetBytes: NO_BYTES,
@@ -235,7 +249,7 @@ describe('loading the typefaces the appearance references', () => {
     ]);
 
     const { result } = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: [PROJECT_FONT],
         getAssetBytes: NO_BYTES,
@@ -267,7 +281,7 @@ describe('loading the typefaces the appearance references', () => {
     const assetsSettled = (): boolean => settled;
     const { result, rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({ enabled: true, fonts, getAssetBytes: NO_BYTES, assetsSettled, ...props }),
+        usePrintFonts({ page: document, enabled: true, fonts, getAssetBytes: NO_BYTES, assetsSettled, ...props }),
       { initialProps: { assetVersion: 1 } },
     );
     await act(async () => {
@@ -297,7 +311,7 @@ describe('loading the typefaces the appearance references', () => {
     const getAssetBytes = (): Uint8Array | undefined => bytes;
     const { result, rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({ enabled: true, fonts: [PROJECT_FONT], getAssetBytes, assetsSettled, ...props }),
+        usePrintFonts({ page: document, enabled: true, fonts: [PROJECT_FONT], getAssetBytes, assetsSettled, ...props }),
       { initialProps: { assetVersion: 1 } },
     );
     await act(async () => {
@@ -342,7 +356,7 @@ describe('loading the typefaces the appearance references', () => {
 
     try {
       const { rerender } = renderHook(() =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           // A fresh requirement per render, which is what the resolver hands the preview per keystroke.
           fonts: [{ ...PROJECT_FONT }],
@@ -377,7 +391,7 @@ describe('loading the typefaces the appearance references', () => {
     // rest of the session.
     const fonts = defaultAppearance().fonts;
     const { rerender } = renderHook(
-      (props: { assetVersion: number }) => usePrintFonts({ enabled: true, fonts, ...props }),
+      (props: { assetVersion: number }) => usePrintFonts({ page: document, enabled: true, fonts, ...props }),
       { initialProps: { assetVersion: 1 } },
     );
     await waitFor(() => expect(added.length).toBeGreaterThan(0));
@@ -396,7 +410,7 @@ describe('loading the typefaces the appearance references', () => {
     let bytes = new Uint8Array([1, 2, 3]);
     const { rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           fonts: [PROJECT_FONT],
           getAssetBytes: () => bytes,
@@ -433,7 +447,7 @@ describe('loading the typefaces the appearance references', () => {
     // file flushes.
     const themeText = 'base:\n  font-size: 11\n';
     const { rerender } = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: resolveAppearance({ themeText, themePath: 'theme/x-theme.yml' }).appearance.fonts,
       }),
@@ -476,7 +490,7 @@ describe('loading the typefaces the appearance references', () => {
     // Nothing is awaited between the renders on purpose: the loader settles on the microtask queue,
     // so a re-render in this synchronous block is a re-render DURING the load, which is the case.
     const { result, rerender } = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         // Resolved per render, which is what the preview does: `defaultAppearance()` hands back one
         // shared object, so a test written against it re-renders with the SAME array and the effect
@@ -506,7 +520,7 @@ describe('loading the typefaces the appearance references', () => {
     addThrows = true;
     const { rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           fonts: [PROJECT_FONT],
           getAssetBytes: () => bytes,
@@ -538,7 +552,7 @@ describe('loading the typefaces the appearance references', () => {
     addThrowsAfter = 1;
     const { rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           fonts: [TWO_FACE_PROJECT_FONT],
           getAssetBytes: () => bytes,
@@ -569,7 +583,7 @@ describe('loading the typefaces the appearance references', () => {
     addThrows = true;
     const { rerender } = renderHook(
       (props: { enabled: boolean }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           fonts: [PROJECT_FONT],
           getAssetBytes: () => bytes,
           assetsSettled: () => true,
@@ -616,7 +630,7 @@ describe('loading the typefaces the appearance references', () => {
 
     const { rerender } = renderHook(
       (props: { enabled: boolean }) =>
-        usePrintFonts({ fonts, getAssetBytes, assetsSettled: ALL_SETTLED, assetVersion: 1, ...props }),
+        usePrintFonts({ page: document, fonts, getAssetBytes, assetsSettled: ALL_SETTLED, assetVersion: 1, ...props }),
       { initialProps: { enabled: true } },
     );
     // Nothing is awaited between these: the first attempt is still inside its own load, which is what
@@ -653,7 +667,7 @@ describe('loading the typefaces the appearance references', () => {
     const getAssetBytes = (): Uint8Array => bytes;
     const { rerender, unmount } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({ enabled: true, fonts, getAssetBytes, assetsSettled: ALL_SETTLED, ...props }),
+        usePrintFonts({ page: document, enabled: true, fonts, getAssetBytes, assetsSettled: ALL_SETTLED, ...props }),
       { initialProps: { assetVersion: 1 } },
     );
     await waitFor(() => expect(inSet.size).toBe(1));
@@ -678,7 +692,7 @@ describe('loading the typefaces the appearance references', () => {
     // reach them is a real configuration — the preview surfaces on pages that have no asset cache.
     // It has to end in a diagnostic rather than in a face registered from nothing.
     const { result } = renderHook(() =>
-      usePrintFonts({ enabled: true, fonts: [PROJECT_FONT], assetsSettled: () => true, assetVersion: 1 }),
+      usePrintFonts({ page: document, enabled: true, fonts: [PROJECT_FONT], assetsSettled: () => true, assetVersion: 1 }),
     );
     await waitFor(() =>
       expect(result.current.diagnostics.map((diagnostic) => diagnostic.resource)).toEqual(['Bespoke']),
@@ -689,7 +703,7 @@ describe('loading the typefaces the appearance references', () => {
   test('switching away from the Print style forgets what was loaded', async () => {
     const fonts = defaultAppearance().fonts;
     const { result, rerender } = renderHook((props: { enabled: boolean }) =>
-      usePrintFonts({ fonts, ...props }),
+      usePrintFonts({ page: document, fonts, ...props }),
     { initialProps: { enabled: true } });
     await waitFor(() => expect(added.length).toBeGreaterThan(0));
 
@@ -701,7 +715,7 @@ describe('loading the typefaces the appearance references', () => {
 
   test('a family nothing can supply is reported without any load being attempted', async () => {
     const { result } = renderHook(() =>
-      usePrintFonts({
+      usePrintFonts({ page: document,
         enabled: true,
         fonts: [{ family: 'Nonesuch Display', declaredByTheme: false, declaredFaces: {} }],
       }),
@@ -722,7 +736,7 @@ describe('loading the typefaces the appearance references', () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const { rerender } = renderHook(
       (props: { assetVersion: number }) =>
-        usePrintFonts({
+        usePrintFonts({ page: document,
           enabled: true,
           fonts: [PROJECT_FONT],
           getAssetBytes: () => bytes,
@@ -754,7 +768,7 @@ describe('what leaves the document when the hook does', () => {
     // set of faces behind. Two faces of one family in the set is a page that may keep drawing the
     // older of the two.
     const fonts = defaultAppearance().fonts;
-    const { unmount } = renderHook(() => usePrintFonts({ enabled: true, fonts }));
+    const { unmount } = renderHook(() => usePrintFonts({ page: document, enabled: true, fonts }));
     await waitFor(() => expect(inSet.size).toBeGreaterThan(0));
     const registered = inSet.size;
 
@@ -770,7 +784,7 @@ describe('what leaves the document when the hook does', () => {
     // it, believes the work is done, and the first mount's in-flight load deletes the faces it added
     // on the way out. The page is then set in whatever the browser has instead.
     const fonts = defaultAppearance().fonts;
-    renderHook(() => usePrintFonts({ enabled: true, fonts }), { wrapper: StrictMode });
+    renderHook(() => usePrintFonts({ page: document, enabled: true, fonts }), { wrapper: StrictMode });
     // "Still dresses the page" is every family, not one face of one: the failure this guards against
     // deletes faces the second mount believes are already there, and it can leave some of them
     // behind. Asked of the document's own set rather than of the `added` log, because a face that was

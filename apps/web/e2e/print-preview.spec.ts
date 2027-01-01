@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { setEditorPreferences, resetEditorPreferences } from './helpers/editor-preferences';
-import { selectPreviewStyle } from './helpers/preview';
+import { previewContent, previewScroller, printSheet, selectPreviewStyle } from './helpers/preview';
 import { expectChosen, optionLabels, pickOption } from './helpers/select';
 import { showPreview } from './helpers/editor';
 
@@ -102,8 +102,8 @@ async function openPreview(page: Page, projectId: string, fileName: string): Pro
   // The preview renders the collaboratively-synced document, so wait for the sync before expanding.
   await expect(page.locator('.cm-editor .cm-content')).toContainText('Body text', { timeout: 30_000 });
   await showPreview(page);
-  await expect(page.getByTestId('asciidoc-output')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('asciidoc-output')).toContainText('Body text', { timeout: 15_000 });
+  await expect(previewContent(page)).toBeVisible({ timeout: 20_000 });
+  await expect(previewContent(page)).toContainText('Body text', { timeout: 15_000 });
 }
 
 /**
@@ -140,14 +140,12 @@ async function misfits(bar: Locator): Promise<string[]> {
 /** Select the Print style and wait for the page column to be presented. */
 async function selectPrintStyle(page: Page): Promise<void> {
   await selectPreviewStyle(page, 'print');
-  await expect(page.getByTestId('print-page-viewport')).toBeVisible();
+  await expect(printSheet(page)).toBeVisible();
 }
 
 /** Overflow in CSS pixels: how much wider the content is than the box that has to hold it. */
-async function horizontalOverflow(page: Page, testId: string): Promise<number> {
-  return page
-    .getByTestId(testId)
-    .evaluate((element) => element.scrollWidth - element.clientWidth);
+async function horizontalOverflow(page: Page): Promise<number> {
+  return previewScroller(page).evaluate((element) => element.scrollWidth - element.clientWidth);
 }
 
 test.describe('the Print preview style', () => {
@@ -251,7 +249,7 @@ test.describe('the Print preview style', () => {
       if (fileTree === 'widest') {
         // The tab remembers that the preview is open, and the account its style.
         await page.reload();
-        await expect(page.getByTestId('print-page-viewport')).toBeVisible({ timeout: 30_000 });
+        await expect(printSheet(page)).toBeVisible({ timeout: 30_000 });
       }
       await expectBothFit(`${fileTree} file tree`);
       const middle = await widthOfHeader();
@@ -273,7 +271,7 @@ test.describe('the Print preview style', () => {
 
   test('presents the same document as a page, losing no content', async ({ page }) => {
     await openPreview(page, projectId, 'print.adoc');
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // `textContent`, not the rendered text: what must be identical is the content and its order, and
     // a style is allowed to change how that content is set — which is the whole point of this one.
     const before = await output.evaluate((element) => element.textContent);
@@ -311,7 +309,7 @@ test.describe('the Print preview style', () => {
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\n\nA sentence typed under the Print style.\n');
 
-    await expect(page.getByTestId('asciidoc-output')).toContainText(
+    await expect(previewContent(page)).toContainText(
       'A sentence typed under the Print style.',
       { timeout: 15_000 },
     );
@@ -322,7 +320,7 @@ test.describe('the Print preview style', () => {
     await selectPrintStyle(page);
     await page.getByTestId('scroll-sync-toggle').click();
 
-    const pane = page.getByTestId('preview-scroll-container');
+    const pane = previewScroller(page);
     expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
 
     // Put the caret deep in the document; the preview is asked to reveal the same place.
@@ -342,10 +340,10 @@ test.describe('the Print preview style', () => {
     await openPreview(page, projectId, 'print.adoc');
     await selectPrintStyle(page);
 
-    const viewport = page.getByTestId('print-page-viewport');
+    const viewport = printSheet(page);
     const [box, paneWidth] = await Promise.all([
       viewport.evaluate((element) => element.getBoundingClientRect().width),
-      page.getByTestId('preview-scroll-container').evaluate((element) => element.clientWidth),
+      previewScroller(page).evaluate((element) => element.clientWidth),
     ]);
     // The premise, asserted rather than assumed: a pane narrower than the page would make everything
     // below pass for the wrong reason, because a fitted page is also narrower than its pane.
@@ -361,14 +359,13 @@ test.describe('the Print preview style', () => {
     await openPreview(page, projectId, 'print.adoc');
     await selectPrintStyle(page);
 
-    const viewport = page.getByTestId('print-page-viewport');
-    const paneWidth = await page
-      .getByTestId('preview-scroll-container')
+    const viewport = printSheet(page);
+    const paneWidth = await previewScroller(page)
       .evaluate((element) => element.clientWidth);
     const drawn = await viewport.evaluate((element) => element.getBoundingClientRect().width);
 
     expect(drawn).toBeLessThanOrEqual(paneWidth);
-    expect(await horizontalOverflow(page, 'preview-scroll-container')).toBeLessThanOrEqual(1);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 
   test('offers the PDF preview\'s zoom default, presets and limits, and redraws at the choice', async ({
@@ -389,7 +386,7 @@ test.describe('the Print preview style', () => {
       '200%',
     ]);
 
-    const viewport = page.getByTestId('print-page-viewport');
+    const viewport = printSheet(page);
     const fitted = await viewport.evaluate((element) => element.getBoundingClientRect().width);
     await pickOption(select, '200%');
     await expect
@@ -428,11 +425,11 @@ test.describe('the Print preview style', () => {
     await openPreview(page, projectId, 'print.adoc');
     await selectPrintStyle(page);
 
-    expect(await horizontalOverflow(page, 'preview-scroll-container')).toBeLessThanOrEqual(1);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
     await pickOption(page.getByTestId('print-zoom-preset'), '200%');
     await expect
-      .poll(async () => horizontalOverflow(page, 'preview-scroll-container'))
+      .poll(async () => horizontalOverflow(page))
       .toBeGreaterThan(1);
   });
 
@@ -442,14 +439,14 @@ test.describe('the Print preview style', () => {
     await selectPrintStyle(page);
 
     await page.reload();
-    await expect(page.getByTestId('asciidoc-output')).toHaveAttribute(
+    await expect(previewContent(page)).toHaveAttribute(
       'data-preview-style',
       'print',
       { timeout: 20_000 },
     );
 
     await page.getByTestId('tree-node-other.adoc').click();
-    await expect(page.getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'print');
+    await expect(previewContent(page)).toHaveAttribute('data-preview-style', 'print');
   });
 
   test('leaves a stored preference for an older style exactly as it was', async ({ page }) => {
@@ -458,12 +455,12 @@ test.describe('the Print preview style', () => {
     await selectPreviewStyle(page, 'asciidoctor');
 
     await page.reload();
-    await expect(page.getByTestId('asciidoc-output')).toHaveAttribute(
+    await expect(previewContent(page)).toHaveAttribute(
       'data-preview-style',
       'asciidoctor',
       { timeout: 20_000 },
     );
     // No page framing survives: the wrappers are present under every style and carry nothing here.
-    await expect(page.getByTestId('print-page-viewport')).not.toHaveAttribute('style');
+    await expect(printSheet(page)).not.toHaveAttribute('style');
   });
 });

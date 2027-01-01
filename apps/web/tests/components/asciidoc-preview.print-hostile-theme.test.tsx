@@ -6,6 +6,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { inPreview, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -45,7 +46,7 @@ function renderWithTheme(themeText: string): HTMLElement {
     />,
   );
   commitToPreviewOutput(DOCUMENT_MARKUP);
-  return screen.getByTestId('asciidoc-output');
+  return inPreview().getByTestId('asciidoc-output');
 }
 
 /**
@@ -149,8 +150,8 @@ describe.each(THEMES)('a theme that cannot be trusted: $what', ({ text, reported
     // ever put there and could not have failed for any theme in the table. What can go wrong here is
     // a theme's value arriving on the element that frames the page instead of on the page, and that
     // is a statement about which names appear at all.
-    expect(screen.getByTestId('preview-scroll-container').getAttribute('style')).toBeNull();
-    const viewport = screen.getByTestId('print-page-viewport').getAttribute('style') ?? '';
+    expect(previewPage().documentElement.getAttribute('style')).toBeNull();
+    const viewport = inPreview().getByTestId('print-page-viewport').getAttribute('style') ?? '';
     const framed = [...viewport.matchAll(/(^|;)\s*([\w-]+)\s*:/g)].map((match) => match[2]);
     // The width is always written and the height only where the page has one to write, so the closed
     // set is stated as "these two and nothing else" rather than as an exact pair.
@@ -246,10 +247,10 @@ describe('what the diagnostics surface does and does not do', () => {
   test('the surface sits outside the page column, so it can never displace the page', () => {
     renderWithTheme('base:\n  - [\n');
     const surface = screen.getByLabelText('Print preview appearance diagnostics');
-    const column = screen.getByTestId('asciidoc-output');
+    const column = inPreview().getByTestId('asciidoc-output');
     expect(column.contains(surface)).toBe(false);
-    expect(screen.getByTestId('print-page-viewport').contains(surface)).toBe(false);
-    expect(screen.getByTestId('preview-scroll-container').contains(surface)).toBe(false);
+    expect(inPreview().getByTestId('print-page-viewport').contains(surface)).toBe(false);
+    expect(previewPage().documentElement.contains(surface)).toBe(false);
   });
 
   test('a rejected value names the file and the line it was written on', () => {

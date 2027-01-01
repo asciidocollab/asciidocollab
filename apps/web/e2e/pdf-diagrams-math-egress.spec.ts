@@ -6,6 +6,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, waitCollabSynced, showPreview } from './helpers/editor';
 import { requirePrerequisite } from './helpers/prerequisites';
+import { previewContent } from './helpers/preview';
 
 // Zero source-egress guard for the three new diagram/math render surfaces — the client-side PDF export,
 // the live PDF preview, and the HTML preview's native diagram pass. Rendering happens ENTIRELY in the
@@ -255,7 +256,7 @@ test.describe('diagram and math rendering keeps all source in the browser', () =
     // main-thread pass renders each engine's SVG in place. The self-contained diagrams render; the
     // remote-data vega is skipped with a console warning (no fetch).
     await showPreview(page);
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toBeVisible({ timeout: 25_000 });
 
     // At least one diagram must actually render natively (proof the pass ran end to end).

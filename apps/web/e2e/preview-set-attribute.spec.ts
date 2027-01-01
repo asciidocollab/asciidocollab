@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Inline `{set:}` attributes: an attribute defined inline with `{set:name:value}` must be
 // recognized exactly like a `:name:` entry on BOTH surfaces — the preview renders the value (not the
@@ -46,7 +47,7 @@ test.describe('inline {set:} attribute recognized in preview + editor', () => {
 
     // PREVIEW: Asciidoctor natively resolves `{set:}`, so the value renders and neither the reference
     // token nor the `{set:...}` directive survives as literal text.
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Built in src/main today.', { timeout: 15_000 });
     await expect(output).not.toContainText('{basedir}');
     await expect(output).not.toContainText('{set:');
@@ -79,7 +80,7 @@ test.describe('inline {set:} attribute recognized in preview + editor', () => {
     await page.getByTestId('show-includes-toggle').click();
 
     // The child preview resolves the parent's inline `{set:}` value (assembled at the include point).
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Running in prod mode.', { timeout: 15_000 });
     await expect(output).not.toContainText('{env}');
   });

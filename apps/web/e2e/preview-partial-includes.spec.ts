@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Partial includes: a `tags=` and a `lines=` partial include
 // each render ONLY their selected slice in the assembled PREVIEW (with `leveloffset` applied to the
@@ -78,7 +79,7 @@ test.describe('partial includes by tags= / lines=', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
 
     // The `tags=intro` slice renders its heading shifted by +1 (raw level 1 ⇒ effective level 2 ⇒ <h3>)
     // and its paragraph; the `detail` region content is absent.

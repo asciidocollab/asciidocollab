@@ -660,8 +660,9 @@ export function useEditorMount({
   }, [remountKey]);
 
   // Live reveal: move the cursor to a requested line and scroll it into view (same-file
-  // go-to-definition). Runs on the already-mounted view; each new nonce reveals once.
-  const revealedNonceReference = useRef<number | null>(null);
+  // go-to-definition). Runs on the already-mounted view; each new nonce reveals once. The request that is
+  // there when the editor mounts was for the editor before it.
+  const revealedNonceReference = useRef<number | null>(revealRequest?.nonce ?? null);
   useEffect(() => {
     const view = viewReference.current;
     if (!view || !revealRequest || revealRequest.nonce === revealedNonceReference.current) return;

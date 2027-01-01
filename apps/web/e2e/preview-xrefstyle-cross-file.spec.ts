@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Cross-references honor xrefstyle: the main file sets `:xrefstyle:`
 // before including a child; a `<<id>>` reference in the child renders with the inherited style's
@@ -54,7 +55,7 @@ test.describe('cross-references honor xrefstyle across files', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     const link = output.locator('a[href="#_target_section"]');
     await expect(link).toHaveCount(1, { timeout: 15_000 });
     // full style includes the section signifier word "Section" plus the title — not just the title.

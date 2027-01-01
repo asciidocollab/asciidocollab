@@ -78,3 +78,28 @@ expect.extend({
     return { pass, message: native.message };
   },
 });
+
+// jsdom gives an `<iframe srcdoc>` an empty document and never the one it describes. The preview shows a
+// document on such a page, so the page is written into the frame when it is first asked for.
+if (typeof HTMLIFrameElement !== 'undefined') {
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument');
+  const written = new WeakSet<Document>();
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', {
+    configurable: true,
+    get(this: HTMLIFrameElement): Document | null {
+      const page: Document | null = original?.get?.call(this) ?? null;
+      if (page === null || this.srcdoc === '' || written.has(page)) return page;
+      written.add(page);
+      Object.defineProperty(page, 'URL', { value: 'about:srcdoc' });
+      page.documentElement.innerHTML = new DOMParser().parseFromString(this.srcdoc, 'text/html').documentElement.innerHTML;
+      Object.defineProperty(page, 'readyState', { value: 'complete' });
+      // jsdom has no layout: what a test gives its window for it, the window of the page has as well.
+      Object.defineProperty(page.defaultView, 'ResizeObserver', { configurable: true, get: () => globalThis.ResizeObserver });
+      const { prototype } = page.defaultView!.Element;
+      prototype.scrollIntoView = function scrollIntoView(options) {
+        HTMLElement.prototype.scrollIntoView.call(this, options);
+      };
+      return page;
+    },
+  });
+}

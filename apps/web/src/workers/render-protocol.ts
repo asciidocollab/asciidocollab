@@ -159,11 +159,14 @@ export interface RenderRequest {
   maxBroughtText?: number;
 }
 
-/** The resolved document-header values a standalone render needs; every part is optional. */
+/**
+ * The resolved document-header values a standalone render needs; every part is optional. All but the language are the HTML
+ * that Asciidoctor writes for them, not sanitized.
+ */
 export interface RenderDocumentDetails {
-  /** The document title (`doctitle`). */
+  /** The document title, without markup. */
   title?: string;
-  /** The author line (`author`, or the joined `authors` when there are several). */
+  /** The author, or all of them in a row. */
   author?: string;
   /** The revision number (`revnumber`). */
   revnumber?: string;

@@ -328,29 +328,25 @@
   border-left-color: hsl(152 46% 42%);
   background: hsl(152 46% 42% / 0.09);
 }
-.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.tip td.icon .title { color: hsl(152 46% 38%); }
-.dark .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.tip td.icon .title { color: hsl(152 44% 62%); }
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.tip td.icon .title { color: hsl(var(--admonition-tip)); }
 
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.important {
   border-left-color: hsl(280 40% 56%);
   background: hsl(280 40% 56% / 0.1);
 }
-.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.important td.icon .title { color: hsl(280 40% 50%); }
-.dark .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.important td.icon .title { color: hsl(280 46% 74%); }
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.important td.icon .title { color: hsl(var(--admonition-important)); }
 
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.warning {
   border-left-color: hsl(34 88% 48%);
   background: hsl(34 88% 48% / 0.1);
 }
-.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.warning td.icon .title { color: hsl(34 80% 42%); }
-.dark .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.warning td.icon .title { color: hsl(38 90% 62%); }
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.warning td.icon .title { color: hsl(var(--admonition-warning)); }
 
 .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.caution {
   border-left-color: hsl(0 72% 50%);
   background: hsl(0 72% 50% / 0.09);
 }
-.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.caution td.icon .title { color: hsl(0 70% 46%); }
-.dark .asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.caution td.icon .title { color: hsl(0 75% 68%); }
+.asciidoc-preview-content:not([data-preview-style="asciidoctor"]):not([data-preview-style="print"]) .admonitionblock.caution td.icon .title { color: hsl(var(--admonition-caution)); }
 
 /* ── Tables ───────────────────────────────────────────────────────────────── */
 /* Asciidoctor data tables carry .tableblock; admonition layout tables do not,

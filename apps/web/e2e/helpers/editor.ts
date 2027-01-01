@@ -1,5 +1,6 @@
 import { Page, Locator, expect } from '@playwright/test';
 import { createTestFile } from './test-project';
+import { previewContent } from './preview';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -252,7 +253,7 @@ export async function expandPreview(page: Page): Promise<void> {
   // Cold-start tolerant: the first preview render must spin up the AsciiDoc→HTML web worker (bundle
   // load + Asciidoctor init), which under gate load occasionally exceeds a tighter budget on the
   // first attempt (warm on retry). Kept within the per-test timeout so it absorbs the cold start.
-  await expect(page.getByTestId('asciidoc-output')).toBeVisible({ timeout: 25_000 });
+  await expect(previewContent(page)).toBeVisible({ timeout: 25_000 });
 }
 
 export async function collapsePreview(page: Page): Promise<void> {

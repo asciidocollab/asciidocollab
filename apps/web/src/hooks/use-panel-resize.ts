@@ -51,21 +51,36 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
     if (storageKey) localStorage.setItem(storageKey, String(value));
   }, [storageKey]);
 
+  // The pointer that drags. Another finger, or a mouse beside it, changes nothing until that one is done.
+  const draggingPointer = useRef<number | null>(null);
+
   const onPointerDown = useCallback((event: React.PointerEvent) => {
+    // Another button opens a menu or scrolls, and its end may never arrive here.
+    if (event.button !== 0 || draggingPointer.current !== null) return;
+    draggingPointer.current = event.pointerId;
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = widthReference.current;
     setIsResizing(true);
 
     const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== draggingPointer.current) return;
+      if (moveEvent.buttons === 0) {
+        onUp(moveEvent);
+        return;
+      }
       const dx = moveEvent.clientX - startX;
       const delta = side === 'end' ? -dx : dx;
       setWidth(clamp(startWidth + delta, min, max));
     };
-    const onUp = () => {
+    const onUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== draggingPointer.current) return;
+      draggingPointer.current = null;
       setIsResizing(false);
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('lostpointercapture', onUp);
       document.body.style.removeProperty('cursor');
       document.body.style.removeProperty('user-select');
       persist(widthReference.current);
@@ -73,6 +88,9 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
 
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
+    // A finger belongs to the divider until it is lifted. When the divider goes away first, only this says so.
+    document.addEventListener('lostpointercapture', onUp);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   }, [side, min, max, persist]);

@@ -164,7 +164,14 @@
   box-sizing: border-box;
 }
 
-.asciidoc-preview-content[data-preview-style="print"] > :first-child {
+/* The PDF has its author and revision on the title page or in the running content, so the line that the other
+   styles show above the document is left out, and what follows it is the first block. */
+.asciidoc-preview-content[data-preview-style="print"] > .adoc-export-details {
+  display: none;
+}
+
+.asciidoc-preview-content[data-preview-style="print"] > :first-child,
+.asciidoc-preview-content[data-preview-style="print"] > .adoc-export-details + * {
   margin-top: 0;
 }
 
@@ -728,6 +735,15 @@
 
 .asciidoc-preview-content[data-preview-style="print"] .ulist.checklist li::before {
   content: none;
+}
+
+/* The worker replaces those marks with an empty element, for which these are the PDF's ballot boxes. */
+.asciidoc-preview-content[data-preview-style="print"] .checklist-box::before {
+  content: "\2610\00A0";
+}
+
+.asciidoc-preview-content[data-preview-style="print"] .checklist-box--checked::before {
+  content: "\2611\00A0";
 }
 
 /* A list item's own paragraphs are spaced from one another like any other prose; the LAST one is

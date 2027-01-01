@@ -1,8 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { setEditorPreferences, resetEditorPreferences } from './helpers/editor-preferences';
-import { selectPreviewStyle } from './helpers/preview';
+import { previewContent, previewScroller, selectPreviewStyle } from './helpers/preview';
 import { showPreview } from './helpers/editor';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -71,13 +71,13 @@ async function openPreview(page: Page, projectId: string, fileName: string): Pro
     timeout: 30_000,
   });
   await showPreview(page);
-  await expect(page.getByTestId('asciidoc-output')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('asciidoc-output')).toContainText('regular text', { timeout: 15_000 });
+  await expect(previewContent(page)).toBeVisible({ timeout: 20_000 });
+  await expect(previewContent(page)).toContainText('regular text', { timeout: 15_000 });
 }
 
 /** Overflow in CSS pixels: how much wider the content is than the box that has to hold it. */
-async function horizontalOverflow(page: Page, selector: string, nth = 0): Promise<number> {
-  return page.locator(selector).nth(nth).evaluate((element) => element.scrollWidth - element.clientWidth);
+async function horizontalOverflow(box: Locator): Promise<number> {
+  return box.evaluate((element) => element.scrollWidth - element.clientWidth);
 }
 
 test.describe('HTML preview does not scroll sideways', () => {
@@ -121,13 +121,13 @@ test.describe('HTML preview does not scroll sideways', () => {
       // listing block — may push the scroll container wider than its own viewport. A 1px tolerance
       // absorbs sub-pixel rounding.
       expect(
-        await horizontalOverflow(page, '[data-testid="preview-scroll-container"]'),
+        await horizontalOverflow(previewScroller(page)),
         'the preview pane must not scroll horizontally',
       ).toBeLessThanOrEqual(1);
 
       // The first listing block is the reported case: it must wrap in its card, not scroll.
       expect(
-        await horizontalOverflow(page, '[data-testid="asciidoc-output"] .listingblock pre', 0),
+        await horizontalOverflow(previewContent(page).locator('.listingblock pre').first()),
         'a long line in a `----` block must wrap instead of scrolling',
       ).toBeLessThanOrEqual(1);
     });
@@ -141,19 +141,19 @@ test.describe('HTML preview does not scroll sideways', () => {
     await writeFileContent(page, projectId, fileNodeId, SOURCE);
     await openPreview(page, projectId, 'overflow.adoc');
 
-    const nowrapBlock = page.locator('[data-testid="asciidoc-output"] .listingblock pre.nowrap');
+    const nowrapBlock = previewContent(page).locator('.listingblock pre.nowrap');
     await expect(nowrapBlock).toHaveCount(1);
     expect(
       await nowrapBlock.evaluate((element) => getComputedStyle(element).overflowX),
       'an opted-out block must scroll, never hide its overflow',
     ).toBe('auto');
     expect(
-      await horizontalOverflow(page, '[data-testid="asciidoc-output"] .listingblock pre.nowrap'),
+      await horizontalOverflow(nowrapBlock),
       'the opted-out block keeps its own horizontal scroll',
     ).toBeGreaterThan(1);
     // …and it still must not drag the whole pane sideways: the card scrolls, the page does not.
     expect(
-      await horizontalOverflow(page, '[data-testid="preview-scroll-container"]'),
+      await horizontalOverflow(previewScroller(page)),
     ).toBeLessThanOrEqual(1);
   });
 });
