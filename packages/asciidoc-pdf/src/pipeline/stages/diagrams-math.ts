@@ -31,6 +31,8 @@ import {
 import type { PipelineStage, StageContext, StageResult } from '../orchestrator';
 import type { RenderShim, ShimAssetFormat } from '../../ports/shim';
 import { computeSourceHash } from '../../cache/content-address';
+import { assessDocumentSize } from '../document-size-limit';
+import { areInTex, type StemFormula } from './stem-notation';
 import { MERMAID_IMG_SRC_RE, PLANTUML_DOT_HINT_RE } from './bounded-diagram-patterns';
 import type {
   DiagnosticCode,
@@ -56,6 +58,10 @@ const GEN_DIR_PATH = `${PROJECT_ROOT}/${GEN_DIR_NAME}`;
 
 /** The format the orchestrator asks a shim for first; PNG is the raster fallback. */
 const PREFERRED_FORMAT: ShimAssetFormat = 'svg';
+
+/** The name of formulas that leave the notation to the document, and the one that tells the math shim to read TeX. */
+const STEM_NOTATION = 'stem';
+const TEX_NOTATION = 'latexmath';
 
 /** The engine whose blocks can name a theme. */
 const MERMAID_NOTATION = 'mermaid';
@@ -651,15 +657,47 @@ function* scanLines(text: string): Generator<ScanEvent> {
   }
 }
 
-/**
- * {@link scanLines}, with what each mermaid diagram asks for. Its theme is among its params: the diagram is
- * drawn with it, so it is part of the content address too.
- */
+/** What a document has in effect at its start. */
+const startingWith = (attributes: Readonly<Record<string, string>>): ReadonlyMap<string, string> =>
+  renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes));
+
+/** {@link scanLines}, with what the document says about its mermaid diagrams and its formulas. */
 function scanDocument(text: string, attributes: Readonly<Record<string, string>>): ScanEvent[] {
   const events = [...scanLines(text)];
-  if (!events.some((event) => event.kind === 'block' && event.block.notation === MERMAID_NOTATION)) return events;
+  const start = startingWith(attributes);
+  addMermaidSettings(events, text, start);
+  addStemNotations(events, text, start);
+  return events;
+}
 
-  const start = renderGatingAttributes(PDF_RENDER_INTRINSIC_ATTRIBUTES, apiAttributeSeed(attributes));
+/** The formula of a `stem` block or macro, with the params that tell the shim its notation. */
+type OpenFormula = StemFormula & { readonly params: Record<string, string> };
+
+/** The formulas of an event whose notation the document decides. */
+function openFormulasOf(event: ScanEvent): OpenFormula[] {
+  if (event.kind === 'verbatim') return [];
+  const isBlock = event.kind === 'block';
+  const blocks = isBlock ? [event.block] : event.matches.map(({ block }) => block);
+  return blocks
+    .filter(({ notation }) => notation === STEM_NOTATION)
+    .map(({ line, params }) => ({ line, isBlock, own: params[`${POSITIONAL_PARAM_PREFIX}1`]?.replace(/^(["'])(.*)\1$/, '$2'), params }));
+}
+
+/** Tells the shim of each formula that `stem` makes TeX. It takes the others for AsciiMath. */
+function addStemNotations(events: readonly ScanEvent[], text: string, start: ReadonlyMap<string, string>): void {
+  const formulas = events.flatMap((event) => openFormulasOf(event));
+  for (const [index, isTex] of areInTex(text, start, formulas).entries()) {
+    if (isTex) formulas[index].params[BLOCK_NOTATION_PARAM] = TEX_NOTATION;
+  }
+}
+
+/**
+ * Adds what each mermaid diagram asks for. Its theme is among its params: the diagram is drawn with it, so it is part of
+ * the content address too.
+ */
+function addMermaidSettings(events: readonly ScanEvent[], text: string, start: ReadonlyMap<string, string>): void {
+  if (!events.some((event) => event.kind === 'block' && event.block.notation === MERMAID_NOTATION)) return;
+
   const lines = renderedLines(text, start);
   const above = new SettingsAbove();
   const mermaid: Array<MermaidBlock & { readonly block: ScannedBlock }> = [];
@@ -684,7 +722,6 @@ function scanDocument(text: string, attributes: Readonly<Record<string, string>>
     delete block.params.config;
     if (config) block.config = config;
   }
-  return events;
 }
 
 /**
@@ -697,21 +734,38 @@ function scanDocument(text: string, attributes: Readonly<Record<string, string>>
  * @returns The blocks and inline macros, in document order.
  */
 export function detectRenderableBlocks(text: string, attributes: Readonly<Record<string, string>> = {}): RenderableBlock[] {
-  const blocks: RenderableBlock[] = [];
-  for (const event of scanDocument(text, attributes)) {
-    if (event.kind === 'block') {
-      const { category, notation, source, params, line, config } = event.block;
-      if (category === 'diagram-unsupported') {
-        continue;
-      }
-      blocks.push({ category, notation, kind: 'block', source, params, line, ...(config !== undefined && { config }) });
-    } else if (event.kind === 'prose') {
-      for (const match of event.matches) {
-        blocks.push(match.block);
-      }
-    }
-  }
-  return blocks;
+  return scanDocument(text, attributes).flatMap((event) => blocksOf(event));
+}
+
+/** What an event has to render. */
+function blocksOf(event: ScanEvent): RenderableBlock[] {
+  if (event.kind === 'verbatim') return [];
+  if (event.kind === 'prose') return event.matches.map(({ block }) => block);
+  const { category, notation, source, params, line, config } = event.block;
+  return category === 'diagram-unsupported' ? [] : [{ category, notation, kind: 'block', source, params, line, ...(config !== undefined && { config }) }];
+}
+
+/** How many characters an event leaves to the renderer at least, once its diagrams and formulas are pictures. */
+function lengthLeft(event: ScanEvent): number {
+  if (event.kind === 'block') return 0;
+  if (event.kind === 'verbatim') return event.lines.join('\n').length;
+  return event.matches.reduce((length, { block }) => length - block.source.length, event.line.length);
+}
+
+/**
+ * Locates the mermaid diagrams alone, for who draws them before the renderer starts. A document that the renderer will
+ * refuse for its size has none to draw.
+ *
+ * @param text - The assembled document.
+ * @param attributes - The attributes the document starts with, as handed to the renderer.
+ * @returns The diagrams as {@link detectRenderableBlocks} finds them, in document order.
+ */
+export function detectMermaidBlocks(text: string, attributes: Readonly<Record<string, string>> = {}): RenderableBlock[] {
+  const events = [...scanLines(text)];
+  const length = events.reduce((sum, event) => sum + lengthLeft(event), 0);
+  if (!assessDocumentSize(length).withinLimit) return [];
+  addMermaidSettings(events, text, startingWith(attributes));
+  return events.flatMap((event) => (event.kind === 'block' && event.block.notation === MERMAID_NOTATION ? blocksOf(event) : []));
 }
 
 // ---------------------------------------------------------------------------

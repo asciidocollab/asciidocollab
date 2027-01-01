@@ -15,6 +15,12 @@ describe('htmlRenderAttributes', () => {
     });
   });
 
+  it('lets the project name the notation of formulas, and uses its own default without one', () => {
+    expect(htmlRenderAttributes({ stem: 'latexmath@' }).stem).toBe('latexmath@');
+    expect(htmlRenderAttributes({ stem: 'latexmath@' }, { stem: 'asciimath@' }).stem).toBe('asciimath@');
+    expect(htmlRenderAttributes({}).stem).toBe('@');
+  });
+
   it('shows the title whatever the project or an including file says', () => {
     expect(htmlRenderAttributes({ showtitle: 'no@' }, { showtitle: 'no@' })['showtitle']).toBe('');
   });

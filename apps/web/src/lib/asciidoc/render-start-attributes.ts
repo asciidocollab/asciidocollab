@@ -55,7 +55,7 @@ export function placeOf(book: Pick<BookReadings, 'startOf' | 'offsetOf' | 'start
  * The attributes the HTML render hands to Asciidoctor.
  *
  * `stem` is on by default, so an author who writes `stem:[…]` sees math without the `:stem:` header.
- * Its value is empty and overridable: a document or an inherited scope can pick a notation or turn it
+ * Its value is empty and overridable: the project, a document or an inherited scope can pick a notation or turn it
  * off with `:stem!:`. `showtitle` renders the title in embedded output, and nothing overrides it.
  *
  * @param projectAttributes - The project's render options, each ending in the `@` marker.
@@ -66,7 +66,7 @@ export function htmlRenderAttributes(
   projectAttributes: Readonly<Record<string, string>> = {},
   inherited: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
-  return { ...projectAttributes, stem: SOFT_DEFAULT_SUFFIX, ...inherited, showtitle: '' };
+  return { stem: SOFT_DEFAULT_SUFFIX, ...projectAttributes, ...inherited, showtitle: '' };
 }
 
 /**

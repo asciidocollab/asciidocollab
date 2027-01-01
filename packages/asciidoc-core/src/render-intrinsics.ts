@@ -1,15 +1,13 @@
 /**
- * What the app's HTML render sets on every document, whatever the project's render options say: `stem`
- * so math renders without a `:stem:` header, `showtitle` so embedded output has its title. The web's
- * `htmlRenderAttributes` is what hands them to Asciidoctor.
+ * What the app's HTML render sets on every document, whatever the project's render options say: `showtitle` so embedded
+ * output has its title. The web's `htmlRenderAttributes` is what hands it to Asciidoctor.
  */
 const HTML_APP_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
-  ['stem', ''],
   ['showtitle', ''],
 ]);
 
 /**
- * The attributes this app's embedded html5/article render sets before the document: the app's own two,
+ * The attributes this app's embedded html5/article render sets before the document: the app's own,
  * and the intrinsic ones Asciidoctor injects. They are set on every document yet never written as
  * `:name:` lines in the source. They must be in scope wherever the app reasons about what the render
  * will resolve: the preview include assembler's conditional gating and `{attr}` target substitution,
@@ -34,6 +32,8 @@ export const RENDER_INTRINSIC_ATTRIBUTES: ReadonlyMap<string, string> = new Map(
   ['safe-mode-name', 'safe'],
   ['safe-mode-safe', ''],
   ['safe-mode-level', '1'],
+  // So that math renders without a `:stem:` header. The project or the document can name a notation instead.
+  ['stem', ''],
   ...HTML_APP_ATTRIBUTES,
 ]);
 
