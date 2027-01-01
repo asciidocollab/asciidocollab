@@ -67,7 +67,8 @@ last. Before, a slow answer about somebody else could put that person into the o
 A click in the preview, an entry of the outline, a search result or a reference always opens its file at its own line.
 The file could open at the line of an earlier click, or at the first of two clicks when the second came while it was
 loading. In an empty file that was opened before, the first letter you type no longer ends up behind the others.
-A search result in a theme opens the theme's text at that line; it opened the theme at the top.
+A search result in a theme opens the theme's text at that line; it opened the theme at the top. While the next file is
+loading, the preview keeps showing the last one instead of an empty page.
 
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.

@@ -682,6 +682,8 @@ export function useAsciidocPreview({
   // preview picks up the fresh snapshot — the counterpart to the outline recomputing on that signal.
   useEffect(() => {
     if (!isEnabled || !isWorthRendering(content)) return;
+    // All of this also changes when another file is opened. Its text, once it is there, is rendered with it.
+    if (contentPending && content === '') return;
     scheduleRender(content);
   }, [mainPath, JSON.stringify(place), showIncludes, filesVersion, projectAttributes]);
 
@@ -690,9 +692,13 @@ export function useAsciidocPreview({
     if (outputReference.current !== null) refreshImages(outputReference.current);
   }, [imageRevision]);
 
-  // Scroll to line when scrollToLine changes.
+  // Scroll to line when scrollToLine changes, once. While the page on screen is still that of the file before,
+  // the line is not on it, so the request waits for the next page.
+  const reachedRequestReference = useRef<ScrollRequest | null>(null);
   useEffect(() => {
-    if (!scrollToLine || !previewReference.current) return;
+    if (!scrollToLine || !previewReference.current || reachedRequestReference.current === scrollToLine) return;
+    if (renderedFile !== undefined && renderedFile !== openFileId) return;
+    reachedRequestReference.current = scrollToLine;
     const { line } = scrollToLine;
 
     // Match on the FILE as well as the line. The rendered document can span several files (an assembled
@@ -729,7 +735,7 @@ export function useAsciidocPreview({
       target = best;
     }
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [scrollToLine]);
+  }, [scrollToLine, renderedFile]);
 
   return {
     // A property that computes itself, rather than a value computed for everyone whether or not
