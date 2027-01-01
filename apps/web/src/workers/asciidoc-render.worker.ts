@@ -945,7 +945,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
   const stillWanted = (): boolean => ordinal === renderOrdinals.get(stream);
   // `renderId` is read out and echoed back untouched: it means nothing here, and everything to the
   // holder that has to say which consumer this reply belongs to. See its declaration.
-  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints } =
+  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints, maxBroughtText } =
     event.data;
   // Absent means on: the preview is the dominant caller and navigates by these, so a request that says
   // nothing gets the behaviour it has always had. An export opts out explicitly.
@@ -1037,6 +1037,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     const asciidocDocument = await loadAsciidoc(withoutPassthroughMarks(source), {
       safe: 'safe',
       sourcemap: true,
+      max_brought_text: maxBroughtText,
       attributes: Object.fromEntries(Object.entries(attributes).map(([name, value]) => [name, withoutPassthroughMarks(value)])),
       ...textAttributes.options,
       // An image path that does not decode is handed to Asciidoctor with its `%` escaped, so the address

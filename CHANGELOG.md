@@ -67,8 +67,9 @@ The preview differs from that of an older source build:
   the PDF export still obeys it there.
 - The preview no longer freezes on some input, and the PDF export no longer fails on it.
 - Text that a document repeats has a limit in the preview and the HTML export: the values of attributes, captions, titles
-  in cross references and passthroughs. Where it would make the page several books long, the names of the attributes
-  stand there from then on, and the preview and the export say so.
+  in cross references and passthroughs. Where it would make the page several books long, the preview shows the names of
+  the attributes from then on, and says so. The HTML export has room for 16 times as much, which is about what a browser
+  can write, and it too says when it leaves text out.
 - An included file brings exactly its own lines, in the preview and in the PDF. An empty line no longer appears around
   it, so a paragraph, a list or a table goes on through an include, and a listing shows no extra line. **Leave an empty
   line between two includes of chapters:** without one, the title of the second can become part of the text above it.

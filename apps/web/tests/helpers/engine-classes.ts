@@ -68,8 +68,13 @@ export class Document extends AbstractNode {
    *
    * @param attributes - Their values.
    * @param parentDocument - The document around it, for the cell of a table.
+   * @param options - What it is loaded with.
    */
-  constructor(public attributes: Record<string, unknown>, readonly parentDocument: Document | null = null) {
+  constructor(
+    public attributes: Record<string, unknown>,
+    readonly parentDocument: Document | null = null,
+    readonly options: Readonly<Record<string, unknown>> = {},
+  ) {
     super();
   }
 

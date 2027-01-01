@@ -24,6 +24,7 @@ jest.mock('@/components/diagrams/render-diagrams', () => ({
 import { useHtmlExport, type HtmlExportRequest } from '@/hooks/use-html-export';
 import type { PackagedExport } from '@/lib/html-export/package-export';
 import type { AssetFetcher } from '@/lib/html-export/inline-assets';
+import { MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
 
 // ── Worker mock ──────────────────────────────────────────────────────────────
 
@@ -161,6 +162,12 @@ describe('useHtmlExport — what it renders', () => {
     expect(worker().sent['openFileId']).toBe('book.adoc');
     expect(worker().sent['showIncludes']).toBe(true);
     expect(worker().sent['files']).toEqual(REQUEST.files);
+  });
+
+  test('asks for more room for repeated text than the preview has', async () => {
+    const { view } = setup();
+    await start(view);
+    expect(worker().sent['maxBroughtText']).toBe(MAX_BROUGHT_TEXT_IN_EXPORT);
   });
 
   test('leaves image sources project-relative so the export can resolve them itself', async () => {

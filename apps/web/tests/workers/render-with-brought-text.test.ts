@@ -1,5 +1,6 @@
 /** What the installed Asciidoctor itself shows of text that a document brings in from elsewhere in it. */
-import { LONG, MAX_BROUGHT_TEXT } from '@/workers/brought-text';
+import { LONG } from '@/workers/brought-text';
+import { MAX_BROUGHT_TEXT, MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
 import { answersOfAsciidoctor, renderWithAsciidoctor } from '../helpers/render-with-asciidoctor';
 
 // For the limits alone: the documents are rendered in a process of their own.
@@ -48,6 +49,26 @@ describe('the preview with the installed Asciidoctor', () => {
 
   it('shows all that a document brings in while there is room', () => {
     expect(textOf(withRoom)).toBe(`${WORDS} short ${WORDS} ${WORDS} Note. ${WORDS} short ${WORDS}`);
+  });
+
+  it('shows all of a long document in an export', () => {
+    const content = `${ABOVE}{half}{half}${'{line}'.repeat(20)}\n\n${BELOW}`;
+    const [{ html, textLeftOut }] = answersOfAsciidoctor([{ content, maxBroughtText: MAX_BROUGHT_TEXT_IN_EXPORT }]);
+    const [, after] = String(html).split(HALF + HALF);
+    expect(textOf(after)).toBe(`${LINE.repeat(20)} ${WORDS} short ${WORDS} ${WORDS} Note. ${WORDS} short ${WORDS}`);
+    expect(textLeftOut).toBe(false);
+  });
+
+  it('shows the values of an export whole that are longer together than what conditions and paths can use', () => {
+    const pictures = Array.from({ length: 50 }, (_, index) => `:picture-${index}: ${PICTURE}${index}`).join('\n');
+    const content = `${pictures}\n:name: Ada\n:who: {name} {name}\n\nimage::{picture-49}[]\n\n{who}\n\ninclude::part.adoc[]`;
+    const files = { 'main.adoc': content, 'part.adoc': ':who: {name} and {who}\n\n{who}' };
+    const [{ html, textLeftOut }] = answersOfAsciidoctor([
+      { content, files, openFileId: 'main.adoc', showIncludes: true, maxBroughtText: MAX_BROUGHT_TEXT_IN_EXPORT },
+    ]);
+    expect(html).toContain(`src="${PICTURE}49"`);
+    expect(textOf(String(html))).toBe('Ada Ada Ada and Ada Ada');
+    expect(textLeftOut).toBe(false);
   });
 
   it('hands out the whole title and authors of a document that has no room left', () => {

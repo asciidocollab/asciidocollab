@@ -670,7 +670,7 @@ export function AsciiDocPreview({
           data-testid="text-left-out-notice"
           className="px-3 py-1 text-xs border-b shrink-0 text-[hsl(var(--warning))] bg-[hsl(var(--warning-bg))] border-[hsl(var(--warning-border))]"
         >
-          {TEXT_LEFT_OUT_NOTICE}
+          {`${TEXT_LEFT_OUT_NOTICE} The HTML export has room for more.`}
         </div>
       )}
 

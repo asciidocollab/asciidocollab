@@ -1,5 +1,6 @@
 import { limitPassthroughs } from '@/workers/passthrough-restoring';
-import { broughtTextAt, limitBroughtText, LONG, MAX_BROUGHT_TEXT } from '@/workers/brought-text';
+import { broughtTextAt, limitBroughtText, LONG } from '@/workers/brought-text';
+import { MAX_BROUGHT_TEXT } from '@/workers/render-protocol';
 import type * as EngineClasses from '../helpers/engine-classes';
 
 jest.mock('asciidoctor', () => ({ __esModule: true, ...jest.requireActual<typeof EngineClasses>('../helpers/engine-classes') }));

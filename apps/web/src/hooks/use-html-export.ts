@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import type { HtmlExportPackaging, HtmlExportStyle, HtmlExportTheme } from '@asciidocollab/shared';
 import { spawnRenderWorker } from '@/lib/spawn-render-worker';
+import { MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
 import { projectAssetUrl } from '@/lib/pdf/fetch-project-asset';
 import { projectPathOfImageSource } from '@/lib/asciidoc/image-source';
 import { collectAppFontFaceCss } from '@/lib/html-export/app-fonts';
@@ -176,6 +177,7 @@ function requestRender(worker: Worker, request: HtmlExportRequest): Promise<Rend
       // namespace beside the author's own anchors. Asked for at render time rather than stripped
       // afterwards, so no pass ever has to tell a synthetic id from a real one.
       sourceLineHints: false,
+      maxBroughtText: MAX_BROUGHT_TEXT_IN_EXPORT,
       ...(request.projectAttributes === undefined ? {} : { projectAttributes: request.projectAttributes }),
     });
   });
