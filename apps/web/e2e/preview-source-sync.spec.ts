@@ -218,6 +218,30 @@ test.describe('the editor and the preview show the same place', () => {
     });
   }
 
+  test('each click leads to the line of its own file, also while that file is loading', async ({ page }) => {
+    await openBook(page, projectId);
+    await clickInPreview(block(page, 'Operation paragraph 5'));
+    await expectCursorIn(page, lineOf(BOOK, 'Operation paragraph 5'));
+
+    // The chapter does not come before both of its paragraphs were clicked.
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/collab', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await clickInPreview(block(page, 'Chapter paragraph 2'));
+    await expect(page.locator('.cm-editor')).toHaveCount(0);
+    await clickInPreview(block(page, 'Chapter paragraph 9'));
+    release?.();
+    await expect(editorContent(page)).toContainText('Chapter paragraph 9', { timeout: 20_000 });
+    await expectCursorIn(page, lineOf(CHAPTER, 'Chapter paragraph 9'), 20_000);
+
+    // Back in the book, the cursor is where it was left.
+    await openFile(page, 'main.adoc', 'Operation paragraph 5');
+    await expectCursorIn(page, lineOf(BOOK, 'Operation paragraph 5'), 20_000);
+  });
+
   test('text can be selected in the preview without leaving the line', async ({ page }) => {
     await openBook(page, projectId);
     await clickInPreview(block(page, 'Operation paragraph 2'));

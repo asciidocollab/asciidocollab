@@ -656,6 +656,40 @@ describe('useEditorMount collab path', () => {
     doc.destroy();
   });
 
+  test('shows the line that was asked for while the text was still on its way, not the remembered one', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 2, revealRequest: null }));
+    rendered.rerender(collabOptions(doc, awareness, { initialLine: 3, revealRequest: { line: 3, nonce: 1 } }));
+
+    await act(async () => doc.getText('codemirror').insert(0, 'alpha\nbeta\ngamma\ndelta\n'));
+    const { state } = rendered.getView();
+    expect(state.doc.lineAt(state.selection.main.head).number).toBe(3);
+
+    rendered.rerender(collabOptions(doc, awareness, { initialLine: 4, revealRequest: { line: 4, nonce: 2 } }));
+    const later = rendered.getView().state;
+    expect(later.doc.lineAt(later.selection.main.head).number).toBe(4);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('leaves the cursor behind the first character typed in an empty file', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 1 }));
+
+    await act(async () => rendered.getView().dispatch({
+      changes: { from: 0, insert: 'H' }, selection: { anchor: 1 }, userEvent: 'input.type',
+    }));
+    expect(rendered.getView().state.selection.main.head).toBe(1);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
   test('skips the scheduled line restore when the view is torn down before the microtask runs', () => {
     const doc = new Y.Doc();
     const awareness = new Awareness(doc);

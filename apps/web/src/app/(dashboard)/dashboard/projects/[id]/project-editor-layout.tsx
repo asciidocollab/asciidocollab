@@ -398,7 +398,7 @@ export function ProjectEditorLayout({
 
   // File + cross-reference navigation, the go-to-symbol palette, and the refactor dialog.
   const {
-    scrollRequest, resetScroll, revealRequest, openPathRequest, pendingXrefLine,
+    scrollRequest, resetScroll, revealRequest, resetReveal, openPathRequest,
     handleScrollLine, handleLineClick, revealLine, handleNavigateToFile, handleNavigateToXref, handleOpenUrl,
     goToSymbolOpen, setGoToSymbolOpen, symbolPathOf, handleSelectSymbol,
     refactorOpen, setRefactorOpen, refactorInitial, openRefactor,
@@ -421,7 +421,7 @@ export function ProjectEditorLayout({
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
   const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
-    userId, projectId, selectedFile, contentState, selectFile, clearSelection, pendingXrefLine,
+    userId, projectId, selectedFile, contentState, selectFile, clearSelection, revealRequest, resetReveal,
   });
 
   // The file opened without a shared document, so its comments will not come.
@@ -558,7 +558,6 @@ export function ProjectEditorLayout({
     revealLine,
     handleNavigateToFile,
     handleLineClick,
-    pendingXrefLine,
   });
   const {
     previewMainPath,

@@ -64,6 +64,10 @@ internal number many times. The cursors of the others also no longer stop follow
 When an administrator removes somebody, the window opens at once and always shows the person whose "Remove" was pressed
 last. Before, a slow answer about somebody else could put that person into the open window.
 
+A click in the preview, an entry of the outline, a search result or a reference always opens its file at its own line.
+The file could open at the line of an earlier click, or at the first of two clicks when the second came while it was
+loading. In an empty file that was opened before, the first letter you type no longer ends up behind the others.
+
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.
 

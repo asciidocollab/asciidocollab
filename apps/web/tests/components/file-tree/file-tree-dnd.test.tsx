@@ -184,7 +184,20 @@ describe('FileTree — Drag and Drop', () => {
     );
 
     await waitFor(() =>
-      expect(onSelectFile).toHaveBeenCalledWith(FILE_1, 'document.adoc', '/folder-a/document.adoc', 'file'),
+      expect(onSelectFile).toHaveBeenCalledWith(FILE_1, 'document.adoc', '/folder-a/document.adoc', 'file', undefined),
+    );
+  });
+
+  test('openPathRequest hands back the line it asks for with the file', async () => {
+    const onSelectFile = jest.fn();
+    render(
+      <FileTree
+        projectId={PROJECT_ID} canEdit onSelectFile={onSelectFile} selectedNodeId={null}
+        openPathRequest={{ path: 'folder-a/document.adoc', line: 7, nonce: 1 }}
+      />,
+    );
+    await waitFor(() =>
+      expect(onSelectFile).toHaveBeenCalledWith(FILE_1, 'document.adoc', '/folder-a/document.adoc', 'file', 7),
     );
   });
 
