@@ -113,6 +113,14 @@ back from the file itself, and falls back on what the document's `file` map keep
 saved with the mark in its text loses it when it is loaded or read, before the journal observes it (`dropByteOrderMark`): a
 closed document and its open room give the same text for the same version.
 
+**Who is here:** a client id is here or gone when the connection that publishes it says so, or closes. The guard
+(`extensions/awareness-guard.ts`) ignores what a client says of others, because every client gives up silent peers for
+its own screen and tells the server. Peers and the server still give up an id that is silent for thirty seconds;
+`extensions/presence-beat.ts` asks clients every twelve to renew, since a page in the background cannot rely on its own
+timers. A connection keeps 32 ids bound; its oldest unused one makes room for a new one, so nobody is hidden for having
+had to change ids. Never refuse text because of a binding: it says who published first, not who wrote. Assistants are
+renewed and removed by their publisher alone (`agent-presence.ts`).
+
 **Hocuspocus gaps we close; do not remove these without the tests in `apps/collab/tests/`:**
 
 - A client that leaves during setup, or whose document fails to load, gets no `onDisconnect`. `server.ts` gives back its

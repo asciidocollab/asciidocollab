@@ -1,12 +1,13 @@
 import pino from 'pino';
 import * as Y from 'yjs';
-import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import type { Extension, Server } from '@hocuspocus/server';
-import type { SystemSettingRepository } from '@asciidocollab/domain';
+import { OutgoingMessage, type Extension, type Server } from '@hocuspocus/server';
+import { AgentGrantId, FileNodeId, ProjectId, YjsStateId, type SystemSettingRepository } from '@asciidocollab/domain';
 import { COLLAB_TEXT_NAME, awarenessIdTakenMessage, colorForUser, presenceRoomName } from '@asciidocollab/shared';
 import { createCollabServer } from '../../src/server.js';
-import { CLIENT_ID_BINDING_MS } from '../../src/extensions/awareness-guard.js';
+import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from '../../src/agent-presence.js';
+import { CLIENT_ID_BINDING_MS, ID_KEPT_MS } from '../../src/extensions/awareness-guard.js';
 import { waitUntil } from '../helpers/wait-until.js';
 
 const ROOM = '550e8400-e29b-41d4-a716-446655440001/550e8400-e29b-41d4-a716-446655440002';
@@ -15,6 +16,8 @@ const NODE = '550e8400-e29b-41d4-a716-446655440006';
 const ADA = '550e8400-e29b-41d4-a716-446655440003';
 const BOB = '550e8400-e29b-41d4-a716-446655440004';
 const EVE = '550e8400-e29b-41d4-a716-446655440005';
+/** May read the document but not change it. */
+const VIC = '550e8400-e29b-41d4-a716-446655440007';
 
 const userOf = (userId: string, name: string) => ({ userId, name, ...colorForUser(userId), avatarKey: null });
 const endOfText = { type: null, tname: COLLAB_TEXT_NAME, item: null, assoc: 0 };
@@ -23,16 +26,21 @@ const endOfText = { type: null, tname: COLLAB_TEXT_NAME, item: null, assoc: 0 };
 const signIn: Extension = {
   async onAuthenticate({ token, context, documentName, connectionConfig }) {
     context.userId = token;
-    if (documentName === PRESENCE) connectionConfig.readOnly = true;
+    if (documentName === PRESENCE || token === VIC) connectionConfig.readOnly = true;
   },
 };
 
 /** A state as a peer receives it: plain data, without the class of a `Y.RelativePosition`. */
 const onTheWire = (state: object): unknown => structuredClone(state);
 
+/** The client id under which `peer` sees an assistant. */
+const assistantIn = (peer: HocuspocusProvider) =>
+  [...(peer.awareness?.getStates() ?? [])].find(([, state]) => 'sessionId' in state)?.[0];
+
 // The guard is not passed in: createCollabServer adds it to every server, and these tests prove it.
 describe('the awareness guard on a running collab server', () => {
   let server: Server;
+  let assistants: AwarenessAgentPresencePublisher;
   const providers: HocuspocusProvider[] = [];
   const forged: Awareness[] = [];
   /** The number of awareness updates the server has handled from each user. */
@@ -49,7 +57,10 @@ describe('the awareness guard on a running collab server', () => {
       },
     };
     const settings: SystemSettingRepository = { get: async () => '30', set: async () => {} };
-    server = await createCollabServer({ port: 0, logger: pino({ level: 'silent' }), now: () => clock }, [signIn, count], settings);
+    assistants = new AwarenessAgentPresencePublisher(() => server.hocuspocus);
+    const extensions = [signIn, count, new AgentPresenceExtension(assistants)];
+    const config = { port: 0, maxPayloadBytes: 1024 * 1024, logger: pino({ level: 'silent' }), now: () => clock };
+    server = await createCollabServer(config, extensions, settings);
     server.configuration.quiet = true;
     server.configuration.stopOnSignals = false;
     await server.listen();
@@ -58,6 +69,7 @@ describe('the awareness guard on a running collab server', () => {
   afterEach(async () => {
     for (const provider of providers.splice(0)) provider.destroy();
     for (const awareness of forged.splice(0)) awareness.destroy();
+    await assistants.close();
     await server.destroy();
   });
 
@@ -324,7 +336,7 @@ describe('the awareness guard on a running collab server', () => {
     expect(showing).toHaveLength(1);
   });
 
-  it('binds no more than 32 client ids for one connection, emptied ones included', async () => {
+  it('binds no more than 32 client ids for one connection at once, emptied ones included', async () => {
     const bob = await join(BOB);
     const eve = await join(EVE);
     eve.awareness?.setLocalState({ user: userOf(EVE, 'Eve') });
@@ -345,6 +357,88 @@ describe('the awareness guard on a running collab server', () => {
     // Eve's own id is the first of the 32; an id refused is never relayed, not even emptied.
     const forgedIds = [...(bob.awareness?.getStates().keys() ?? [])].filter((clientId) => clientId >= 4000 && clientId < 4040);
     expect(forgedIds.toSorted((a, b) => a - b)).toEqual(Array.from({ length: 31 }, (_, index) => 4000 + index));
+  });
+
+  /** Shows an identity under `clientId` over `via`'s connection, and then takes it away. */
+  function showBriefly(via: HocuspocusProvider, userId: string, clientId: number): void {
+    const awareness = forgedAwareness(clientId);
+    for (const state of [{ user: userOf(userId, 'Briefly') }, {}]) {
+      awareness.setLocalState(state);
+      send(via, awareness);
+    }
+  }
+
+  it('shows a client whose ids are used up again as soon as its oldest id is old enough to be forgotten', async () => {
+    const bob = await join(BOB);
+    const ada = await join(ADA);
+    const shown = { user: userOf(ADA, 'Ada') };
+    ada.awareness?.setLocalState(shown);
+    await holds(bob, ada.document.clientID, shown);
+    for (let index = 0; index < 31; index += 1) showBriefly(ada, ADA, 7000 + index);
+    const last = forgedAwareness(7100);
+    last.setLocalState(shown);
+    send(ada, last);
+    const marker = { user: userOf(ADA, 'Ada, later') };
+    ada.awareness?.setLocalState(marker);
+    await holds(bob, ada.document.clientID, marker);
+    expect(bob.awareness?.getStates().has(7100)).toBe(false);
+
+    clock += ID_KEPT_MS;
+    last.setLocalState(shown);
+    send(ada, last);
+    await holds(bob, 7100, shown);
+
+    // The oldest id that Ada no longer shows is anybody's again, and the next one is still hers.
+    const eve = await join(EVE);
+    for (const clientId of [7001, 7000]) {
+      const taker = forgedAwareness(clientId);
+      for (let tick = 0; tick < 5; tick += 1) taker.setLocalState({ user: userOf(EVE, 'Eve') });
+      send(eve, taker);
+    }
+    await holds(bob, 7000, { user: userOf(EVE, 'Eve') });
+    expect(JSON.stringify(bob.awareness?.getStates().get(7001))).not.toContain(EVE);
+  });
+
+  it('does not forget an id that another connection of the same person shows by now', async () => {
+    const bob = await join(BOB);
+    const first = await join(ADA);
+    showBriefly(first, ADA, 8000);
+    const second = await join(ADA, ROOM, 8000);
+    const shown = { user: userOf(ADA, 'Ada') };
+    for (let tick = 0; tick < 5; tick += 1) second.awareness?.setLocalState(shown);
+    await holds(bob, 8000, shown);
+
+    for (let index = 1; index < 32; index += 1) showBriefly(first, ADA, 8000 + index);
+    clock += ID_KEPT_MS;
+    const next = forgedAwareness(8100);
+    next.setLocalState(shown);
+    send(first, next);
+    await holds(bob, 8100, shown);
+
+    const eve = await join(EVE, ROOM, 8000);
+    const told: unknown[] = [];
+    eve.on('stateless', ({ payload }: { payload: string }) => { told.push(payload); });
+    eve.awareness?.setLocalState({ user: userOf(EVE, 'Eve') });
+    await waitUntil(() => told.length > 0);
+    expect(told).toEqual([awarenessIdTakenMessage(8000)]);
+    expect(bob.awareness?.getStates().get(8000)).toEqual(shown);
+  });
+
+  it('takes the text a client brings along from somebody else who has left', async () => {
+    const ada = await join(ADA);
+    const bob = await join(BOB);
+    ada.awareness?.setLocalState({ user: userOf(ADA, 'Ada') });
+    await holds(bob, ada.document.clientID, { user: userOf(ADA, 'Ada') });
+    ada.destroy();
+
+    // Bob has it, and the server does not, as after a restart before it was saved.
+    const written = new Y.Doc();
+    written.clientID = ada.document.clientID;
+    written.getText(COLLAB_TEXT_NAME).insert(0, 'typed by Ada');
+    Y.applyUpdate(bob.document, Y.encodeStateAsUpdate(written));
+
+    const textOnServer = () => server.hocuspocus.documents.get(ROOM)?.getText(COLLAB_TEXT_NAME).toString();
+    await waitUntil(() => textOnServer() === 'typed by Ada');
   });
 
   it("takes a client's state away when the connection now publishing it closes, not an older one", async () => {
@@ -379,11 +473,156 @@ describe('the awareness guard on a running collab server', () => {
     ada.awareness?.setLocalState(shown);
     await holds(bob, ada.document.clientID, shown);
 
-    // What a client sends when its editor closes but its session goes on: a removal (null) is never
-    // relayed while the connection stays open, so the state is emptied instead.
+    // What a client sends when its editor closes but its session goes on.
     ada.awareness?.setLocalState({});
 
     await holds(bob, ada.document.clientID, {});
+  });
+
+  it.each([
+    ['an editor', ADA, ROOM],
+    ['a viewer', VIC, ROOM],
+    ['a member of the presence room', ADA, PRESENCE],
+  ])('takes %s who leaves off the screen of the others while the connection stays open', async (_case, userId, room) => {
+    const leaving = await join(userId, room);
+    const bob = await join(BOB, room);
+    const clientId = leaving.document.clientID;
+    leaving.awareness?.setLocalState({ user: userOf(userId, 'Ada') });
+    await holds(bob, clientId, { user: userOf(userId, 'Ada') });
+
+    // What the provider does when the page goes away.
+    leaving.pageHide();
+
+    await waitUntil(() => bob.awareness?.getStates().has(clientId) === false);
+    expect(leaving.isSynced).toBe(true);
+
+    // The page is shown again, from the browser's cache of pages.
+    leaving.awareness?.setLocalState({ user: userOf(userId, 'Ada again') });
+    await holds(bob, clientId, { user: userOf(userId, 'Ada again') });
+  });
+
+  it.each([
+    ['another editor', EVE],
+    ['a viewer', VIC],
+    ['another tab of the same person', ADA],
+  ])('keeps a client on the screen of the others when %s says that it is gone', async (_case, senderId) => {
+    const ada = await join(ADA);
+    const bob = await join(BOB);
+    const adaId = ada.document.clientID;
+    const shown = { user: userOf(ADA, 'Ada') };
+    ada.awareness?.setLocalState(shown);
+    const sender = await join(senderId);
+    const own = { user: userOf(senderId, 'Sender') };
+    sender.awareness?.setLocalState(own);
+    await holds(bob, adaId, shown);
+    await holds(sender, adaId, shown);
+    let hasLeft = false;
+    bob.awareness?.on('change', ({ removed }: { removed: number[] }) => { hasLeft ||= removed.includes(adaId); });
+
+    // Every client does this by itself for a peer it has not heard of for thirty seconds.
+    if (sender.awareness) removeAwarenessStates(sender.awareness, [adaId], 'timeout');
+    const later = { user: userOf(senderId, 'Sender later') };
+    sender.awareness?.setLocalState(later);
+    await holds(bob, sender.document.clientID, later);
+
+    expect(hasLeft).toBe(false);
+    expect(server.hocuspocus.documents.get(ROOM)?.awareness.getStates().get(adaId)).toEqual(shown);
+    // Whoever gave her up sees her again as soon as she says something.
+    const again = { user: userOf(ADA, 'Ada still here') };
+    ada.awareness?.setLocalState(again);
+    await holds(sender, adaId, again);
+  });
+
+  it('keeps an assistant on the screen of the others when somebody says that it is gone, until its session ends', async () => {
+    const [projectId, yjsStateId] = ROOM.split('/');
+    const bob = await join(BOB);
+    const eve = await join(EVE);
+    await assistants.publish({
+      sessionId: 's1',
+      projectId: ProjectId.create(projectId),
+      grantId: AgentGrantId.create('550e8400-e29b-41d4-a716-446655440053'),
+      files: [{ yjsStateId: YjsStateId.create(yjsStateId), fileNodeId: FileNodeId.create(NODE) }],
+      agentName: 'Claude',
+      onBehalfOf: 'Ada',
+      activity: 'EDITING',
+      claims: [],
+      cursor: null,
+      lastRequestAt: new Date(0),
+    });
+    await waitUntil(() => assistantIn(bob) !== undefined && assistantIn(eve) !== undefined);
+    const assistantId = assistantIn(eve);
+
+    if (eve.awareness && assistantId !== undefined) removeAwarenessStates(eve.awareness, [assistantId], 'timeout');
+    const own = { user: userOf(EVE, 'Eve') };
+    eve.awareness?.setLocalState(own);
+    await holds(bob, eve.document.clientID, own);
+
+    expect(assistantIn(bob)).toBe(assistantId);
+    await assistants.clear('s1');
+    await waitUntil(() => assistantIn(bob) === undefined);
+  });
+
+  it('refuses a message that is too big before it looks into it', async () => {
+    const eve = await join(EVE);
+    const connection = server.hocuspocus.documents.get(ROOM)?.getConnections()[0];
+    const closed: unknown[] = [];
+    connection?.onClose((_document, event) => { closed.push(event); });
+
+    // An awareness message for the room whose content nobody can decode.
+    const message = new Uint8Array(1024 * 1024 + 1).fill(255);
+    message.set([ROOM.length, ...new TextEncoder().encode(ROOM), 1]);
+    eve.configuration.websocketProvider.send(message);
+
+    await waitUntil(() => closed.length > 0);
+    expect(closed).toEqual([{ code: 1009, reason: 'Message Too Big' }]);
+  });
+
+  it('takes a client away from the id it leaves before its former connection has closed', async () => {
+    const bob = await join(BOB);
+    const former = await join(ADA);
+    const previous = former.document.clientID;
+    const shown = { user: userOf(ADA, 'Ada') };
+    former.awareness?.setLocalState(shown);
+    await holds(bob, previous, shown);
+
+    // The same client over a new connection, given another id before it has renewed its state there.
+    const { awareness } = await join(ADA, ROOM, previous);
+    if (!awareness) throw new Error('The provider has no awareness');
+    for (let tick = 0; tick < 5; tick += 1) awareness.setLocalState({});
+    awareness.clientID = 6001;
+    awareness.setLocalState({});
+    awareness.setLocalState(shown);
+    removeAwarenessStates(awareness, [previous], 'moved');
+    await holds(bob, 6001, shown);
+
+    await waitUntil(() => bob.awareness?.getStates().has(previous) === false);
+    // The id it left has given its place back: three more fit beside the one it shows.
+    for (const clientId of [6002, 6003, 6004]) {
+      const more = forgedAwareness(clientId);
+      more.setLocalState(shown);
+      if (awareness) applyAwarenessUpdate(awareness, encodeAwarenessUpdate(more, [clientId]), 'forged');
+      await holds(bob, clientId, shown);
+    }
+  });
+
+  it('shows nobody whose connection closed before its last state was handled', async () => {
+    const bob = await join(BOB);
+    const ada = await join(ADA);
+    const awareness = forgedAwareness(ada.document.clientID);
+    awareness.setLocalState({ user: userOf(ADA, 'Ada') });
+    const document = server.hocuspocus.documents.get(ROOM);
+    const connection = document?.getConnections().find(({ context }) => context.userId === ADA);
+    if (!connection) throw new Error('Ada is not connected');
+    const before = handled.get(ADA) ?? 0;
+
+    connection.handleMessage(new OutgoingMessage(ROOM).createAwarenessUpdateMessage(awareness).toUint8Array());
+    connection.close();
+    await waitUntil(() => (handled.get(ADA) ?? 0) > before);
+    const own = { user: userOf(BOB, 'Bob') };
+    bob.awareness?.setLocalState(own);
+    await waitUntil(() => document?.awareness.getStates().has(bob.document.clientID) === true);
+
+    expect([...(document?.awareness.getStates().keys() ?? [])]).toEqual([bob.document.clientID]);
   });
 
   it('checks a read-only presence connection the same way', async () => {

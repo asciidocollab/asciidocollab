@@ -50,9 +50,11 @@ export function VerifyEmailRequiredContent({ agentAuthorization }: VerifyEmailRe
     startTransition(async () => {
       try {
         await adminApi.resendVerification(email);
-        setSentTo(email);
+        // What comes after an await is a transition only when it says so. Then the answer and the button
+        // that can be pressed again appear together.
+        startTransition(() => setSentTo(email));
       } catch {
-        setFailed(true);
+        startTransition(() => setFailed(true));
       }
     });
   }

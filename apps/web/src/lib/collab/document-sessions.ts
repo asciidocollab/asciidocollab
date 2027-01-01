@@ -113,9 +113,9 @@ export function releaseSession(session: DocumentSession): void {
   const entry = entriesByDocument.get(session.doc);
   if (!entry) return;
   entry.users -= 1;
-  // Nobody is looking at the file any more, so it must not show up as open for others. The connection
-  // stays open, and the collab server relays no removal (a null state) while it does, so the state is
-  // emptied instead: peers then draw neither the caret nor the user.
+  // Nobody is looking at the file any more, so it must not show up as open for others. The state is
+  // emptied rather than removed: the connection stays open, and only a client with a state keeps renewing
+  // it, which is how the server and the provider know that the connection still works.
   if (entry.users === 0) session.provider.awareness?.setLocalState({});
   update();
 }

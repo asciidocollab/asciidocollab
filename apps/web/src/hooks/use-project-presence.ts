@@ -8,7 +8,9 @@ import { COLLAB_URL } from '@/lib/editor-config';
 import { buildAwarenessUser, type AwarenessUser, type AwarenessUserIdentity } from '@/lib/collab/awareness-user';
 import type { ParticipantPresence } from '@/hooks/use-collab-presence';
 import { deletionThatEnded, isProjectDeleted } from '@/lib/collab/deleted-project';
-import { keepOwnAwarenessId, type AwarenessChanges, type AwarenessIdEvents, type MovableAwareness } from '@/lib/collab/own-awareness-id';
+import {
+  keepOwnAwarenessId, type AwarenessChanges, type AwarenessIdEvent, type AwarenessIdEvents, type MovableAwareness,
+} from '@/lib/collab/own-awareness-id';
 
 /** What the room holds: the states people's clients publish, and those the collab server publishes for agents. */
 type PublishedPresence = Omit<PresenceAwarenessState, 'user'> & { user?: AwarenessUser | AgentAwarenessUser };
@@ -56,7 +58,7 @@ export interface PresenceAwareness extends MovableAwareness {
 }
 
 /** The provider events the presence hook listens to, those of its awareness id among them. */
-type PresenceEvent = 'stateless' | 'synced' | 'close' | 'authenticationFailed';
+type PresenceEvent = AwarenessIdEvent | 'authenticationFailed';
 
 /** The subset of the provider the presence hook needs. */
 export interface PresenceProvider extends AwarenessIdEvents {
