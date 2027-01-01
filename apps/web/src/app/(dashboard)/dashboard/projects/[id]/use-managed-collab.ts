@@ -5,6 +5,7 @@ import { useUnsentState } from '@/hooks/use-unsent-text';
 import { useProjectPresence } from '@/hooks/use-project-presence';
 import { useCurrentUser } from '@/contexts/current-user-context';
 import { getDocumentContent } from '@/lib/api/file-content';
+import { isDeletion } from '@/lib/collab/deleted-project';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 import type { CollabAuthRole } from '@asciidocollab/shared';
 import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
@@ -88,6 +89,7 @@ export function useManagedCollab({
     if (sessionDeletedProjectId !== null) setDeletedProjectId(sessionDeletedProjectId);
   }, [sessionDeletedProjectId]);
   const projectDeleted = deletedProjectId === projectId || sessionDeletedProjectId === projectId;
+  const isGone = projectDeleted || isDeletion(refusal);
 
   // Feature 024: project-wide open-file presence for the file tree. Joins a lightweight presence
   // room to publish which file this user has open and observe which files others have open.
@@ -156,7 +158,7 @@ export function useManagedCollab({
         .catch(() => {
           if (cancelled) return;
           setSavedTextFailed(true);
-          if (projectDeleted) return;
+          if (isGone) return;
           retryTimer = setTimeout(read, CONTENT_RETRY_MS);
         });
     };
@@ -165,7 +167,7 @@ export function useManagedCollab({
       cancelled = true;
       clearTimeout(retryTimer);
     };
-  }, [showsSavedText, nodeId, projectId, savedRevision, projectDeleted]);
+  }, [showsSavedText, nodeId, projectId, savedRevision, isGone]);
   const savedTextMissing = showsSavedText && savedText === null;
 
   // A text file without a collaborative document (GET /collab 404): it opens read-only.
@@ -179,7 +181,7 @@ export function useManagedCollab({
   // Presence can hear of the deletion before the editing session does.
   const sessionState = projectDeleted ? 'refused' : connectionState;
   const editorConnectionState = collabInfo ? sessionState : undefined;
-  const loadFailure = projectDeleted
+  const loadFailure = isGone
     ? 'The text of this file could not be loaded.'
     : 'This file cannot be edited right now, and its text could not be loaded either. The page keeps trying.';
   const editorContentError = savedTextMissing && savedTextFailed ? loadFailure : null;

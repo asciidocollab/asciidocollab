@@ -7,7 +7,7 @@ import { presenceRoomName, type AgentAwarenessUser, type PresenceAwarenessState 
 import { COLLAB_URL } from '@/lib/editor-config';
 import { buildAwarenessUser, type AwarenessUser, type AwarenessUserIdentity } from '@/lib/collab/awareness-user';
 import type { ParticipantPresence } from '@/hooks/use-collab-presence';
-import { endedByProjectDeletion, isProjectDeleted } from '@/lib/collab/deleted-project';
+import { deletionThatEnded, isProjectDeleted } from '@/lib/collab/deleted-project';
 import { keepOwnAwarenessId, type AwarenessChanges, type AwarenessIdEvents, type MovableAwareness } from '@/lib/collab/own-awareness-id';
 
 /** What the room holds: the states people's clients publish, and those the collab server publishes for agents. */
@@ -227,7 +227,7 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
     const stopKeepingId = keepOwnAwarenessId(document, awareness, provider);
     let hasLeft = false;
     const handleClose = (payload?: unknown): void => {
-      if (endedByProjectDeletion(payload)) onProjectDeletedReference.current?.();
+      if (deletionThatEnded(payload) === 'project-deleted') onProjectDeletedReference.current?.();
     };
     // Somebody who was offline during the deletion is only refused when they are back.
     const handleRefused = (): void => {

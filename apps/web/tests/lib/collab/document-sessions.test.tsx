@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { awarenessIdTakenMessage, COLLAB_PROJECT_DELETED, type CollabDocumentInfo } from '@asciidocollab/shared';
+import { awarenessIdTakenMessage, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED, type CollabDocumentInfo } from '@asciidocollab/shared';
 import {
   abandonAllSessions,
   acquireSession,
@@ -164,23 +164,24 @@ describe('text typed in a file that is closed before the server has it', () => {
   });
 });
 
-describe('a project that is deleted while a file of it is open', () => {
+describe.each([
+  ['file', COLLAB_FILE_DELETED, 'file-deleted'],
+  ['project', COLLAB_PROJECT_DELETED, 'project-deleted'],
+])('a session the server ends because the %s was deleted', (_what, reason, refusal) => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.useRealTimers(); });
 
-  const ENDED = { connectionState: 'refused', refusal: 'project-deleted' };
-
-  test('ends the session for good and disconnects', async () => {
+  test('ends for good and disconnects', async () => {
     const { session, provider } = open();
     provider.connect();
     provider.accept();
 
-    provider.end(COLLAB_PROJECT_DELETED);
+    provider.end(reason);
     provider.refuse();
     provider.drop();
     await jest.advanceTimersByTimeAsync(120_000);
 
-    expect(session.view).toMatchObject(ENDED);
+    expect(session.view).toMatchObject({ connectionState: 'refused', refusal });
     expect(provider.disconnected).toBe(true);
     expect(provider.timesAsked).toBe(0);
     releaseSession(session);
@@ -191,7 +192,7 @@ describe('a project that is deleted while a file of it is open', () => {
     provider.connect();
     provider.accept();
     provider.type('typed last');
-    provider.end(COLLAB_PROJECT_DELETED);
+    provider.end(reason);
     expect(session.text()).toBe('typed last');
 
     releaseSession(session);
@@ -199,6 +200,13 @@ describe('a project that is deleted while a file of it is open', () => {
     expect(getHeldTexts()).toMatchObject([{ fileName: 'guide.adoc', state: 'deleted' }]);
     expect(provider.destroyed).toBe(true);
   });
+});
+
+describe('a project that is deleted while a file of it is open', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const ENDED = { connectionState: 'refused', refusal: 'project-deleted' };
 
   test('goes on when the server ends a session for another reason', () => {
     const { session, provider } = open();

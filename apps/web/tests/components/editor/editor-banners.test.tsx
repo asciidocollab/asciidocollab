@@ -117,9 +117,22 @@ describe('SessionRefusedNotice', () => {
 
   test('a deleted file promises nothing, and lets its text be copied', () => {
     render(<SessionRefusedNotice refusal="file-deleted" operationKind={null} awaitsDecision={false} keepsTyping getText={() => 'typed'} />);
-    expect(shown()).toMatch(/This file was deleted\. What you typed last was not saved/);
+    expect(shown()).toMatch(/This file was deleted\. Nothing in it can be edited or saved any more\. What you typed last was not saved\. Copy the text/);
     expect(shown()).not.toMatch(/keep this page open/);
     expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+  });
+
+  test.each(['file-deleted', 'project-deleted'] as const)('lets the text be copied also when all of it was sent (%s)', (refusal) => {
+    render(<SessionRefusedNotice refusal={refusal} operationKind={null} awaitsDecision={false} keepsTyping={false} getText={() => 'sent'} />);
+    expect(shown()).toMatch(/Copy the text if you still need it/);
+    expect(shown()).not.toMatch(/not saved/);
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+  });
+
+  test('offers no copy when there is no text', () => {
+    render(<SessionRefusedNotice refusal="file-deleted" operationKind={null} awaitsDecision={false} keepsTyping={false} />);
+    expect(shown()).not.toMatch(/Copy/);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   test('is left to the page when the page says it', () => {

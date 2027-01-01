@@ -4,7 +4,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import { COLLAB_REFUSED_DURING_GIT_OPERATION, type CollabDocumentInfo } from '@asciidocollab/shared';
 import { COLLAB_URL, COLLAB_SYNC_TIMEOUT_MS, COLLAB_YTEXT_KEY, collabRoomName } from '@/lib/editor-config';
 import { keepOwnAwarenessId } from '@/lib/collab/own-awareness-id';
-import { endedByProjectDeletion, isProjectDeleted } from '@/lib/collab/deleted-project';
+import { deletionThatEnded, isDeletion, isProjectDeleted, type Deletion } from '@/lib/collab/deleted-project';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 
 /**
@@ -12,9 +12,6 @@ import { getCollabDocumentInfo } from '@/lib/api/collab';
  * drive banners and read-only gating. Only `synced` and a brief `reconnecting` accept typing.
  */
 export type ConnectionState = 'connecting' | 'synced' | 'reconnecting' | 'offline' | 'refused';
-
-/** What a session can not come back from: there is nothing left to edit. */
-type Deletion = 'file-deleted' | 'project-deleted';
 
 /** Why there is no editing session: git is changing the project, something was deleted, or the server did not say. */
 export type SessionRefusal = 'git-operation' | 'not-accepted' | Deletion;
@@ -201,7 +198,7 @@ export class DocumentSession {
       ['synced', (payload) => this.handleSynced(payload)],
       ['status', (payload) => this.handleStatus(payload)],
       ['authenticationFailed', (payload) => this.handleRefused(payload)],
-      ['close', (payload) => { if (endedByProjectDeletion(payload)) this.end('project-deleted'); }],
+      ['close', (payload) => this.handleClose(payload)],
       ['authenticated', (payload) => this.handleAuthenticated(payload)],
       ['open', () => { this.inHandshake = true; }],
       ['unsyncedChanges', () => this.handleUnsyncedChanges()],
@@ -274,8 +271,13 @@ export class DocumentSession {
     if (refusal === 'not-accepted') void this.checkStillExists();
   }
 
+  private handleClose(payload: unknown): void {
+    const deletion = deletionThatEnded(payload);
+    if (deletion !== null) this.end(deletion);
+  }
+
   private hasEnded(): boolean {
-    return this.view.refusal === 'file-deleted' || this.view.refusal === 'project-deleted';
+    return isDeletion(this.view.refusal);
   }
 
   /** Stops for good: the text stays on the page to be read and copied, and nothing connects any more. */

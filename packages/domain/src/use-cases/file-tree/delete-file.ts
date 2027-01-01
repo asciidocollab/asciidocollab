@@ -9,6 +9,7 @@ import { DocumentRepository } from '../../ports/file-tree/document.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import { FilesSetAside, ProjectFileStore } from '../../ports/storage/project-file-store';
+import type { CollaborativeRoomCloser } from '../../ports/storage/collaborative-room-closer';
 import { YjsStateStore } from '../../ports/storage/yjs-state-store';
 import { YjsStateId } from '../../value-objects/ids/yjs-state-id';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
@@ -21,6 +22,7 @@ import { RequestContext } from '../../types/request-context';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { clearMainFileIfMatches } from './reference-rewrite';
+import { disconnectPeople } from '../disconnect-people';
 import { storedPath } from './relocate-node';
 import { settleSetAside } from './settle-set-aside-files';
 
@@ -42,6 +44,8 @@ export class DeleteFileUseCase {
     // Optional: when injected, clears the project main-file configuration if the
     // deleted file (or a file beneath a deleted folder) was the main file.
     private readonly projectRepo?: ProjectRepository,
+    // Optional: when injected, disconnects the people who have a deleted file open.
+    private readonly roomCloser?: CollaborativeRoomCloser,
   ) {}
 
   /**
@@ -132,6 +136,7 @@ export class DeleteFileUseCase {
       const documents: Document[] = [];
       for (const batch of inBatches(ids, DOCUMENT_BATCH_SIZE)) documents.push(...(await this.documentRepo.findByFileNodeIds(batch)));
       if (!(await this.deleteWithFiles(node, ids))) continue;
+      if (documents.length > 0) this.disconnectReaders(projectId);
       for (const batch of inBatches(documents, DOCUMENT_BATCH_SIZE)) await this.forget(batch);
       await this.deleteStates(projectId, documents.map((document) => document.yjsStateId));
       return ids;
@@ -201,6 +206,11 @@ export class DeleteFileUseCase {
         error: error instanceof Error ? error.message : 'unknown',
       });
     }
+  }
+
+  private disconnectReaders(projectId: ProjectId): void {
+    const { roomCloser } = this;
+    if (roomCloser) void disconnectPeople('deleted files', projectId, () => roomCloser.closeDeletedDocuments(projectId), this.logger);
   }
 
   /** Deletes the documents of deleted nodes. A database that deletes them along needs no such call, so a failure is only logged. */

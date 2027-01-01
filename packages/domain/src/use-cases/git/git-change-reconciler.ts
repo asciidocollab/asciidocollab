@@ -19,11 +19,13 @@ import { ProjectFileStore } from '../../ports/storage/project-file-store';
 import { CollaborationSessionRepository } from '../../ports/project/collaboration-session.repository';
 import { CollaborativeContentReader } from '../../ports/storage/collaborative-content-reader';
 import { CollaborativeContentWriter } from '../../ports/storage/collaborative-content-writer';
+import type { CollaborativeRoomCloser } from '../../ports/storage/collaborative-room-closer';
 import { Logger } from '../../ports/observability/logger';
 import { GitMergeFileChange } from '../../ports/git/git-command-runner';
 import { DomainError } from '../../errors/domain-error';
 import { GitCommandFailedError } from '../../errors/git/git-command-failed';
 import { Result } from '../../types/result';
+import { disconnectPeople } from '../disconnect-people';
 import { removeUnrecordedFile } from '../remove-unrecorded-file';
 
 /**
@@ -292,6 +294,7 @@ export class GitChangeReconciler {
    * @param collaborativeContentWriter - Routes merged content into a document's Yjs source of truth, open room or not.
    * @param collaborativeContentReader - Tells whether a document about to be removed was typed into.
    * @param logger - Optional sink for drift anomalies that must stay visible without failing the batch.
+   * @param roomCloser - Disconnects the people who have a file open that the changes removed, when wired.
    */
   constructor(
     private readonly fileNodeRepo: FileNodeRepository,
@@ -302,6 +305,7 @@ export class GitChangeReconciler {
     private readonly collaborativeContentWriter: CollaborativeContentWriter,
     private readonly collaborativeContentReader: CollaborativeContentReader,
     private readonly logger?: Logger,
+    private readonly roomCloser?: CollaborativeRoomCloser,
   ) {}
 
   /**
@@ -324,6 +328,8 @@ export class GitChangeReconciler {
     const drift = new LandingDrift(operation, options.resumed === true);
     const landed = await this.landChanges(projectId, changes, drift, options);
     drift.logSummary(projectId, this.logger);
+    const { roomCloser } = this;
+    if (roomCloser) await disconnectPeople('deleted files', projectId, () => roomCloser.closeDeletedDocuments(projectId), this.logger);
     return landed;
   }
 

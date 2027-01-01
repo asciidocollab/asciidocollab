@@ -1,3 +1,4 @@
+import { InMemoryCollaborativeRoomCloser } from '../../ports/storage/in-memory-collaborative-room-closer';
 import { randomUUID } from 'crypto';
 import { GitChangeReconciler } from '../../../src/use-cases/git/git-change-reconciler';
 import { buildGitDriftSummary } from '../../../src/types/git-drift-summary';
@@ -25,6 +26,7 @@ const PROJECT_ID = ProjectId.create('550e8400-e29b-41d4-a716-446655440000');
 
 /** Everything a single reconciler run needs, freshly wired per test. */
 interface Harness {
+  roomCloser: InMemoryCollaborativeRoomCloser;
   reconciler: GitChangeReconciler;
   fileNodeRepo: InMemoryFileNodeRepository;
   documentRepo: InMemoryDocumentRepository;
@@ -44,6 +46,7 @@ async function makeHarness(): Promise<Harness> {
   const sessionRepo = new InMemoryCollaborationSessionRepository();
   const writer = new InMemoryCollaborativeContentWriter();
   const logger = { warn: jest.fn() };
+  const roomCloser = new InMemoryCollaborativeRoomCloser();
 
   // Every project has a root folder at '/'; the reconciler parents new files under it.
   const rootFolderId = FileNodeId.create(randomUUID());
@@ -60,9 +63,10 @@ async function makeHarness(): Promise<Harness> {
     writer,
     writer,
     logger,
+    roomCloser,
   );
 
-  return { reconciler, fileNodeRepo, documentRepo, assetRepo, fileStore, sessionRepo, writer, logger, rootFolderId };
+  return { roomCloser, reconciler, fileNodeRepo, documentRepo, assetRepo, fileStore, sessionRepo, writer, logger, rootFolderId };
 }
 
 /** Seeds an existing document-backed file at `path`, returning the node + document. */
@@ -471,6 +475,24 @@ describe('GitChangeReconciler', () => {
   });
 
   describe('removed', () => {
+    it('has the people disconnected who have the file open, once it is gone', async () => {
+      const h = await makeHarness();
+      await seedDocument(h, 'intro.adoc', '= Intro\n');
+
+      await h.reconciler.apply(PROJECT_ID, [removed('intro.adoc')]);
+
+      expect(h.roomCloser.closedDocumentsOf).toEqual([PROJECT_ID]);
+    });
+
+    it('removes a file also where no collaboration server can be told of it', async () => {
+      const h = await makeHarness();
+      const { node } = await seedDocument(h, 'intro.adoc', '= Intro\n');
+      const reconciler = new GitChangeReconciler(h.fileNodeRepo, h.documentRepo, h.assetRepo, h.fileStore, h.sessionRepo, h.writer, h.writer);
+
+      expect(await reconciler.apply(PROJECT_ID, [removed('intro.adoc')])).toMatchObject({ success: true });
+      expect(await h.fileNodeRepo.findById(node.id)).toBeNull();
+    });
+
     it('deletes the Document + FileNode and removes the stored bytes', async () => {
       const h = await makeHarness();
       const { node, document } = await seedDocument(h, 'intro.adoc', '= Old\n');

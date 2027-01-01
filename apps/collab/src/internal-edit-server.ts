@@ -35,6 +35,7 @@ import { isCount, type EndpointAnswer } from './endpoint-body.js';
 import { PRESENCE_ENDPOINTS, type PresenceUseCases } from './presence-endpoints.js';
 import { SUGGESTION_ENDPOINTS, type SuggestionUseCases } from './suggestion-endpoints.js';
 import { answerReadTexts, READ_TEXTS_PATH, type TextReading } from './read-texts.js';
+import type { DocumentRooms } from './extensions/deleted-documents.js';
 import type { ProjectRooms } from './extensions/deleted-projects.js';
 import { flushProjectWritebacks, type FlushWritebacksRequest } from './flush-writebacks.js';
 
@@ -58,6 +59,9 @@ export const FLUSH_WRITEBACKS_PATH = '/internal/collab/flush-writebacks';
 
 /** Path of the internal endpoint the API calls to disconnect everyone from a project it has deleted. */
 export const CLOSE_PROJECT_PATH = '/internal/collab/close-project';
+
+/** Path of the internal endpoint the API and the git worker call after deleting files of a project. */
+export const CLOSE_DELETED_DOCUMENTS_PATH = '/internal/collab/close-deleted-documents';
 
 /** Path of the internal endpoint the API calls to read a live document with the version covering it. */
 export const READ_VERSIONED_PATH = '/internal/collab/read-versioned';
@@ -87,6 +91,7 @@ const KNOWN_PATHS: ReadonlySet<string> = new Set([
   READ_CONTENT_PATH,
   FLUSH_WRITEBACKS_PATH,
   CLOSE_PROJECT_PATH,
+  CLOSE_DELETED_DOCUMENTS_PATH,
   READ_VERSIONED_PATH,
   AGENT_ACTIVITY_PATH,
   ...LIVE_EDIT_ENDPOINTS.keys(),
@@ -324,6 +329,28 @@ export function parseAgentActivityBody(raw: string): AgentActivityRequest | null
   return { projectId };
 }
 
+/** Ends the sessions of the project a request names, and answers how many that were. */
+async function answerClosing(
+  operation: string,
+  close: (projectId: string) => Promise<number>,
+  raw: string,
+  response: ServerResponse,
+  logger: Logger,
+): Promise<void> {
+  const answer = (status: number, body: object) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  const parsed = parseAgentActivityBody(raw);
+  if (!parsed) {
+    answer(400, { error: 'Invalid body' });
+    return;
+  }
+  try {
+    answer(200, { closed: await close(parsed.projectId) });
+  } catch (error) {
+    logger.error({ err: error }, `${operation} failed`);
+    answer(500, { error: `${operation} failed` });
+  }
+}
+
 function readBody(request: IncomingMessage, maxBytes: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -390,6 +417,13 @@ export interface ApplyEditsHandlerDeps {
    * @returns How many connections were ended.
    */
   closeProject: (projectId: string) => Promise<number>;
+  /**
+   * Disconnects everyone from the documents of a project that no longer exist.
+   *
+   * @param projectId - The project, which is still there.
+   * @returns How many connections were ended.
+   */
+  closeDeletedDocuments: (projectId: string) => Promise<number>;
   /**
    * Reads a live document with the version that covers its text.
    *
@@ -529,18 +563,12 @@ export function createApplyEditsRequestHandler(
     }
 
     if (path === CLOSE_PROJECT_PATH) {
-      const parsed = parseAgentActivityBody(raw);
-      if (!parsed) {
-        response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid body' }));
-        return;
-      }
-      try {
-        const closed = await deps.closeProject(parsed.projectId);
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ closed }));
-      } catch (error) {
-        deps.logger.error({ err: error }, 'close-project failed');
-        response.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'close-project failed' }));
-      }
+      await answerClosing('close-project', deps.closeProject, raw, response, deps.logger);
+      return;
+    }
+
+    if (path === CLOSE_DELETED_DOCUMENTS_PATH) {
+      await answerClosing('close-deleted-documents', deps.closeDeletedDocuments, raw, response, deps.logger);
       return;
     }
 
@@ -607,6 +635,8 @@ export interface InternalEditServerOptions {
   heldWritebacks?: HeldWritebacks;
   /** Ends the sessions of a project the API has deleted. */
   projectRooms: ProjectRooms;
+  /** Ends the sessions of documents whose files are deleted. */
+  documentRooms: DocumentRooms;
   /** Gives the text the read endpoint answers with the line endings of its file. */
   fileTexts: FileTexts;
   /** Linear-time (RE2) engine used by the structured-apply endpoint to re-match a regex query. */
@@ -647,6 +677,7 @@ export function startInternalEditServer(options: InternalEditServerOptions): Pro
     readContent: (request) => readDocumentContent(options.hocuspocus, options.yjsStateStore, request, options.fileTexts),
     flushWritebacks: (request) => flushProjectWritebacks(options.hocuspocus, request, options.heldWritebacks),
     closeProject: (projectId) => options.projectRooms.closeProject(projectId),
+    closeDeletedDocuments: async (projectId) => options.documentRooms.end(await options.documentRooms.findDeleted(projectId)),
     readVersioned: (request) =>
       options.live.readVersioned.execute({ projectId: ProjectId.create(request.projectId), yjsStateId: YjsStateId.create(request.yjsStateId) }, request.at),
     listActiveAgents: async (request) => {

@@ -37,6 +37,8 @@ When a folder moves while an AI assistant creates, uploads or moves a file into 
 file appears at the folder's new place, also when both happen at the same moment. An assistant also moves or renames a
 file only from where it found it.
 
+When somebody deletes a file, everyone who has it open is told at once, can no longer type in it, and can copy its text.
+
 The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;

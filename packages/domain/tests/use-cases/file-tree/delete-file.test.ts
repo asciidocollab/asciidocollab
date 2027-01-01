@@ -1,3 +1,5 @@
+import type { Logger } from '../../../src/ports/observability/logger';
+import { InMemoryCollaborativeRoomCloser } from '../../ports/storage/in-memory-collaborative-room-closer';
 import { DeleteFileUseCase } from '../../../src/use-cases/file-tree/delete-file';
 import { SettleSetAsideFilesUseCase } from '../../../src/use-cases/file-tree/settle-set-aside-files';
 import { FileNodeNotFoundError } from '../../../src/errors/file-tree/file-node-not-found';
@@ -394,6 +396,53 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
     expect(await fileNodeRepo.findById(fileNodeId)).toBeNull();
     expect(await yjsStateStore.load(projectId, yjsId)).toBeNull();
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ path: '/test-file.txt', error: 'read-only file system' }));
+  });
+
+  /** Deletes with a collaboration server to tell of it. */
+  function deletingWith(roomCloser: InMemoryCollaborativeRoomCloser, logger?: Logger) {
+    return new DeleteFileUseCase(
+      projectMemberRepo, fileNodeRepo, documentRepo, auditLogRepo, fileStore, yjsStateStore, logger, undefined, roomCloser,
+    );
+  }
+
+  describe('with people who have the file open', () => {
+    test('has them disconnected once the file is gone', async () => {
+      const foundAtClosing: unknown[] = [];
+      const roomCloser = new InMemoryCollaborativeRoomCloser(async () => {
+        foundAtClosing.push(await fileNodeRepo.findById(fileNodeId));
+        return { success: true, value: undefined };
+      });
+
+      await deletingWith(roomCloser).execute(actorId, fileNodeId, projectId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(roomCloser.closedDocumentsOf).toEqual([projectId]);
+      expect(foundAtClosing).toEqual([null]);
+    });
+
+    test('disconnects nobody when nothing that can be open is deleted', async () => {
+      const roomCloser = new InMemoryCollaborativeRoomCloser();
+      await deletingWith(roomCloser).execute(actorId, folderNodeId, projectId);
+      expect(roomCloser.closedDocumentsOf).toEqual([]);
+    });
+
+    test.each([
+      ['answers with an error', async () => ({ success: false as const, error: new Error('unreachable') }), 'unreachable'],
+      ['throws', () => { throw new Error('broken'); }, 'broken'],
+      ['fails without an error', () => Promise.reject(null), 'unknown'],
+    ])('deletes the file all the same when the collaboration server %s', async (_name, answer, error) => {
+      const logger = { warn: jest.fn() };
+      const result = await deletingWith(new InMemoryCollaborativeRoomCloser(answer), logger).execute(actorId, fileNodeId, projectId);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(result.success).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith('Could not disconnect people from deleted files', { projectId: projectId.value, error });
+    });
+
+    test('does not wait for a collaboration server that never answers', async () => {
+      const result = await deletingWith(new InMemoryCollaborativeRoomCloser(() => new Promise(() => {}))).execute(actorId, fileNodeId, projectId);
+      expect(result.success).toBe(true);
+    });
   });
 
   test('yjsStateStore.delete called when document exists', async () => {

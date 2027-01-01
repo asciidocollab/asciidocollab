@@ -19,6 +19,7 @@ import { parseDocument } from '../src/endpoint-body';
 import { RevisionRecorderExtension } from '../src/extensions/revision-recorder';
 import { READ_VERSIONED_PATH, startInternalEditServer } from '../src/internal-edit-server';
 import { YjsLiveDocumentGateway } from '../src/yjs-live-document-gateway';
+import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
 const YJS_STATE_ID = '11111111-e29b-41d4-a716-446655440111';
@@ -72,7 +73,7 @@ async function editWorld(text: string) {
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { toFileText: unused, toSharedText: unused } as never,
-    projectRooms: { closeProject: async () => 0 },
+    ...noRoomsToClose,
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(live),

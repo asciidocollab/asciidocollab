@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { GitOperationKind } from '@asciidocollab/shared';
 import { Button } from '@/components/ui/button';
 import { CopyTextButton } from '@/components/editor/copy-text-button';
+import { isDeletion } from '@/lib/collab/deleted-project';
 import type { SessionRefusal } from '@/hooks/use-collab-document';
 
 interface SessionRefusedNoticeProperties {
@@ -40,7 +41,7 @@ function operationName(kind: GitOperationKind | null): string {
 }
 
 function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: SessionRefusedNoticeProperties): string {
-  if (refusal === 'file-deleted') return 'This file was deleted.';
+  if (refusal === 'file-deleted') return 'This file was deleted. Nothing in it can be edited or saved any more.';
   if (refusal === 'project-deleted') return 'This project was deleted. Nothing in it can be edited or saved any more.';
   if (refusal === 'not-accepted') {
     return 'The collaboration server is not accepting this editing session. This file is read-only; the page keeps trying, and editing returns by itself.';
@@ -60,15 +61,18 @@ function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: Se
  */
 export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties) {
   const { refusal, awaitsDecision, keepsTyping, getText, onOpenConflicts } = properties;
-  const willBeSaved = refusal !== 'file-deleted' && refusal !== 'project-deleted';
+  const isGone = isDeletion(refusal);
+  // A deleted file's text is nowhere but on this page, whether or not the last of it was sent.
+  const mayBeCopied = isGone || (keepsTyping && refusal !== 'git-operation');
   return (
     <>
       <span>
         {explain(properties)}
-        {keepsTyping && willBeSaved && ' What you typed last is not saved yet: keep this page open and it is saved then.'}
-        {keepsTyping && !willBeSaved && ' What you typed last was not saved. Copy the text if you still need it.'}
+        {keepsTyping && !isGone && ' What you typed last is not saved yet: keep this page open and it is saved then.'}
+        {keepsTyping && isGone && ' What you typed last was not saved.'}
+        {isGone && getText && ' Copy the text if you still need it.'}
       </span>
-      {keepsTyping && getText && refusal !== 'git-operation' && <CopyTextButton getText={getText} />}
+      {mayBeCopied && getText && <CopyTextButton getText={getText} />}
       {refusal === 'project-deleted' && (
         <Button asChild size="compact" variant="outline">
           <Link href="/dashboard">Back to projects</Link>

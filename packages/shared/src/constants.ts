@@ -21,6 +21,12 @@ export const COLLAB_REFUSED_DURING_GIT_OPERATION = 'git_operation_in_progress';
 export const COLLAB_PROJECT_DELETED = 'project_deleted';
 
 /**
+ * Reason the collaboration server gives for ending the sessions of a document whose file was deleted. As with
+ * {@link COLLAB_PROJECT_DELETED}, there is nothing to come back to.
+ */
+export const COLLAB_FILE_DELETED = 'file_deleted';
+
+/**
  * Path of the internal content-changed notify endpoint (apps/api internal server). The collab server
  * POSTs here on a debounced live edit so the API can broadcast a content-changed event to the
  * project's SSE subscribers. Shared so the collab notifier and the API route reference one source.

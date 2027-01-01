@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import { collabRoomName } from '@/lib/editor-config';
+import { isDeletion } from '@/lib/collab/deleted-project';
 import { DocumentSession, type DocumentSessionOptions, type SessionFile } from '@/lib/collab/document-session';
 
 /*
@@ -59,7 +60,7 @@ function update(): void {
   for (const [room, entry] of entries) {
     const { session } = entry;
     if (entry.users > 0) continue;
-    const gone = session.view.refusal === 'file-deleted' || session.view.refusal === 'project-deleted';
+    const gone = isDeletion(session.view.refusal);
     if (session.unsent && !entry.abandoned && !gone) continue;
     if (session.unsent && !entry.abandoned) {
       undeliverable.set(`deleted-${nextUndeliverableId}`, {

@@ -89,7 +89,12 @@ and the demo project is rebuilt under the same ids. A removal that keeps failing
 tries, with one error; waiting for git is no try. A removal is announced to git as a write is, but unlike a write it does not
 go ahead when git's state can not be read. A lookup that fails counts as "still there". After deleting a project the API calls
 `POST /internal/collab/close-project`, best-effort: `extensions/deleted-projects.ts` ends every session of its rooms
-with the shared reason `project_deleted`. The demo rebuild does not, as its project comes back. A connection refused
+with the shared reason `project_deleted`. The demo rebuild does not, as its project comes back. After
+deleting files the API and the git worker call `POST /internal/collab/close-deleted-documents` the same way:
+`extensions/deleted-documents.ts` looks up itself which rooms of the project have no document any more, and ends their
+sessions with `file_deleted`. The watchdog asks it for all projects, for a call that did not arrive, and ends a room
+only when its document is gone at two looks in a row. Somebody who joins such a room is looked at twice as well, and only
+their own connection is ended. A connection refused
 because its document is gone is logged at info.
 
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`

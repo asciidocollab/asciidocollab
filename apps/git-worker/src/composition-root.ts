@@ -418,7 +418,7 @@ export async function compositionRoot(options: CompositionRootOptions = {}) {
   // construction the IMPORT flow uses (id minting, path normalization, AsciiDoc/theme-versus-asset
   // classification), so a file that arrives through a pull is indistinguishable from one that
   // arrived through the original import. `HttpCollaborativeContentEditor` implements the writer
-  // port too, so the same `collaborativeContentReader` instance is passed as writer and reader.
+  // and room-closer ports too, so the same `collaborativeContentReader` instance is passed as all three.
   const gitChangeReconciler = new GitChangeReconciler(
     fileNodeRepository,
     documentRepository,
@@ -428,6 +428,7 @@ export async function compositionRoot(options: CompositionRootOptions = {}) {
     collaborativeContentReader,
     collaborativeContentReader,
     useCaseLogger,
+    collaborativeContentReader,
   );
 
   // Push webhooks: the provider calls the API on every push, so a repository whose webhook is active

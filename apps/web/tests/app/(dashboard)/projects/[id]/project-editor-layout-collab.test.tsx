@@ -486,3 +486,37 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
     }
   });
 });
+
+describe('ProjectEditorLayout — a file that is deleted while it is open', () => {
+  beforeEach(() => {
+    mockConnectionState = 'refused';
+    mockRefusal = 'file-deleted';
+  });
+
+  test('keeps its text on the page, to be copied but not typed in, and keeps the project open', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    const editor = screen.getByTestId('editor');
+    expect(editor).toHaveAttribute('data-can-edit', 'false');
+    expect(editor).toHaveAttribute('data-collab-role', 'editor');
+    expect(editor).toHaveTextContent(/This file was deleted/);
+    expect(within(editor).getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(strips()).toHaveLength(0);
+    expect(mockPresence.enabled).toBe(true);
+  });
+
+  test('does not go on reading the text of one that never opened', async () => {
+    jest.useFakeTimers();
+    try {
+      mockHasSynced = false;
+      mockGetDocumentContent.mockRejectedValue(new Error('Not found'));
+      render(<ProjectEditorLayout {...defaultProps} />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      const reads = mockGetDocumentContent.mock.calls.length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+      expect(mockGetDocumentContent.mock.calls.length).toBe(reads);
+      expect(screen.queryByText(/keeps trying/)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

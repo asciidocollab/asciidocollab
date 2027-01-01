@@ -12,6 +12,7 @@ import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { RequestContext } from '../../types/request-context';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
+import { disconnectPeople } from '../disconnect-people';
 import { Logger } from '../../ports/observability/logger';
 import type { CollaborativeRoomCloser } from '../../ports/storage/collaborative-room-closer';
 import type { PendingWebhookDeregistrationRepository } from '../../ports/git/pending-webhook-deregistration-repository';
@@ -83,7 +84,8 @@ export class DeleteProjectUseCase {
     await this.recordWebhookCleanup(projectId);
     await this.endAgentGrant.removeProject(projectId, { actorId, ...(context === undefined ? {} : { context }) });
     await this.projectRepo.delete(projectId);
-    void this.disconnectEveryone(projectId);
+    const { roomCloser } = this;
+    if (roomCloser) void disconnectPeople('the deleted project', projectId, () => roomCloser.closeProject(projectId), this.logger);
 
     if (this.fileStore) {
       await this.fileStore.removeProject(projectId);
@@ -93,23 +95,6 @@ export class DeleteProjectUseCase {
     }
 
     return { success: true, value: undefined };
-  }
-
-  /**
-   * Best-effort and not waited for: a collaboration server that is down or slow must not hold up the
-   * deletion. Nothing anyone still types can come back, because their documents no longer exist.
-   */
-  private async disconnectEveryone(projectId: ProjectId): Promise<void> {
-    if (this.roomCloser === undefined) return;
-    const failure = await this.roomCloser.closeProject(projectId).then(
-      (closed) => (closed.success ? null : closed.error),
-      (error: unknown) => error,
-    );
-    if (failure === null) return;
-    this.logger?.warn('Could not disconnect people from the deleted project', {
-      projectId: projectId.value,
-      error: failure instanceof Error ? failure.message : 'unknown',
-    });
   }
 
   /**

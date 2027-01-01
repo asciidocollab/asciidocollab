@@ -26,6 +26,7 @@ import { RevisionRecorderExtension } from '../../src/extensions/revision-recorde
 import { startInternalEditServer } from '../../src/internal-edit-server';
 import { YjsLiveDocumentGateway } from '../../src/yjs-live-document-gateway';
 import { until } from './until';
+import { noRoomsToClose } from './no-rooms-to-close';
 
 /** Ids of the one document of the world. */
 export const IDS = {
@@ -102,7 +103,7 @@ export async function liveServer(text: string) {
     hocuspocus: collab.hocuspocus,
     yjsStateStore,
     fileTexts: { fileText: async (_room, live) => live.getText('codemirror').toString(), matchesFile: async () => true },
-    projectRooms: { closeProject: async () => 0 },
+    ...noRoomsToClose,
     regexEngine: new Re2RegexEngine(),
     live: {
       readVersioned: new ReadVersionedDocumentUseCase(deps),

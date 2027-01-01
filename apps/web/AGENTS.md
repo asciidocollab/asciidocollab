@@ -26,7 +26,7 @@ for binary assets). The result selects one of two paths:
 - **Unsent text is never dropped.** Sessions live in a registry outside React (`src/lib/collab/document-sessions.ts`),
   one per document. Closing a file or leaving the project keeps its session until the server has acknowledged everything,
   and reopening returns to the same `Y.Doc`. A refused session shows the text read-only and retries by itself. A session
-  whose file or project was deleted ends for good: its text can only be copied. The page says once, above the editor,
+  whose file or project was deleted ends for good, at once when the server says so: its text can only be copied. The page says once, above the editor,
   that the project is gone (`projectDeleted` in `use-managed-collab`). No document text goes into browser storage.
 - **No shared document** (a text file without one, or no session): the text comes from `GET /content` and is read-only.
   The editor never writes through `PUT /content`; only creating a theme file does, with its first text.
