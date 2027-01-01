@@ -42,7 +42,9 @@ const DEFAULTS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** What says how the document is rendered, which no entry changes. */
-export const ALWAYS_LOCKED: ReadonlySet<string> = new Set(['asciidoctor', 'asciidoctor-version', 'docdir', 'max-include-depth', 'user-home']);
+export const ALWAYS_LOCKED: ReadonlySet<string> = new Set([
+  'asciidoctor', 'asciidoctor-version', 'docdir', 'max-attribute-value-size', 'max-include-depth', 'user-home',
+]);
 
 /** What Asciidoctor sets when it is missing, although the render has unset it. */
 const SET_ANYWAY: ReadonlySet<string> = new Set([

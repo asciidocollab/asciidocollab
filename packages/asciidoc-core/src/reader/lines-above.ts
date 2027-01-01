@@ -185,7 +185,7 @@ export class LinesAboveReader {
     const stored = attributes.store(entry.name, value);
     if (stored === null) return;
     recorder.noteGrowth((stored.value?.length ?? 0) - value.length);
-    above?.entries.push(stored);
+    above?.addEntry(stored);
     recorder.starts?.wait(stored);
   }
 

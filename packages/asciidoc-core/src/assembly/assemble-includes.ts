@@ -6,6 +6,7 @@ import { readsAsUri } from '../uri-target';
 import { applyLevelOffsetEntry } from './level-offset';
 import { TopLevelBlocks } from './top-level-blocks';
 import { MAX_INCLUDE_DEPTH, MAX_INCLUDE_EXPANSIONS, MAX_INCLUDED_CHARACTERS, holdsDirectives } from '../reader/include-selection';
+import { CountedValues } from './counted-values';
 import { applyLineAttributes, wrappedValue } from './line-attributes';
 import { readAttributeList, textOf } from '../reader/attribute-list';
 import { includedLines } from '../reader/included-lines';
@@ -376,7 +377,7 @@ export function assembleIncludes(
   // resolves like Asciidoctor (document order; a parent's definitions are in scope for its includes).
   // Seeded with the attributes already in effect at the root (intrinsics + API attributes) so gating
   // and path substitution match the render; in-document entries override them in document order.
-  const attributes = new Map<string, string>(options.seedAttributes);
+  const attributes = new CountedValues(options.seedAttributes);
   // What conditions read: `attributes`, with the doctype flags following the doctype in effect.
   const conditionScope = gatingScope(attributes);
   // When false, hide included bodies and emit attribute-entry lines only.

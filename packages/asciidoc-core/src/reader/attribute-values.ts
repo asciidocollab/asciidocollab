@@ -47,6 +47,8 @@ export class AttributeValues {
   private changed = new Map<string, string | null>();
   /** The sum of the hashes of all values, whatever order they were set in. */
   private hash = 0;
+  /** How many characters the values have together. */
+  private length = 0;
 
   /**
    * Starts with some attributes.
@@ -55,7 +57,22 @@ export class AttributeValues {
    */
   constructor(values: ReadonlyMap<string, string> = new Map()) {
     this.layers = values.size === 0 ? [] : [values];
-    for (const [name, value] of values) this.hash = (this.hash + hashOf(name, value)) >>> 0;
+    for (const [name, value] of values) this.noteValue(name, value);
+  }
+
+  private noteValue(name: string, value: string): void {
+    this.hash = (this.hash + hashOf(name, value)) >>> 0;
+    this.length += value.length;
+  }
+
+  private forgetValue(name: string, value: string): void {
+    this.hash = (this.hash - hashOf(name, value)) >>> 0;
+    this.length -= value.length;
+  }
+
+  /** How many characters all values have together. */
+  get characters(): number {
+    return this.length;
   }
 
   /** The value, null where it was taken away, or undefined where it never was there. */
@@ -98,8 +115,8 @@ export class AttributeValues {
   set(name: string, value: string): void {
     const before = this.get(name);
     if (before === value) return;
-    if (before !== undefined) this.hash = (this.hash - hashOf(name, before)) >>> 0;
-    this.hash = (this.hash + hashOf(name, value)) >>> 0;
+    if (before !== undefined) this.forgetValue(name, before);
+    this.noteValue(name, value);
     this.changed.set(name, value);
   }
 
@@ -111,7 +128,7 @@ export class AttributeValues {
   delete(name: string): void {
     const before = this.get(name);
     if (before === undefined) return;
-    this.hash = (this.hash - hashOf(name, before)) >>> 0;
+    this.forgetValue(name, before);
     this.changed.set(name, null);
   }
 
@@ -121,6 +138,7 @@ export class AttributeValues {
     const copy = new AttributeValues();
     copy.layers = this.layers;
     copy.hash = this.hash;
+    copy.length = this.length;
     return copy;
   }
 
