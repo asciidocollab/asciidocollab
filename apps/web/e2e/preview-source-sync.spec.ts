@@ -274,6 +274,8 @@ test.describe('the editor and the preview show the same place', () => {
     await clickInPreview(block(page, 'Operation paragraph 2'));
     const line = lineOf(BOOK, 'Operation paragraph 2');
     await expectCursorIn(page, line);
+    // The preview scrolls to the block that was clicked.
+    await expectAtTop(page, block(page, 'Operation paragraph 2'));
 
     const other = block(page, 'Operation paragraph 4');
     await other.scrollIntoViewIfNeeded();

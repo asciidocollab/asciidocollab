@@ -115,6 +115,9 @@ test.describe('the controls in the YAML of a theme', () => {
   test('stay alone on the screen, without the explanation that hovering brings', async ({ page }) => {
     await openThemeToChange(page);
     const explanation = page.locator('.cm-tooltip-hover');
+    // What is said about the sample moves the text below it, also from under the mouse.
+    const sample = page.getByRole('region', { name: 'PDF preview' }).locator('canvas').first();
+    await expect(sample.or(page.getByText(/could not be rendered with this theme|is not accepted here/))).toBeVisible({ timeout: 60_000 });
     for (const name of ['Text, colour', 'Page, size']) {
       await change(page, name).hover();
       await expect(explanation).toBeVisible();
