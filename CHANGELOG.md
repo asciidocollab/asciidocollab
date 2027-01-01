@@ -30,6 +30,9 @@ refused administration page is limited; [the limits can be changed](CONFIGURATIO
 takes at most 60 refused requests of one person a minute, and the API's log says how many more there were. The logs of
 the API and of Caddy no longer show what somebody searched for.
 
+The web API refuses a request that changes something when a browser opens it as a page, as it does for the form of a web
+page (`Sec-Fetch-Mode: navigate`). The app sends none, and programs that are no browser are not affected.
+
 The access token of a git import that failed is deleted at once, and the project it was for seven days later. This also
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).
 
@@ -115,6 +118,8 @@ The preview differs from that of an older source build:
 - Files are found behind a value that goes on in the next line, behind a name that an included file sets, and in
   included files that do not end in `.adoc`. A chapter that only the PDF has gets no warning about attributes that the
   PDF sets.
+- A link in a formula, in an image map or in a Graphviz diagram opens in a new tab like any other link, in every browser.
+  The preview and the HTML export keep an address in a formula only where they would keep it on a link in the text.
 - In a book of many files, typing takes less time, and the PDF preview starts almost at once.
 - The preview, the outline and the link checks of others show what somebody types after two seconds, also while that
   person never pauses.

@@ -114,4 +114,44 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
     openSpy.mockRestore();
   });
+
+  it.each([
+    ['a link in a formula', '<math><mrow href="https://example.com/docs"><mi id="words">E</mi></mrow></math>'],
+    ['a formula that is a link', '<math href="https://example.com/docs"><mi id="words">E</mi></math>'],
+    ['a link in a diagram with an XLink address', '<svg><a xlink:href="https://example.com/docs"><text id="words">docs</text></a></svg>'],
+    ['an area of an image map', '<map name="m"><area id="words" href="https://example.com/docs"></map>'],
+  ])('opens %s in a new tab, so that the editor stays', (_name, markup) => {
+    const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
+    const onNavigateToSource = jest.fn();
+    const { container } = renderPreview(`<div data-source-line="4">${markup}</div>`, onNavigateToSource);
+
+    expect(fireEvent.click(container.querySelector('#words')!)).toBe(false);
+    expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
+    expect(onNavigateToSource).not.toHaveBeenCalled();
+    openSpy.mockRestore();
+  });
+
+  it.each(['', '#'])('stays where it is for a link that names no place (%j)', (address) => {
+    const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
+    const onNavigateToSource = jest.fn();
+    const { container } = renderPreview(`<p data-source-line="4"><a id="link" href="${address}">here</a></p>`, onNavigateToSource);
+
+    expect(fireEvent.click(container.querySelector('#link')!)).toBe(false);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(onNavigateToSource).not.toHaveBeenCalled();
+    openSpy.mockRestore();
+  });
+
+  it('jumps to the source from an anchor and from a drawn image, which lead nowhere', () => {
+    const onNavigateToSource = jest.fn();
+    const { container } = renderPreview(
+      '<div data-source-line="4"><a id="anchor">A</a><svg><image id="image" href="/picture.png"></image></svg></div>',
+      onNavigateToSource,
+    );
+
+    fireEvent.click(container.querySelector('#anchor')!);
+    fireEvent.click(container.querySelector('#image')!);
+
+    expect(onNavigateToSource).toHaveBeenCalledTimes(2);
+  });
 });

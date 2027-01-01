@@ -41,6 +41,8 @@
 // - Idempotent: a re-render first restores any prior delimiter text (recorded on the produced node)
 //   so the same source is not double-converted.
 
+import DOMPurify from 'dompurify';
+
 /** Base URL of the self-hosted MathJax bundle (same-origin, copied into public/ at build). */
 const MATHJAX_BASE = '/vendor/mathjax';
 /** The combined entry bundle: TeX + MathML input, CHTML output, and the loader/startup. */
@@ -273,6 +275,21 @@ function mathMLStringToNode(mml: string): Element | null {
   return node?.localName === 'math' ? node : null;
 }
 
+/**
+ * Remove every address from a produced formula that the sanitizer would refuse on a link. A formula can
+ * carry links (`\href`), on elements that are no `a`, and it is drawn after the document was sanitized.
+ *
+ * @param formula - The produced node, before it enters the page.
+ */
+function dropRefusedAddresses(formula: Element): void {
+  for (const element of [formula, ...formula.querySelectorAll('*')]) {
+    for (const name of ['href', 'xlink:href']) {
+      const address = element.getAttribute(name);
+      if (address !== null && !DOMPurify.isValidAttribute('a', 'href', address)) element.removeAttribute(name);
+    }
+  }
+}
+
 /** The notation of a stem expression — selects which MathJax input jax converts it. */
 type Notation = 'asciimath' | 'tex';
 
@@ -427,19 +444,28 @@ function collectBlockSites(container: HTMLElement): BlockSite[] {
  */
 async function convertSite(mathJax: MathJaxGlobal, site: ParsedExpression): Promise<Element | null> {
   try {
-    if (preferMathML()) {
-      const node = await convertToMathML(mathJax, site);
-      if (node) return node; // fall through to CHTML if the MathML jax was unavailable
-    }
-    const toChtml = site.notation === 'asciimath' ? mathJax.asciimath2chtmlPromise : mathJax.tex2chtmlPromise;
-    if (typeof toChtml !== 'function') return null;
-    const node = await toChtml(site.expression, { display: site.display });
+    const native = preferMathML() ? await convertToMathML(mathJax, site) : null;
+    const node = native ?? (await convertToChtml(mathJax, site)); // also when the MathML jax was unavailable
+    if (node === null) return null;
+    dropRefusedAddresses(node);
     node.setAttribute(SOURCE_ATTRIBUTE, site.source);
     return node;
   } catch {
     // A malformed expression must never break the preview — leave its source in place.
     return null;
   }
+}
+
+/**
+ * Convert a site to MathJax's own HTML output.
+ *
+ * @param mathJax - The ready MathJax global.
+ * @param site - The expression to convert.
+ * @returns The produced `mjx-container`, or null when the input jax is unavailable.
+ */
+async function convertToChtml(mathJax: MathJaxGlobal, site: ParsedExpression): Promise<Element | null> {
+  const toChtml = site.notation === 'asciimath' ? mathJax.asciimath2chtmlPromise : mathJax.tex2chtmlPromise;
+  return typeof toChtml === 'function' ? toChtml(site.expression, { display: site.display }) : null;
 }
 
 /**
@@ -457,7 +483,6 @@ async function convertToMathML(mathJax: MathJaxGlobal, site: ParsedExpression): 
   const node = mathMLStringToNode(await toMml(site.expression, { display: site.display }));
   if (!node) return null;
   if (site.display) node.setAttribute('display', 'block');
-  node.setAttribute(SOURCE_ATTRIBUTE, site.source);
   return node;
 }
 

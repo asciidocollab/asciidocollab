@@ -149,6 +149,25 @@ function makeContainer(html: string): HTMLElement {
   return element;
 }
 
+/** Renders one formula that MathJax answers with `markup`, natively or as its own HTML. */
+async function renderedFormula(output: 'MathML' | 'CHTML', markup: string): Promise<Element> {
+  if (output === 'MathML') {
+    Object.defineProperty(globalThis, 'MathMLElement', { value: class {}, configurable: true });
+    tex2mmlPromiseMock.mockResolvedValueOnce(`<math xmlns="http://www.w3.org/1998/Math/MathML">${markup}</math>`);
+  } else {
+    const node = makeMjxContainer('');
+    node.innerHTML = markup;
+    tex2chtmlPromiseMock.mockResolvedValueOnce(node);
+  }
+  const container = makeContainer(String.raw`<p>\(x\)</p>`);
+  resetMathJaxForTest();
+  await renderMath(container);
+  Reflect.deleteProperty(globalThis, 'MathMLElement');
+  const rendered = container.querySelector('[data-stem-source]');
+  if (rendered === null) throw new Error('the formula was not rendered');
+  return rendered;
+}
+
 describe('renderMath', () => {
   it('configures BOTH TeX and AsciiMath input notations (and the asciimath loader) before loading', async () => {
     await renderMath(makeContainer(String.raw`<p>\$sqrt(4)\$</p>`));
@@ -362,6 +381,43 @@ describe('renderMath', () => {
       expect(asciimath2chtmlPromiseMock).toHaveBeenCalledTimes(1); // …then fell back to CHTML
       expect(container.querySelectorAll('mjx-container').length).toBe(1);
       expect(container.querySelector('math')).toBeNull();
+    });
+  });
+
+  describe('addresses in a formula', () => {
+    it.each(['MathML', 'CHTML'] as const)('keeps a normal address (%s)', async (output) => {
+      const formula = await renderedFormula(output, '<mrow href="https://example.com/energy"><mi>E</mi></mrow>');
+
+      expect(formula.querySelector('[href]')?.getAttribute('href')).toBe('https://example.com/energy');
+    });
+
+    it.each(['#energy', 'chapter.html#energy', 'mailto:team@example.com'])('keeps the address %s', async (address) => {
+      const formula = await renderedFormula('CHTML', `<mrow href="${address}"><mi>E</mi></mrow>`);
+
+      expect(formula.querySelector('[href]')?.getAttribute('href')).toBe(address);
+    });
+
+    it.each(['javascript:run()', 'JavaScript:run()', 'java&#9;script:run()', ' javascript:run()', 'vbscript:run()', 'data:text/html,x'])(
+      'drops the address %s and keeps the formula',
+      async (address) => {
+        for (const output of ['MathML', 'CHTML'] as const) {
+          const formula = await renderedFormula(output, `<mrow href="${address}"><mi>E</mi></mrow>`);
+
+          expect(formula.querySelector('[href]')).toBeNull();
+          expect(formula.textContent).toBe('E');
+        }
+      },
+    );
+
+    it('drops such an address from the formula itself and from an XLink', async () => {
+      const node = makeMjxContainer('');
+      node.setAttribute('href', 'javascript:run()');
+      node.innerHTML = '<svg><a xlink:href="javascript:run()"><text>E</text></a></svg>';
+      tex2chtmlPromiseMock.mockResolvedValueOnce(node);
+
+      await renderMath(makeContainer(String.raw`<p>\(x\)</p>`));
+
+      expect(node.outerHTML).not.toContain('javascript');
     });
   });
 

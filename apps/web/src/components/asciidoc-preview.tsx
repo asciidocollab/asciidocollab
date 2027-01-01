@@ -95,6 +95,14 @@ function toPreviewDiagnostic(warning: DiagramWarning, openFilePath = 'diagram'):
   };
 }
 
+/** The elements that a browser, or only some browsers, follow: links, areas of an image map, and links in a formula. */
+const LINK_SELECTOR = 'a, area, math[href], math [href]';
+
+/** The address of a link, also of one in a diagram that gives it as an XLink. Undefined when it leads nowhere. */
+function addressOf(link: Element | null): string | undefined {
+  return link?.getAttribute('href') ?? link?.getAttribute('xlink:href') ?? undefined;
+}
+
 /**
  * Follow a link clicked inside the rendered preview. An internal cross-reference (`#id`) scrolls the
  * preview to its target element; any other link opens in a hardened new tab. Default navigation is always
@@ -102,13 +110,12 @@ function toPreviewDiagnostic(warning: DiagramWarning, openFilePath = 'diagram'):
  * editor.
  *
  * @param event - The originating click event (its default is prevented).
- * @param anchor - The link that was clicked, in the text or in a diagram.
+ * @param href - The address of the link, which may be empty.
  * @param container - The preview output container to resolve internal `#id` targets within.
  */
-function followPreviewLink(event: MouseEvent, anchor: Element, container: HTMLElement): void {
-  const href = anchor.getAttribute('href') ?? '';
-  if (!href) return;
+function followPreviewLink(event: MouseEvent, href: string, container: HTMLElement): void {
   event.preventDefault();
+  if (href === '') return;
   if (href.startsWith('#')) {
     const id = decodeURIComponent(href.slice(1));
     const target = id ? container.querySelector(`[id="${CSS.escape(id)}"]`) : null;
@@ -564,9 +571,9 @@ export function AsciiDocPreview({
 
       // A link inside the preview is followed (internal xref scroll / external new tab) rather than
       // treated as a jump-to-source click.
-      const anchor = event.target.closest('a[href]');
-      if (anchor) {
-        followPreviewLink(event, anchor, container);
+      const address = addressOf(event.target.closest(LINK_SELECTOR));
+      if (address !== undefined) {
+        followPreviewLink(event, address, container);
         return;
       }
 
