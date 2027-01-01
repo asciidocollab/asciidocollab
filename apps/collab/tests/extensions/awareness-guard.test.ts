@@ -7,7 +7,7 @@ import { AgentGrantId, FileNodeId, ProjectId, YjsStateId, type SystemSettingRepo
 import { COLLAB_TEXT_NAME, awarenessIdTakenMessage, colorForUser, presenceRoomName } from '@asciidocollab/shared';
 import { createCollabServer } from '../../src/server.js';
 import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from '../../src/agent-presence.js';
-import { CLIENT_ID_BINDING_MS } from '../../src/extensions/awareness-guard.js';
+import { CLIENT_ID_BINDING_MS, ID_KEPT_MS } from '../../src/extensions/awareness-guard.js';
 import { waitUntil } from '../helpers/wait-until.js';
 
 const ROOM = '550e8400-e29b-41d4-a716-446655440001/550e8400-e29b-41d4-a716-446655440002';
@@ -336,7 +336,7 @@ describe('the awareness guard on a running collab server', () => {
     expect(showing).toHaveLength(1);
   });
 
-  it('binds no more than 32 client ids for one connection, emptied ones included', async () => {
+  it('binds no more than 32 client ids for one connection at once, emptied ones included', async () => {
     const bob = await join(BOB);
     const eve = await join(EVE);
     eve.awareness?.setLocalState({ user: userOf(EVE, 'Eve') });
@@ -357,6 +357,88 @@ describe('the awareness guard on a running collab server', () => {
     // Eve's own id is the first of the 32; an id refused is never relayed, not even emptied.
     const forgedIds = [...(bob.awareness?.getStates().keys() ?? [])].filter((clientId) => clientId >= 4000 && clientId < 4040);
     expect(forgedIds.toSorted((a, b) => a - b)).toEqual(Array.from({ length: 31 }, (_, index) => 4000 + index));
+  });
+
+  /** Shows an identity under `clientId` over `via`'s connection, and then takes it away. */
+  function showBriefly(via: HocuspocusProvider, userId: string, clientId: number): void {
+    const awareness = forgedAwareness(clientId);
+    for (const state of [{ user: userOf(userId, 'Briefly') }, {}]) {
+      awareness.setLocalState(state);
+      send(via, awareness);
+    }
+  }
+
+  it('shows a client whose ids are used up again as soon as its oldest id is old enough to be forgotten', async () => {
+    const bob = await join(BOB);
+    const ada = await join(ADA);
+    const shown = { user: userOf(ADA, 'Ada') };
+    ada.awareness?.setLocalState(shown);
+    await holds(bob, ada.document.clientID, shown);
+    for (let index = 0; index < 31; index += 1) showBriefly(ada, ADA, 7000 + index);
+    const last = forgedAwareness(7100);
+    last.setLocalState(shown);
+    send(ada, last);
+    const marker = { user: userOf(ADA, 'Ada, later') };
+    ada.awareness?.setLocalState(marker);
+    await holds(bob, ada.document.clientID, marker);
+    expect(bob.awareness?.getStates().has(7100)).toBe(false);
+
+    clock += ID_KEPT_MS;
+    last.setLocalState(shown);
+    send(ada, last);
+    await holds(bob, 7100, shown);
+
+    // The oldest id that Ada no longer shows is anybody's again, and the next one is still hers.
+    const eve = await join(EVE);
+    for (const clientId of [7001, 7000]) {
+      const taker = forgedAwareness(clientId);
+      for (let tick = 0; tick < 5; tick += 1) taker.setLocalState({ user: userOf(EVE, 'Eve') });
+      send(eve, taker);
+    }
+    await holds(bob, 7000, { user: userOf(EVE, 'Eve') });
+    expect(JSON.stringify(bob.awareness?.getStates().get(7001))).not.toContain(EVE);
+  });
+
+  it('does not forget an id that another connection of the same person shows by now', async () => {
+    const bob = await join(BOB);
+    const first = await join(ADA);
+    showBriefly(first, ADA, 8000);
+    const second = await join(ADA, ROOM, 8000);
+    const shown = { user: userOf(ADA, 'Ada') };
+    for (let tick = 0; tick < 5; tick += 1) second.awareness?.setLocalState(shown);
+    await holds(bob, 8000, shown);
+
+    for (let index = 1; index < 32; index += 1) showBriefly(first, ADA, 8000 + index);
+    clock += ID_KEPT_MS;
+    const next = forgedAwareness(8100);
+    next.setLocalState(shown);
+    send(first, next);
+    await holds(bob, 8100, shown);
+
+    const eve = await join(EVE, ROOM, 8000);
+    const told: unknown[] = [];
+    eve.on('stateless', ({ payload }: { payload: string }) => { told.push(payload); });
+    eve.awareness?.setLocalState({ user: userOf(EVE, 'Eve') });
+    await waitUntil(() => told.length > 0);
+    expect(told).toEqual([awarenessIdTakenMessage(8000)]);
+    expect(bob.awareness?.getStates().get(8000)).toEqual(shown);
+  });
+
+  it('takes the text a client brings along from somebody else who has left', async () => {
+    const ada = await join(ADA);
+    const bob = await join(BOB);
+    ada.awareness?.setLocalState({ user: userOf(ADA, 'Ada') });
+    await holds(bob, ada.document.clientID, { user: userOf(ADA, 'Ada') });
+    ada.destroy();
+
+    // Bob has it, and the server does not, as after a restart before it was saved.
+    const written = new Y.Doc();
+    written.clientID = ada.document.clientID;
+    written.getText(COLLAB_TEXT_NAME).insert(0, 'typed by Ada');
+    Y.applyUpdate(bob.document, Y.encodeStateAsUpdate(written));
+
+    const textOnServer = () => server.hocuspocus.documents.get(ROOM)?.getText(COLLAB_TEXT_NAME).toString();
+    await waitUntil(() => textOnServer() === 'typed by Ada');
   });
 
   it("takes a client's state away when the connection now publishing it closes, not an older one", async () => {
