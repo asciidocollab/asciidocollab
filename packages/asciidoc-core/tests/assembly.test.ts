@@ -5,6 +5,10 @@ import {
   type AssembleIncludesOptions,
   type SandboxPathResolver,
 } from '../src';
+import { MAX_LENGTH_OF_VALUES } from '../src/attribute-substitution';
+import { TAG_MARKER_RE } from '../src/reader/include-selection';
+import { FileLines } from '../src/reader/source-line';
+import { MAX_SEARCHED_CHARACTERS } from '../src/reader/spent';
 
 // A minimal in-memory sandbox resolver mirroring the boundary contract the primitive depends on:
 // reject remote/absolute/traversal targets, otherwise fold to a project-relative path.
@@ -184,6 +188,47 @@ describe('assembleIncludes shared primitive', () => {
       'big.adoc': 'x'.repeat(Math.ceil(MAX_INCLUDED_CHARACTERS / 2)),
     }));
     expect(result.unresolved).toEqual([{ from: 'main.adoc', target: 'big.adoc', reason: 'limit' }]);
+  });
+
+  const SELECTIONS = ['tag=a', 'lines=3', 'tags=a;!b', 'lines=3..3'];
+  it.each(SELECTIONS)('reads a file once and goes through its lines once however often %s of it is included', (selection) => {
+    const readFile = jest.fn((path: string): string | null => ({
+      'main.adoc': `include::code.txt[${selection}]\n`.repeat(50),
+      'code.txt': '// tag::b[]\n// end::b[]\nword\n// tag::a[]\nword\n// end::a[]\n',
+    })[path] ?? null);
+    const splitting = jest.spyOn(FileLines.prototype, 'once');
+    const looking = jest.spyOn(TAG_MARKER_RE, 'exec');
+    const { content } = assembleIncludes('main.adoc', { ...deps({}), readFile });
+    const [looked, asked] = [looking.mock.calls.length, splitting.mock.contexts];
+    jest.restoreAllMocks();
+    expect(content.match(/word/g)).toHaveLength(50);
+    expect(readFile.mock.calls).toEqual([['main.adoc'], ['code.txt']]);
+    expect(new Set(asked).size).toBe(1);
+    expect(looked).toBe(selection.startsWith('tag') ? 4 : 0);
+  });
+
+  it('takes parts of large files up to a limit, and whole files behind it', () => {
+    const files = { 'code.txt': `word\n${'x'.repeat(MAX_SEARCHED_CHARACTERS / 4)}`, 'part.adoc': 'Text.' };
+    const { content, unresolved } = assembleText(`${'include::code.txt[lines=1]\n'.repeat(5)}include::part.adoc[lines=1]\ninclude::part.adoc[]`, files);
+    expect(content.split('\n')).toEqual([
+      'word', 'word', 'word',
+      'Unresolved directive in main.adoc - include::code.txt[]', 'Unresolved directive in main.adoc - include::code.txt[]',
+      'Unresolved directive in main.adoc - include::part.adoc[]', 'Text.',
+    ]);
+    expect(unresolved.map(({ target, reason }) => [target, reason])).toEqual([['code.txt', 'limit'], ['code.txt', 'limit'], ['part.adoc', 'limit']]);
+  });
+
+  it('hide mode leaves references to the render once values have made the text much longer', () => {
+    const value = 'x'.repeat(MAX_LENGTH_OF_VALUES / 2);
+    const { content } = assembleIncludes('main.adoc', deps({ 'main.adoc': `:a: ${value}\n\n{a}\n{a}\n{a}\n{a}` }), { showIncludes: false });
+    expect(content.split('\n').slice(2).map((line) => (line === value ? 'the value' : line))).toEqual(['the value', 'the value', 'the value', '{a}']);
+  });
+
+  it('hide mode writes an entry for what a hidden text sets, and none for a default of what is set already', () => {
+    const child = ':a: one\n\nText {set:a:@}{set:b:two}\nText {set:b:three@}\nText {set:b:three}';
+    const { content } = assembleIncludes('main.adoc', deps({ 'main.adoc': 'include::child.adoc[]\n\n{b}', 'child.adoc': child }), { showIncludes: false });
+    expect(content.split('\n').filter((line) => line.startsWith(':'))).toEqual([':a: one', ':b: two', ':b: three']);
+    expect(content.split('\n').at(-1)).toBe('three');
   });
 
   it('hide mode leaves what the render starts with to the render, until the text gives it another value', () => {
@@ -698,6 +743,16 @@ describe('assembleIncludes hide mode (showIncludes:false)', () => {
     // Of the file only its entries are left, and the level offset returns below them.
     expect(result.content).toBe(':foo: bar\n:leveloffset: 3\n:leveloffset!:\n[placeholder child.adoc]\nAfter');
     expect(result.sourceMap!.lineToSource).toHaveLength(result.content.split('\n').length);
+  });
+
+  it('goes through no attributes for a line of a hidden file that sets none', () => {
+    const files = { 'child.adoc': `:a: 1\n\n${'Text {a}\n'.repeat(500)}{set:b:2}{set:a!}` };
+    const going = jest.spyOn(Map.prototype, 'keys');
+    const { content } = assembleIncludes('main.adoc', deps({ 'main.adoc': 'include::child.adoc[]\n\n{b}', ...files }), { showIncludes: false });
+    const times = going.mock.calls.length;
+    going.mockRestore();
+    expect(content).toContain(':a: 1\n:b: 2\n:a!:');
+    expect(times).toBeLessThan(50);
   });
 
   it('synthesizes attribute set/unset lines from a hidden child\'s inline directives', () => {
