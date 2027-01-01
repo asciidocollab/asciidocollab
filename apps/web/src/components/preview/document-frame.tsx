@@ -86,13 +86,19 @@ export function DocumentFrame({ page, onPage, css, lang, children }: DocumentFra
       if (frameReference.current !== null) frameReference.current.style.pointerEvents = letsThrough ? 'none' : '';
     };
     // A press in the page arrives here as a copy that the page sent, on the root element.
-    const press = (event: PointerEvent) => setLetsThrough(event.target !== document.documentElement);
+    const press = (event: PointerEvent) => setLetsThrough(event.button === 0 && event.target !== document.documentElement);
     const release = () => setLetsThrough(false);
+    // Browsers keep the end of some presses, such as that on a scrollbar. The next move tells.
+    const move = (event: PointerEvent) => {
+      if (event.buttons === 0) release();
+    };
     document.addEventListener('pointerdown', press, true);
+    document.addEventListener('pointermove', move, true);
     document.addEventListener('pointerup', release, true);
     document.addEventListener('pointercancel', release, true);
     return () => {
       document.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('pointermove', move, true);
       document.removeEventListener('pointerup', release, true);
       document.removeEventListener('pointercancel', release, true);
     };

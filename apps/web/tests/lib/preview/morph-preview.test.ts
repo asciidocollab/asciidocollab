@@ -471,6 +471,32 @@ describe('morphPreview', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('leaves the keyboard where it is when the page of the preview only remembers what had it', () => {
+    const frame = document.createElement('iframe');
+    const editor = document.createElement('textarea');
+    document.body.append(frame, editor);
+    const page = frame.contentDocument;
+    if (page === null) throw new Error('The frame has no page.');
+    const container = page.createElement('div');
+    container.innerHTML = '<p><a href="#target">link</a></p>';
+    page.body.append(container);
+    const link = container.querySelector('a');
+    if (link === null) throw new Error('The page has no link.');
+    link.focus();
+    const taken = jest.spyOn(link, 'focus');
+
+    editor.focus();
+    expect(page.activeElement).toBe(link);
+    expect(morphPreview(container, incomingFragment('<p><a href="#target">link</a>!</p>')).focusRestored).toBe(false);
+    expect(taken).not.toHaveBeenCalled();
+
+    frame.focus();
+    expect(morphPreview(container, incomingFragment('<p><a href="#target">link</a>?</p>')).focusRestored).toBe(true);
+    expect(taken).toHaveBeenCalled();
+    frame.remove();
+    editor.remove();
+  });
+
   it('falls back to the preview itself when the focused element is gone from the new render', () => {
     const { container } = mount(`${paragraph(1, 'one')}<div class="paragraph" id="__src_main_3"><p><a href="#target">link</a></p></div>`);
     container.querySelector('a')?.focus();

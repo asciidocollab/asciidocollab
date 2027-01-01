@@ -240,9 +240,15 @@ function scrollingAncestorOf(element: HTMLElement): HTMLElement {
   return element.ownerDocument.documentElement;
 }
 
-/** The focused element when the focus is inside `container`, otherwise null. */
+/**
+ * The focused element when the focus is inside `container`, otherwise null. A page in a frame goes on naming
+ * the element that had the focus when the app has taken it back, so the page around it is asked too.
+ */
 function focusedWithin(container: HTMLElement): HTMLElement | null {
-  const active = container.ownerDocument.activeElement;
+  const page = container.ownerDocument;
+  const frame = page.defaultView?.frameElement;
+  if (frame && frame.ownerDocument.activeElement !== frame) return null;
+  const active = page.activeElement;
   if (!isHtmlElement(active)) return null;
   return container.contains(active) ? active : null;
 }

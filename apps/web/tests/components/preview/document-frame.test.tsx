@@ -102,8 +102,14 @@ describe('the keys and presses in the page', () => {
   });
 });
 
+/** What a pointer does, with its buttons, which the test browser leaves out of an event of a pointer. */
+function point(type: string, target: HTMLElement, buttons: number, button = 0): void {
+  fireEvent(target, new MouseEvent(type, { bubbles: true, buttons, button }));
+}
+
 describe('a drag that starts in the app', () => {
-  it.each(['pointerUp', 'pointerCancel'] as const)('goes on above the page until %s', (end) => {
+  /** Presses something in the app, and returns it. */
+  function press(button = 0): HTMLElement {
     render(
       <>
         <button type="button">divider</button>
@@ -111,9 +117,27 @@ describe('a drag that starts in the app', () => {
       </>,
     );
     const divider = screen.getByText('divider');
-    fireEvent.pointerDown(divider);
+    point('pointerdown', divider, button === 0 ? 1 : 2, button);
+    return divider;
+  }
+
+  it.each(['pointerUp', 'pointerCancel'] as const)('goes on above the page until %s', (end) => {
+    const divider = press();
+    expect(frame().style.pointerEvents).toBe('none');
+    point('pointermove', divider, 1);
     expect(frame().style.pointerEvents).toBe('none');
     fireEvent[end](divider);
+    expect(frame().style.pointerEvents).toBe('');
+  });
+
+  it('is over when the pointer moves without a button, for a press whose end the browser keeps, such as on a scrollbar', () => {
+    const divider = press();
+    point('pointermove', divider, 0);
+    expect(frame().style.pointerEvents).toBe('');
+  });
+
+  it('is not taken from a press that opens a menu', () => {
+    press(2);
     expect(frame().style.pointerEvents).toBe('');
   });
 });

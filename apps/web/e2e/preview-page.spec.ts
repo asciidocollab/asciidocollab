@@ -256,6 +256,28 @@ test.describe('the page of the preview', () => {
     await previewContent(page).getByText('the docs').hover();
   });
 
+  test('it can be scrolled and clicked after a press in the app that opened a menu', async ({ page }) => {
+    await open(page);
+    await editorContent(page).click({ button: 'right' });
+    const box = await page.getByTestId('preview-frame').boundingBox();
+    if (box === null) throw new Error('The preview is not on screen.');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 100_000);
+    await expect(previewContent(page).getByText('The last words.')).toBeInViewport();
+    await previewContent(page).getByText('The last words.').click();
+  });
+
+  test('a refresh leaves the keyboard in the editor when something in the page had it before', async ({ page }) => {
+    await open(page);
+    await previewContent(page).getByText('the docs').focus();
+    await editorContent(page).getByText('Visitor handbook').click();
+    await page.keyboard.press('End');
+    const words = ' for everybody who comes to see us this year';
+    await page.keyboard.type(words, { delay: 60 });
+    await expect(previewContent(page).getByRole('heading', { level: 1 })).toHaveText(`Visitor handbook${words}`, { timeout: 20_000 });
+    await expect(editorContent(page)).toBeFocused();
+  });
+
   test('the keyboard goes into it and out again, and the shortcuts of the app work from there', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: /collapse preview/i }).focus();
