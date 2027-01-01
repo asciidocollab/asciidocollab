@@ -6,6 +6,8 @@ export interface DocumentWithFiles {
   readonly text: string;
   readonly files: Readonly<Record<string, string>>;
   readonly attributes: Readonly<Record<string, string>>;
+  /** Whether to write a whole page, with the header around the text. */
+  readonly standalone?: boolean;
 }
 
 /**

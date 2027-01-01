@@ -39,13 +39,33 @@ async function withoutImagesDirectory(node: Block | Inline, convert: () => Promi
   }
 }
 
+/** The attributes that make Asciidoctor write the contents, and the name section of a manual page, above the text. */
+const HEADER_PARTS: ReadonlySet<string> = new Set(['toc', 'manpurpose']);
+
+/**
+ * A document as the converter of its body should find it. The header that `noheader` hides is no part of the body, so
+ * Asciidoctor writes it there all the same, and it hides the header of a whole page only. The text still finds
+ * everything, since it asks the document itself.
+ *
+ * @param document - One that is about to be converted.
+ * @returns The same one, or a view of it that has nothing to write above its text.
+ */
+function withoutHiddenHeader(document: Document): Document {
+  if (document.isNested() || !document.isNoheader()) return document;
+  return Object.create(document, {
+    isNotitle: { value: () => true },
+    hasAttribute: { value: (name: string) => !HEADER_PARTS.has(name) && document.hasAttribute(name) },
+    content: { value: () => document.content() },
+  });
+}
+
 /**
  * Asciidoctor's HTML converter, except that an image whose path does not decode is converted with its
  * `%` escaped, so the address in the preview reads back to the target as written and the preview shows
  * the file the editor and the PDF export resolve, or none where they refuse it. The address Asciidoctor
  * writes otherwise encodes only spaces, and `image::50% off%20.png[]` would read back as `50% off .png`.
  *
- * It also numbers the footnotes that Asciidoctor leaves without a number.
+ * It also numbers the footnotes that Asciidoctor leaves without a number, and hides the header where `noheader` asks for it.
  */
 export class PreviewHtml5Converter extends Html5Converter {
   /**
@@ -128,7 +148,7 @@ export class PreviewHtml5Converter extends Html5Converter {
     const waiting = node.footnotes
       .map((footnote) => ({ footnote, name: String(footnote.index) }))
       .filter(({ name }) => name.startsWith(FOOTNOTE_MARK));
-    const html = await super.convert_embedded(node);
+    const html = await super.convert_embedded(withoutHiddenHeader(node));
     if (waiting.length === 0) return html;
     const numbers = new Map(waiting.map(({ footnote, name }) => [name.replaceAll(FOOTNOTE_MARK, ''), String(footnote.index)]));
     return html.split(FOOTNOTE_MARK).map((part) => numbers.get(part) ?? part).join('');
