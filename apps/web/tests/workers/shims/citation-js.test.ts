@@ -150,6 +150,17 @@ describe('citation-js citations shim', () => {
     expect(text).not.toContain(`bibitem:${DOE}[]`);
   });
 
+  it.each(['\n', '\r\n', '\r', '\n\n'])('keeps a reference on one line when a field in the database has a line break (%j)', async (lineBreak) => {
+    const split = (words: string): string => words.replaceAll(' ', lineBreak);
+    const database = JSON.stringify([
+      { id: DOE, type: 'book', title: split('Alpha Study'), author: [{ family: split('Van Doe'), given: 'John' }], issued: { 'date-parts': [[2020]] } },
+    ]);
+    const text = await renderText(`A cite:${DOE}[] and citenp:${DOE}[].\n\nbibitem:${DOE}[]\n\nbibliography::[]`, { [BIBTEX_DATABASE_PARAM]: database });
+    expect(text.split(/\r\n?|\n/)).toEqual([
+      expect.stringContaining('Van Doe (2020)'), '', expect.stringContaining('Alpha Study'), '', expect.stringContaining('Alpha Study'),
+    ]);
+  });
+
   it('appends the generated reference list when no bibliography placeholder is present', async () => {
     const text = await renderText(`A claim cite:${DOE}[].`, { [BIBTEX_STYLE_PARAM]: 'apa' });
 

@@ -33,6 +33,13 @@ describe('buildProjectSnapshot', () => {
     expect(buildProjectSnapshot(baseInput({ files })).snapshot).not.toHaveProperty('verbatimPaths');
   });
 
+  it('separates the lines of each text file as the reader of documents counts them', () => {
+    const files = [text('main.adoc', 'One\r\nTwo\rThree\nFour'), text('refs.bib', '@book{a,\r\n}')];
+    expect(buildProjectSnapshot(baseInput({ files })).snapshot.files).toEqual({
+      'main.adoc': 'One\nTwo\nThree\nFour', 'refs.bib': '@book{a,\n}',
+    });
+  });
+
   describe('pictures named with an escape', () => {
     it('gives Asciidoctor-PDF the file every other reader decodes the target to, under the literal target', () => {
       const png = new Uint8Array([1, 2, 3]);

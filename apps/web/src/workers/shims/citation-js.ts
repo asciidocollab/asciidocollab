@@ -251,6 +251,14 @@ function citeItems(occurrence: CitationOccurrence): CiteprocItem[] {
   );
 }
 
+/**
+ * A label or a reference is a part of a line, so that a line break in a field of the database starts no line of its own,
+ * which the document would read as one the author wrote.
+ */
+function onOneLine(text: string): string {
+  return text.split(/[\r\n]+/).map((line) => line.trim()).filter((line) => line !== '').join(' ');
+}
+
 /** The visible citation label: the CSL cluster for `cite`, an author-outside form for `citenp`. */
 function formatLabel(engine: CiteprocEngine, occurrence: CitationOccurrence): string {
   const plain = engine.makeCitationCluster(citeItems(occurrence));
@@ -297,7 +305,7 @@ function formatEntries(engine: CiteprocEngine, orderedKeys: readonly string[]): 
   const byKey = new Map<string, string>();
   const displayOrder: string[] = [];
   for (const [index, ids] of meta.entry_ids.entries()) {
-    const text = entries[index]?.trim() ?? '';
+    const text = onOneLine(entries[index] ?? '');
     for (const id of ids) {
       byKey.set(id, text);
       displayOrder.push(id);
@@ -391,7 +399,7 @@ function rewriteDocument(document: string, parameters: Readonly<Record<string, s
 
   const inlineReplacements = occurrences.map((occurrence, position) => {
     const occurrenceIndex = position + 1;
-    const label = formatLabel(citationEngine, occurrence);
+    const label = onOneLine(formatLabel(citationEngine, occurrence));
     const target = bibAnchorId(occurrence.keys[0]);
     return `${anchor(occurrenceAnchorId(occurrenceIndex))}${xref(target, label)}`;
   });

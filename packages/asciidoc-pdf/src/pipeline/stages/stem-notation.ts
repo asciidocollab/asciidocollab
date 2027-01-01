@@ -43,7 +43,7 @@ function findPlacesInTables({ blocks }: DocumentStructure, lines: readonly strin
   const around: number[] = [];
   let end = 0;
   for (const { terminator, opening, closing } of blocks) {
-    while ((around.at(-1) ?? lines.length) < opening.line) around.pop();
+    while ((around.at(-1) ?? opening.line) < opening.line) around.pop();
     const separator = TABLE_FENCE.exec(terminator)?.[1];
     if (separator === undefined && closing !== null) around.push(closing.line - 1);
     // A table in a cell belongs to the cell.

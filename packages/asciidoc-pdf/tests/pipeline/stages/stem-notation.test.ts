@@ -1,4 +1,5 @@
 import { attributesAtLines } from '@asciidocollab/asciidoc-core';
+import { areInTex } from '../../../src/pipeline/stages/stem-notation';
 import { detectRenderableBlocks } from '../../../src/pipeline/stages/diagrams-math';
 
 jest.mock('@asciidocollab/asciidoc-core', () => {
@@ -78,6 +79,11 @@ describe('the notation of a formula that leaves it to the document', () => {
     const [[, asked]] = jest.mocked(attributesAtLines).mock.calls;
     expect(asked.size).toBeLessThanOrEqual(4);
     expect(found.filter((_, index) => index % 2 === 0)).toEqual(['AsciiMath', 'TeX', 'AsciiMath'].flatMap((name) => Array.from({ length: 20 }, () => name)));
+  });
+
+  it('is found in a text with line breaks that only the reader counts', () => {
+    const text = `${'One\r'.repeat(9)}\n\n:stem: latexmath\n\n----\nx\n----`;
+    expect(areInTex(text, new Map(), [{ line: 1, isBlock: false }])).toEqual([false]);
   });
 
   it('is that of the block where it names one itself', () => {
