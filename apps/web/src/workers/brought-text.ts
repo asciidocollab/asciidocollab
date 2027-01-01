@@ -140,14 +140,25 @@ export function limitBroughtText(): void {
 }
 
 /**
- * Reads the value of an attribute for the app itself, which puts it into no text.
+ * Reads something of a document for the app itself, which puts it into no text of the page.
+ *
+ * @param document - One that is loaded.
+ * @param read - Reads it.
+ * @returns What was read, whole, whether the document has room for it or not.
+ */
+export function readWhole<Value>(document: object, read: () => Value): Value {
+  return broughtTextOf(document).pause(read);
+}
+
+/**
+ * Reads the value of an attribute in the same way.
  *
  * @param document - One that is loaded.
  * @param name - Which one.
  * @returns The whole value, whether the document has room for it or not.
  */
 export function attributeOf(document: Pick<Document, 'getAttribute'>, name: string): unknown {
-  return broughtTextOf(document).pause(() => document.getAttribute(name));
+  return readWhole(document, () => document.getAttribute(name));
 }
 
 /**

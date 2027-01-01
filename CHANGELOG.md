@@ -76,6 +76,8 @@ The preview differs from that of an older source build:
   line with the author and the revision, and the document's own styles, forms and dialogs, which no longer reach the app
   around the page. A checklist shows its boxes in every style, in the file too. The exported file now has the icons of
   admonitions in the Asciidoctor style, and the dark colors for their names.
+- The line with the author and the revision, and the title of the exported file, show special characters as Asciidoctor
+  does: `Smith & Co`, and no longer `Smith &amp; Co`.
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
   the PDF export still obeys it there.
 - The preview no longer freezes on some input, and the PDF export no longer fails on it.

@@ -1,4 +1,4 @@
-import { load as loadAsciidoc } from 'asciidoctor';
+import { load as loadAsciidoc, type Document as LoadedDocument } from 'asciidoctor';
 import hljs from 'highlight.js/lib/common';
 import { ON_DEMAND_GRAMMARS, type OnDemandGrammar } from './hljs-languages.generated';
 import { assembleIncludes } from './assemble-includes';
@@ -8,7 +8,7 @@ import { TextAttributes } from './text-attributes';
 import { htmlIncludeSeed, htmlRenderAttributes } from '../lib/asciidoc/render-start-attributes';
 import { encodeProjectPath, projectPathOfImageSource } from '../lib/asciidoc/image-source';
 import { PreviewHtml5Converter } from './preview-html5-converter';
-import { attributeOf, leavesTextOut, limitBroughtText } from './brought-text';
+import { attributeOf, leavesTextOut, limitBroughtText, readWhole } from './brought-text';
 import { withoutPassthroughMarks } from './passthrough-marks';
 import { limitPassthroughs } from './passthrough-restoring';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
@@ -911,6 +911,26 @@ const renderOrdinals = new Map<number, number>();
 /** The stream a render that names no consumer belongs to. Not an id the holder can ever allocate. */
 const ANONYMOUS_CONSUMER = 0;
 
+/** A text with the typographic characters that Asciidoctor shows in it, such as the apostrophe of a name. */
+function withReplacements(document: object, text: string): string {
+  const replace: unknown = Reflect.get(document, 'subReplacements');
+  return typeof replace === 'function' ? String(Reflect.apply(replace, document, [text])) : text;
+}
+
+/** The resolved header, for the line above the document and for the title of an exported file. */
+function detailsOf(document: LoadedDocument): RenderDocumentDetails {
+  const details: RenderDocumentDetails = {
+    title: readWhole(document, () => document.doctitle?.({ sanitize: true }))?.toString(),
+    author: readWhole(document, () => document.authors?.().map(({ name }) => withReplacements(document, name)).join(', ')),
+  };
+  for (const name of ['revnumber', 'revdate', 'lang'] as const) {
+    // The double of a test may have no attributes.
+    const value = typeof document.getAttribute === 'function' ? attributeOf(document, name) : undefined;
+    if (typeof value === 'string') details[name] = value;
+  }
+  return Object.fromEntries(Object.entries(details).filter(([, value]) => value?.trim()));
+}
+
 limitPassthroughs();
 limitBroughtText();
 
@@ -1138,28 +1158,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, 'stem') : undefined;
     const mathPresent = detectMathPresent(stemAttribute, source, html);
 
-    // The resolved header, for a consumer rendering this outside the app's chrome (see `details`).
-    // Read through the same `typeof` guard the stem lookup uses, so a processor build without
-    // `getAttribute` degrades to "no header metadata" instead of throwing mid-render.
-    const readAttribute = (name: string): string | undefined => {
-      const value =
-        typeof asciidocDocument.getAttribute === 'function' ? attributeOf(asciidocDocument, name) : undefined;
-      return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
-    };
-    // `authors` carries every author when the header names several; `author` alone is the first of them.
-    const author = readAttribute('authors') ?? readAttribute('author');
-    const revnumber = readAttribute('revnumber');
-    const revdate = readAttribute('revdate');
-    const lang = readAttribute('lang');
-    const doctitle = readAttribute('doctitle');
-    const details: RenderDocumentDetails = {
-      ...(doctitle === undefined ? {} : { title: doctitle }),
-      ...(author === undefined ? {} : { author }),
-      ...(revnumber === undefined ? {} : { revnumber }),
-      ...(revdate === undefined ? {} : { revdate }),
-      ...(lang === undefined ? {} : { lang }),
-    };
-
     // Swap each native-diagram block's rendered listing for its inert placeholder (`html`-profile-safe
     // so the shared sanitizer keeps it). Done before the id-based source-line pass so the placeholder's
     // own `data-source-line` is authoritative and no leftover diagram id is decorated.
@@ -1222,7 +1220,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
       mathPresent,
       diagramsPresent,
       textLeftOut: leavesTextOut(asciidocDocument),
-      details,
+      details: detailsOf(asciidocDocument),
       timings,
     } satisfies RenderResult);
   } catch (error) {

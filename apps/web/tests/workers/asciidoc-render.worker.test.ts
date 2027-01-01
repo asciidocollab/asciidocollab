@@ -237,6 +237,20 @@ describe('asciidoc-render.worker', () => {
     expect(postMessageMock.mock.calls[0][0]).toMatchObject({ ok: false, isTooLong });
   });
 
+  it('hands out what the header says, with the apostrophes that the engine shows in a name', async () => {
+    mockLoad.mockResolvedValueOnce({
+      findBy: () => [],
+      convert: async () => '<p>Text</p>',
+      getAttribute: (name: string) => (name === 'revnumber' ? '2' : null),
+      doctitle: () => 'The Book',
+      authors: () => [{ name: "Ann O'Brien" }, { name: 'Bob' }],
+      subReplacements: (text: string) => text.replaceAll("'", '&#8217;'),
+    });
+    require('@/workers/asciidoc-render.worker');
+    await sendMessage({ requestId: 3, content: 'Text' });
+    expect(postMessageMock.mock.calls[0][0].details).toEqual({ title: 'The Book', author: 'Ann O&#8217;Brien, Bob', revnumber: '2' });
+  });
+
   // (c) requestId is echoed correctly
   it('echoes requestId in the response', async () => {
     require('@/workers/asciidoc-render.worker');

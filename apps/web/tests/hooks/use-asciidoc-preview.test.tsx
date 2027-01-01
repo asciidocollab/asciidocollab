@@ -1005,10 +1005,10 @@ describe('useAsciidocPreview', () => {
     const { result } = renderHook(() => useAsciidocPreview({ content: '= T', isEnabled: true, scrollToLine: null }));
     expect(result.current.lang).toBe('en');
     act(() => jest.advanceTimersByTime(200));
-    const details = { author: 'Ana <b>Costa</b>', revnumber: '1.2', lang: 'pt' };
+    const details = { author: 'O&#8217;Brien &amp; Co<img src="x" onerror="alert(1)">', revnumber: '1.2', lang: 'pt' };
     act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<h1>T</h1>', error: null, details }));
     expect(result.current.html).toMatch(/^<\w+ class="adoc-export-details">/);
-    expect(result.current.html).toContain('Ana &lt;b&gt;Costa&lt;/b&gt;');
+    expect(result.current.html).toMatch(/<span>O(\u2019|&#8217;)Brien &amp; Co<img[^>]*><\/span>/);
     expect(result.current.html).toMatch(/<h1>T<\/h1>$/);
     expect(result.current.lang).toBe('pt');
   });

@@ -116,9 +116,9 @@ pre { overflow-x: auto; }
  */
 const STYLE_CORRECTIONS_CSS = `.${EXPORT_CONTENT_CLASS}[data-preview-style="asciidoctor"] { background: transparent; }`;
 
-/** The document's header metadata, as Asciidoctor resolves it. Every part is optional. */
+/** The document's header metadata, as the HTML that Asciidoctor writes for it. Every part is optional. */
 export interface ExportDocumentDetails {
-  /** The author line (`author`/`authors`). */
+  /** The author, or all of them. */
   readonly author?: string;
   /** The revision number (`revnumber`), rendered with a leading `v`. */
   readonly revnumber?: string;
@@ -128,12 +128,10 @@ export interface ExportDocumentDetails {
 
 /** Everything {@link buildStandaloneHtml} needs; all of it already resolved. */
 export interface StandaloneHtmlInput {
-  /** The converted, sanitized body fragment — exactly what the preview renders. */
+  /** The converted, sanitized body fragment — exactly what the preview renders, with its {@link detailsHtml}. */
   readonly bodyHtml: string;
-  /** The document title, used for `<title>`. Falls back to a generic name when blank. */
+  /** The document title as text, used for `<title>`. Falls back to a generic name when blank. */
   readonly title?: string;
-  /** The author/revision line, when the document declares one. */
-  readonly details?: ExportDocumentDetails;
   /** Which stylesheet to dress the document in. */
   readonly style: HtmlExportStyle;
   /** Which palette to bake in. */
@@ -203,7 +201,8 @@ function styleCss(style: HtmlExportStyle): string {
 }
 
 /**
- * The author and revision line, which the worker's embedded fragment lacks.
+ * The author and revision line, which the worker's embedded fragment lacks. Like that fragment, it is to be
+ * sanitized before anything shows it.
  *
  * @param details - The header of the document, as Asciidoctor resolves it.
  * @returns The markup, or an empty string when the document declares none of it.
@@ -211,9 +210,9 @@ function styleCss(style: HtmlExportStyle): string {
 export function detailsHtml(details: ExportDocumentDetails | undefined): string {
   if (!details) return '';
   const parts: string[] = [];
-  if (details.author) parts.push(escapeHtml(details.author));
-  if (details.revnumber) parts.push(escapeHtml(`v${details.revnumber.replace(/^v/i, '')}`));
-  if (details.revdate) parts.push(escapeHtml(details.revdate));
+  if (details.author) parts.push(details.author);
+  if (details.revnumber) parts.push(`v${details.revnumber.replace(/^v/i, '')}`);
+  if (details.revdate) parts.push(details.revdate);
   if (parts.length === 0) return '';
   return `<p class="adoc-export-details">${parts.map((part) => `<span>${part}</span>`).join('')}</p>\n`;
 }
@@ -279,7 +278,7 @@ export function buildStandaloneHtml(input: StandaloneHtmlInput): string {
     body: [
       `<div class="${EXPORT_PAGE_CLASS}" data-preview-style="${style}">`,
       `<div class="${EXPORT_CONTENT_CLASS}" data-preview-style="${style}">`,
-      detailsHtml(input.details) + input.bodyHtml,
+      input.bodyHtml,
       '</div>',
       '</div>',
     ],
