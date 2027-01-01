@@ -434,10 +434,12 @@ function isOpenFenceLine(input: InputStream, offset: number): boolean {
 /**
  * The char outside a nested text that a mark at its edge abuts. Asciidoctor reads bold, code and passthroughs before
  * the marks that hold them turn into tags, so the `_` of `_*a*_` stands against the `*`; a highlight, a
- * later one, sees no mark there.
+ * later one, sees no mark there. Curved quotes are entities by the time all marks but the bold ones are read, so those
+ * stand against the `;` of `&#8220;`.
  */
 function edgeAt(stack: Stack, mark: number): number {
   const context: BlockContext = stack.context;
+  if (context.edge === SEMICOLON) return mark === STAR || mark === PLUS ? -1 : SEMICOLON;
   return mark === STAR || mark === BACKTICK || mark === PLUS ? (context.edge ?? -1) : -1;
 }
 

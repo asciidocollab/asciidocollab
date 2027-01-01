@@ -116,6 +116,8 @@ describe('toggleInlineFormatChange', () => {
   test('removes a role-prefixed bold with its role, which would otherwise show as text', () => {
     expect(toggle('a [.role]*‸x‸* b', 'bold')).toEqual({ doc: 'a x b', selected: 'x' });
     expect(toggle('a[.role]**‸x‸**b', 'bold')).toEqual({ doc: 'axb', selected: 'x' });
+    expect(toggle('a[.role]~‸x‸~b', 'subscript')).toEqual({ doc: 'axb', selected: 'x' });
+    expect(toggle('a[.role]^‸x‸^b', 'superscript')).toEqual({ doc: 'axb', selected: 'x' });
   });
 
   test('removes a highlight already written inside a role span, keeping the span', () => {
@@ -172,6 +174,43 @@ describe('toggleInlineFormatChange', () => {
 
   test('wraps inside a listing block, where markup is literal', () => {
     expect(toggle('----\n*bo‸ld*\n----', 'bold').doc).toBe('----\n*bo*bold*ld*\n----');
+  });
+});
+
+describe('two codes with straight quotes in them', () => {
+  test.each([
+    ['Use `"x" i‸n s` or `s == "x"` now', 'Use "x" in s or `s == "x"` now'],
+    ['Use `"x" in s` or `s =‸= "x"` now', 'Use `"x" in s` or s == "x" now'],
+    ["Use `'a' i‸n s` or `s == 'a'` now", "Use 'a' in s or `s == 'a'` now"],
+  ])('the marks of one go together in %s', (source, without) => {
+    expect(toggle(source, 'monospace').doc).toBe(without);
+  });
+
+  test('the text between them is no code', () => {
+    expect(active('Use `"x" in s` o‸r `s == "x"` now')).toEqual([]);
+  });
+});
+
+test.each([
+  ['superscript', 'Text^<<note,see the no‸te>>^ more'],
+  ['subscript', 'a~link:x[b ‸c]~'],
+] as const)('a %s holds no blank, also none in the words of a link', (_format, source) => {
+  expect(active(source)).toEqual([]);
+});
+
+describe('at the edge of curved quotes', () => {
+  test.each(['"`_Mo‸by Dick_`"', "'`_Mo‸by Dick_`'", '"`#Mo‸by#`"', '"``Mo‸by``"'])('the marks of %s are text', (source) => {
+    expect(active(source)).toEqual([]);
+  });
+
+  test.each([
+    ['bold', '"`*Mo‸by*`"'],
+    ['italic', '"`__Mo‸by__`"'],
+    ['italic', '"`(_Mo‸by_)`"'],
+    ['italic', '"`of _Mo‸by_`"'],
+    ['highlight', '"`[.r]#Mo‸by#`"'],
+  ] as const)('%s is found in %s', (format, source) => {
+    expect(active(source)).toEqual([format]);
   });
 });
 
@@ -243,6 +282,29 @@ describe('the words of a link and the like', () => {
       }
     });
 
+    test.each([
+      ['a web address', 'https://a.org[a *bo‸ld* c] now*', 'https://a.org[a bold c] now*'],
+      ['a footnote with an id', 'footnoteref:[q,a *bo‸ld* c] now*', 'footnoteref:[q,a bold c] now*'],
+      ['a cross-reference', '<<x,a *bo‸ld* c>> now*', '<<x,a bold c>> now*'],
+      ['curved quotes', '"`a *bo‸ld* c`" now*', '"`a bold c`" now*'],
+      ['an index term', '((a *bo‸ld* c)) now*', '((a bold c)) now*'],
+    ])('with nothing before %s', (_where, source, without) => {
+      for (const [format, mark] of [['bold', '*'], ['italic', '_'], ['highlight', '#']] as const) {
+        const written = (text: string) => mark + text.replaceAll('*', mark);
+        expect(toggle(written(source), format).doc).toBe(written(without));
+      }
+    });
+
+    test('only what follows the first mark goes when no mark after the link closes it', () => {
+      expect(toggle('*‸b link:x[a *bold* c] d', 'bold').doc).toBe('b link:x[a *bold c] d');
+      expect(toggle('*b link:x[a *bo‸ld* c] d', 'bold').doc).toBe('*b link:x[a bold c] d');
+    });
+
+    test('what Asciidoctor leaves plain behind the link has no style', () => {
+      expect(active('*b link:x[a *bold* c‸] d*')).toEqual([]);
+      expect(active('*b link:x[a *bold* c] d‸*')).toEqual([]);
+    });
+
     test('also with two links, and with another style between', () => {
       expect(toggle('*b link:x[a *c* d] link:y[e *f‸* g] h*', 'bold').doc).toBe('*b link:x[a *c* d] link:y[e f g] h*');
       expect(toggle('*b _i link:x[a _j_ *b‸old* c] d_ e*', 'bold').doc).toBe('*b _i link:x[a _j_ bold c] d_ e*');
@@ -280,6 +342,33 @@ describe('the words of a link and the like', () => {
     expect(active('link:x.html[a [.role]#text# *bo‸ld* c]')).toEqual(['bold']);
     const highlighted = asciidocState('link:x.html[a [.role]#te‸xt# c]');
     expect(toggleInlineFormatChange(highlighted, 'highlight')).toBeNull();
+  });
+
+  test.each([
+    ['bold', 'link:x.html[a [.red]*bo‸ld* c]', 'link:x.html[a bold c]'],
+    ['italic', 'link:x.html[a [.red]_bo‸ld_ c]', 'link:x.html[a bold c]'],
+    ['monospace', 'link:x.html[a [.red]`bo‸ld` c]', 'link:x.html[a bold c]'],
+    ['bold', 'Text.footnote:[a [.red]*bo‸ld* c]', 'Text.footnote:[a bold c]'],
+    ['bold', '*b link:x.html[a [.red]*bo‸ld* c] d*', '*b link:x.html[a bold c] d*'],
+  ] as const)('the role goes with the marks of %s in %s', (format, source, without) => {
+    expect(toggle(source, format).doc).toBe(without);
+  });
+
+  test.each([
+    ['link:x["a" *bo‸ld* = c]'],
+    ['link:x["a" role=*bo‸ld*]'],
+    ['link:x["a" [.r]*bo‸ld*]'],
+    ['link:x[a, b [.r]*bo‸ld*]'],
+    ['mailto:a@b.c["a" *bo‸ld*,c]'],
+  ])('what Asciidoctor reads as an attribute in %s has no style', (source) => {
+    expect(active(source)).toEqual([]);
+  });
+
+  test.each([
+    ['link:x["a *bo‸ld* = c]', 'link:x["a bold = c]'],
+    [String.raw`link:x["a \"q\" *bo‸ld*" role=y]`, String.raw`link:x["a \"q\" bold" role=y]`],
+  ])('the words of %s go on after a quotation mark that ends nothing', (source, without) => {
+    expect(toggle(source, 'bold').doc).toBe(without);
   });
 
   test('no highlight is written at a role span in the words', () => {

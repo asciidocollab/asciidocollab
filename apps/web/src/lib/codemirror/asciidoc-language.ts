@@ -16,6 +16,11 @@ const nestedLanguageData = defineLanguageFacet(LANGUAGE_DATA);
 
 const plainContext = createNestedContext(-1);
 const italicContext = createNestedContext('_'.codePointAt(0) ?? -1);
+// Asciidoctor writes an opening curved quote as `&#8220;` before it reads most marks.
+const quoteContext = createNestedContext(';'.codePointAt(0) ?? -1);
+
+/** What stands against the text in a node, where that changes which marks open and close at its ends. */
+const EDGE_CONTEXTS = new Map([['Italic', italicContext], ['SmartQuote', quoteContext]]);
 
 /** The parsers for text nested in formatting spans, by the names of the spans around it. */
 const nestedParsers = new Map<string, Parser>();
@@ -25,15 +30,14 @@ const nestedParsers = new Map<string, Parser>();
  * parser styles its whole text as the spans around it do.
  */
 function nestedParser(spans: ReadonlySet<string>, innermost: string): Parser {
-  // Only an italic span's mark counts as part of a word, so only it changes what may stand against it.
-  const inItalic = innermost === 'Italic';
-  const key = `${[...spans].toSorted().join(' ')} ${inItalic}`;
+  const context = EDGE_CONTEXTS.get(innermost) ?? plainContext;
+  const key = `${[...spans].toSorted().join(' ')} ${EDGE_CONTEXTS.has(innermost) ? innermost : ''}`;
   const known = nestedParsers.get(key);
   if (known !== undefined) return known;
   const tags = [...spans].flatMap((span) => SPAN_TAGS[span] ?? TITLE_TAGS[span] ?? []);
   const built = withNestedParsers(spans).configure({
     top: 'InlineText',
-    contextTracker: inItalic ? italicContext : plainContext,
+    contextTracker: context,
     props: [styleTags({ 'InlineText/...': tags }), languageDataProp.add({ InlineText: nestedLanguageData })],
   });
   nestedParsers.set(key, built);

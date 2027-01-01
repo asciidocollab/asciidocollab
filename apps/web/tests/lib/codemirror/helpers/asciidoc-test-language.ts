@@ -1,9 +1,9 @@
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
-import { getParser } from './tokenize';
+import { ensureSyntaxTree, type LanguageSupport } from '@codemirror/language';
+import { asciidoc } from '@/lib/codemirror/asciidoc-language';
 
-/** The AsciiDoc language, built from the grammar source, for states and views in tests. */
-export const asciidocTestLanguage: LanguageSupport = new LanguageSupport(LRLanguage.define({ name: 'asciidoc', parser: getParser() }));
+/** The AsciiDoc language of the editor, for states and views in tests. */
+export const asciidocTestLanguage: LanguageSupport = asciidoc();
 
 /**
  * An editor state holding `source` with its syntax tree fully parsed. A `‸` in `source` marks the cursor; two mark a

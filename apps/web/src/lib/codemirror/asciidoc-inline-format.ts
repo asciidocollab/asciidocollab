@@ -1,8 +1,8 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
 import { language } from '@codemirror/language';
-import type { Parser, Tree } from '@lezer/common';
-import { inlineTextRange } from './asciidoc-inline-nesting';
+import type { Parser } from '@lezer/common';
+import { pairedStyle, readingInside, withoutEdges, type InlineReading } from './asciidoc-inline-reading';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -76,12 +76,8 @@ const LINE_PREFIX = /^[ \t]*(?:(?:={1,6}|#{1,6})[ \t]+|\.(?=[^.\s])|(?:\*{1,5}|-
  */
 const ROLE_SPAN_NODE = 'RoleSpan';
 
-/**
- * Put in front of a style's content when it is read again on its own, so it parses as inline text, never as a line
- * start (`// x` a comment, `= x` a heading). A word and a space: a mark after it meets the same boundary rules as after
- * the enclosing style's mark.
- */
-const INLINE_LEAD = 'x ';
+/** A role at the end of a text. */
+const ROLE_BEFORE_RE = /(?<!\\)\[[^[\]]+\]$/;
 
 /** The styled text that the grammar found in `[from, to)` of `text`, with the marks it is written with. */
 function styleSpan(text: string, from: number, to: number, format: InlineFormat): InlineSpan {
@@ -97,103 +93,71 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
     const isDoubled = to - from >= 4 && text.startsWith(doubled, from) && text.slice(to - 2, to) === doubled;
     return { from, to, markerLength: isDoubled ? 2 : 1 };
   }
-  const isDoubled = text[from - 1] === mark && text[to] === mark;
-  return isDoubled ? { from: from - 1, to: to + 1, markerLength: 2 } : { from, to, markerLength: 1 };
-}
-
-/** The marks of a style, and the role in front of them; the backticks of curved quotes are none. */
-const STYLE_MARKUP_RE = /(?<!\w)\[[^[\]]+\](?=#)|[*_#~^]|(?<!["'])`(?!["'])/g;
-
-/** Letters in place of `text`, as many as it has characters. */
-function blank(text: string): string {
-  return 'x'.repeat(text.length);
+  const markerLength = text[from - 1] === mark && text[to] === mark ? 2 : 1;
+  const open = from - markerLength + 1;
+  // The node of these two begins at the mark, also behind a role.
+  const role = ROLE_BEFORE_RE.exec(text.slice(0, open))?.[0].length ?? 0;
+  return { from: open - role, to: to + markerLength - 1, markerLength, openLength: role + markerLength };
 }
 
 /**
- * Parses a line so that no style begins outside the words of a link, or the like, and ends in them.
- *
- * In `*see link:x[a *bold* c] now*` Asciidoctor takes the first two marks for a pair, and so does the grammar. Removing
- * those two would leave half of each style behind. So the links are looked for with all marks blanked out, and the styles
- * with the words of the links blanked out, which are read on their own.
+ * Adds the styles around `[from, to]` to `found`, the innermost last.
  *
  * @param parser - The document's AsciiDoc parser.
- * @param text - The line.
- * @returns Its tree; the positions are those of `text`.
+ * @param reading - The line, or the text inside one of its nodes.
+ * @param from - Start of the selection in the line.
+ * @param to - End of the selection in the line.
+ * @param found - The styles found so far, with their places in the line.
  */
-function parseInPairs(parser: Parser, text: string): Tree {
-  let read = text;
-  parser.parse(text.replaceAll(STYLE_MARKUP_RE, blank)).iterate({
-    enter(node) {
-      const words = inlineTextRange(node.name, text.slice(node.from, node.to));
-      if (words === null) return;
-      const from = node.from + words.from;
-      const to = node.from + words.to;
-      read = read.slice(0, from) + blank(text.slice(from, to)) + read.slice(to);
-    },
-  });
-  return parser.parse(read);
-}
-
-/**
- * The style spans of `line` containing `[lineFrom, lineTo]` (relative to `line`), shifted by `lineBase`, innermost
- * last, added to `found`. `nested` marks a style's content rather than a line, which is read as inline text.
- */
-function spansIn(
-  parser: Parser, line: string, lineBase: number, lineFrom: number, lineTo: number, found: Map<InlineFormat, InlineSpan>, nested = false,
-): void {
-  const lead = nested ? INLINE_LEAD.length : 0;
-  const text = nested ? INLINE_LEAD + line : line;
-  const base = lineBase - lead;
-  const from = lineFrom + lead;
-  const to = lineTo + lead;
-  const inner: Array<[number, number]> = [];
-  parseInPairs(parser, text).iterate({
+function addStylesAround(parser: Parser, reading: InlineReading, from: number, to: number, found: Map<InlineFormat, InlineSpan>): void {
+  const { base, text, tree } = reading;
+  const visit = (inside: InlineReading | null): void => {
+    if (inside !== null && inside.base <= from && to <= inside.base + inside.text.length) addStylesAround(parser, inside, from, to, found);
+  };
+  tree.iterate({
+    from: from - base,
+    to: to - base,
     enter(node) {
       const format = FORMAT_OF_NODE[node.name];
       if (format === undefined) {
-        // The text of a role span, and the words of a link and the like, hold styles of their own.
-        const words = inlineTextRange(node.name, text.slice(node.from, node.to));
-        if (words !== null && node.from + words.from <= from && to <= node.from + words.to) inner.push([node.from + words.from, node.from + words.to]);
+        visit(readingInside(reading, node));
         return;
       }
       const span = styleSpan(text, node.from, node.to, format);
-      const contentFrom = span.from + (span.openLength ?? span.markerLength);
-      const contentTo = span.to - span.markerLength;
+      const contentFrom = base + span.from + (span.openLength ?? span.markerLength);
+      const contentTo = base + span.to - span.markerLength;
       // Inside means within the marks, or a selection of exactly the styled text marks included.
-      const isCovered = from === span.from && to === span.to;
+      const isCovered = from === base + span.from && to === base + span.to;
       if (!isCovered && (contentFrom > from || to > contentTo)) return;
-      found.set(format, { ...span, from: base + span.from, to: base + span.to });
-      inner.push([contentFrom, contentTo]);
+      const { range, crossed } = pairedStyle(parser, reading, node);
+      const paired = styleSpan(text, range.from, range.to, format);
+      found.set(format, { ...paired, from: base + paired.from, to: base + paired.to });
+      const inside = readingInside(reading, node);
+      // In `_*word*_` the stars are text to Asciidoctor. The button writes them so, and has to take them away again.
+      visit(inside !== null && format === 'italic' ? withoutEdges(parser, inside) : inside);
+      visit(crossed);
     },
   });
-  // A style written inside another is one opaque token to the grammar, so its content is read again on its own.
-  for (const [start, end] of inner) spansIn(parser, text.slice(start, end), base + start, from - start, to - start, found, true);
 }
 
-/**
- * Whether `[from, to]` (relative to `text`) meets a role span, its edges included, in `text` or in the content of a
- * style the range meets, which the grammar reads as one opaque token.
- */
-function meetsRoleSpan(parser: Parser, line: string, lineFrom: number, lineTo: number, nested: boolean): boolean {
-  const lead = nested ? INLINE_LEAD.length : 0;
-  const text = nested ? INLINE_LEAD + line : line;
-  const from = lineFrom + lead;
-  const to = lineTo + lead;
-  let met = false;
-  const inner: Array<[number, number]> = [];
-  parseInPairs(parser, text).iterate({
+/** Whether `[from, to]` in the line meets a role span, its edges included, in `reading` or in the text inside its nodes. */
+function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolean {
+  let isMet = false;
+  reading.tree.iterate({
+    from: from - reading.base,
+    to: to - reading.base,
     enter(node) {
-      if (met) return false;
-      const range = inlineTextRange(node.name, text.slice(node.from, node.to));
-      if (range === null || from > node.to || to < node.from) return;
-      if (node.name === ROLE_SPAN_NODE) {
-        met = true;
-        return false;
-      }
-      inner.push([node.from + range.from, node.from + range.to]);
+      const inside = readingInside(reading, node);
+      isMet ||= node.name === ROLE_SPAN_NODE || (inside !== null && meetsRoleSpan(inside, from, to));
+      return !isMet;
     },
   });
-  return met || inner.some(([start, end]) => end > start && meetsRoleSpan(parser, text.slice(start, end), from - start, to - start, true));
+  return isMet;
+}
+
+/** Reads a line, or what follows its marker. */
+function readLine(parser: Parser, text: string): InlineReading {
+  return { text, tree: parser.parse(text), base: 0 };
 }
 
 /**
@@ -209,7 +173,7 @@ function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
     const line = state.doc.line(number);
     const prefix = LINE_PREFIX.exec(line.text)?.[0].length ?? 0;
     const base = line.from + prefix;
-    if (meetsRoleSpan(parser, line.text.slice(prefix), from - base, to - base, false)) return true;
+    if (meetsRoleSpan(readLine(parser, line.text.slice(prefix)), from - base, to - base)) return true;
   }
   return false;
 }
@@ -236,7 +200,8 @@ function activeInlineFormatSpans(state: EditorState): Map<InlineFormat, InlineSp
   const prefix = LINE_PREFIX.exec(line.text)?.[0].length ?? 0;
   const base = line.from + prefix;
   if (from < base) return found;
-  spansIn(parser, line.text.slice(prefix), base, from - base, to - base, found);
+  addStylesAround(parser, readLine(parser, line.text.slice(prefix)), from - base, to - base, found);
+  for (const [format, span] of found) found.set(format, { ...span, from: base + span.from, to: base + span.to });
   return found;
 }
 

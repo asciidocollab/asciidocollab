@@ -1,9 +1,11 @@
 import { dataCellTextRange } from './asciidoc-data-table';
 import type { Input, NestedParse, Parser, SyntaxNodeRef } from '@lezer/common';
 
-/** Where a text lies in the node it belongs to. */
-interface TextBounds {
+/** Where a text lies in the node, or the text, it belongs to. */
+export interface TextBounds {
+  /** Its start. */
   from: number;
+  /** Its end. */
   to: number;
 }
 
@@ -52,6 +54,15 @@ const PASSED_TARGET_RE = /^link:(?:\+{3}.+?\+{3}|\+{2}.+?\+{2}|\${2}.+?\${2}|pas
 /** Brackets that open with a named attribute (`[window=_blank]`): the link shows its target, not a label. */
 const ATTRIBUTE_FIRST_RE = /^[ \t]*[\p{L}\p{N}_][\p{L}\p{N}_.-]*[ \t]*=/u;
 
+/**
+ * What makes Asciidoctor read the brackets of a link as a list of attributes: a `=`, or the role of a style, which has
+ * become one (`<strong class="role">`) by then. The label is the first of them.
+ */
+const READ_AS_ATTRIBUTES_RE = /=|\[[^[\]]+\][*_`#~^]/;
+
+/** A label in quotes, in which a backslash goes before a quotation mark that does not end it. */
+const QUOTED_RE = /^"((?:[^"\\]|\\.)*)"/;
+
 /** A superscript as Asciidoctor finds one, or an escaped one, which stays text. */
 const SUPERSCRIPT_RE = /\\?\^\S[^\s^]*\^/g;
 
@@ -75,17 +86,17 @@ export function labelRange(name: string, source: string): TextBounds | null {
   if (name === 'XrefLabel') return trimmedRange(source, 0, source.length);
   if (name !== 'InlineMacro' || !LABELLED_MACRO_RE.test(source) || !source.endsWith(']')) return null;
   const from = source.indexOf('[', PASSED_TARGET_RE.exec(source)?.[0].length ?? 0) + 1;
-  let to = source.length - 1;
-  const content = source.slice(from, to);
-  // Attributes follow the label once one is named; an email link's subject and body need no name.
-  const hasAttributes = content.includes(',') && (content.includes('=') || source.startsWith('mailto:'));
-  if (hasAttributes && content.startsWith('"')) {
-    const close = source.indexOf('"', from + 1);
-    if (close === -1 || close >= to) return null;
-    return trimmedRange(source, from + 1, endsWithWindowMark(source.slice(from + 1, close)) ? close - 1 : close);
-  }
+  const content = source.slice(from, -1);
   if (ATTRIBUTE_FIRST_RE.test(content)) return null;
-  if (hasAttributes) to = from + content.indexOf(',');
+  let to = source.length - 1;
+  if (READ_AS_ATTRIBUTES_RE.test(content) || (source.startsWith('mailto:') && content.includes(','))) {
+    const quoted = QUOTED_RE.exec(content);
+    if (quoted !== null) {
+      const words = quoted[1];
+      return trimmedRange(source, from + 1, from + 1 + words.length - (endsWithWindowMark(words) ? 1 : 0));
+    }
+    if (content.includes(',')) to = from + content.indexOf(',');
+  }
   if (endsWithWindowMark(source.slice(from, to))) to--;
   return trimmedRange(source, from, to);
 }

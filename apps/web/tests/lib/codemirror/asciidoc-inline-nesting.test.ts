@@ -66,6 +66,10 @@ test.each([
   expect(drawnAt(source, 'bold', 'font-weight')).toBeDefined();
 });
 
+test.each(['"`_word_`"', '"`#word#`"', "'`_word_ b`'"])('a single mark right after a curved quote is text: %s', (source) => {
+  expect(nodesAt(`See ${source} now.\n`, 'word')[0]).toBe('InlineText');
+});
+
 describe('markup nested in a formatting span', () => {
   test.each([
     ['A *see _this_ now* b.\n', '_this_', 'Italic', 'Bold'],
