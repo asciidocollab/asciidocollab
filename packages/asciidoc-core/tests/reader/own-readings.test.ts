@@ -11,6 +11,7 @@ import { Looks } from './looks';
 import { workInSteps } from './pauses';
 import { BOOK, diceFor, randomBook, type Dice } from './random-books';
 import { deadLinksOf, MAIN, optionsFor, read, type Surroundings } from './reading';
+import { workOf } from './work';
 
 const ownOf = (text: string, surroundings: Surroundings = {}, file = MAIN): readonly OwnReading[] => new DocumentReadings(text, optionsFor(surroundings)).own(file).readings;
 
@@ -810,5 +811,35 @@ describe('the least setting that shows a line', () => {
       }
     }
     expect(count).toBeGreaterThan(300);
+  });
+});
+
+/** Pairs of conditions that exclude each other, around a line each, which share a name or have one each. */
+const conditions = (count: number, hasOwnNames: boolean): string =>
+  Array.from({ length: count }, (_, index) => {
+    const name = hasOwnNames ? `a${index}` : 'a';
+    return `ifdef::${name}[]\nifndef::${name}[]\nword\nendif::[]\nendif::[]\n`;
+  }).join('');
+const nested = (count: number, inside: string): string => `${Array.from({ length: count }, (_, index) => `ifdef::n${index}[]\n`).join('')}${inside}`;
+
+describe('the conditions of a file', () => {
+  it.each([['the same name', false], ['a name each', true]])('take work in line with their number: %s', (_, hasOwnNames) => {
+    const [few, many] = [200, 1600].map((count) => workOf(() => new DocumentReadings(conditions(count, hasOwnNames), optionsFor()).own(MAIN)));
+    expect(many / few).toBeLessThan(16);
+  });
+
+  it('are compared with pauses', () => {
+    const readings = new DocumentReadings(conditions(3000, true), optionsFor());
+    readings.read(new Map(), true);
+    const steps = readings.ownInSteps(MAIN);
+    const work: number[] = [];
+    for (let isDone = false; !isDone;) work.push(workOf(() => { isDone = steps.next().done === true; }));
+    expect(Math.max(...work)).toBeLessThan(work.reduce((sum, one) => sum + one) / 5);
+  });
+
+  it('are found inside each other, as are the files in them', () => {
+    const readings = new DocumentReadings(nested(20, 'include::a.adoc[]\n<<b>>'), optionsFor({ files: { 'a.adoc': '<<a>>' } }));
+    expect(readings.own(MAIN)).toMatchObject({ isExact: true });
+    expect(readings.own('a.adoc')).toMatchObject({ isExact: true, readings: [{}] });
   });
 });

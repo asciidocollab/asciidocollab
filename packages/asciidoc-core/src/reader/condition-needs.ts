@@ -42,7 +42,10 @@ export function withRegions(known: readonly PlacedRegion[], found: readonly Plac
   return { within, all: [...known.map((one) => again.get(placeOf(one)) ?? one), ...within] };
 }
 
-/** By the number of a line that is looked for, what the conditions around it need, as far as they are known. */
+/**
+ * By the number of a line that is looked for, what the conditions around it need, as far as they are known. Lines in the
+ * same conditions share one and the same map.
+ */
 export type NeedsOfLines = ReadonlyMap<number, ConditionAnswers>;
 
 /**
@@ -62,9 +65,13 @@ export function withNeedsOf(
 ): NeedsOfLines {
   const all = new Map(known);
   for (const { region } of conditions) {
+    const joined = new Map<ConditionAnswers, ConditionAnswers>();
     for (const line of linesLeftOut(region, file)) {
       const needs = all.get(line);
-      if (needs !== undefined) all.set(line, new Map([...region.needs, ...needs]));
+      if (needs === undefined) continue;
+      const both = joined.get(needs) ?? new Map([...region.needs, ...needs]);
+      joined.set(needs, both);
+      all.set(line, both);
     }
   }
   const isGivenUp = (line: number, needs: ConditionAnswers): boolean => {

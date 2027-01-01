@@ -1,10 +1,11 @@
 import { withNeedsOf, type NeedsOfLines } from './condition-needs';
 import { ConditionSearch, type SearchTools, type SearchWay } from './condition-search';
+import type { ConditionAnswers } from './conditions';
 import { FileInReadings, type Stretch } from './file-in-readings';
 import { LineClaims } from './line-claims';
 import type { LinesWanted } from './lines-wanted';
 import { MixSearch } from './mix-search';
-import { linesLeftOut, type PlacedRegion } from './placed-regions';
+import type { PlacedRegion } from './placed-regions';
 import type { Reading } from './read-options';
 import { MAX_LINES_READ_TOGETHER, MAX_READINGS_TOGETHER, needsTogether } from './read-structure';
 import { SearchBudget } from './search-budget';
@@ -137,12 +138,14 @@ export class LineJudge {
    */
   private *meetConditionsAround(left: Set<number>): Generator<void, void> {
     const { file } = this.tools;
-    let needed: NeedsOfLines = new Map([...left].map((line) => [line, new Map()]));
+    const nothing: ConditionAnswers = new Map();
+    let needed: NeedsOfLines = new Map([...left].map((line) => [line, nothing]));
     let last = file.document;
     for (let count = 0; this.mayReadTogether(count); count++) {
+      yield* this.conditions.pause(needed.size);
       const conditions = this.conditionsAround(needed, last);
       needed = withNeedsOf(conditions, needed, this.name, file.answersOf(last));
-      const answers = needsTogether(needed.values());
+      const answers = needsTogether(new Set(needed.values()));
       if (answers.size === 0) return;
       const reading = this.settings.with(new Map([...file.start, ...answers]), null);
       yield* this.claimBehind(conditions, reading, left);
@@ -158,11 +161,10 @@ export class LineJudge {
   /** The conditions that leave out some of the lines in a reading, which does not name those that the document has as well. */
   private conditionsAround(lines: NeedsOfLines, stretch: Stretch): readonly PlacedRegion[] {
     const { file } = this.tools;
-    const inDocument = file.regionsIn(file.document).of(this.name);
-    const inReading = stretch.reading === null ? [] : file.regionsIn(stretch).of(this.name);
-    return [...inDocument, ...inReading].filter(({ region }) =>
-      linesLeftOut(region, this.name).some((line) => lines.has(line)),
-    );
+    const numbers = new Set(lines.keys());
+    const inDocument = file.regionsIn(file.document).around(this.name, numbers);
+    const inReading = stretch.reading === null ? [] : file.regionsIn(stretch).around(this.name, numbers);
+    return [...inDocument, ...inReading];
   }
 
   /** Gives lines to a reading that shows them where some conditions stand. */
@@ -171,10 +173,11 @@ export class LineJudge {
     reading: SettingReading,
     left: Set<number>,
   ): Generator<void, void> {
-    for (const { step } of conditions) {
+    for (const step of new Set(conditions.map((condition) => condition.step))) {
       // What stands below them can be all of a long book, and there is one such reading for each file.
       yield* reading.readTo(step.end);
       const steps = reading.stepsBetween(step.piece.start, step.end);
+      yield* this.conditions.pause(left.size);
       this.tools.claims.claim({ reading, steps }, left);
     }
   }

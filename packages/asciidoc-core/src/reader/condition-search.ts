@@ -40,8 +40,8 @@ export interface SearchTools {
 
 /** Goes from the outer conditions around some lines to the inner ones, one after the other. */
 export class ConditionSearch {
-  /** Counts the conditions that are compared. */
-  readonly pace = new Pace();
+  /** Counts the conditions and lines that are compared. */
+  private readonly pace = new Pace();
 
   /**
    * Gets ready for one file.
@@ -49,6 +49,16 @@ export class ConditionSearch {
    * @param tools - The file, who gets its lines, and how long to look.
    */
   constructor(private readonly tools: SearchTools) {}
+
+  /**
+   * Pauses once enough was compared.
+   *
+   * @param amount - How many conditions or lines are compared next.
+   */
+  *pause(amount = 1): Generator<void, void> {
+    this.pace.count(amount);
+    if (this.pace.isDue()) yield;
+  }
 
   /**
    * Looks at each condition that leaves out some of the lines, and takes those that a reading shows from them.
@@ -60,7 +70,8 @@ export class ConditionSearch {
     if (left.size === 0) return;
     const { file, budget } = this.tools;
     const conditions = file.regionsIn(stretch);
-    for (const condition of conditions.of(file.file)) {
+    for (const condition of conditions.around(file.file, left)) {
+      yield* this.pause();
       const linesOfFile = linesLeftOut(condition.region, file.file);
       const lines = new Set(linesOfFile.filter((line) => left.has(line)));
       if (lines.size === 0) continue;
@@ -136,7 +147,9 @@ class RegionSearch {
       if (this.lines.size > 0) yield* this.claimBehind(answers, other.step);
     }
     if (this.lines.size === 0) return;
-    yield* this.hasFile(inner) ? this.inner.visit(inner, this.lines) : this.findAgain(inner.reading);
+    yield* this.tools.budget.lookDeeper(() =>
+      this.hasFile(inner) ? this.inner.visit(inner, this.lines) : this.findAgain(inner.reading),
+    );
   }
 
   private *claimBehind(answers: ConditionAnswers, step: Step): Generator<void, OtherStretch> {
@@ -217,9 +230,8 @@ class FileSearch {
     const canBeMore = claims.isForMore && this.left !== null && this.left.size > 0;
     if (places.length > 0 && !canBeMore) return;
     const found = this.inner.conditionsIn(stretch);
-    this.inner.pace.count(known.length + found.length);
-    if (this.inner.pace.isDue()) yield;
+    yield* this.inner.pause(known.length + found.length);
     const { within, all } = withRegions(known, found);
-    yield* this.lookBelow(stretch, this.way.takesAny ? all : within, all);
+    yield* this.tools.budget.lookDeeper(() => this.lookBelow(stretch, this.way.takesAny ? all : within, all));
   }
 }
