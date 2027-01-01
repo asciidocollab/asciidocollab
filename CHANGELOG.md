@@ -31,7 +31,9 @@ takes at most 60 refused requests of one person a minute, and the API's log says
 the API and of Caddy no longer show what somebody searched for.
 
 The web API refuses a request that changes something when a browser opens it as a page, as it does for the form of a web
-page (`Sec-Fetch-Mode: navigate`). The app sends none, and programs that are no browser are not affected.
+page (`Sec-Fetch-Mode: navigate`). The app sends none, and programs that are no browser are not affected. A request that
+is refused because of the page it comes from no longer counts for the limits of an address, and neither does one that
+another website loads as an image or from a script.
 
 The access token of a git import that failed is deleted at once, and the project it was for seven days later. This also
 removes what earlier failed imports left behind; [the number of days can be changed](CONFIGURATION.md#cleaning-up-old-records).

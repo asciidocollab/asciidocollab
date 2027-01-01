@@ -6,6 +6,7 @@ import { exchangeCodeForToken } from '../../lib/git-oauth';
 import { redeemOAuthBrowserBinding } from '../../lib/git-oauth-browser-binding';
 import { readOAuthState } from '../../lib/git-oauth-state';
 import { whatBecameOfConnect } from '../../lib/lost-connect-answer';
+import { refuseUnseenLoad } from '../../plugins/refuse-embedded-load';
 
 /** Query parameters `GET /api/git/oauth/:provider/callback` accepts. */
 interface GitOAuthCallbackQuery {
@@ -88,6 +89,7 @@ export async function gitOAuthCallbackRoutes(app: FastifyInstance): Promise<void
   app.get<{ Params: { provider: string }; Querystring: GitOAuthCallbackQuery }>(
     '/api/git/oauth/:provider/callback',
     {
+      onRequest: refuseUnseenLoad,
       config: {
         rateLimit: {
           max: app.config.git.rateLimitMax,
