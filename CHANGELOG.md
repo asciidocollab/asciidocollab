@@ -156,3 +156,5 @@ The preview differs from that of an older source build:
 - After a lost connection the editor loads changed files by itself and keeps showing the older ones until then. A file
   that does not arrive within 20 seconds no longer holds up the export, nor do many of them one after another; the
   export names them. So does the dialog that renames a symbol.
+- *Next* and *Previous* in the Review tab pass over a suggestion that is just being accepted or rejected, and go on to
+  the next file when the one they opened has nothing left.

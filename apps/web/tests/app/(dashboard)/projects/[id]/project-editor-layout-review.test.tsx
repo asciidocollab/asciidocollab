@@ -718,6 +718,25 @@ describe('ProjectEditorLayout — text agents changed', () => {
   });
 });
 
+/** Has the open file list these, each in its place; an id with an `s` is a suggestion. */
+const inFile = (...ids: string[]) => {
+  mockThreads = ids.map((id) => (id.startsWith('s') ? { root: { id, resolvedAt: null, suggestion: suggestionDto({ id }) } } : thread(id)));
+  mockRanges = ids.map((id) => ({ id, from: 0, to: 2 }));
+};
+/** Presses a decision on `s1` in the text, whose answer the test holds back. */
+const decide = (decision: 'accept' | 'reject') => {
+  const held = Promise.withResolvers<unknown>();
+  const fetchMock = jest.fn();
+  fetchMock.mockImplementation((url: string) => (url.includes('/suggestions/') ? held.promise : Promise.reject(new Error('not asked for'))));
+  globalThis.fetch = fetchMock;
+  fireEvent.click(screen.getByRole('button', { name: `${decision} in text` }));
+  return held;
+};
+const press = (name: string) => act(async () => {
+  fireEvent.click(screen.getByRole('button', { name }));
+});
+const acceptedAnswer = answer({ accepted: [{ id: 's1', fileId: 'f1', range: 'r', text: 'n', replaced: 'o' }], acceptedFiles: [], outdated: [], skipped: [] });
+
 describe('ProjectEditorLayout — suggested changes', () => {
   beforeEach(() => {
     mockThreads = [thread('t1'), { root: { id: 's1', resolvedAt: null, suggestion: suggestionDto() } }];
@@ -751,6 +770,59 @@ describe('ProjectEditorLayout — suggested changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'reject in text' }));
     expect(await screen.findByText('1 suggestion rejected.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/suggestions/'))).toHaveLength(2);
+  });
+
+  describe('while a decision is on its way', () => {
+    const MOMENTS = ['before the answer', 'after it, before the list is read again'];
+    test.each(MOMENTS)('Next goes on into the next file %s, not to the accepted one listed last', async (when) => {
+      mockNextFile.mockResolvedValue({ id: 'f2', name: 'other.adoc', path: '/other.adoc' });
+      inFile('t1', 's1', 't2');
+      const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+      openCommentsPanel();
+      await press('next thread');
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 's1');
+      const held = decide('accept');
+      // The accepted text arrives first: its passage is gone, so it moves to the end of the list.
+      inFile('t1', 't2', 's1');
+      mockRanges = mockRanges.filter(({ id }) => id !== 's1');
+      mockAnchorStates = new Map([['s1', 'detached']]);
+      rerender(<ProjectEditorLayout {...defaultProps} />);
+      if (when !== 'before the answer') await act(async () => held.resolve(acceptedAnswer));
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't2');
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't2');
+      expect(mockSelectFile).toHaveBeenCalledWith('f2', 'other.adoc', '/other.adoc', 'file');
+    });
+
+    test.each([
+      'accept', 'reject',
+    ] as const)('Previous and Next pass over the one of a held %s, also when they start again in the only file', async (decision) => {
+      inFile('t1', 's1', 't2');
+      render(<ProjectEditorLayout {...defaultProps} />);
+      openCommentsPanel();
+      await press('previous thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't2');
+      decide(decision);
+      await press('previous thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't1');
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't2');
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 't1');
+    });
+
+    test('the steps reach it again once the decision failed', async () => {
+      inFile('t1', 's1', 't2');
+      render(<ProjectEditorLayout {...defaultProps} />);
+      openCommentsPanel();
+      await press('next thread');
+      const held = decide('accept');
+      await act(async () => held.reject(new Error('offline')));
+      await press('next thread');
+      expect(panel()).toHaveAttribute('data-active-thread', 's1');
+    });
   });
 
   test('opens the rail’s composer for a change to the passage, and not for viewers', () => {

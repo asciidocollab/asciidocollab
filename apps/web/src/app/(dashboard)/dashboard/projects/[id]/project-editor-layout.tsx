@@ -326,11 +326,12 @@ export function ProjectEditorLayout({
     () => sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
     [reviewItems.threads, reviewItems.ranges],
   );
-  // Those of them Previous and Next stop at.
+  // Those of them Previous and Next stop at. One being decided is listed until the answer is in and the list read again.
+  const { decidedIds } = suggestionDecisions;
   const threadIdsInOrder = useMemo(() => {
     const counted = new Set(reviewItems.threads.filter(({ root }) => matchesReviewFilter(root, reviewFilter, userId)).map(({ root }) => root.id));
-    return allThreadIds.filter((id) => counted.has(id));
-  }, [allThreadIds, reviewItems.threads, reviewFilter, userId]);
+    return allThreadIds.filter((id) => counted.has(id) && !decidedIds.has(id));
+  }, [allThreadIds, reviewItems.threads, reviewFilter, userId, decidedIds]);
   // The filter takes cards out of the panel, and a half-written reply would go with its card.
   const changeReviewFilter = useCallback((next: ReviewFilter) => {
     const writing = new Set(threadsWithUnsentText());
@@ -441,6 +442,7 @@ export function ProjectEditorLayout({
     userId,
     allThreadIds,
     threadIds: threadIdsInOrder,
+    decidedIds,
     status: withoutSession ? 'failed' : settledStatus,
     selected: selectedThread,
     passage: pendingAnchor,
