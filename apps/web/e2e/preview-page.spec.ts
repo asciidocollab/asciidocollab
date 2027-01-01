@@ -3,7 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, editorContent, expandPreview, openFile, openProject, waitCollabSynced } from './helpers/editor';
 import { resetEditorPreferences, setEditorPreferences } from './helpers/editor-preferences';
-import { previewContent, previewFrame, previewScroller, selectPreviewStyle } from './helpers/preview';
+import { distanceFromTop, previewContent, previewFrame, previewScroller, selectPreviewStyle } from './helpers/preview';
 
 /**
  * The HTML preview shows the document on a page of its own, the page that the HTML export writes. What the
@@ -269,7 +269,10 @@ test.describe('the page of the preview', () => {
 
   test('it can be scrolled and clicked after a press in the app that opened a menu', async ({ page }) => {
     await open(page);
-    await editorContent(page).click({ button: 'right' });
+    await editorContent(page).getByText('Take care.').click({ button: 'right' });
+    // The press leads the preview to its line. Chromium ignores the wheel until the preview is there.
+    const pressed = previewContent(page).locator('.admonitionblock').filter({ hasText: 'Take care.' });
+    await expect.poll(async () => Math.abs(await distanceFromTop(pressed))).toBeLessThan(2);
     const box = await page.getByTestId('preview-frame').boundingBox();
     if (box === null) throw new Error('The preview is not on screen.');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
