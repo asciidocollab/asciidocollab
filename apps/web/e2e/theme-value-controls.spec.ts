@@ -134,6 +134,22 @@ test.describe('the controls in the YAML of a theme', () => {
     }
   });
 
+  test('are shown at the line of a search result, whatever view the theme was left in', async ({ page }) => {
+    const cursor = page.getByText(/^Ln \d+, Col \d+$/);
+    await openProject(page, projectId);
+    await page.getByRole('tab', { name: /search/i }).click();
+    const results = page.getByTestId('search-view');
+    await page.getByLabel('Search query').fill('font');
+    await results.getByText('our blue').click();
+    await expect(editorContent(page)).toBeVisible({ timeout: 15_000 });
+    await expect(cursor).toHaveText(/^Ln 7, /);
+
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await results.getByText('bold').click();
+    await expect(editorContent(page)).toBeVisible();
+    await expect(cursor).toHaveText(/^Ln 10, /);
+  });
+
   test('leave a wrong value alone until the member chooses', async ({ page }) => {
     await openThemeToChange(page);
     await change(page, 'Page, size').click();

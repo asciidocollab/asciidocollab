@@ -36,6 +36,7 @@ function editor(): EditorView {
   return view;
 }
 const file = () => editor().state.doc.toString();
+const lineOfCursor = () => editor().state.doc.lineAt(editor().state.selection.main.head).text;
 const size = () => screen.getByRole('spinbutton', { name: 'Text, size' });
 function setSize(text: string) {
   fireEvent.change(size(), { target: { value: text } });
@@ -133,6 +134,41 @@ describe('the two views of a theme', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('a line that is asked for from elsewhere, such as a search result', () => {
+    it('is shown in the YAML when the theme opens', () => {
+      open({ initialLine: 6 });
+      expect(yaml()).not.toHaveClass('hidden');
+      expect(lineOfCursor()).toBe('  h2-font-color: FF0000');
+    });
+
+    it('is shown in the theme that is open, again and again', () => {
+      const { rerender } = render(<ThemeEditor content={THEME} canEdit path="/my-theme.yml" />);
+      const ask = (line: number, nonce: number) => rerender(<ThemeEditor content={THEME} canEdit path="/my-theme.yml" initialLine={line} revealRequest={{ line, nonce }} />);
+      ask(4, 1);
+      expect(yaml()).not.toHaveClass('hidden');
+      expect(lineOfCursor()).toBe('  font-size: 12');
+      show('Design');
+      ask(4, 2);
+      expect(yaml()).not.toHaveClass('hidden');
+      ask(6, 3);
+      expect(lineOfCursor()).toBe('  h2-font-color: FF0000');
+    });
+
+    it('is shown once the text is there', () => {
+      const { rerender } = render(<ThemeEditor content="" canEdit path="/my-theme.yml" connectionState="connecting" initialLine={4} />);
+      const doc = new Doc();
+      doc.getText(COLLAB_YTEXT_KEY).insert(0, THEME);
+      const collab = { doc, awareness: new Awareness(doc), yjsStateId: 'state' };
+      rerender(<ThemeEditor content="" canEdit path="/my-theme.yml" connectionState="synced" initialLine={4} collab={collab} />);
+      expect(lineOfCursor()).toBe('  font-size: 12');
+    });
+
+    it('leaves the view that was chosen when nothing is asked for', () => {
+      open();
+      expect(yaml()).toHaveClass('hidden');
+    });
   });
 
   it('goes from a value in the YAML to its place in Design', () => {
