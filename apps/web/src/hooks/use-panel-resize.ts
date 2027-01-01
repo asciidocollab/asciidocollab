@@ -51,24 +51,31 @@ export function usePanelResize({ initialWidth, min, max, side, storageKey }: Use
     if (storageKey) localStorage.setItem(storageKey, String(value));
   }, [storageKey]);
 
+  // The pointer that drags. Another finger, or a mouse beside it, changes nothing until that one is done.
+  const draggingPointer = useRef<number | null>(null);
+
   const onPointerDown = useCallback((event: React.PointerEvent) => {
     // Another button opens a menu or scrolls, and its end may never arrive here.
-    if (event.button !== 0) return;
+    if (event.button !== 0 || draggingPointer.current !== null) return;
+    draggingPointer.current = event.pointerId;
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = widthReference.current;
     setIsResizing(true);
 
     const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== draggingPointer.current) return;
       if (moveEvent.buttons === 0) {
-        onUp();
+        onUp(moveEvent);
         return;
       }
       const dx = moveEvent.clientX - startX;
       const delta = side === 'end' ? -dx : dx;
       setWidth(clamp(startWidth + delta, min, max));
     };
-    const onUp = () => {
+    const onUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== draggingPointer.current) return;
+      draggingPointer.current = null;
       setIsResizing(false);
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
