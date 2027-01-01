@@ -41,7 +41,10 @@ The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
   the PDF export still obeys it there.
-- The preview no longer freezes on some input.
+- The preview no longer freezes on some input, and the PDF export no longer fails on it.
+- Text that a document repeats has a limit in the preview and the HTML export: the values of attributes, captions, titles
+  in cross references and passthroughs. Where it would make the page several books long, the names of the attributes
+  stand there from then on, and the preview and the export say so.
 - An included file brings exactly its own lines, in the preview and in the PDF. An empty line no longer appears around
   it, so a paragraph, a list or a table goes on through an include, and a listing shows no extra line. **Leave an empty
   line between two includes of chapters:** without one, the title of the second can become part of the text above it.

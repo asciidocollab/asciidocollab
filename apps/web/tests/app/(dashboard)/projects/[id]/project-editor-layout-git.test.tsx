@@ -1,4 +1,5 @@
 import { projectOf } from '../../../../lib/codemirror/helpers/project-of';
+import { TEXT_LEFT_OUT_NOTICE } from '@/workers/render-protocol';
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
@@ -580,6 +581,12 @@ describe('ProjectEditorLayout — export outcomes', () => {
     render(<ProjectEditorLayout {...defaultProps} />);
     expect(screen.getByRole('status')).toHaveTextContent('2 images could not be included');
     expect(screen.getByRole('status')).toHaveTextContent('a.png, b.png');
+  });
+
+  test('says when an HTML export leaves text out', () => {
+    mockHtmlExport = { textLeftOut: true };
+    render(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByRole('status')).toHaveTextContent(`Exported to HTML. ${TEXT_LEFT_OUT_NOTICE}`);
   });
 });
 

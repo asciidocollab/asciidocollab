@@ -32,6 +32,8 @@ export interface PreviewHookDouble {
   mathPresent: boolean;
   /** Whether the latest render carries diagram placeholders to draw. */
   diagramsPresent: boolean;
+  /** Whether the latest render leaves attribute values out. */
+  textLeftOut: boolean;
   /** What the last successful render cost, by stage, or null before one completes. */
   timings: RenderTimings | null;
   /** Whether supervision has given up rebuilding the render engine. */
@@ -68,6 +70,7 @@ export function previewHookResult(overrides: Partial<PreviewHookDouble> = {}): P
     outputRef: previewOutputReference,
     mathPresent: false,
     diagramsPresent: false,
+    textLeftOut: false,
     timings: null,
     engineFailed: false,
     retryEngine: () => {},

@@ -57,7 +57,7 @@ import type { LanguageFn } from 'highlight.js';
 
 // The engine exposes `load` as a module function, not a processor factory, and it resolves a promise.
 // The preview's converter extends the engine's HTML converter, so the stand-in engine supplies one.
-jest.mock('asciidoctor', () => ({ __esModule: true, load: mockLoad, Html5Converter: class {} }));
+jest.mock('asciidoctor', () => ({ __esModule: true, load: mockLoad, Html5Converter: class {}, ...jest.requireActual<object>('../helpers/engine-classes') }));
 
 function makeBlock(options: {
   lineNumber: number | null;
@@ -694,6 +694,14 @@ describe('asciidoc-render.worker', () => {
       '<h1 id="top" data-source-line="2" class="lead">Doc</h1>',
       '<h1 class="sect0">Part</h1>',
     ]);
+  });
+
+  it('hands Asciidoctor neither text nor an attribute with characters that it has for itself', async () => {
+    require('@/workers/asciidoc-render.worker');
+    await sendMessage({ requestId: 1, content: 'a\u{96}b {x}', projectAttributes: { x: 'c\u{97}d@' } });
+    const [text, options] = mockLoad.mock.calls[0];
+    expect(text).toBe('a\u{95}b {x}');
+    expect(options.attributes.x).toBe('c\u{95}d@');
   });
 
   // (l) docTitleLineNum is injected even when the converted HTML starts with a leading newline
@@ -2025,6 +2033,7 @@ describe('asciidoc-render.worker', () => {
 
       const result = postMessageMock.mock.calls[0][0];
       expect(result.mathPresent).toBe(true);
+      expect(result.textLeftOut).toBe(false);
       // The delimiters survive into the output untouched (the client typesets them).
       expect(result.html).toContain(String.raw`\$x^2\$`);
     });

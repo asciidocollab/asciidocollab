@@ -30,6 +30,7 @@ import type {
 } from '../protocol';
 import type { RubyPdfVm } from '../vm/ruby-pdf-vm';
 import { SOURCE_PROVENANCE_PATH } from '../vfs/populate';
+import { PASSTHROUGH_GUARD } from './passthrough-guard';
 import {
   assessDocumentSize,
   DOCUMENT_TOO_LARGE_CODE,
@@ -1180,6 +1181,7 @@ function buildConvertCode(
     "require 'asciidoctor-pdf'",
     READABLE_SHIM,
     FONT_PATH_SHIM,
+    PASSTHROUGH_GUARD,
     SOURCEMAP_SHIM,
     TIMING_SHIM,
     // Extensions load AFTER the shims and BEFORE convert_file: they customise the converter, so the

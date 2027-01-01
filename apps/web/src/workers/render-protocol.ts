@@ -12,6 +12,10 @@
  * would put a browser-only shape somewhere the domain can see.
  */
 
+/** What the user reads above a page, or after an export, that leaves text out. */
+export const TEXT_LEFT_OUT_NOTICE =
+  'The attribute values and other repeated text in this document are too long to show them all. Further down, the page shows the names of attributes instead.';
+
 /**
  * Prefix of the ids the worker invents for blocks the author gave none, as `__src_<context>_<line>`.
  */
@@ -192,6 +196,8 @@ export interface RenderResult {
    * thread's lazy import of the on-screen diagram engines. Absent/`false` ⇒ no engine import.
    */
   diagramsPresent?: boolean;
+  /** True when values of attributes and other repeated text would make the page too long, so that the page leaves some out. */
+  textLeftOut?: boolean;
   /**
    * The document header as Asciidoctor resolved it, for consumers that render OUTSIDE the app's own
    * chrome. Embedded output carries the title (via `showtitle`) but never the author/revision line,

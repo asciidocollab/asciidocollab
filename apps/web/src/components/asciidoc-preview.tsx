@@ -19,7 +19,7 @@ import { PdfDiagnostics } from '@/components/pdf-diagnostics';
 import type { RenderDiagnostic, DiagnosticCode } from '@asciidocollab/asciidoc-pdf';
 import type { DiagramWarning } from '@/components/diagrams/render-diagrams';
 import { RenderStatsOverlay, type RenderStatRow } from '@/components/preview/render-stats-overlay';
-import type { RenderPlace, RenderTimings } from '@/workers/render-protocol';
+import { TEXT_LEFT_OUT_NOTICE, type RenderPlace, type RenderTimings } from '@/workers/render-protocol';
 import { PreviewStyleControl, type PreviewStyleValue } from '@/components/preview-style-control';
 import { PreviewModeToggle, type PreviewMode } from '@/components/preview-mode-toggle';
 import { PreviewZoomControl, usePreviewZoom } from '@/components/preview-zoom-control';
@@ -318,6 +318,7 @@ export function AsciiDocPreview({
     outputRef,
     mathPresent,
     diagramsPresent,
+    textLeftOut,
     timings,
     engineFailed,
     retryEngine,
@@ -660,6 +661,16 @@ export function AsciiDocPreview({
           className="px-3 py-1 text-xs border-b shrink-0 text-[hsl(var(--warning))] bg-[hsl(var(--warning-bg))] border-[hsl(var(--warning-border))]"
         >
           This file isn&apos;t part of the main document; it&apos;s previewed on its own.
+        </div>
+      )}
+
+      {textLeftOut && (
+        <div
+          role="status"
+          data-testid="text-left-out-notice"
+          className="px-3 py-1 text-xs border-b shrink-0 text-[hsl(var(--warning))] bg-[hsl(var(--warning-bg))] border-[hsl(var(--warning-border))]"
+        >
+          {TEXT_LEFT_OUT_NOTICE}
         </div>
       )}
 
