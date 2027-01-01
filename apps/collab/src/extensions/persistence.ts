@@ -63,6 +63,12 @@ const WRITE_WAIT_MS = 2000;
 /** How long a write of a file that waits already waits for the rename, in ms: it was given its time, and is tried again soon. */
 const NEXT_WRITE_WAIT_MS = 250;
 
+/**
+ * How long the save of a state waits for a change of its document, in ms, before it goes ahead. It does not move
+ * with the file, so only a deletion is worth the wait, and an API request may save several times.
+ */
+const STATE_WAIT_MS = 250;
+
 /** Why a save fails whose document or file was deleted. */
 const SAVED_DOCUMENT_GONE = 'The saved document has no file';
 
@@ -120,9 +126,11 @@ interface LeftBehind {
  * not where the database has it: it may be on its way back from a rename that failed.
  *
  * A file or project can be deleted while its text is being written. The deletion removes the records first
- * and what is on disk after, so every write looks at the records once it is made. When they are gone it
- * counts as not made, and what it left is removed a while later, if the records are still gone then. Only
- * records that are truly gone count: a database that does not answer never costs anyone their text.
+ * and what is on disk after, and waits for a write that keeps the document in its place, so it removes what that
+ * wrote. A write the database did not keep there may come after it. So every write looks at the records once it is
+ * made. When they are gone it counts as not made, and what it left is removed a while later, if the records are
+ * still gone then; a server that stops before that leaves it. Only records that are truly gone count: a
+ * database that does not answer never costs anyone their text.
  */
 export class PersistenceExtension implements HeldWritebacks, FileTexts {
   private readonly held = new Map<string, WaitsFor>();
@@ -365,11 +373,28 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     if (fileMovedOn(copy, inFile)) takeInFile(copy, inFile);
   }
 
-  /** Saves a document's state. Returns false when the document is gone. */
+  /**
+   * Saves a document's state while nothing can delete the document, so that a deletion removes what this wrote.
+   * When the database does not keep it there, the state is saved all the same: it is the only copy of the text.
+   *
+   * @returns False when the document is gone; then nothing was written, unless the database was no help.
+   */
   private async saveState(projectId: ProjectId, yjsStateId: YjsStateId, document: Y.Doc): Promise<boolean> {
-    return this.writeUnlessGone({ projectId, yjsStateId, isState: true }, () =>
-      this.yjsStateStore.save(projectId, yjsStateId, Buffer.from(Y.encodeStateAsUpdate(document))),
-    );
+    const left: LeftBehind = { projectId, yjsStateId };
+    let saving: Promise<void> | undefined;
+    const save = (): Promise<void> => {
+      left.isState = true;
+      saving ??= this.yjsStateStore.save(projectId, yjsStateId, Buffer.from(Y.encodeStateAsUpdate(document)));
+      return saving;
+    };
+    return this.writeUnlessGone(left, async () => {
+      try {
+        await this.inPlace(yjsStateId, save, STATE_WAIT_MS);
+      } catch (error) {
+        if (!saving) logger.warn({ err: error, yjsStateId: yjsStateId.value }, 'The database did not keep a document while its state is saved; saving it');
+        await save();
+      }
+    });
   }
 
   /**

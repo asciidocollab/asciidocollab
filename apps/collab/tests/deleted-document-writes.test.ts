@@ -13,6 +13,7 @@ jest.unstable_mockModule('pino', () => ({
 }));
 
 const { FilePath } = await import('@asciidocollab/domain');
+const { DatabaseContentionError } = await import('@asciidocollab/infrastructure');
 const { persistedDocumentFixture } = await import('./helpers/persisted-document');
 
 const TEXT = '= Guide\n\nTyped by a person\n';
@@ -500,6 +501,99 @@ describe('a document deleted while it is being written', () => {
     await aMoment();
 
     expect(await fixture.fileText(PATH)).toBe(TEXT);
+  });
+});
+
+describe('the save of a live state', () => {
+  let fixture: Fixture;
+  /** What the save was given to do, and whether its document was kept there at that moment. */
+  let savedWhileKept: boolean[];
+  const store = () => fixture.persistence.onStoreDocument({ documentName: fixture.roomName, document: typedDocument() });
+
+  beforeEach(async () => {
+    fakeLongWaits();
+    mockLines.length = 0;
+    fixture = await persistedDocumentFixture();
+    savedWhileKept = [];
+    let isKept = false;
+    const keep = fixture.fileNodeRepository.whileInPlace;
+    fixture.fileNodeRepository.whileInPlace = (id, work, waitMs) =>
+      keep(id, async (path) => {
+        isKept = true;
+        try {
+          return await work(path);
+        } finally {
+          isKept = false;
+        }
+      }, waitMs);
+    const save = fixture.yjsStateStore.save.bind(fixture.yjsStateStore);
+    fixture.yjsStateStore.save = async (...state) => {
+      savedWhileKept.push(isKept);
+      await save(...state);
+    };
+  });
+
+  afterEach(async () => {
+    jest.useRealTimers();
+    await fixture.cleanup();
+  });
+
+  it('keeps the document in its place, so that a deletion waits for it', async () => {
+    await store();
+    expect(savedWhileKept.length).toBeGreaterThan(0);
+    expect(savedWhileKept).not.toContain(false);
+  });
+
+  it('writes nothing once the document is gone, and leaves nothing to look for', async () => {
+    const { findById } = fixture.fileNodeRepository;
+    fixture.fileNodeRepository.findById = async (id) => {
+      const found = await findById(id);
+      fixture.fileNodeRepository.findById = findById;
+      await fixture.deleteDocument();
+      return found;
+    };
+
+    await store();
+
+    expect(savedWhileKept).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('goes ahead when a change of the document takes too long, and says so', async () => {
+    const waits: (number | undefined)[] = [];
+    fixture.fileNodeRepository.whileInPlace = async (_id, _work, waitMs) => {
+      waits.push(waitMs);
+      throw new DatabaseContentionError();
+    };
+
+    await store();
+
+    expect(savedWhileKept).toEqual([false]);
+    expect(await fixture.persistedText()).toBe(TEXT);
+    expect(waits[0]).toBe(250);
+    expect(mockLines.join('')).toContain('saving it');
+  });
+
+  it('is made once when only its confirmation is lost', async () => {
+    const { whileInPlace } = fixture.fileNodeRepository;
+    fixture.fileNodeRepository.whileInPlace = async (...kept) => {
+      fixture.fileNodeRepository.whileInPlace = whileInPlace;
+      await whileInPlace(...kept);
+      throw new Error('the connection is lost');
+    };
+
+    await store();
+
+    expect(await fixture.persistedText()).toBe(TEXT);
+    // Once for the text, and once more because the document remembers its file by then.
+    expect(savedWhileKept).toEqual([true, true]);
+  });
+
+  it('fails when the disk does, and is not tried twice', async () => {
+    const save = jest.fn(async () => { throw new Error('the disk is full'); });
+    fixture.yjsStateStore.save = save;
+    await expect(store()).rejects.toThrow('the disk is full');
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });
 

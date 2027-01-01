@@ -92,8 +92,9 @@ export async function sharedProject() {
   await members.addMember(new ProjectMember(projectId, actorId, Role.create('owner')));
   await nodes.save(new FileNode(rootId, projectId, null, 'root', FileNodeType.create('folder'), FilePath.create('/')));
 
+  const collabStates = new FilesystemYjsStateStore(storageRoot);
   const persistence = new PersistenceExtension(
-    new FilesystemYjsStateStore(storageRoot),
+    collabStates,
     new FilesystemProjectFileStore(storageRoot),
     new PrismaDocumentRepository(collabDatabase),
     new PrismaFileNodeRepository(collabDatabase),
@@ -150,6 +151,29 @@ export async function sharedProject() {
       const creating = new CreateFileUseCase(members, nodes, documents, new PrismaAssetRepository(apiDatabase), files, auditLog);
       const created = unwrap(await creating.execute(actorId, projectId, parentId, name, MimeType.create('text/asciidoc'), Buffer.from(text, 'utf8')));
       return created.fileNodeId;
+    },
+    /**
+     * Has something happen while the collaboration server saves a live state: it begins right before the bytes
+     * land, and they wait until it is over, or for a while when it waits for them in turn.
+     *
+     * @returns What happened, once a state was saved.
+     */
+    whileStateIsSaved<T>(happen: () => Promise<T>): Promise<T> {
+      const happened = Promise.withResolvers<T>();
+      const save = collabStates.save.bind(collabStates);
+      collabStates.save = async (...state) => {
+        collabStates.save = save;
+        const happening = happen();
+        happening.then(happened.resolve, happened.reject);
+        await Promise.race([happening, new Promise((resolve) => setTimeout(resolve, 300))]);
+        await save(...state);
+      };
+      return happened.promise;
+    },
+    /** The saved live states on disk, by id. */
+    async savedStates(): Promise<string[]> {
+      const entries = await readdir(path.join(storageRoot, projectId.value, '.collab'), { withFileTypes: true }).catch(() => []);
+      return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
     },
     /** Renames as the API does; `fileStore` replaces its way to the disk. */
     async rename(id: FileNodeId, name: string, fileStore: ProjectFileStore = files) {

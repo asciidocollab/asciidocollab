@@ -81,8 +81,9 @@ knows is not there: a rename the database lost has its files put back within thr
 anew.
 
 **Deleted files and projects:** the API deletes the records and takes away what is on disk. A deletion waits for a write
-into its file, but not for one of the Yjs state, or of a file the database lost hold of. Every write in
-`persistence.ts` therefore looks at the records once it is made; send a new write through `writeUnlessGone`. When its
+of the file or of the Yjs state that holds the node's row (`whileInPlace`), and removes what it wrote. It does not wait
+for one the database lost hold of, or did not get to in time. Every write in `persistence.ts` therefore looks at the
+records once it is made, and only such a write leaves something to remove later, which a restart forgets; send a new write through `writeUnlessGone`. When its
 document is gone it counts as not made, and nothing is removed at once: 30 seconds later the records are read afresh and
 only what that write left goes, if it is still unrecorded (`removeIfGone`; never a whole folder with its contents), because creating a file puts its bytes in place before its record,
 and the demo project is rebuilt under the same ids. A removal that keeps failing is given up after a fixed number of

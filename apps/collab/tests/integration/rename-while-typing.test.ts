@@ -128,6 +128,19 @@ describe('a text somebody types in while its file changes its place', () => {
     }
   });
 
+  it('leaves no live state behind when a file, or the folder it is in, is deleted while its state is saved', async () => {
+    const folder = await project.addFolder(project.rootId, '/doomed');
+    const file = await project.addFile(folder, '/doomed/inside.adoc', TITLE);
+    const single = await project.addFile(project.rootId, '/alone.adoc', TITLE);
+    for (const [doomed, typed] of [[folder, file], [single.id, single]] as const) {
+      const deleted = project.whileStateIsSaved(() => project.remove(doomed));
+      const stop = await project.type(typed);
+      await deleted;
+      await stop();
+      expect(await project.savedStates()).toEqual([]);
+    }
+  });
+
   it('keeps every word when a file and the folder it is in are renamed at once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const outer = await project.addFolder(project.rootId, `/outer${round}`);

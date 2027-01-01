@@ -39,6 +39,9 @@ file only from where it found it.
 
 When somebody deletes a file, everyone who has it open is told at once, can no longer type in it, and can copy its text.
 
+The text of a file or project that is deleted while it is being saved no longer stays on the server. It still can when
+the collaboration server gets no answer from the database at that moment and is stopped within half a minute.
+
 The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;

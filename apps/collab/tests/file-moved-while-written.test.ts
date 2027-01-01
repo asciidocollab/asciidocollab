@@ -22,9 +22,11 @@ type Fixture = Awaited<ReturnType<typeof persistedDocumentFixture>>;
 describe('a write the database does not keep in its place', () => {
   let fixture: Fixture;
   let document: Y.Doc;
+  let keepInPlace: Fixture['fileNodeRepository']['whileInPlace'];
 
   beforeEach(async () => {
     fixture = await persistedDocumentFixture();
+    keepInPlace = fixture.fileNodeRepository.whileInPlace;
     await fixture.fileStore.write(fixture.projectId, OLD, Buffer.from(TEXT, 'utf8'));
     document = new Y.Doc();
     await fixture.persistence.onLoadDocument({ documentName: fixture.roomName, document });
@@ -42,9 +44,15 @@ describe('a write the database does not keep in its place', () => {
   };
   const isWaiting = () => fixture.persistence.isHeld(fixture.roomName);
 
-  /** The database keeps files in place again from the second write on; the first runs `keep` instead. */
-  const loseFirst = (keep: Fixture['fileNodeRepository']['whileInPlace']) => {
+  /** The database does not keep the file in place at the next write, which runs `keep` instead. */
+  const loseNext = (keep: Fixture['fileNodeRepository']['whileInPlace']) => {
     jest.spyOn(fixture.fileNodeRepository, 'whileInPlace').mockImplementationOnce(keep);
+  };
+
+  /** The same for the next store, which keeps the document once to save its state before it gets to the file. */
+  const loseFirst = (keep: Fixture['fileNodeRepository']['whileInPlace']) => {
+    loseNext(keepInPlace);
+    loseNext(keep);
   };
 
   /** The next write goes to the old path although a rename goes through first, as when the database let go of the file. */
@@ -277,8 +285,9 @@ describe('a write the database does not keep in its place', () => {
     await typed('two');
     await fixture.persistence.writeSaved(fixture.roomName, document, Buffer.from(TEXT, 'utf8'));
 
-    expect(waits[0]).toBe(2000);
-    expect(new Set(waits.slice(1))).toEqual(new Set([250]));
+    // Of all the files and states only the first file is waited for that long.
+    expect(waits.filter((waitMs) => waitMs !== 250)).toEqual([2000]);
+    expect(waits.length).toBeGreaterThan(5);
     keep.mockRestore();
   });
 
@@ -332,7 +341,7 @@ describe('a write the database does not keep in its place', () => {
   });
 
   it('has a save handed over by the API wait like any other', async () => {
-    loseFirst(async () => {
+    loseNext(async () => {
       throw new Error('connection lost');
     });
     document.getText('codemirror').insert(0, 'x');
