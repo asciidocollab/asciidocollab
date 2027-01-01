@@ -7,6 +7,7 @@ import type { FileNode } from '../../entities/file-node';
 import type { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import type { AgentChangeMarkerRepository } from '../../ports/agent/agent-change-marker.repository';
 import type { AgentClientRepository } from '../../ports/agent/agent-client.repository';
+import type { ProjectEventPublisher } from '../../ports/events/project-event-publisher';
 import type { Logger } from '../../ports/observability/logger';
 import type { AnchoredEditOutcome, FollowingRange } from '../../ports/storage/collaborative-document-service';
 import type { Clock } from '../../ports/time/clock';
@@ -22,6 +23,8 @@ import { agentAuditOrigin } from './agent-review-support';
 export interface AgentEditSettlement {
   /** The marks on changed text. */
   readonly markers: Pick<AgentChangeMarkerRepository, 'saveAll'>;
+  /** Tells everyone with the file open that its marks can be read. */
+  readonly events: ProjectEventPublisher;
   /** Where the change is recorded. */
   readonly auditLog: Pick<AuditLogRepository, 'save'>;
   /** When it landed. */
@@ -99,13 +102,14 @@ export function agentEditRecord({ grant, agentName, file, landed, approval, cont
 
 /**
  * Marks the text an agent changed and records the change. The text is in the document already, so a mark
- * or record that fails is logged and nothing more. A change whose answer was lost is recorded as such.
+ * or record that fails is logged and nothing more. People may have been told of the new text before its
+ * marks were stored, so they are told of the marks too. A change whose answer was lost is recorded as such.
  *
  * @param dependencies - The marks, the audit log and the clock.
  * @param edit - What changed, by whom.
  */
 export async function settleAgentEdit(dependencies: AgentEditSettlement, edit: LandedEdit): Promise<void> {
-  const { markers, auditLog, clock, logger } = dependencies;
+  const { markers, events, auditLog, clock, logger } = dependencies;
   const { grant, agentName, file, document, landed } = edit;
   const appliedAt = clock.now();
   try {
@@ -120,7 +124,10 @@ export async function settleAgentEdit(dependencies: AgentEditSettlement, edit: L
         appliedAt,
       }),
     );
-    if (marks.length > 0) await markers.saveAll(marks);
+    if (marks.length > 0) {
+      await markers.saveAll(marks);
+      events.publish(file.projectId, { type: 'agent-edit-marked', fileNodeId: file.id.value });
+    }
   } catch (error) {
     logger?.warn('could not mark the text an agent changed', { error, fileNodeId: file.id.value });
   }

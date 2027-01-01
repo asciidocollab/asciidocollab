@@ -58,6 +58,7 @@ export function toDomainEvent(event: ProjectBusEvent): ProjectEvent | null {
     case 'agent-policy-changed':
     case 'agents-changed':
     case 'agent-file-changed':
+    case 'agent-edit-marked':
     case 'members-changed': {
       return event;
     }

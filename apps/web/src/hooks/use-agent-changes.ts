@@ -80,11 +80,13 @@ export function useAgentChanges(projectId: string, fileNodeId: string | null, yd
   }, [projectId, fileNodeId, ydoc]);
 
   const reload = useCallback(() => load.current(), []);
+  const reloadIfOpen = (event: { fileNodeId: string }) => {
+    if (event.fileNodeId === fileNodeId) reload();
+  };
   useFileTreeEvents(projectId, {
-    // Saving follows every edit of the live text, an agent's included.
-    onContentChanged: (event) => {
-      if (event.fileNodeId === fileNodeId) reload();
-    },
+    onContentChanged: reloadIfOpen,
+    // The new text can be announced before its mark is stored, so the mark is announced as well.
+    onAgentEditMarked: reloadIfOpen,
     onAgentWorkChanged: reload,
     onAgentsChanged: reload,
     onConnected: reload,

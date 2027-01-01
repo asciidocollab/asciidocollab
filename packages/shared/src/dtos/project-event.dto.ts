@@ -131,6 +131,17 @@ export interface AgentFileWriteEventDto {
 }
 
 /**
+ * Emitted via SSE once the marks on text that an agent changed in a file are stored; an editor with the
+ * file open reads them. The `content-changed` event of the same edit can come before that.
+ */
+export interface AgentEditMarkedEventDto {
+  /** Discriminator identifying this as new marks on an agent's edit. */
+  type: 'agent-edit-marked';
+  /** The file. */
+  fileNodeId: string;
+}
+
+/**
  * Emitted via SSE when someone left the project or was removed from it. It names nobody; a removed
  * member's own stream ends.
  */
@@ -163,4 +174,5 @@ export type ProjectEventDto =
   | AgentPolicyChangedEventDto
   | AgentsChangedEventDto
   | AgentFileWriteEventDto
+  | AgentEditMarkedEventDto
   | MembersChangedEventDto;

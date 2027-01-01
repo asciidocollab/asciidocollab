@@ -81,6 +81,12 @@ export type ProjectEvent =
       readonly approved: boolean;
     }
   | {
+      /** The marks on text that an agent changed in a file are stored; before this a reader may miss them. */
+      readonly type: 'agent-edit-marked';
+      /** The file. */
+      readonly fileNodeId: string;
+    }
+  | {
       /** Someone left the project or was removed from it; whoever listens there checks it still may. */
       readonly type: 'members-changed';
     };

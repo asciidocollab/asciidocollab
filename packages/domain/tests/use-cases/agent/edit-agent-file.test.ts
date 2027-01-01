@@ -139,6 +139,28 @@ describe('EditAgentFile', () => {
     });
   });
 
+  it('tells the people with the file open once the mark can be read', async () => {
+    const world = await chapterWorld();
+    const document = await world.documents.findByFileNodeId(world.file);
+    if (document === null) throw new Error('no document');
+    // A page that hears of the new text at once asks before the mark is stored, and nothing else makes it ask again.
+    const readByThePage: number[] = [];
+    const store = world.markers.saveAll.bind(world.markers);
+    world.markers.saveAll = async (marks) => {
+      const early = await world.markers.listForDocument(document.id, 10);
+      readByThePage.push(early.length);
+      await store(marks);
+    };
+    world.events.publish = async (_projectId, event) => {
+      if (event.type !== 'agent-edit-marked' || event.fileNodeId !== world.file.value) return;
+      const now = await world.markers.listForDocument(document.id, 10);
+      readByThePage.push(now.length);
+    };
+
+    await world.edit([OLD]);
+    expect(readByThePage).toEqual([0, 1]);
+  });
+
   it('neither marks nor counts a change whose text was there already', async () => {
     const world = await chapterWorld();
     const same = { ...LAST, replacement: LAST.expected };
@@ -154,6 +176,7 @@ describe('EditAgentFile', () => {
     await world.edit([{ ...LAST, replacement: LAST.expected }]);
     const document = await world.documents.findByFileNodeId(world.file);
     expect(document === null ? [] : await world.markers.listForDocument(document.id, 10)).toEqual([]);
+    expect(world.events.published.map(({ event }) => event.type)).not.toContain('agent-edit-marked');
     const entry = await editRecord(world);
     expect(entry?.metadata).toMatchObject({ changes: 0, outcome: 'unchanged' });
   });
@@ -166,6 +189,7 @@ describe('EditAgentFile', () => {
     const result = await world.edit([OLD]);
     expect(result).toMatchObject({ success: true, value: { kind: 'applied', applied: [0] } });
     expect(await actions(world)).toContain(AUDIT_AGENT_EDITED);
+    expect(world.events.published.map(({ event }) => event.type)).not.toContain('agent-edit-marked');
   });
 
   it('refuses a change without the version it was made against, before any work', async () => {
