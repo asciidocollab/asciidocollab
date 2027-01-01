@@ -1,7 +1,9 @@
 // ResetPasswordForm component tests.
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ResetPasswordForm } from '@/app/(auth)/reset-password/reset-password-form';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 import type { PasswordPolicyDto } from '@asciidocollab/shared';
 
 const defaultPolicy: PasswordPolicyDto = {
@@ -92,6 +94,24 @@ describe('ResetPasswordForm', () => {
     });
   });
 
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    const push = jest.fn(go);
+    jest.spyOn(require('next/navigation'), 'useRouter').mockReturnValue({ push });
+    authApi.resetPassword.mockResolvedValue({ message: 'ok' });
+    render(<Page><ResetPasswordForm token="tok" passwordPolicy={defaultPolicy} /></Page>);
+    fillValidForm();
+    fireEvent.submit(screen.getByRole('form'));
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Resetting…');
+    expect(labels().filter((label) => label !== 'Resetting…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Reset password');
+  });
+
   test('shows the API error message on an ApiError', async () => {
     authApi.resetPassword.mockRejectedValue(new ApiError(400, 'INVALID_TOKEN', 'Token expired'));
     render(<ResetPasswordForm token="tok" passwordPolicy={defaultPolicy} />);
@@ -106,6 +126,19 @@ describe('ResetPasswordForm', () => {
     fillValidForm();
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() => expect(screen.getByText(/password reset failed\. please request a new link/i)).toBeInTheDocument());
+  });
+
+  test('shows a failure together with a button that can be pressed again', async () => {
+    authApi.resetPassword.mockRejectedValue(new Error('network down'));
+    render(<ResetPasswordForm token="tok" passwordPolicy={defaultPolicy} />);
+    fillValidForm();
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Reset password' });
+
+    expect(labels()).toEqual(['Reset password']);
   });
 
   test('shows the pending label while the request is in flight', () => {

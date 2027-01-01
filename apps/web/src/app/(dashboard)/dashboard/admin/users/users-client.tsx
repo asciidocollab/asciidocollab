@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { UserMinus } from "lucide-react";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { Button } from "@/components/ui/button";
@@ -26,41 +26,43 @@ export function UsersClient() {
   text: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
   const [openRegistration, setOpenRegistration] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     adminApi.getAdminUsers().then((d) => setUsers(d.users)).catch(() => {});
     adminApi.getAdminSettings().then((s) => setOpenRegistration(s.openRegistration)).catch(() => {});
   }, []);
 
-  function handleInvite(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleInvite(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setInviteMessage(null);
-    startTransition(async () => {
-      try {
-        await adminApi.inviteUser(inviteEmail);
-        setInviteMessage({ type: "success", text: `Invitation sent to ${inviteEmail}` });
-        setInviteEmail("");
-      } catch (error) {
-        const code = error instanceof ApiError ? error.code : "UNKNOWN";
-        let text = "Failed to send invitation.";
-        if (code === "DUPLICATE_EMAIL") text = "Email already registered.";
-        else if (code === "INVITATION_ALREADY_PENDING") text = "Pending invitation exists.";
-        else if (error instanceof ApiError) text = error.message;
-        setInviteMessage({ type: "error", text });
-      }
-    });
+    setIsSaving(true);
+    try {
+      await adminApi.inviteUser(inviteEmail);
+      setInviteMessage({ type: "success", text: `Invitation sent to ${inviteEmail}` });
+      setInviteEmail("");
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : "UNKNOWN";
+      let text = "Failed to send invitation.";
+      if (code === "DUPLICATE_EMAIL") text = "Email already registered.";
+      else if (code === "INVITATION_ALREADY_PENDING") text = "Pending invitation exists.";
+      else if (error instanceof ApiError) text = error.message;
+      setInviteMessage({ type: "error", text });
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function toggleAdmin(user: AdminUser) {
-    startTransition(async () => {
-      try {
-        await adminApi.setAdminStatus(user.id, !user.isAdmin);
-        setUsers((previous) => previous.map((u) => u.id === user.id ? { ...u, isAdmin: !u.isAdmin } : u));
-      } catch (error) {
-        alert(error instanceof ApiError ? error.message : "Failed to update admin status");
-      }
-    });
+  async function toggleAdmin(user: AdminUser) {
+    setIsSaving(true);
+    try {
+      await adminApi.setAdminStatus(user.id, !user.isAdmin);
+      setUsers((previous) => previous.map((u) => u.id === user.id ? { ...u, isAdmin: !u.isAdmin } : u));
+    } catch (error) {
+      alert(error instanceof ApiError ? error.message : "Failed to update admin status");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   async function openRemoveDialog(user: AdminUser) {
@@ -69,24 +71,25 @@ export function UsersClient() {
     setRemoveTarget({ user, preview: preview === null ? null : preview.projectsToTransfer });
   }
 
-  function confirmRemove() {
+  async function confirmRemove() {
     if (!removeTarget) return;
-    startTransition(async () => {
-      try {
-        await adminApi.removeUser(removeTarget.user.id);
-        setUsers((previous) => previous.filter((u) => u.id !== removeTarget.user.id));
-        setRemoveTarget(null);
-      } catch (error) {
-        alert(error instanceof ApiError ? error.message : "Failed to remove user");
-      }
-    });
+    setIsSaving(true);
+    try {
+      await adminApi.removeUser(removeTarget.user.id);
+      setUsers((previous) => previous.filter((u) => u.id !== removeTarget.user.id));
+      setRemoveTarget(null);
+    } catch (error) {
+      alert(error instanceof ApiError ? error.message : "Failed to remove user");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function toggleOpenRegistration() {
-    startTransition(async () => {
-      const updated = await adminApi.updateAdminSettings({ openRegistration: !openRegistration }).catch(() => null);
-      if (updated) setOpenRegistration(updated.openRegistration);
-    });
+  async function toggleOpenRegistration() {
+    setIsSaving(true);
+    const updated = await adminApi.updateAdminSettings({ openRegistration: !openRegistration }).catch(() => null);
+    if (updated) setOpenRegistration(updated.openRegistration);
+    setIsSaving(false);
   }
 
   return (
@@ -98,7 +101,7 @@ export function UsersClient() {
           <p className="font-medium">Open Registration</p>
           <p className="text-sm text-muted-foreground">Allow anyone to self-register</p>
         </div>
-        <Button variant={openRegistration ? "default" : "outline"} onClick={toggleOpenRegistration} busy={isPending}>
+        <Button variant={openRegistration ? "default" : "outline"} onClick={toggleOpenRegistration} busy={isSaving}>
           {openRegistration ? "Enabled — click to disable" : "Disabled — click to enable"}
         </Button>
       </div>
@@ -110,8 +113,8 @@ export function UsersClient() {
             <Label htmlFor="inviteEmail">Email address</Label>
             <Input id="inviteEmail" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="user@example.com" required />
           </div>
-          <Button type="submit" busy={isPending} disabledReason={!inviteEmail && "Enter an email address first"}>
-            {isPending ? "Sending…" : "Send Invitation"}
+          <Button type="submit" busy={isSaving} disabledReason={!inviteEmail && "Enter an email address first"}>
+            {isSaving ? "Sending…" : "Send Invitation"}
           </Button>
         </form>
         {inviteMessage && (
@@ -149,10 +152,10 @@ export function UsersClient() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex gap-2 justify-end">
-                    <Button size="toolbar" variant="outline" onClick={() => toggleAdmin(user)} disabledReason={isPending && SAVING}>
+                    <Button size="toolbar" variant="outline" onClick={() => toggleAdmin(user)} disabledReason={isSaving && SAVING}>
                       {user.isAdmin ? "Remove Admin" : "Make Admin"}
                     </Button>
-                    <Button size="toolbar" variant="destructive" opens="dialog" onClick={() => void openRemoveDialog(user)} disabledReason={isPending && SAVING}>
+                    <Button size="toolbar" variant="destructive" opens="dialog" onClick={() => void openRemoveDialog(user)} disabledReason={isSaving && SAVING}>
                       Remove
                     </Button>
                   </div>
@@ -179,7 +182,7 @@ export function UsersClient() {
               <Button
                 variant="destructive"
                 onClick={confirmRemove}
-                busy={isPending}
+                busy={isSaving}
                 disabledReason={removeTarget.preview === null && "The list of affected projects could not be loaded"}
               >
                 Remove

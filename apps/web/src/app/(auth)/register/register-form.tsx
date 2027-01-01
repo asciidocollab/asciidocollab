@@ -55,7 +55,8 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<"verify" | "sign-in" | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
+  const [isLeaving, startLeaving] = useTransition();
 
   const schema = useMemo(() => buildRegisterSchema(passwordPolicy), [passwordPolicy]);
 
@@ -79,35 +80,36 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
     setTouched({ displayName: true, email: true, password: true, confirmPassword: true });
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     touchAll();
 
     if (!isFormValid) return;
 
-    startTransition(async () => {
-      try {
-        const data = await authApi.register(email, password, displayName);
-        // Only the first account, which is signed in already, comes without this.
-        if (data.requiresEmailVerification === undefined) router.push("/dashboard");
-        else setAccepted(data.requiresEmailVerification ? "verify" : "sign-in");
-      } catch (error_) {
-        if (error_ instanceof ApiError && error_.status === 403) {
-          setSubmitError(
-            error_.code === "REGISTRATION_CLOSED"
-              ? "Registration is closed"
-              : error_.message,
-          );
-        } else {
-          setSubmitError(
-            error_ instanceof ApiError
-              ? error_.message
-              : "Registration failed. Please try again."
-          );
-        }
+    setIsSending(true);
+    try {
+      const data = await authApi.register(email, password, displayName);
+      // Only the first account, which is signed in already, comes without this.
+      if (data.requiresEmailVerification === undefined) startLeaving(() => router.push("/dashboard"));
+      else setAccepted(data.requiresEmailVerification ? "verify" : "sign-in");
+    } catch (error_) {
+      if (error_ instanceof ApiError && error_.status === 403) {
+        setSubmitError(
+          error_.code === "REGISTRATION_CLOSED"
+            ? "Registration is closed"
+            : error_.message,
+        );
+      } else {
+        setSubmitError(
+          error_ instanceof ApiError
+            ? error_.message
+            : "Registration failed. Please try again."
+        );
       }
-    });
+    } finally {
+      setIsSending(false);
+    }
   }
 
   if (accepted === "verify") {
@@ -244,8 +246,8 @@ export function RegisterForm({ isFirstRun, passwordPolicy }: RegisterFormPropert
                 {submitError}
               </p>
             )}
-            <Button type="submit" layout="fill" busy={isPending} disabledReason={!isFormValid && "Fill in every field correctly first"}>
-              {isPending ? "Creating account…" : "Create account"}
+            <Button type="submit" layout="fill" busy={isSending || isLeaving} disabledReason={!isFormValid && "Fill in every field correctly first"}>
+              {isSending || isLeaving ? "Creating account…" : "Create account"}
             </Button>
           </div>
         </form>

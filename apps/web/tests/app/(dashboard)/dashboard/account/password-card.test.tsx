@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { PasswordCard } from '@/app/(dashboard)/dashboard/account/password-card';
+import { watchBeside } from '../../../../helpers/shown-together';
 
 const mockChangePassword = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/lib/api', () => ({
@@ -106,6 +107,22 @@ describe('PasswordCard', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/password change failed/i);
     });
+  });
+
+  test.each([
+    ['the answer', 'status', () => mockChangePassword.mockResolvedValueOnce(undefined)],
+    ['a failure', 'alert', () => mockChangePassword.mockRejectedValueOnce(new Error('network down'))],
+  ])('shows %s together with the button for the next change', async (_case, role, prepare) => {
+    prepare();
+    render(<PasswordCard passwordPolicy={policy} />);
+    fillForm();
+    const labels = watchBeside(() => screen.queryByRole(role), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form', { name: /change password/i }));
+    await screen.findByRole(role);
+    await screen.findByRole('button', { name: 'Save' });
+
+    expect(labels()).toEqual(['Save']);
   });
 
   test('clears the success message after the timeout elapses', async () => {

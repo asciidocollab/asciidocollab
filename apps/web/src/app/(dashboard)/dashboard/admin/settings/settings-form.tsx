@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,21 +14,22 @@ interface AdminSettingsFormProperties {
 /** Form for editing global admin settings: upload size limit. */
 export function AdminSettingsForm({ initialSettings }: AdminSettingsFormProperties) {
   const [maxUploadSizeBytes, setMaxUploadSizeBytes] = useState(initialSettings.maxUploadSizeBytes ?? 0);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  function handleSave() {
+  async function handleSave() {
     setMessage(null);
     setError(null);
-    startTransition(async () => {
-      try {
-        await adminApi.updateAdminSettings({ maxUploadSizeBytes });
-        setMessage('Settings saved');
-      } catch {
-        setError('Failed to save settings');
-      }
-    });
+    setIsSaving(true);
+    try {
+      await adminApi.updateAdminSettings({ maxUploadSizeBytes });
+      setMessage('Settings saved');
+    } catch {
+      setError('Failed to save settings');
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -55,8 +56,8 @@ export function AdminSettingsForm({ initialSettings }: AdminSettingsFormProperti
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {message && <p role="status" className="text-sm text-[hsl(var(--success))]">{message}</p>}
 
-      <Button onClick={handleSave} busy={isPending}>
-        {isPending ? 'Saving…' : 'Save Settings'}
+      <Button onClick={handleSave} busy={isSaving}>
+        {isSaving ? 'Saving…' : 'Save Settings'}
       </Button>
     </div>
   );

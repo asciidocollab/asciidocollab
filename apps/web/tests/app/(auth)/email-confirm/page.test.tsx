@@ -2,6 +2,8 @@
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EmailConfirmPage from '@/app/(auth)/email-confirm/page';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 
 const push = jest.fn();
 const fetchMock = jest.fn();
@@ -48,6 +50,23 @@ describe('EmailConfirmPage', () => {
     expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot-password');
     expect(screen.getByText(/after a reset, ask for the new email again/i)).toBeInTheDocument();
     expect(screen.getByText(/you did not ask for this\? ignore the email/i)).toBeInTheDocument();
+  });
+
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    push.mockImplementation(go);
+    fetchMock.mockResolvedValue(answer(200, {}));
+    render(<Page>{await EmailConfirmPage({ searchParams: Promise.resolve({ token: 'tok' }) })}</Page>);
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'CurrentP@ssw0rd1!' } });
+    fireEvent.submit(screen.getByRole('form'));
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard/account?confirmed=email'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Confirming…');
+    expect(labels().filter((label) => label !== 'Confirming…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Confirm new email');
   });
 
   test('sends the token with the password, then goes to the account page', async () => {

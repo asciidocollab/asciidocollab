@@ -3,6 +3,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { VerifyEmailContent } from '@/app/(auth)/verify-email/verify-email-content';
 import { navigateTo } from '@/lib/navigate';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 
 const push = jest.fn();
 const fetchMock = jest.fn();
@@ -80,6 +82,23 @@ describe('VerifyEmailContent', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    push.mockImplementation(go);
+    fetchMock.mockResolvedValue(answer(200, {}));
+    render(<Page><VerifyEmailContent token="tok" agentAuthorization={null} /></Page>);
+    fireEvent.change(passwordField(), { target: { value: 'ChosenP@ssw0rd1!' } });
+    fireEvent.submit(screen.getByRole('form'));
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Confirming…');
+    expect(labels().filter((label) => label !== 'Confirming…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Confirm and sign in');
+  });
+
   test('shows that it is busy while the server checks', async () => {
     const { promise, resolve } = Promise.withResolvers<ReturnType<typeof answer>>();
     fetchMock.mockReturnValue(promise);
@@ -124,6 +143,19 @@ describe('VerifyEmailContent', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     expect(screen.getByRole('button', { name: 'Confirm and sign in' })).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  test('shows a failure together with a button that can be pressed again', async () => {
+    fetchMock.mockResolvedValue(refusal(401, 'INVALID_PASSWORD'));
+    render(<VerifyEmailContent token="tok" agentAuthorization={null} />);
+    fireEvent.change(passwordField(), { target: { value: 'ChosenP@ssw0rd1!' } });
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Confirm and sign in' });
+
+    expect(labels()).toEqual(['Confirm and sign in']);
   });
 
   test('leads to the page for a new link when this one is used or expired, keeping the request of an agent', async () => {

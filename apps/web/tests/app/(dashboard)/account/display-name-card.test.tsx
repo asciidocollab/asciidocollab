@@ -1,5 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DisplayNameCard } from '@/app/(dashboard)/dashboard/account/display-name-card';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -332,6 +334,44 @@ describe('DisplayNameCard with avatar picker', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/display name already taken/i);
     });
+  });
+
+  test.each([
+    ['the answer', 'status', () => mockUpdateProfile.mockResolvedValueOnce(undefined)],
+    ['a failure', 'alert', () => mockUpdateProfile.mockRejectedValueOnce(new Error('network down'))],
+  ])('shows %s together with a button that can be pressed again', async (_case, role, prepare) => {
+    prepare();
+    render(<DisplayNameCard displayName="Alice" avatarKey={null} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Alice 2' } });
+    const labels = watchBeside(() => screen.queryByRole(role), () => screen.getByRole('button', { name: /^sav/i }).textContent);
+
+    fireEvent.submit(screen.getByRole('form', { name: /update display name/i }));
+    await screen.findByRole(role);
+    await screen.findByRole('button', { name: 'Save' });
+
+    expect(labels()).toEqual(['Save']);
+  });
+
+  test('says at once that it saved, also when the page takes long to refresh', async () => {
+    jest.useFakeTimers();
+    try {
+      const { Page, go, arrive } = slowPage();
+      mockRefresh.mockImplementationOnce(go);
+      render(<Page><DisplayNameCard displayName="Alice" avatarKey={null} /></Page>);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Alice 2' } });
+      await act(async () => {
+        fireEvent.submit(screen.getByRole('form', { name: /update display name/i }));
+      });
+
+      expect(mockRefresh).toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Saved');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      await act(async () => jest.advanceTimersByTime(3000));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      await act(async () => arrive());
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('clears the previous success timer on a second save', async () => {

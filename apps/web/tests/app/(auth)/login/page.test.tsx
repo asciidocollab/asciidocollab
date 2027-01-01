@@ -2,6 +2,8 @@
 // Requires: @testing-library/react, @testing-library/jest-dom, jest-environment-jsdom
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { LoginForm } from '@/app/(auth)/login/login-form';
+import { watchBeside } from '../../../helpers/shown-together';
+import { slowPage } from '../../../helpers/slow-page';
 
 jest.mock('@/lib/api', () => ({
   authApi: {
@@ -58,6 +60,43 @@ describe('LoginForm', () => {
     await waitFor(() => {
       expect(screen.getByText(/invalid email or password/i)).toBeInTheDocument();
     });
+  });
+
+  test.each([
+    ['a wrong password', 401],
+    ['too many attempts', 429],
+  ])('shows a failure together with a button that can be pressed again: %s', async (_case, status) => {
+    const { ApiError } = require('@/lib/api');
+    authApi.login.mockRejectedValue(new ApiError(status, 'REFUSED', 'refused'));
+    render(<LoginForm redirectTo="/dashboard" />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'a@b.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password1!' } });
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button').textContent);
+
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Sign in' });
+
+    expect(labels()).toEqual(['Sign in']);
+  });
+
+  test('keeps the button busy until the next page is there', async () => {
+    const { Page, go, arrive } = slowPage();
+    const push = jest.fn(go);
+    jest.spyOn(require('next/navigation'), 'useRouter').mockReturnValue({ push });
+    authApi.login.mockResolvedValue({ message: 'Authenticated' });
+    render(<Page><LoginForm redirectTo="/dashboard" /></Page>);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'a@b.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Password1!' } });
+    fireEvent.submit(screen.getByRole('form'));
+    const labels = watchBeside(() => document.body, () => screen.getByRole('button').textContent);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await act(async () => {});
+    expect(screen.getByRole('button')).toHaveTextContent('Signing in…');
+    expect(labels().filter((label) => label !== 'Signing in…')).toEqual([]);
+
+    await act(async () => arrive());
+    expect(screen.getByRole('button')).toHaveTextContent('Sign in');
   });
 
   test('disables submit button during submission', async () => {

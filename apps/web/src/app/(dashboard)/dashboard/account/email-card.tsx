@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +37,7 @@ export function EmailCard({ email: currentEmail }: EmailCardProperties) {
   const [submitted, setSubmitted] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
   const { touch, isTouched } = useTouchedFields(FIELDS);
 
   const validation = schema.safeParse({ newEmail, currentPassword });
@@ -59,31 +59,32 @@ export function EmailCard({ email: currentEmail }: EmailCardProperties) {
     return !currentPassword && "Enter your current password first";
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     setPasswordRefusal(null);
 
     if (!isFormValid || isUnchanged) return;
 
-    startTransition(async () => {
-      try {
-        await authApi.requestEmailChange(newEmail, currentPassword);
-        setSubmittedEmail(newEmail);
-        setCurrentPassword("");
-        setSubmitted(true);
-      } catch (error_) {
-        if (error_ instanceof ApiError && error_.code === "INVALID_PASSWORD") {
-          setPasswordRefusal(error_.message);
-          return;
-        }
-        setSubmitError(
-          error_ instanceof ApiError
-            ? error_.message
-            : "Failed to request email change. Please try again.",
-        );
+    setIsSaving(true);
+    try {
+      await authApi.requestEmailChange(newEmail, currentPassword);
+      setSubmittedEmail(newEmail);
+      setCurrentPassword("");
+      setSubmitted(true);
+    } catch (error_) {
+      if (error_ instanceof ApiError && error_.code === "INVALID_PASSWORD") {
+        setPasswordRefusal(error_.message);
+        return;
       }
-    });
+      setSubmitError(
+        error_ instanceof ApiError
+          ? error_.message
+          : "Failed to request email change. Please try again.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   if (submitted) {
@@ -157,10 +158,10 @@ export function EmailCard({ email: currentEmail }: EmailCardProperties) {
             )}
             <Button
               type="submit"
-              busy={isPending}
+              busy={isSaving}
               disabledReason={missing()}
             >
-              {isPending ? "Saving…" : "Save"}
+              {isSaving ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>

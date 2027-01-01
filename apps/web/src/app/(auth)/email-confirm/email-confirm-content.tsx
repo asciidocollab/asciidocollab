@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { adminApi, ApiError } from "@/lib/api";
 import { LinkPasswordForm, UnusableLink } from "../link-password-form";
@@ -21,6 +21,7 @@ interface EmailConfirmContentProperties {
 export function EmailConfirmContent({ token }: EmailConfirmContentProperties) {
   const router = useRouter();
   const [refusal, setRefusal] = useState(token === "" ? UNUSABLE : null);
+  const [isLeaving, startLeaving] = useTransition();
 
   async function confirm(password: string) {
     try {
@@ -30,7 +31,7 @@ export function EmailConfirmContent({ token }: EmailConfirmContentProperties) {
       setRefusal(TAKEN);
       return;
     }
-    router.push("/dashboard/account?confirmed=email");
+    startLeaving(() => router.push("/dashboard/account?confirmed=email"));
   }
 
   if (refusal !== null) {
@@ -50,6 +51,7 @@ export function EmailConfirmContent({ token }: EmailConfirmContentProperties) {
       description="Enter the password of your account to use this email address from now on."
       action="Confirm new email"
       confirm={confirm}
+      isLeaving={isLeaving}
       onUnusableLink={() => setRefusal(UNUSABLE)}
       forgotNote="After a reset, ask for the new email again."
     >

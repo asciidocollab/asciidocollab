@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { adminApi } from "@/lib/api";
@@ -23,12 +23,13 @@ interface VerifyEmailContentProperties {
 export function VerifyEmailContent({ token, agentAuthorization }: VerifyEmailContentProperties) {
   const router = useRouter();
   const [linkUsable, setLinkUsable] = useState(token !== "");
+  const [isLeaving, startLeaving] = useTransition();
 
   async function confirm(password: string) {
     await adminApi.verifyEmail(token, password);
     // An agent authorization continues on the API: load it in full, not through the app router.
     if (agentAuthorization !== null && isAgentAuthorizationPath(agentAuthorization)) navigateTo(agentAuthorization);
-    else router.push(agentAuthorization ?? "/dashboard");
+    else startLeaving(() => router.push(agentAuthorization ?? "/dashboard"));
   }
 
   if (!linkUsable) {
@@ -48,6 +49,7 @@ export function VerifyEmailContent({ token, agentAuthorization }: VerifyEmailCon
       description="Enter the password you chose when you registered."
       action="Confirm and sign in"
       confirm={confirm}
+      isLeaving={isLeaving}
       onUnusableLink={() => setLinkUsable(false)}
     >
       You did not register? Ignore the email, or{" "}

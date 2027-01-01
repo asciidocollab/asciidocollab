@@ -35,7 +35,8 @@ export function ResetPasswordForm({ token, passwordPolicy }: ResetPasswordFormPr
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
+  const [isLeaving, startLeaving] = useTransition();
   const { touch, touchAll, isTouched } = useTouchedFields(FIELDS);
 
   const schema = useMemo(
@@ -62,25 +63,26 @@ export function ResetPasswordForm({ token, passwordPolicy }: ResetPasswordFormPr
     return allFieldErrors[field]?.[0];
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     touchAll();
 
     if (!isFormValid) return;
 
-    startTransition(async () => {
-      try {
-        await authApi.resetPassword(token, newPassword);
-        router.push("/login");
-      } catch (error_) {
-        setSubmitError(
-          error_ instanceof ApiError
-            ? error_.message
-            : "Password reset failed. Please request a new link.",
-        );
-      }
-    });
+    setIsSending(true);
+    try {
+      await authApi.resetPassword(token, newPassword);
+      startLeaving(() => router.push("/login"));
+    } catch (error_) {
+      setSubmitError(
+        error_ instanceof ApiError
+          ? error_.message
+          : "Password reset failed. Please request a new link.",
+      );
+    } finally {
+      setIsSending(false);
+    }
   }
 
   return (
@@ -131,8 +133,8 @@ export function ResetPasswordForm({ token, passwordPolicy }: ResetPasswordFormPr
                 {submitError}
               </p>
             )}
-            <Button type="submit" layout="fill" busy={isPending} disabledReason={!isFormValid && "Fill in every field correctly first"}>
-              {isPending ? "Resetting…" : "Reset password"}
+            <Button type="submit" layout="fill" busy={isSending || isLeaving} disabledReason={!isFormValid && "Fill in every field correctly first"}>
+              {isSending || isLeaving ? "Resetting…" : "Reset password"}
             </Button>
           </div>
         </form>

@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AdminSettingsForm } from '@/app/(dashboard)/dashboard/admin/settings/settings-form';
+import { watchBeside } from '../../../../helpers/shown-together';
 
 const mockUpdateAdminSettings = jest.fn();
 jest.mock('@/lib/api', () => ({
@@ -30,6 +31,21 @@ describe('AdminSettingsForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /save settings/i }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/settings saved/i));
     expect(mockUpdateAdminSettings).toHaveBeenCalledWith({ maxUploadSizeBytes: 2048 });
+  });
+
+  test.each([
+    ['the answer', 'status', () => mockUpdateAdminSettings.mockResolvedValueOnce(undefined)],
+    ['a failure', 'alert', () => mockUpdateAdminSettings.mockRejectedValueOnce(new Error('network down'))],
+  ])('shows %s together with a button that can be pressed again', async (_case, role, prepare) => {
+    prepare();
+    render(<AdminSettingsForm initialSettings={{ openRegistration: false, maxUploadSizeBytes: 1000 }} />);
+    const labels = watchBeside(() => screen.queryByRole(role), () => screen.getByRole('button').textContent);
+
+    fireEvent.click(screen.getByRole('button'));
+    await screen.findByRole(role);
+    await screen.findByRole('button', { name: 'Save Settings' });
+
+    expect(labels()).toEqual(['Save Settings']);
   });
 
   test('shows an error message when saving fails', async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +31,7 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
   const successTimerReference = useRef<ReturnType<typeof setTimeout>>(null);
   const { touch, touchAll, untouchAll, isTouched } = useTouchedFields(FIELDS);
 
@@ -60,7 +60,7 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
     return allFieldErrors[field]?.[0];
   }
 
-  function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
     setSuccessMessage(null);
@@ -68,24 +68,25 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
 
     if (!isFormValid) return;
 
-    startTransition(async () => {
-      try {
-        await authApi.changePassword(currentPassword, newPassword);
-        setCurrentPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-        untouchAll();
-        if (successTimerReference.current) clearTimeout(successTimerReference.current);
-        setSuccessMessage("Password updated");
-        successTimerReference.current = setTimeout(() => setSuccessMessage(null), 3000);
-      } catch (error_) {
-        setSubmitError(
-          error_ instanceof ApiError
-            ? error_.message
-            : "Password change failed. Please try again.",
-        );
-      }
-    });
+    setIsSaving(true);
+    try {
+      await authApi.changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      untouchAll();
+      if (successTimerReference.current) clearTimeout(successTimerReference.current);
+      setSuccessMessage("Password updated");
+      successTimerReference.current = setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error_) {
+      setSubmitError(
+        error_ instanceof ApiError
+          ? error_.message
+          : "Password change failed. Please try again.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -160,12 +161,12 @@ export function PasswordCard({ passwordPolicy }: PasswordCardProperties) {
             )}
             <Button
               type="submit"
-              busy={isPending}
+              busy={isSaving}
               disabledReason={
                 (!currentPassword || !newPassword || !confirmPassword || !isFormValid) && "Fill in all three fields correctly first"
               }
             >
-              {isPending ? "Saving…" : "Save"}
+              {isSaving ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>

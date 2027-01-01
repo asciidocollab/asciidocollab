@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { UsersClient } from '@/app/(dashboard)/dashboard/admin/users/users-client';
 import { ApiError } from '@/lib/api';
+import { watchBeside } from '../../../../../helpers/shown-together';
 
 const mockGetAdminUsers = jest.fn();
 const mockGetAdminSettings = jest.fn();
@@ -288,5 +289,75 @@ describe('UsersClient — remove user', () => {
     fireEvent.click(within(aliceRow!).getByRole('button', { name: /^remove$/i }));
     await waitFor(() => expect(screen.getByRole('heading', { name: /remove alice\?/i })).toBeInTheDocument());
     expect(screen.queryByText(/will be transferred/i)).not.toBeInTheDocument();
+  });
+});
+
+/** What can be found in the row of a person. */
+function rowOf(name: string) {
+  const row = screen.getByText(name).closest('tr');
+  if (row === null) throw new Error(`no row for ${name}`);
+  return within(row);
+}
+
+/** A button of somebody else, found also while the closing dialog hides the list from assistive tech. */
+const bobsButton = () => rowOf('Bob').getByRole('button', { name: 'Remove Admin', hidden: true });
+
+const isHeldBack = (button: HTMLElement) => button.getAttribute('aria-disabled');
+
+describe('UsersClient — an answer and the buttons', () => {
+  test.each([
+    ['the answer', () => mockInviteUser.mockResolvedValue(undefined)],
+    ['a failure', () => mockInviteUser.mockRejectedValue(new Error('network down'))],
+  ])('shows %s to an invitation together with the button for the next one', async (_case, prepare) => {
+    prepare();
+    render(<UsersClient />);
+    await screen.findByText('Alice');
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'new@example.com' } });
+    const labels = watchBeside(() => screen.queryByRole('alert'), () => screen.getByRole('button', { name: /^send/i }).textContent);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send Invitation' }));
+    await screen.findByRole('alert');
+    await screen.findByRole('button', { name: 'Send Invitation' });
+
+    expect(labels()).toEqual(['Send Invitation']);
+  });
+
+  test('shows a new administrator together with buttons that can be pressed again', async () => {
+    render(<UsersClient />);
+    await screen.findByText('Alice');
+    const heldBack = watchBeside(() => rowOf('Alice').queryByText('Admin'), () => isHeldBack(bobsButton()));
+
+    fireEvent.click(rowOf('Alice').getByRole('button', { name: 'Make Admin' }));
+    await waitFor(() => expect(rowOf('Alice').getByText('Admin')).toBeInTheDocument());
+    await waitFor(() => expect(bobsButton()).toBeEnabled());
+
+    expect(heldBack()).toEqual([null]);
+  });
+
+  test('takes a removed person off the list together with giving the buttons back', async () => {
+    render(<UsersClient />);
+    await screen.findByText('Alice');
+    fireEvent.click(rowOf('Alice').getByRole('button', { name: 'Remove' }));
+    const dialog = await screen.findByRole('dialog');
+    const bobWithoutAlice = () => (screen.queryByText('Alice') === null ? screen.getByText('Bob') : null);
+    const heldBack = watchBeside(bobWithoutAlice, () => isHeldBack(bobsButton()));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByText('Alice')).not.toBeInTheDocument());
+    await waitFor(() => expect(bobsButton()).toBeEnabled());
+
+    expect(heldBack()).toEqual([null]);
+  });
+
+  test('shows open registration as enabled together with a button that can be pressed again', async () => {
+    render(<UsersClient />);
+    fireEvent.click(await screen.findByRole('button', { name: /disabled — click to enable/i }));
+    const enabled = () => screen.queryByRole('button', { name: /enabled — click to disable/i });
+    const heldBack = watchBeside(enabled, () => isHeldBack(screen.getByRole('button', { name: /enabled — click to disable/i })));
+
+    await screen.findByRole('button', { name: /enabled — click to disable/i });
+    await waitFor(() => expect(enabled()).toBeEnabled());
+
+    expect(heldBack()).toEqual([null]);
   });
 });
