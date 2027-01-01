@@ -1,4 +1,4 @@
-import { asShown } from './document-attributes';
+import { asShown } from './entities';
 
 const TAG = /<[^<>]*>/g;
 
@@ -15,6 +15,15 @@ const NUMBERED = /&#(?:(\d{2,5})|x([\da-f]{2,5}));/gi;
  *   `&eacute;` stays as it is.
  */
 export function valueAsText(value: string): string {
-  const read = value.replaceAll(TAG, '').replaceAll(WRITTEN_REFERENCE, (_, escape: string | undefined, name: string) => `${escape === undefined ? '&' : '&amp;'}${name}`);
-  return asShown(read.replaceAll(NUMBERED, (_, decimal: string | undefined, hexadecimal: string) => String.fromCodePoint(decimal === undefined ? Number.parseInt(hexadecimal, 16) : Number(decimal))));
+  const read = value
+    .replaceAll(TAG, '')
+    .replaceAll(
+      WRITTEN_REFERENCE,
+      (_, escape: string | undefined, name: string) => `${escape === undefined ? '&' : '&amp;'}${name}`,
+    );
+  return asShown(
+    read.replaceAll(NUMBERED, (_, decimal: string | undefined, hexadecimal: string) =>
+      String.fromCodePoint(decimal === undefined ? Number.parseInt(hexadecimal, 16) : Number(decimal)),
+    ),
+  );
 }

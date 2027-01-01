@@ -5,7 +5,7 @@ import { idsToFill, idsWithValues } from './inline-ids';
 import type { JudgedDocument } from './own-readings';
 import type { ReadOptions } from './read-options';
 import type { SharedPieces } from './reading-way';
-import type { SettingReading } from './setting-readings';
+import type { SettingReading } from './setting-reading';
 import { firstThat, numbersByName, type NumbersByName } from './sorted';
 import type { DocumentStructure } from './structure';
 
@@ -111,4 +111,5 @@ export class NamesInSettings {
 }
 
 /** The files a reading includes as a whole. */
-export const filesIncluded = (events: DocumentStructure['events']): string[] => events.flatMap((event) => (event.type === 'include' && event.file !== null && !event.isPartial ? [event.file] : []));
+export const filesIncluded = (events: DocumentStructure['events']): string[] =>
+  events.flatMap((event) => (event.type === 'include' && event.file !== null && !event.isPartial ? [event.file] : []));

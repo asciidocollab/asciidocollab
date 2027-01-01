@@ -441,3 +441,45 @@ describe('a book of many files', () => {
     expect(many.edit / 80).toBeLessThan((few.edit / 20) * 1.25);
   });
 });
+
+/** A book with a title for each edition, which only that edition has, and one within it that takes another condition. */
+function bookOfEditions(count: number, preface: string): string {
+  const editions = Array.from({ length: count }, (_, index) => {
+    const outer = index === count - 1 ? 'last' : 'edition';
+    const inner = index === count - 2 ? 'last' : 'details';
+    const details = `ifdef::part${index % 5}[]\n[[${inner}]]\n=== Details\n\nendif::[]`;
+    return `ifdef::edition${index}[]\n[[${outer}]]\n== Edition ${index}\n\n${details}\nendif::[]\n`;
+  });
+  return ['= Book', '', preface, '', ...editions].join('\n');
+}
+
+/** Indexes a book of which nothing matters but its texts. */
+const indexBook = (files: Readonly<Record<string, string>>, store?: ReadingStore): ProjectSymbolIndex =>
+  indexOf('main', (id) => files[id] ?? null, (_from, target) => (target in files ? target : null), 'main', (id) => id, new Map(), store);
+
+describe('the order of what a project defines', () => {
+  test('is that of the files in the document, and within a file that of the lines', () => {
+    const index = indexBook({
+      main: '= Book\n\n[[top]]\n== Top\n\n:late: 1\n\ninclude::z.adoc[]\n\ninclude::a.adoc[]\n\nifdef::draft[]\n== Draft\nendif::[]\n\n== End',
+      'z.adoc': '== Zebra\n\n:zebra: 1',
+      'a.adoc': ':ape: 1\n\n== Ape',
+    });
+    expect(index.symbols.map(({ fileId, name }) => `${fileId} ${name}`)).toEqual([
+      'main top', 'main top', 'main late', 'main _draft', 'main _end',
+      'z.adoc _zebra', 'z.adoc zebra',
+      'a.adoc ape', 'a.adoc _ape',
+    ]);
+  });
+
+  // How many there are decides where the text falls into the pieces that are read again.
+  test.each([80, 82])('is the same after each edit as in a new index, so that a name that stands twice leads to the same place: %d editions', (count) => {
+    const store = new ReadingStore();
+    for (const preface of ['One.', 'One two.', 'One two.\n\nThree.', ':edition3:', 'Four.']) {
+      const main = bookOfEditions(count, preface);
+      const [kept, fresh] = [indexBook({ main }, store), indexBook({ main })];
+      expect(kept.symbols).toEqual(fresh.symbols);
+      expect(kept.resolveXref('last')).toEqual(fresh.resolveXref('last'));
+      expect(kept.resolveXref('last')).toMatchObject({ kind: 'anchor', range: { from: main.indexOf('[[last]]') } });
+    }
+  });
+});

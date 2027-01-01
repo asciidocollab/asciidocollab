@@ -23,13 +23,20 @@ const ATTRIBUTE_LINE_RES = [/^\[\]$/, /^\[[\p{L}\p{N}_.#%{,"'].*\]$/u, /^\[\[[\p
 export function setextTitleLevel(titleLine: string, underlineLine: string): number | null {
   const title = titleLine.trimEnd();
   const underline = underlineLine.trimEnd();
-  if (title.startsWith('.') || !/[\p{L}\p{N}]/u.test(title) || [...NOT_SETEXT_TITLE_RES, ...ATTRIBUTE_LINE_RES].some((pattern) => pattern.test(title))) return null;
+  if (
+    title.startsWith('.') ||
+    !/[\p{L}\p{N}]/u.test(title) ||
+    [...NOT_SETEXT_TITLE_RES, ...ATTRIBUTE_LINE_RES].some((pattern) => pattern.test(title))
+  ) {
+    return null;
+  }
   const level = underline === '' ? -1 : SETEXT_UNDERLINES.indexOf(underline[0]);
   if (level < 0 || underline !== underline[0].repeat(underline.length)) return null;
   return Math.abs(title.length - underline.length) < 2 ? level : null;
 }
 
-// A title behind its marker, AsciiDoc's `=` or Markdown's `#`. Group 2 starts at the first non-space, so it and the separator never compete for the same spaces.
+// A title behind its marker, AsciiDoc's `=` or Markdown's `#`. Group 2 starts at the first non-space, so it and the
+// separator never compete for the same spaces.
 const MARKED_TITLE_RE = /^(={1,6}|#{1,6})[ \t]+([^ \t].*)$/;
 
 /**

@@ -4,7 +4,7 @@ import { behindCharacter } from './source-line';
 export type Range = readonly [from: number, to: number];
 
 /** What stands in the place of a stretch, which ends before a character. */
-interface Replaced {
+export interface Replaced {
   /** The index behind the stretch. */
   readonly to: number;
   /** What the text has there now. */

@@ -83,6 +83,84 @@ function markersIn(lines: readonly NumberedLine[]): readonly TagMarker[] {
   return markers;
 }
 
+/** Which regions are asked for by their names, where `!name` says which are not. The last one of a name counts. */
+function directivesIn(selectors: readonly string[]): Map<string, boolean> {
+  const directives = new Map<string, boolean>();
+  for (const selector of selectors) {
+    if (selector === '' || selector === '!') continue;
+    if (selector.startsWith('!')) directives.set(selector.slice(1), false);
+    else directives.set(selector, true);
+  }
+  return directives;
+}
+
+/** Which lines are taken that no name says anything about. */
+interface BaseSelection {
+  /** Whether those outside of any region that is asked for are. */
+  readonly takesOthers: boolean;
+  /** Whether those in a region without a name of its own are; undefined where such a region changes nothing. */
+  readonly takesTagged: boolean | undefined;
+}
+
+/** What the wildcards say, `**` ahead of `*` as in Asciidoctor. They are taken out of the names. */
+function takeWildcards(directives: Map<string, boolean>): BaseSelection {
+  const all = directives.get('**');
+  const isTaggedFirst = directives.keys().next().value === '*';
+  const tagged = directives.get('*');
+  directives.delete('**');
+  directives.delete('*');
+  if (all !== undefined) {
+    const isExclusionFirst = directives.values().next().value === false;
+    return { takesOthers: all, takesTagged: tagged ?? (!all && isExclusionFirst ? true : undefined) };
+  }
+  if (tagged !== undefined) return { takesOthers: isTaggedFirst && !tagged, takesTagged: tagged };
+  // Without a wildcard everything is taken by default only when every name is an exclusion.
+  return { takesOthers: ![...directives.values()].includes(true), takesTagged: undefined };
+}
+
+/** Goes from one marker of a file to the next, and knows whether the lines there are asked for. */
+class TagSelection {
+  /** Whether the lines below the last marker are. */
+  isSelected: boolean;
+  private readonly directives: ReadonlyMap<string, boolean>;
+  private readonly base: BaseSelection;
+  /** The regions that are open, with what is said about their lines: the end of one leads back to the one around it. */
+  private readonly open: Array<readonly [name: string, isSelected: boolean]> = [];
+
+  constructor(selectors: readonly string[]) {
+    const directives = directivesIn(selectors);
+    this.base = takeWildcards(directives);
+    this.directives = directives;
+    this.isSelected = this.base.takesOthers;
+  }
+
+  start(name: string): void {
+    const isSelected = this.directives.get(name) ?? this.selectionByWildcard;
+    if (isSelected === undefined) return;
+    this.isSelected = isSelected;
+    this.open.push([name, isSelected]);
+  }
+
+  /** What becomes of a region that no name says anything about; undefined where it counts for nothing. */
+  private get selectionByWildcard(): boolean | undefined {
+    const { takesTagged } = this.base;
+    // One within a region that is left out stays out as well.
+    return takesTagged !== undefined && this.open.length > 0 && !this.isSelected ? false : takesTagged;
+  }
+
+  end(name: string): void {
+    if (name === this.open.at(-1)?.[0]) {
+      this.open.pop();
+      this.isSelected = this.open.at(-1)?.[1] ?? this.base.takesOthers;
+      return;
+    }
+    if (!this.directives.has(name)) return;
+    // The region ends inside another one, which goes on and must not lead back to it.
+    const at = this.open.findLastIndex(([open]) => open === name);
+    if (at !== -1) this.open.splice(at, 1);
+  }
+}
+
 /**
  * Select the lines of `source` chosen by `selectors`, excluding the `tag::`/`end::` marker lines
  * themselves. This reproduces Asciidoctor's tag-filtering algorithm, including the wildcard
@@ -99,69 +177,24 @@ function markersIn(lines: readonly NumberedLine[]): readonly TagMarker[] {
  * @param selectors - The names, in the order they are given.
  * @returns The lines that are asked for.
  */
-export function selectTaggedLines<Line extends NumberedLine>(lines: readonly Line[], selectors: readonly string[]): Line[] {
-  // Parse selectors into name→include directives (last write wins); `!name` ⇒ false.
-  const directives = new Map<string, boolean>();
-  for (const token of selectors) {
-    if (token === '' || token === '!') continue;
-    if (token.startsWith('!')) directives.set(token.slice(1), false);
-    else directives.set(token, true);
-  }
-
-  // Resolve the base selection (for lines outside any kept region) and the `wildcard` applied to a
-  // tag that is not explicitly named — mirroring Asciidoctor's `**`-then-`*` precedence.
-  let select: boolean;
-  let baseSelect: boolean;
-  let wildcard: boolean | undefined;
-  if (directives.has('**')) {
-    select = baseSelect = directives.get('**')!;
-    directives.delete('**');
-    if (directives.has('*')) {
-      wildcard = directives.get('*');
-      directives.delete('*');
-    } else if (!select && directives.values().next().value === false) {
-      wildcard = true;
-    }
-  } else if (directives.has('*')) {
-    const isFirst = directives.keys().next().value === '*';
-    wildcard = directives.get('*');
-    directives.delete('*');
-    select = baseSelect = isFirst && !wildcard;
-  } else {
-    // No wildcard: select everything by default only when every directive is an exclusion.
-    select = baseSelect = ![...directives.values()].includes(true);
-  }
-
-  // Stack of [tagName, selectWhileOpen]; restoring on `end::` reproduces include-scoped nesting.
-  const stack: Array<[string, boolean]> = [];
-  let activeTag: string | null = null;
+export function selectTaggedLines<Line extends NumberedLine>(
+  lines: readonly Line[],
+  selectors: readonly string[],
+): Line[] {
+  const selection = new TagSelection(selectors);
   const kept: Line[] = [];
   let from = 0;
   // Marker lines are never emitted.
   const takeUpTo = (end: number): void => {
-    if (select) for (let at = from; at < end; at++) kept.push(lines[at]);
+    if (selection.isSelected) {
+      for (let at = from; at < end; at++) kept.push(lines[at]);
+    }
     from = end + 1;
   };
   for (const { at, isStart, name } of markersIn(lines)) {
     takeUpTo(at);
-    if (isStart) {
-      if (directives.has(name)) {
-        select = directives.get(name)!;
-        stack.push([(activeTag = name), select]);
-      } else if (wildcard !== undefined) {
-        // A nested unlisted tag inside an already-deselected region stays deselected.
-        select = activeTag !== null && !select ? false : wildcard;
-        stack.push([(activeTag = name), select]);
-      }
-      // else: unlisted tag with no wildcard — not tracked; `select` is unchanged.
-    } else if (name === activeTag) {
-      stack.pop();
-      [activeTag, select] = stack.at(-1) ?? [null, baseSelect];
-    } else if (directives.has(name)) {
-      // The region ends inside another one, which goes on and must not lead back to it.
-      const open = stack.findLastIndex(([tag]) => tag === name);
-      if (open !== -1) stack.splice(open, 1);
-    }
+    if (isStart) selection.start(name);
+    else selection.end(name);
   }
   takeUpTo(lines.length);
   return kept;

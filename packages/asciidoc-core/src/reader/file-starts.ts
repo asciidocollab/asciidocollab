@@ -21,7 +21,8 @@ interface StartedFile {
 type Values = ReadonlyMap<string, string>;
 
 /** The one of before where both say the same, so that not each of many files keeps its own. */
-const oneOf = (now: Values, before: Values | undefined): Values => (before?.size === now.size && [...now].every(([name, value]) => before.get(name) === value) ? before : now);
+const oneOf = (now: Values, before: Values | undefined): Values =>
+  before?.size === now.size && [...now].every(([name, value]) => before.get(name) === value) ? before : now;
 
 /**
  * Finds what holds where the files a document includes start. That is known when a block takes the first line of one: a
@@ -103,7 +104,11 @@ export class FileStarts {
    * @param lines - Where; a file that starts in them does so again.
    */
   readAgain(lines: readonly SourceLine[]): void {
-    for (const { file, number, repeat } of lines) if (file !== null && this.counts(file, repeat) && this.files.get(file)?.line === number) this.firstLines.set(file, number);
+    for (const { file, number, repeat } of lines) {
+      if (file !== null && this.counts(file, repeat) && this.files.get(file)?.line === number) {
+        this.firstLines.set(file, number);
+      }
+    }
   }
 
   /** Lets the files keep what is known of them: what is read next was read before. */

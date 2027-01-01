@@ -89,7 +89,9 @@ export class DocumentText {
    * @returns This one where it is the same.
    */
   next(file: string, content: string, skipsFrontMatter: boolean): DocumentText {
-    return file === this.file && content === this.content && skipsFrontMatter === this.skipsFrontMatter ? this : new DocumentText(file, content, skipsFrontMatter, this);
+    return file === this.file && content === this.content && skipsFrontMatter === this.skipsFrontMatter
+      ? this
+      : new DocumentText(file, content, skipsFrontMatter, this);
   }
 
   /** What stands between the marks of the front matter, or null without any. */

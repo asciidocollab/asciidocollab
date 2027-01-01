@@ -1,9 +1,10 @@
 import { readAttributeList } from './attribute-list';
-import { asShown, withEntities, type DocumentAttributes } from './document-attributes';
+import type { DocumentAttributes } from './document-attributes';
+import { asShown, withEntities } from './entities';
 import { holdsDirectives } from './include-selection';
 import { withoutPassthroughs } from './passthroughs';
 import { MAX_QUOTED_LENGTH, withQuotes } from './quotes';
-import { nextOf, replaceStretches } from './stretches';
+import { nextOf, replaceStretches, type Replaced } from './stretches';
 import type { MadeId } from './structure';
 import { NORMAL_SUBSTITUTIONS, type Substitution } from './substitutions';
 
@@ -75,18 +76,35 @@ interface Macro {
   readonly content: string;
 }
 
+/** What some macros have that others have not. */
+interface MacroOptions {
+  /** What cannot stand in a target, if it takes one. */
+  readonly targetEnd?: RegExp;
+  /** How many characters its text has at least. */
+  readonly least?: number;
+  /**
+   * Whether it is a macro at all.
+   *
+   * @param target - What stands between its name and its brackets.
+   */
+  readonly isTarget?: (target: string) => boolean;
+}
+
 /**
  * Replaces the macros of a text. One behind a backslash only loses that.
  *
  * @param text - Where they stand.
  * @param opener - Matches the name of one, and its opening bracket where it takes no target.
  * @param by - Gives what the render shows of it.
- * @param targetEnd - What cannot stand in a target, if it takes one.
- * @param isTarget - Whether it is a macro at all with this target.
- * @param least - How many characters its text has at least.
+ * @param options - What is different from a macro without a target.
  * @returns The text the next step gets.
  */
-function withoutMacros(text: string, opener: RegExp, by: (macro: Macro) => string, { targetEnd, least = 0, isTarget = () => true }: { readonly targetEnd?: RegExp; readonly least?: number; readonly isTarget?: (target: string) => boolean } = {}): string {
+function withoutMacros(
+  text: string,
+  opener: RegExp,
+  by: (macro: Macro) => string,
+  { targetEnd, least = 0, isTarget = () => true }: MacroOptions = {},
+): string {
   const endOfTarget = targetEnd && nextOf(text, targetEnd);
   const closing = nextOf(text, CLOSING_BRACKET);
   return replaceStretches(text, opener, (match, end) => {
@@ -96,7 +114,9 @@ function withoutMacros(text: string, opener: RegExp, by: (macro: Macro) => strin
     const target = text.slice(end, bracket);
     if (close === undefined || !isTarget(target)) return null;
     const [to, behind] = close;
-    return { to: behind, by: match[0].startsWith('\\') ? text.slice(match.index + 1, behind) : by({ match, target, content: text.slice(bracket + 1, to) }) };
+    const isEscaped = match[0].startsWith('\\');
+    const content = text.slice(bracket + 1, to);
+    return { to: behind, by: isEscaped ? text.slice(match.index + 1, behind) : by({ match, target, content }) };
   });
 }
 
@@ -150,6 +170,15 @@ function withoutAnchors(text: string): string {
   });
 }
 
+/** What a path ends with from the last dot in its file name on, or nothing without one. */
+function extensionOf(path: string): string {
+  const dot = path.lastIndexOf('.');
+  return dot > path.lastIndexOf('/') ? path.slice(dot) : '';
+}
+
+/** Whether a path names a document by its source, by the file that a macro or the marks of a cross reference take for one. */
+const isSource = (path: string, isMacro: boolean): boolean => (isMacro ? path.endsWith('.adoc') : holdsDirectives(path));
+
 /** An address in a text without the punctuation behind it (`Substitutors.subMacros`). */
 function bareTarget(written: string): string {
   let end = written.length;
@@ -187,7 +216,9 @@ class TitleText {
 
   private after(text: string, steps: readonly Substitution[]): string {
     let shown = text;
-    for (const step of steps) if (shown.length <= MAX_QUOTED_LENGTH) shown = this.afterStep(shown, step);
+    for (const step of steps) {
+      if (shown.length <= MAX_QUOTED_LENGTH) shown = this.afterStep(shown, step);
+    }
     return shown;
   }
 
@@ -230,7 +261,11 @@ class TitleText {
   private withReplacements(text: string): string {
     if (!REPLACEABLE.test(text)) return text;
     let shown = text;
-    for (const [pattern, by] of REPLACED) shown = shown.replaceAll(pattern, (match: string, before: string) => (match.includes('\\') ? match.replaceAll('\\', '') : before + by));
+    for (const [pattern, by] of REPLACED) {
+      shown = shown.replaceAll(pattern, (match: string, before: string) =>
+        match.includes('\\') ? match.replaceAll('\\', '') : before + by,
+      );
+    }
     return shown.replaceAll(ENTITY, '&');
   }
 
@@ -273,33 +308,48 @@ class TitleText {
   }
 
   private withLinks(text: string): string {
-    const hidesScheme = this.attributes.has('hide-uri-scheme');
+    const linked = this.withAddresses(text);
+    return withoutMacros(linked, LINK, ({ match: [, mail], target, content }) => {
+      const label = linkText(content, !this.isCompatible && content.includes(mail === undefined ? '=' : ','));
+      return tagWith(target, label || mail !== undefined ? '' : BARE) + (label || target) + END_TAG;
+    }, { targetEnd: BLANK_OR_OPENING_BRACKET });
+  }
+
+  /** Makes links of the addresses that name their scheme, with a text in brackets behind them or without. */
+  private withAddresses(text: string): string {
     const endOfTarget = nextOf(text, BLANK_OR_BRACKET);
-    const endOfBare = nextOf(text, /[\s[\]<]/g);
-    const endInAngles = nextOf(text, /\s|&gt;/g);
     const closing = nextOf(text, CLOSING_BRACKET);
-    const linked = replaceStretches(text, URL, ({ index, 1: before, 2: slash, 3: scheme }, end) => {
+    const hidesScheme = this.attributes.has('hide-uri-scheme');
+    const bareLink = this.bareLinksIn(text, hidesScheme);
+    return replaceStretches(text, URL, (match, end) => {
       const bracket = endOfTarget(end)?.[0];
       const closed = bracket === undefined || text[bracket] !== '[' ? undefined : closing(bracket + 1);
-      if (bracket === undefined || closed === undefined) {
-        const closed = before.endsWith('&lt;') ? endInAngles(end + 1) : undefined;
-        const isInAngles = closed !== undefined && text[closed[0]] === '&';
-        const written = isInAngles ? text.slice(end, closed[0]) : bareTarget(text.slice(end, endOfBare(end)?.[0]));
-        const bare = slash === '' && !['link:', '"', "'"].includes(before) ? written : '';
-        // What it ends before can be the end of an entity, which is none any more then.
-        return bare === '' ? null : { to: end + bare.length, by: `${before}${tagWith(bare, BARE)}${hidesScheme ? '' : scheme}${bare}${END_TAG}` };
-      }
+      if (bracket === undefined || closed === undefined) return bareLink(match, end);
+      const { index, 1: before, 2: slash, 3: scheme } = match;
       const [close, to] = closed;
       if (slash !== '') return { to, by: before + text.slice(index + before.length + 1, to) };
       const content = text.slice(bracket + 1, close);
       const label = linkText(content, !this.isCompatible && content.includes('='));
       const target = text.slice(end, bracket);
-      return { to, by: `${before === 'link:' ? '' : before}${tagWith(target, label ? '' : BARE)}${label || (hidesScheme ? '' : scheme) + target}${END_TAG}` };
+      const link = tagWith(target, label ? '' : BARE) + (label || (hidesScheme ? '' : scheme) + target) + END_TAG;
+      return { to, by: before === 'link:' ? link : before + link };
     });
-    return withoutMacros(linked, LINK, ({ match: [, mail], target, content }) => {
-      const label = linkText(content, !this.isCompatible && content.includes(mail === undefined ? '=' : ','));
-      return tagWith(target, label || mail !== undefined ? '' : BARE) + (label || target) + END_TAG;
-    }, { targetEnd: BLANK_OR_OPENING_BRACKET });
+  }
+
+  /** Finds what an address without a text in brackets becomes, or null for what is no link. */
+  private bareLinksIn(text: string, hidesScheme: boolean): (match: RegExpExecArray, end: number) => Replaced | null {
+    const endOfBare = nextOf(text, /[\s[\]<]/g);
+    const endInAngles = nextOf(text, /\s|&gt;/g);
+    return ({ 1: before, 2: slash, 3: scheme }, end) => {
+      const closed = before.endsWith('&lt;') ? endInAngles(end + 1) : undefined;
+      const isInAngles = closed !== undefined && text[closed[0]] === '&';
+      const written = isInAngles ? text.slice(end, closed[0]) : bareTarget(text.slice(end, endOfBare(end)?.[0]));
+      const isLink = slash === '' && !['link:', '"', "'"].includes(before) && written !== '';
+      if (!isLink) return null;
+      const link = tagWith(written, BARE) + (hidesScheme ? '' : scheme) + written + END_TAG;
+      // What it ends before can be the end of an entity, which is none any more then.
+      return { to: end + written.length, by: before + link };
+    };
   }
 
   private withReferences(text: string): string {
@@ -322,16 +372,22 @@ class TitleText {
 
   /** What a cross reference without a text shows: the page of another document, or the id, as if nothing had it yet. */
   private nameOf(target: string, isMacro: boolean): string {
-    const { attributes, isCompatible } = this;
+    const { isCompatible } = this;
     const hash = isCompatible ? -1 : target.search(/(?<!&)#/);
     if (hash === 0) return target === '#' ? '[^top]' : target;
     const path = hash === -1 ? target : target.slice(0, hash);
-    const dot = path.lastIndexOf('.');
-    const extension = dot > path.lastIndexOf('/') ? path.slice(dot) : undefined;
-    if (hash === -1 && (!isMacro || isCompatible || extension === undefined)) return target;
-    const isSource = extension === undefined || extension === '.adoc' || (!isMacro && hash !== -1);
-    const name = extension !== undefined && (extension === '.adoc' || (!isMacro && holdsDirectives(path))) ? path.slice(0, -extension.length) : path;
-    return (attributes.get('relfileprefix') ?? '') + name + (isSource ? (attributes.get('relfilesuffix') ?? attributes.get('outfilesuffix') ?? '.html') : '');
+    const extension = extensionOf(path);
+    if (hash === -1 && !(isMacro && !isCompatible && extension !== '')) return target;
+    const name = isSource(path, isMacro) ? path.slice(0, -extension.length) : path;
+    // Marks name a page by any path in front of a `#`, and a macro only by that of a source or one without an extension.
+    const isPage = !isMacro || extension === '' || extension === '.adoc';
+    const prefix = this.attributes.get('relfileprefix') ?? '';
+    return prefix + name + (isPage ? this.pageSuffix : '');
+  }
+
+  /** What the names of the pages of other documents end with. */
+  private get pageSuffix(): string {
+    return this.attributes.get('relfilesuffix') ?? this.attributes.get('outfilesuffix') ?? '.html';
   }
 }
 

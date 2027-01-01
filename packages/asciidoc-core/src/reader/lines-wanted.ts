@@ -1,4 +1,4 @@
-import type { KindOfUse } from './found-uses';
+import type { KindOfUse } from './use-collector';
 import { mayHoldIds } from './inline-ids';
 import { titleOf } from './line-grammar';
 

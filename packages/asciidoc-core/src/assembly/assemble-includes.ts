@@ -256,32 +256,36 @@ class HeaderWalk {
     // Asciidoctor strips trailing whitespace from every line before it reads one.
     const line = lines[index].trimEnd();
     if (this.phase === 'body') return;
-    if (this.commentFence !== null) {
-      if (line === this.commentFence) this.commentFence = null;
-      return;
-    }
-    if (COMMENT_FENCE_RE.test(line)) {
-      this.commentFence = line;
-      return;
-    }
+    if (this.passesComment(line)) return;
     if (isPreprocessorLine(line)) return;
-    const blank = line.trim() === '';
     if (this.titleUnderline) {
       this.titleUnderline = false;
       return;
     }
-    if (this.phase === 'pre') {
-      // A title over its underline (`Guide` over `=====`) opens a header as `= Guide` does.
-      this.titleUnderline = index + 1 < lines.length && setextTitleLevel(line, lines[index + 1]) === 0;
-      this.entryRun = ATTR_ENTRY_RE.test(line) || (this.entryRun && COMMENT_LINE_RE.test(line));
-      if (this.titleUnderline || DOCUMENT_TITLE_RE.test(line)) this.phase = this.styled ? 'body' : 'author';
-      else if (namesBlockStyle(line)) this.styled = true;
-      else if (!blank && !isHeaderMetadataLine(line) && !BLOCK_ATTRIBUTE_LINE_RE.test(line)) this.phase = 'body';
-    } else if (blank) {
-      this.phase = 'body';
-    } else if (!isHeaderMetadataLine(line)) {
-      this.phase = HEADER_LINE_AFTER[this.phase];
+    if (this.phase === 'pre') this.readAboveTitle(line, lines.at(index + 1));
+    else if (line === '') this.phase = 'body';
+    else if (!isHeaderMetadataLine(line)) this.phase = HEADER_LINE_AFTER[this.phase];
+  }
+
+  /** Moves past a line in a comment block, or the fence that opens one. */
+  private passesComment(line: string): boolean {
+    if (this.commentFence === null) {
+      if (!COMMENT_FENCE_RE.test(line)) return false;
+      this.commentFence = line;
+    } else if (line === this.commentFence) {
+      this.commentFence = null;
     }
+    return true;
+  }
+
+  /** Reads a line that may be the title, or stand above it. */
+  private readAboveTitle(line: string, below: string | undefined): void {
+    // A title over its underline (`Guide` over `=====`) opens a header as `= Guide` does.
+    this.titleUnderline = below !== undefined && setextTitleLevel(line, below) === 0;
+    this.entryRun = ATTR_ENTRY_RE.test(line) || (this.entryRun && COMMENT_LINE_RE.test(line));
+    if (this.titleUnderline || DOCUMENT_TITLE_RE.test(line)) this.phase = this.styled ? 'body' : 'author';
+    else if (namesBlockStyle(line)) this.styled = true;
+    else if (line !== '' && !isHeaderMetadataLine(line) && !BLOCK_ATTRIBUTE_LINE_RE.test(line)) this.phase = 'body';
   }
 
   /**

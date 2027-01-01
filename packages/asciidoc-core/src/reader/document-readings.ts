@@ -1,8 +1,10 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import type { FileViews, ValuesAhead } from './document-attributes';
+import type { FileViews } from './document-attributes';
+import type { ValuesAhead } from './text-body';
 import { DocumentText } from './document-text';
 import { FileStarts } from './file-starts';
-import { usesInEverySetting, type UseQuestion, type UsesByFile } from './found-uses';
+import { usesInEverySetting } from './found-uses';
+import type { UseQuestion, UsesByFile } from './use-collector';
 import { isAtOrBehind, type Until } from './mark';
 import { deadLinksInSteps, type DeadLinks, type IsNamed } from './dead-links';
 import { FileTexts, idsOfReadingInSteps, type IdsOfReading } from './ids-of-reading';
@@ -15,7 +17,7 @@ import type { IncludeAnswer, IncludeResolver } from './preprocessor';
 import type { KnownReadings, Reading, ReadOptions } from './read-options';
 import { keyOf } from './read-structure';
 import { skipsFrontMatter } from './reading-run';
-import type { KnownSteps } from './setting-readings';
+import type { KnownSteps } from './step-sources';
 import type { SourceLine } from './source-line';
 import { ASKED_FOR_ID, nothingSpent } from './spent';
 import { inOneGo } from './steps';
@@ -23,16 +25,32 @@ import { usesOfLines, type UsesOfLines } from './uses-of-lines';
 
 const NOTHING_FOUND: IncludeResolver = () => 'unavailable';
 
-const isSameMap = (one: ReadonlyMap<string, string> = new Map(), other: ReadonlyMap<string, string> = new Map()): boolean => one.size === other.size && [...one].every(([name, value]) => other.get(name) === value);
+const isSameMap = (
+  one: ReadonlyMap<string, string> = new Map(),
+  other: ReadonlyMap<string, string> = new Map(),
+): boolean => one.size === other.size && [...one].every(([name, value]) => other.get(name) === value);
 
-const isSameSet = (one: ReadonlySet<string> = new Set(), other: ReadonlySet<string> = new Set()): boolean => one.size === other.size && [...one].every((name) => other.has(name));
+const isSameSet = (one: ReadonlySet<string> = new Set(), other: ReadonlySet<string> = new Set()): boolean =>
+  one.size === other.size && [...one].every((name) => other.has(name));
 
 /** Whether two documents start in the same way, so that the pieces of one can be right in the other. */
 const startsAs = (one: ReadOptions, other: ReadOptions): boolean =>
-  one.file === other.file && one.keep === other.keep && one.mostTaken === other.mostTaken && one.onlyEffects === other.onlyEffects && (one.start ?? 'document') === (other.start ?? 'document') && isSameMap(one.attributes, other.attributes) && isSameSet(one.unset, other.unset) && isSameSet(one.locked, other.locked)
-  && (one.startInText === undefined) === (other.startInText === undefined) && isSameMap(one.startInText?.text, other.startInText?.text) && isSameMap(one.startInText?.early, other.startInText?.early);
+  one.file === other.file &&
+  one.keep === other.keep &&
+  one.mostTaken === other.mostTaken &&
+  one.onlyEffects === other.onlyEffects &&
+  (one.start ?? 'document') === (other.start ?? 'document') &&
+  isSameMap(one.attributes, other.attributes) &&
+  isSameSet(one.unset, other.unset) &&
+  isSameSet(one.locked, other.locked) &&
+  (one.startInText === undefined) === (other.startInText === undefined) &&
+  isSameMap(one.startInText?.text, other.startInText?.text) &&
+  isSameMap(one.startInText?.early, other.startInText?.early);
 
-/** How many lines are kept, or as much of what takes as much memory. Readings have most of their pieces in common, so that a line that was not read for one counts a tenth. */
+/**
+ * How many lines are kept, or as much of what takes as much memory. Readings have most of their pieces in common, so
+ * that a line that was not read for one counts a tenth.
+ */
 const MAX_LINES_KEPT = 400_000;
 const COST_OF_SHARED_LINE = 0.1;
 
@@ -49,12 +67,17 @@ interface KnownReading {
 function firstIncludesIn(pieces: readonly Piece[], repeats: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
   const first = new Map<string, number>();
   for (const [index, { found }] of pieces.entries()) {
-    for (const event of found.events) if (event.type === 'include' && event.file !== null && event.repeat === repeats.get(event.file)) first.set(event.file, index);
+    for (const event of found.events) {
+      if (event.type === 'include' && event.file !== null && event.repeat === repeats.get(event.file)) {
+        first.set(event.file, index);
+      }
+    }
   }
   return first;
 }
 
-const costOf = ({ pieces, reading: { lineCount, work } }: KnownReading): number => (pieces.linesRead + lineCount * COST_OF_SHARED_LINE) * (work / Math.max(1, lineCount));
+const costOf = ({ pieces, reading: { lineCount, work } }: KnownReading): number =>
+  (pieces.linesRead + lineCount * COST_OF_SHARED_LINE) * (work / Math.max(1, lineCount));
 
 /** For how many settings a reading that stops finds what a complete one of an older text has left. */
 const MAX_LEFT = 20;
@@ -155,7 +178,13 @@ export class DocumentReadings implements KnownReadings {
    */
   goOnWith(content: string, options: ReadOptions): boolean {
     const { resolveInclude = NOTHING_FOUND } = options;
-    if (content !== this.content || !startsAs(this.options, options) || ![...this.asked.values()].every((asked) => isAnsweredAgain(asked, resolveInclude))) return false;
+    if (
+      content !== this.content ||
+      !startsAs(this.options, options) ||
+      ![...this.asked.values()].every((asked) => isAnsweredAgain(asked, resolveInclude))
+    ) {
+      return false;
+    }
     this.resolveInclude = resolveInclude;
     return true;
   }
@@ -175,7 +204,8 @@ export class DocumentReadings implements KnownReadings {
   }
 
   /**
-   * Reads the document some thousand lines at a time, but for the header, a block joined to a list item, and runs of entries, attribute lists or comments, which it takes in one go.
+   * Reads the document some thousand lines at a time, but for the header, a block joined to a list item, and runs of
+   * entries, attribute lists or comments, which it takes in one go.
    *
    * @param answers - What conditions are told.
    * @param areAttributes - Whether all else finds the answers too.
@@ -192,9 +222,19 @@ export class DocumentReadings implements KnownReadings {
     const key = until === null ? whole : `${whole}\n\n${until.times}\t${until.file}`;
     const known = this.known.get(whole) ?? this.known.get(key);
     if (known !== undefined) return known;
-    const others = [near === null ? undefined : this.pieces.get(near), this.older.get(key), ...[...this.known.values()].map(({ pieces }) => pieces), ...this.older.values()];
+    const others = [
+      near === null ? undefined : this.pieces.get(near),
+      this.older.get(key),
+      ...[...this.known.values()].map(({ pieces }) => pieces),
+      ...this.older.values(),
+    ];
     const before = others.find((other) => other && canServe(other, until)) ?? null;
-    const pieces = yield* readPiecesInSteps(this.text, { ...this.options, answers, answersAreAttributes: areAttributes }, before, { until, ahead: this.left.get(whole), keep: this.options.keep });
+    const pieces = yield* readPiecesInSteps(
+      this.text,
+      { ...this.options, answers, answersAreAttributes: areAttributes },
+      before,
+      { until, ahead: this.left.get(whole), keep: this.options.keep },
+    );
     this.linesOfReadings += pieces.linesRead;
     if (until === null) this.left.set(whole, pieces.ahead);
     const made = { pieces, reading: { ...structureOf(pieces), answers } };
@@ -315,7 +355,8 @@ export class DocumentReadings implements KnownReadings {
    */
   hasSameFilesFor(isMeant: (name: string) => boolean, known: DocumentReadings | null = null): boolean {
     const { pieces } = this.piecesOf(this.readAtStart());
-    const linesOf = (file: string): readonly SourceLine[] => (file === this.options.file ? this.text.all : this.text.files.of(this.contents.get(file) ?? '', file));
+    const linesOf = (file: string): readonly SourceLine[] =>
+      file === this.options.file ? this.text.all : this.text.files.of(this.contents.get(file) ?? '', file);
     return hasOnlyOtherText(pieces, linesOf, isMeant, new Set(known?.piecesOf(known.readAtStart()).pieces));
   }
 
@@ -370,13 +411,30 @@ export class DocumentReadings implements KnownReadings {
   }
 
   /** Reads a piece again, to see where the files start that it includes. */
-  private startsIn({ start, looked }: Piece, next: Piece | null, { answers, answersAreAttributes, ahead }: ReadPieces, repeats: ReadonlyMap<string, number>): FileStarts {
+  private startsIn(
+    { start, looked }: Piece,
+    next: Piece | null,
+    { answers, answersAreAttributes, ahead }: ReadPieces,
+    repeats: ReadonlyMap<string, number>,
+  ): FileStarts {
     const starts = new FileStarts(repeats);
     const end = next?.start ?? null;
-    const { linesRead } = inOneGo(runOn<'read'>(this.text, { ...this.options, answers, answersAreAttributes }, {
-      start, starts, spent: { ...nothingSpent(), ids: looked.has(ASKED_FOR_ID.later) ? 1 : 0 }, ahead, isWhole: false, keep: (part) => part, add: () => {},
-      stopAt: (place) => (end !== null && isAtOrBehind(place, end) ? 'read' : null),
-    }));
+    const { linesRead } = inOneGo(
+      runOn<'read'>(
+        this.text,
+        { ...this.options, answers, answersAreAttributes },
+        {
+          start,
+          starts,
+          spent: { ...nothingSpent(), ids: looked.has(ASKED_FOR_ID.later) ? 1 : 0 },
+          ahead,
+          isWhole: false,
+          keep: (part) => part,
+          add: () => {},
+          stopAt: (place) => (end !== null && isAtOrBehind(place, end) ? 'read' : null),
+        },
+      ),
+    );
     this.linesOfReadings += linesRead;
     return starts;
   }

@@ -320,6 +320,18 @@ export class LineReader {
       else this.held.push(last);
     });
   }
+
+  /**
+   * Does the same as {@link takeUntil} with a pause after some thousand lines each.
+   *
+   * @param limit - Where to stop.
+   * @returns The lines.
+   */
+  *takeUntilInSteps(limit: LineLimit): Generator<void, TakenLines> {
+    const taking = this.taking(limit);
+    while (!taking.goOn()) yield;
+    return taking;
+  }
 }
 
 /** Takes the lines of one block. */
@@ -347,7 +359,12 @@ export class LineTaking implements TakenLines {
     for (let count = 0; count < LINES_IN_STEP; count++) {
       if (!reader.isReady()) return false;
       const line = reader.take();
-      if (line === undefined || (limit.terminator === undefined ? this.stopsAt(line, limit, lines.length > 0) : line.text === limit.terminator && !line.isJoint)) {
+      if (
+        line === undefined ||
+        (limit.terminator === undefined
+          ? this.stopsAt(line, limit, lines.length > 0)
+          : line.text === limit.terminator && !line.isJoint)
+      ) {
         this.last = line;
         this.finish(line);
         return true;

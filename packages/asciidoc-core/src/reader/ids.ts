@@ -30,7 +30,8 @@ export interface DocumentIds extends FileIds {
 }
 
 const canDropLines = ({ attributes, events }: Reading): boolean =>
-  attributes.get('attribute-missing') === 'drop-line' || events.some((event) => event.type === 'entry' && event.name === 'attribute-missing' && event.value === 'drop-line');
+  attributes.get('attribute-missing') === 'drop-line' ||
+  events.some((event) => event.type === 'entry' && event.name === 'attribute-missing' && event.value === 'drop-line');
 
 /** What closes a block whose lines are shown as they are. */
 const LISTING = /^(?:-{4,}|\.{4,}|~{4,}|`{3,})$/;
@@ -56,9 +57,17 @@ class UnreadLines {
   /** Takes what a reading has of the file. */
   take(reading: Reading): void {
     const kinds = kindsIn(reading, this.file);
-    this.skipped = new Set(this.skipped === null ? kinds.flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : [])) : [...this.skipped].filter((line) => kinds[line - 1] === 'skipped'));
+    this.skipped = new Set(
+      this.skipped === null
+        ? kinds.flatMap((kind, index) => (kind === 'skipped' ? [index + 1] : []))
+        : [...this.skipped].filter((line) => kinds[line - 1] === 'skipped'),
+    );
     for (const line of perhapsText(reading, this.file)) this.unsure.add(line);
-    if (canDropLines(reading)) for (const [index, kind] of kinds.entries()) if (kind === 'attributes') this.dropped.add(index + 1);
+    if (canDropLines(reading)) {
+      for (const [index, kind] of kinds.entries()) {
+        if (kind === 'attributes') this.dropped.add(index + 1);
+      }
+    }
   }
 
   /** Adds what looks like a cross reference in them. */
@@ -72,20 +81,29 @@ class UnreadLines {
       const isSkipped = skipped.has(number);
       if (!isSkipped && !unsure.has(number) && !(dropped.has(number) && text.includes('{'))) continue;
       const { all } = passthroughsIn(isSkipped ? '' : text, false);
-      for (const { name, index, text: written } of referencesWritten(text)) if (rangeAt(all, index) === -1) collector.addLink({ file, line: number }, name, { from: from + index, to: from + index + written.length });
+      for (const { name, index, text: written } of referencesWritten(text)) {
+        if (rangeAt(all, index) === -1) {
+          collector.addLink({ file, line: number }, name, { from: from + index, to: from + index + written.length });
+        }
+      }
     }
   }
 }
 
 /** Leaves out what overlaps something with the same name, and puts the rest in order. */
-function withoutDoubles<Item extends { readonly kind: string; readonly fileId: string; readonly range: TextRange }>(items: readonly Item[], nameOf: (item: Item) => string): Item[] {
+function withoutDoubles<Item extends { readonly kind: string; readonly fileId: string; readonly range: TextRange }>(
+  items: readonly Item[],
+  nameOf: (item: Item) => string,
+): Item[] {
   const ends = new Map<string, number>();
-  return items.toSorted((one, other) => one.range.from - other.range.from || other.range.to - one.range.to).filter((item) => {
-    const key = `${item.kind} ${nameOf(item)}\n${item.fileId}`;
-    if (item.range.from < (ends.get(key) ?? 0)) return false;
-    ends.set(key, item.range.to);
-    return true;
-  });
+  return items
+    .toSorted((one, other) => one.range.from - other.range.from || other.range.to - one.range.to)
+    .filter((item) => {
+      const key = `${item.kind} ${nameOf(item)}\n${item.fileId}`;
+      if (item.range.from < (ends.get(key) ?? 0)) return false;
+      ends.set(key, item.range.to);
+      return true;
+    });
 }
 
 const orderedSymbols = (symbols: readonly ProjectSymbol[]): ProjectSymbol[] => withoutDoubles(symbols, ({ name }) => name);
@@ -101,7 +119,10 @@ const orderedReferences = (references: readonly Reference[]): Reference[] => wit
  * @param questions - Which ones somebody asks for; all without it.
  * @returns What it finds in all files, by their places.
  */
-export const readIdsInSteps = (readings: DocumentReadings, questions?: readonly IdQuestion[]): Generator<void, DocumentIds> => readIdsIn(readings, null, questions);
+export const readIdsInSteps = (
+  readings: DocumentReadings,
+  questions?: readonly IdQuestion[],
+): Generator<void, DocumentIds> => readIdsIn(readings, null, questions);
 
 /** Finds those of one file only, or of all. */
 function* readIdsIn(readings: DocumentReadings, wanted: string | null, questions?: readonly IdQuestion[]): Generator<void, DocumentIds> {
@@ -113,14 +134,20 @@ function* readIdsIn(readings: DocumentReadings, wanted: string | null, questions
   let mayReachMore = true;
   const isMeant = (name: string): boolean => (wanted === null ? mayReachMore || texts.has(name) : name === wanted);
   const isEnough = (): boolean => questions?.every(({ left, titles }) => !left.areIn(isMeant) && !titles.areIn(isMeant)) === true;
-  const source: SettingSource = { isEnough, read: (told, near) => readings.readInSteps(told, true, null, near), piecesOf: (reading) => readings.piecesOf(reading) };
+  const source: SettingSource = {
+    isEnough,
+    read: (told, near) => readings.readInSteps(told, true, null, near),
+    piecesOf: (reading) => readings.piecesOf(reading),
+  };
   yield* takeEverySetting(source, answers, file, function* (reading, isDocument) {
     if (isDocument) files = new Set(reading.lines.keys());
     yield* collector.takeInSteps(reading);
     hasTitle ||= reading.events.some((event) => event.type === 'heading' && event.role === 'document');
     yield;
     if (questions !== undefined) {
-      for (const { left, titles } of questions) for (const places of [left, titles]) places.strikeOut();
+      for (const { left, titles } of questions) {
+        for (const places of [left, titles]) places.strikeOut();
+      }
       if (isDocument) mayReachMore = canReachMore(reading, texts);
       if (isEnough()) return;
     }
@@ -152,7 +179,12 @@ const hasConditions = (content: string): boolean => /^(?:ifn?def|ifeval)::/m.tes
  * @param questions - Which ones somebody asks for; all without it.
  * @returns What stands in the file. Between two steps something else may run.
  */
-export function* idsOfFileInSteps(alone: DocumentReadings, asChapter: () => DocumentReadings, book: DocumentIds | null, questions?: readonly IdQuestion[]): Generator<void, FileIds> {
+export function* idsOfFileInSteps(
+  alone: DocumentReadings,
+  asChapter: () => DocumentReadings,
+  book: DocumentIds | null,
+  questions?: readonly IdQuestion[],
+): Generator<void, FileIds> {
   const { file, start } = alone.options;
   const inBook = { symbols: inFile(book?.symbols ?? [], file), references: inFile(book?.references ?? [], file) };
   if (book?.file === file) return inBook;
@@ -160,7 +192,14 @@ export function* idsOfFileInSteps(alone: DocumentReadings, asChapter: () => Docu
   const own = [first];
   const isAnswered = questions?.every(({ left, titles }) => !left.has(file) && !titles.has(file)) === true;
   // Its title is that of a chapter elsewhere. The book has read it as one, but only with the conditions as they are there.
-  if (!isAnswered && first.hasTitle && start !== 'chapter' && (book?.files.has(file) !== true || hasConditions(alone.content))) own.push(yield* readIdsIn(asChapter(), file, questions));
+  if (
+    !isAnswered &&
+    first.hasTitle &&
+    start !== 'chapter' &&
+    (book?.files.has(file) !== true || hasConditions(alone.content))
+  ) {
+    own.push(yield* readIdsIn(asChapter(), file, questions));
+  }
   return {
     symbols: orderedSymbols([...inBook.symbols, ...own.flatMap(({ symbols }) => symbols)]),
     references: orderedReferences([...own.flatMap(({ references }) => references), ...inBook.references]),

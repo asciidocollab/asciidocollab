@@ -1,5 +1,6 @@
 import { NO_ANSWERS, type ConditionAnswers } from './conditions';
-import { isSameAhead, withAnswers, type ValuesAhead } from './document-attributes';
+import { withAnswers } from './document-attributes';
+import { isSameAhead, type ValuesAhead } from './text-body';
 import { joinDocument, movedPart, type DocumentPart } from './document-parts';
 import type { DocumentText, TextChange } from './document-text';
 import { isBehind, isSameMark, movedMark, placeKeyOf, timesIncluded, withNewerLines, type Mark, type Until } from './mark';
@@ -52,7 +53,10 @@ export interface PiecesOptions {
   readonly keep?: (part: DocumentPart) => DocumentPart;
 }
 
-const isSameAnswer = (one: IncludeAnswer, other: IncludeAnswer): boolean => (typeof one === 'object' && typeof other === 'object' ? one.file === other.file && one.content === other.content : one === other);
+const isSameAnswer = (one: IncludeAnswer, other: IncludeAnswer): boolean =>
+  typeof one === 'object' && typeof other === 'object'
+    ? one.file === other.file && one.content === other.content
+    : one === other;
 
 /**
  * Whether what was found once would be found again.
@@ -60,7 +64,8 @@ const isSameAnswer = (one: IncludeAnswer, other: IncludeAnswer): boolean => (typ
  * @param asked - An include that was looked for.
  * @param resolveInclude - Finds the files of now.
  */
-export const isAnsweredAgain = ({ question, answer }: AskedInclude, resolveInclude: IncludeResolver): boolean => isSameAnswer(answer, resolveInclude(...question));
+export const isAnsweredAgain = ({ question, answer }: AskedInclude, resolveInclude: IncludeResolver): boolean =>
+  isSameAnswer(answer, resolveInclude(...question));
 
 /**
  * Finds what conditions are told otherwise in two readings.
@@ -69,15 +74,26 @@ export const isAnsweredAgain = ({ question, answer }: AskedInclude, resolveInclu
  * @param options - What the other one is read with.
  * @returns The names, and all of them where the two do not mean the same by an answer.
  */
-export function namesAnsweredOtherwise(before: Pick<KnownPieces, 'answers' | 'answersAreAttributes'>, { answers = NO_ANSWERS, answersAreAttributes = false }: ReadOptions): string[] {
+export function namesAnsweredOtherwise(
+  before: Pick<KnownPieces, 'answers' | 'answersAreAttributes'>,
+  { answers = NO_ANSWERS, answersAreAttributes = false }: ReadOptions,
+): string[] {
   const names = new Set([...before.answers.keys(), ...answers.keys()]);
-  return [...names].filter((name) => before.answersAreAttributes !== answersAreAttributes || before.answers.get(name) !== answers.get(name));
+  return [...names].filter(
+    (name) => before.answersAreAttributes !== answersAreAttributes || before.answers.get(name) !== answers.get(name),
+  );
 }
 
 function movedPiece(piece: Piece, start: Mark, file: string, change: TextChange): Piece {
   const known = change.moved.get(piece);
   if (known !== undefined) return known;
-  const moved = { ...piece, start: movedMark(start, file, change), from: piece.from + change.lines, to: piece.to + change.lines, found: movedPart(piece.found, file, change) };
+  const moved = {
+    ...piece,
+    start: movedMark(start, file, change),
+    from: piece.from + change.lines,
+    to: piece.to + change.lines,
+    found: movedPart(piece.found, file, change),
+  };
   change.moved.set(piece, moved);
   return moved;
 }
@@ -99,7 +115,13 @@ export class KeptPieces {
    * @param options - What it is read with.
    * @param ahead - What the render carries out before the text.
    */
-  constructor(readonly before: KnownPieces, private readonly text: DocumentText, private readonly change: TextChange, options: ReadOptions, ahead: ValuesAhead | null) {
+  constructor(
+    readonly before: KnownPieces,
+    private readonly text: DocumentText,
+    private readonly change: TextChange,
+    options: ReadOptions,
+    ahead: ValuesAhead | null,
+  ) {
     this.startsAlike = isSameAhead(before.ahead, ahead);
     this.otherNames = namesAnsweredOtherwise(before, options);
     this.resolveInclude = options.resolveInclude ?? (() => 'unavailable');
@@ -115,7 +137,11 @@ export class KeptPieces {
     const known = this.known.get(index);
     if (known !== undefined || !this.has(index)) return known ?? null;
     const piece = this.placed(index);
-    const isRight = piece !== null && (piece.start !== null || this.startsAlike) && this.otherNames.every((name) => !piece.looked.has(name)) && piece.asked.every((asked) => isAnsweredAgain(asked, this.resolveInclude));
+    const isRight =
+      piece !== null &&
+      (piece.start !== null || this.startsAlike) &&
+      this.otherNames.every((name) => !piece.looked.has(name)) &&
+      piece.asked.every((asked) => isAnsweredAgain(asked, this.resolveInclude));
     const found = isRight ? piece : null;
     this.known.set(index, found);
     return found;
@@ -194,12 +220,25 @@ class PieceReader {
         continue;
       }
       const start = this.withNewerLines(kept?.startOf(index) ?? null);
-      index = start !== null && until !== null && isBehind(start, timesIncluded(start.included, until.file), until) ? this.stopAt(start) : yield* this.readFrom(start, index);
+      index =
+        start !== null && until !== null && isBehind(start, timesIncluded(start.included, until.file), until)
+          ? this.stopAt(start)
+          : yield* this.readFrom(start, index);
     }
     // What the lines of a document are that includes itself is known at its end only.
     if (this.includesItself) return yield* new PieceReader(this.text, this.options, { ...this.reading, before: null, kept: null, isWhole: true }).read();
     const { answers = NO_ANSWERS, answersAreAttributes = false } = this.options;
-    return { text: this.text, pieces: this.pieces, answers, answersAreAttributes, ahead: this.reading.ahead, until: this.stoppedAt, isLimited: isAtLimit(this.spent), end: this.end, linesRead: this.linesRead };
+    return {
+      text: this.text,
+      pieces: this.pieces,
+      answers,
+      answersAreAttributes,
+      ahead: this.reading.ahead,
+      until: this.stoppedAt,
+      isLimited: isAtLimit(this.spent),
+      end: this.end,
+      linesRead: this.linesRead,
+    };
   }
 
   /** Whether the places in a piece would keep their values below what was read so far, and its ids what they are, as where it was read. */
@@ -276,7 +315,12 @@ class PieceReader {
  * @param pieces - How to read it.
  * @returns The pieces. Between two steps something else may run, as long as `options` finds the same files.
  */
-export function* readPiecesInSteps(text: DocumentText, options: ReadOptions, before: ReadPieces | null, { until = null, ahead: found = null, keep = (part) => part }: PiecesOptions = {}): Generator<void, ReadPieces> {
+export function* readPiecesInSteps(
+  text: DocumentText,
+  options: ReadOptions,
+  before: ReadPieces | null,
+  { until = null, ahead: found = null, keep = (part) => part }: PiecesOptions = {},
+): Generator<void, ReadPieces> {
   function* startWith(ahead: ValuesAhead | null, older: ReadPieces | null): Generator<void, ReadPieces> {
     const isUsable = older !== null && canServe(older, until);
     const change = isUsable ? text.changeSince(older.text) : null;
@@ -284,7 +328,9 @@ export function* readPiecesInSteps(text: DocumentText, options: ReadOptions, bef
     const reading = { until, ahead, keep, isWhole: false };
     const read = yield* new PieceReader(text, options, { ...reading, before: older, kept }).read();
     // What a limit leaves out depends on all that stands above it.
-    return kept !== null && read.isLimited ? yield* new PieceReader(text, options, { ...reading, before: null, kept: null }).read() : read;
+    return kept !== null && read.isLimited
+      ? yield* new PieceReader(text, options, { ...reading, before: null, kept: null }).read()
+      : read;
   }
   // What comes ahead of the text does not depend on it. So it is mostly what it was, and one more reading is enough where it is not.
   const read = yield* startWith(until === null ? (before?.ahead ?? null) : found, before);
@@ -299,7 +345,9 @@ export function* readPiecesInSteps(text: DocumentText, options: ReadOptions, bef
  * @param before - The one that is there. If it has stopped somewhere, it says nothing of what comes below.
  * @param until - Where the other one is to stop.
  */
-export const canServe = (before: ReadPieces, until: Until | null): boolean => !before.isLimited && (before.until === null || (until !== null && before.until.file === until.file && before.until.times === until.times));
+export const canServe = (before: ReadPieces, until: Until | null): boolean =>
+  !before.isLimited &&
+  (before.until === null || (until !== null && before.until.file === until.file && before.until.times === until.times));
 
 /**
  * Puts the pieces of a document together.

@@ -102,7 +102,11 @@ function* datesIn(text: string): Generator<{ readonly number?: string; readonly 
   for (let comma = lastBreak > numberStart ? -1 : text.indexOf(',', numberStart); comma !== -1; comma = text.indexOf(',', comma + 1)) {
     yield { number: text.slice(numberStart, comma), rest: text.slice(comma + 1) };
   }
-  for (let comma = text.lastIndexOf(',', numberStart - 1); comma > lastBreak && comma < numberStart; comma = comma === 0 ? -1 : text.lastIndexOf(',', comma - 1)) {
+  for (
+    let comma = text.lastIndexOf(',', numberStart - 1);
+    comma > lastBreak && comma < numberStart;
+    comma = comma === 0 ? -1 : text.lastIndexOf(',', comma - 1)
+  ) {
     yield { number: '', rest: text.slice(comma + 1) };
   }
   if (lastBreak === -1) yield { rest: text };

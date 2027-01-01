@@ -1,18 +1,27 @@
 import { MAX_INCLUDE_DEPTH, holdsDirectives } from './include-selection';
 import { readAttributeList, textOf, type ListedAttributes } from './attribute-list';
-import { conditionOf } from './conditions';
-import { withCharacters, type AnswerSource, type DocumentAttributes } from './document-attributes';
+import { conditionOf, type Condition } from './conditions';
+import type { AnswerSource, DocumentAttributes } from './document-attributes';
+import { withCharacters } from './entities';
 import { asksForPart, includedLines, startsRows, withoutPlainText } from './included-lines';
 import { canBeUnderlined, directiveOf, type Directive } from './line-grammar';
 import type { LineSource } from './line-reader';
 import { partOf, withText, type FileLines, type SourceLine } from './source-line';
 import { canInclude, CHARACTERS_SEARCHED_AS_LINE, MAX_SEARCHED_CHARACTERS, type Spent } from './spent';
 import { LINES_IN_STEP, type Pace } from './steps';
-import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion, type StructureRecorder } from './structure';
+import { placeOf, type Changeable, type IncludeEvent, type ReadRegion, type SkippedRegion } from './structure';
+import type { StructureRecorder } from './structure-recorder';
 
-/** What the host knows about the target of an include. `file` is the name its lines are given, which can be any. */
+/** A file that the host has found. */
+interface FoundText {
+  /** The name its lines are given, which can be any. */
+  readonly file: string;
+  readonly content: string;
+}
+
+/** What the host knows about the target of an include. */
 export type IncludeAnswer =
-  | { readonly file: string; readonly content: string }
+  | FoundText
   /** There is no such file, which the render says in the text. */
   | 'missing'
   /** The render includes no files, and leaves the directive in the text. */
@@ -59,13 +68,17 @@ export interface IncludedFile {
 }
 
 /** A file that is included. */
-interface TakenFile {
-  readonly file: string;
-  readonly content: string;
+interface TakenFile extends FoundText {
   /** Whether it can include others. */
   readonly isAsciiDoc: boolean;
   /** How often it was included before. */
   readonly repeat: number;
+}
+
+/** What the render writes in the place of a directive whose file is not there. */
+function asUnresolved({ target: written, text }: Directive, line: SourceLine, target: string): SourceLine {
+  const directive = `include::${target || written}[${text}]`;
+  return { ...withText(line, `Unresolved directive in ${line.file ?? ''} - ${directive}`), file: null };
 }
 
 /** What the files of one document have in common. */
@@ -165,7 +178,11 @@ export class IncludedFiles {
   /** A file and those it is included through. */
   filesThrough(file: string): ReadonlySet<string> {
     const files = new Set<string>();
-    for (let next: string | undefined = file; next !== undefined && !files.has(next); next = this.from.get(next) ?? this.above.from.get(next)) files.add(next);
+    let next: string | undefined = file;
+    while (next !== undefined && !files.has(next)) {
+      files.add(next);
+      next = this.from.get(next) ?? this.above.from.get(next);
+    }
     return files;
   }
 
@@ -345,7 +362,10 @@ export class Preprocessor implements LineSource {
     return (held) => {
       // The files around stay where they are by now, with the lines that were held on top: some of their lines are read
       // twice and some never, as `PreprocessorReader.restoreSave` keeps their arrays.
-      this.filesAround = filesAround.map((around) => (around === this.file ? { ...around, lines: [...held, ...this.file.lines.slice(this.file.at)], at: 0, back: null } : { ...around }));
+      const left = this.file.lines.slice(this.file.at);
+      this.filesAround = filesAround.map((around) =>
+        around === this.file ? { ...around, lines: [...held, ...left], at: 0, back: null } : { ...around },
+      );
       goBackToIncludes();
       this.last = last;
       this.file = file;
@@ -360,7 +380,8 @@ export class Preprocessor implements LineSource {
    * @returns Null where more than the place would be needed to go on from here.
    */
   placeBetween(held: SourceLine | null): SourcePlace | null {
-    if (this.skippedRegion !== undefined || this.isWritten || this.file.back !== null || (held === null ? !this.isWaiting : this.escaped?.read === held)) return null;
+    const isKnown = held === null ? this.isWaiting : this.escaped?.read !== held;
+    if (!isKnown || this.skippedRegion !== undefined || this.isWritten || this.file.back !== null) return null;
     const [document, ...files] = [...this.filesAround, this.file].map((file) => ({ ...file }));
     return { document, files, regions: [...this.regions], last: this.last };
   }
@@ -427,75 +448,118 @@ export class Preprocessor implements LineSource {
   }
 
   private enterOrLeave(directive: Directive, line: SourceLine): void {
-    const { recorder, attributes, answers, pace } = this.context;
-    if (directive.name === 'endif') {
-      const target = directive.target.toLowerCase();
-      if (directive.text === '' && (target === '' || target === this.regions.at(-1)?.target)) this.leave(line);
-    }
+    const { recorder, pace } = this.context;
+    if (directive.name === 'endif') this.leaveAt(directive, line);
     const around = this.skippedRegion;
-    if (around === undefined) recorder.mark(line, 'directive');
-    else this.leaveOut(line, around.leftOut);
-    const condition = directive.name === 'endif' ? null : conditionOf(directive);
-    if (around === undefined && directive.name === 'ifeval') recorder.addUses(line, attributes);
-    else if (around === undefined && directive.target !== '') recorder.addCondition(line, directive.target, directive.name.length + 2);
-    pace.count(directive.target.length / CHARACTERS_OF_NAMES);
-    if (condition === null) return;
-    const hasText = directive.name !== 'ifeval' && directive.text !== '';
-    let isSkipped = true;
-    let noted: OpenRegion['noted'] = null;
-    const leftOut = around?.leftOut ?? new Map<string, Set<number>>();
     if (around === undefined) {
-      const { isMet, opposite, ways } = condition(attributes, answers);
-      isSkipped = !isMet;
-      const place = placeOf(line);
-      const end = hasText ? place : null;
-      if (place !== null) noted = isSkipped ? recorder.addSkippedRegion({ place, needs: opposite, ways, lines: leftOut, end }) : recorder.addReadRegion({ place, opposite, end });
-    }
-    if (!hasText) this.regions.push({ target: directive.name === 'ifeval' ? '' : directive.target.toLowerCase(), isSkipped, leftOut, noted });
-    else if (isSkipped) this.leaveOut(line, leftOut);
+      recorder.mark(line, 'directive');
+      this.noteUses(directive, line);
+    } else this.leaveOut(line, around.leftOut);
+    pace.count(directive.target.length / CHARACTERS_OF_NAMES);
+    const condition = directive.name === 'endif' ? null : conditionOf(directive);
+    if (condition === null) return;
+    const isComparison = directive.name === 'ifeval';
+    const hasText = !isComparison && directive.text !== '';
+    const decided = around === undefined
+      ? this.decide(condition, line, hasText)
+      : { isSkipped: true, leftOut: around.leftOut, noted: null };
+    if (!hasText) this.regions.push({ target: isComparison ? '' : directive.target.toLowerCase(), ...decided });
+    else if (decided.isSkipped) this.leaveOut(line, decided.leftOut);
     else {
       // The text of a condition that is met is a line like any other, which may be a directive itself.
       this.takeBack(partOf(line, directive.start, directive.start + directive.text.trimEnd().length));
     }
   }
 
+  private leaveAt({ target, text }: Directive, line: SourceLine): void {
+    const name = target.toLowerCase();
+    if (text === '' && (name === '' || name === this.regions.at(-1)?.target)) this.leave(line);
+  }
+
+  /** Notes the attributes that the directive of a condition names. */
+  private noteUses({ name, target }: Directive, line: SourceLine): void {
+    const { recorder, attributes } = this.context;
+    if (name === 'ifeval') recorder.addUses(line, attributes);
+    else if (target !== '') recorder.addCondition(line, target, name.length + 2);
+  }
+
+  /**
+   * Finds out whether a condition is met, and notes the region it opens.
+   *
+   * @param condition - What it asks for.
+   * @param line - The line of its directive.
+   * @param endsHere - Whether it has a text of its own and no lines below it.
+   * @returns What is known of the region.
+   */
+  private decide(condition: Condition, line: SourceLine, endsHere: boolean): Omit<OpenRegion, 'target'> {
+    const { recorder, attributes, answers } = this.context;
+    const { isMet, opposite, ways } = condition(attributes, answers);
+    const leftOut = new Map<string, Set<number>>();
+    const place = placeOf(line);
+    if (place === null) return { isSkipped: !isMet, leftOut, noted: null };
+    const end = endsHere ? place : null;
+    const noted = isMet
+      ? recorder.addReadRegion({ place, opposite, end })
+      : recorder.addSkippedRegion({ place, needs: opposite, ways, lines: leftOut, end });
+    return { isSkipped: !isMet, leftOut, noted };
+  }
+
   /** Opens the file an include names, or says in the text that there is none. */
   private include(directive: Directive, line: SourceLine): SourceLine | null {
-    const { attributes, recorder, spent, included } = this.context;
+    const { attributes, recorder } = this.context;
     const policy = attributes.get('attribute-missing');
-    const { maxDepth } = this.file;
-    const isTooDeep = this.filesAround.length >= maxDepth;
+    const isTooDeep = this.filesAround.length >= this.file.maxDepth;
     recorder.addUses(partOf(line, 0, directive.start), attributes);
     const target = attributes.substitute(directive.target, policy === 'warn' ? 'drop-line' : undefined);
-    const file = line.file ?? '';
     recorder.mark(line, 'include');
     if (target !== '' && isTooDeep) return this.found(line, target, 'text', line);
-    let answer: IncludeAnswer = 'missing';
-    if (target !== '') answer = canInclude(spent) ? this.context.resolveInclude(withCharacters(target), file, included.filesThrough(file)) : this.refuse();
+    const answer = target === '' ? 'missing' : this.ask(target, line);
+    if (answer === 'text') return this.found(line, target, 'text', this.asLink(directive, line, target));
     // For a file nobody knows the list is read as for any other.
-    if (answer !== 'text') recorder.addUses(partOf(line, directive.start), attributes);
+    recorder.addUses(partOf(line, directive.start), attributes);
     if (answer === 'unavailable') return this.found(line, target, 'unavailable', null);
-    // What the render writes in the place of the directive has the target with its references replaced.
-    if (answer === 'text') {
-      const role = attributes.has('compat-mode') ? '' : `role=include${directive.text === '' ? '' : ','}`;
-      return this.found(line, target, 'text', withText(line, `link:${target.includes(' ') ? `pass:c[${target}]` : target}[${role}${line.text.slice(directive.start)}`, directive.start));
-    }
     const listed = readAttributeList(attributes.substitute(directive.text));
-    if (answer === 'missing') {
-      const isDropped = listed.has('optional-option') || (policy === 'drop-line' && !target);
-      return this.found(line, target, 'missing', isDropped ? null : { ...withText(line, `Unresolved directive in ${file} - include::${target || directive.target}[${directive.text}]`), file: null });
-    }
-    const found = { ...answer, isAsciiDoc: holdsDirectives(target), repeat: included.timesOf(answer.file) };
+    if (answer !== 'missing') return this.take(answer, target, listed, line);
+    const isDropped = listed.has('optional-option') || (policy === 'drop-line' && !target);
+    return this.found(line, target, 'missing', isDropped ? null : asUnresolved(directive, line, target));
+  }
+
+  private ask(target: string, line: SourceLine): IncludeAnswer {
+    const { spent, included, resolveInclude } = this.context;
+    if (!canInclude(spent)) return this.refuse();
+    const file = line.file ?? '';
+    return resolveInclude(withCharacters(target), file, included.filesThrough(file));
+  }
+
+  /** What the render writes in the place of a directive that it does not follow, with the references in its target replaced. */
+  private asLink({ text, start }: Directive, line: SourceLine, target: string): SourceLine {
+    const usualRole = text === '' ? 'role=include' : 'role=include,';
+    const role = this.context.attributes.has('compat-mode') ? '' : usualRole;
+    const written = target.includes(' ') ? `pass:c[${target}]` : target;
+    return withText(line, `link:${written}[${role}${line.text.slice(start)}`, start);
+  }
+
+  /** Goes on in a file that was found, unless a limit is reached. */
+  private take(answer: FoundText, target: string, listed: ListedAttributes, line: SourceLine): null {
+    const { attributes, recorder, spent, included, pace, files } = this.context;
+    const { file, content } = answer;
+    const repeat = included.timesOf(file);
+    const found = { file, content, isAsciiDoc: holdsDirectives(target), repeat };
     const isPartial = asksForPart(listed);
-    if (isPartial && (spent.searched += answer.content.length) > MAX_SEARCHED_CHARACTERS) return this.found(line, target, this.refuse(), null, { ...NO_FILE, isPartial });
-    if (isPartial) this.context.pace.count(answer.content.length / CHARACTERS_SEARCHED_AS_LINE);
+    if (isPartial) {
+      spent.searched += content.length;
+      if (spent.searched > MAX_SEARCHED_CHARACTERS) {
+        return this.found(line, target, this.refuse(), null, { ...NO_FILE, isPartial });
+      }
+      pace.count(content.length / CHARACTERS_SEARCHED_AS_LINE);
+    }
     const lines = this.linesFrom(found, listed, isPartial);
     if (lines === null) return this.found(line, target, this.refuse(), null);
     spent.includes++;
-    included.add(answer.file, file);
-    recorder.open(answer.file, this.context.files.of(answer.content, answer.file), found.repeat, line, attributes);
+    included.add(file, line.file ?? '');
+    recorder.open(file, files.of(content, file), repeat, line, attributes);
     this.open(found, lines, listed, line);
-    return this.found(line, target, 'read', null, { name: answer.file, repeat: found.repeat, isPartial });
+    return this.found(line, target, 'read', null, { name: file, repeat, isPartial });
   }
 
   /** Leaves a file out for the limits of a document. */
@@ -505,7 +569,11 @@ export class Preprocessor implements LineSource {
   }
 
   /** The lines an include takes from its file, which are counted, or null where they are too many. */
-  private linesFrom({ content, file, isAsciiDoc }: TakenFile, listed: ListedAttributes, isPartial: boolean): readonly SourceLine[] | null {
+  private linesFrom(
+    { content, file, isAsciiDoc }: TakenFile,
+    listed: ListedAttributes,
+    isPartial: boolean,
+  ): readonly SourceLine[] | null {
     const { files, areShort, attributes, spent, mostTaken = Infinity } = this.context;
     if (!isPartial && !canInclude(spent, content.length)) return null;
     let taken: readonly SourceLine[] | null = null;
@@ -520,31 +588,69 @@ export class Preprocessor implements LineSource {
     spent.characters += size;
     // The first paragraph of a man page is the value of attributes.
     const isShort = areShort && isAsciiDoc && !this.mayHaveRows && attributes.doctype !== 'manpage';
-    return isShort ? (files.once(JSON.stringify(['short', file, ...listed]), content, () => withoutPlainText(all())) ?? []) : all();
+    if (!isShort) return all();
+    return files.once(JSON.stringify(['short', file, ...listed]), content, () => withoutPlainText(all())) ?? [];
   }
 
   /** Goes on in an included file. */
-  private open({ file, isAsciiDoc, repeat }: TakenFile, taken: readonly SourceLine[], listed: ListedAttributes, line: SourceLine): void {
-    let lines = repeat === 0 ? taken : taken.map((included) => ({ ...included, repeat }));
-    const depth = textOf(listed, 'depth');
-    // What is no number leads no deeper, as 0 does.
-    const deepest = depth === undefined ? this.file.maxDepth : Math.min(this.deepest, this.filesAround.length + 1 + Math.max(0, Number.parseInt(depth, 10) || 0));
+  private open(
+    { file, isAsciiDoc, repeat }: TakenFile,
+    taken: readonly SourceLine[],
+    listed: ListedAttributes,
+    line: SourceLine,
+  ): void {
+    if (taken.length === 0) return;
+    const placed = repeat === 0 ? taken : taken.map((included) => ({ ...included, repeat }));
     const offset = textOf(listed, 'leveloffset');
-    if (lines.length > 0 && offset !== undefined) {
-      const current = this.context.attributes.get('leveloffset');
-      const own = (text: string): SourceLine => ({ text, file: null, number: line.number, from: 0 });
-      const entry = { ...own(`:leveloffset: ${offset}`), ...(line.repeat !== undefined && { repeat: line.repeat }), ...(line.file !== null && { within: line.file }) };
-      lines = [entry, own(''), ...lines, own(''), own(current === undefined ? ':leveloffset!:' : `:leveloffset: ${current}`)];
-    }
-    if (lines.length === 0) return;
+    const lines = offset === undefined ? placed : this.withLevelOffset(placed, offset, line);
+    const deepest = this.deepestBelow(textOf(listed, 'depth'));
     this.filesAround.push(this.file);
     this.file = { name: file, repeat, lines, at: 0, back: null, isRead: isAsciiDoc, maxDepth: deepest };
   }
 
-  private found(line: SourceLine, target: string, outcome: IncludeEvent['outcome'], rest: SourceLine | null, { name, repeat, isPartial }: FoundFile = NO_FILE): SourceLine | null {
+  /** How many files may be open below one whose include says how deep it leads. What is no number leads no deeper, as 0 does. */
+  private deepestBelow(depth: string | undefined): number {
+    if (depth === undefined) return this.file.maxDepth;
+    const further = Math.max(0, Number.parseInt(depth, 10) || 0);
+    return Math.min(this.deepest, this.filesAround.length + 1 + further);
+  }
+
+  /** Puts entries around the lines of a file that shift the levels of its titles, and back again. */
+  private withLevelOffset(lines: readonly SourceLine[], offset: string, line: SourceLine): readonly SourceLine[] {
+    const current = this.context.attributes.get('leveloffset');
+    const own = (text: string): SourceLine => ({ text, file: null, number: line.number, from: 0 });
+    const entry = {
+      ...own(`:leveloffset: ${offset}`),
+      ...(line.repeat !== undefined && { repeat: line.repeat }),
+      ...(line.file !== null && { within: line.file }),
+    };
+    const back = current === undefined ? ':leveloffset!:' : `:leveloffset: ${current}`;
+    return [entry, own(''), ...lines, own(''), own(back)];
+  }
+
+  /**
+   * Notes an include.
+   *
+   * @param line - The line of its directive.
+   * @param target - What it names, with its references replaced.
+   * @param outcome - What became of it.
+   * @param rest - What is left in the text in its place.
+   * @param file - The file whose lines are read, if there is one.
+   * @returns What is left.
+   */
+  private found<Rest extends SourceLine | null>(
+    line: SourceLine,
+    target: string,
+    outcome: IncludeEvent['outcome'],
+    rest: Rest,
+    { name, repeat, isPartial }: FoundFile = NO_FILE,
+  ): Rest {
+    const { recorder } = this.context;
+    const { last } = this;
+    if (outcome === 'unavailable' && last !== null && MAY_BE_TEXT.test(last.text)) recorder.addDoubtful([last]);
     const place = placeOf(line);
-    if (outcome === 'unavailable' && this.last !== null && MAY_BE_TEXT.test(this.last.text)) this.context.recorder.addDoubtful([this.last]);
-    if (place !== null) this.context.recorder.add({ type: 'include', target, file: name, repeat, place, outcome, isPartial, above: this.last !== null && canBeUnderlined(this.last.text) ? placeOf(this.last) : null });
+    const above = last !== null && canBeUnderlined(last.text) ? placeOf(last) : null;
+    if (place !== null) recorder.add({ type: 'include', target, file: name, repeat, place, outcome, isPartial, above });
     return rest;
   }
 }

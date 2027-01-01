@@ -170,7 +170,12 @@ export class ReadingWay {
    */
   stepsBetween(start: Mark | null, end: Mark | null): Step[] {
     const from = start === null ? 0 : this.steps.firstThat((step) => step.end === null || !isAtOrBehind(start, step.end));
-    return this.steps.slice(from, end === null ? this.steps.length : this.steps.firstThat(({ piece }) => piece.start !== null && isAtOrBehind(piece.start, end)));
+    return this.steps.slice(
+      from,
+      end === null
+        ? this.steps.length
+        : this.steps.firstThat(({ piece }) => piece.start !== null && isAtOrBehind(piece.start, end)),
+    );
   }
 
   /**
@@ -226,7 +231,9 @@ export class ReadingWay {
       const next = { ...spent };
       this.places.push(this.end);
       if ('piece' in part) {
-        for (const name of part.piece.looked) if (!this.asking.has(name)) this.asking.set(name, steps);
+        for (const name of part.piece.looked) {
+          if (!this.asking.has(name)) this.asking.set(name, steps);
+        }
         if (part.piece.start !== null) this.starts.set(placeKeyOf(part.piece.start), steps);
         addSpent(next, part.piece.spent);
       } else {

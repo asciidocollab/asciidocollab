@@ -80,7 +80,9 @@ class AnswersTogether {
 
   add(one: readonly [string, Answer]): void {
     this.answers.set(...one);
-    if (isMetEquation(one)) for (const name of namesCompared(one[0])) this.compared.add(name);
+    if (isMetEquation(one)) {
+      for (const name of namesCompared(one[0])) this.compared.add(name);
+    }
   }
 
   /** These and those of others that go with them and have no newer one here. */
@@ -98,7 +100,9 @@ function isPossible(answers: ConditionAnswers): boolean {
 function* changesIn({ skippedRegions, readRegions }: Reading): Generator<ConditionAnswers> {
   for (const change of [...skippedRegions.map(({ needs }) => needs), ...readRegions.map(({ opposite }) => opposite)]) {
     yield change;
-    if (change.size > 1) for (const [name, answer] of change) yield new Map([[name, answer]]);
+    if (change.size > 1) {
+      for (const [name, answer] of change) yield new Map([[name, answer]]);
+    }
   }
 }
 
@@ -134,7 +138,11 @@ function* stretchesBetween(one: ReadPieces, other: ReadPieces): Generator<void, 
     if (sides[0].length === sides[1].length && sides[0].every(({ found }, index) => found === sides[1][index].found)) return;
     const [left, right] = sides.map((pieces) => idsTaken(pieces.map(({ found }) => found)));
     const ids = [...left, ...right].flatMap(([key, taken]) => (left.has(key) && right.has(key) ? [] : [taken]));
-    stretches.push({ names: new Set(sides.flat().flatMap(({ looked }) => [...looked])), ids: new Set(ids), numbered: new Set(ids.flatMap((id) => withoutNumber(id) ?? [])) });
+    stretches.push({
+      names: new Set(sides.flat().flatMap(({ looked }) => [...looked])),
+      ids: new Set(ids),
+      numbered: new Set(ids.flatMap((id) => withoutNumber(id) ?? [])),
+    });
   };
   for (const [index, { start }] of other.pieces.entries()) {
     if (index % PIECES_IN_STEP === 0) yield;
@@ -149,7 +157,8 @@ function* stretchesBetween(one: ReadPieces, other: ReadPieces): Generator<void, 
 const haveCommon = (one: ReadonlySet<string>, other: ReadonlySet<string>): boolean => [...one].some((item) => other.has(item));
 
 /** Whether an id of one can get another number by those of the other. */
-const giveSameIds = (one: Stretch, other: Stretch): boolean => haveCommon(one.ids, other.ids) || haveCommon(one.ids, other.numbered) || haveCommon(one.numbered, other.ids);
+const giveSameIds = (one: Stretch, other: Stretch): boolean =>
+  haveCommon(one.ids, other.ids) || haveCommon(one.ids, other.numbered) || haveCommon(one.numbered, other.ids);
 
 /** Whether two names matter to each other, by what is different without each of them. */
 function doMatter(one: string, other: string, alone: ReadonlyMap<string, Stretch>): boolean {
@@ -176,7 +185,12 @@ class SettingsReader {
   private areTried = false;
   private linesRead = 0;
 
-  constructor(private readonly source: SettingSource, private readonly start: ConditionAnswers, private readonly file: string, private readonly take: TakeReading) {}
+  constructor(
+    private readonly source: SettingSource,
+    private readonly start: ConditionAnswers,
+    private readonly file: string,
+    private readonly take: TakeReading,
+  ) {}
 
   /** Reads it as often as it takes, or as is worth it. */
   *read(): Generator<void, void> {
@@ -240,7 +254,9 @@ class SettingsReader {
     if (isDocument || isPossible(answers)) yield* this.take(reading, isDocument);
     // An answer takes about as long as a line, and one line can ask for thousands.
     this.linesRead += work + answers.size;
-    for (const event of reading.events) if (event.type === 'entry') this.isSet.add(event.name);
+    for (const event of reading.events) {
+      if (event.type === 'entry') this.isSet.add(event.name);
+    }
     for (const { place } of reading.readRegions) this.isShown.add(`${place.from} ${place.file}`);
     for (const change of [...reading.skippedRegions.map(({ needs }) => needs), ...reading.readRegions.map(({ opposite }) => opposite)]) {
       for (const [name, answer] of change) {
@@ -284,7 +300,9 @@ class SettingsReader {
     const { ids: allIds } = joinStretches(this.stretches);
     for (const { names, ids, numbered } of this.stretches) {
       const keys = [...[...names].map((name) => `:${name}`), ...ids, ...[...numbered].filter((id) => allIds.has(id))];
-      const [largest = { keys: new Set(), names: new Set() }, ...others] = [...new Set(keys.flatMap((key) => groups.get(key) ?? []))].toSorted((one, other) => other.keys.size - one.keys.size);
+      const [largest = { keys: new Set(), names: new Set() }, ...others] = [
+        ...new Set(keys.flatMap((key) => groups.get(key) ?? [])),
+      ].toSorted((one, other) => other.keys.size - one.keys.size);
       for (const name of [...names, ...others.flatMap((other) => [...other.names])]) largest.names.add(name);
       for (const key of [...keys, ...others.flatMap((other) => [...other.keys])]) {
         largest.keys.add(key);
@@ -300,7 +318,9 @@ class SettingsReader {
     without.delete(name);
     const given = this.start.get(name);
     yield given === undefined ? without : new Map([...without, [name, given]]);
-    for (const answer of this.wanted.get(name) ?? []) if (answers.get(name) !== answer) yield new AnswersTogether([[name, answer]]).over(without);
+    for (const answer of this.wanted.get(name) ?? []) {
+      if (answers.get(name) !== answer) yield new AnswersTogether([[name, answer]]).over(without);
+    }
   }
 
   /** Takes back the answers one by one, and then those together that matter to each other. */
@@ -311,7 +331,9 @@ class SettingsReader {
       for (const name of names) {
         if (this.isSpent(MAX_LINES_READ)) return;
         const found: Stretch[] = [];
-        for (const answers of this.othersOf(name, last.answers)) if (isPossible(answers)) found.push(...(yield* this.between(last, yield* this.readWith(answers, last))));
+        for (const answers of this.othersOf(name, last.answers)) {
+          if (isPossible(answers)) found.push(...(yield* this.between(last, yield* this.readWith(answers, last))));
+        }
         alone.set(name, joinStretches(found));
       }
       yield* this.tryAll([...names], last, alone);
@@ -358,4 +380,9 @@ class SettingsReader {
  * @param file - The name of the document.
  * @param take - Takes each reading before the next one is made, so that they need not all be kept.
  */
-export const takeEverySetting = (source: SettingSource, start: ConditionAnswers, file: string, take: TakeReading): Generator<void, void> => new SettingsReader(source, start, file, take).read();
+export const takeEverySetting = (
+  source: SettingSource,
+  start: ConditionAnswers,
+  file: string,
+  take: TakeReading,
+): Generator<void, void> => new SettingsReader(source, start, file, take).read();

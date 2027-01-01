@@ -1,6 +1,6 @@
 import type { DocumentPart } from './document-parts';
 import type { SharedPieces } from './reading-way';
-import type { SettingReading } from './setting-readings';
+import type { SettingReading } from './setting-reading';
 import { firstThat, listsByKey } from './sorted';
 import type { HeadingEvent } from './structure';
 
@@ -259,7 +259,11 @@ class HeadingsInSetting implements SettingHeadings {
       if (taken.isLikeDocument(counts[one.from])) {
         taken.startAt(counts[one.to]);
         this.shared.push(one);
-      } else for (const part of parts.slice(one.from, one.to)) for (const named of taken.read(part)) this.renamed.push(named);
+        continue;
+      }
+      for (const part of parts.slice(one.from, one.to)) {
+        for (const named of taken.read(part)) this.renamed.push(named);
+      }
     }
     this.count = way.length;
     this.last = way.at(-1) ?? null;

@@ -4,7 +4,8 @@ import { MAX_INCLUDE_EXPANSIONS } from '../../src/reader/include-selection';
 import { namesOfHeadings, type NamedHeading } from '../../src/reader/heading-names';
 import { DocumentText } from '../../src/reader/document-text';
 import { readPiecesInSteps } from '../../src/reader/pieces';
-import { asLeftOut, DocumentTrack } from '../../src/reader/setting-readings';
+import { DocumentTrack } from '../../src/reader/document-track';
+import { asLeftOut } from '../../src/reader/placed-regions';
 import { inOneGo, LINES_IN_STEP } from '../../src/reader/steps';
 import { Looks } from './looks';
 import { workInSteps } from './pauses';
@@ -107,6 +108,14 @@ describe('the reading a line is judged by', () => {
       const own = ownOf(text).find(({ lines }) => lines.has(count + 5));
       expect(own?.headings.map(({ heading }) => heading.title)).toEqual(['Last']);
     }
+  });
+
+  it('gets the lines of the document in one go where the reader has taken them ahead, and not the blank ones first', () => {
+    // The first section of a man page is read once to look for the names, and its lines are noted in a later piece.
+    const words = 'word\n'.repeat(40);
+    const text = `= cmd(1)\n:doctype: manpage\n\n== One\n\nifdef::x[]\n${words}\n${words}endif::[]`;
+    const [, inCondition] = ownOf(text);
+    expect([...inCondition.lines]).toEqual(Array.from({ length: 81 }, (_, index) => index + 7));
   });
 
   it('starts from what conditions are told anyway', () => {

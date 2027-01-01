@@ -2,6 +2,7 @@ import { textOf, type ListedAttributes } from './attribute-list';
 import { joinParts, partOf, type SourceLine } from './source-line';
 import { MAX_COPIED_CELLS, type Spent } from './spent';
 import type { Pace } from './steps';
+import type { Changeable } from './structure';
 
 /** How the text of a cell is read: as a document of its own, as it stands, as any text, or as any text from a list of values. */
 type CellContent = 'asciidoc' | 'literal' | 'text' | 'value';
@@ -37,6 +38,12 @@ const MAX_COUNT = 1000;
 
 const SEPARATORS: ReadonlyMap<string, string> = new Map([['psv', '|'], ['csv', ','], ['dsv', ':'], ['tsv', '\t']]);
 
+/** How the cells of a table are written, by the first character of its fence. */
+function formatByFence(fence: string): string {
+  if (fence.startsWith(',')) return 'csv';
+  return fence.startsWith(':') ? 'dsv' : 'psv';
+}
+
 const CELL_SPEC = /^(?:(\d+(?:\.\d*)?|\.\d+)([*+]))?(?:[<^>](?:\.[<^>]?)?|\.[<^>])?([a-z])?$/;
 const COLUMN_SPEC = /^(?:(\d+)\*)?(?:[<^>](?:\.[<^>]?)?|\.[<^>])?(?:\d+%?|~)?([a-z])?$/;
 
@@ -64,7 +71,9 @@ function specOf(text: string): CellSpec | null {
   if (match === null) return null;
   const [first, second] = (match[1] ?? '').split('.');
   const isSpan = match[2] === '+';
-  return { columns: isSpan ? Math.max(1, countOf(first)) : 1, rows: isSpan ? Math.max(1, countOf(second)) : 1, repeat: isSpan ? 1 : countOf(first), style: contentOf(match[3]) };
+  const style = contentOf(match[3]);
+  if (!isSpan) return { columns: 1, rows: 1, repeat: countOf(first), style };
+  return { columns: Math.max(1, countOf(first)), rows: Math.max(1, countOf(second)), repeat: 1, style };
 }
 
 /** The content of each column as `cols` says it (`Parser.parseColspecs`). */
@@ -191,6 +200,36 @@ function documentLines(cell: readonly SourceLine[], isBelowSeparator: boolean): 
   return lines;
 }
 
+/** The cells of a table as they are shown. Copies of a cell that are read the same way are one, which counts them. */
+class FinishedCells {
+  private readonly cells: TableCell[] = [];
+  /** The documents in a row that was taken for one of titles until a line below it showed that it is none. */
+  private readonly again: TableCell[] = [];
+  private readonly copies = new Map<readonly SourceLine[], Array<Changeable<TableCell>>>();
+
+  constructor(private readonly hasTitles: boolean) {}
+
+  /** Counts a cell where another one is there with the same lines and content; false without one. */
+  countsAsCopy({ lines, isShown }: ReadCell, content: CellContent): boolean {
+    const same = this.copies.get(lines)?.find((copy) => copy.content === content);
+    if (same === undefined) return false;
+    same[isShown ? 'shown' : 'dropped']++;
+    return true;
+  }
+
+  add({ lines, isShown, isTakenForTitle }: ReadCell, cell: Omit<TableCell, 'shown' | 'dropped'>): void {
+    const counted = { ...cell, shown: isShown ? 1 : 0, dropped: isShown ? 0 : 1 };
+    this.copies.set(lines, [...(this.copies.get(lines) ?? []), counted]);
+    const isReadAgain = cell.content === 'asciidoc' && isTakenForTitle && !this.hasTitles;
+    (isReadAgain ? this.again : this.cells).push(counted);
+  }
+
+  /** All of them. Those that are read once more come last. */
+  get all(): TableCell[] {
+    return [...this.cells, ...this.again];
+  }
+}
+
 /** Goes through the lines of a table (`Parser.parseTable` and `Table.ParserContext`). */
 class TableScanner {
   private readonly format: string;
@@ -203,6 +242,8 @@ class TableScanner {
   private readonly text = new CellText();
   private readonly specs: CellSpec[] = [];
   private isOpen = false;
+  /** The number of the line that, when it starts no cell, shows that the first row goes on and is none of titles. */
+  private boundary: number | null = null;
   private row: ReadCell[] = [];
   /** Whether there is a row that is shown. */
   private hasRow = false;
@@ -216,13 +257,13 @@ class TableScanner {
 
   constructor(private readonly lines: readonly SourceLine[], private readonly table: TableFormat) {
     const { attributes, fence, isNested } = table;
-    const byFence = fence.startsWith(',') ? 'csv' : (fence.startsWith(':') ? 'dsv' : 'psv');
-    const written = textOf(attributes, 'format') ?? byFence;
+    const written = textOf(attributes, 'format') ?? formatByFence(fence);
     const usual = SEPARATORS.get(written);
     const known = usual === undefined ? 'psv' : written;
-    const separator = textOf(attributes, 'separator');
+    const separator = textOf(attributes, 'separator')?.replace(/^\\t$/, '\t');
+    const usualSeparator = known === 'psv' && isNested ? '!' : (usual ?? '|');
     this.format = known === 'tsv' ? 'csv' : known;
-    this.separator = separator ? separator.replace(/^\\t$/, '\t') : (known === 'psv' && isNested ? '!' : (usual ?? '|'));
+    this.separator = separator || usualSeparator;
     this.columns = columnsOf(textOf(attributes, 'cols') ?? '');
     this.width = this.columns.length === 0 ? -1 : this.columns.length;
     const isFilledAtOnce = this.skipBlankLines() === 0;
@@ -231,35 +272,15 @@ class TableScanner {
   }
 
   *read(pace: Pace): Generator<void, TableCell[]> {
-    // The line that, when it is no cell, shows that the first row goes on and is no header.
-    let boundary: number | null = null;
     for (let count = 0; this.at < this.lines.length; count++) {
       const line = this.lines[this.at++];
       pace.count();
       if (pace.isDue()) yield;
-      let rest: SourceLine | null = line;
-      if (count > 0 && line.text === '') {
-        rest = null;
-        if (boundary !== null) boundary++;
-      } else if (this.format === 'psv') {
-        const start = this.startOfCell(line);
-        if (start !== null) {
-          rest = start;
-          boundary = null;
-        } else if (boundary !== null && boundary === count) {
-          this.header = 'none';
-          boundary = null;
-        }
-      }
-      if (count === 0 && this.header === 'implicit') {
-        if (this.lines[this.at]?.text === '') boundary = 1;
-        else this.header = 'none';
-      }
+      const rest = this.partToRead(line, count);
+      if (count === 0) this.lookBelowFirst();
       this.readLine(line, rest);
-      if (count === 0 && this.format === 'csv' && this.isOpen && boundary !== null && this.text.hasOpenQuote()) {
-        this.header = 'none';
-        boundary = null;
-      }
+      // A value in quotes goes on below the first line, which is no row by itself then.
+      if (count === 0 && this.boundary !== null && this.isInQuotes) this.dropHeader();
       if (!this.isOpen) this.skipBlankLines();
       else if (this.at >= this.lines.length) this.closeCell(true);
     }
@@ -267,12 +288,38 @@ class TableScanner {
     return yield* this.finish(pace);
   }
 
-  /** The cells as they are shown. A row of titles has no styles, and copies of a cell that are read the same way are one. */
+  /** What is left of a line behind the separator it starts with, or null for a blank line in a cell. */
+  private partToRead(line: SourceLine, count: number): SourceLine | null {
+    if (count > 0 && line.text === '') {
+      if (this.boundary !== null) this.boundary++;
+      return null;
+    }
+    if (this.format !== 'psv') return line;
+    const start = this.startOfCell(line);
+    if (start !== null) this.boundary = null;
+    else if (this.boundary === count) this.dropHeader();
+    return start ?? line;
+  }
+
+  /** Only a first line with a blank one below it can be a row of titles, where nothing says that it is one. */
+  private lookBelowFirst(): void {
+    if (this.header !== 'implicit') return;
+    if (this.lines[this.at]?.text === '') this.boundary = 1;
+    else this.header = 'none';
+  }
+
+  private dropHeader(): void {
+    this.header = 'none';
+    this.boundary = null;
+  }
+
+  private get isInQuotes(): boolean {
+    return this.format === 'csv' && this.isOpen && this.text.hasOpenQuote();
+  }
+
+  /** The cells as they are shown. A row of titles has no styles. */
   private *finish(pace: Pace): Generator<void, TableCell[]> {
-    const finished: TableCell[] = [];
-    /** The documents in a row that was taken for one of titles until a line below it showed that it is none. They are read once more. */
-    const again = new Set<TableCell>();
-    const copies = new Map<readonly SourceLine[], Array<{ -readonly [Key in keyof TableCell]: TableCell[Key] }>>();
+    const finished = new FinishedCells(this.header !== 'none');
     // The titles are the first row that is shown. What is dropped above them is read as they are.
     let isTitle = this.header !== 'none';
     for (const row of this.rows) {
@@ -280,22 +327,18 @@ class TableScanner {
       if (pace.isDue()) yield;
       for (const cell of row) {
         const content = this.contentOf(cell, isTitle);
-        const before = copies.get(cell.lines) ?? [];
-        const same = before.find((copy) => copy.content === content);
-        if (same !== undefined) {
-          same[cell.isShown ? 'shown' : 'dropped']++;
-          continue;
-        }
-        const value = this.format === 'csv' ? withoutQuotes(cell.lines) : cell.lines;
-        const lines = content === 'asciidoc' ? documentLines(value, this.format === 'psv') : value;
-        const copy = { lines, content, shown: cell.isShown ? 1 : 0, dropped: cell.isShown ? 0 : 1, isTitle: isTitle || cell.isTakenForTitle };
-        copies.set(cell.lines, [...before, copy]);
-        finished.push(copy);
-        if (content === 'asciidoc' && cell.isTakenForTitle && this.header === 'none') again.add(copy);
+        if (finished.countsAsCopy(cell, content)) continue;
+        const lines = this.linesFor(cell, content);
+        finished.add(cell, { lines, content, isTitle: isTitle || cell.isTakenForTitle });
       }
       if (row.some((cell) => cell.isShown)) isTitle = false;
     }
-    return again.size === 0 ? finished : [...finished.filter((cell) => !again.has(cell)), ...again];
+    return finished.all;
+  }
+
+  private linesFor({ lines }: ReadCell, content: CellContent): readonly SourceLine[] {
+    const value = this.format === 'csv' ? withoutQuotes(lines) : lines;
+    return content === 'asciidoc' ? documentLines(value, this.format === 'psv') : value;
   }
 
   private contentOf(cell: ReadCell, isTitle: boolean): CellContent {
@@ -395,7 +438,9 @@ class TableScanner {
   }
 
   private closeRow(isShown: boolean): void {
-    if (!isShown) for (const cell of this.row) cell.isShown = false;
+    if (!isShown) {
+      for (const cell of this.row) cell.isShown = false;
+    }
     this.hasRow ||= isShown;
     if (this.width === -1) this.width = this.filled;
     this.rows.push(this.row);
@@ -414,4 +459,8 @@ class TableScanner {
  * @param pace - Says when to pause.
  * @returns The cells, in order.
  */
-export const readTableCells = (lines: readonly SourceLine[], table: TableFormat, pace: Pace): Generator<void, TableCell[]> => new TableScanner(lines, table).read(pace);
+export const readTableCells = (
+  lines: readonly SourceLine[],
+  table: TableFormat,
+  pace: Pace,
+): Generator<void, TableCell[]> => new TableScanner(lines, table).read(pace);

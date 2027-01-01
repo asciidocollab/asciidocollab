@@ -17,7 +17,7 @@ export interface ProjectSymbolIndex extends ProjectTexts {
    * Defaults to the main file when not supplied.
    */
   readonly activeFileId: string;
-  /** All that the files define, in their order; what a condition leaves out as well. */
+  /** All that the files define, what a condition leaves out as well: file by file, and in each by the place it stands at. */
   readonly symbols: readonly ProjectSymbol[];
   /** The names of the attributes some file sets, in small letters, whatever condition stands around that. */
   readonly names: ReadonlySet<string>;
@@ -95,6 +95,15 @@ export interface IndexedProject extends BookProject {
 }
 
 /**
+ * The order of what one file defines: by place, and what stands at one place by name. The readings that find it come in an
+ * order that depends on what is known from before. Without a fixed one, a name that stands twice could lead to another
+ * place after an edit.
+ */
+function inOrder({ name: one, range: at }: ProjectSymbol, { name: other, range: otherAt }: ProjectSymbol): number {
+  return at.from - otherAt.from || at.to - otherAt.to || Number(one > other) - Number(one < other);
+}
+
+/**
  * Builds the index of a project from the readings of its main file.
  *
  * @param project - The files, and the attributes the project sets.
@@ -111,13 +120,15 @@ export function* projectSymbolIndexInSteps(project: IndexedProject, store: Readi
   const symbols: ProjectSymbol[] = [];
   const names = new Set<string>();
   for (const fileId of read) {
-    for (const symbol of yield* book.symbolsInSteps(fileId)) symbols.push(symbol);
+    const inFile = yield* book.symbolsInSteps(fileId);
     for (const { name, value, whole } of definitions.get(fileId) ?? []) {
       // One that unsets it says nothing of what it is.
       if (value === null) continue;
       names.add(name.toLowerCase());
-      symbols.push({ kind: 'attribute', name, fileId, range: whole });
+      inFile.push({ kind: 'attribute', name, fileId, range: whole });
     }
+    // One by one: a file can have more of them than a call takes.
+    for (const symbol of inFile.toSorted(inOrder)) symbols.push(symbol);
   }
   const others = new Map([[rootFileId, book]]);
   const resolve = (kind: 'xref' | 'attributeRef', target: string): ProjectSymbol | 'unresolved' => resolveReference({ kind, target, fileId: rootFileId, range: { from: 0, to: 0 } }, symbols);

@@ -64,6 +64,17 @@ function withoutVersion(backend: string): string {
   return backend.slice(0, end);
 }
 
+/** A backend by the name that all others know it by. */
+function fullNameOf(named: string): string {
+  const plain = named.startsWith('xhtml') ? named.slice(1) : named;
+  return BACKENDS_BY_SHORT_NAME.get(plain) ?? plain;
+}
+
+function setSyntax(values: AttributeValues, named: string): void {
+  if (named.startsWith('xhtml')) values.set('htmlsyntax', 'xml');
+  else if (named.startsWith('html') && !values.has('htmlsyntax')) values.set('htmlsyntax', 'html');
+}
+
 /**
  * Changes what the document is rendered to and all that follows from it (`Document._updateBackendAttributes`).
  *
@@ -76,11 +87,9 @@ export function changeBackend(values: AttributeValues, written: string, doctype:
   if (written === '') return;
   const [own, base] = written.split(':', 2);
   const named = base ?? own;
-  if (named.startsWith('xhtml')) values.set('htmlsyntax', 'xml');
-  else if (named.startsWith('html') && !values.has('htmlsyntax')) values.set('htmlsyntax', 'html');
+  setSyntax(values, named);
   if (written === values.get('backend')) return;
-  const plain = named.startsWith('xhtml') ? named.slice(1) : named;
-  const backend = base !== undefined && own !== '' ? own : (BACKENDS_BY_SHORT_NAME.get(plain) ?? plain);
+  const backend = base !== undefined && own !== '' ? own : fullNameOf(named);
   const kind = withoutVersion(backend);
   const fileType = FILE_TYPES.get(kind) ?? kind;
 

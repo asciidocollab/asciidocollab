@@ -60,7 +60,11 @@ export function tagsOf(element: string, list?: string): readonly [open: string, 
  * @param tags - Gives the tags for an element, and for the list in front of its marks where it has one.
  * @returns The text with tags. A mark behind a backslash only loses that.
  */
-export function withQuotes(text: string, isCompatible: boolean, tags: (element: string, list?: string) => readonly [open: string, close: string] = tagsOf): string {
+export function withQuotes(
+  text: string,
+  isCompatible: boolean,
+  tags: (element: string, list?: string) => readonly [open: string, close: string] = tagsOf,
+): string {
   let shown = text;
   for (const [opener, closer, by] of isCompatible ? COMPATIBLE_QUOTES : QUOTES) {
     const searched = shown;
@@ -72,7 +76,10 @@ export function withQuotes(text: string, isCompatible: boolean, tags: (element: 
       const [open, close] = typeof by === 'string' ? tags(by, list) : by;
       const quoted = open + searched.slice(end, to) + close;
       if (!opened.startsWith('\\')) return { to: behind, by: before + quoted };
-      return { to: behind, by: before !== '' && list !== undefined ? `[${list}]${quoted}` : searched.slice(index + 1, behind) };
+      return {
+        to: behind,
+        by: before !== '' && list !== undefined ? `[${list}]${quoted}` : searched.slice(index + 1, behind),
+      };
     });
   }
   return shown;

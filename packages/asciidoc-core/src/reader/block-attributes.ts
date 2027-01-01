@@ -2,7 +2,8 @@ import { readAttributeList, textOf, type ListedAttributes, type ListedValue } fr
 import type { DocumentAttributes, StoredAttribute } from './document-attributes';
 import type { BlockAnchor } from './line-grammar';
 import { partOf, withText, type SourceLine } from './source-line';
-import { placeOf, type NotedText, type Place } from './structure';
+import type { NotedText } from './noted-text';
+import { placeOf, type Place } from './structure';
 
 /** An id and where it stands, which is null for a line the reader made up. */
 export interface PlacedId {
@@ -60,7 +61,10 @@ export class BlockAttributes {
    * @returns The lines, for a value in single quotes each.
    */
   attribution(hasPlaces: boolean): readonly SourceLine[] {
-    return [['2', 'attribution'], ['3', 'citetitle']].flatMap(([place, name]) => this.markup.get(hasPlaces && this.get(place) !== undefined ? place : name) ?? []);
+    return [
+      ['2', 'attribution'],
+      ['3', 'citetitle'],
+    ].flatMap(([place, name]) => this.markup.get(hasPlaces && this.get(place) !== undefined ? place : name) ?? []);
   }
 
   /** Forgets all but the entries, as after a comment block. */

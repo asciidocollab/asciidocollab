@@ -5,7 +5,7 @@ import { takeItemLines } from '../src/reader/list-item-lines';
 import { linesOf } from '../src/reader/source-line';
 import { nothingSpent } from '../src/reader/spent';
 import { inOneGo, Pace } from '../src/reader/steps';
-import { StructureRecorder } from '../src/reader/structure';
+import { StructureRecorder } from '../src/reader/structure-recorder';
 
 const STARTS = ['* item', '. item', 'term:: text', 'term::'];
 const LINES = ['text', '  indented', '* item', '** nested', '. other', 'term:: text', 'word::', '+', '', '[.note]', '.Title', ':key: value', '----', '====', '// comment'];

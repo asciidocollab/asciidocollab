@@ -14,8 +14,12 @@ const countedLines = (content: string, file: string, files: FileLines): readonly
   const counted: SourceLine[] = [];
   for (const line of all) {
     const above = counted.at(-1);
-    if (above !== undefined && content[line.from - 1] === '\r') counted[counted.length - 1] = { ...above, text: ownText(content.slice(above.from, line.from + line.text.length)) };
-    else counted.push(line);
+    if (above !== undefined && content[line.from - 1] === '\r') {
+      const text = ownText(content.slice(above.from, line.from + line.text.length));
+      counted[counted.length - 1] = { ...above, text };
+    } else {
+      counted.push(line);
+    }
   }
   if (counted.at(-1)?.text === '') counted.pop();
   return counted;
@@ -46,7 +50,11 @@ export function asksForPart(attributes: ListedAttributes): boolean {
 function selectedLines(content: string, file: string, attributes: ListedAttributes, files: FileLines): readonly SourceLine[] | null {
   const numbers = textOf(attributes, 'lines');
   // A selection by number that names none still keeps one by tag from being asked for.
-  if (numbers !== undefined) return files.once(JSON.stringify(['lines', numbers, file]), content, () => selectNumberedLines(countedLines(content, file, files), numbers));
+  if (numbers !== undefined) {
+    return files.once(JSON.stringify(['lines', numbers, file]), content, () =>
+      selectNumberedLines(countedLines(content, file, files), numbers),
+    );
+  }
   const names = namedTags(attributes);
   if (names.length === 0) return null;
   return files.once(JSON.stringify(['tags', names, file]), content, () => selectTaggedLines(countedLines(content, file, files), names));
@@ -67,9 +75,32 @@ export function withoutFrontMatter(lines: readonly SourceLine[]): readonly Sourc
 /** Gives the lines another indent, keeping how far they stand apart (`indent=` on an include). */
 function withIndent(lines: readonly SourceLine[], indent: number): SourceLine[] {
   let common = Infinity;
-  for (const { text } of lines) if (text !== '') common = Math.min(common, text.length - text.trimStart().length);
+  for (const { text } of lines) {
+    if (text !== '') common = Math.min(common, text.length - text.trimStart().length);
+  }
   const blanks = ' '.repeat(indent);
-  return lines.map((line) => (line.text === '' ? line : { ...line, text: blanks + line.text.slice(common), from: offsetIn(line, common), added: indent }));
+  const indented = (line: SourceLine): SourceLine => ({
+    ...line,
+    text: blanks + line.text.slice(common),
+    from: offsetIn(line, common),
+    added: indent,
+  });
+  return lines.map((line) => (line.text === '' ? line : indented(line)));
+}
+
+/** All lines of a file. The line break at its end starts no line. One that holds only blanks is a line all the same. */
+function wholeFile(content: string, file: string, trims: boolean, files: FileLines): readonly SourceLine[] {
+  const all = files.of(content, file, trims);
+  if (content !== '' && !/[\r\n]$/.test(content)) return all;
+  return files.once(JSON.stringify(['whole', trims, file]), content, () => all.slice(0, -1)) ?? [];
+}
+
+/** The lines of a selection, without the mark of the encoding, which goes from the first of them wherever that stands in the file. */
+function asStart(selected: readonly SourceLine[], trims: boolean): readonly SourceLine[] {
+  const lines = trims ? selected.map((line) => ({ ...line, text: withoutTrailingBlanks(line.text) })) : selected;
+  const [first] = lines;
+  const hasMark = first !== undefined && first.number > 1 && first.text.startsWith(BYTE_ORDER_MARK);
+  return hasMark ? [partOf(first, 1), ...lines.slice(1)] : lines;
 }
 
 /**
@@ -82,17 +113,16 @@ function withIndent(lines: readonly SourceLine[], indent: number): SourceLine[] 
  * @param files - Those whose lines are known already.
  * @returns The lines. The last is blank when a selection reaches the line break at the end of the file.
  */
-export function includedLines(content: string, file: string, trims: boolean, attributes: ListedAttributes, files = new FileLines()): readonly SourceLine[] {
-  // The line break at the end of a file starts no line. One that holds only blanks is a line all the same.
+export function includedLines(
+  content: string,
+  file: string,
+  trims: boolean,
+  attributes: ListedAttributes,
+  files = new FileLines(),
+): readonly SourceLine[] {
   const selected = selectedLines(content, file, attributes, files);
-  const all = selected ?? files.of(content, file, trims);
-  const withoutLast = (): readonly SourceLine[] => files.once(JSON.stringify(['whole', trims, file]), content, () => all.slice(0, -1)) ?? [];
-  let lines = selected === null && (content === '' || /[\r\n]$/.test(content)) ? withoutLast() : all;
-  if (selected !== null && trims) lines = lines.map((line) => ({ ...line, text: withoutTrailingBlanks(line.text) }));
-  const [first] = lines;
-  // The mark of the encoding goes from the first line that is taken, wherever that stands in the file.
-  if (selected !== null && first !== undefined && first.number > 1 && first.text.startsWith(BYTE_ORDER_MARK)) lines = [partOf(first, 1), ...lines.slice(1)];
-  if (attributes.has('skip-front-matter-option')) lines = withoutFrontMatter(lines);
+  const taken = selected === null ? wholeFile(content, file, trims, files) : asStart(selected, trims);
+  const lines = attributes.has('skip-front-matter-option') ? withoutFrontMatter(taken) : taken;
   const indent = textOf(attributes, 'indent');
   if (indent === undefined || lines.length === 0) return lines;
   const width = Number.parseInt(indent, 10) || 0;

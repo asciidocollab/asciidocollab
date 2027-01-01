@@ -97,7 +97,9 @@ export function renderGatingAttributes(
 ): ReadonlyMap<string, string> {
   const merged = new Map([...intrinsics, ...options]);
   // The HTML render puts its own over a project option of the same name.
-  for (const [name, value] of HTML_APP_ATTRIBUTES) if (intrinsics.has(name)) merged.set(name, value);
+  for (const [name, value] of HTML_APP_ATTRIBUTES) {
+    if (intrinsics.has(name)) merged.set(name, value);
+  }
   // The PDF set leaves the doctype out so the render reads it from the header, and the render then
   // falls back to `article`; a region gated on the doctype must open as it does there.
   const option = options.get('doctype');
@@ -145,7 +147,9 @@ export function gatingScope(attributes: ReadonlyMap<string, string>): ReadonlyMa
   };
   const merged = (): Map<string, string> => {
     const all = new Map(attributes);
-    for (const name of all.keys()) if (DOCTYPE_FLAG.test(name)) all.delete(name);
+    for (const name of all.keys()) {
+      if (DOCTYPE_FLAG.test(name)) all.delete(name);
+    }
     for (const flag of derivedFlags()) all.set(flag, '');
     all.set('doctype', doctypeInEffect());
     return all;

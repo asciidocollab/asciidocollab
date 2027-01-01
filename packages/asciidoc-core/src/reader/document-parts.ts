@@ -16,7 +16,10 @@ export interface UnknownInclude {
 }
 
 /** What was found in one part of a document, from one place between two blocks to another. */
-export interface DocumentPart extends Pick<DocumentStructure, 'events' | 'markup' | 'blocks' | 'skippedRegions' | 'readRegions' | 'doubtfulLines' | 'hasPreamble' | 'lineCount'> {
+export interface DocumentPart extends Pick<
+  DocumentStructure,
+  'events' | 'markup' | 'blocks' | 'skippedRegions' | 'readRegions' | 'doubtfulLines' | 'hasPreamble' | 'lineCount'
+> {
   /** Where the table of contents is to stand; null as well in every part below the header. */
   readonly contentsPlacement: DocumentAttributes['contentsPlacement'];
   /** How many AsciiDoc cells were read, each one as often as it was. */
@@ -47,8 +50,15 @@ export interface Shift {
 function firstOffsetsIn(parts: readonly DocumentPart[], places: JoinedPlaces): Pick<DocumentStructure, 'levelOffsets' | 'firstRepeats'> {
   const offsets = new Map<string, FileOffset>();
   // A file that waits for its first block at the end of a part comes up again in the next one.
-  for (const offset of parts.flatMap((part) => part.offsets)) if (offset.repeat === places.firstOf(offset.file) && offsets.get(offset.file)?.isReached !== true) offsets.set(offset.file, offset);
-  return { levelOffsets: new Map([...offsets].map(([file, { offset }]) => [file, offset])), firstRepeats: new Map([...offsets].map(([file, { repeat }]) => [file, repeat])) };
+  for (const offset of parts.flatMap((part) => part.offsets)) {
+    if (offset.repeat === places.firstOf(offset.file) && offsets.get(offset.file)?.isReached !== true) {
+      offsets.set(offset.file, offset);
+    }
+  }
+  return {
+    levelOffsets: new Map([...offsets].map(([file, { offset }]) => [file, offset])),
+    firstRepeats: new Map([...offsets].map(([file, { repeat }]) => [file, repeat])),
+  };
 }
 
 /** A number that regions of different files can have in common, but hardly any of one file. */
@@ -73,7 +83,12 @@ export function skippedRegionsIn(parts: ReadonlyArray<Pick<DocumentPart, 'skippe
   };
   for (const region of regions) add(region);
   for (const region of forgotten) {
-    const isAgain = bySpot.get(spotOf(region.place))?.some(({ place, lines }) => isSamePlace(place, region.place) && [...region.lines.keys()].every((file) => lines.has(file)));
+    const isAgain = bySpot
+      .get(spotOf(region.place))
+      ?.some(
+        ({ place, lines }) =>
+          isSamePlace(place, region.place) && [...region.lines.keys()].every((file) => lines.has(file)),
+      );
     if (isAgain === true) continue;
     regions.push(region);
     add(region);
@@ -99,7 +114,14 @@ function doubtfulLinesIn(parts: readonly DocumentPart[]): Map<string, ReadonlySe
 export function hasContents(parts: readonly DocumentPart[]): boolean {
   if (parts.some((part) => part.hasContentsInCell)) return true;
   const placement = parts.find((part) => part.contentsPlacement !== null)?.contentsPlacement;
-  if (placement === undefined || !parts.some(({ events }) => events.some((event) => event.type === 'heading' && event.role === 'section' && !event.isNested))) return false;
+  if (
+    placement === undefined ||
+    !parts.some(({ events }) =>
+      events.some((event) => event.type === 'heading' && event.role === 'section' && !event.isNested),
+    )
+  ) {
+    return false;
+  }
   return placement === 'auto' || parts.some((part) => (placement === 'macro' ? part.hasContentsMacro : part.hasPreamble));
 }
 
@@ -115,14 +137,17 @@ export const LINES_AS_CELL = 5;
  * @param parts - What was found.
  * @returns A number of lines.
  */
-export const workOfCells = (parts: readonly Pick<DocumentPart, 'cellCount'>[]): number => LINES_AS_CELL * parts.reduce((sum, { cellCount }) => sum + cellCount, 0);
+export const workOfCells = (parts: readonly Pick<DocumentPart, 'cellCount'>[]): number =>
+  LINES_AS_CELL * parts.reduce((sum, { cellCount }) => sum + cellCount, 0);
 
 /** How many lines take as long as some parts. A use of an attribute takes about as long as a line. */
 function workIn(parts: readonly DocumentPart[], lines: readonly SourceLine[], lineCount: number): number {
   let [uses, characters] = [0, 0];
   for (const { text } of lines) characters += text.length;
   for (const { events, markup } of parts) {
-    for (const event of events) if (event.type === 'use') uses += event.uses.length;
+    for (const event of events) {
+      if (event.type === 'use') uses += event.uses.length;
+    }
     for (const text of markup) uses += text.uses?.length ?? 0;
   }
   return Math.max(lineCount, uses, characters / CHARACTERS_AS_LINE) + workOfCells(parts);
@@ -137,16 +162,30 @@ function workIn(parts: readonly DocumentPart[], lines: readonly SourceLine[], li
  * @param end - The attributes behind the last one, and whether a limit was reached.
  * @returns The structure of all of it.
  */
-export function joinDocument(file: string, lines: readonly SourceLine[] | null, parts: readonly DocumentPart[], end: Pick<DocumentStructure, 'attributes' | 'shownAttributes' | 'isLimited'>): { readonly lines: JoinedPlaces['kinds'] } & DocumentStructure {
+export function joinDocument(
+  file: string,
+  lines: readonly SourceLine[] | null,
+  parts: readonly DocumentPart[],
+  end: Pick<DocumentStructure, 'attributes' | 'shownAttributes' | 'isLimited'>,
+): { readonly lines: JoinedPlaces['kinds'] } & DocumentStructure {
   const places = new JoinedPlaces(file, lines);
   const lineCount = parts.reduce((sum, part) => sum + part.lineCount, lines?.length ?? 0);
   for (const place of parts.flatMap((part) => part.places)) places.add(place);
   return {
-    lines: places.kinds, firstTimes: places.firstTimes, ...firstOffsetsIn(parts, places),
-    hasPreamble: parts.some((part) => part.hasPreamble), hasContents: hasContents(parts),
-    events: parts.flatMap((part) => part.events), markup: parts.flatMap((part) => part.markup), blocks: parts.flatMap((part) => part.blocks),
-    skippedRegions: skippedRegionsIn(parts), readRegions: parts.flatMap((part) => part.readRegions), doubtfulLines: doubtfulLinesIn(parts),
-    ...end, lineCount, work: workIn(parts, lines ?? [], lineCount),
+    lines: places.kinds,
+    firstTimes: places.firstTimes,
+    ...firstOffsetsIn(parts, places),
+    hasPreamble: parts.some((part) => part.hasPreamble),
+    hasContents: hasContents(parts),
+    events: parts.flatMap((part) => part.events),
+    markup: parts.flatMap((part) => part.markup),
+    blocks: parts.flatMap((part) => part.blocks),
+    skippedRegions: skippedRegionsIn(parts),
+    readRegions: parts.flatMap((part) => part.readRegions),
+    doubtfulLines: doubtfulLinesIn(parts),
+    ...end,
+    lineCount,
+    work: workIn(parts, lines ?? [], lineCount),
   };
 }
 
@@ -157,7 +196,10 @@ export function joinDocument(file: string, lines: readonly SourceLine[] | null, 
  * @param file - The name of the document.
  * @param shift - How far it has moved.
  */
-export const movedLine = (line: SourceLine, file: string, { lines, characters }: Shift): SourceLine => (line.file === file && line.repeat === undefined ? { ...line, number: line.number + lines, from: line.from + characters } : line);
+export const movedLine = (line: SourceLine, file: string, { lines, characters }: Shift): SourceLine =>
+  line.file === file && line.repeat === undefined
+    ? { ...line, number: line.number + lines, from: line.from + characters }
+    : line;
 
 /** Moves what stands in one file. */
 class Mover {

@@ -14,11 +14,23 @@ export const BASIC_SUBSTITUTIONS = BASIC;
 
 const EVERY: readonly Substitution[] = [...NORMAL_SUBSTITUTIONS, 'callouts'];
 
-const GROUPS: ReadonlyMap<string, readonly Substitution[]> = new Map([['none', []], ['normal', NORMAL_SUBSTITUTIONS], ['verbatim', VERBATIM_SUBSTITUTIONS], ['specialchars', BASIC]]);
+const GROUPS: ReadonlyMap<string, readonly Substitution[]> = new Map([
+  ['none', []],
+  ['normal', NORMAL_SUBSTITUTIONS],
+  ['verbatim', VERBATIM_SUBSTITUTIONS],
+  ['specialchars', BASIC],
+]);
 
 /** The letters that stand for a step inside a line, but not in the `subs` of a block. */
 const LETTERS: ReadonlyMap<string, string> = new Map([
-  ['a', 'attributes'], ['m', 'macros'], ['n', 'normal'], ['p', 'post_replacements'], ['q', 'quotes'], ['r', 'replacements'], ['c', 'specialcharacters'], ['v', 'verbatim'],
+  ['a', 'attributes'],
+  ['m', 'macros'],
+  ['n', 'normal'],
+  ['p', 'post_replacements'],
+  ['q', 'quotes'],
+  ['r', 'replacements'],
+  ['c', 'specialcharacters'],
+  ['v', 'verbatim'],
 ]);
 
 /** The steps a name stands for; none for a name Asciidoctor does not know. */
@@ -37,7 +49,11 @@ function stepsOf(name: string, place: 'block' | 'inline'): readonly Substitution
  * @param place - Whether the names are those of a block or of a passthrough inside a line.
  * @returns The steps, in order.
  */
-export function resolveSubstitutions(written: string | undefined, usual: readonly Substitution[], place: 'block' | 'inline' = 'block'): readonly Substitution[] {
+export function resolveSubstitutions(
+  written: string | undefined,
+  usual: readonly Substitution[],
+  place: 'block' | 'inline' = 'block',
+): readonly Substitution[] {
   if (written === undefined) return usual;
   let steps: readonly Substitution[] = [];
   for (const [index, name] of written.replaceAll(' ', '').split(',').entries()) {

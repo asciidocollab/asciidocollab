@@ -12,6 +12,10 @@ describe('the blocks that are never closed', () => {
     expect(linesOf('====\na\n====\n\n====\n\n----\na')).toEqual([5, 7]);
   });
 
+  it('finds one below an include that nobody resolves, where no other fence can close it', () => {
+    expect(unclosedBlocks('include::a.adoc[]\n\n----\ncode', { file: 'main.adoc' }).map(({ line }) => line)).toEqual([3]);
+  });
+
   it('takes the render at its word where a fence stands in a region it leaves out', () => {
     expect(linesOf(`----\nsome code\n${region('ifdef::x[]', '----')}`)).toEqual([1]);
     expect(linesOf(`----\nsome code\n${region('ifdef::x[]', '----')}`, { attributes: { x: '' } })).toEqual([]);

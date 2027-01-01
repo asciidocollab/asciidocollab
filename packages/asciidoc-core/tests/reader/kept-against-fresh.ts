@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { DocumentReadings, KeptSections, readStructure, type ConditionAnswers, type DocumentStructure, type Reading, type ReadOptions, type Until } from '../../src/reader';
-import type { ValuesAhead } from '../../src/reader/document-attributes';
+import type { ValuesAhead } from '../../src/reader/text-body';
 import { DocumentText } from '../../src/reader/document-text';
 import { readPiecesInSteps, structureOf, type PiecesOptions, type ReadPieces } from '../../src/reader/pieces';
 import { skipsFrontMatter } from '../../src/reader/reading-run';

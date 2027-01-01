@@ -4,7 +4,7 @@ import { movedLine, movedRegion, type Shift, type UnknownInclude } from './docum
 import type { FileOffset } from './file-offsets';
 import { readRegionOf, type IncludedFile, type OpenFile, type OpenRegion } from './preprocessor';
 import { isSameLine, type SourceLine } from './source-line';
-import type { RecordedState } from './structure';
+import type { RecordedState } from './structure-recorder';
 
 /** All that decides how the lines below a place between two blocks are read. */
 export interface Mark extends BodyState {
@@ -29,7 +29,11 @@ export interface Mark extends BodyState {
 }
 
 /** Whether two lists that grow at their end are the same. */
-function isSameChain<Link extends { readonly before: Link | null; readonly count: number }>(one: Link | null, other: Link | null, isSameLink: (one: Link, other: Link) => boolean): boolean {
+function isSameChain<Link extends { readonly before: Link | null; readonly count: number }>(
+  one: Link | null,
+  other: Link | null,
+  isSameLink: (one: Link, other: Link) => boolean,
+): boolean {
   if (one?.count !== other?.count) return false;
   let [left, right] = [one, other];
   while (left !== right && left !== null && right !== null) {
@@ -41,14 +45,29 @@ function isSameChain<Link extends { readonly before: Link | null; readonly count
 
 const isSameInclude = (one: IncludedFile, other: IncludedFile): boolean => one.file === other.file && one.from === other.from;
 
-const isSameUnknown = ({ place: one }: UnknownInclude, { place: other }: UnknownInclude): boolean => one.file === other.file && one.from === other.from && one.repeat === other.repeat;
+const isSameUnknown = ({ place: one }: UnknownInclude, { place: other }: UnknownInclude): boolean =>
+  one.file === other.file && one.from === other.from && one.repeat === other.repeat;
 
-const isSameOffset = (one: FileOffset, other: FileOffset): boolean => one.file === other.file && one.repeat === other.repeat && one.offset === other.offset && one.around === other.around;
+const isSameOffset = (one: FileOffset, other: FileOffset): boolean =>
+  one.file === other.file && one.repeat === other.repeat && one.offset === other.offset && one.around === other.around;
+
+const areSameItems = <Item>(
+  one: readonly Item[],
+  other: readonly Item[],
+  isSame: (one: Item, other: Item) => boolean,
+): boolean => one.length === other.length && one.every((item, index) => isSame(item, other[index]));
+
+/** Whether the same lines are left of a file. */
+function isSameTail({ lines, at }: OpenFile, { lines: others }: OpenFile): boolean {
+  if (lines === others) return true;
+  return lines.length === others.length && lines.every((line, index) => index < at || isSameLine(line, others[index]));
+}
 
 /** Whether the rest of a file is the same. What was read of it does not matter any more. */
-const isSameRest = (one: OpenFile, other: OpenFile): boolean =>
-  one.name === other.name && one.repeat === other.repeat && one.at === other.at && one.isRead === other.isRead && one.maxDepth === other.maxDepth
-  && (one.lines === other.lines || (one.lines.length === other.lines.length && one.lines.every((line, index) => index < one.at || isSameLine(line, other.lines[index]))));
+function isSameRest(one: OpenFile, other: OpenFile): boolean {
+  if (one.name !== other.name || one.repeat !== other.repeat || one.at !== other.at) return false;
+  return one.isRead === other.isRead && one.maxDepth === other.maxDepth && isSameTail(one, other);
+}
 
 /** Tells the open regions of two texts apart. Those that leave lines out are never open at a mark. */
 function keyOfRegion(region: OpenRegion): string {
@@ -56,9 +75,33 @@ function keyOfRegion(region: OpenRegion): string {
   return JSON.stringify([region.target, read?.place, [...(read?.opposite ?? [])]]);
 }
 
-const areSameItems = <Item>(one: readonly Item[], other: readonly Item[], isSame: (one: Item, other: Item) => boolean): boolean => one.length === other.length && one.every((item, index) => isSame(item, other[index]));
+const isSameRegion = (one: OpenRegion, other: OpenRegion): boolean => keyOfRegion(one) === keyOfRegion(other);
 
-const isSameRecorded = (one: RecordedState, other: RecordedState): boolean => one.hasUnknown === other.hasUnknown && isSameChain(one.unknown, other.unknown, isSameUnknown) && areSameItems(one.waiting, other.waiting, isSameOffset);
+const isSameRecorded = (one: RecordedState, other: RecordedState): boolean =>
+  one.hasUnknown === other.hasUnknown &&
+  isSameChain(one.unknown, other.unknown, isSameUnknown) &&
+  areSameItems(one.waiting, other.waiting, isSameOffset);
+
+/** Whether two marks stand at the same line of the document, with the same lines around it. */
+function isSameSpot(one: Mark, other: Mark): boolean {
+  if (one.from !== other.from || one.document.at !== other.document.at) return false;
+  if (one.document.isRead !== other.document.isRead) return false;
+  return isSameLine(one.held, other.held) && isSameLine(one.last, other.last);
+}
+
+/** Whether the files and regions that are open at two marks go on in the same way, and what was found above is the same. */
+const isSameAround = (one: Mark, other: Mark): boolean =>
+  isSameChain(one.included, other.included, isSameInclude) &&
+  isSameRecorded(one.recorded, other.recorded) &&
+  areSameItems(one.files, other.files, isSameRest) &&
+  areSameItems(one.regions, other.regions, isSameRegion);
+
+/** A document can have very many attributes, which are gone through only where all of them may be the same. */
+const haveSameAttributes = (one: Mark, other: Mark): boolean =>
+  one.attributes.maybeSameAs(other.attributes) &&
+  one.shown.maybeSameAs(other.shown) &&
+  one.attributes.isSameAs(other.attributes) &&
+  one.shown.isSameAs(other.shown);
 
 /**
  * Whether the same lines below two marks are read in the same way.
@@ -68,14 +111,13 @@ const isSameRecorded = (one: RecordedState, other: RecordedState): boolean => on
  * @returns False as soon as one thing differs.
  */
 export function isSameMark(one: Mark, other: Mark): boolean {
-  return one.from === other.from && one.document.at === other.document.at && one.document.isRead === other.document.isRead
-    && isSameLine(one.held, other.held) && isSameLine(one.last, other.last)
-    && one.introductions.isSameAs(other.introductions) && one.preamble.isSameAs(other.preamble)
-    && isSameChain(one.included, other.included, isSameInclude) && isSameRecorded(one.recorded, other.recorded)
-    && areSameItems(one.files, other.files, isSameRest) && areSameItems(one.regions, other.regions, (region, same) => keyOfRegion(region) === keyOfRegion(same))
-    // A document can have very many attributes, which are gone through only where all of them may be the same.
-    && one.attributes.maybeSameAs(other.attributes) && one.shown.maybeSameAs(other.shown) && one.attributes.isSameAs(other.attributes) && one.shown.isSameAs(other.shown);
+  if (!isSameSpot(one, other)) return false;
+  if (!one.introductions.isSameAs(other.introductions) || !one.preamble.isSameAs(other.preamble)) return false;
+  return isSameAround(one, other) && haveSameAttributes(one, other);
 }
+
+/** Where the document and the files in it stand. */
+type PlaceOfMark = Pick<Mark, 'files'> & { readonly document: Pick<OpenFile, 'at'> };
 
 /**
  * Tells marks apart by their place alone.
@@ -83,7 +125,10 @@ export function isSameMark(one: Mark, other: Mark): boolean {
  * @param mark - Where the document and the files in it stand.
  * @returns A text two marks of one document have in common only where they stand at the same place.
  */
-export const placeKeyOf = ({ document, files }: Pick<Mark, 'files'> & { readonly document: Pick<OpenFile, 'at'> }): string => [document.at, ...files.map(({ name, repeat, at }) => `${name}\t${repeat}\t${at}`)].join('\n');
+export function placeKeyOf({ document, files }: PlaceOfMark): string {
+  const places = files.map(({ name, repeat, at }) => `${name}\t${repeat}\t${at}`);
+  return [document.at, ...places].join('\n');
+}
 
 /**
  * Whether a place comes no sooner than another one, in readings with other answers of the same text.
@@ -115,9 +160,12 @@ export function isAtOrBehind(one: Pick<Mark, 'document' | 'files' | 'held'>, oth
 export function movedMark(mark: Mark, file: string, shift: Shift): Mark {
   const { from, document, regions, held, last } = mark;
   return {
-    ...mark, from: from + shift.lines, document: { ...document, at: document.at + shift.lines },
+    ...mark,
+    from: from + shift.lines,
+    document: { ...document, at: document.at + shift.lines },
     regions: regions.map((region) => ({ ...region, noted: region.noted && movedRegion(region.noted, file, shift) })),
-    held: held && movedLine(held, file, shift), last: last && movedLine(last, file, shift),
+    held: held && movedLine(held, file, shift),
+    last: last && movedLine(last, file, shift),
   };
 }
 
@@ -150,7 +198,9 @@ export interface Until {
  */
 export function timesIncluded(included: Mark['included'], file: string): number {
   let count = 0;
-  for (let one = included; one !== null; one = one.before) if (one.file === file) count++;
+  for (let one = included; one !== null; one = one.before) {
+    if (one.file === file) count++;
+  }
   return count;
 }
 

@@ -18,8 +18,9 @@ function firstInked(text: string, from = 0): number {
 
 /** Whether a text is one character over and over. */
 function isUniform(text: string, character: string | undefined): boolean {
-  for (let index = 0; index < text.length; index++) if (text[index] !== character) return false;
-  return true;
+  let at = 0;
+  while (at < text.length && text[at] === character) at++;
+  return at === text.length;
 }
 
 // ── Fences ──────────────────────────────────────────────────────────────────
@@ -178,7 +179,14 @@ export function anchorAtEndOf(title: string): TitleAnchor | null {
     const end = match.index + match[0].length;
     if (match[3] === ',' ? end + 1 < close : end === close) {
       const id = match[2];
-      return match[1] === undefined ? { id, reference: title.slice(end + 1, close).trimStart(), start: end - id.length, title: title.slice(0, match.index) } : null;
+      return match[1] === undefined
+        ? {
+            id,
+            reference: title.slice(end + 1, close).trimStart(),
+            start: end - id.length,
+            title: title.slice(0, match.index),
+          }
+        : null;
     }
   }
   return null;
@@ -241,27 +249,47 @@ function termOf(text: string, mark?: string): TermLine | null {
   if (isLineComment(text)) return null;
   const start = firstInked(text);
   let single: TermLine | null = null;
-  for (let run = start; run < text.length; ) {
-    const character = text[run];
-    let end = run + 1;
-    if (character !== ':' && character !== ';') {
+  for (let at = start; at < text.length; ) {
+    if (at > start && INNER_BREAK.test(text[at])) {
       // A term does not go on behind such a character, but the text behind its mark does.
-      if (run > start && INNER_BREAK.test(character)) return mark?.startsWith(':') && isMarkAt(text, end, mark) ? { start, end, mark } : single;
-      run = end;
-      continue;
+      const end = at + 1;
+      return mark?.startsWith(':') && isMarkAt(text, end, mark) ? { start, end, mark } : single;
     }
-    while (text[end] === character) end++;
-    const from = Math.max(start + 1, run, end - (character === ':' ? 4 : 2));
-    run = end;
-    if (end - from < 2 || (end < text.length && !isBlankCharacter(text[end]))) continue;
-    const term = { start, end: from, mark: text.slice(from, end) };
+    const term = termBefore(text, start, at);
+    at = endOfRun(text, at);
+    if (term === null) continue;
     if (mark === undefined) return term;
-    if (term.mark !== mark || (character === ':' && text[from - 1] === ':')) continue;
+    if (!isTermOf(mark, text, term)) continue;
     // Of a term that is one character, the pattern first looks for a mark further on.
-    if (character === ';' || from > start + 1) return term;
+    if (term.mark.startsWith(';') || term.end > start + 1) return term;
     single = term;
   }
   return single;
+}
+
+/** Whether a term belongs to the list with a mark. One in front of colons does not end in one itself. */
+function isTermOf(mark: string, text: string, term: TermLine): boolean {
+  return term.mark === mark && !(mark.startsWith(':') && text[term.end - 1] === ':');
+}
+
+/** Where a run of the same colon or semicolon ends; right behind any other character. */
+function endOfRun(text: string, at: number): number {
+  let end = at + 1;
+  if (text[at] === ':' || text[at] === ';') {
+    while (text[end] === text[at]) end++;
+  }
+  return end;
+}
+
+/** The term that the run of colons or semicolons at a place ends, or null where that is none or no mark. */
+function termBefore(text: string, start: number, run: number): TermLine | null {
+  const character = text[run];
+  if (character !== ':' && character !== ';') return null;
+  const behind = endOfRun(text, run);
+  if (behind < text.length && !isBlankCharacter(text[behind])) return null;
+  const longest = character === ':' ? 4 : 2;
+  const end = Math.max(start + 1, run, behind - longest);
+  return behind - end < 2 ? null : { start, end, mark: text.slice(end, behind) };
 }
 
 /** Where the text behind a term starts. */
@@ -288,7 +316,9 @@ export function itemOf(text: string, types: readonly ListType[]): ItemLine | nul
       continue;
     }
     const match = ITEM_STARTS[type].exec(text.slice(0, LONGEST_LOOK));
-    if (match !== null) return { type, marker: type === 'olist' ? commonMarker(match[1]) : (match[1] ?? '<1>'), start: match[0].length };
+    if (match === null) continue;
+    const marker = type === 'olist' ? commonMarker(match[1]) : (match[1] ?? '<1>');
+    return { type, marker, start: match[0].length };
   }
   return null;
 }

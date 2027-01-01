@@ -1,11 +1,12 @@
 import { NO_ANSWERS } from './conditions';
 import type { DocumentPart } from './document-parts';
 import { DocumentText } from './document-text';
-import { JudgedDocument, withoutShared, type OwnReading } from './own-readings';
+import { JudgedDocument, type OwnReading } from './own-readings';
+import { withoutShared } from './shared-parts';
 import { readPiecesInSteps, structureOf, type ReadPieces } from './pieces';
 import type { ReadOptions } from './read-options';
 import { skipsFrontMatter } from './reading-run';
-import type { KnownSteps } from './setting-readings';
+import type { KnownSteps } from './step-sources';
 import { heldBy } from './size-in-memory';
 import { inOneGo } from './steps';
 
@@ -29,9 +30,17 @@ export interface FileSection {
 const forSections = (file: string) => (part: DocumentPart): DocumentPart => {
   const isOwn = ({ lines }: DocumentPart['skippedRegions'][number]): boolean => lines.has(file);
   return {
-    ...part, events: part.events.filter(({ type }) => type === 'heading' || type === 'anchor' || type === 'taken'), markup: [], blocks: [], offsets: [], readRegions: part.readRegions.filter(({ end }) => end === null), doubtfulLines: new Map(),
-    skippedRegions: part.skippedRegions.filter((region) => isOwn(region)), forgotten: part.forgotten.filter((region) => isOwn(region)), places: part.places.filter((place) => place.file === file),
-  };
+      ...part,
+      events: part.events.filter(({ type }) => type === 'heading' || type === 'anchor' || type === 'taken'),
+      markup: [],
+      blocks: [],
+      offsets: [],
+      readRegions: part.readRegions.filter(({ end }) => end === null),
+      doubtfulLines: new Map(),
+      skippedRegions: part.skippedRegions.filter((region) => isOwn(region)),
+      forgotten: part.forgotten.filter((region) => isOwn(region)),
+      places: part.places.filter((place) => place.file === file),
+    };
 };
 
 /** The sections among the lines that are judged by one reading. */
@@ -84,8 +93,19 @@ export class KeptSections {
   *readInSteps(content: string, options: ReadOptions): Generator<void, FileSection[]> {
     const { file } = options;
     const text = this.text?.next(file, content, skipsFrontMatter(options)) ?? new DocumentText(file, content, skipsFrontMatter(options));
-    const document = yield* readPiecesInSteps(text, { ...options, answers: NO_ANSWERS, answersAreAttributes: true }, this.document, { keep: forSections(file) });
-    const judged = new JudgedDocument(document, { ...structureOf(document), answers: NO_ANSWERS }, options, this.settings, (part, beside) => withoutShared(forSections(file)(part), beside));
+    const document = yield* readPiecesInSteps(
+      text,
+      { ...options, answers: NO_ANSWERS, answersAreAttributes: true },
+      this.document,
+      { keep: forSections(file) },
+    );
+    const judged = new JudgedDocument(
+      document,
+      { ...structureOf(document), answers: NO_ANSWERS },
+      options,
+      this.settings,
+      (part, beside) => withoutShared(forSections(file)(part), beside),
+    );
     const { readings, isExact } = yield* judged.judgeInSteps(file);
     text.files.clear();
     this.text = text;

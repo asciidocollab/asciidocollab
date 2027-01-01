@@ -82,8 +82,19 @@ export function anchorsIn(text: string): Array<TextAnchor & { readonly written: 
     const [close, end] = closed;
     lastEnd = end;
     ANCHOR_START.lastIndex = Math.max(end, behindCharacter(text, start.index));
-    if (bracket === undefined) anchors.push({ id: inBrackets, label: comma === undefined ? '' : labelOf(text.slice(from, close)).replace(/(?<=.) $/, ''), written: [from, close] });
-    else anchors.push({ id: text.slice(from, bracket), label: text.slice(bracket + 1, close).replaceAll(String.raw`\]`, ']'), written: [bracket + 1, close] });
+    if (bracket === undefined) {
+      anchors.push({
+        id: inBrackets,
+        label: comma === undefined ? '' : labelOf(text.slice(from, close)).replace(/(?<=.) $/, ''),
+        written: [from, close],
+      });
+    } else {
+      anchors.push({
+        id: text.slice(from, bracket),
+        label: text.slice(bracket + 1, close).replaceAll(String.raw`\]`, ']'),
+        written: [bracket + 1, close],
+      });
+    }
   }
   return anchors;
 }

@@ -82,11 +82,23 @@ export function filesOf(reading: DocumentStructure, root: string, fileOf: (inclu
   const examples = new Set<string>();
   for (const [file, places] of listsByKey(includes)) {
     // An example shows what it includes as it is written, too.
-    if (file !== root && (reading.lines.get(file) ?? []).every((kind) => AS_WRITTEN.has(kind)) && places.every(({ place }) => examples.has(place.file) || inBlocks.has(place))) examples.add(file);
+    if (
+      file !== root &&
+      (reading.lines.get(file) ?? []).every((kind) => AS_WRITTEN.has(kind)) &&
+      places.every(({ place }) => examples.has(place.file) || inBlocks.has(place))
+    ) {
+      examples.add(file);
+    }
   }
   const inListings = new LinesInBlocks(missing.size === 0 ? [] : reading.blocks.filter(({ terminator }) => LISTING.test(terminator)));
   return {
-    files: [...new Set([root, ...includes.map(([file]) => file)])], examples,
-    missing: [...missing.values()].map(({ target, place }) => ({ file: place.file, target, range: { from: place.from, to: place.to }, isExample: examples.has(place.file) || inListings.has(place) })),
+    files: [...new Set([root, ...includes.map(([file]) => file)])],
+    examples,
+    missing: [...missing.values()].map(({ target, place }) => ({
+      file: place.file,
+      target,
+      range: { from: place.from, to: place.to },
+      isExample: examples.has(place.file) || inListings.has(place),
+    })),
   };
 }

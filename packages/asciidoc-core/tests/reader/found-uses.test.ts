@@ -1,5 +1,5 @@
 import { DocumentReadings, onlyUses, type FoundUse, type KindOfUse } from '../../src/reader';
-import { UseCollector } from '../../src/reader/found-uses';
+import { UseCollector } from '../../src/reader/use-collector';
 import type { UsesOfLines } from '../../src/reader/uses-of-lines';
 import { inOneGo } from '../../src/reader/steps';
 import { MAIN, optionsFor, type Surroundings } from './reading';

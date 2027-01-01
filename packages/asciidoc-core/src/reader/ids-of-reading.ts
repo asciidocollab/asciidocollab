@@ -78,7 +78,11 @@ export class FileTexts {
 
 /** Whether the page has notes at its end, which have an id. */
 export const hasFootnotes = ({ attributes, markup }: Pick<DocumentStructure, 'attributes' | 'markup'>): boolean =>
-  !attributes.has('nofootnotes') && markup.some(({ lines, isShown, substitutions }) => isShown && substitutions.includes('macros') && lines.some(({ text }) => /(?<!\\)footnote(?:ref)?:/.test(text)));
+  !attributes.has('nofootnotes') &&
+  markup.some(
+    ({ lines, isShown, substitutions }) =>
+      isShown && substitutions.includes('macros') && lines.some(({ text }) => /(?<!\\)footnote(?:ref)?:/.test(text)),
+  );
 
 /**
  * What somebody wants to know of one id and its cross references. Another id is another question: a title that has the
@@ -121,7 +125,12 @@ export class IdCollector {
    * @param file - The only file whose titles, anchors and cross references are wanted; null for those of all files.
    * @param questions - Which ones somebody asks for; null for all.
    */
-  constructor(private readonly texts: FileTexts, private readonly isOnPage: boolean, private readonly file: string | null = null, private readonly questions: readonly IdQuestion[] | null = null) {}
+  constructor(
+    private readonly texts: FileTexts,
+    private readonly isOnPage: boolean,
+    private readonly file: string | null = null,
+    private readonly questions: readonly IdQuestion[] | null = null,
+  ) {}
 
   /** The titles and anchors, by the places they stand at. */
   get foundSymbols(): readonly ProjectSymbol[] {
@@ -158,7 +167,13 @@ export class IdCollector {
       if (this.isDueFor()) yield;
       if (event.type === 'anchor' && this.isWanted(event.place)) this.addAnchorAbove(event);
       // The value of an entry is read where the attribute is used, be it as text or as a line of attributes.
-      if (event.type === 'entry' && event.value !== null && this.isWanted(event.place)) this.addWritten(event.place, event.place.from, this.texts.of(event.place.file).slice(event.place.from, event.end.to));
+      if (event.type === 'entry' && event.value !== null && this.isWanted(event.place)) {
+        this.addWritten(
+          event.place,
+          event.place.from,
+          this.texts.of(event.place.file).slice(event.place.from, event.end.to),
+        );
+      }
     }
     yield* this.addSetValues(reading);
     for (const text of reading.markup) {
@@ -200,7 +215,15 @@ export class IdCollector {
     for (const { left } of this.questions ?? []) left.note(file, { from, to });
     if (this.questions?.some(({ isAskedLink }) => isAskedLink(target)) === false) return;
     const isToFile = !this.isCompatible && leadsToFile(target, this.texts.of(file).startsWith('xref:', from));
-    this.links.set(`${from} ${file}`, { kind: 'xref', target, fileId: file, range: { from, to }, line, ...(values && { values }), ...(isToFile && { leadsToFile: true }) });
+    this.links.set(`${from} ${file}`, {
+      kind: 'xref',
+      target,
+      fileId: file,
+      range: { from, to },
+      line,
+      ...(values && { values }),
+      ...(isToFile && { leadsToFile: true }),
+    });
   }
 
   private addSymbol(kind: 'section' | 'anchor', name: string, fileId: string, { from, to }: TextRange, nameRange?: TextRange): void {
@@ -241,7 +264,10 @@ export class IdCollector {
 
   /** Adds what looks like an anchor or a cross reference in a text that is put somewhere else. */
   private addWritten(place: Pick<Place, 'file' | 'line'>, start: number, text: string): void {
-    const rangeOf = ({ index, text: written }: { readonly index: number; readonly text: string }): TextRange => ({ from: start + index, to: start + index + written.length });
+    const rangeOf = ({ index, text: written }: { readonly index: number; readonly text: string }): TextRange => ({
+      from: start + index,
+      to: start + index + written.length,
+    });
     for (const link of referencesWritten(text)) this.addLink(place, link.name, rangeOf(link));
     for (const anchor of anchorsWritten(text)) this.addSymbol('anchor', anchor.name, place.file, rangeOf(anchor));
   }
@@ -251,7 +277,11 @@ export class IdCollector {
     const places = new Set<string>();
     for (const { lines, substitutions } of markup) {
       if (this.isDueFor(lines.length)) yield;
-      if (substitutions.includes('attributes')) for (const { place } of lines) if (this.isWanted(place)) places.add(`${place.line} ${place.file}`);
+      if (substitutions.includes('attributes')) {
+        for (const { place } of lines) {
+          if (this.isWanted(place)) places.add(`${place.line} ${place.file}`);
+        }
+      }
     }
     return places;
   }
@@ -274,10 +304,19 @@ export class IdCollector {
 }
 
 /** The ids of parts of the page itself (`convert_preamble`, `convert_toc`, `convert_embedded`). */
-const idsOfPage = (reading: Reading): string[] => [...(reading.hasPreamble ? ['preamble'] : []), ...(reading.hasContents ? ['toc', 'toctitle'] : []), ...(hasFootnotes(reading) ? ['footnotes'] : [])];
+const idsOfPage = (reading: Reading): string[] => [
+  ...(reading.hasPreamble ? ['preamble'] : []),
+  ...(reading.hasContents ? ['toc', 'toctitle'] : []),
+  ...(hasFootnotes(reading) ? ['footnotes'] : []),
+];
 
 /** The titles that can be named by their text (`Document.resolveId`). */
-export const titlesOf = (headings: readonly NamedHeading[]): Set<string> => new Set(headings.flatMap(({ heading, names, isFirst }) => (heading.isTarget && isFirst && names.length > 0 ? [heading.reference ?? heading.namedTitle] : [])));
+export const titlesOf = (headings: readonly NamedHeading[]): Set<string> =>
+  new Set(
+    headings.flatMap(({ heading, names, isFirst }) =>
+      heading.isTarget && isFirst && names.length > 0 ? [heading.reference ?? heading.namedTitle] : [],
+    ),
+  );
 
 /**
  * Finds what one reading of a document names and links to.
@@ -292,5 +331,16 @@ export function* idsOfReadingInSteps(reading: Reading, texts: FileTexts, start: 
   yield* collector.takeInSteps(reading);
   const symbols = collector.foundSymbols;
   const all = new DocumentNames([reading]);
-  return { names: new Set([...(start === 'chapter' ? [] : idsOfPage(reading)), ...idsByAttribute(reading), ...collector.otherIds, ...symbols.map(({ name }) => name)]), symbols, symbolsByFile: listsByKey(symbols.map((symbol) => [symbol.fileId, symbol] as const)), titles: new Set([...titlesOf(all.headings), ...all.referencesByPart.flat()]), links: collector.foundLinks };
+  return {
+    names: new Set([
+      ...(start === 'chapter' ? [] : idsOfPage(reading)),
+      ...idsByAttribute(reading),
+      ...collector.otherIds,
+      ...symbols.map(({ name }) => name),
+    ]),
+    symbols,
+    symbolsByFile: listsByKey(symbols.map((symbol) => [symbol.fileId, symbol] as const)),
+    titles: new Set([...titlesOf(all.headings), ...all.referencesByPart.flat()]),
+    links: collector.foundLinks,
+  };
 }
