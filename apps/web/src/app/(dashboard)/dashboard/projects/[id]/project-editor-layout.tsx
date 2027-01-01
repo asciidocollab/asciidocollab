@@ -251,6 +251,9 @@ export function ProjectEditorLayout({
     cursorLine: currentLine,
     gitProgress: gitOperation ? `${gitOperation.id}:${gitOperation.state}` : null,
     savedRevision: changedFileNodeId === selectedFile?.nodeId ? renameRefreshNonce : 0,
+    onDocumentReplaced: () => {
+      if (selectedFile) handleSelectFile(selectedFile.nodeId, selectedFile.nodeName, selectedFile.path, selectedFile.nodeType);
+    },
   });
   // For copying what nothing can save any more.
   const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;

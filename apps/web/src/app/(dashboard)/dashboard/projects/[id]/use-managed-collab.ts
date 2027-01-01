@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useCollabDocument, type ConnectionState, type SessionRefusal } from '@/hooks/use-collab-document';
 import { useUnsentState } from '@/hooks/use-unsent-text';
 import { useProjectPresence } from '@/hooks/use-project-presence';
+import { useReplacedDocument } from '@/hooks/use-replaced-document';
 import { useCurrentUser } from '@/contexts/current-user-context';
 import { getDocumentContent } from '@/lib/api/file-content';
 import { MISSING_TEXT } from '@/components/editor/session-refused-notice';
@@ -23,6 +24,8 @@ interface ManagedCollabOptions {
   gitProgress?: string | null;
   /** Counts the changes others saved to the open file. */
   savedRevision?: number;
+  /** Opens the file again, when it has another shared document than the open one. */
+  onDocumentReplaced: () => void;
 }
 
 interface ManagedCollab {
@@ -76,6 +79,7 @@ export function useManagedCollab({
   cursorLine,
   gitProgress = null,
   savedRevision = 0,
+  onDocumentReplaced,
 }: ManagedCollabOptions): ManagedCollab {
   // Collaboration binding for the selected file. `contentState.collab` is set by useFileSelection
   // on the collab path (a backing collaborative document); otherwise this hook stays inert.
@@ -88,6 +92,14 @@ export function useManagedCollab({
     retrySignal: gitProgress,
     file: collabInfo && selectedFile ? { nodeId: selectedFile.nodeId, name: selectedFile.nodeName, collab: collabInfo } : undefined,
     user: { userId: currentUser.userId, name: currentUser.displayName, avatarKey: currentUser.avatarKey },
+  });
+
+  useReplacedDocument({
+    projectId,
+    nodeId: selectedFile?.nodeId,
+    yjsStateId: collabInfo?.yjsStateId,
+    isGone: refusal === 'file-deleted',
+    onReplaced: onDocumentReplaced,
   });
 
   // Heard from the open file's session or from the presence room, which is joined with no file open too.

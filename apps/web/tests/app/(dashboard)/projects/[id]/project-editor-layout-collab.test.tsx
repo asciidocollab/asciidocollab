@@ -51,6 +51,7 @@ jest.mock('@/components/pdf-preview-panel', () => ({
 
 // The text of a file that has no shared document; null for one that has.
 let mockPlainText: string | null = null;
+const mockSelectFile = jest.fn();
 jest.mock('@/hooks/use-file-selection', () => ({
   useFileSelection: () => ({
     selectedFile: { nodeId: 'n1', nodeName: 'doc.adoc', nodeType: 'file', path: '/doc.adoc' },
@@ -58,7 +59,7 @@ jest.mock('@/hooks/use-file-selection', () => ({
       content: mockPlainText, isLoading: false, error: null, isBinary: false, notFound: false,
       collab: mockPlainText === null ? { yjsStateId: 'y1', role: mockCollabRole } : null,
     },
-    selectFile: jest.fn(),
+    selectFile: mockSelectFile,
     clearSelection: jest.fn(),
   }),
 }));
@@ -135,6 +136,7 @@ jest.mock('@/hooks/use-last-selection', () => ({
   readLastSelection: () => null,
   useLastSelection: () => ({
     readLastSelection: () => null,
+    readCursorLine: () => undefined,
     rememberFile: jest.fn(),
     rememberLine: jest.fn(),
     clearLastSelection: jest.fn(),
@@ -403,6 +405,14 @@ describe('ProjectEditorLayout — a file whose editing session is turned away', 
 
 const strips = () => screen.queryAllByText(/This project was deleted/);
 
+test('ProjectEditorLayout — a file whose document was replaced is opened again', async () => {
+  mockConnectionState = 'refused';
+  mockRefusal = 'file-deleted';
+  mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y2', documentId: 'd1', role: 'observer' });
+  render(<ProjectEditorLayout {...defaultProps} />);
+  await waitFor(() => { expect(mockSelectFile).toHaveBeenCalledWith('n1', 'doc.adoc', '/doc.adoc', 'file'); });
+});
+
 describe('ProjectEditorLayout — a project that is deleted while it is open', () => {
   test('says so once, leads back to the projects and takes no more typing', () => {
     render(<ProjectEditorLayout {...defaultProps} />);
@@ -522,6 +532,7 @@ describe('ProjectEditorLayout — a file that is deleted while it is open', () =
   beforeEach(() => {
     mockConnectionState = 'refused';
     mockRefusal = 'file-deleted';
+    mockGetCollabInfo.mockResolvedValue(null);
   });
 
   test('keeps its text on the page, to be copied but not typed in, and keeps the project open', () => {

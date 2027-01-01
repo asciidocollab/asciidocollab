@@ -8,8 +8,8 @@ import { PROJECT_DELETED, type ProjectRooms } from './deleted-projects.js';
 const FILE_DELETED = { code: 1008, reason: COLLAB_FILE_DELETED };
 
 /**
- * How long a document somebody joined has to be gone before they are sent away, in ms: the demo project is deleted and
- * built again under the same ids, and a session that ends for a deleted file does not come back by itself.
+ * How long a document somebody joined has to be gone before they are sent away, in ms: while the demo project is built
+ * again, its pages would be told that the project was deleted, and that does not pass by itself.
  */
 const LOOK_AGAIN_MS = 10_000;
 

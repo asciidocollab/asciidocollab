@@ -163,3 +163,5 @@ The preview differs from that of an older source build:
 - Bold and the other style buttons find and remove a style in the words of a link, a cross-reference or a footnote.
 - The theme editor warns of a font only once it knows the files of the project. Before, it could first say that a font
   could not be loaded when the project does not have it.
+- A page of the demo project that is open during an upgrade shows the new text, not the old and the new together. Pages
+  opened with an older version have to be reloaded once.

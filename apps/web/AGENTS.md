@@ -30,6 +30,8 @@ for binary assets). The result selects one of two paths:
   that the project is gone (`projectDeleted` in `use-managed-collab`). No document text goes into browser storage.
 - **No shared document** (a text file without one, or no session): the text comes from `GET /content` and is read-only.
   The editor never writes through `PUT /content`; only creating a theme file does, with its first text.
+- **A file can get another document.** An upgrade rebuilds the demo project with new `yjsStateId`s, since a page that is
+  still open would merge its old text into a document of the same id. `use-replaced-document` then opens the file again.
 - **Any text file is a document**, not only AsciiDoc (the server's rule is in `apps/git-worker/AGENTS.md`, *What a file
   is*). A non-AsciiDoc one opens in the same editor without the AsciiDoc language and features
   (`asciidocEditing: false`), highlighted by `lib/codemirror/file-language.ts` or as plain text; spelling, grammar and
