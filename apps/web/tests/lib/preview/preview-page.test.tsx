@@ -51,6 +51,14 @@ describe('the stylesheet of the preview', () => {
   });
 });
 
+describe('the place of an include that is not shown', () => {
+  it.each(['asciidocollab', 'asciidoctor', 'print'] as const)('can be told from the text in the %s style', (style) => {
+    const css = previewPageCss(style, false);
+    expect(css).toMatch(/\.adoc-include-placeholder\s*\{[^}]*border:\s*1px dashed[^}]*cursor:\s*pointer/);
+    for (const state of ['hover', 'focus-visible']) expect(css).toContain(`.asciidoc-preview-content .adoc-include-placeholder:${state}`);
+  });
+});
+
 describe('the icons of admonitions', () => {
   it.each(['note', 'tip', 'important', 'warning', 'caution'])('has a picture for %s, with nothing to load from another site', (kind) => {
     const drawn = new RegExp(String.raw`\.icon-${kind}::before\s*\{[^}]*mask-image:\s*url\("(data:image/svg|/vendor/)`);

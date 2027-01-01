@@ -1,7 +1,7 @@
 import type { PreviewStyleValue } from '@/components/preview-style-control';
 import { collectAppFontFaceCss } from '@/lib/html-export/app-fonts';
 import { buildPage, composeExportCss } from '@/lib/html-export/build-standalone-html';
-import { DARK_TOKENS_CSS, LIGHT_TOKENS_CSS, PRINT_CSS } from '@/lib/html-export/export-css.generated';
+import { ASCIIDOCOLLAB_CSS, DARK_TOKENS_CSS, LIGHT_TOKENS_CSS, PRINT_CSS } from '@/lib/html-export/export-css.generated';
 
 /**
  * @file The page that shows a document in the app: the page of the exported HTML file, in a frame.
@@ -65,7 +65,10 @@ export function isPreviewPage(page: Document | null | undefined): page is Docume
  * @returns The stylesheet.
  */
 export function previewPageCss(style: PreviewStyleValue, isDark: boolean): string {
-  if (style === 'print') return [isDark ? DARK_TOKENS_CSS : LIGHT_TOKENS_CSS, PRINT_CSS, PRINT_SURROUNDINGS_CSS].join('\n');
+  if (style === 'print') {
+    // The app's stylesheet has rules for every style, such as those of an include that is not shown.
+    return [isDark ? DARK_TOKENS_CSS : LIGHT_TOKENS_CSS, ASCIIDOCOLLAB_CSS, PRINT_CSS, PRINT_SURROUNDINGS_CSS].join('\n');
+  }
   // The fonts come last: a file may only name what it carries, while the app serves them to this page.
   return `${composeExportCss({ style, theme: isDark ? 'dark' : 'light' })}\n${collectAppFontFaceCss(style)}`;
 }
