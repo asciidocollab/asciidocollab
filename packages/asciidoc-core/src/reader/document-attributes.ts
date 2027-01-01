@@ -97,7 +97,8 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
    *
    * @param values - The attributes and their values.
    * @param locked - The names no entry of the document changes.
-   * @param counters - The attributes that keep the counters: for a cell of a table, those of the document around it.
+   * @param counters - The attributes that keep the counters: for a cell of a table, those of the outermost document around it.
+   *   A cell keeps no other, as each copy of it has one of these too.
    * @param answers - What is found in place of some attributes. Entries still set these, but nobody sees it.
    */
   private constructor(
@@ -299,7 +300,7 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
 
   /** The attributes of the document that no other one has around it, which keep all counters. */
   private get outermost(): DocumentAttributes {
-    return this.counters === null ? this : this.counters.outermost;
+    return this.counters ?? this;
   }
 
   /** Takes what a late title sets and counts, for the text below it and for what the text starts with. */
@@ -386,8 +387,8 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
    * @returns The copy, on which nothing done to these has an effect.
    */
   forText(counters: DocumentAttributes | null, ahead: ValuesAhead | null, start: TextStart | null = null): DocumentAttributes {
-    const text = this.forBody(start?.text ?? null, counters, ahead !== null);
-    const early = this.forBody(start?.early ?? null, counters?.copy() ?? null, ahead !== null);
+    const text = this.forBody(start?.text ?? null, counters?.outermost ?? null, ahead !== null);
+    const early = this.forBody(start?.early ?? null, counters?.outermost.copy() ?? null, ahead !== null);
     text.earlyViews = { inTexts: early, inTitles: early.copy() };
     // Only the text of items and cells still has a `title` of the header.
     text.values.delete('title');
@@ -506,7 +507,7 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
     // A mark at the end of a value says there that it is only a default.
     const isFree = (name: string): boolean => FREE_IN_A_CELL.has(name) || around.get(name)?.endsWith('@') === true;
     const lockedInCell = { has: (name: string): boolean => !isFree(name) && (locked.has(name) || isSetAround(name)) };
-    const cell = new DocumentAttributes(values, lockedInCell, this, this.answers);
+    const cell = new DocumentAttributes(values, lockedInCell, this.outermost, this.answers);
     cell.setDoctype(DEFAULT_DOCTYPE);
     cell.hasEmptyId = this.hasEmptyId;
     return cell;
@@ -682,7 +683,6 @@ export class DocumentAttributes implements ValuesInPdf, ReferencedValues {
 
   /** Counts for a cell, which comes before all that the body sets. */
   private countInCell(name: string, seed: string | undefined): string {
-    if (this.counters !== null) return this.counters.countInCell(name, seed);
     if (this.body === null || this.locked.has(name)) return this.count(name, seed);
     const { cells, isAhead } = this.body;
     if (!this.body.hasSet(name)) {
