@@ -1,18 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { UserMinus } from "lucide-react";
-import { AppDialog } from "@/components/ui/app-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { adminApi, type AdminUser, ApiError } from "@/lib/api";
-
-interface RemoveTarget {
-  user: AdminUser;
-  /** The projects the removal hands to the viewer, or null when they could not be read. */
-  preview: Array<{ id: string; name: string }> | null;
-}
+import { RemoveUserDialog } from "./remove-user-dialog";
 
 /** Shown on the actions held back while another one is being saved. */
 const SAVING = "Saving the last change…";
@@ -24,7 +17,7 @@ export function UsersClient() {
   const [inviteMessage, setInviteMessage] = useState<{ /** Whether the invite action succeeded or failed. */
   type: "success" | "error"; /** Human-readable feedback message. */
   text: string } | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<AdminUser | null>(null);
   const [openRegistration, setOpenRegistration] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -65,18 +58,12 @@ export function UsersClient() {
     }
   }
 
-  async function openRemoveDialog(user: AdminUser) {
-    // A failed read is shown as such: an empty list would read as "nothing is affected".
-    const preview = await adminApi.getUserRemovalPreview(user.id).catch(() => null);
-    setRemoveTarget({ user, preview: preview === null ? null : preview.projectsToTransfer });
-  }
-
   async function confirmRemove() {
     if (!removeTarget) return;
     setIsSaving(true);
     try {
-      await adminApi.removeUser(removeTarget.user.id);
-      setUsers((previous) => previous.filter((u) => u.id !== removeTarget.user.id));
+      await adminApi.removeUser(removeTarget.id);
+      setUsers((previous) => previous.filter((u) => u.id !== removeTarget.id));
       setRemoveTarget(null);
     } catch (error) {
       alert(error instanceof ApiError ? error.message : "Failed to remove user");
@@ -155,7 +142,7 @@ export function UsersClient() {
                     <Button size="toolbar" variant="outline" onClick={() => toggleAdmin(user)} disabledReason={isSaving && SAVING}>
                       {user.isAdmin ? "Remove Admin" : "Make Admin"}
                     </Button>
-                    <Button size="toolbar" variant="destructive" opens="dialog" onClick={() => void openRemoveDialog(user)} disabledReason={isSaving && SAVING}>
+                    <Button size="toolbar" variant="destructive" opens="dialog" onClick={() => setRemoveTarget(user)} disabledReason={isSaving && SAVING}>
                       Remove
                     </Button>
                   </div>
@@ -167,38 +154,13 @@ export function UsersClient() {
       </div>
 
       {removeTarget && (
-        <AppDialog
-          open
-          onOpenChange={(open) => { if (!open) setRemoveTarget(null); }}
-          icon={UserMinus}
-          tone="destructive"
-          risk="The account is deleted. This action cannot be undone."
-          title={`Remove ${removeTarget.user.displayName}?`}
-          description="They can no longer sign in."
-          error={removeTarget.preview === null ? "The projects this would transfer to you could not be loaded, so nothing can be removed yet. Close this and try again." : null}
-          footer={
-            <>
-              <Button variant="outline" onClick={() => setRemoveTarget(null)}>Cancel</Button>
-              <Button
-                variant="destructive"
-                onClick={confirmRemove}
-                busy={isSaving}
-                disabledReason={removeTarget.preview === null && "The list of affected projects could not be loaded"}
-              >
-                Remove
-              </Button>
-            </>
-          }
-        >
-          {removeTarget.preview !== null && removeTarget.preview.length > 0 && (
-            <div className="space-y-1 text-sm">
-              <p>These projects will be transferred to you:</p>
-              <ul className="list-disc pl-4">
-                {removeTarget.preview.map((p) => <li key={p.id}>{p.name}</li>)}
-              </ul>
-            </div>
-          )}
-        </AppDialog>
+        <RemoveUserDialog
+          key={removeTarget.id}
+          user={removeTarget}
+          busy={isSaving}
+          onClose={() => setRemoveTarget(null)}
+          onConfirm={() => void confirmRemove()}
+        />
       )}
     </div>
   );

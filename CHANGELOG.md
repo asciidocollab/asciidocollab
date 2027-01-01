@@ -61,6 +61,9 @@ connection you see the others again at once too. People no longer come and go in
 background of their browser. Nobody stays hidden from the others any more because their editor had to change its
 internal number many times. The cursors of the others also no longer stop following in your editor when that happens.
 
+When an administrator removes somebody, the window opens at once and always shows the person whose "Remove" was pressed
+last. Before, a slow answer about somebody else could put that person into the open window.
+
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.
 
