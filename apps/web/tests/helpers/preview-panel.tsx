@@ -42,6 +42,8 @@ export interface PreviewHookDouble {
   retryEngine: () => void;
   /** Bumped once per render committed to the output element. */
   renderNonce: number;
+  /** The file the page on screen was rendered from. */
+  renderedFile?: string;
 }
 
 /** The scroll container the hook would own. Nothing the panel does reads it. */

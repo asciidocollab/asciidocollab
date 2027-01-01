@@ -1651,6 +1651,29 @@ describe('useAsciidocPreview — opening a different file', () => {
     expect(scrollOffset()).toBe(640);
   });
 
+  it('says which file the page on screen was rendered from, until the next one is there', () => {
+    const harness = renderHook(
+      ({ content, openFileId }: { content: string; openFileId: string }) =>
+        useAsciidocPreview({ content, isEnabled: true, scrollToLine: null, openFileId, contentPending: content === '' }),
+      { initialProps: { content: '= First', openFileId: 'first.adoc' } },
+    );
+    expect(harness.result.current.renderedFile).toBeUndefined();
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<h1>First</h1>', error: null }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+
+    act(() => harness.rerender({ content: '', openFileId: 'second.adoc' }));
+    act(() => harness.rerender({ content: '= Second', openFileId: 'second.adoc' }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+    act(() => lastWorker().emit({ requestId: 2, ok: false, html: null, error: 'broken' }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+
+    act(() => harness.rerender({ content: '= Second, again', openFileId: 'second.adoc' }));
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 3, ok: true, html: '<h1>Second</h1>', error: null }));
+    expect(harness.result.current.renderedFile).toBe('second.adoc');
+  });
+
   it('publishes nothing for a file whose content has not arrived yet', () => {
     const harness = renderHook(
       ({ content, openFileId, contentPending }: { content: string; openFileId: string; contentPending: boolean }) =>

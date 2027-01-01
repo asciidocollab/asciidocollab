@@ -57,6 +57,20 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     expect(onNavigateToSource).toHaveBeenCalledWith(2, 'chapters/one.adoc');
   });
 
+  it('names the file of the page on screen while the next file is loading', () => {
+    const onNavigateToSource = jest.fn();
+    const html = '<p id="b1" data-source-line="7">Body</p>';
+    mockUsePreview.mockReturnValue(previewHookResult({ html, state: 'pending', renderNonce: 1, renderedFile: 'book.adoc' }));
+    render(
+      <AsciiDocPreview
+        content="" isEnabled projectId="p1" scrollToLine={null} openFilePath="chapter.adoc" onNavigateToSource={onNavigateToSource}
+      />,
+    );
+    commitToPreviewOutput(html);
+    fireEvent.click(previewPage().querySelector('#b1')!);
+    expect(onNavigateToSource).toHaveBeenCalledWith(7, 'book.adoc');
+  });
+
   it('navigates using the nearest ancestor carrying data-source-line', () => {
     const onNavigateToSource = jest.fn();
     renderPreview(

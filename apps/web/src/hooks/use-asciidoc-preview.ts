@@ -158,6 +158,8 @@ export interface UseAsciidocPreviewResult {
    * rather than inferring it from a value that merely tends to change alongside it.
    */
   renderNonce: number;
+  /** The file that the page on screen was rendered from: until the next file is there, the one before it. */
+  renderedFile: string | undefined;
 }
 
 /**
@@ -213,6 +215,9 @@ export function useAsciidocPreview({
   const [timings, setTimings] = useState<RenderTimings | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
   const [renderNonce, setRenderNonce] = useState(0);
+  const [renderedFile, setRenderedFile] = useState<string | undefined>();
+  /** The file of the latest render that was asked for. */
+  const requestedFileReference = useRef<string | undefined>(undefined);
 
   // Held in a ref so the debounced render always posts the current base path without
   // re-running the debounce effects when it changes (it is stable per editor session).
@@ -362,6 +367,7 @@ export function useAsciidocPreview({
           // something on screen that only a render can take down. See `isWorthRendering`.
           hasRenderedReference.current = true;
           setRenderedSource(markup);
+          setRenderedFile(requestedFileReference.current);
           // The worker gates this on the resolved `:stem:`; MathJax delimiters (`\(`, `\[`, `\$`) are
           // plain text and survive DOMPurify, so the sanitized HTML still carries the math to typeset.
           setMathPresent(result.mathPresent === true);
@@ -464,6 +470,7 @@ export function useAsciidocPreview({
       // (the open file = the main file here), so the preview never blanks while the tree loads.
       const mainFilePath = mainPathReference.current;
       const openId = openFileIdReference.current;
+      requestedFileReference.current = openId;
       // Always fetch files when any open file has an id (for assembly), not only for main file.
       const needsFiles = openId !== undefined || mainFilePath !== undefined;
       const files = needsFiles ? getFilesReference.current?.() : undefined;
@@ -742,5 +749,6 @@ export function useAsciidocPreview({
     engineFailed,
     retryEngine,
     renderNonce,
+    renderedFile,
   };
 }
