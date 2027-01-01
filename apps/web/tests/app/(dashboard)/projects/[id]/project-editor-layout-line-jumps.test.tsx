@@ -66,11 +66,14 @@ const mockFiles: Record<string, string> = {
   'chapter.adoc': 'Lend one.\n\nLend two.\n\nLend three.\n\nLend four.\n',
 };
 const mockIndex = indexOf('book', (id) => mockFiles[`${id}.adoc`] ?? null, (_from, target) => target.replace('.adoc', ''), undefined, (id) => `${id}.adoc`);
+/** Whether the list of the project's files has arrived. */
+let mockFilesAreKnown = true;
 jest.mock('@/hooks/use-project-symbol-index', () => ({
   useProjectSymbolIndex: ({ openFileId }: { openFileId: string | null }) => {
     Object.defineProperty(mockIndex, 'activeFileId', { configurable: true, get: () => openFileId });
+    const index = mockFilesAreKnown ? mockIndex : null;
     return {
-      index: mockIndex, getIndex: () => mockIndex, getFiles: () => mockFiles, hasFile: () => false,
+      index, getIndex: () => index, getFiles: () => mockFiles, hasFile: () => false,
       refresh: jest.fn(), loadDocument: jest.fn(), reachableDocVersion: 0,
     };
   },
@@ -112,8 +115,12 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
 jest.mock('@/components/editor/asciidoc-editor', () => ({ AsciiDocEditor: MockEditor }));
 
 jest.mock('@/components/asciidoc-preview', () => ({
-  AsciiDocPreview: ({ onNavigateToSource }: { onNavigateToSource: (line: number, path: string | undefined) => void }) => (
+  AsciiDocPreview: ({ openFilePath, onNavigateToSource }: {
+    openFilePath: string | undefined;
+    onNavigateToSource: (line: number, path: string | undefined) => void;
+  }) => (
     <div>
+      <button onClick={() => onNavigateToSource(5, openFilePath)}>line 5 of the page</button>
       <button onClick={() => onNavigateToSource(5, 'book.adoc')}>Deep.</button>
       <button onClick={() => onNavigateToSource(7, 'book.adoc')}>Last.</button>
       <button onClick={() => onNavigateToSource(1, 'chapter.adoc')}>Lend one.</button>
@@ -188,6 +195,7 @@ async function openTheBook() {
 beforeEach(() => {
   localStorage.clear();
   arrival = null;
+  mockFilesAreKnown = true;
   globalThis.fetch = jest.fn(serve) as jest.Mock;
 });
 
@@ -266,5 +274,16 @@ describe('a line that is asked for', () => {
     click(place);
     click('file chapter.adoc');
     await expectCursorIn('chapter:1');
+  });
+
+  test('the preview knows the file of its page before the list of the files is there', async () => {
+    mockFilesAreKnown = false;
+    await openTheBook();
+    click('line 5 of the page');
+    await expectCursorIn('book:5');
+    click('file chapter.adoc');
+    await expectCursorIn('chapter:1');
+    click('line 5 of the page');
+    await expectCursorIn('chapter:5');
   });
 });

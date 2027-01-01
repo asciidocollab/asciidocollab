@@ -259,7 +259,7 @@ describe('ProjectEditorLayout', () => {
     /** Open `nodeName` and return whether the PDF preview was activated for it. */
     function previewActivatedFor(nodeName: string): boolean {
       jest.requireMock('@/hooks/use-file-selection').useFileSelection.mockReturnValue({
-        selectedFile: { nodeId: 'id-x', nodeName, nodePath: `/${nodeName}`, nodeType: 'file' },
+        selectedFile: { nodeId: 'id-x', nodeName, path: `/${nodeName}`, nodeType: 'file' },
         contentState: { content: 'x', isLoading: false, error: null, isBinary: false },
         selectFile: jest.fn(),
         clearSelection: jest.fn(),
@@ -290,7 +290,7 @@ describe('ProjectEditorLayout', () => {
     const index = projectWithIds(files);
     mockUseProjectSymbolIndex.mockReturnValue({ index, getIndex: () => index, getFiles: () => files, refresh: jest.fn(), reachableDocVersion: 0 } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
     jest.requireMock('@/hooks/use-file-selection').useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'id-orphan', nodeName: 'orphan.adoc', nodePath: '/orphan.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'id-orphan', nodeName: 'orphan.adoc', path: '/orphan.adoc', nodeType: 'file' },
       contentState: { content: '= Orphan\n\nBody.\n', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -311,7 +311,7 @@ describe('ProjectEditorLayout', () => {
     const index = projectWithIds(files);
     mockUseProjectSymbolIndex.mockReturnValue({ index, getIndex: () => index, getFiles: () => files, refresh: jest.fn(), reachableDocVersion: 0 } as unknown as ReturnType<typeof mockUseProjectSymbolIndex>);
     jest.requireMock('@/hooks/use-file-selection').useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'id-main', nodeName: 'main.adoc', nodePath: '/main.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'id-main', nodeName: 'main.adoc', path: '/main.adoc', nodeType: 'file' },
       contentState: { content: '= Main\n\nBody.\n', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -336,7 +336,7 @@ describe('ProjectEditorLayout', () => {
   it('preview panel appears when an AsciiDoc file is selected', async () => {
     const { useFileSelection } = jest.requireMock('@/hooks/use-file-selection');
     useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', nodePath: '/doc.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', path: '/doc.adoc', nodeType: 'file' },
       contentState: { content: '= Hello', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -531,7 +531,7 @@ describe('ProjectEditorLayout', () => {
   it('keeps user-typed content in the preview after an external contentState.content update', async () => {
     const { useFileSelection } = jest.requireMock('@/hooks/use-file-selection');
     useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', nodePath: '/doc.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', path: '/doc.adoc', nodeType: 'file' },
       contentState: { content: 'saved content', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -550,7 +550,7 @@ describe('ProjectEditorLayout', () => {
 
     // Simulate an external content update (e.g., a background save poll returns new content)
     useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', nodePath: '/doc.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'f1', nodeName: 'doc.adoc', path: '/doc.adoc', nodeType: 'file' },
       contentState: { content: 'server updated content', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -573,7 +573,7 @@ describe('ProjectEditorLayout', () => {
   it('keeps the preview mounted across a switch between AsciiDoc files, handing it the new content', async () => {
     const { useFileSelection } = jest.requireMock('@/hooks/use-file-selection');
     useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'file-a', nodeName: 'a.adoc', nodePath: '/a.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'file-a', nodeName: 'a.adoc', path: '/a.adoc', nodeType: 'file' },
       contentState: { content: '= File A', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),
@@ -586,7 +586,7 @@ describe('ProjectEditorLayout', () => {
 
     // Switch to a different AsciiDoc file
     useFileSelection.mockReturnValue({
-      selectedFile: { nodeId: 'file-b', nodeName: 'b.adoc', nodePath: '/b.adoc', nodeType: 'file' },
+      selectedFile: { nodeId: 'file-b', nodeName: 'b.adoc', path: '/b.adoc', nodeType: 'file' },
       contentState: { content: '= File B', isLoading: false, error: null, isBinary: false },
       selectFile: jest.fn(),
       clearSelection: jest.fn(),

@@ -161,8 +161,10 @@ export function useEditorRenderPipeline({
   // file is NOT it, the preview resolves the open file's `{name}` references against the scope it
   // inherits under the main-file root. Paths key the worker's resolution model (matching getFiles).
   const previewRootPath = mainFile && projectIndex ? (projectIndex.pathOf(mainFile) ?? undefined) : undefined;
-  const previewOpenPath =
-    selectedFile && projectIndex ? (projectIndex.pathOf(selectedFile.nodeId) ?? undefined) : undefined;
+  // The index knows a new path after a rename. Before it is there, the file is where it was selected.
+  const previewOpenPath = selectedFile
+    ? (projectIndex?.pathOf(selectedFile.nodeId) ?? selectedFile.path.replace(/^\/+/, ''))
+    : undefined;
 
   // ── Export to PDF ──────────────────────────────────────────────────────────────────────────
   // Fully client-side one-click export. The render root mirrors the symbol-index root: the
