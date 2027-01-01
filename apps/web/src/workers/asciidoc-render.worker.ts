@@ -521,21 +521,18 @@ function nameMonospacedCells(html: string): string {
   return copied === 0 ? html : out + html.slice(copied);
 }
 
-// Asciidoctor renders checklist items as a leading unicode glyph in the paragraph text
-// (&#10003; "✓" when checked, &#10063; "❏" otherwise) — emitted only as these numeric
-// entities, so matching them is precise and never touches ordinary prose. We swap each for
-// a stateful <span>, letting the preview stylesheets render a real checkbox (brand style) or
-// reproduce the original glyph (faithful Asciidoctor style) instead of the bare character.
+// Asciidoctor renders checklist items as a leading mark in the paragraph: a unicode glyph, emitted only as
+// these numeric entities (&#10003; "✓" when checked, &#10063; "❏" otherwise), or with `icons: font`, the
+// app's default, an empty element for an icon font that the page does not have. Matching them is precise
+// and never touches ordinary prose. We swap each for a stateful <span>, letting the stylesheets render a
+// real checkbox (brand style) or a glyph (the other styles).
+const CHECKLIST_MARK_RE = /<p>(?:&#(10003|10063);|<i class="fa fa-(check-)?square-o"><\/i>) /g;
+
 function styleChecklistMarkers(html: string): string {
-  return html
-    .replaceAll(
-      '<p>&#10003; ',
-      '<p class="checklist-item"><span class="checklist-box checklist-box--checked" aria-hidden="true"></span>',
-    )
-    .replaceAll(
-      '<p>&#10063; ',
-      '<p class="checklist-item"><span class="checklist-box" aria-hidden="true"></span>',
-    );
+  return html.replaceAll(CHECKLIST_MARK_RE, (_, glyph: string | undefined, check: string | undefined) => {
+    const checked = glyph === '10003' || check !== undefined ? ' checklist-box--checked' : '';
+    return `<p class="checklist-item"><span class="checklist-box${checked}" aria-hidden="true"></span>`;
+  });
 }
 
 // A footnote entry's marker: the back-link carrying the number, then the separator Asciidoctor
