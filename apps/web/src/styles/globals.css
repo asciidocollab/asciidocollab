@@ -181,6 +181,11 @@
     --warning: 33 70% 34%;
     --warning-bg: 40 78% 93%;
     --warning-border: 38 60% 80%;
+    /* The names of the admonitions in a document. */
+    --admonition-tip: 152 46% 38%;
+    --admonition-important: 280 40% 50%;
+    --admonition-warning: 34 80% 42%;
+    --admonition-caution: 0 70% 46%;
     --info: 217 59% 38%;
     --info-bg: 214 90% 94%;
     --info-border: 214 70% 84%;
@@ -258,6 +263,10 @@
     --warning: 40 74% 64%;
     --warning-bg: 38 36% 15%;
     --warning-border: 38 30% 28%;
+    --admonition-tip: 152 44% 62%;
+    --admonition-important: 280 46% 74%;
+    --admonition-warning: 38 90% 62%;
+    --admonition-caution: 0 75% 68%;
     --info: 214 80% 72%;
     --info-bg: 214 45% 18%;
     --info-border: 214 35% 30%;

@@ -41,7 +41,7 @@ const MAIN = `= Book\n\ninclude::child.adoc[]\n\n== Target Section\n\n${TARGET}.
  */
 async function offsetFromTop(page: Page, text: string): Promise<number> {
   const target = previewContent(page).locator('p').filter({ hasText: text });
-  return (await target.count()) === 0 ? Number.NaN : distanceFromTop(page, target.first());
+  return (await target.count()) === 0 ? Number.NaN : distanceFromTop(target.first());
 }
 
 test.describe('editor click below an include', () => {

@@ -343,7 +343,7 @@ async function previewImages(page: Page): Promise<{ total: number; loaded: numbe
     return {
       total: images.length,
       loaded: images.filter(
-        (image) => image instanceof HTMLImageElement && image.complete && image.naturalHeight > 0,
+        (image) => image.complete && image.naturalHeight > 0,
       ).length,
     };
   });

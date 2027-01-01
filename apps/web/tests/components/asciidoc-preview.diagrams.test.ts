@@ -34,6 +34,7 @@ import {
   previewHookResult,
   type PreviewHookDouble,
 } from '../helpers/preview-panel';
+import { inPreview } from '../helpers/preview-frame';
 const readFile = async (): Promise<string> => '{}';
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -101,7 +102,7 @@ describe('AsciiDocPreview diagram rendering', () => {
     // Driven over the element the render was committed into, and nowhere else: the placeholders it
     // hydrates are inside it, and so is everything the client is allowed to touch.
     const container = renderDiagramsMock.mock.calls[0][0];
-    expect(container).toBe(screen.getByTestId('asciidoc-output'));
+    expect(container).toBe(inPreview().getByTestId('asciidoc-output'));
     expect(container.classList.contains('asciidoc-preview-content')).toBe(true);
     expect(container.querySelector('.adc-diagram')).not.toBeNull();
   });
@@ -202,8 +203,8 @@ describe('AsciiDocPreview diagram rendering', () => {
 
     // Preview still shows its content; the warning is surfaced in the diagnostics panel (what + where),
     // not thrown and not swallowed by a console log.
-    expect(screen.getByTestId('asciidoc-output')).toBeInTheDocument();
-    expect(screen.getByText('Doc')).toBeInTheDocument();
+    expect(inPreview().getByTestId('asciidoc-output')).toBeInTheDocument();
+    expect(inPreview().getByText('Doc')).toBeInTheDocument();
     expect(screen.getByText('Preview diagnostics')).toBeInTheDocument();
     expect(screen.getByText(/unsupported diagram engine: plantuml/)).toBeInTheDocument();
   });
@@ -227,8 +228,8 @@ describe('AsciiDocPreview diagram rendering', () => {
     mountShowing(`<h1>Doc</h1>${diagramHtml()}`, { diagramsPresent: true });
     await flushAsync();
 
-    expect(screen.getByTestId('asciidoc-output')).toBeInTheDocument();
-    expect(screen.getByText('Doc')).toBeInTheDocument();
+    expect(inPreview().getByTestId('asciidoc-output')).toBeInTheDocument();
+    expect(inPreview().getByText('Doc')).toBeInTheDocument();
     warnSpy.mockRestore();
   });
 });

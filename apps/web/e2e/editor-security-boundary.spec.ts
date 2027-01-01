@@ -91,7 +91,9 @@ test.describe('editor security boundary (Constitution IX)', () => {
     await expect(output).toContainText('safe text', { timeout: 15_000 });
     // The rendered preview carries no executable <script>, and nothing set the XSS sentinel.
     await expect(output.locator('script')).toHaveCount(0);
-    expect(await page.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    for (const shown of page.frames()) {
+      expect(await shown.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    }
   });
 
   // Constitution IX (027): STEM math, conditional, and partial-include paths must not become a
@@ -160,6 +162,8 @@ test.describe('editor security boundary (Constitution IX)', () => {
     // the smuggled <script>/onerror would have set stays unset — proving no sandbox escape.
     await expect(output.locator('script')).toHaveCount(0);
     await expect(output.locator('[onerror]')).toHaveCount(0);
-    expect(await page.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    for (const shown of page.frames()) {
+      expect(await shown.evaluate(() => (globalThis as unknown as { __xss?: boolean }).__xss)).toBeUndefined();
+    }
   });
 });

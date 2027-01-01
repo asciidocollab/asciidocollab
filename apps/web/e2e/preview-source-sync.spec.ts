@@ -3,7 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFolder } from './helpers/test-project';
 import { createAdocFile, editorContent, expandPreview, openFile, openProject, waitCollabSynced } from './helpers/editor';
 import { resetEditorPreferences, setEditorPreferences } from './helpers/editor-preferences';
-import { distanceFromTop, previewContent, previewScroller, selectPreviewStyle } from './helpers/preview';
+import { distanceFromTop, previewContent, selectPreviewStyle } from './helpers/preview';
 
 /**
  * The editor and the HTML preview show the same place: the preview follows the editor, and a click in the
@@ -91,17 +91,16 @@ async function topEditorLine(page: Page): Promise<number> {
 
 /** The line of the book that the block at the top edge of the preview was written on. */
 async function lineAtPreviewTop(page: Page): Promise<number> {
-  const edge = await previewScroller(page).evaluate((element) => element.getBoundingClientRect().top);
-  return previewContent(page).evaluate((content, [top, slack]) => {
+  return previewContent(page).evaluate((content, slack) => {
     const blocks = [...content.querySelectorAll<HTMLElement>('[data-source-file="main.adoc"][data-source-line]')];
-    const first = blocks.find((element) => element.getBoundingClientRect().top > top - 3);
-    return first !== undefined && first.getBoundingClientRect().top < top + slack ? Number(first.dataset.sourceLine) : Number.NaN;
-  }, [edge, AT_THE_TOP]);
+    const first = blocks.find((element) => element.getBoundingClientRect().top > -3);
+    return first !== undefined && first.getBoundingClientRect().top < slack ? Number(first.dataset.sourceLine) : Number.NaN;
+  }, AT_THE_TOP);
 }
 
 /** Waits until the preview shows a block at its top edge, and stays there. */
 async function expectAtTop(page: Page, target: Locator): Promise<void> {
-  const distance = (): Promise<number> => distanceFromTop(page, target);
+  const distance = (): Promise<number> => distanceFromTop(target);
   await expect.poll(async () => Math.abs(await distance()), { timeout: 15_000 }).toBeLessThan(AT_THE_TOP);
   await page.waitForTimeout(400);
   expect(Math.abs(await distance())).toBeLessThan(AT_THE_TOP);
@@ -214,6 +213,7 @@ test.describe('the editor and the preview show the same place', () => {
       // Text of another file opens that file.
       await clickInPreview(block(page, 'Chapter paragraph 9'));
       await expect(editorContent(page)).toContainText('Chapter paragraph 9', { timeout: 20_000 });
+      await expectCursorIn(page, lineOf(CHAPTER, 'Chapter paragraph 9'), 20_000);
       await expect(page.locator('.cm-editor')).not.toContainText('Operation paragraph');
     });
   }

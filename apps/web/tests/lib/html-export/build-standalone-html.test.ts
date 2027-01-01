@@ -71,10 +71,9 @@ describe('buildStandaloneHtml — style selection', () => {
     expect(html).not.toContain(ASCIIDOCTOR_CSS);
   });
 
-  test('inlines the vendored stylesheet for the Asciidoctor style and not the app one', () => {
+  test('gives the Asciidoctor style the vendored stylesheet, and then the one of the app with what it lacks', () => {
     const html = build({ style: 'asciidoctor' });
-    expect(html).toContain(ASCIIDOCTOR_CSS);
-    expect(html).not.toContain(ASCIIDOCOLLAB_CSS);
+    expect(html).toContain(`${ASCIIDOCTOR_CSS}\n${ASCIIDOCOLLAB_CSS}`);
   });
 
   test('needs no network: no external stylesheet, script or font reference', () => {

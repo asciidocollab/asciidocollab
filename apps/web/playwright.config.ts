@@ -87,6 +87,7 @@ const PREFERENCE_SPECS = [
   '**/print-preview-theme.spec.ts',
   '**/preview-no-horizontal-overflow.spec.ts',
   '**/preview-morph-preservation.spec.ts',
+  '**/preview-page.spec.ts',
   '**/preview-source-sync.spec.ts',
   '**/editor-line-wrap.spec.ts',
   '**/git-gitignore.spec.ts',

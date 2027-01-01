@@ -47,6 +47,16 @@ describe('prerenderContent', () => {
     expect(result.extraCss).toBe('mjx-container { display: inline; }');
   });
 
+  test('waits for its own page, and draws on no other', async () => {
+    const other = document.implementation.createHTMLDocument();
+    const shown = jest.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValueOnce(other);
+    const { deps, seen } = capturingDeps();
+    await prerenderContent('<p>x</p>', 'asciidocollab', deps);
+    shown.mockRestore();
+    expect(seen.attached).toBe(true);
+    expect(other.body.childElementCount).toBe(0);
+  });
+
   test('renders inside a container that is attached and laid out', async () => {
     // mermaid measures text and MathJax resolves font metrics; neither works in a fragment that has
     // never been laid out, so a detached or display:none container silently yields broken output.
@@ -63,20 +73,36 @@ describe('prerenderContent', () => {
     expect(seen.container?.className).toBe(EXPORT_CONTENT_CLASS);
   });
 
+  test('draws on a page of its own, with the policy and the stylesheet of the preview', async () => {
+    const { deps, seen } = capturingDeps();
+    await prerenderContent('<p>x</p>', 'asciidoctor', deps);
+    const page = seen.container?.ownerDocument;
+    expect(page).not.toBe(document);
+    expect(page?.head.querySelector('meta[http-equiv="Content-Security-Policy"]')).not.toBeNull();
+    expect(page?.head.querySelector('style')?.textContent).toContain('.asciidoc-preview-content');
+  });
+
   test('leaves no scratch container behind in the page', async () => {
     const before = document.body.children.length;
     await prerenderContent('<p>x</p>', 'asciidocollab', capturingDeps().deps);
     expect(document.body.children).toHaveLength(before);
   });
 
-  test('leaves no scratch container behind when the page is too long to write', async () => {
+  test('fails, and leaves no scratch page behind, when the browser writes nothing because the page is too long', async () => {
+    const before = document.body.children.length;
     const { deps } = capturingDeps({
       renderMath: async (container) => {
-        Object.defineProperty(container, 'innerHTML', { get: () => { throw new RangeError('Invalid string length'); } });
+        Object.defineProperty(container, 'innerHTML', { get: () => '' });
       },
     });
     await expect(prerenderContent('<p>x</p>', 'asciidocollab', deps)).rejects.toThrow(RangeError);
-    expect(document.querySelector(`.${EXPORT_CONTENT_CLASS}`)).toBeNull();
+    expect(document.body.children).toHaveLength(before);
+  });
+
+  test('hands over an empty document as empty', async () => {
+    const { deps } = capturingDeps();
+    const result = await prerenderContent('', 'asciidocollab', deps);
+    expect(result.html).toBe('');
   });
 
   test('a failing diagram engine costs its own block, not the export', async () => {
@@ -152,7 +178,7 @@ describe('prerenderContent', () => {
     });
 
     injected.remove();
-    expect(result.extraCss).toBe('mjx-container { display: inline-block; }');
+    expect(result.extraCss.replaceAll(/\s/g, '')).toBe('mjx-container{display:inline-block;}');
   });
 
   test('reports no stylesheet when MathJax has injected none into the page', async () => {

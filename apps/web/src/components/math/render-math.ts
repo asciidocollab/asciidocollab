@@ -42,6 +42,7 @@
 //   so the same source is not double-converted.
 
 import DOMPurify from 'dompurify';
+import { isText } from '@/lib/dom-realm';
 
 /** Base URL of the self-hosted MathJax bundle (same-origin, copied into public/ at build). */
 const MATHJAX_BASE = '/vendor/mathjax';
@@ -396,7 +397,7 @@ function collectInlineSites(container: HTMLElement): InlineSite[] {
     },
   });
   const textNodes: Text[] = [];
-  for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) textNodes.push(node);
+  for (let node = walker.nextNode(); isText(node); node = walker.nextNode()) textNodes.push(node);
 
   for (const textNode of textNodes) {
     const text = textNode.data;
@@ -457,7 +458,8 @@ async function convertSite(mathJax: MathJaxGlobal, site: ParsedExpression): Prom
 }
 
 /**
- * Convert a site to MathJax's own HTML output.
+ * Convert a site to MathJax's own HTML output. The formula is a copy, without MathJax's listeners: they
+ * keep clicks from the page, and redraw a formula that is done. It is as fixed as in the exported file.
  *
  * @param mathJax - The ready MathJax global.
  * @param site - The expression to convert.
@@ -465,7 +467,9 @@ async function convertSite(mathJax: MathJaxGlobal, site: ParsedExpression): Prom
  */
 async function convertToChtml(mathJax: MathJaxGlobal, site: ParsedExpression): Promise<Element | null> {
   const toChtml = site.notation === 'asciimath' ? mathJax.asciimath2chtmlPromise : mathJax.tex2chtmlPromise;
-  return typeof toChtml === 'function' ? toChtml(site.expression, { display: site.display }) : null;
+  if (typeof toChtml !== 'function') return null;
+  const drawn = await toChtml(site.expression, { display: site.display });
+  return document.importNode(drawn, true);
 }
 
 /**
@@ -510,6 +514,30 @@ function replaceInlineSite(site: InlineSite, node: Element): void {
   const runNode = site.textNode.splitText(site.start);
   runNode.splitText(site.end - site.start); // leaves `runNode` == just the delimited run
   runNode.replaceWith(node);
+}
+
+/** The id MathJax gives the `<style>` element it injects when it first typesets CHTML output. */
+const MATHJAX_STYLE_ID = 'MJX-CHTML-styles';
+
+/**
+ * The stylesheet that MathJax's own HTML output depends on. MathJax adds to its rules and not to its text.
+ *
+ * @returns The stylesheet, or an empty string when MathJax has made none.
+ */
+export function mathStyles(): string {
+  const style = document.querySelector<HTMLStyleElement>(`#${MATHJAX_STYLE_ID}`);
+  return [...(style?.sheet?.cssRules ?? [])].map((rule) => rule.cssText).join('\n');
+}
+
+/** Gives a page other than the app's the stylesheet of the formulas on it. MathJax writes only to the app's. */
+function shareMathStyles(page: Document): void {
+  if (page === document) return;
+  const css = mathStyles();
+  if (css === '') return;
+  const style = page.querySelector(`#${MATHJAX_STYLE_ID}`) ?? page.createElement('style');
+  style.id = MATHJAX_STYLE_ID;
+  style.textContent = css;
+  if (!style.isConnected) page.head.append(style);
 }
 
 /**
@@ -579,6 +607,7 @@ export async function renderMath(container: HTMLElement): Promise<void> {
     // so `updateDocument()` recomputes styles for exactly what is present after this pass.
     mathJax.startup?.document?.clear();
     mathJax.startup?.document?.updateDocument();
+    shareMathStyles(container.ownerDocument);
   } catch {
     // A failure here means the engine itself could not load/run; swallow it so the rest of the
     // preview stays intact — math simply remains as its source delimiters.

@@ -191,8 +191,8 @@ test.describe('the Print preview applies the project theme', () => {
     await expect
       .poll(
         async () =>
-          page.evaluate(() =>
-            [...document.fonts]
+          previewContent(page).evaluate((element) =>
+            [...element.ownerDocument.fonts]
               .filter((face) => face.family.includes('Noto Serif'))
               .map((face) => `${face.family.replaceAll('"', '')} ${face.style} ${face.weight} ${face.status}`),
           ),

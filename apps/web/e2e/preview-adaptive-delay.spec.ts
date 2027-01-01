@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { PREVIEW_ADAPTIVE_MIN_MS, PREVIEW_DEBOUNCE_MS } from '@/lib/editor-config';
+import { previewContent } from './helpers/preview';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, openProject, openFile, editorContent, expandPreview } from './helpers/editor';
@@ -194,7 +195,8 @@ async function armRefreshTimer(page: Page, needle: string): Promise<void> {
       // thing an author experiences. A mutation observer would report a DOM change that may not have
       // reached the screen for another frame.
       const watch = (): void => {
-        const output = document.querySelector(options.selector);
+        const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+        const output = preview?.querySelector(options.selector);
         if (output?.textContent?.includes(options.text) === true) {
           timing.shownAt = performance.now();
           document.removeEventListener('keydown', onKeyDown, true);
@@ -327,7 +329,7 @@ async function timeSettledRefresh(page: Page, marker: string): Promise<SettledRe
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText(marker);
-  await expect(page.locator(OUTPUT_SELECTOR)).toContainText(marker, { timeout: REFRESH_TIMEOUT_MS });
+  await expect(previewContent(page)).toContainText(marker, { timeout: REFRESH_TIMEOUT_MS });
   await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: REFRESH_TIMEOUT_MS });
   await page.waitForFunction(
     (options: { key: string; quietMs: number }) => {
@@ -476,7 +478,7 @@ test.describe('preview refresh delay after the last keystroke', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.locator(OUTPUT_SELECTOR)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
+    await expect(previewContent(page)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
       timeout: 60_000,
     });
     // Settle before measuring: the first render of a session pays for the engine's start-up, which is
@@ -524,7 +526,7 @@ test.describe('preview refresh delay after the last keystroke', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 60_000 });
 
     await expandPreview(page);
-    await expect(page.locator(OUTPUT_SELECTOR)).toContainText(`A ${LARGE_DOCUMENT_LINES}-line document.`, {
+    await expect(previewContent(page)).toContainText(`A ${LARGE_DOCUMENT_LINES}-line document.`, {
       timeout: 120_000,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: 120_000 });
@@ -557,7 +559,7 @@ test.describe('preview refresh delay after the last keystroke', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.locator(OUTPUT_SELECTOR)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
+    await expect(previewContent(page)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
       timeout: 60_000,
     });
     await selectPrintStyle(page);
@@ -594,7 +596,7 @@ test.describe('preview refresh delay after the last keystroke', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 60_000 });
 
     await expandPreview(page);
-    await expect(page.locator(OUTPUT_SELECTOR)).toContainText(`A ${LARGE_DOCUMENT_LINES}-line document.`, {
+    await expect(previewContent(page)).toContainText(`A ${LARGE_DOCUMENT_LINES}-line document.`, {
       timeout: 120_000,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: 120_000 });
@@ -647,7 +649,7 @@ test.describe('preview refresh delay after the last keystroke', () => {
     await openProject(page, projectId);
     await openFile(page, name, /Sized Document/);
     await expandPreview(page);
-    await expect(page.locator(OUTPUT_SELECTOR)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
+    await expect(previewContent(page)).toContainText(`A ${SMALL_DOCUMENT_LINES}-line document.`, {
       timeout: 60_000,
     });
 

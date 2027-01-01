@@ -7,8 +7,8 @@
  * output would therefore contain placeholder markup where its diagrams should be and raw `\\(…\\)`
  * where its equations should be.
  *
- * So the export runs the SAME two renderers the preview runs, over a detached copy of the document,
- * and serializes the result. Reusing them rather than reimplementing is the point: a diagram in the
+ * So the export runs the SAME two renderers the preview runs, over a copy of the document on the same
+ * page, out of sight, and serializes the result. Reusing them rather than reimplementing is the point: a diagram in the
  * exported file is the same SVG the panel showed, not a second engine's interpretation of it.
  *
  * MathJax's CHTML output also depends on a stylesheet it injects into the page at typeset time. That
@@ -16,14 +16,13 @@
  */
 
 import { renderDiagrams } from '@/components/diagrams/render-diagrams';
+import type { HtmlExportStyle } from '@asciidocollab/shared';
 import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
-import { renderMath } from '@/components/math/render-math';
+import { mathStyles, renderMath } from '@/components/math/render-math';
+import { EMPTY_PREVIEW_PAGE, isPreviewPage, PREVIEW_SANDBOX, previewPageCss } from '@/lib/preview/preview-page';
 import { EXPORT_CONTENT_CLASS } from './build-standalone-html';
 import { extractDiagramSvgs } from './diagram-assets';
 import type { ExportAsset } from './inline-assets';
-
-/** The id MathJax gives the `<style>` element it injects when it first typesets CHTML output. */
-const MATHJAX_STYLE_ID = 'MJX-CHTML-styles';
 
 /** The renderers and DOM reads this step depends on, injected so the step is testable without them. */
 export interface PrerenderDeps {
@@ -71,7 +70,7 @@ export interface PrerenderOptions extends Partial<PrerenderDeps> {
 const DEFAULT_DEPS: PrerenderDeps = {
   renderDiagrams: (container, readFile) => renderDiagrams(container, { readFile }),
   renderMath,
-  readMathStyles: () => document.querySelector(`#${MATHJAX_STYLE_ID}`)?.textContent ?? '',
+  readMathStyles: mathStyles,
 };
 
 /** The finished document body, plus any stylesheet its rendered content needs. */
@@ -85,13 +84,42 @@ export interface PrerenderedContent {
 }
 
 /**
+ * Opens the preview's page in a frame that nobody sees. It is hidden with `visibility` and moved off-screen
+ * rather than with `display: none`, which suppresses layout.
+ */
+function openHiddenPage(): Promise<{ page: Document; frame: HTMLIFrameElement }> {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', PREVIEW_SANDBOX);
+  frame.srcdoc = EMPTY_PREVIEW_PAGE;
+  frame.style.cssText =
+    'position:absolute;left:-99999px;top:0;width:46rem;visibility:hidden;pointer-events:none';
+  return new Promise((resolve) => {
+    const takePage = () => {
+      const page = frame.contentDocument;
+      if (isPreviewPage(page)) resolve({ page, frame });
+    };
+    frame.addEventListener('load', takePage);
+    document.body.append(frame);
+    takePage();
+  });
+}
+
+/**
+ * The HTML of an element. Chromium and Firefox write nothing at all when it is longer than their longest string, and a
+ * file without its text must not pass for a finished one.
+ */
+function writtenHtml(element: HTMLElement): string {
+  const html = element.innerHTML;
+  if (html === '' && element.hasChildNodes()) throw new RangeError('The document is too long to write.');
+  return html;
+}
+
+/**
  * Finish a worker-rendered body the way the preview finishes it, and hand back a serializable result.
  *
- * The work happens in a container attached to the document but visually removed. It cannot be fully
- * detached: mermaid measures text and MathJax resolves font metrics, and neither can do that in a
- * fragment that has never been laid out — a detached container silently yields zero-sized diagrams
- * and mispositioned glyphs. It is hidden with `visibility` and moved off-screen rather than with
- * `display: none`, because `display: none` suppresses layout as thoroughly as being detached does.
+ * The work happens on a page that is laid out but not seen. The container cannot be detached: mermaid
+ * measures text and MathJax resolves font metrics, and neither can do that in a fragment that has never
+ * been laid out — a detached container silently yields zero-sized diagrams and mispositioned glyphs.
  *
  * Failures here are deliberately not fatal: a diagram engine that cannot render one block should cost
  * that block, not the whole export.
@@ -100,22 +128,24 @@ export interface PrerenderedContent {
  * @param style - The export's visual style, applied so measurement happens under the real CSS.
  * @param options - What the document needs, plus injectable renderer seams; omissions use the real ones.
  * @returns The rendered body and any stylesheet it needs.
+ * @throws {RangeError} When the finished body is longer than the browser can write.
  */
 export async function prerenderContent(
   bodyHtml: string,
-  style: string,
+  style: HtmlExportStyle,
   options: PrerenderOptions = {},
 ): Promise<PrerenderedContent> {
   const resolved: PrerenderDeps = { ...DEFAULT_DEPS, ...options };
 
-  const container = document.createElement('div');
+  const { page, frame } = await openHiddenPage();
+  const sheet = page.createElement('style');
+  sheet.textContent = previewPageCss(style, false);
+  page.head.append(sheet);
+  const container = page.createElement('div');
   container.className = EXPORT_CONTENT_CLASS;
   container.dataset.previewStyle = style;
-  // Out of sight but still laid out — see the note above on why `display: none` will not do.
-  container.style.cssText =
-    'position:absolute;left:-99999px;top:0;width:46rem;visibility:hidden;pointer-events:none';
   container.innerHTML = bodyHtml;
-  document.body.append(container);
+  page.body.append(container);
 
   if (options.diagrams !== false) {
     try {
@@ -137,7 +167,7 @@ export async function prerenderContent(
   // whole document through a round-trip for the sake of a handful of elements.
   const assets = options.diagramPackaging === 'extract' ? extractDiagramSvgs(container) : [];
 
-  // Out of the page first: the page of a long document can be too long to write, and would stay there.
-  container.remove();
-  return { html: container.innerHTML, extraCss: resolved.readMathStyles(), assets };
+  // Out of the page first, which then goes away whatever happens to the text.
+  frame.remove();
+  return { html: writtenHtml(container), extraCss: resolved.readMathStyles(), assets };
 }

@@ -27,6 +27,7 @@
 import { readMermaidConfig } from '@asciidocollab/asciidoc-core';
 import createDOMPurify from 'dompurify';
 
+import { isElement } from '@/lib/dom-realm';
 import { readDiagramConfig, type ReadProjectFile } from '@/lib/asciidoc/diagram-config';
 import { buildPreviewMermaidConfig } from '@/workers/shims/mermaid';
 import { drawMermaid } from '@/workers/shims/mermaid-engine';
@@ -160,7 +161,7 @@ function defaultSanitizeSvg(svg: string): string {
   if (!svgPurifier) {
     svgPurifier = createDOMPurify(globalThis.window);
     svgPurifier.addHook('uponSanitizeElement', (node, { tagName }) => {
-      if (tagName !== 'animate' || !(node instanceof Element)) return;
+      if (tagName !== 'animate' || !isElement(node)) return;
       if (!ANIMATED_ATTRIBUTES.has(node.getAttribute('attributeName'))) node.remove();
     });
     svgPurifier.addHook('uponSanitizeAttribute', (_node, attribute) => {

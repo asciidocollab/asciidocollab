@@ -8,6 +8,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { inPreview, previewPage } from '../helpers/preview-frame';
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
 /**
@@ -41,35 +42,35 @@ beforeEach(() => mockUsePreview.mockReset());
 describe('AsciiDocPreview click-to-source and link following', () => {
   it('navigates to a clicked block’s source line', () => {
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview('<p id="b1" data-source-line="7">Body</p>', onNavigateToSource);
-    fireEvent.click(container.querySelector('#b1')!);
+    renderPreview('<p id="b1" data-source-line="7">Body</p>', onNavigateToSource);
+    fireEvent.click(previewPage().querySelector('#b1')!);
     expect(onNavigateToSource).toHaveBeenCalledWith(7, undefined);
   });
 
   it('names the file a clicked block came from', () => {
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview(
+    renderPreview(
       '<p id="b1" data-source-line="2" data-source-file="chapters/one.adoc">Body</p>',
       onNavigateToSource,
     );
-    fireEvent.click(container.querySelector('#b1')!);
+    fireEvent.click(previewPage().querySelector('#b1')!);
     expect(onNavigateToSource).toHaveBeenCalledWith(2, 'chapters/one.adoc');
   });
 
   it('navigates using the nearest ancestor carrying data-source-line', () => {
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview(
+    renderPreview(
       '<div data-source-line="3"><span id="inner">word</span></div>',
       onNavigateToSource,
     );
-    fireEvent.click(container.querySelector('#inner')!);
+    fireEvent.click(previewPage().querySelector('#inner')!);
     expect(onNavigateToSource).toHaveBeenCalledWith(3, undefined);
   });
 
   it('does not navigate when the clicked block has no source line', () => {
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview('<p id="b1">Body</p>', onNavigateToSource);
-    fireEvent.click(container.querySelector('#b1')!);
+    renderPreview('<p id="b1">Body</p>', onNavigateToSource);
+    fireEvent.click(previewPage().querySelector('#b1')!);
     expect(onNavigateToSource).not.toHaveBeenCalled();
   });
 
@@ -79,11 +80,11 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     const scrollSpy = jest.fn();
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scrollSpy;
-    const { container } = renderPreview(
+    renderPreview(
       '<a id="lnk" href="#sec2" data-source-line="4">see</a><h2 id="sec2" data-source-line="9">Section</h2>',
       onNavigateToSource,
     );
-    fireEvent.click(container.querySelector('#lnk')!);
+    fireEvent.click(previewPage().querySelector('#lnk')!);
     expect(scrollSpy).toHaveBeenCalledTimes(1);
     expect(onNavigateToSource).not.toHaveBeenCalled();
     HTMLElement.prototype.scrollIntoView = original;
@@ -92,25 +93,56 @@ describe('AsciiDocPreview click-to-source and link following', () => {
   it('opens an external link in a hardened new tab and does not jump to source', () => {
     const onNavigateToSource = jest.fn();
     const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
-    const { container } = renderPreview(
+    renderPreview(
       '<a id="ext" href="https://example.com/docs" data-source-line="4">site</a>',
       onNavigateToSource,
     );
-    fireEvent.click(container.querySelector('#ext')!);
+    fireEvent.click(previewPage().querySelector('#ext')!);
     expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
     expect(onNavigateToSource).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
+  describe('a middle click', () => {
+    const middle = { button: 1, bubbles: true, cancelable: true };
+    /** Clicks the element with the middle button, in a browser of that maker. */
+    function middleClick(vendor: string, selector: string, button = 1) {
+      const maker = jest.spyOn(navigator, 'vendor', 'get').mockReturnValue(vendor);
+      const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
+      renderPreview('<p><a id="ext" href="https://example.com/docs">site</a> <a id="in" href="#x">in</a> <b>no</b></p>', jest.fn());
+      fireEvent(previewPage().querySelector(selector)!, new MouseEvent('auxclick', { ...middle, button }));
+      const opened = openSpy.mock.calls.map(([address]) => address);
+      openSpy.mockRestore();
+      maker.mockRestore();
+      return opened;
+    }
+
+    it('opens a link in Safari, which opens none from a frame', () => {
+      expect(middleClick('Apple Computer, Inc.', '#ext')).toEqual(['https://example.com/docs']);
+    });
+
+    it('is left to every other browser, which opens the link itself', () => {
+      expect(middleClick('Google Inc.', '#ext')).toEqual([]);
+    });
+
+    it.each([
+      ['beside a link', 'b', 1],
+      ['on a reference in the document', '#in', 1],
+      ['with another button', '#ext', 2],
+    ])('does nothing %s', (_where, selector, button) => {
+      expect(middleClick('Apple Computer, Inc.', selector, button)).toEqual([]);
+    });
+  });
+
   it('opens a link in a diagram in a new tab, so that the editor stays', () => {
     const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
-    const { container } = renderPreview(
+    renderPreview(
       '<svg><a href="https://example.com/docs"><text id="words">docs</text></a></svg>',
       jest.fn(),
     );
 
     // `fireEvent` answers false when the browser's own navigation was prevented.
-    expect(fireEvent.click(container.querySelector('#words')!)).toBe(false);
+    expect(fireEvent.click(previewPage().querySelector('#words')!)).toBe(false);
     expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
     openSpy.mockRestore();
   });
@@ -131,9 +163,9 @@ describe('AsciiDocPreview click-to-source and link following', () => {
   ])('opens %s in a new tab, so that the editor stays', (_name, markup) => {
     const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview(`<div data-source-line="4">${markup}</div>`, onNavigateToSource);
+    renderPreview(`<div data-source-line="4">${markup}</div>`, onNavigateToSource);
 
-    expect(fireEvent.click(container.querySelector('#words')!)).toBe(false);
+    expect(fireEvent.click(previewPage().querySelector('#words')!)).toBe(false);
     expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer');
     expect(onNavigateToSource).not.toHaveBeenCalled();
     openSpy.mockRestore();
@@ -142,23 +174,32 @@ describe('AsciiDocPreview click-to-source and link following', () => {
   it.each(['', '#'])('stays where it is for a link that names no place (%j)', (address) => {
     const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview(`<p data-source-line="4"><a id="link" href="${address}">here</a></p>`, onNavigateToSource);
+    renderPreview(`<p data-source-line="4"><a id="link" href="${address}">here</a></p>`, onNavigateToSource);
 
-    expect(fireEvent.click(container.querySelector('#link')!)).toBe(false);
+    expect(fireEvent.click(previewPage().querySelector('#link')!)).toBe(false);
     expect(openSpy).not.toHaveBeenCalled();
     expect(onNavigateToSource).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
+  it('takes no notice of a click that is on no element', () => {
+    const onNavigateToSource = jest.fn();
+    renderPreview('<p data-source-line="4">Text</p>', onNavigateToSource);
+
+    fireEvent.click(inPreview().getByText('Text').firstChild!);
+
+    expect(onNavigateToSource).not.toHaveBeenCalled();
+  });
+
   it('jumps to the source from an anchor and from a drawn image, which lead nowhere', () => {
     const onNavigateToSource = jest.fn();
-    const { container } = renderPreview(
+    renderPreview(
       '<div data-source-line="4"><a id="anchor">A</a><svg><image id="image" href="/picture.png"></image></svg></div>',
       onNavigateToSource,
     );
 
-    fireEvent.click(container.querySelector('#anchor')!);
-    fireEvent.click(container.querySelector('#image')!);
+    fireEvent.click(previewPage().querySelector('#anchor')!);
+    fireEvent.click(previewPage().querySelector('#image')!);
 
     expect(onNavigateToSource).toHaveBeenCalledTimes(2);
   });

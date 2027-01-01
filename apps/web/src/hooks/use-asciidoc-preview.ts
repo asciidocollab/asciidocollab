@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify';
 import { PREVIEW_DEBOUNCE_MS, PREVIEW_MAX_WAIT_MS } from '@/lib/editor-config';
 import { acquireRenderWorker, type RenderWorkerHandle } from '@/lib/create-render-worker';
 import { createMaxWaitDebounce, type MaxWaitDebounce } from '@/lib/max-wait-debounce';
+import { detailsHtml } from '@/lib/html-export/build-standalone-html';
 import { adaptiveDelayMs } from '@/lib/preview/adaptive-delay';
 import { showCurrentImages, type ImageRevisionOf } from '@/lib/preview/image-revisions';
 import { morphPreview } from '@/lib/preview/morph-preview';
@@ -80,6 +81,9 @@ export interface UseAsciidocPreviewOptions {
 /** The sanitizer configuration this hook applies, in both of the shapes it asks for an answer in. */
 const SANITIZE_PROFILE = { USE_PROFILES: { html: true } };
 
+/** The language of a document that declares none, as in the exported file. */
+const DEFAULT_LANG = 'en';
+
 /** Return value of the `useAsciidocPreview` hook. */
 export interface UseAsciidocPreviewResult {
   /**
@@ -101,8 +105,8 @@ export interface UseAsciidocPreviewResult {
   state: PreviewState;
   /** Error message from the last failed render, or null. */
   error: string | null;
-  /** Ref to attach to the preview scroll container. */
-  previewRef: React.RefObject<HTMLDivElement | null>;
+  /** Ref to attach to what scrolls, which holds the rendered output. */
+  previewRef: React.RefObject<HTMLElement | null>;
   /**
    * Ref to attach to the rendered-output element — the element this hook patches each render into.
    * It must be attached before the first render lands, and its contents belong to this hook: a
@@ -121,6 +125,8 @@ export interface UseAsciidocPreviewResult {
   diagramsPresent: boolean;
   /** True when the latest page leaves out some values of attributes and other repeated text, as it would be too long. */
   textLeftOut: boolean;
+  /** The language that the document of the latest render declares, or English. */
+  lang: string;
   /**
    * What the most recent SUCCESSFUL render cost, by stage, or null before the first one completes.
    *
@@ -203,6 +209,7 @@ export function useAsciidocPreview({
   const [mathPresent, setMathPresent] = useState(false);
   const [diagramsPresent, setDiagramsPresent] = useState(false);
   const [textLeftOut, setTextLeftOut] = useState(false);
+  const [lang, setLang] = useState(DEFAULT_LANG);
   const [timings, setTimings] = useState<RenderTimings | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
   const [renderNonce, setRenderNonce] = useState(0);
@@ -261,7 +268,7 @@ export function useAsciidocPreview({
    * happened to fix it, on the strength of no measurement at all.
    */
   const lastSuccessfulRenderMsReference = useRef<number | null>(null);
-  const previewReference = useRef<HTMLDivElement | null>(null);
+  const previewReference = useRef<HTMLElement | null>(null);
   const outputReference = useRef<HTMLDivElement | null>(null);
   /**
    * Whether any render has landed yet — whether, that is, there is a rendered document for a later
@@ -329,8 +336,9 @@ export function useAsciidocPreview({
           // DOMPurify answers null when it cannot parse the input at all. Nothing it could not vet may
           // reach the screen, and leaving the previous render up would claim it still describes the
           // document, so an unparseable render clears the preview.
+          const markup = detailsHtml(result.details) + result.html;
           const sanitized =
-            DOMPurify.sanitize(result.html, {
+            DOMPurify.sanitize(markup, {
               ...SANITIZE_PROFILE,
               RETURN_DOM_FRAGMENT: true,
             }) ?? document.createDocumentFragment();
@@ -353,7 +361,7 @@ export function useAsciidocPreview({
           // A render has landed, so from here on an empty document is worth rendering: there is
           // something on screen that only a render can take down. See `isWorthRendering`.
           hasRenderedReference.current = true;
-          setRenderedSource(result.html);
+          setRenderedSource(markup);
           // The worker gates this on the resolved `:stem:`; MathJax delimiters (`\(`, `\[`, `\$`) are
           // plain text and survive DOMPurify, so the sanitized HTML still carries the math to typeset.
           setMathPresent(result.mathPresent === true);
@@ -361,6 +369,7 @@ export function useAsciidocPreview({
           // the sanitized HTML still carries the blocks the lazily-loaded engine will hydrate.
           setDiagramsPresent(result.diagramsPresent === true);
           setTextLeftOut(result.textLeftOut === true);
+          setLang(result.details?.lang?.trim() || DEFAULT_LANG);
           // Only ever replaced by another successful render's figures — see `timings` on the result type.
           if (result.timings !== undefined) {
             setTimings(result.timings);
@@ -728,6 +737,7 @@ export function useAsciidocPreview({
     mathPresent,
     diagramsPresent,
     textLeftOut,
+    lang,
     timings,
     engineFailed,
     retryEngine,

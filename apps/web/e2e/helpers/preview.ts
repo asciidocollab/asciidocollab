@@ -1,5 +1,14 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { pickOption } from './select';
+
+/**
+ * The page that the HTML preview shows the document on.
+ *
+ * @param page - The page with the preview open.
+ */
+export function previewFrame(page: Page): FrameLocator {
+  return page.getByTestId('preview-frame').contentFrame();
+}
 
 /**
  * The rendered document in the HTML preview.
@@ -7,7 +16,7 @@ import { pickOption } from './select';
  * @param page - The page with the preview open.
  */
 export function previewContent(page: Page): Locator {
-  return page.getByTestId('asciidoc-output');
+  return previewFrame(page).getByTestId('asciidoc-output');
 }
 
 /**
@@ -16,7 +25,7 @@ export function previewContent(page: Page): Locator {
  * @param page - The page with the preview open.
  */
 export function previewScroller(page: Page): Locator {
-  return page.getByTestId('preview-scroll-container');
+  return previewFrame(page).locator('html');
 }
 
 /**
@@ -25,20 +34,16 @@ export function previewScroller(page: Page): Locator {
  * @param page - The page with the preview open.
  */
 export function printSheet(page: Page): Locator {
-  return page.getByTestId('print-page-viewport');
+  return previewFrame(page).getByTestId('print-page-viewport');
 }
 
 /**
  * How far below the top edge of the preview a block stands, in CSS pixels; negative above that edge.
  *
- * @param page - The page with the preview open.
  * @param block - The block, in the rendered document.
  */
-export async function distanceFromTop(page: Page, block: Locator): Promise<number> {
-  const [edge, top] = await Promise.all(
-    [previewScroller(page), block].map((part) => part.evaluate((element) => element.getBoundingClientRect().top)),
-  );
-  return top - edge;
+export function distanceFromTop(block: Locator): Promise<number> {
+  return block.evaluate((element) => element.getBoundingClientRect().top);
 }
 
 /** The preview styles, by stored value, with the label each is offered under. */

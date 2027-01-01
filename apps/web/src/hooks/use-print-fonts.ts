@@ -20,6 +20,8 @@ import { reportWarning } from '@/lib/browser-console';
 
 /** What to load, and how to reach the bytes. */
 export interface PrintFontsInput {
+  /** The page the document is shown on, which the faces are for. Nothing is registered while there is none. */
+  readonly page: Document | null;
   /** Whether the Print style is selected. Nothing is fetched or registered when it is not. */
   readonly enabled: boolean;
   /** The families the resolved appearance references. */
@@ -146,7 +148,7 @@ function byteToken(bytes: Uint8Array | undefined): string {
  * @returns Which families fell back, and what to report about them.
  */
 export function usePrintFonts(input: PrintFontsInput): PrintFonts {
-  const { enabled, fonts, themePath, ensureAssets, getAssetBytes, assetVersion, assetsSettled } =
+  const { page, enabled, fonts, themePath, ensureAssets, getAssetBytes, assetVersion, assetsSettled } =
     input;
   const [result, setResult] = useState<LoadedFamilies>(NO_FAMILIES);
   // The plan whose faces are IN the document right now, so a re-render with the same fonts registers
@@ -255,7 +257,8 @@ export function usePrintFonts(input: PrintFontsInput): PrintFonts {
       setResult(NO_FAMILIES);
       return;
     }
-    if (typeof document === 'undefined' || document.fonts === undefined) return;
+    const view = page?.defaultView;
+    if (!view || page?.fonts === undefined) return;
 
     // What is registered is a function of the planned faces and the bytes behind them, so the key is
     // exactly those two things. A plan of catalogue faces has no bytes to speak of and its key never
@@ -276,12 +279,12 @@ export function usePrintFonts(input: PrintFontsInput): PrintFonts {
     inFlight.current = { key, attempt };
     // The set this attempt registered into is the set it has to be removable from, whatever the
     // document does afterwards.
-    const fontSet = document.fonts;
+    const fontSet = page.fonts;
 
     void loadFontFaces(plan, {
       getAssetBytes: (path) => getAssetBytes?.(path),
       fontSet,
-      createFace: (family, source, descriptors) => new FontFace(family, source, descriptors),
+      createFace: (family, source, descriptors) => new view.FontFace(family, source, descriptors),
       // The renderer's own reading of each file's vertical metrics, declared on the face rather than
       // left to the browser's: the two read different tables, and in the gem's catalogue they
       // disagree by a third of an em. One lookup answers for both of a face's registrations — see
@@ -331,7 +334,7 @@ export function usePrintFonts(input: PrintFontsInput): PrintFonts {
         // A load that neither registered a face nor reported one.
         reportWarning('The Print preview could not load its typefaces.', error);
       });
-  }, [plan, assetKey, getAssetBytes, assetsHaveSettled, faceMetrics]);
+  }, [page, plan, assetKey, getAssetBytes, assetsHaveSettled, faceMetrics]);
 
   // Leaving the Print style, or leaving the page, takes this hook's faces out of the document with it.
   //
@@ -340,7 +343,7 @@ export function usePrintFonts(input: PrintFontsInput): PrintFonts {
   // StrictMode remount (mount, unmount, mount, in one commit, on every development render) come back
   // with a page that has its typefaces.
   const unregisterFaces = useCallback(() => {
-    if (typeof document === 'undefined' || document.fonts === undefined) return;
+    if (page?.fonts === undefined) return;
     const held = registered.current;
     registered.current = [];
     loadedKey.current = null;
@@ -348,8 +351,8 @@ export function usePrintFonts(input: PrintFontsInput): PrintFonts {
     // releasing the mark here is what stops it registering its faces into a document that has just
     // been cleared of them — and it is the only thing that does. See {@link inFlight}.
     inFlight.current = null;
-    removeFaces(document.fonts, held);
-  }, []);
+    removeFaces(page.fonts, held);
+  }, [page]);
 
   useEffect(() => {
     // Leaving the style: take them out now, and there is nothing to undo later.

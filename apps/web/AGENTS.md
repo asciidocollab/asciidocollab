@@ -50,6 +50,12 @@ manual Refresh button. The worker post-processes Asciidoctor's HTML with highlig
 Preview styling (`styles/asciidoc-preview.css`) is driven by the app's `--*` design tokens, so it follows light/dark
 theme automatically — never hard-code preview colors.
 
+**The preview is the page of the HTML export, in a frame** (`components/preview/document-frame.tsx`,
+`lib/preview/preview-page.ts`). Its stylesheet is the generated one: run `node scripts/build-html-export-css.mjs` after a
+change to a preview stylesheet or a token. Nothing of a document goes into the app's own page, and nothing goes into the
+frame before its content policy is there. Nodes of the frame belong to another window, so `instanceof Element` is false
+for them: ask `lib/dom-realm.ts`. In Playwright, reach them with `e2e/helpers/preview.ts`.
+
 **PDF theme editor** (`components/theme-editor`, `lib/theme-editing`): the Design view and the YAML view show one file, and
 the file is the only record.
 

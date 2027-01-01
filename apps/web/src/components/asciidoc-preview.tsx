@@ -1,16 +1,12 @@
 'use client';
-// The generated, scoped Asciidoctor stylesheet is imported first so the brand stylesheet
-// (asciidoc-preview.css) wins on equal specificity for the few rules we deliberately override.
-import '../styles/asciidoctor-style.generated.css';
-import '../styles/asciidoc-preview.css';
-// Last, and scoped to its own style token: the PDF-look style states the whole page itself rather
-// than adjusting the brand style, so nothing above it applies when it is the selected style.
-import '../styles/print-preview.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, ChevronRight } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/button';
-import { cn } from '@/lib/utilities';
 import { useElementWidth } from '@/hooks/use-element-width';
+import { useIsDark } from '@/hooks/use-is-dark';
+import { isElement, isHtmlElement } from '@/lib/dom-realm';
+import { EXPORT_CONTENT_CLASS, EXPORT_PAGE_CLASS } from '@/lib/html-export/build-standalone-html';
+import { previewPageCss } from '@/lib/preview/preview-page';
 import type { PreviewState, ScrollRequest } from '@/hooks/use-asciidoc-preview';
 import type { ImageRevisionOf } from '@/lib/preview/image-revisions';
 import type { ReadProjectFile } from '@/lib/asciidoc/diagram-config';
@@ -18,6 +14,7 @@ import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { PdfDiagnostics } from '@/components/pdf-diagnostics';
 import type { RenderDiagnostic, DiagnosticCode } from '@asciidocollab/asciidoc-pdf';
 import type { DiagramWarning } from '@/components/diagrams/render-diagrams';
+import { DocumentFrame } from '@/components/preview/document-frame';
 import { RenderStatsOverlay, type RenderStatRow } from '@/components/preview/render-stats-overlay';
 import { TEXT_LEFT_OUT_NOTICE, type RenderPlace, type RenderTimings } from '@/workers/render-protocol';
 import { PreviewStyleControl, type PreviewStyleValue } from '@/components/preview-style-control';
@@ -113,8 +110,7 @@ function addressAround(element: Element): string | undefined {
 /**
  * Follow a link clicked inside the rendered preview. An internal cross-reference (`#id`) scrolls the
  * preview to its target element; any other link opens in a hardened new tab. Default navigation is always
- * prevented — the preview is injected into the app document, so a same-tab navigation would unload the
- * editor.
+ * prevented: it would put another page in the place of the document.
  *
  * @param event - The originating click event (its default is prevented).
  * @param href - The address of the link, which may be empty.
@@ -324,6 +320,9 @@ export function AsciiDocPreview({
 }: AsciiDocPreviewProperties) {
   // Default image base path: AsciiDoc image macros reference files by path, so point Asciidoctor's
   // `imagesdir` at the project's image endpoint (see GET /projects/:id/images/*).
+  const [page, setPage] = useState<Document | null>(null);
+  const isDark = useIsDark();
+  const pageCss = useMemo(() => (page === null ? '' : previewPageCss(previewStyle, isDark)), [page, previewStyle, isDark]);
   const imagesDirectory = `${API_BASE_URL}/projects/${projectId}/images`;
   const {
     state,
@@ -333,13 +332,14 @@ export function AsciiDocPreview({
     mathPresent,
     diagramsPresent,
     textLeftOut,
+    lang,
     timings,
     engineFailed,
     retryEngine,
     renderNonce,
   } = useAsciidocPreview({
     content,
-    isEnabled,
+    isEnabled: isEnabled && page !== null,
     contentPending,
     scrollToLine,
     imagesDir: imagesDirectory,
@@ -353,6 +353,10 @@ export function AsciiDocPreview({
     openFileId: openFilePath,
     showIncludes: showIncludedFiles,
   });
+  // The page itself scrolls.
+  useLayoutEffect(() => {
+    previewRef.current = page?.documentElement ?? null;
+  }, [page, previewRef]);
 
   // Per-diagram render diagnostics for the CURRENT preview (skipped remote data, unsupported engine, a
   // draw failure). Surfaced in the shared diagnostics panel so a diagram that fails to generate is
@@ -377,6 +381,7 @@ export function AsciiDocPreview({
     ...(missingTheme === undefined ? {} : { missingTheme }),
   });
   const printFonts = usePrintFonts({
+    page,
     enabled: isPrintStyle,
     fonts: printAppearance.appearance.fonts,
     ...(themePath === undefined ? {} : { themePath }),
@@ -405,14 +410,13 @@ export function AsciiDocPreview({
     [isPrintStyle, printAppearance.diagnostics, printFonts.diagnostics],
   );
   const printPageWidth = pointsToPixels(printAppearance.appearance.page.widthPt);
-  // The scaler's own (unscaled) height, measured; `0` until the first render has been laid out.
+  // The sheet's own (unscaled) height, measured; `0` until the first render has been laid out.
   const [printPageHeight, setPrintPageHeight] = useState(0);
   // The width a page may occupy inside the scroll viewport; `0` until the first measurement.
   const [printViewportWidth, setPrintViewportWidth] = useState(0);
   const headerReference = useRef<HTMLDivElement | null>(null);
   const headerWidth = useElementWidth(headerReference);
   const headerIsNarrow = headerWidth !== null && headerWidth < HEADER_ONE_LINE_WIDTH;
-  const printPageReference = useRef<HTMLDivElement | null>(null);
 
   // Fit-to-width never exceeds 100%: a pane wider than the page leaves the page at its own width
   // rather than blowing it up to fill the pane, which is what keeps a page looking like a page.
@@ -428,18 +432,21 @@ export function AsciiDocPreview({
   // Both are rAF-guarded so a resize drag coalesces into one update per frame.
   useEffect(() => {
     if (!isPrintStyle) return;
-    const viewport = previewRef.current;
-    if (viewport === null) return;
+    // The body, and not what scrolls: the width of the whole page leaves out a scrollbar that is there, but
+    // not the room that is kept for one.
+    const pane = page?.body;
+    const view = page?.defaultView;
+    if (!pane || !view) return;
 
     let frame = 0;
     const measure = (): void => {
-      const available = Math.max(0, viewport.clientWidth - PRINT_PAGE_PADDING * 2);
+      const available = Math.max(0, pane.clientWidth - PRINT_PAGE_PADDING * 2);
       setPrintViewportWidth((previous) =>
         Math.abs(available - previous) < PRINT_MEASURE_EPSILON ? previous : available,
       );
-      const page = printPageReference.current;
-      if (page !== null) {
-        const height = page.offsetHeight;
+      const sheet = outputRef.current;
+      if (sheet !== null) {
+        const height = sheet.offsetHeight;
         setPrintPageHeight((previous) =>
           Math.abs(height - previous) < PRINT_MEASURE_EPSILON ? previous : height,
         );
@@ -451,9 +458,9 @@ export function AsciiDocPreview({
     };
 
     measure();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(viewport);
-    if (printPageReference.current !== null) observer.observe(printPageReference.current);
+    const observer = new view.ResizeObserver(schedule);
+    observer.observe(pane);
+    if (outputRef.current !== null) observer.observe(outputRef.current);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -466,13 +473,9 @@ export function AsciiDocPreview({
     // observed box IS the page, and a render that changes the page's height changes the box the
     // observer is watching. One that does not change it needs no measurement.
     //
-    // `isEnabled` is here for the only thing that can put a DIFFERENT page element under the ref: it
-    // is what mounts and unmounts the page frame (a file this panel cannot preview shows a notice
-    // instead), so an effect that missed it would be left observing an element no longer in the
-    // document. The style is not such a thing — both wrappers are mounted under every style, which is
-    // what stops a style switch throwing away the rendered document — but this effect measures
-    // nothing outside Print, so it still turns on and off with it.
-  }, [isPrintStyle, previewRef, isEnabled]);
+    // `page` is here for the only thing that can put a DIFFERENT element under the ref: a file this
+    // panel cannot preview takes the frame away, and the browser may load its page anew.
+  }, [isPrintStyle, previewRef, outputRef, page]);
 
   // Keep a stable ref to the latest onOpenInclude callback so the delegated listener closure never
   // captures a stale function reference (avoids re-attaching the listener just because the callback
@@ -565,16 +568,13 @@ export function AsciiDocPreview({
   // The ref pattern above ensures handlers always call the latest `onOpenInclude` without needing it
   // in deps.
   //
-  // Re-attached on each commit, and on the panel becoming previewable again. The commit is the same
-  // signal the passes above use; `isEnabled` is here because it is what mounts and unmounts the
-  // container, and a listener attached to a container that has since been replaced is a listener on a
-  // node no longer in the document — clicks in the preview would simply stop being answered.
+  // Re-attached on each commit, and on a new page in the frame, which has a new container.
   useEffect(() => {
     const container = outputRef.current;
     if (!container) return;
 
     const handleClick = (event: MouseEvent) => {
-      if (!(event.target instanceof Element)) return;
+      if (!isElement(event.target)) return;
 
       // A link inside the preview is followed (internal xref scroll / external new tab) rather than
       // treated as a jump-to-source click.
@@ -597,7 +597,7 @@ export function AsciiDocPreview({
       // Any other rendered block jumps the editor to that block's source line — unless the click was
       // the end of a drag-selection, in which case the reader is copying text, not navigating.
       const sourced = event.target.closest('[data-source-line]');
-      if (sourced instanceof HTMLElement && !isSelectionDragClick(sourced)) {
+      if (isHtmlElement(sourced) && !isSelectionDragClick(sourced)) {
         const line = Number(sourced.dataset['sourceLine']);
         if (Number.isFinite(line) && line > 0) {
           onNavigateToSourceReference.current?.(line, sourced.dataset['sourceFile']);
@@ -608,7 +608,7 @@ export function AsciiDocPreview({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       const target =
-        event.target instanceof Element
+        isElement(event.target)
           ? event.target.closest(`.${INCLUDE_PLACEHOLDER_CLASS}[${INCLUDE_PLACEHOLDER_TARGET_ATTR}]`)
           : null;
       if (!target) return;
@@ -617,14 +617,23 @@ export function AsciiDocPreview({
       if (path) onOpenIncludeReference.current?.(path);
     };
 
+    // A middle click opens a link in a new tab by itself, except in Safari, which opens none from a frame.
+    const handleMiddleClick = (event: MouseEvent) => {
+      if (event.button !== 1 || !navigator.vendor.startsWith('Apple') || !isElement(event.target)) return;
+      const address = addressAround(event.target);
+      if (address !== undefined && !address.startsWith('#')) followPreviewLink(event, address, container);
+    };
+
     container.addEventListener('click', handleClick);
+    container.addEventListener('auxclick', handleMiddleClick);
     container.addEventListener('keydown', handleKeyDown);
 
     return () => {
       container.removeEventListener('click', handleClick);
+      container.removeEventListener('auxclick', handleMiddleClick);
       container.removeEventListener('keydown', handleKeyDown);
     };
-  }, [renderNonce, isEnabled]);
+  }, [renderNonce, page]);
 
   return (
     // `relative` positions the development-only render-cost overlay against the whole panel.
@@ -753,52 +762,18 @@ export function AsciiDocPreview({
           styles stay scoped to the document, and this chrome cannot be mistaken for part of it. */}
       <RenderStatsOverlay title="Web preview" rows={webPreviewStatRows(timings)} />
 
-      <div
-        ref={previewRef}
-        // The Print backdrop is the PDF panel's own: the same muted wash behind the same white sheet,
-        // so the two previews read as two views of one document rather than two different surfaces.
-        //
-        // `scrollbar-gutter: stable` is not cosmetic, and it is here rather than in
-        // `print-preview.css` because this element is OUTSIDE `.asciidoc-preview-content` — every rule
-        // in that sheet is confined to the container asked for the Print style, which this is an
-        // ancestor of.
-        //
-        // What it prevents is a loop with no fixed point. Under Print the fit scale is measured from
-        // this element's `clientWidth`, and the scaled page's box is `pageHeight × scale` — so where a
-        // scrollbar takes layout space, its appearance narrows the pane, which shrinks the scale,
-        // which shortens the box, which can take the content back under the pane's height and remove
-        // the scrollbar again. Simulated against the panel's own arithmetic: a 700px pane showing a
-        // 1000px column is 873.6px tall without the bar and 854.7px with it, so every pane height in
-        // [855, 873] alternates for ever, one flip per animation frame — a band of `pageHeight ×
-        // scrollbarWidth / pageWidth` ≈ 1.9% of the document's height, reachable whenever the whole
-        // scaled document is about as tall as the pane. Reserving the gutter takes `clientWidth` out
-        // of the loop: the measurement no longer depends on what the measurement causes.
-        className={cn(
-          'flex-1 overflow-auto p-4',
-          isPrintStyle && 'bg-muted/30 [scrollbar-gutter:stable]',
-        )}
-        data-testid="preview-scroll-container"
-      >
-        {/* Reserved for a file this panel genuinely cannot render — that is what `isEnabled` states.
-            It used to be shown for an idle panel as well, which made every switch between two
-            perfectly previewable files announce that the preview was unavailable: the panel was
-            remounted on each switch, and a freshly mounted panel is idle until its first render lands.
-            Being between two renders is not the same as having nothing to render. */}
-        {isEnabled ? (
-          // The two wrappers are here under EVERY style, carrying nothing at all unless Print is the
-          // selected one. Rendering them conditionally would remount the output element on each style
-          // switch, and the output element's contents belong to the preview hook rather than to React
-          // — a remount would throw away the rendered document and leave the pane blank until the next
-          // render happened to arrive, which for a document nobody is typing in is never.
-          //
-          // Outer: the scaled page's box, so the pane scrolls by what is actually on screen.
-          // Inner: the page at its intrinsic size, scaled about its top-left corner.
+      {/* The notice is for a file this panel genuinely cannot render, which is what `isEnabled` states, and
+          not for the moment between two renders. */}
+      {isEnabled ? (
+        <DocumentFrame page={page} onPage={setPage} css={pageCss} lang={lang}>
+          {/* The same two elements as in the exported file, under every style: a style switch changes their
+              attributes and keeps the rendered document. Under Print, the outer one is the sheet as it is
+              drawn, so that the page scrolls by what is on screen, and the inner one is the sheet at its own
+              size, scaled about its top left corner. */}
           <div
             data-testid="print-page-viewport"
-            // `rounded-sm shadow-sm` is what the PDF preview draws around each of its pages, and it
-            // is here rather than on the scaled column so the sheet's edge stays the same weight at
-            // every zoom instead of thickening with the page.
-            className={cn(isPrintStyle && 'mx-auto rounded-sm shadow-sm')}
+            className={EXPORT_PAGE_CLASS}
+            data-preview-style={previewStyle}
             style={
               isPrintStyle
                 ? {
@@ -808,45 +783,31 @@ export function AsciiDocPreview({
                 : undefined
             }
           >
+            {/* Deliberately childless, and mounted before there is anything to show. Its contents belong to
+                the preview hook, which patches each render into it: React must not have a say in them, or it
+                would reconcile away the diagrams and typeset expressions the client put there.
+
+                `aria-busy` covers the whole render, so that a screen reader is told that the region is being
+                updated instead of reading a document that is about to change under it. */}
             <div
-              ref={printPageReference}
+              ref={outputRef}
+              data-testid="asciidoc-output"
+              className={EXPORT_CONTENT_CLASS}
+              data-preview-style={previewStyle}
+              aria-busy={state === 'pending' || state === 'rendering'}
+              // The theme's values, under the Print style alone. Each was parsed to a typed value and
+              // formatted by something that can produce one shape, so no theme text arrives as CSS.
               style={
                 isPrintStyle
-                  ? {
-                      width: printPageWidth,
-                      transform: `scale(${printScale})`,
-                      transformOrigin: 'top left',
-                    }
+                  ? { ...printCssProperties, transform: `scale(${printScale})`, transformOrigin: 'top left' }
                   : undefined
               }
-            >
-              {/* Deliberately childless, and deliberately mounted before there is anything to show. Its
-                  contents belong to the preview hook, which patches each render into it directly: React
-                  must not be given a say in what is inside it, or it would reconcile away the diagrams and
-                  typeset expressions the client put there. Mounting it up front is what gives the very
-                  first render something to be committed INTO — gate it on having rendered something and it
-                  could never render anything.
-
-                  `aria-busy` covers the whole render, not just the moment it lands: a reader on a screen
-                  reader is told the region is being updated for as long as that is true, instead of being
-                  read a document that is about to change under them. */}
-              <div
-                ref={outputRef}
-                data-testid="asciidoc-output"
-                className="asciidoc-preview-content"
-                data-preview-style={previewStyle}
-                aria-busy={state === 'pending' || state === 'rendering'}
-                // The theme's resolved values, and only under the Print style. Every one of them has
-                // been parsed to a typed value and formatted by something that can produce one shape,
-                // so no theme text reaches the page as CSS.
-                style={printCssProperties}
-              />
-            </div>
+            />
           </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">Preview not available for this file type</p>
-        )}
-      </div>
+        </DocumentFrame>
+      ) : (
+        <p className="flex-1 p-4 text-muted-foreground text-sm">Preview not available for this file type</p>
+      )}
     </div>
   );
 }

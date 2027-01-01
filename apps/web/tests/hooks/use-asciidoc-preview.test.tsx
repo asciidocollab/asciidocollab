@@ -1001,6 +1001,18 @@ describe('useAsciidocPreview', () => {
     expect(lastCall.files['main.adoc']).toContain(':flag!:');
   });
 
+  it('shows the author and the revision above the document, as the exported file does, and says its language', () => {
+    const { result } = renderHook(() => useAsciidocPreview({ content: '= T', isEnabled: true, scrollToLine: null }));
+    expect(result.current.lang).toBe('en');
+    act(() => jest.advanceTimersByTime(200));
+    const details = { author: 'Ana <b>Costa</b>', revnumber: '1.2', lang: 'pt' };
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<h1>T</h1>', error: null, details }));
+    expect(result.current.html).toMatch(/^<\w+ class="adoc-export-details">/);
+    expect(result.current.html).toContain('Ana &lt;b&gt;Costa&lt;/b&gt;');
+    expect(result.current.html).toMatch(/<h1>T<\/h1>$/);
+    expect(result.current.lang).toBe('pt');
+  });
+
   it.each([{ textLeftOut: true }, { textLeftOut: false }, {}])('says whether the page leaves attribute values out: %j', (said) => {
     const { result } = renderHook(() => useAsciidocPreview({ content: '{a}', isEnabled: true, scrollToLine: null }));
     act(() => jest.advanceTimersByTime(200));
@@ -1572,7 +1584,7 @@ function previewingFirstFile() {
  * @returns A reader for the container's current scroll offset.
  */
 function trackScrollOffset(
-  previewReference: React.RefObject<HTMLDivElement | null>,
+  previewReference: React.RefObject<HTMLElement | null>,
   initialOffset: number,
 ): () => number {
   const scrollContainer = document.createElement('div');

@@ -25,6 +25,8 @@ import {
   previewOutputReference,
   type PreviewHookDouble,
 } from '../helpers/preview-panel';
+import { inPreview, previewPage } from '../helpers/preview-frame';
+import { isPreviewPage } from '@/lib/preview/preview-page';
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
 /** Flush the microtasks the preview's dynamic `import().then(...)` schedules. */
@@ -110,12 +112,12 @@ describe('AsciiDocPreview', () => {
 
   // (a) the panel supplies the element the render is committed into
   it('hands the scoped output element to the hook to commit renders into', () => {
-    const { container } = render(panel());
+    render(panel());
 
     // The panel does not put the document on screen any more — it provides the element the hook
     // patches each render into, and stays out of what is inside it. Handing over the element scoped by
     // `.asciidoc-preview-content` is what keeps the author's document styled as a document.
-    const output = container.querySelector('.asciidoc-preview-content');
+    const output = previewPage().querySelector('.asciidoc-preview-content');
     expect(output).toBeInTheDocument();
     expect(previewOutputReference.current).toBe(output);
   });
@@ -133,7 +135,7 @@ describe('AsciiDocPreview', () => {
 
   it('leaves a committed document alone across an unrelated re-render', () => {
     const { rerenderUncommitted } = renderShowing('<h1>Hello</h1>');
-    const output = screen.getByTestId('asciidoc-output');
+    const output = inPreview().getByTestId('asciidoc-output');
 
     // The contents belong to the hook. If React were given a say in them — a `dangerouslySetInnerHTML`
     // payload, or children in the panel's own markup — an unrelated re-render such as an editor click
@@ -141,7 +143,7 @@ describe('AsciiDocPreview', () => {
     rerenderUncommitted({ scrollToLine: { line: 3 } });
 
     expect(output.innerHTML).toBe('<h1>Hello</h1>');
-    expect(screen.getByTestId('asciidoc-output')).toBe(output);
+    expect(inPreview().getByTestId('asciidoc-output')).toBe(output);
   });
 
   it('shows the "not part of the main document" notice only when outsideMainTree is set', () => {
@@ -213,13 +215,13 @@ describe('AsciiDocPreview', () => {
     rerenderUncommitted({ content: '= Newly opened' });
 
     expect(screen.queryByText(/preview not available/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('asciidoc-output').innerHTML).toContain('<h1>Previously opened</h1>');
+    expect(inPreview().getByTestId('asciidoc-output').innerHTML).toContain('<h1>Previously opened</h1>');
   });
 
   it('marks the output as busy while a render is in flight and clears it when one lands', () => {
     const { rerenderUncommitted } = renderShowing('<h1>Hello</h1>');
     // A render that has landed is not in flight, so nothing is announced as changing.
-    expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'false');
+    expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'false');
 
     mockUsePreview.mockReturnValue(
       previewHookResult({ html: '<h1>Hello</h1>', state: 'rendering', renderNonce: 1 }),
@@ -228,7 +230,7 @@ describe('AsciiDocPreview', () => {
 
     // A reader who cannot see the panel is otherwise given a document that is about to change under
     // them, with nothing saying so.
-    expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
+    expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('marks the output as busy from the moment an edit is waiting to be rendered', () => {
@@ -239,14 +241,14 @@ describe('AsciiDocPreview', () => {
     // The wait before a render starts is part of the same "the document is out of date" span; ending
     // it at the debounce boundary would clear and re-set the flag mid-edit for no reason a reader
     // could act on.
-    expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
+    expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('aria-busy', 'true');
   });
 
   // (e) data-testid="asciidoc-output" present for any previewable file
   it('renders data-testid="asciidoc-output" for a previewable file', () => {
     mockUsePreview.mockReturnValue(previewHookResult({ html: '<p>Hello</p>', state: 'up-to-date' }));
     render(panel({ content: '= Hello' }));
-    expect(screen.getByTestId('asciidoc-output')).toBeInTheDocument();
+    expect(inPreview().getByTestId('asciidoc-output')).toBeInTheDocument();
   });
 
   // Phase 5: full sync indicator — error, idle file-type, recovery
@@ -269,7 +271,8 @@ describe('AsciiDocPreview', () => {
     expect(screen.getByText(/Asciidoctor parse error/)).toBeInTheDocument();
     // The last document that did render stays on screen. A failed render has nothing to replace it
     // with, and blanking the panel would lose the reader's place over a typo they are mid-way through.
-    expect(screen.getByTestId('asciidoc-output').innerHTML).toBe('<h1>Previous</h1>');
+    expect(inPreview().getByTestId('asciidoc-output').innerHTML).toBe('<h1>Previous</h1>');
+    expect(isPreviewPage(previewPage())).toBe(true);
   });
 
   // (b) isEnabled=false: indicator shows "–" and content shows neutral message
@@ -376,7 +379,7 @@ describe('AsciiDocPreview', () => {
     it('defaults the output data-preview-style to asciidocollab', () => {
       withHtml();
       render(<AsciiDocPreview content="= Doc" isEnabled={true} projectId="proj-1" scrollToLine={null} />);
-      expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidocollab');
+      expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidocollab');
     });
 
     it('applies data-preview-style="asciidoctor" to the output when selected', () => {
@@ -384,7 +387,7 @@ describe('AsciiDocPreview', () => {
       render(
         <AsciiDocPreview content="= Doc" isEnabled={true} projectId="proj-1" scrollToLine={null} previewStyle="asciidoctor" onPreviewStyleChange={jest.fn()} />,
       );
-      expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidoctor');
+      expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidoctor');
     });
 
     it('calls onPreviewStyleChange with the picked token', () => {
@@ -402,14 +405,14 @@ describe('AsciiDocPreview', () => {
         previewStyle: 'asciidocollab',
         onPreviewStyleChange: jest.fn(),
       });
-      expect(screen.getByTestId('asciidoc-output').innerHTML).toContain('<h1>Doc</h1>');
+      expect(inPreview().getByTestId('asciidoc-output').innerHTML).toContain('<h1>Doc</h1>');
 
       rerenderUncommitted({ previewStyle: 'asciidoctor' });
 
       // The style is an attribute on the element the hook commits into; changing it must not disturb
       // what is inside it — including whatever the client drew or typeset there after the commit.
-      expect(screen.getByTestId('asciidoc-output').innerHTML).toContain('<h1>Doc</h1>');
-      expect(screen.getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidoctor');
+      expect(inPreview().getByTestId('asciidoc-output').innerHTML).toContain('<h1>Doc</h1>');
+      expect(inPreview().getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'asciidoctor');
     });
   });
 
@@ -480,7 +483,7 @@ describe('AsciiDocPreview', () => {
       // Typeset in the element the render was committed into, and nowhere else: the document's own
       // styles are scoped to it, and so is everything the client is allowed to touch.
       const container = renderMathMock.mock.calls[0][0];
-      expect(container).toBe(screen.getByTestId('asciidoc-output'));
+      expect(container).toBe(inPreview().getByTestId('asciidoc-output'));
       expect(container.classList.contains('asciidoc-preview-content')).toBe(true);
       expect(container.innerHTML).toContain('stemblock');
     });
@@ -553,7 +556,7 @@ describe('AsciiDocPreview', () => {
       }, { content: ':stem:' });
       await flushAsync();
 
-      const output = screen.getByTestId('asciidoc-output');
+      const output = inPreview().getByTestId('asciidoc-output');
       const typeset = document.createElement('math');
       typeset.dataset['stemSource'] = String.raw`\$x\$`;
       output.replaceChildren(typeset);
@@ -644,13 +647,13 @@ describe('AsciiDocPreview engine failure', () => {
   it('keeps the failure notice out of the rendered document', () => {
     previewWithFailedEngine(jest.fn());
 
-    const { container } = render(
+    render(
       <AsciiDocPreview content="= Hello" isEnabled={true} projectId="proj-1" scrollToLine={null} />,
     );
 
     // `.asciidoc-preview-content` is scoped to the author's document; app chrome inside it would be
     // styled as though the document had written it.
-    expect(container.querySelector('.asciidoc-preview-content')?.textContent).not.toContain(
+    expect(previewPage().querySelector('.asciidoc-preview-content')?.textContent).not.toContain(
       'Restart preview engine',
     );
   });
@@ -667,7 +670,7 @@ describe('AsciiDocPreview render-cost overlay', () => {
       timings: { parseMs: 4, convertMs: 18, postProcessMs: 3, totalMs: 27 },
     }));
 
-    const { container } = render(
+    render(
       <AsciiDocPreview content="= Hello" isEnabled={true} projectId="proj-1" scrollToLine={null} />,
     );
 
@@ -680,7 +683,7 @@ describe('AsciiDocPreview render-cost overlay', () => {
     expect(screen.getByText('27 ms')).toBeInTheDocument();
     // Document-rendering styles are scoped to `.asciidoc-preview-content`; app chrome inside it would
     // be styled as though it were part of the author's document.
-    expect(container.querySelector('.asciidoc-preview-content')?.textContent).not.toContain('27 ms');
+    expect(previewPage().querySelector('.asciidoc-preview-content')?.textContent).not.toContain('27 ms');
   });
 
   it('shows no cost overlay before a render has been measured', () => {

@@ -19,6 +19,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { inPreview, previewCss, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -87,7 +88,7 @@ function panel(renderNonce: number, isEnabled = true) {
 
 /** The scaled box the page occupies, which is what the pane scrolls. */
 function pageViewport(): HTMLElement {
-  return screen.getByTestId('print-page-viewport');
+  return inPreview().getByTestId('print-page-viewport');
 }
 
 /** The page column: laid out once at its own width, and only then scaled. */
@@ -102,8 +103,8 @@ function pageColumn(): HTMLElement {
  * @param pageHeight - The page column's laid-out height, in CSS pixels.
  */
 function reportSizes(paneWidth: number, pageHeight: number): void {
-  const viewport = screen.getByTestId('preview-scroll-container');
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: paneWidth });
+  const pane = previewPage().body;
+  Object.defineProperty(pane, 'clientWidth', { configurable: true, value: paneWidth });
   Object.defineProperty(pageColumn(), 'offsetHeight', { configurable: true, value: pageHeight });
   const observer = observers.at(-1);
   act(() => {
@@ -123,9 +124,7 @@ describe('what the fit measurement is allowed to depend on', () => {
   // `e2e/print-preview.spec.ts`.
   test('the Print pane reserves the scrollbar gutter', () => {
     render(panel(1));
-    expect(screen.getByTestId('preview-scroll-container').className).toContain(
-      '[scrollbar-gutter:stable]',
-    );
+    expect(previewCss()).toContain('scrollbar-gutter: stable');
   });
 
   test('the other styles leave the pane as it was', () => {
@@ -140,7 +139,7 @@ describe('what the fit measurement is allowed to depend on', () => {
         onPreviewStyleChange={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('preview-scroll-container').className).not.toContain('scrollbar-gutter');
+    expect(previewCss()).not.toContain('scrollbar-gutter');
   });
 });
 
@@ -167,7 +166,7 @@ describe('the page frame measures with one observer', () => {
     // Both boxes, observed once each: the pane decides the fit, the page gives the scaled box its
     // height.
     expect(frameObservers()[0].observed).toEqual([
-      screen.getByTestId('preview-scroll-container'),
+      previewPage().body,
       pageColumn(),
     ]);
   });

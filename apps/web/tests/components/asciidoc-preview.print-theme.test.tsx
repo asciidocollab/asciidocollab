@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import type { ThemeChain } from '@asciidocollab/shared/theme';
 import { AsciiDocPreview } from '@/components/asciidoc-preview';
 import { projectThemeChain } from '@/lib/pdf/project-theme-chain';
@@ -8,6 +8,7 @@ jest.mock('@/components/math/render-math', () => ({ renderMath: jest.fn(() => Pr
 
 import { useAsciidocPreview } from '@/hooks/use-asciidoc-preview';
 import { commitToPreviewOutput, previewHookResult } from '../helpers/preview-panel';
+import { inPreview, previewCss, previewPage } from '../helpers/preview-frame';
 
 const mockUsePreview = useAsciidocPreview as jest.Mock;
 
@@ -51,7 +52,7 @@ function pageValues(themeText: string, themeChain?: ThemeChain): Record<string, 
   );
   commitToPreviewOutput('<h1>Doc</h1>');
 
-  const style = screen.getByTestId('asciidoc-output').style;
+  const style = inPreview().getByTestId('asciidoc-output').style;
   const values: Record<string, string> = {};
   for (let index = 0; index < style.length; index++) {
     const name = style.item(index);
@@ -300,7 +301,7 @@ describe('the theme cannot reach past the page', () => {
     // scope for all of it, which is how a theme comes to restyle the interface around the document.
     pageValues('extends: default\npage:\n  background_color: 102030\nbase:\n  font_color: 405060\n');
 
-    const column = screen.getByTestId('asciidoc-output');
+    const column = inPreview().getByTestId('asciidoc-output');
     expect(column.style.getPropertyValue('--print-page-background-color')).toBe('#102030');
 
     for (let ancestor = column.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
@@ -313,9 +314,9 @@ describe('the theme cannot reach past the page', () => {
 
   test('the pane behind the page is styled by the application, not by the theme', () => {
     pageValues('extends: default\npage:\n  background_color: 102030\n');
-    const pane = screen.getByTestId('preview-scroll-container');
-    // A token class: it follows the interface's own light/dark, which is what a backdrop should do.
-    expect(pane.className).toContain('bg-muted');
+    const pane = previewPage().documentElement;
+    // A token: it follows the interface's own light/dark, which is what a backdrop should do.
+    expect(previewCss()).toMatch(/html \{[^}]*background: [^;]*--muted/);
     expect(pane.getAttribute('style')).toBeNull();
   });
 });

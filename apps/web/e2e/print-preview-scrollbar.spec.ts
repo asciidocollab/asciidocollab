@@ -99,11 +99,11 @@ test.describe('the Print preview style beside a scrollbar that takes space', () 
     const geometry = await pane.evaluate((element: HTMLElement) => {
       const box = document.querySelector<HTMLElement>('[data-testid="print-page-viewport"]');
       if (box === null) throw new Error('the page frame is not on screen');
-      const inset = Number.parseFloat(getComputedStyle(element).paddingTop) * 2;
+      const inset = Number.parseFloat(getComputedStyle(document.body).paddingTop) * 2;
       return {
         // What the gutter reserves. Zero would mean scrollbars drawn OVER the content, and then
         // `clientWidth` never depends on one and there is no loop to break.
-        gutter: element.offsetWidth - element.clientWidth,
+        gutter: innerWidth - document.body.clientWidth,
         paneHeight: element.clientHeight,
         boxHeight: box.getBoundingClientRect().height,
         inset,
@@ -120,14 +120,14 @@ test.describe('the Print preview style beside a scrollbar that takes space', () 
       // Sampled once per animation frame: an oscillation is one flip per frame, so a state read once
       // would report whichever half of it happened to be current. The first samples are allowed to
       // move — a resize really does change the layout — and it is the tail that must stand still.
-      const samples = await pane.evaluate(async (element: HTMLElement) => {
+      const samples = await pane.evaluate(async () => {
         const box = document.querySelector<HTMLElement>('[data-testid="print-page-viewport"]');
         if (box === null) throw new Error('the page frame is not on screen');
         const readings: string[] = [];
         for (let frame = 0; frame < 40; frame += 1) {
           await new Promise<number>((resolve) => requestAnimationFrame(resolve));
           readings.push(
-            `${element.clientWidth}x${Math.round(box.getBoundingClientRect().height)}`,
+            `${document.body.clientWidth}x${Math.round(box.getBoundingClientRect().height)}`,
           );
         }
         return readings;

@@ -111,23 +111,10 @@ pre { overflow-x: auto; }
 /**
  * Rules that have to come AFTER the chosen stylesheet, because they correct it.
  *
- * Only the vendored Asciidoctor stylesheet needs correcting, and only where the app's own preview makes
- * the same corrections in `asciidoc-preview.css` — which the export does not ship alongside the vendored
- * file, so they would otherwise be lost:
- *
- *   - The vendored stylesheet paints the content `#fff`, a fixed surface meant to sit inside the app's
- *     panel. In a file that leaves a white block on a page painted from the palette; the export makes
- *     the container transparent so both are the one surface.
- *   - It asks for "Droid Sans Mono", which Google Fonts does not publish and which the app substitutes
- *     with Ubuntu Mono. Without this the one monospace family the export actually embeds is the one
- *     family its CSS never names.
+ * The vendored Asciidoctor stylesheet paints the content `#fff`. On a page painted from the palette that
+ * leaves a white block; the container is transparent so both are the one surface.
  */
-const STYLE_CORRECTIONS_CSS = `
-.${EXPORT_CONTENT_CLASS}[data-preview-style="asciidoctor"] { background: transparent; }
-.${EXPORT_CONTENT_CLASS}[data-preview-style="asciidoctor"] :is(code, kbd, pre, samp) {
-  font-family: var(--font-asciidoctor-mono), "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-}
-`.trim();
+const STYLE_CORRECTIONS_CSS = `.${EXPORT_CONTENT_CLASS}[data-preview-style="asciidoctor"] { background: transparent; }`;
 
 /** The document's header metadata, as Asciidoctor resolves it. Every part is optional. */
 export interface ExportDocumentDetails {
@@ -207,18 +194,21 @@ function paletteCss(theme: HtmlExportTheme, style: HtmlExportStyle): string {
   return `${LIGHT_TOKENS_CSS}\n@media (prefers-color-scheme: dark) {\n${DARK_TOKENS_CSS}\n}`;
 }
 
-/** The stylesheet for a style choice. */
+/**
+ * The stylesheet for a style choice. The app's own stylesheet comes with the vendored one too: it holds what
+ * that one lacks, such as the icons of admonitions, for which Asciidoctor relies on a font from the internet.
+ */
 function styleCss(style: HtmlExportStyle): string {
-  return style === 'asciidoctor' ? ASCIIDOCTOR_CSS : ASCIIDOCOLLAB_CSS;
+  return style === 'asciidoctor' ? `${ASCIIDOCTOR_CSS}\n${ASCIIDOCOLLAB_CSS}` : ASCIIDOCOLLAB_CSS;
 }
 
 /**
- * The author/revision line, or an empty string when the document declares none.
+ * The author and revision line, which the worker's embedded fragment lacks.
  *
- * The preview omits this because the app shows the document's identity in its own chrome; a file has
- * no chrome, so it is restored here rather than left to the reader to infer.
+ * @param details - The header of the document, as Asciidoctor resolves it.
+ * @returns The markup, or an empty string when the document declares none of it.
  */
-function detailsHtml(details: ExportDocumentDetails | undefined): string {
+export function detailsHtml(details: ExportDocumentDetails | undefined): string {
   if (!details) return '';
   const parts: string[] = [];
   if (details.author) parts.push(escapeHtml(details.author));
@@ -278,23 +268,44 @@ export function buildStandaloneHtml(input: StandaloneHtmlInput): string {
   const title = input.title?.trim() ?? '';
   const style = escapeHtml(input.style);
 
+  return buildPage({
+    lang: input.lang?.trim(),
+    head: [
+      `<title>${escapeHtml(title || FALLBACK_TITLE)}</title>`,
+      input.stylesheetHref === undefined
+        ? `<style>\n${escapeStyleText(composeExportCss(input))}\n</style>`
+        : `<link rel="stylesheet" href="${escapeHtml(input.stylesheetHref)}">`,
+    ],
+    body: [
+      `<div class="${EXPORT_PAGE_CLASS}" data-preview-style="${style}">`,
+      `<div class="${EXPORT_CONTENT_CLASS}" data-preview-style="${style}">`,
+      detailsHtml(input.details) + input.bodyHtml,
+      '</div>',
+      '</div>',
+    ],
+  });
+}
+
+/**
+ * The page around a document, in a file and in the preview.
+ *
+ * @param parts - What the page holds.
+ * @param parts.lang - The language of the document. English when it is unknown.
+ * @param parts.head - The elements of the head, after the encoding.
+ * @param parts.body - The elements of the body.
+ * @returns The HTML of the page.
+ */
+export function buildPage({ lang, head, body }: { lang?: string; head: readonly string[]; body: readonly string[] }): string {
   return [
     '<!DOCTYPE html>',
-    `<html lang="${escapeHtml(input.lang?.trim() || 'en')}">`,
+    `<html lang="${escapeHtml(lang || 'en')}">`,
     '<head>',
     '<meta charset="utf-8">',
+    ...head,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>${escapeHtml(title || FALLBACK_TITLE)}</title>`,
-    input.stylesheetHref === undefined
-      ? `<style>\n${escapeStyleText(composeExportCss(input))}\n</style>`
-      : `<link rel="stylesheet" href="${escapeHtml(input.stylesheetHref)}">`,
     '</head>',
     '<body>',
-    `<div class="${EXPORT_PAGE_CLASS}" data-preview-style="${style}">`,
-    `<div class="${EXPORT_CONTENT_CLASS}" data-preview-style="${style}">`,
-    detailsHtml(input.details) + input.bodyHtml,
-    '</div>',
-    '</div>',
+    ...body,
     '</body>',
     '</html>',
     '',

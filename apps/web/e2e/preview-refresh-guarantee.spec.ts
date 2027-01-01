@@ -324,7 +324,8 @@ async function startRecording(
 ): Promise<void> {
   await page.evaluate(
     (options) => {
-      const container = document.querySelector(options.containerSelector);
+      const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+      const container = (preview ?? document).querySelector(options.containerSelector);
       if (container === null) {
         throw new Error(`nothing matches ${options.containerSelector} to observe`);
       }
@@ -437,7 +438,8 @@ async function measuredRenderCostMs(
   await page.keyboard.press('Control+End');
   await page.evaluate(
     (options: { key: string; selector: string; probe: string }) => {
-      const container = document.querySelector(options.selector);
+      const preview = document.querySelector<HTMLIFrameElement>('[data-testid="preview-frame"]')?.contentDocument;
+      const container = (preview ?? document).querySelector(options.selector);
       if (container === null) {
         throw new Error(`nothing matches ${options.selector} to observe`);
       }
@@ -457,7 +459,7 @@ async function measuredRenderCostMs(
       // Re-queried each frame rather than held: a preview surface that is replaced on re-render
       // would leave a captured node detached, watching an element nothing writes to any more.
       const watch = (): void => {
-        const surface = document.querySelector(options.selector);
+        const surface = (preview ?? document).querySelector(options.selector);
         if ((surface?.textContent ?? '').includes(options.probe)) {
           timing.shownAt = performance.now();
           document.removeEventListener('keydown', onKeyDown, true);
@@ -797,7 +799,7 @@ test.describe('preview refresh during sustained typing', () => {
 
     const { recording, stretch } = await recordSustainedBurst(
       page,
-      '[data-testid="preview-scroll-container"]',
+      'body',
       renderCostMs,
       CHEAP_DOCUMENT_DELAY_MS,
     );
@@ -905,7 +907,7 @@ test.describe('preview refresh during sustained typing', () => {
 
     const { recording, stretch } = await recordSustainedBurst(
       page,
-      '[data-testid="preview-scroll-container"]',
+      'body',
       renderCostMs,
       EXPENSIVE_DOCUMENT_DELAY_MS,
     );
