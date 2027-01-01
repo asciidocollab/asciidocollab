@@ -243,6 +243,9 @@ describe('asciidoc-render.worker', () => {
       convert: async () => '<p>Text</p>',
       getAttribute: (name: string) => (name === 'revnumber' ? '2' : null),
       doctitle: () => 'The Book',
+      hasHeader: () => true,
+      isNoheader: () => false,
+      getDoctype: () => 'book',
       authors: () => [{ name: "Ann O'Brien" }, { name: 'Bob' }],
       subReplacements: (text: string) => text.replaceAll("'", '&#8217;'),
     });

@@ -78,6 +78,8 @@ The preview differs from that of an older source build:
   admonitions in the Asciidoctor style, and the dark colors for their names.
 - The line with the author and the revision, and the title of the exported file, show special characters as Asciidoctor
   does: `Smith & Co`, and no longer `Smith &amp; Co`.
+  They and the language of the file are those of the document's header, also when a chapter sets its own. A document
+  without a title and a manual page have no such line, as in Asciidoctor.
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;
   the PDF export still obeys it there.
 - The preview no longer freezes on some input, and the PDF export no longer fails on it.

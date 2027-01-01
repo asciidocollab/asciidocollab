@@ -16,6 +16,11 @@ const DOCUMENTS: ReadonlyArray<{ readonly content: string; readonly details: obj
   { content: '= Book\nAnn Smith; Bob Jones\n:author_2!:\n\nText', details: { title: 'Book', author: 'Ann Smith' } },
   { content: '= Book\nAnn Smith; Bob Jones\n:author!:\n\nText', details: { title: 'Book' } },
   { content: 'Intro\n\n== First _part_\n\nText', details: { title: 'First part' } },
+  // Asciidoctor has the line under a title only, and has none for a manual page or without a header.
+  { content: ':author: Carl\n:revnumber: 2\n:lang: pt\n\nText', details: { lang: 'pt' } },
+  { content: '= ls(1)\nAnn Smith\nv1, 2020\n:doctype: manpage\n\n== NAME\n\nls - list files\n\n== SYNOPSIS\n\nls', details: { title: 'ls(1)' } },
+  { content: '= Book\nAnn Smith\n:noheader:\n\nText', details: { title: 'Book' } },
+  { content: '= Book\nAnn Smith\n:notitle:\n\nText', details: { title: 'Book', author: 'Ann Smith' } },
   // Markup in an entry stays text.
   { content: '= T\n:author: <b>Ann</b>\n\nText', details: { title: 'T', author: '&lt;b&gt;Ann&lt;/b&gt;' } },
   { content: 'Text', details: {} },
@@ -25,5 +30,10 @@ describe('the header of a document', () => {
   it('is given as the HTML that Asciidoctor writes for it', () => {
     const answers = answersOfAsciidoctor(DOCUMENTS.map(({ content }) => ({ content })));
     expect(answers.map(({ details }) => details)).toEqual(DOCUMENTS.map(({ details }) => details));
+  }, 60_000);
+
+  it('leaves a manual page its own title and the section with its name', () => {
+    const [{ html }] = answersOfAsciidoctor([{ content: '= ls(1)\n:doctype: manpage\n\n== NAME\n\nls - list files\n\n== SYNOPSIS\n\nls' }]);
+    expect(html?.replaceAll(/<[^>]*>/g, ' ').replaceAll(/\s+/g, ' ')).toBe(' ls(1) Manual Page NAME ls - list files SYNOPSIS ls ');
   }, 60_000);
 });

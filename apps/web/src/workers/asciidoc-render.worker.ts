@@ -923,16 +923,26 @@ function authorsOf(document: LoadedDocument): string | undefined {
   return names?.flatMap((name) => (name ? [withReplacements(document, name)] : [])).join(', ');
 }
 
+/** Whether Asciidoctor writes the line with the author and the revision on the page of a document. */
+function hasDetailsLine(document: LoadedDocument): boolean {
+  return document.hasHeader?.() && !document.isNoheader() && document.getDoctype() !== 'manpage';
+}
+
 /** The header, for the line above the document and for the title of an exported file. Conversion leaves what the text sets last. */
 function detailsOf(document: LoadedDocument): RenderDocumentDetails {
-  const details: RenderDocumentDetails = {
-    title: readWhole(document, () => document.doctitle?.({ sanitize: true }))?.toString(),
-    author: readWhole(document, () => authorsOf(document)),
-  };
-  for (const name of ['revnumber', 'revdate', 'lang'] as const) {
+  const valueOf = (name: string): string | undefined => {
     // The double of a test may have no attributes.
     const value = typeof document.getAttribute === 'function' ? attributeOf(document, name) : undefined;
-    if (typeof value === 'string') details[name] = value;
+    return typeof value === 'string' ? value : undefined;
+  };
+  const details: RenderDocumentDetails = {
+    title: readWhole(document, () => document.doctitle?.({ sanitize: true }))?.toString(),
+    lang: valueOf('lang'),
+  };
+  if (hasDetailsLine(document)) {
+    details.author = readWhole(document, () => authorsOf(document));
+    details.revnumber = valueOf('revnumber');
+    details.revdate = valueOf('revdate');
   }
   return Object.fromEntries(Object.entries(details).filter(([, value]) => value?.trim()));
 }
