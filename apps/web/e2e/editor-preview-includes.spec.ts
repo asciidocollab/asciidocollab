@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // (Constitution IX): the preview assembles the configured main document's includes
 // (sandbox-confined) and renders the inlined content; out-of-sandbox targets are never read.
@@ -41,7 +42,7 @@ test.describe('preview include assembly', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // The included file's content is inlined (assembly ran)…
     await expect(output).toContainText('Assembled body text.', { timeout: 15_000 });
     // …and the literal include directive is gone.
@@ -57,7 +58,7 @@ test.describe('preview include assembly', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Unresolved directive', { timeout: 15_000 });
   });
 });

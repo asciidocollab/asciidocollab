@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Section numbering & TOC across includes: the main file enables
 // `:sectnums:` and `:toc:` and includes two chapters with `leveloffset=+1`. Once assembled, native
@@ -55,7 +56,7 @@ test.describe('section numbering & TOC across includes', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
 
     // Section numbering is continuous across the two offset chapters: 1, then 2 (NOT 1, 1).
     await expect(output.locator('h2', { hasText: '1. First Chapter' })).toHaveCount(1, { timeout: 15_000 });

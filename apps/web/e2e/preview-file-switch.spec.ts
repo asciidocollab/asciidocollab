@@ -10,6 +10,7 @@ import {
   collapsePreview,
   showPreview,
 } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // The render engine is built once and held across everything that would otherwise throw it away, and
 // the panel that uses it is mounted and unmounted constantly — another file, the other preview format,
@@ -475,7 +476,7 @@ test.describe('preview across file, format and panel switches', () => {
     ).toEqual([]);
 
     // The switching was real: the panel ends on the other document, having been through every round.
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Body text of alpha.');
+    await expect(previewContent(page)).toContainText('Body text of alpha.');
     expect(await renderEngineStarts(page), 'switching file must not start another engine').toBe(1);
   });
 

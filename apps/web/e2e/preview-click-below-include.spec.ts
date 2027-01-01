@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, openProject, openFile, expandPreview, editorContent } from './helpers/editor';
+import { distanceFromTop, previewContent } from './helpers/preview';
 
 /**
  * Clicking a line in the editor must reveal THAT line's block in the preview — including when an
@@ -39,14 +40,8 @@ const MAIN = `= Book\n\ninclude::child.adoc[]\n\n== Target Section\n\n${TARGET}.
  * @returns The signed offset, or NaN when the block is not rendered.
  */
 async function offsetFromTop(page: Page, text: string): Promise<number> {
-  return page.evaluate((needle) => {
-    const container = document.querySelector('[data-testid="preview-scroll-container"]');
-    const output = document.querySelector('[data-testid="asciidoc-output"]');
-    if (!container || !output) return Number.NaN;
-    const target = [...output.querySelectorAll('p')].find((element) => element.textContent?.includes(needle));
-    if (!target) return Number.NaN;
-    return target.getBoundingClientRect().top - container.getBoundingClientRect().top;
-  }, text);
+  const target = previewContent(page).locator('p').filter({ hasText: text });
+  return (await target.count()) === 0 ? Number.NaN : distanceFromTop(page, target.first());
 }
 
 test.describe('editor click below an include', () => {
@@ -81,7 +76,7 @@ test.describe('editor click below an include', () => {
     // Inline the include. With bodies hidden the assembler emits a short placeholder, so the two
     // coordinate spaces barely diverge and the bug can hide; inlining is what makes them disagree.
     await page.getByTestId('show-includes-toggle').click();
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Child filler paragraph 25.', { timeout: 20_000 });
     await expect(output).toContainText(TARGET, { timeout: 20_000 });
 

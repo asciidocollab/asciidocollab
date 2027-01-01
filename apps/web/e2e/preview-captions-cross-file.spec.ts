@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Caption/label/signifier family: the main file sets a
 // localized `:table-caption:` and `:toc-title:` before including a child; the child's titled table
@@ -52,7 +53,7 @@ test.describe('caption/label family across files', () => {
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     // The titled table uses the inherited "Tabela" label, e.g. "Tabela 1. Dados".
     await expect(output.locator('caption.title')).toContainText('Tabela 1. Dados', { timeout: 15_000 });
     // The TOC title uses the inherited "Conteudo" label.

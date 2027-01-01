@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, editorContent } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Edge case "reachability changes": a collaborator's live include:: edit changes which files
 // are in the open document's context. A file that ENTERS starts contributing its attributes; a file
@@ -32,7 +33,7 @@ test.describe('Collab consistency — reachability changes propagate', () => {
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Edition is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Edition is {edition}.', { timeout: 15_000 });
 
     const contextB = await browser.newContext();

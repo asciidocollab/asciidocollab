@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, liveReplaceLine } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Cross-file consistency must NOT depend on the outline panel being open. With
 // the left panel on the file tree (outline hidden), a collaborator's live inherited-attribute change
@@ -39,7 +40,7 @@ test.describe('Collab consistency — panel independence (outline hidden)', () =
     await expect(page.getByRole('tab', { name: /outline/i })).toHaveAttribute('aria-selected', 'false');
     await expect(page.getByRole('navigation', { name: /section outline/i })).not.toBeVisible();
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     // Client B live-edits the parent attribute (no save, no structural event).

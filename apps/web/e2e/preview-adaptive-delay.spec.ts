@@ -4,7 +4,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, openProject, openFile, editorContent, expandPreview } from './helpers/editor';
 import { resetEditorPreferences, setEditorPreferences } from './helpers/editor-preferences';
-import { selectPreviewStyle } from './helpers/preview';
+import { printSheet, selectPreviewStyle } from './helpers/preview';
 
 // How long an author waits between stopping typing and seeing the preview catch up.
 //
@@ -434,7 +434,7 @@ function report(line: string): void {
  */
 async function selectPrintStyle(page: Page): Promise<void> {
   await selectPreviewStyle(page, 'print');
-  await expect(page.getByTestId('print-page-viewport')).toBeVisible();
+  await expect(printSheet(page)).toBeVisible();
 }
 
 test.describe('preview refresh delay after the last keystroke', () => {

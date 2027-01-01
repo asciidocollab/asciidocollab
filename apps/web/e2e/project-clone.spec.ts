@@ -26,6 +26,7 @@ import {
   typeAtEnd,
   waitCollabSynced,
 } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // End-to-end coverage for copying a project: the dashboard flow that starts one, and what the copy
 // is once it exists. The assertions here are the ones no unit test can make — the dropdown is mocked
@@ -451,7 +452,7 @@ test.describe('Project cloning', () => {
 
       await expandPreview(page);
       await page.getByTestId('show-includes-toggle').click();
-      const output = page.getByTestId('asciidoc-output');
+      const output = previewContent(page);
       await expect(output).toContainText(INCLUDED_SENTENCE, { timeout: 30_000 });
       await expect(output).not.toContainText('include::chapters/intro.adoc');
 

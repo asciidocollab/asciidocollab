@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, editorContent, liveReplaceLine } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // A collaborator's UNSAVED live edit to a parent's inherited
 // attribute re-renders the open child's preview. Requires apps/api AND apps/collab running.
@@ -38,7 +39,7 @@ test.describe('Collab consistency — inherited attribute in the preview stays l
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Product is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     // Client B opens the parent and live-edits the attribute value (no save).

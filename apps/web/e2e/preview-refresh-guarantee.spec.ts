@@ -16,6 +16,7 @@ import {
   showPreview,
 } from './helpers/editor';
 import { requirePrerequisite } from './helpers/prerequisites';
+import { previewContent } from './helpers/preview';
 
 // Both preview formats refresh on a trailing debounce, so a burst of keystrokes collapses into one
 // render once the typing stops. On its own that means an author who never pauses for longer than the
@@ -781,7 +782,7 @@ test.describe('preview refresh during sustained typing', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('A body paragraph');
+    await expect(previewContent(page)).toContainText('A body paragraph');
     // Settle first, so nothing left over from opening the panel is mistaken for a mid-burst refresh.
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: 30_000 });
 
@@ -852,14 +853,14 @@ test.describe('preview refresh during sustained typing', () => {
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 60_000 });
 
     await showPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Markers land here.', {
+    await expect(previewContent(page)).toContainText('Markers land here.', {
       timeout: SLOW_FIRST_RENDER_TIMEOUT_MS,
     });
     // Show the included bodies. Hidden, each include is one placeholder block and the preview renders
     // the main file's five lines — nothing this test is about. The volume that makes a render outlast
     // the cap is in the parts, so it only reaches the renderer once they are being rendered.
     await page.getByTestId('show-includes-toggle').click();
-    await expect(page.getByTestId('asciidoc-output')).toContainText('(item 1 1 0)', {
+    await expect(previewContent(page)).toContainText('(item 1 1 0)', {
       timeout: SLOW_FIRST_RENDER_TIMEOUT_MS,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: SLOW_FIRST_RENDER_TIMEOUT_MS });

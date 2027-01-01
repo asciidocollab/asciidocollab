@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, typeAtEnd } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Regression: a NON-ROOT file that defines its OWN attribute-form `:leveloffset:` (as opposed to the
 // include-OPTION form covered by preview-leveloffset-cross-file.spec.ts) must still render its section
@@ -62,7 +63,7 @@ test.describe('leveloffset attribute-form in a non-root file', () => {
     // — at the inherited in-context depth (<h3> for the inherited +1) — not erased into paragraph text.
     await openFile(page, 'child.adoc');
     await expandPreview(page);
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output.locator('h3', { hasText: 'Section One' })).toHaveCount(1, { timeout: 15_000 });
     await expect(output.locator('h3', { hasText: 'Section Two' })).toHaveCount(1);
     // The trailing `:leveloffset: +10` must NOT have shifted the sections above it out of existence.
@@ -94,7 +95,7 @@ test.describe('leveloffset attribute-form in a non-root file', () => {
     await openFile(page, 'child.adoc');
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output.locator('h3', { hasText: 'Top' })).toHaveCount(1, { timeout: 15_000 });
     await expect(output.locator('h4', { hasText: 'G' })).toHaveCount(1); // base 1 + option 1
     await expect(output.locator('h3', { hasText: 'Bottom' })).toHaveCount(1); // restored to the base, not 0
@@ -105,7 +106,7 @@ test.describe('leveloffset attribute-form in a non-root file', () => {
     await openProject(page, projectId);
     await openFile(page, 'main.adoc', 'First words.');
     await expandPreview(page);
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('First words.', { timeout: 15_000 });
 
     await typeAtEnd(page, '\nSecond words.\n\n:leveloffset: +');

@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { CAST, backstage, prepareCast, sessionOf, stageProject } from './cast';
 import { Clip, type Layout } from './recorder';
 import { dressPreview, edgeOf, lineWith, nudgePreview, openFile } from './stage';
+import { previewScroller } from '../../helpers/preview';
 
 const FILE = '03-from-source-to-page.adoc';
 
@@ -73,12 +74,12 @@ async function placeCaret(page: Page, text: string): Promise<void> {
 
 /** Puts the preview at a height, off camera. */
 async function scrollPreviewTo(page: Page, top: number): Promise<void> {
-  await page.getByTestId('preview-scroll-container').evaluate((element, height) => { element.scrollTop = height; }, top);
+  await previewScroller(page).evaluate((element, height) => { element.scrollTop = height; }, top);
 }
 
 /** Counts the preview's refreshes, and the diagrams it could not draw, from now on. */
 async function watchPreview(page: Page): Promise<void> {
-  await page.getByTestId('preview-scroll-container').evaluate((element) => {
+  await previewScroller(page).evaluate((element) => {
     element.dataset.refreshes = '0';
     new MutationObserver(() => {
       element.dataset.refreshes = String(Number(element.dataset.refreshes) + 1);
@@ -89,7 +90,7 @@ async function watchPreview(page: Page): Promise<void> {
 
 /** Waits until the preview refreshes, or for a moment when nothing is left to refresh. */
 async function nextRefresh(page: Page): Promise<void> {
-  const preview = page.getByTestId('preview-scroll-container');
+  const preview = previewScroller(page);
   const before = await preview.getAttribute('data-refreshes');
   for (let turn = 0; turn < 15; turn++) {
     if ((await preview.getAttribute('data-refreshes')) !== before) return;
@@ -159,7 +160,7 @@ test('hero', async ({ browser }) => {
     ]);
   });
   for (const { page } of [ana, peter]) {
-    await expect(page.getByTestId('preview-scroll-container'), 'the preview caught a half-typed diagram: record again').not.toHaveAttribute('data-broken');
+    await expect(previewScroller(page), 'the preview caught a half-typed diagram: record again').not.toHaveAttribute('data-broken');
   }
   await clip.finish();
 });

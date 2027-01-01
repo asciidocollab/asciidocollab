@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, editorContent, waitCollabSynced } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Consistency across the THREE attribute sources (current / parent-including / included child),
 // proving an attribute's value is REPLACED (recognized AND shown) on both surfaces:
@@ -51,7 +52,7 @@ test.describe('attribute value replacement across current/parent/included docume
     await expandPreview(page);
 
     // PREVIEW: the child resolves the inherited parent value.
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Product is Acme.', { timeout: 15_000 });
     await expect(output).not.toContainText('{productName}');
 
@@ -88,7 +89,7 @@ test.describe('attribute value replacement across current/parent/included docume
 
     // PREVIEW: the assembled tree puts the child's :edition: in scope before the reference, so the
     // parent's preview renders the value (not the literal token).
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output).toContainText('Running Pro edition.', { timeout: 15_000 });
     await expect(output).not.toContainText('{edition}');
   });

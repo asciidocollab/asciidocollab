@@ -3,6 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { waitCollabSynced, showPreview } from './helpers/editor';
 import { setEditorPreferences, resetEditorPreferences } from './helpers/editor-preferences';
+import { previewContent, previewScroller } from './helpers/preview';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -70,11 +71,11 @@ test.describe('AsciiDoc live preview', () => {
     // The rendered output container must appear — this test failed before the worker was
     // fixed to use the webpack-bundled factory (bare import broke the classic worker).
     await expect(
-      page.getByTestId('asciidoc-output'),
+      previewContent(page),
       'Preview panel must render AsciiDoc to HTML via the bundled web worker',
     ).toBeVisible({ timeout: 20_000 });
 
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Hello World', { timeout: 15_000 });
+    await expect(previewContent(page)).toContainText('Hello World', { timeout: 15_000 });
   });
 
   test('editing the document causes the preview to update (live update)', async ({ page }) => {
@@ -88,8 +89,8 @@ test.describe('AsciiDoc live preview', () => {
     await waitCollabSynced(page);
     await showPreview(page);
 
-    await expect(page.getByTestId('asciidoc-output')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Initial Title', { timeout: 15_000 });
+    await expect(previewContent(page)).toBeVisible({ timeout: 20_000 });
+    await expect(previewContent(page)).toContainText('Initial Title', { timeout: 15_000 });
 
     // Type new content into the editor
     const editorContent = page.locator('.cm-editor .cm-content');
@@ -98,7 +99,7 @@ test.describe('AsciiDoc live preview', () => {
     await page.keyboard.type('\n\nNew paragraph added.');
 
     await expect(
-      page.getByTestId('asciidoc-output'),
+      previewContent(page),
       'Preview must update after editor content changes',
     ).toContainText('New paragraph added.', { timeout: 10_000 });
   });
@@ -158,7 +159,7 @@ test.describe('AsciiDoc live preview', () => {
     await showPreview(page);
 
     // Wait for the preview to fully render both sections
-    const previewOutput = page.getByTestId('asciidoc-output');
+    const previewOutput = previewContent(page);
     await expect(previewOutput).toBeVisible({ timeout: 20_000 });
     await expect(previewOutput).toContainText('First Section', { timeout: 15_000 });
     await expect(previewOutput).toContainText('Second Section');
@@ -181,7 +182,7 @@ test.describe('AsciiDoc live preview', () => {
     await activeLineLocator.click();
 
     // The preview scroll container should scroll so "Second Section" is visible
-    const scrollContainer = page.getByTestId('preview-scroll-container');
+    const scrollContainer = previewScroller(page);
     await expect(async () => {
       const scrollTop = await scrollContainer.evaluate((element) => element.scrollTop);
       expect(scrollTop, 'Preview scroll container must have scrolled away from the top').toBeGreaterThan(0);
@@ -217,12 +218,12 @@ test.describe('AsciiDoc live preview', () => {
     await waitCollabSynced(page);
     await showPreview(page);
 
-    const previewOutput = page.getByTestId('asciidoc-output');
+    const previewOutput = previewContent(page);
     await expect(previewOutput).toBeVisible({ timeout: 20_000 });
     await expect(previewOutput).toContainText('Document Title', { timeout: 15_000 });
     await expect(previewOutput).toContainText('Last Section');
 
-    const scrollContainer = page.getByTestId('preview-scroll-container');
+    const scrollContainer = previewScroller(page);
 
     // --- Step 1: Ctrl+click on last line → preview scrolls to show "Last Section" ---
     const editorContent = page.locator('.cm-editor .cm-content');
@@ -288,7 +289,7 @@ test.describe('AsciiDoc live preview', () => {
     await showPreview(page);
 
     // Wait for preview to render
-    const previewOutput = page.getByTestId('asciidoc-output');
+    const previewOutput = previewContent(page);
     await expect(previewOutput).toBeVisible({ timeout: 20_000 });
     await expect(previewOutput).toContainText('Remote Section', { timeout: 15_000 });
 
@@ -304,7 +305,7 @@ test.describe('AsciiDoc live preview', () => {
     await page.keyboard.press('Control+End');
 
     // After scrolling editor to bottom, preview should also have scrolled
-    const scrollContainer = page.getByTestId('preview-scroll-container');
+    const scrollContainer = previewScroller(page);
     await expect(async () => {
       const scrollTop = await scrollContainer.evaluate((element) => element.scrollTop);
       expect(scrollTop, 'Preview panel must scroll when scroll sync is enabled and editor is scrolled').toBeGreaterThan(0);

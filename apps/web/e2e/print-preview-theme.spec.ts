@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile } from './helpers/test-project';
 import { resetEditorPreferences } from './helpers/editor-preferences';
-import { selectPreviewStyle } from './helpers/preview';
+import { previewContent, printSheet, selectPreviewStyle } from './helpers/preview';
 import { showPreview } from './helpers/editor';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -82,14 +82,14 @@ async function openPrintPreview(page: Page, projectId: string, fileName: string)
   await page.getByTestId(`tree-node-${fileName}`).click();
   await expect(page.locator('.cm-editor .cm-content')).toContainText('Body text', { timeout: 30_000 });
   await showPreview(page);
-  await expect(page.getByTestId('asciidoc-output')).toContainText('Body text', { timeout: 20_000 });
+  await expect(previewContent(page)).toContainText('Body text', { timeout: 20_000 });
   await selectPreviewStyle(page, 'print');
 }
 
 /** One computed style value from an element inside the previewed page. */
 async function computed(page: Page, selector: string, property: string): Promise<string> {
-  return page
-    .locator(`[data-testid="asciidoc-output"] ${selector}`)
+  return previewContent(page)
+    .locator(selector)
     .first()
     .evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 }
@@ -124,7 +124,7 @@ test.describe('the Print preview applies the project theme', () => {
 
   test('the theme\'s page, colours and code background are all visibly applied', async ({ page }) => {
     await openPrintPreview(page, projectId, 'themed.adoc');
-    const column = page.getByTestId('asciidoc-output');
+    const column = previewContent(page);
 
     // LETTER at 96/72 is 816 CSS pixels wide, and a 72pt margin is 96.
     //
@@ -216,7 +216,7 @@ test.describe('the Print preview applies the project theme', () => {
     await expect
       .poll(async () => computed(page, 'h2', 'color'), { timeout: 20_000 })
       .toBe('rgb(0, 100, 0)');
-    await expect(page.getByTestId('asciidoc-output')).toHaveAttribute('data-preview-style', 'print');
+    await expect(previewContent(page)).toHaveAttribute('data-preview-style', 'print');
   });
 
   test('a project declaring which theme it uses gets that one, not the first by name', async ({
@@ -240,15 +240,13 @@ test.describe('the Print preview applies the project theme', () => {
 
   test('the page keeps the theme colours in dark mode', async ({ page }) => {
     await openPrintPreview(page, projectId, 'themed.adoc');
-    const light = await page
-      .getByTestId('asciidoc-output')
+    const light = await previewContent(page)
       .evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
 
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     await page.emulateMedia({ colorScheme: 'dark' });
 
-    const dark = await page
-      .getByTestId('asciidoc-output')
+    const dark = await previewContent(page)
       .evaluate((element) => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]);
     expect(dark).toEqual(light);
     expect(await computed(page, 'h2', 'color')).toBe('rgb(139, 0, 0)');
@@ -263,8 +261,7 @@ test.describe('the Print preview applies the project theme', () => {
     page,
   }) => {
     await openPrintPreview(page, projectId, 'themed.adoc');
-    const before = await page
-      .getByTestId('print-page-viewport')
+    const before = await printSheet(page)
       .evaluate((element) => element.getBoundingClientRect().width);
 
     await writeFileContent(page, projectId, themeNodeId, 'base:\n  - [\n');
@@ -272,10 +269,9 @@ test.describe('the Print preview applies the project theme', () => {
     await expect(page.getByLabel('Print preview appearance diagnostics')).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Body text');
+    await expect(previewContent(page)).toContainText('Body text');
     // The last interpretable appearance is held, so the column is exactly where it was.
-    const after = await page
-      .getByTestId('print-page-viewport')
+    const after = await printSheet(page)
       .evaluate((element) => element.getBoundingClientRect().width);
     expect(after).toBeCloseTo(before, 0);
   });
@@ -316,7 +312,7 @@ test.describe('the Print preview applies the project theme', () => {
     );
     await expect(page.getByLabel('Print preview appearance diagnostics')).toHaveCount(0);
     // No page number anywhere: the page is one continuous column, not a paginated document.
-    await expect(page.getByTestId('asciidoc-output')).not.toContainText('1');
+    await expect(previewContent(page)).not.toContainText('1');
   });
 
   test('a theme naming a font nobody supplies falls back and says the appearance is approximate', async ({
@@ -333,7 +329,7 @@ test.describe('the Print preview applies the project theme', () => {
     const surface = page.getByLabel('Print preview appearance diagnostics');
     await expect(surface).toBeVisible({ timeout: 20_000 });
     await expect(surface).toContainText('Nonesuch Display');
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Body text');
+    await expect(previewContent(page)).toContainText('Body text');
   });
 });
 
@@ -364,7 +360,7 @@ test.describe('the Print preview with no theme at all', () => {
 
     // A4 at 96/72 is 793.7 CSS pixels wide; the default margin is 0.5in at the top. `offsetWidth` is
     // the laid-out width, taken before the pane's fit-to-width transform rather than after it.
-    const geometry = await page.getByTestId('asciidoc-output').evaluate((element: HTMLElement) => {
+    const geometry = await previewContent(page).evaluate((element: HTMLElement) => {
       const style = getComputedStyle(element);
       return {
         width: element.offsetWidth,

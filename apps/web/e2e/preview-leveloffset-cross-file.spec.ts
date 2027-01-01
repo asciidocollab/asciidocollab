@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Leveloffset across files: a child included with `leveloffset=+1`
 // has its headings shifted both in the assembled PREVIEW (an effective level deeper) and in the
@@ -53,7 +54,7 @@ test.describe('leveloffset across files', () => {
     await openFile(page, 'main.adoc');
     await expandPreview(page);
     await page.getByTestId('show-includes-toggle').click();
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
     await expect(output.locator('h3', { hasText: 'Chapter' })).toHaveCount(1, { timeout: 15_000 });
     await expect(output.locator('h2', { hasText: 'Parent Section' })).toHaveCount(1);
 

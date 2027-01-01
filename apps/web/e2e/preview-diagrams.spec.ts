@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview, waitCollabSynced } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // End-to-end guard for NATIVE on-screen diagram rendering in the HTML preview. The heavy engines
 // (mermaid) run only in a real browser — a seam the unit suites cannot exercise — so this is the test
@@ -75,7 +76,7 @@ test.describe('preview diagram (mermaid) rendering', () => {
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    const output = page.getByTestId('asciidoc-output');
+    const output = previewContent(page);
 
     // The diagram placeholder is hydrated client-side into an <svg> by the lazily-imported engine.
     const diagramSvg = output.locator('.adc-diagram svg');
@@ -113,13 +114,13 @@ test.describe('preview diagram (mermaid) rendering', () => {
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
+    const nodes = previewContent(page).locator('.adc-diagram-output g[data-id="A"] rect');
     await expect(nodes).toHaveCount(4, { timeout: 45_000 });
     const fills = await nodes.evaluateAll((all) => all.map((node) => node.getAttribute('fill')));
     expect(fills.slice(1, 3)).toEqual(['#cde498', '#eeeeee']);
     expect(new Set(fills).size).toBe(4);
     // A dark theme brings the background that its light lines need.
-    await expect(page.getByTestId('asciidoc-output').locator('.adc-diagram-output > svg > rect:first-child')).toHaveCount(1);
+    await expect(previewContent(page).locator('.adc-diagram-output > svg > rect:first-child')).toHaveCount(1);
   });
 
   test('draws a mermaid diagram with its configuration file, and says when there is none', async ({ page }) => {
@@ -132,7 +133,7 @@ test.describe('preview diagram (mermaid) rendering', () => {
     await waitCollabSynced(page);
     await expandPreview(page);
 
-    const nodes = page.getByTestId('asciidoc-output').locator('.adc-diagram-output g[data-id="A"] rect');
+    const nodes = previewContent(page).locator('.adc-diagram-output g[data-id="A"] rect');
     await expect(nodes).toHaveCount(2, { timeout: 45_000 });
     await expect(nodes.first()).toHaveAttribute('fill', '#fedcba');
     await expect(nodes.last()).not.toHaveAttribute('fill', '#fedcba');

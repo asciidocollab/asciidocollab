@@ -3,6 +3,7 @@ import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, openProject, openFile, editorContent, expandPreview } from './helpers/editor';
 import { setEditorPreferences } from './helpers/editor-preferences';
+import { previewContent, previewScroller } from './helpers/preview';
 
 // The preview no longer publishes a render by replacing everything it had on screen. It patches the
 // tree it already has into the shape of the new one, which is what lets the expensive things the
@@ -16,10 +17,6 @@ import { setEditorPreferences } from './helpers/editor-preferences';
 // the same object proves nothing happened, so the drawn `<svg>` and the typeset `<math>` nodes are
 // captured before the editing starts and compared by reference afterwards.
 
-/** The preview's rendered-output element — the one the render is patched into. */
-const OUTPUT_SELECTOR = '[data-testid="asciidoc-output"]';
-/** The element that actually scrolls, which is the pane around the output rather than the output. */
-const SCROLL_SELECTOR = '[data-testid="preview-scroll-container"]';
 /**
  * A diagram that has been DRAWN: the vector the engine produced, inside the placeholder's output
  * child. The placeholder itself exists from the moment the render lands and says nothing about
@@ -178,10 +175,8 @@ interface PreservationOutcome {
  * @returns How many of each were captured.
  */
 async function capturePreviewNodes(page: Page): Promise<{ diagrams: number; math: number }> {
-  return page.evaluate(
-    (options: { output: string; diagram: string; math: string; key: string }) => {
-      const output = document.querySelector(options.output);
-      if (output === null) throw new Error('the preview has no rendered output to capture');
+  return previewContent(page).evaluate(
+    (output, options: { diagram: string; math: string; key: string }) => {
       const captured = {
         diagrams: [...output.querySelectorAll(options.diagram)],
         math: [...output.querySelectorAll(options.math)],
@@ -190,7 +185,6 @@ async function capturePreviewNodes(page: Page): Promise<{ diagrams: number; math
       return { diagrams: captured.diagrams.length, math: captured.math.length };
     },
     {
-      output: OUTPUT_SELECTOR,
       diagram: DRAWN_DIAGRAM_SELECTOR,
       math: TYPESET_MATH_SELECTOR,
       key: PROBE_KEY,
@@ -205,10 +199,8 @@ async function capturePreviewNodes(page: Page): Promise<{ diagrams: number; math
  * @returns The comparison for diagrams and for expressions.
  */
 async function comparePreviewNodes(page: Page): Promise<PreservationOutcome> {
-  return page.evaluate(
-    (options: { output: string; diagram: string; math: string; key: string }) => {
-      const output = document.querySelector(options.output);
-      if (output === null) throw new Error('the preview has no rendered output to compare');
+  return previewContent(page).evaluate(
+    (output, options: { diagram: string; math: string; key: string }) => {
       const captured: unknown = Reflect.get(globalThis, options.key);
       if (typeof captured !== 'object' || captured === null) {
         throw new Error('nothing was captured to compare against');
@@ -230,7 +222,6 @@ async function comparePreviewNodes(page: Page): Promise<PreservationOutcome> {
       return { diagrams: comparisons['diagrams'], math: comparisons['math'] };
     },
     {
-      output: OUTPUT_SELECTOR,
       diagram: DRAWN_DIAGRAM_SELECTOR,
       math: TYPESET_MATH_SELECTOR,
       key: PROBE_KEY,
@@ -278,10 +269,10 @@ async function expectScrollSyncOff(page: Page): Promise<void> {
  * @param expressions - How many expressions it has.
  */
 async function waitForDrawnPreview(page: Page, diagrams: number, expressions: number): Promise<void> {
-  await expect(page.locator(`${OUTPUT_SELECTOR} ${DRAWN_DIAGRAM_SELECTOR}`)).toHaveCount(diagrams, {
+  await expect(previewContent(page).locator(DRAWN_DIAGRAM_SELECTOR)).toHaveCount(diagrams, {
     timeout: FIRST_DRAW_TIMEOUT_MS,
   });
-  await expect(page.locator(`${OUTPUT_SELECTOR} ${TYPESET_MATH_SELECTOR}`)).toHaveCount(expressions, {
+  await expect(previewContent(page).locator(TYPESET_MATH_SELECTOR)).toHaveCount(expressions, {
     timeout: FIRST_DRAW_TIMEOUT_MS,
   });
   await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: FIRST_DRAW_TIMEOUT_MS });
@@ -294,11 +285,10 @@ async function waitForDrawnPreview(page: Page, diagrams: number, expressions: nu
  * @returns The scroll offset in pixels and how far the document can scroll.
  */
 async function previewScroll(page: Page): Promise<{ top: number; range: number }> {
-  return page.evaluate((selector: string) => {
-    const scroller = document.querySelector(selector);
-    if (scroller === null) throw new Error('the preview has no scroll container');
-    return { top: scroller.scrollTop, range: scroller.scrollHeight - scroller.clientHeight };
-  }, SCROLL_SELECTOR);
+  return previewScroller(page).evaluate((scroller) => ({
+    top: scroller.scrollTop,
+    range: scroller.scrollHeight - scroller.clientHeight,
+  }));
 }
 
 /**
@@ -311,10 +301,8 @@ async function previewScroll(page: Page): Promise<{ top: number; range: number }
  * @param page - The page holding the preview.
  */
 async function waitForPreviewScrollToSettle(page: Page): Promise<void> {
-  await page.evaluate(
-    async (options: { selector: string; stillMs: number; timeoutMs: number }) => {
-      const scroller = document.querySelector(options.selector);
-      if (scroller === null) throw new Error('the preview has no scroll container');
+  await previewScroller(page).evaluate(
+    async (scroller, options: { stillMs: number; timeoutMs: number }) => {
       const deadline = performance.now() + options.timeoutMs;
       let last = scroller.scrollTop;
       let stillSince = performance.now();
@@ -325,7 +313,7 @@ async function waitForPreviewScrollToSettle(page: Page): Promise<void> {
         stillSince = performance.now();
       }
     },
-    { selector: SCROLL_SELECTOR, stillMs: 600, timeoutMs: 10_000 },
+    { stillMs: 600, timeoutMs: 10_000 },
   );
 }
 
@@ -337,15 +325,10 @@ async function waitForPreviewScrollToSettle(page: Page): Promise<void> {
  * @returns Where it actually ended up.
  */
 async function scrollPreviewTo(page: Page, fraction: number): Promise<{ top: number; range: number }> {
-  return page.evaluate(
-    (options: { selector: string; fraction: number }) => {
-      const scroller = document.querySelector(options.selector);
-      if (scroller === null) throw new Error('the preview has no scroll container');
-      scroller.scrollTop = Math.round((scroller.scrollHeight - scroller.clientHeight) * options.fraction);
-      return { top: scroller.scrollTop, range: scroller.scrollHeight - scroller.clientHeight };
-    },
-    { selector: SCROLL_SELECTOR, fraction },
-  );
+  return previewScroller(page).evaluate((scroller, part: number) => {
+    scroller.scrollTop = Math.round((scroller.scrollHeight - scroller.clientHeight) * part);
+    return { top: scroller.scrollTop, range: scroller.scrollHeight - scroller.clientHeight };
+  }, fraction);
 }
 
 /**
@@ -355,15 +338,15 @@ async function scrollPreviewTo(page: Page, fraction: number): Promise<{ top: num
  * @returns The count of images present and the count that have loaded.
  */
 async function previewImages(page: Page): Promise<{ total: number; loaded: number }> {
-  return page.evaluate((selector: string) => {
-    const images = [...document.querySelectorAll(`${selector} img`)];
+  return previewContent(page).evaluate((output) => {
+    const images = [...output.querySelectorAll('img')];
     return {
       total: images.length,
       loaded: images.filter(
         (image) => image instanceof HTMLImageElement && image.complete && image.naturalHeight > 0,
       ).length,
     };
-  }, OUTPUT_SELECTOR);
+  });
 }
 
 /**
@@ -380,10 +363,8 @@ async function focusPreviewLink(
   page: Page,
   marker: string,
 ): Promise<{ focused: boolean; alreadyRefreshed: boolean; text: string }> {
-  return page.evaluate(
-    (options: { output: string; marker: string; key: string }) => {
-      const output = document.querySelector(options.output);
-      if (output === null) throw new Error('the preview has no rendered output to focus in');
+  return previewContent(page).evaluate(
+    (output, options: { marker: string; key: string }) => {
       const link = output.querySelector('a');
       if (!(link instanceof HTMLElement)) throw new Error('the rendered preview holds no link to focus');
       const alreadyRefreshed = (output.textContent ?? '').includes(options.marker);
@@ -395,7 +376,7 @@ async function focusPreviewLink(
         text: link.textContent ?? '',
       };
     },
-    { output: OUTPUT_SELECTOR, marker, key: FOCUS_KEY },
+    { marker, key: FOCUS_KEY },
   );
 }
 
@@ -408,10 +389,8 @@ async function focusPreviewLink(
 async function focusAfterRefresh(
   page: Page,
 ): Promise<{ stillInDocument: boolean; stillFocused: boolean; activeText: string }> {
-  return page.evaluate(
-    (options: { output: string; key: string }) => {
-      const output = document.querySelector(options.output);
-      if (output === null) throw new Error('the preview has no rendered output to inspect');
+  return previewContent(page).evaluate(
+    (output, options: { key: string }) => {
       const remembered: unknown = Reflect.get(globalThis, options.key);
       const active = document.activeElement;
       return {
@@ -420,7 +399,7 @@ async function focusAfterRefresh(
         activeText: active instanceof HTMLElement ? active.textContent ?? '' : '',
       };
     },
-    { output: OUTPUT_SELECTOR, key: FOCUS_KEY },
+    { key: FOCUS_KEY },
   );
 }
 
@@ -482,14 +461,14 @@ test.describe('preview refreshes without discarding what the browser already pro
         await page.keyboard.press('Enter');
         await page.keyboard.type(`Inserted paragraph ${round}.`);
       }
-      await expect(page.getByTestId('asciidoc-output')).toContainText(marker, {
+      await expect(previewContent(page)).toContainText(marker, {
         timeout: REFRESH_TIMEOUT_MS,
       });
     }
     // The last edit's own refresh has landed by the assertion above; the passes that draw diagrams and
     // typeset expressions run after a commit, so let them run before anything is counted.
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: REFRESH_TIMEOUT_MS });
-    await expect(page.locator(`${OUTPUT_SELECTOR} ${DRAWN_DIAGRAM_SELECTOR}`)).toHaveCount(PARTS, {
+    await expect(previewContent(page).locator(DRAWN_DIAGRAM_SELECTOR)).toHaveCount(PARTS, {
       timeout: FIRST_DRAW_TIMEOUT_MS,
     });
 
@@ -528,7 +507,7 @@ test.describe('preview refreshes without discarding what the browser already pro
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('Trailing prose', {
+    await expect(previewContent(page)).toContainText('Trailing prose', {
       timeout: FIRST_DRAW_TIMEOUT_MS,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: FIRST_DRAW_TIMEOUT_MS });
@@ -560,7 +539,7 @@ test.describe('preview refreshes without discarding what the browser already pro
     // Typed at the very END of the document, below where the reader is sitting: nothing above their
     // position changes size, so an unchanged offset means an unchanged view rather than a coincidence.
     await page.keyboard.type('\n\nA paragraph typed while the reader was halfway down.');
-    await expect(page.getByTestId('asciidoc-output')).toContainText('while the reader was halfway down', {
+    await expect(previewContent(page)).toContainText('while the reader was halfway down', {
       timeout: REFRESH_TIMEOUT_MS,
     });
 
@@ -584,7 +563,7 @@ test.describe('preview refreshes without discarding what the browser already pro
     await expect(editorContent(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
 
     await expandPreview(page);
-    await expect(page.getByTestId('asciidoc-output')).toContainText('the reference link', {
+    await expect(previewContent(page)).toContainText('the reference link', {
       timeout: FIRST_DRAW_TIMEOUT_MS,
     });
     await expect(page.locator('[aria-label="up to date"]')).toBeVisible({ timeout: FIRST_DRAW_TIMEOUT_MS });
@@ -606,7 +585,7 @@ test.describe('preview refreshes without discarding what the browser already pro
       'the refresh landed before the keyboard reached the preview, so this would prove nothing',
     ).toBe(false);
 
-    await expect(page.getByTestId('asciidoc-output')).toContainText(marker, { timeout: REFRESH_TIMEOUT_MS });
+    await expect(previewContent(page)).toContainText(marker, { timeout: REFRESH_TIMEOUT_MS });
 
     const after = await focusAfterRefresh(page);
     report(

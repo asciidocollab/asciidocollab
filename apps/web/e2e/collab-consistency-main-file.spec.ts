@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ensureTestUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, setMainFile, openProject, openFile, expandPreview } from './helpers/editor';
+import { previewContent } from './helpers/preview';
 
 // Edge case "main/root file change": when the project's designated main file changes, every
 // open document's inherited context — anchored at the main file — must re-resolve with no reload.
@@ -33,7 +34,7 @@ test.describe('Collab consistency — main-file change re-resolves open document
     await openProject(page, projectId);
     await openFile(page, 'child.adoc', /Product is/);
     await expandPreview(page);
-    const previewA = page.getByTestId('asciidoc-output');
+    const previewA = previewContent(page);
     await expect(previewA).toContainText('Product is Acme.', { timeout: 15_000 });
 
     // Client B (a second member) changes the project main file to alt.adoc.
