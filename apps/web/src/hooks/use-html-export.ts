@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import type { HtmlExportPackaging, HtmlExportStyle, HtmlExportTheme } from '@asciidocollab/shared';
 import { spawnRenderWorker } from '@/lib/spawn-render-worker';
+import { isTooLong, MAX_BROUGHT_TEXT, MAX_BROUGHT_TEXT_IN_EXPORT } from '@/workers/render-protocol';
 import { projectAssetUrl } from '@/lib/pdf/fetch-project-asset';
 import { projectPathOfImageSource } from '@/lib/asciidoc/image-source';
 import { collectAppFontFaceCss } from '@/lib/html-export/app-fonts';
@@ -44,6 +45,7 @@ interface RenderResult {
   mathPresent?: boolean;
   diagramsPresent?: boolean;
   textLeftOut?: boolean;
+  isTooLong?: boolean;
   details?: ExportDocumentDetails & { title?: string; lang?: string };
 }
 
@@ -132,16 +134,18 @@ interface RenderedDocument {
  *
  * @param worker - The render worker to drive; it serves this one request and is then discarded.
  * @param request - The export request supplying the root, the file tree and the project attributes.
+ * @param maxBroughtText - How many characters of repeated text the page has room for.
  * @returns The rendered body and the document header Asciidoctor resolved.
  */
-function requestRender(worker: Worker, request: HtmlExportRequest): Promise<RenderedDocument> {
+function requestRender(worker: Worker, request: HtmlExportRequest, maxBroughtText: number): Promise<RenderedDocument> {
   return new Promise((resolve, reject) => {
     worker.addEventListener(
       'message',
       (event: MessageEvent<RenderResult>) => {
         const result = event.data;
         if (!result.ok || result.html === null) {
-          reject(new Error(result.error ?? 'The document could not be rendered.'));
+          const message = result.error ?? 'The document could not be rendered.';
+          reject(result.isTooLong === true ? new RangeError(message) : new Error(message));
           return;
         }
         const details = result.details ?? {};
@@ -176,6 +180,7 @@ function requestRender(worker: Worker, request: HtmlExportRequest): Promise<Rend
       // namespace beside the author's own anchors. Asked for at render time rather than stripped
       // afterwards, so no pass ever has to tell a synthetic id from a real one.
       sourceLineHints: false,
+      maxBroughtText,
       ...(request.projectAttributes === undefined ? {} : { projectAttributes: request.projectAttributes }),
     });
   });
@@ -315,22 +320,22 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
 
     runReference.current += 1;
     const run = runReference.current;
-    // Supersede any export still in flight; its worker is abandoned mid-render.
-    workerReference.current?.terminate();
-    const worker = (createWorker ?? spawnRenderWorker)();
-    workerReference.current = worker;
-
     setIsExporting(true);
-    setPhase('rendering');
     setError(undefined);
     setFailures(NO_FAILURES);
     setTextLeftOut(false);
 
     const isCurrent = () => runReference.current === run;
 
-    void (async () => {
+    /** Makes and saves the file, with a worker of its own, so that nothing of an earlier attempt stays in memory. */
+    const make = async (maxBroughtText: number): Promise<void> => {
+      // Supersede any export still in flight; its worker is abandoned mid-render.
+      workerReference.current?.terminate();
+      const worker = (createWorker ?? spawnRenderWorker)();
+      workerReference.current = worker;
+      setPhase('rendering');
       try {
-        const rendered = await requestRender(worker, request);
+        const rendered = await requestRender(worker, request, maxBroughtText);
         if (!isCurrent()) return;
 
         // Sanitized on the same profile the preview uses, before anything renders into a live DOM.
@@ -403,16 +408,26 @@ export function useHtmlExport(options: UseHtmlExportOptions): UseHtmlExportResul
         setTextLeftOut(rendered.textLeftOut);
         setIsExporting(false);
         setPhase(undefined);
-      } catch (error_) {
-        if (!isCurrent()) return;
-        setError(error_ instanceof Error ? error_.message : String(error_));
-        setIsExporting(false);
-        setPhase(undefined);
       } finally {
         if (workerReference.current === worker) {
           worker.terminate();
           workerReference.current = null;
         }
+      }
+    };
+
+    void (async () => {
+      try {
+        await make(MAX_BROUGHT_TEXT_IN_EXPORT).catch((error_: unknown) => {
+          if (!isCurrent() || !isTooLong(error_)) throw error_;
+          // Values can grow in HTML, by how much nobody knows before. A file that says what it lacks is better than none.
+          return make(MAX_BROUGHT_TEXT);
+        });
+      } catch (error_) {
+        if (!isCurrent()) return;
+        setError(error_ instanceof Error ? error_.message : String(error_));
+        setIsExporting(false);
+        setPhase(undefined);
       }
     })();
   }, []);

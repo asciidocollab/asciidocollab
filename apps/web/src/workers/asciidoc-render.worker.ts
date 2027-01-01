@@ -13,7 +13,7 @@ import { withoutPassthroughMarks } from './passthrough-marks';
 import { limitPassthroughs } from './passthrough-restoring';
 import { blockStartLine } from '../lib/asciidoc/block-start-line';
 import type { RenderRequest, RenderResult, RenderDocumentDetails, RenderTimings } from './render-protocol';
-import { SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
+import { isTooLong, SYNTHETIC_BLOCK_ID_PREFIX, SYNTHETIC_DIAGRAM_ID_PREFIX } from './render-protocol';
 
 // Diagram block styles that render natively on-screen (main thread), mapped to the engine name the
 // preview dispatches on. `vega-lite` normalizes to `vegalite` so `data-diagram-engine` stays within the
@@ -945,7 +945,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
   const stillWanted = (): boolean => ordinal === renderOrdinals.get(stream);
   // `renderId` is read out and echoed back untouched: it means nothing here, and everything to the
   // holder that has to say which consumer this reply belongs to. See its declaration.
-  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints } =
+  const { requestId, renderId, content, imagesDir, mainPath, files, place, openFileId, showIncludes, projectAttributes, sourceLineHints, maxBroughtText } =
     event.data;
   // Absent means on: the preview is the dominant caller and navigates by these, so a request that says
   // nothing gets the behaviour it has always had. An export opts out explicitly.
@@ -1037,6 +1037,7 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     const asciidocDocument = await loadAsciidoc(withoutPassthroughMarks(source), {
       safe: 'safe',
       sourcemap: true,
+      max_brought_text: maxBroughtText,
       attributes: Object.fromEntries(Object.entries(attributes).map(([name, value]) => [name, withoutPassthroughMarks(value)])),
       ...textAttributes.options,
       // An image path that does not decode is handed to Asciidoctor with its `%` escaped, so the address
@@ -1229,6 +1230,6 @@ onmessage = async function (event: MessageEvent<RenderRequest>) {
     } satisfies RenderResult);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    postMessage({ requestId, renderId, ok: false, html: null, error: message } satisfies RenderResult);
+    postMessage({ requestId, renderId, ok: false, html: null, error: message, isTooLong: isTooLong(error) } satisfies RenderResult);
   }
 };

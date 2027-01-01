@@ -1,8 +1,6 @@
 import { AbstractBlock, Document, Inline, Section } from 'asciidoctor';
 import { wrapEngineMethod } from './engine-method';
-
-/** How many characters one document may bring in: several times what the longest books have as their own text. */
-export const MAX_BROUGHT_TEXT = 8 * 1024 * 1024;
+import { MAX_BROUGHT_TEXT } from './render-protocol';
 
 /** How many characters make a text long. Shorter ones always come in, as settings such as the folder of the pictures do. */
 export const LONG = 100;
@@ -18,6 +16,13 @@ export class BroughtText {
   private isPaused = false;
 
   /**
+   * Starts with nothing counted.
+   *
+   * @param room - How many characters the document may bring in.
+   */
+  constructor(private readonly room = MAX_BROUGHT_TEXT) {}
+
+  /**
    * Counts one more text, if there is room for it.
    *
    * @param length - How many characters it has.
@@ -25,7 +30,7 @@ export class BroughtText {
    */
   take(length: number): boolean {
     if (this.isPaused) return true;
-    const hasRoom = this.length + length <= MAX_BROUGHT_TEXT;
+    const hasRoom = this.length + length <= this.room;
     if (hasRoom) this.length += length;
     else this.isLeftOut = true;
     return hasRoom;
@@ -52,10 +57,16 @@ const COUNTS = new WeakMap<object, BroughtText>();
 
 const propertyOf = (holder: object, name: string): unknown => Reflect.get(holder, name);
 
+/** The room that a document is loaded with. */
+function roomOf(document: object): number | undefined {
+  const { max_brought_text: room }: { readonly max_brought_text?: unknown } = Reflect.get(document, 'options');
+  return typeof room === 'number' ? room : undefined;
+}
+
 /** The count of a document that Asciidoctor is about to read. */
 function countFor(document: object): BroughtText {
   const around = propertyOf(document, 'parentDocument');
-  const count = (around instanceof Object && COUNTS.get(around)) || new BroughtText();
+  const count = (around instanceof Object && COUNTS.get(around)) || new BroughtText(roomOf(document));
   COUNTS.set(document, count);
   return count;
 }
@@ -100,8 +111,8 @@ function counted(values: object, count: BroughtText): object {
 }
 
 /**
- * Gives every document one limit to the text it brings in from elsewhere in it. What has no room behind the limit stays
- * as it is written, and the page says so.
+ * Gives every document one limit to the text it brings in from elsewhere in it, which the option `max_brought_text` can
+ * change. What has no room behind the limit stays as it is written, and the page says so.
  *
  * Has to run once, before the first document is loaded.
  *

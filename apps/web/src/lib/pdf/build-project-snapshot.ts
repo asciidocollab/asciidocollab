@@ -10,6 +10,7 @@
  * dropped), matching the constitution's no-egress / sandbox invariants.
  */
 
+import { withUnixLineEndings } from '@asciidocollab/asciidoc-core';
 import type { ProjectSnapshot } from '@asciidocollab/asciidoc-pdf';
 import { imagesDirectory } from '@/lib/asciidoc/include-path';
 import { pdfRenderAttributes } from '@/lib/asciidoc/render-start-attributes';
@@ -138,7 +139,8 @@ export function buildProjectSnapshot(input: BuildProjectSnapshotInput): BuildPro
     const safe = sandbox(file.path);
     if (safe === null) continue;
     if (file.kind === 'text') {
-      files[safe] = file.content;
+      // The reader counts each kind of line break. The stages that take a document apart know only one.
+      files[safe] = withUnixLineEndings(file.content);
       textPaths.push(safe);
     } else {
       binaryAssets[safe] = file.bytes;

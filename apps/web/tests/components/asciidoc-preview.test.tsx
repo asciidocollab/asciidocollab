@@ -105,7 +105,7 @@ describe('AsciiDocPreview', () => {
     expect(screen.queryByTestId('text-left-out-notice')).not.toBeInTheDocument();
     mockUsePreview.mockReturnValue(previewHookResult({ html: '<p>{a}</p>', state: 'up-to-date', renderNonce: 2, textLeftOut: true }));
     rerender(panel());
-    expect(screen.getByTestId('text-left-out-notice')).toHaveTextContent(/too long to show them all/);
+    expect(screen.getByTestId('text-left-out-notice')).toHaveTextContent(/too long to show them all.*The HTML export has room for more/);
   });
 
   // (a) the panel supplies the element the render is committed into

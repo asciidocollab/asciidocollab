@@ -137,8 +137,7 @@ export async function prerenderContent(
   // whole document through a round-trip for the sake of a handful of elements.
   const assets = options.diagramPackaging === 'extract' ? extractDiagramSvgs(container) : [];
 
-  const html = container.innerHTML;
+  // Out of the page first: the page of a long document can be too long to write, and would stay there.
   container.remove();
-
-  return { html, extraCss: resolved.readMathStyles(), assets };
+  return { html: container.innerHTML, extraCss: resolved.readMathStyles(), assets };
 }

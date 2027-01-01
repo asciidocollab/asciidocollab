@@ -37,6 +37,19 @@ describe('the attributes an included file starts with', () => {
     expect(startIn(text, text.includes('= T\n:k: a\ninclude') ? ':j: {k}' : undefined)).toEqual(expected);
   });
 
+  it.each<[string, string, string | undefined]>([
+    ['outside of tables, where they are those of conditions', `:k: a\n\n{set:k:b}\n\n${INCLUDE}`, 'a'],
+    ['below an entry of their cell', `|===\na|\n:k: a\n\n${INCLUDE}\n|===`, 'a'],
+    ['below a text of their cell, which the parser does not carry out', `|===\na|\n:k: a\n\nx {set:k:b}\n\n${INCLUDE}\n|===`, 'a'],
+    ['in a cell below a text, which the parser does not carry out', `x {set:k:b}\n\n|===\na|\n${INCLUDE}\n|===`, undefined],
+    ['in the cell below the one with an entry', `|===\na|\n:k: a\n\na|\n${INCLUDE}\n|===`, undefined],
+    ['in the cell of a table in a cell', `|===\na|\n!===\na!\n:k: a\n\n${INCLUDE}\n!===\n|===`, 'a'],
+    ['below a table in a cell, in the cell around it', `|===\na|\n:k: a\n\n!===\na!\n:j: b\n!===\n\n${INCLUDE}\n|===`, 'a'],
+    ['below the table', `|===\na|\n:k: a\n|===\n\n${INCLUDE}`, undefined],
+  ])('are for blocks %s', (_, text, expected) => {
+    expect(readingsOf(text).startOf(CHAPTER)?.blocks.get('k')).toBe(expected);
+  });
+
   it('are at the start of a cell those of its own document, also where the file sets something first', () => {
     expect(startIn(`:k: a\n\n{set:k:b}\n\n|===\na|\n${INCLUDE}\n|===`, ':j: x\n\n{k}')).toEqual(['a', 'a', 'a']);
   });
@@ -98,7 +111,8 @@ describe('the attributes where the header ends', () => {
 });
 
 describe('a file read alone', () => {
-  const views: FileViews = { parser: new Map([['k', 'a']]), text: new Map([['k', 'b']]), early: new Map([['k', 'c']]) };
+  const parser = new Map([['k', 'a']]);
+  const views: FileViews = { parser, blocks: parser, text: new Map([['k', 'b']]), early: new Map([['k', 'c']]) };
 
   it('starts with what each of those who ask for attributes finds in the document around it', () => {
     const { events, markup } = readStructure('ifeval::["{k}" == "a"]\nimage::{k}.png[]\nendif::[]\n\n* {k}\n\n{k}', { ...optionsFor(), attributes: views.parser, startInText: views });

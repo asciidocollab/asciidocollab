@@ -9,6 +9,11 @@ describe('attributesAtLines', () => {
     expect([3, 5, 6, 7, 9].map((line) => valueAt(content, line))).toEqual(['1', '1', '1', '1', '2 three four']);
   });
 
+  it('finds what holds at several lines of one cell in a table within a cell', () => {
+    const at = attributesAtLines('|===\na|\n!===\na!\n:a: 1\n\nText\n!===\n|===', new Set([5, 7]), new Map());
+    expect([5, 7].map((line) => [at(line).blocks.get('a'), at(line).text.get('a')])).toEqual([[undefined, undefined], ['1', '1']]);
+  });
+
   it('goes over the lines once, however many of them it is asked about', () => {
     const work = [100, 400].map((count) => {
       const asked = new Set(Array.from({ length: count }, (_, index) => index + 3));

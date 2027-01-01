@@ -1,4 +1,5 @@
-import { attributeOf, broughtTextAt, leavesTextOut, limitBroughtText, LONG, MAX_BROUGHT_TEXT } from '@/workers/brought-text';
+import { attributeOf, broughtTextAt, leavesTextOut, limitBroughtText, LONG } from '@/workers/brought-text';
+import { MAX_BROUGHT_TEXT } from '@/workers/render-protocol';
 import type * as EngineClasses from '../helpers/engine-classes';
 
 jest.mock('asciidoctor', () => ({ __esModule: true, ...jest.requireActual<typeof EngineClasses>('../helpers/engine-classes') }));
@@ -67,6 +68,15 @@ describe('the values of a document', () => {
     fill(document);
     expect(cell.attributes['a']).toBe('{a}');
     expect(leavesTextOut(document)).toBe(true);
+  });
+
+  it('have the room that the document is loaded with, in the cells of its tables too', async () => {
+    const document = await new Document({ a: LONG_VALUE }, null, { max_brought_text: MAX_BROUGHT_TEXT + 2 * LONG_VALUE.length }).parse();
+    const cell = await read({ b: LONG_VALUE }, document);
+    fill(document);
+    expect([document.attributes['a'], cell.attributes['b']]).toEqual([LONG_VALUE, LONG_VALUE]);
+    expect(leavesTextOut(document)).toBe(false);
+    expect([document.attributes['a'], cell.attributes['b']]).toEqual(['{a}', '{b}']);
   });
 
   it('neither count nor are left out where they are read for no text', async () => {
