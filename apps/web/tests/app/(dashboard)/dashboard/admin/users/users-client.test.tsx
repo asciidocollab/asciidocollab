@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { UsersClient } from '@/app/(dashboard)/dashboard/admin/users/users-client';
 import { ApiError } from '@/lib/api';
 import { watchBeside } from '../../../../../helpers/shown-together';
@@ -303,6 +303,102 @@ function rowOf(name: string) {
 const bobsButton = () => rowOf('Bob').getByRole('button', { name: 'Remove Admin', hidden: true });
 
 const isHeldBack = (button: HTMLElement) => button.getAttribute('aria-disabled');
+
+/** The button in the dialog that removes the person. */
+const confirmButton = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' });
+
+describe('UsersClient — the dialog shows the person whose Remove was pressed last', () => {
+  type Preview = { projectsToTransfer: Array<{ id: string; name: string }> };
+  const projects = (...names: string[]): Preview => ({ projectsToTransfer: names.map((name) => ({ id: name, name })) });
+
+  /** Presses Remove in a row. The server answers when the test says so. */
+  function pressRemove(name: string) {
+    const answer = Promise.withResolvers<Preview>();
+    mockGetUserRemovalPreview.mockReturnValueOnce(answer.promise);
+    fireEvent.click(rowOf(name).getByRole('button', { name: 'Remove', hidden: true }));
+    return answer;
+  }
+
+  beforeEach(async () => {
+    render(<UsersClient />);
+    await screen.findByText('Alice');
+  });
+
+  test('a late answer for somebody else does not change the dialog', async () => {
+    const alice = pressRemove('Alice');
+    const bob = pressRemove('Bob');
+    await act(async () => bob.resolve(projects('Handbook')));
+    await act(async () => alice.resolve(projects('Recipes')));
+
+    expect(screen.getByRole('heading', { name: 'Remove Bob?' })).toBeInTheDocument();
+    expect(screen.getByText('Handbook')).toBeInTheDocument();
+    expect(screen.queryByText('Recipes')).not.toBeInTheDocument();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(screen.queryByText('Bob')).not.toBeInTheDocument());
+    expect(mockRemoveUser.mock.calls).toEqual([['uid-bob']]);
+  });
+
+  test('an earlier answer does not show the person pressed before', async () => {
+    const alice = pressRemove('Alice');
+    pressRemove('Bob');
+    await act(async () => alice.resolve(projects('Recipes')));
+
+    expect(screen.getByRole('heading', { name: 'Remove Bob?' })).toBeInTheDocument();
+    expect(screen.queryByText('Recipes')).not.toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+
+  test.each([
+    ['answer', (alice: PromiseWithResolvers<Preview>) => alice.resolve(projects('Recipes'))],
+    ['failure', (alice: PromiseWithResolvers<Preview>) => alice.reject(new Error('network down'))],
+  ])('a late %s does not open a dialog that was closed', async (_case, settle) => {
+    const alice = pressRemove('Alice');
+    const bob = pressRemove('Bob');
+    await act(async () => bob.resolve(projects()));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => settle(alice));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('pressed again after closing, it waits for the new list', async () => {
+    const first = pressRemove('Alice');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const second = pressRemove('Alice');
+    await act(async () => first.resolve(projects('Recipes')));
+
+    expect(screen.queryByText('Recipes')).not.toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+
+    await act(async () => second.resolve(projects('Recipes', 'Handbook')));
+    expect(screen.getByText('Recipes')).toBeInTheDocument();
+    expect(screen.getByText('Handbook')).toBeInTheDocument();
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  test('says that it looks for the projects, and removes nobody before it knows them', async () => {
+    const alice = pressRemove('Alice');
+
+    expect(screen.getByRole('heading', { name: 'Remove Alice?' })).toBeInTheDocument();
+    expect(screen.getByText('Looking for projects that would be transferred to you…')).toBeInTheDocument();
+    fireEvent.click(confirmButton());
+    expect(mockRemoveUser).not.toHaveBeenCalled();
+
+    await act(async () => alice.resolve(projects()));
+    expect(screen.getByText('No project will be transferred to you.')).toBeInTheDocument();
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  test('removes nobody when the projects could not be read', async () => {
+    const alice = pressRemove('Alice');
+    await act(async () => alice.reject(new Error('network down')));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be loaded, so nothing can be removed yet/i);
+    fireEvent.click(confirmButton());
+    expect(mockRemoveUser).not.toHaveBeenCalled();
+  });
+});
 
 describe('UsersClient — an answer and the buttons', () => {
   test.each([
