@@ -165,3 +165,5 @@ The preview differs from that of an older source build:
   could not be loaded when the project does not have it.
 - A page of the demo project that is open during an upgrade shows the new text, not the old and the new together. Pages
   opened with an older version have to be reloaded once.
+- The editor reads a link, a cross-reference or a footnote to its end when its words have a role, as in
+  `link:page.html[a [.red]#red# word]`. Before, it ended at the first `]`.

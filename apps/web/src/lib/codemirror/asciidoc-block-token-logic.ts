@@ -21,6 +21,7 @@ import {
   endsTermLineText,
   isUnderTermText,
   passthroughLength,
+  roleAttributeLength,
   startsBlockAttributesAt,
   startsCalloutMarker,
   listMarkerKey,
@@ -572,16 +573,6 @@ function startsStyledBody(input: InputStream, verbatim: boolean, sectionsAllowed
 /** Whether the line at `offset` is a `+` alone (trailing spaces aside). */
 function isPlusLine(input: InputStream, offset: number): boolean {
   return input.peek(offset) === PLUS && isBlankLine(input, offset + 1);
-}
-
-/** The length of an attribute list `[…]` at the cursor (no newline or nested bracket inside), or `0`. */
-function roleAttributeLength(input: InputStream): number {
-  for (let offset = 1; offset < 120; offset++) {
-    const code = input.peek(offset);
-    if (code === RBRACK) return offset > 1 ? offset + 1 : 0;
-    if (code === NEWLINE || code === -1 || code === LBRACK) return 0;
-  }
-  return 0;
 }
 
 /**

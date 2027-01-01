@@ -1074,7 +1074,64 @@ function bracketedLength(input: PeekInput, stops: CellStops | undefined, memo?: 
 }
 
 /**
- * Tells the `]` that closes a footnote: the first no backslash escapes and no link, cross-reference, anchor,
+ * The length of an attribute list `[…]` at the cursor, which holds no newline and no bracket of its own.
+ *
+ * @param input - The look-ahead view (cursor on the `[`).
+ * @returns The length, brackets included, or 0 when none stands there.
+ */
+export function roleAttributeLength(input: PeekInput): number {
+  for (let offset = 1; offset < 120; offset++) {
+    const code = input.peek(offset);
+    if (code === RBRACK) return offset > 1 ? offset + 1 : 0;
+    if (code === NEWLINE || code === -1 || code === LBRACK) return 0;
+  }
+  return 0;
+}
+
+/** The marks that a role in front of them belongs to. */
+const ROLE_MARKS = new Set([STAR, UNDERSCORE, BACKTICK, HASH, PLUS]);
+
+/**
+ * The length of a role that belongs to the formatting span behind it (`[.role]#text#`).
+ *
+ * @param input - The look-ahead view (cursor on the `[`).
+ * @param stops - The open tables' cell separators, when the cursor sits in a table cell.
+ * @param memo - The parse's scan memo and the cursor's absolute position.
+ * @returns The length of the role alone, or 0 when no span follows one.
+ */
+function spanRoleLength(input: PeekInput, stops: CellStops | undefined, memo?: { memo: SpanScanMemo; position: number }): number {
+  const length = input.peek(-1) === BACKSLASH ? 0 : roleAttributeLength(input);
+  const mark = input.peek(length);
+  const span: PeekInput = { peek: (offset) => input.peek(length + offset) };
+  if (length === 0) return 0;
+  if (mark === TILDE || mark === CARET) return scanScriptMark(span, mark, stops) === null ? 0 : length;
+  const spanMemo = memo && { memo: memo.memo, position: memo.position + length };
+  return ROLE_MARKS.has(mark) && scanInlineMark(span, mark, input.peek(-1), stops, spanMemo) !== null ? length : 0;
+}
+
+/**
+ * Tells the `]` that closes the text of a link or another macro: the first no backslash escapes, but for the one of a
+ * role. Asciidoctor replaces formatting first, so a role is gone when it looks for the end of the text.
+ *
+ * @param input - The look-ahead view (cursor on the macro's name).
+ * @param stops - The open tables' cell separators, when the cursor sits in a table cell.
+ * @param memo - The parse's scan memo and the cursor's absolute position.
+ * @returns The test, called for each offset of the text in turn.
+ */
+function textCloser(input: PeekInput, stops: CellStops | undefined,
+  memo?: { memo: SpanScanMemo; position: number }): (at: number) => boolean {
+  let roleEnd = 0;
+  return (at) => {
+    if (at < roleEnd) return false;
+    if (input.peek(at) === LBRACK) {
+      roleEnd = at + spanRoleLength({ peek: (offset) => input.peek(at + offset) }, stops, memo && { memo: memo.memo, position: memo.position + at });
+    }
+    return input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH;
+  };
+}
+
+/**
+ * Tells the `]` that closes a footnote: the first no backslash escapes and no role, link, cross-reference, anchor,
  * passthrough or other macro in the footnote's text holds.
  *
  * @param input - The look-ahead view (cursor on the footnote's name).
@@ -1095,7 +1152,8 @@ function footnoteCloser(input: PeekInput, stops: CellStops | undefined,
       return false;
     }
     if (code === LANGLE || code === LBRACK) {
-      macroEnd = at + bracketedLength(ahead, stops, memo === undefined ? undefined : { memo: memo.memo, position: memo.position + at });
+      const aheadMemo = memo && { memo: memo.memo, position: memo.position + at };
+      macroEnd = at + (bracketedLength(ahead, stops, aheadMemo) || (code === LBRACK ? spanRoleLength(ahead, stops, aheadMemo) : 0));
       return false;
     }
     if (MACROS_IN_FOOTNOTES.some((name) => startsWithAt(input, at, name))) {
@@ -1109,7 +1167,7 @@ function footnoteCloser(input: PeekInput, stops: CellStops | undefined,
 
 /**
  * An inline macro at the cursor, `name:target[text]`, as Asciidoctor matches one: its text runs to the
- * first `]` no backslash escapes, which may sit on a later line of the same paragraph. The keyboard and
+ * first `]` that no backslash escapes and no role ends with, which may sit on a later line of the same paragraph. The keyboard and
  * button macros stay on their line, as Asciidoctor reads them, and are left to the grammar.
  *
  * @param input - The look-ahead view (cursor on the macro name's first letter).
@@ -1155,10 +1213,12 @@ export function inlineMacroAt(input: PeekInput, stops: CellStops | undefined,
     }
     return { length: at + 1, kind };
   }
-  const closer = rememberedCloser(input, open, `${kind === 'footnote' ? 'footnote' : 'macro'}]${stops ?? ''}`, memo,
-    kind === 'footnote' ? footnoteCloser(input, stops, memo)
-      : (at): boolean => input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH,
-    (at) => endsCellAt(input, at, stops));
+  // Asciidoctor takes a formula and a passthrough out of the text before it replaces any formatting.
+  const isRaw = kind === 'stem' || name === 'pass';
+  const closes: (at: number) => boolean = isRaw
+    ? (at): boolean => input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH
+    : (kind === 'footnote' ? footnoteCloser : textCloser)(input, stops, memo);
+  const closer = rememberedCloser(input, open, `${isRaw ? 'raw' : kind}]${stops ?? ''}`, memo, closes, (at) => endsCellAt(input, at, stops));
   if (closer === null || (kind === 'stem' && closer === open)) return null;
   return { length: closer + 1, kind };
 }

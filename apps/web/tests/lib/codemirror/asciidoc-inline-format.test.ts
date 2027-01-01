@@ -226,6 +226,12 @@ describe('the words of a link, a cross-reference or a footnote', () => {
     expect(toggle('link:x.html[a ‸bold‸ c]', 'bold')).toEqual({ doc: 'link:x.html[a *bold* c]', selected: 'bold' });
   });
 
+  test('a role in the words of a link does not end them', () => {
+    expect(active('link:x.html[a [.role]#text# *bo‸ld* c]')).toEqual(['bold']);
+    const highlighted = asciidocState('link:x.html[a [.role]#te‸xt# c]');
+    expect(toggleInlineFormatChange(highlighted, 'highlight')).toBeNull();
+  });
+
   test('no highlight is written at a role span in the words', () => {
     const state = asciidocState('<<a,a [.role]#te‸xt# c>>');
     expect(toggleInlineFormatChange(state, 'highlight')).toBeNull();
