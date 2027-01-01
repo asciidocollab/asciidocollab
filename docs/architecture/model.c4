@@ -331,7 +331,9 @@ model {
           to move to a fresh id. Caps the client ids one connection may show and
           bind, and records each id against the connection now publishing it. Only
           that connection can say that the client is gone, which peers are told at
-          once.
+          once. Beside it, presence-beat asks every client, every twelve seconds,
+          to renew its presence, as a page in the background cannot rely on its
+          own timers.
         '''
       }
       roomSessions = module 'room-sessions' {

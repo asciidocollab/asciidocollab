@@ -14,6 +14,7 @@ import pino from 'pino';
 import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
 import { UnloadGuardExtension } from './extensions/unload-guard.js';
 import { AwarenessGuardExtension } from './extensions/awareness-guard.js';
+import { PresenceBeatExtension } from './extensions/presence-beat.js';
 import { destroyFailedLoads } from './failed-loads.js';
 import { RoomSessions } from './room-sessions.js';
 
@@ -108,7 +109,7 @@ export function parseRoomName(documentName: string) {
 
 /** Creates and returns a configured Hocuspocus server instance. */
 export async function createCollabServer(
-  config: { port: number; maxPayloadBytes?: number; logger?: pino.Logger; now?: () => number },
+  config: { port: number; maxPayloadBytes?: number; logger?: pino.Logger; now?: () => number; presenceBeatMs?: number },
   extensions: Extension[],
   systemSettingRepo: SystemSettingRepository,
   sessionCallbacks?: SessionCallbacks,
@@ -287,6 +288,7 @@ export async function createCollabServer(
       ...payloadGuard,
       new UnloadGuardExtension(),
       new AwarenessGuardExtension({ logger, ...(config.now && { now: config.now }) }),
+      new PresenceBeatExtension(config.presenceBeatMs),
       ...extensions,
     ],
     ...(onConnect && { onConnect }),

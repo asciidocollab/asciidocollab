@@ -51,6 +51,7 @@ shows as deleted, and the log of the API says what was left. Files marked as del
 nothing about are kept in `.deleted-projects` in the project storage.
 
 Somebody who leaves a file or closes the page disappears from the list of people and from the text at once. After a lost connection you see the others again at once too.
+People no longer come and go in the list while the page is in the background of their browser.
 
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.

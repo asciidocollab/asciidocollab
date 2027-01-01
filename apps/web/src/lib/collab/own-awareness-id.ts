@@ -1,6 +1,6 @@
 import type * as Y from 'yjs';
 import { Awareness, removeAwarenessStates } from 'y-protocols/awareness';
-import { takenAwarenessId } from '@asciidocollab/shared';
+import { AWARENESS_STILL_THERE, takenAwarenessId } from '@asciidocollab/shared';
 
 /** The ids an awareness update added, changed and removed. */
 export interface AwarenessChanges {
@@ -110,6 +110,12 @@ function sendEmptyState(awareness: Awareness, clientId: number): void {
  * the provider drops the peers when the connection closes but keeps their last clocks, so the states the
  * server sends on reconnecting would be ignored. Those clocks are forgotten with the peers.
  *
+ * It renews the state, for peers give up a client that is silent for thirty seconds:
+ *
+ * - when the server asks, since the timer of y-protocols is too slow in a page in the background;
+ * - when the server says that this client is gone, which then is not true;
+ * - when the page is shown again. Leaving a page removes the state, also when the browser keeps the page.
+ *
  * @param document - The Yjs document whose client id the awareness follows.
  * @param awareness - The provider's awareness.
  * @param provider - The provider, for the server's messages and its sync events.
@@ -143,20 +149,27 @@ export function keepOwnAwarenessId(document: Y.Doc, awareness: MovableAwareness,
     moveTo(document.clientID);
   };
 
-  const onUpdate = ({ added, updated }: AwarenessChanges, origin: unknown): void => {
+  const publishAgain = (): void => {
+    if (own !== null) awareness.setLocalState({ ...own });
+  };
+
+  const onUpdate = ({ added, updated, removed }: AwarenessChanges, origin: unknown): void => {
     if (origin === 'local') {
       own = awareness.getLocalState();
       return;
     }
     if ([...added, ...updated].includes(awareness.clientID)) renew();
+    // A removal by this page itself leaves no state; one from the server leaves it, and peers have lost it.
+    else if (removed.includes(awareness.clientID) && awareness.getLocalState() !== null) publishAgain();
   };
   const onStateless = (event?: unknown): void => {
     if (typeof event !== 'object' || event === null || !('payload' in event)) return;
+    if (event.payload === AWARENESS_STILL_THERE) publishAgain();
     // A refusal of an id this client has already left is old news.
     if (takenAwarenessId(event.payload) === awareness.clientID) renew();
   };
-  const onSynced = (): void => {
-    if (own !== null) awareness.setLocalState({ ...own });
+  const onVisibilityChange = (): void => {
+    if (globalThis.document.visibilityState === 'visible') publishAgain();
   };
   const onClose = (): void => {
     if (!(awareness instanceof Awareness)) return;
@@ -170,14 +183,16 @@ export function keepOwnAwarenessId(document: Y.Doc, awareness: MovableAwareness,
 
   awareness.on('update', onUpdate);
   provider.on('stateless', onStateless);
-  provider.on('synced', onSynced);
+  provider.on('synced', publishAgain);
   provider.on('close', onClose);
   document.on('afterTransactionCleanup', onTransactionCleanup);
+  globalThis.document.addEventListener('visibilitychange', onVisibilityChange);
   return () => {
     awareness.off('update', onUpdate);
     provider.off('stateless', onStateless);
-    provider.off('synced', onSynced);
+    provider.off('synced', publishAgain);
     provider.off('close', onClose);
     document.off('afterTransactionCleanup', onTransactionCleanup);
+    globalThis.document.removeEventListener('visibilitychange', onVisibilityChange);
   };
 }

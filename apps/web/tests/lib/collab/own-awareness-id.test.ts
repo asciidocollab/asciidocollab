@@ -1,6 +1,7 @@
+/* @jest-environment jsdom */
 import * as Y from 'yjs';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
-import { awarenessIdTakenMessage } from '@asciidocollab/shared';
+import { AWARENESS_STILL_THERE, awarenessIdTakenMessage } from '@asciidocollab/shared';
 import { keepOwnAwarenessId, type AwarenessIdEvent, type AwarenessIdEvents } from '@/lib/collab/own-awareness-id';
 
 /** A provider that emits what the test tells it to. */
@@ -22,6 +23,12 @@ function fakeProvider(): AwarenessIdEvents & { emit(event: AwarenessIdEvent, pay
 }
 
 const ada = { user: { userId: 'u-ada', name: 'Ada' } };
+
+/** The page comes to the front, or goes to the back. */
+function showPage(visibilityState: DocumentVisibilityState): void {
+  jest.spyOn(globalThis.document, 'visibilityState', 'get').mockReturnValue(visibilityState);
+  globalThis.document.dispatchEvent(new Event('visibilitychange'));
+}
 
 describe('keepOwnAwarenessId', () => {
   let document: Y.Doc;
@@ -60,6 +67,7 @@ describe('keepOwnAwarenessId', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     for (const thing of created.splice(0)) thing.destroy();
     stop();
     awareness.destroy();
@@ -183,9 +191,36 @@ describe('keepOwnAwarenessId', () => {
     expect(awareness.getStates().get(peer.clientID)).toEqual(bob);
   });
 
-  test('publishes nothing on a sync while it has no state', () => {
+  test('renews its state when the server asks whether it is still there', () => {
+    provider.emit('stateless', { payload: AWARENESS_STILL_THERE });
+    expect(sent.get(awareness.clientID)).toEqual([ada, ada]);
+  });
+
+  test('stays with its peers when the server gives it up after a long silence', () => {
+    removeAwarenessStates(peer, [awareness.clientID], 'timeout');
+
+    applyAwarenessUpdate(awareness, encodeAwarenessUpdate(peer, [awareness.clientID]), 'remote');
+
+    expect(drawnByPeer()).toEqual(new Map([[awareness.clientID, ada]]));
+  });
+
+  test('is there again when the browser shows a page that it kept after it was left', () => {
+    // What the provider does when the page goes.
+    removeAwarenessStates(awareness, [awareness.clientID], 'page hide');
+    expect(drawnByPeer().size).toBe(0);
+    showPage('hidden');
+    expect(drawnByPeer().size).toBe(0);
+
+    showPage('visible');
+
+    expect(drawnByPeer()).toEqual(new Map([[awareness.clientID, ada]]));
+  });
+
+  test('publishes nothing by itself while it has no state', () => {
     awareness.setLocalState(null);
     provider.emit('synced', { state: true });
+    provider.emit('stateless', { payload: AWARENESS_STILL_THERE });
+    showPage('visible');
     expect(awareness.getLocalState()).toBeNull();
   });
 
@@ -193,6 +228,9 @@ describe('keepOwnAwarenessId', () => {
     stop();
     const before = awareness.clientID;
     provider.emit('stateless', { payload: awarenessIdTakenMessage(before) });
+    provider.emit('stateless', { payload: AWARENESS_STILL_THERE });
+    showPage('visible');
     expect(awareness.clientID).toBe(before);
+    expect(sent.get(before)).toEqual([ada]);
   });
 });

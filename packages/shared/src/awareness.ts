@@ -14,6 +14,12 @@ export const COLLAB_TEXT_NAME = 'codemirror';
 /** Far longer than any user id the API issues (UUIDs). */
 const USER_ID_MAX_LENGTH = 64;
 
+/**
+ * The stateless message by which the collab server asks every client now and then to renew its state. A
+ * browser slows down the timers of a page in the background, but not the messages it receives.
+ */
+export const AWARENESS_STILL_THERE = 'asciidocollab:awareness-still-there';
+
 /** How the stateless message that a client's awareness id is taken starts; the refused id follows. */
 const AWARENESS_ID_TAKEN = 'asciidocollab:awareness-id-taken:';
 
