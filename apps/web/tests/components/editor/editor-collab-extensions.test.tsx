@@ -1,8 +1,11 @@
 import * as Y from 'yjs';
-import { Awareness } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { awarenessIdTakenMessage } from '@asciidocollab/shared';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
+import { keepOwnAwarenessId, type AwarenessChanges } from '@/lib/collab/own-awareness-id';
+import { FakeCollabProvider } from '../../helpers/fake-collab-provider';
 
 // The remote-caret widget embeds a DiceBear avatar; stub the generator so this suite stays in jsdom
 // (real DiceBear needs structuredClone) and the avatar is queryable.
@@ -86,5 +89,90 @@ describe('collabExtensions', () => {
     view.destroy();
     awareness.destroy();
     doc.destroy();
+  });
+});
+
+/** What somebody publishes about themselves. */
+const identity = (name: string) => ({ name, userId: name, color: '#8a5cff', colorLight: '#8a5cff33', avatarKey: null });
+
+/** Makes Yjs give `doc` a new client id: another client writes under its present one. */
+function clashWith(doc: Y.Doc): void {
+  const other = new Y.Doc();
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  other.clientID = doc.clientID;
+  other.getText(COLLAB_YTEXT_KEY).insert(0, 'somebody else. ');
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other), 'remote');
+  other.destroy();
+}
+
+describe('an editor somebody types in while its client id changes', () => {
+  test.each([
+    ['Yjs sees its id used by another client', (provider: FakeCollabProvider) => clashWith(provider.document)],
+    ['the server says that its id is taken', (provider: FakeCollabProvider) => provider.tell(awarenessIdTakenMessage(provider.awareness.clientID))],
+  ])('goes on drawing the carets of the others when %s', (_case, changeId) => {
+    const doc = new Y.Doc();
+    const provider = new FakeCollabProvider('room', doc);
+    const { awareness } = provider;
+    const peerDoc = new Y.Doc();
+    const peer = new Awareness(peerDoc);
+    const sent = new Map<number, unknown[]>();
+    awareness.on('update', ({ added, updated, removed }: AwarenessChanges, origin: unknown) => {
+      if (origin === 'remote') return;
+      const changed = [...added, ...updated, ...removed];
+      for (const clientId of changed) sent.set(clientId, [...(sent.get(clientId) ?? []), awareness.getStates().get(clientId) ?? null]);
+      applyAwarenessUpdate(peer, encodeAwarenessUpdate(awareness, changed), 'remote');
+    });
+    peer.on('update', (_changes: AwarenessChanges, origin: unknown) => {
+      if (origin === 'local') applyAwarenessUpdate(awareness, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote');
+    });
+    const stop = keepOwnAwarenessId(doc, awareness, provider);
+    const crashes: unknown[] = [];
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const view = new EditorView({
+      state: EditorState.create({
+        extensions: [collabExtensions(doc, awareness, 'document-1'), EditorView.exceptionSink.of((error) => { crashes.push(error); })],
+      }),
+      parent,
+    });
+    awareness.setLocalStateField('user', identity('Ada'));
+    view.focus();
+    view.dispatch({ changes: { from: 0, insert: 'hello world' }, selection: { anchor: 5 } });
+    expect(view.hasFocus).toBe(true);
+    expect(awareness.getLocalState()).toHaveProperty('cursor.head');
+    const before = awareness.clientID;
+    sent.clear();
+
+    changeId(provider);
+
+    expect(awareness.clientID).not.toBe(before);
+    expect(doc.clientID).toBe(awareness.clientID);
+    expect(crashes).toEqual([]);
+    expect(sent.get(before)).toEqual([{}, null]);
+    // The peer sees Ada once, with her caret, and she does not see herself.
+    const shown = [...peer.getStates()].filter(([, state]) => 'user' in state);
+    expect(shown).toEqual([[awareness.clientID, expect.objectContaining({ user: identity('Ada') })]]);
+    expect(peer.getStates().get(awareness.clientID)).toHaveProperty('cursor.head');
+    expect(view.dom.querySelectorAll('.cm-remoteCaret, .cm-ySelectionCaret')).toHaveLength(0);
+
+    // The caret of the peer appears, and follows.
+    Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(doc));
+    const caretOfPeerAt = (index: number): string | null | undefined => {
+      const place = Y.createRelativePositionFromTypeIndex(peerDoc.getText(COLLAB_YTEXT_KEY), index);
+      peer.setLocalState({ user: identity('Bob'), cursor: { anchor: place, head: place } });
+      const caret = view.dom.querySelector('.cm-remoteCaret');
+      // The text between the start of the line and the caret, without the names on the carets before it.
+      return caret && view.state.doc.sliceString(0, view.posAtDOM(caret));
+    };
+    const text = view.state.doc.toString();
+    expect(caretOfPeerAt(2)).toBe(text.slice(0, 2));
+    expect(caretOfPeerAt(7)).toBe(text.slice(0, 7));
+    expect(view.dom.querySelectorAll('.cm-ySelectionCaret')).toHaveLength(1);
+    expect(crashes).toEqual([]);
+
+    stop();
+    view.destroy();
+    parent.remove();
+    for (const thing of [awareness, peer, doc, peerDoc]) thing.destroy();
   });
 });

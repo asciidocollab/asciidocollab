@@ -329,7 +329,9 @@ model {
           another user than the connection signed in as, or uses a client id
           bound to another user, before any peer draws it, and tells the sender
           to move to a fresh id. Caps the client ids one connection may show and
-          bind, and records each id against the connection now publishing it.
+          bind, and records each id against the connection now publishing it. Only
+          that connection can say that the client is gone, which peers are told at
+          once.
         '''
       }
       roomSessions = module 'room-sessions' {

@@ -1,11 +1,15 @@
-import type { Connection, Extension, beforeHandleAwarenessPayload, onAwarenessUpdatePayload } from '@hocuspocus/server';
+import { IncomingMessage, MessageType } from '@hocuspocus/server';
+import type {
+  Connection, Extension, beforeHandleAwarenessPayload, beforeHandleMessagePayload, onAwarenessUpdatePayload,
+} from '@hocuspocus/server';
 import type { Logger } from 'pino';
+import { removeAwarenessStates } from 'y-protocols/awareness';
 import { awarenessIdTakenMessage, parseAwarenessState } from '@asciidocollab/shared';
 
 /**
  * The most client ids one connection may show an identity under at once. A web client shows one; each
  * id is a caret every peer draws, so this keeps a connection from filling everyone's editor with them.
- * An id the connection empties gives its place back: a client empties the id it leaves when it moves.
+ * An id the connection empties or removes gives its place back: a client removes the id it leaves when it moves.
  */
 const MAX_CLIENT_IDS_PER_CONNECTION = 4;
 
@@ -39,6 +43,23 @@ export interface AwarenessGuardOptions {
   logger: Logger;
   /** Monotonic clock in milliseconds; injectable so tests can age bindings. Defaults to `performance.now`. */
   now?: () => number;
+}
+
+/** Lists the clients that a message from a client says are gone. */
+function clientsSaidToBeGone(message: Uint8Array): number[] {
+  const received = new IncomingMessage(message);
+  // The room, which Hocuspocus has compared already.
+  received.readVarString();
+  if (received.readVarUint() !== MessageType.Awareness) return [];
+  const update = new IncomingMessage(received.readVarUint8Array());
+  const gone: number[] = [];
+  for (let left = update.readVarUint(); left > 0; left -= 1) {
+    const clientId = update.readVarUint();
+    // The clock: what one connection says arrives in order, so it is not needed.
+    update.readVarUint();
+    if (update.readVarString() === 'null') gone.push(clientId);
+  }
+  return gone;
 }
 
 /** The client ids a connection uses. */
@@ -77,6 +98,11 @@ interface Binding {
  * to another user is told so, once per id ({@link awarenessIdTakenMessage}), and the client goes on under a
  * fresh id.
  *
+ * Who is gone is decided the same way. A client may say so of the ids it publishes under itself, over the
+ * connection it publishes them on, and peers are told at once. What it says of others is ignored: every client
+ * gives up, for its own screen, peers that it has not heard of for thirty seconds, and says so to the server.
+ * Hocuspocus itself drops every removal, so the guard carries out the allowed ones.
+ *
  * It also keeps Hocuspocus' record of which connection publishes under which id current: Hocuspocus
  * records an id only when it first appears, so after a reconnect the id stays with the old connection,
  * whose close then takes the live state away, and the new connection's close leaves it behind.
@@ -101,6 +127,21 @@ export class AwarenessGuardExtension implements Extension {
   }
 
   /**
+   * Takes away the states that the sending connection published and now says are gone.
+   *
+   * @param payload - Hocuspocus' payload: the message as received, its document and its connection.
+   * @returns Resolves once the states are removed.
+   * @throws {Error} When the message cannot be decoded; Hocuspocus then closes the connection, as it does by itself.
+   */
+  async beforeHandleMessage(payload: Pick<beforeHandleMessagePayload, 'connection' | 'document' | 'update'>): Promise<void> {
+    const { connection, document, update } = payload;
+    const own = document.getClients(connection);
+    const gone = clientsSaidToBeGone(update).filter((clientId) => own.has(clientId));
+    for (const clientId of gone) this.published.get(connection)?.shown.delete(clientId);
+    removeAwarenessStates(document.awareness, gone, { source: 'connection', connection });
+  }
+
+  /**
    * Drops, from the inbound update, every state the sending connection may not publish.
    * An update with no connection behind it comes from the server itself and is left alone.
    *
@@ -108,8 +149,13 @@ export class AwarenessGuardExtension implements Extension {
    * @returns Resolves once the refused states are removed.
    */
   async beforeHandleAwareness(payload: beforeHandleAwarenessPayload): Promise<void> {
-    const { connection, documentName, states } = payload;
+    const { connection, document, documentName, states } = payload;
     if (!connection) return;
+    // What a closed connection still had in its queue: nothing would take such a state away again.
+    if (!document.hasConnection(connection)) {
+      states.clear();
+      return;
+    }
     const now = this.now();
     this.sweep(now);
     const signedInAs: unknown = connection.context?.userId;

@@ -268,9 +268,11 @@ export async function createCollabServer(
       }
     : undefined;
 
-  const beforeHandleMessage = config.maxPayloadBytes
-    ? createMaxPayloadGuard(config.maxPayloadBytes)
-    : undefined;
+  // The first of the extensions, as Hocuspocus runs the hooks given beside them last: nobody may look into a
+  // message before its size is known to be allowed.
+  const payloadGuard: Extension[] = config.maxPayloadBytes
+    ? [{ beforeHandleMessage: createMaxPayloadGuard(config.maxPayloadBytes) }]
+    : [];
 
   // Hocuspocus v4: `Server` is a class wrapping the WS server + a Hocuspocus instance. The v2
   // static `Server.configure({...})` is replaced by `new Server({...})`; `ServerConfiguration`
@@ -281,10 +283,14 @@ export async function createCollabServer(
     maxDebounce,
     // Every peer draws carets, names and avatars from awareness, so only well-formed states of the
     // signed-in user are relayed.
-    extensions: [new UnloadGuardExtension(), new AwarenessGuardExtension({ logger, ...(config.now && { now: config.now }) }), ...extensions],
+    extensions: [
+      ...payloadGuard,
+      new UnloadGuardExtension(),
+      new AwarenessGuardExtension({ logger, ...(config.now && { now: config.now }) }),
+      ...extensions,
+    ],
     ...(onConnect && { onConnect }),
     ...(onDisconnect && { onDisconnect }),
-    ...(beforeHandleMessage && { beforeHandleMessage }),
   });
 
   const accept = server.hocuspocus.handleConnection.bind(server.hocuspocus);

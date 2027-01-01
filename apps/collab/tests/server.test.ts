@@ -442,10 +442,9 @@ describe('createCollabServer', () => {
       settingRepo,
     );
 
-    const cfg = (server as { configuration?: { beforeHandleMessage?: unknown } }).configuration;
-    if (cfg) {
-      expect(typeof cfg.beforeHandleMessage).toBe('function');
-    }
+    // The first one that looks at messages, so that no other looks into one before its size is checked.
+    const first = server.configuration.extensions.find(({ beforeHandleMessage }) => beforeHandleMessage);
+    expect(first).toEqual({ beforeHandleMessage: expect.any(Function) });
   });
 
   it('onDisconnect catches and logs when onRoomClose throws (not just fails)', async () => {

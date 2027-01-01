@@ -50,6 +50,8 @@ start, or are all there again when the project was not deleted yet. A project de
 shows as deleted, and the log of the API says what was left. Files marked as deleted that the connected database knows
 nothing about are kept in `.deleted-projects` in the project storage.
 
+Somebody who leaves a file or closes the page disappears from the list of people and from the text at once.
+
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.
 

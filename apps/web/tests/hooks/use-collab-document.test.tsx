@@ -442,7 +442,7 @@ describe('useCollabDocument — text the server has not acknowledged', () => {
 
   test('is not shown to others as an open file while it waits', () => {
     const { held } = switchAwayWithUnsentText();
-    // Emptied, not removed: the server relays no removal while the connection stays open.
+    // Emptied, not removed: a client without a state says nothing, and its connection would pass for dead.
     expect(held.awareness?.setLocalState).toHaveBeenLastCalledWith({});
     act(() => { held.open(); held.sync(); });
   });

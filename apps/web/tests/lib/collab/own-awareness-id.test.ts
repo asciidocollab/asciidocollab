@@ -47,11 +47,12 @@ describe('keepOwnAwarenessId', () => {
     peer = new Awareness(new Y.Doc());
     sent = new Map();
     created = [];
-    // As the collab server relays: a removal (a null state) never reaches peers while the connection is open.
-    awareness.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }) => {
-      const relayed = [...added, ...updated, ...removed].filter((clientId) => awareness.getStates().has(clientId));
-      for (const clientId of relayed) sent.set(clientId, [...(sent.get(clientId) ?? []), awareness.getStates().get(clientId)]);
-      if (relayed.length > 0) applyAwarenessUpdate(peer, encodeAwarenessUpdate(awareness, relayed), 'relay');
+    // As the collab server relays: what this client publishes, and that it is gone from an id of its own.
+    awareness.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (origin === 'remote') return;
+      const relayed = [...added, ...updated, ...removed];
+      for (const clientId of relayed) sent.set(clientId, [...(sent.get(clientId) ?? []), awareness.getStates().get(clientId) ?? null]);
+      applyAwarenessUpdate(peer, encodeAwarenessUpdate(awareness, relayed), 'relay');
     });
     provider = fakeProvider();
     stop = keepOwnAwarenessId(document, awareness, provider);
@@ -81,8 +82,8 @@ describe('keepOwnAwarenessId', () => {
     expect(awareness.getLocalState()).toEqual(ada);
     expect(drawnByPeer().get(awareness.clientID)).toEqual(ada);
     expect(awareness.getStates().has(before)).toBe(false);
-    // The server refuses the old id, so emptying it there would only earn another refusal.
-    expect(sent.get(before)).toEqual([ada]);
+    // Nothing more is shown under the old id; the server refuses what is said about it.
+    expect(sent.get(before)).toEqual([ada, {}, null]);
   });
 
   test('moves once for several refusals of the same id', () => {
@@ -129,10 +130,20 @@ describe('keepOwnAwarenessId', () => {
 
     expect(document.clientID).not.toBe(before);
     expect(awareness.clientID).toBe(document.clientID);
-    // Peers draw it once, under the new id: the old one was emptied, as a removal would not reach them.
+    // Peers draw it once, under the new id.
     expect(drawnByPeer()).toEqual(new Map([[awareness.clientID, ada]]));
-    expect(peer.getStates().get(before)).toEqual({});
+    expect(peer.getStates().has(before)).toBe(false);
     expect(awareness.getStates().has(before)).toBe(false);
+  });
+
+  test('empties the id it leaves before it is gone from it, as the server may still know the id from a former connection', () => {
+    const before = document.clientID;
+    document.clientID = before + 1;
+    document.getText('codemirror').insert(0, 'mine');
+
+    expect(awareness.clientID).toBe(before + 1);
+    expect(sent.get(before)).toEqual([ada, {}, null]);
+    expect(drawnByPeer()).toEqual(new Map([[awareness.clientID, ada]]));
   });
 
   test('is drawn once by peers however many times Yjs changes its id', () => {
