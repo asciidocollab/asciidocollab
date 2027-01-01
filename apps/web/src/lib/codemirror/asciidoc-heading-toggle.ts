@@ -3,6 +3,9 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { markedTitleAt } from '@asciidocollab/asciidoc-core';
 import { isVerbatimAt } from './asciidoc-verbatim';
 
+/** The markers in front of a title, with the space after them. */
+const HEADING_MARKERS = /^(={1,6}|#{1,6})[ \t]+/;
+
 /** The `=` count each heading node of the grammar stands for. */
 const MARKER_COUNT: Readonly<Record<string, number>> = {
   DocumentTitle: 1,
@@ -63,10 +66,64 @@ export function headingLevelAt(state: EditorState): number {
   return 0;
 }
 
+/** The blocks whose fences the grammar reads without a node of their own: comments, and `--` under `[source]`. */
+const UNMARKED_BLOCKS = new Set(['CommentBlock', 'CommentParagraph', 'VerbatimParagraph']);
+
+/** The fence of one of those blocks; a styled paragraph without a fence is in the same node. */
+const UNMARKED_FENCE_RE = /^(?:\/{4,}|--)$/;
+
+/**
+ * Whether a line opens or closes a delimited block, with or without blanks at its end, as Asciidoctor reads it.
+ *
+ * @param state - Editor state asked.
+ * @param line - The line looked at.
+ * @returns `true` when other text on the line would break the block.
+ */
+function isBlockFence(state: EditorState, line: Line): boolean {
+  const tree = ensureSyntaxTree(state, line.to) ?? syntaxTree(state);
+  for (let node = tree.resolveInner(line.from, 1); node.parent !== null; node = node.parent) {
+    if (node.name.endsWith('Fence')) return true;
+    if (!UNMARKED_BLOCKS.has(node.name)) continue;
+    const opening = state.doc.lineAt(node.from).text.trimEnd();
+    return UNMARKED_FENCE_RE.test(opening) && line.text.trimEnd() === opening;
+  }
+  return false;
+}
+
+/** The fewest `=` that open or close an example block when a line holds nothing else. */
+const SHORTEST_FENCE = 4;
+
+/** Stands for the title of a heading that has none yet, where its markers alone would open an example block. */
+const TITLE_PLACEHOLDER = 'Section title';
+
+/** Writes the markers of a heading at another level, or takes them away when it is at `level`. */
+function changeMarkers(line: Line, written: RegExpExecArray, level: number): ChangeSpec[] {
+  const current = written[1].length;
+  const removes = current === level;
+  const marker = removes ? '' : '='.repeat(level);
+  const change: ChangeSpec[] = [{ from: line.from, to: line.from + (removes ? written[0].length : current), insert: marker }];
+  // A marker repeated after the title (`== Title ==`) follows the one in front.
+  const title = markedTitleAt(line.text);
+  const titleEnd = title === null ? line.to : line.from + written[0].length + title.length;
+  if (titleEnd < line.from + line.text.trimEnd().length) change.push({ from: titleEnd, to: line.to, insert: removes ? '' : ` ${marker}` });
+  return change;
+}
+
+/** Writes a heading with a title that stands selected, in place of a line that has none. */
+function writePlaceholder(line: Line, marker: string): TransactionSpec {
+  const title = line.from + marker.length + 1;
+  return {
+    changes: { from: line.from, to: line.to, insert: `${marker} ${TITLE_PLACEHOLDER}` },
+    selection: { anchor: title, head: title + TITLE_PLACEHOLDER.length },
+    userEvent: 'input',
+  };
+}
+
 /**
  * The change that sets the main cursor line's heading to `level` markers: a heading at another level has its markers
  * replaced, a heading at `level` loses its markers and their spaces, and any other line gets `level` markers and a
- * space in front.
+ * space in front. The fence of a block (`====`, `----`, `|===`) stays as it is. Markers that would open an example block
+ * without a title get one, selected for the author to type over.
  *
  * @param state - Editor state the change applies to.
  * @param level - Number of `=` markers chosen (1 for the document title).
@@ -93,22 +150,15 @@ export function setHeadingLevel(state: EditorState, level: number): TransactionS
       userEvent: same ? 'delete' : 'input',
     };
   }
+  if (isBlockFence(state, line)) return {};
   // The markers written on the line decide, not the grammar: markers with no title yet, or on a line a paragraph
   // absorbs, are no heading to it, but choosing a level must still replace or remove them rather than add more. A space
-  // must follow (Markdown's `#` markers count as `=` ones): `====` alone is an example block delimiter. Verbatim text is never a heading.
-  const written = isVerbatimAt(state, line.from) ? null : /^(={1,6}|#{1,6})[ \t]+/.exec(line.text);
+  // must follow (Markdown's `#` markers count as `=` ones). Verbatim text is never a heading.
+  const written = isVerbatimAt(state, line.from) ? null : HEADING_MARKERS.exec(line.text);
   const current = written === null ? 0 : written[1].length;
-  const change: ChangeSpec[] = [];
-  if (written === null) change.push({ from: line.from, insert: `${marker} ` });
-  else {
-    const removes = current === level;
-    change.push({ from: line.from, to: line.from + (removes ? written[0].length : current), insert: removes ? '' : marker });
-    // A marker repeated after the title (`== Title ==`) follows the one in front.
-    const title = markedTitleAt(line.text);
-    const titleEnd = title === null ? line.to : line.from + written[0].length + title.length;
-    if (titleEnd < line.from + line.text.trimEnd().length) change.push({ from: titleEnd, to: line.to, insert: removes ? '' : ` ${marker}` });
-  }
-  const changes = state.changes(change);
+  const hasTitle = line.text.slice(written?.[0].length ?? 0).trim() !== '';
+  if (!hasTitle && level >= SHORTEST_FENCE && current !== level) return writePlaceholder(line, marker);
+  const changes = state.changes(written === null ? { from: line.from, insert: `${marker} ` } : changeMarkers(line, written, level));
   // A cursor at the start of the line moves past an inserted marker, so what is typed next is the title.
   const { anchor, head } = state.selection.main;
   return {

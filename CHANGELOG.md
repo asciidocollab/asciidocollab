@@ -158,3 +158,5 @@ The preview differs from that of an older source build:
   export names them. So does the dialog that renames a symbol.
 - *Next* and *Previous* in the Review tab pass over a suggestion that is just being accepted or rejected, and go on to
   the next file when the one they opened has nothing left.
+- The Heading buttons leave the lines that open and close a block (`====`, `----`, `|===`) as they are. *Heading 4* and
+  *Heading 5* on an empty line write a title to type over, because `====` alone opens an example block.
