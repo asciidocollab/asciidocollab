@@ -8,11 +8,23 @@ type RenamedNames = Pick<RenameSymbolInput, 'symbolKind' | 'oldName' | 'newName'
 
 const storageKey = (userId: string, projectId: string): string => `asciidocollab:stopped-renames:${userId}:${projectId}`;
 
-/** Ends the question whose answer decides between going on with a stopped rename and leaving two symbols alone. */
-const CONTINUE_QUESTION = 'An earlier rename of these names stopped before it reached every file. Go on with it? The two names become one.';
+/** Asks whether to go on with a stopped rename, or with taking it back. */
+const continueQuestion = ({ oldName, newName }: RenamedNames): string =>
+  `An earlier rename stopped halfway: some files use "${newName}", others "${oldName}". If "${newName}" is also the name of ` +
+  `something else, you will not be able to tell the two apart. Change "${oldName}" to "${newName}" in the remaining files?`;
 
 /** The server's advice to those who can not go on with a stopped rename. */
 const BY_HAND = ' If an earlier try of this rename has stopped halfway, change the places that are left by hand.';
+
+/**
+ * What the server has against going on, to be read before the question. That the new name exists already is left out where
+ * the stopped rename alone can be why. An author who has retyped the definition is told: the server expects that one, so
+ * there is another.
+ */
+function reasonBefore({ definitionAlreadyRenamed = false }: RenameSymbolInput, refusal: string): string {
+  if (!definitionAlreadyRenamed && refusal.includes('with that name already exists')) return '';
+  return `${refusal.replace(BY_HAND, '').replace(/\.?$/, '.')} `;
+}
 
 /**
  * Whether two requests rename the same symbol from and to the same names.
@@ -72,7 +84,7 @@ export function continuingStoppedRenames(renameSymbol: RenameSymbol, userId: str
     const place = storageKey(userId, projectId);
     const others = () => readStopped(place).filter((begun) => !goesOnWith(begun, input));
     const { confirmed, ...request } = input;
-    const isConfirmed = confirmed?.endsWith(CONTINUE_QUESTION) ?? false;
+    const isConfirmed = confirmed?.endsWith(continueQuestion(input)) ?? false;
     const isContinued = isConfirmed || input.continues !== undefined;
     try {
       const result = await renameSymbol(projectId, isConfirmed ? { ...request, continues: 'repeat' } : input);
@@ -83,7 +95,7 @@ export function continuingStoppedRenames(renameSymbol: RenameSymbol, userId: str
       const { symbolKind, oldName, newName } = input;
       const isKnown = readStopped(place).some((begun) => goesOnWith(begun, input));
       if (isKnown && !isContinued && isRenameRefused(error)) {
-        return { rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: `${error.message.replace(BY_HAND, '')} ${CONTINUE_QUESTION}` };
+        return { rewrittenFiles: 0, updatedReferences: 0, warnings: [], question: `${reasonBefore(input, error.message)}${continueQuestion(input)}` };
       }
       if (isRenameInterrupted(error)) writeStopped(place, [...others(), { symbolKind, oldName, newName }]);
       throw error;

@@ -346,7 +346,7 @@ describe('EditorSymbolRefactor', () => {
       await (what === 'the page was reloaded' ? reload() : reopen());
       await renameAgain();
       expect(renameSymbol).toHaveBeenLastCalledWith('p1', NAMES);
-      expect(screen.getByRole('status')).toHaveTextContent('stopped before it reached every file. Go on with it?');
+      expect(screen.getByRole('status')).toHaveTextContent('An earlier rename stopped halfway');
       await press('Rename anyway');
       expect(renameSymbol).toHaveBeenLastCalledWith('p1', { ...NAMES, continues: 'repeat' });
       expect(screen.getByText(/Renamed across 1 file/)).toBeInTheDocument();

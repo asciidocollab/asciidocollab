@@ -36,26 +36,36 @@ beforeEach(() => sessionStorage.clear());
 
 describe('a rename that stopped at a file', () => {
   test.each([
-    ['repeated', WEB],
-    ['taken back', BACK],
-  ])('can be %s after the page was reloaded, once the user says so', async (_how, input) => {
+    ['repeated', WEB, 'some files use "online", others "web". If "online" is also the name of something else, you will not be able to tell the two apart. Change "web" to "online"'],
+    ['taken back', BACK, 'some files use "web", others "online". If "web" is also the name of something else, you will not be able to tell the two apart. Change "online" to "web"'],
+  ])('can be %s after the page was reloaded, once the user says so', async (_how, input, text) => {
     await stopEarlier(WEB);
     const { sent, rename } = page([REFUSED, DONE]);
     const question = await questionAfterRefusal(rename, input);
-    expect(question).toContain(REFUSED.message);
-    expect(question).toContain('stopped before it reached every file');
+    expect(question).toBe(`An earlier rename stopped halfway: ${text} in the remaining files?`);
     await expect(rename('p1', { ...input, confirmed: question })).resolves.toBe(DONE);
     expect(sent.mock.calls).toEqual([['p1', input], ['p1', { ...input, continues: 'repeat' }]]);
   });
 
-  test('is not asked about with the advice to finish it by hand, which the server gives to those who can not go on', async () => {
+  test('is asked about with any other reason of the server, but not with its advice to finish by hand', async () => {
+    const reason = 'Cannot rename "web" to "online": "online" is used already, and book.adoc, line 12, would change.';
     const byHand = ' If an earlier try of this rename has stopped halfway, change the places that are left by hand.';
-    const refused = Object.assign(new Error(`${REFUSED.message}${byHand}`), { code: 'INVALID_SYMBOL_RENAME' });
+    const refused = Object.assign(new Error(`${reason}${byHand}`), { code: 'INVALID_SYMBOL_RENAME' });
     await expect(page([refused]).rename('p1', WEB)).rejects.toThrow(byHand);
     await stopEarlier(WEB);
-    await expect(questionAfterRefusal(page([refused]).rename, WEB)).resolves.toBe(
-      `${REFUSED.message} An earlier rename of these names stopped before it reached every file. Go on with it? The two names become one.`,
-    );
+    const { sent, rename } = page([refused, DONE]);
+    const question = await questionAfterRefusal(rename, WEB);
+    expect(question).toMatch(`${reason} An earlier rename stopped halfway: `);
+    await rename('p1', { ...WEB, confirmed: question });
+    expect(sent).toHaveBeenLastCalledWith('p1', { ...WEB, continues: 'repeat' });
+  });
+
+  test('is asked about with the warning that the name exists already, where the author has renamed the definition and it is there twice', async () => {
+    const retyped: RenameSymbolInput = { ...INTRO, definitionAlreadyRenamed: true };
+    const exists = 'Cannot rename to "overview": an anchor with that name already exists';
+    const refused = Object.assign(new Error(exists), { code: 'INVALID_SYMBOL_RENAME' });
+    await stopEarlier(retyped);
+    await expect(questionAfterRefusal(page([refused]).rename, retyped)).resolves.toMatch(`${exists}. An earlier rename stopped halfway: `);
   });
 
   test.each<[string, RenameSymbolInput, (RenameSymbolResult | Error)[]]>([
