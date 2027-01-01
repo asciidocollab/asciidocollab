@@ -246,6 +246,11 @@ describe('an AsciiDoc cell', () => {
     ] as const) expect([text, read(text).shownAttributes.get('n')]).toEqual([text, expected]);
   });
 
+  it('counts on through cells in cells', () => {
+    const files = { 'a.adoc': '{counter:n}\n\n!===\na!include::b.adoc[]\n!===', 'b.adoc': '{counter:n}\n\n!===\na!include::c.adoc[]\n!===', 'c.adoc': '{counter:n}\n\n* {counter:n}' };
+    expect(read(`{counter:n}\n\n${table('a|include::a.adoc[]')}\n\n{counter:n}`, { files }).shownAttributes.get('n')).toBe('5');
+  });
+
   it('counts in any list', () => {
     expect(read(`a:: b\n+\n${table('a|{counter:n}')}\n\nx`).shownAttributes.get('n')).toBe('1');
     expect(read(`* b\n+\n${table('a|{counter:n}')}\n\nx`).shownAttributes.get('n')).toBe('1');
