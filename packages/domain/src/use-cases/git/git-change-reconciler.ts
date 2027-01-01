@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { restoreLineEndings, withUnixLineEndings } from '@asciidocollab/asciidoc-core';
+import { asFileText, editableText } from '../../text/file-text';
 import { FileNode } from '../../entities/file-node';
 import { Document } from '../../entities/document';
 import { Asset } from '../../entities/asset';
@@ -919,8 +919,8 @@ export class GitChangeReconciler {
       const live = await this.collaborativeContentReader.readContent(projectId, document.yjsStateId);
       if (!live.success) return { success: false, error: new GitCommandFailedError(live.error.message) };
       const original = base.toString('utf8');
-      if (live.value !== null && withUnixLineEndings(live.value) !== withUnixLineEndings(original)) {
-        await this.fileStore.write(projectId, node.path, Buffer.from(restoreLineEndings(live.value, original), 'utf8'));
+      if (live.value !== null && editableText(live.value) !== editableText(original)) {
+        await this.fileStore.write(projectId, node.path, Buffer.from(asFileText(live.value, original), 'utf8'));
         drift.push({
           path: gitPath,
           kind: 'removal_skipped_edited_since',

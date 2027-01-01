@@ -8,6 +8,7 @@ import { InMemoryDocumentRepository } from '../../ports/file-tree/in-memory-docu
 import { InMemoryProjectFileStore } from '../../ports/storage/in-memory-project-file-store';
 import { InMemoryCollaborativeContentEditor } from '../../ports/storage/in-memory-collaborative-content-editor';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
+import { editableText } from '../../../src/text/file-text';
 import { Project } from '../../../src/entities/project';
 import { ProjectMember } from '../../../src/entities/project-member';
 import { FileNode } from '../../../src/entities/file-node';
@@ -80,7 +81,7 @@ export async function projectWith(files: Record<string, string>, { hasMain = tru
         .execute(actorId, projectId, { symbolKind: 'anchor', oldName, newName, ...more }),
     usages: async (name: string) => {
       const found = await new FindReferencesUseCase(members, nodes, store, documents, editor, logger, projects).execute(actorId, projectId, name, 'anchor');
-      return found.success ? found.value.usages.map(({ path, kind, range }) => `${path} ${kind} ${files[path].slice(range.from, range.to)}`) : [];
+      return found.success ? found.value.usages.map(({ path, kind, range }) => `${path} ${kind} ${editableText(files[path]).slice(range.from, range.to)}`) : [];
     },
     move: async (from: string, to: string) => {
       const id = FileNodeId.create(idOf(1, names.indexOf(from)));

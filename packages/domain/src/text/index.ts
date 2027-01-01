@@ -19,5 +19,6 @@ export { changedPlaces, CHANGED_PLACES_MAX, linesChanged, linesClaimed, type Cha
 export { composeEdits } from './compose-edits';
 export { composeJournaledEdits, textBefore, type JournaledEdit } from './journaled-edit';
 export { changedRegions, TextPlaces } from './text-anchor';
-export { textVersion } from './text-version';
+export { asFileText, BYTE_ORDER_MARK, editableText, type FileForm } from './file-text';
+export { fileTextVersion, textVersion } from './text-version';
 export { STAMP_SETTLES_AFTER_MS, tokenOfReadText, tokenOfStamps } from './text-token';

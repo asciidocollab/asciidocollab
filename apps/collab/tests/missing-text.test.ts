@@ -102,7 +102,7 @@ describe('an edit of an assistant whose file another holds', () => {
   const edit = () => new YjsLiveDocumentGateway(server.hocuspocus, fixture.yjsStateStore, fixture.fileNodeRepository, fixture.persistence)
     .transactAt(key(), AGENT, { id: fixture.fileNodeId, path: PATH }, new Date(Date.now() + DEADLINE_MS), () => 'done');
 
-  it.each([['opened before', true], ['never opened', false]])('is refused after its one wait, within its deadline, in a document that was %s', async (_when, isSaved) => {
+  it.each([['opened before', true], ['never opened', false]])('is refused after one wait, in a document that was %s', async (_when, isSaved) => {
     if (isSaved) await editInSession(server, fixture.roomName, (text) => text.insert(0, 'text'));
     holdFile();
     // An answer that waited for the write-back as well would not come, as the file is not let go.

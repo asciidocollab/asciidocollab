@@ -50,6 +50,9 @@ nothing about are kept in `.deleted-projects` in the project storage.
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.
 
+A file that starts with a byte order mark, as some Windows programs write, works like any other: its first line can be a
+title, an attribute or an include that is found, shown and renamed. The mark stays in the file and is not in the editor.
+
 The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;

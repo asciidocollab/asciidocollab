@@ -234,6 +234,19 @@ describe('ReplaceProjectContentUseCase', () => {
     expect(stored?.toString('utf8')).toBe('one\r\ntwo\r\nand a half\r\nthree\r\n');
   });
 
+  it('finds the start of a file behind its byte order mark, and keeps the mark', async () => {
+    const path = FilePath.create('/dormant.adoc');
+    await fileStore.write(projectId, path, Buffer.from('\uFEFFone\ntwo\n'));
+    const result = await useCase.execute(editorId, projectId, input({
+      query: { text: '^one', mode: 'regex', caseSensitive: true, wholeWord: false },
+      replacement: 'first',
+      files: [{ fileNodeId: dormantFileId, selections: [{ ordinal: 0, expectedText: 'one' }] }],
+    }));
+    expect(result.success && result.value.replacedCount).toBe(1);
+    const stored = await fileStore.read(projectId, path);
+    expect(stored?.toString('utf8')).toBe('\uFEFFfirst\ntwo\n');
+  });
+
   it('replaces in the file it was asked to, not in the one that took its path meanwhile', async () => {
     const other = FileNodeId.create('ff0e8400-e29b-41d4-a716-44665544000b');
     const fileAt = (id: FileNodeId, name: string) =>

@@ -1,4 +1,4 @@
-import { withUnixLineEndings } from '@asciidocollab/asciidoc-core';
+import { editableText } from '../../text/file-text';
 import type { FileNode } from '../../entities/file-node';
 import type { DocumentRepository } from '../../ports/file-tree/document.repository';
 import type { CollaborativeReadError } from '../../ports/storage/collaborative-document-service';
@@ -81,6 +81,7 @@ export class ProjectTexts {
     if (bytes === null) return { kind: 'none' };
     const { token: after } = await look();
     const token = tokenOfReadText(before, after);
-    return projectFileKind(path.value, bytes) === 'asset' ? { kind: 'unreadable', token } : { kind: 'text', token, content: withUnixLineEndings(bytes.toString('utf8')) };
+    if (projectFileKind(path.value, bytes) === 'asset') return { kind: 'unreadable', token };
+    return { kind: 'text', token, content: editableText(bytes.toString('utf8')) };
   }
 }

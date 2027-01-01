@@ -1244,6 +1244,16 @@ describe('GitChangeReconciler', () => {
       expect(onDisk?.toString('utf8')).toBe(`one\r\ntwo\n${typed}`);
     });
 
+    it('does not take a byte order mark for something typed', async () => {
+      const h = await makeHarness();
+      const { document, node } = await seedDocument(h, 'intro.adoc', '\uFEFFold\n');
+      h.writer.typeAtEnd(PROJECT_ID, document.yjsStateId, 'old\n', '');
+
+      await h.reconciler.apply(PROJECT_ID, [{ type: 'removed', path: 'intro.adoc', base: Buffer.from('\uFEFFold\n') }]);
+
+      expect(await h.fileNodeRepo.findById(node.id)).toBeNull();
+    });
+
     it('removes nothing when it can not be seen whether there is any', async () => {
       const h = await makeHarness();
       const { node } = await seedDocument(h, 'intro.adoc', 'old\n');

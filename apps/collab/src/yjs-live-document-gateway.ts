@@ -18,6 +18,7 @@ import type {
 } from '@asciidocollab/domain';
 import { offsetOfPosition, resolveAnchorRange } from './anchor-positions.js';
 import type { FileTexts } from './apply-edits.js';
+import { dropByteOrderMark } from './file-digest.js';
 import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
 
 const defaultLogger = pino({ redact: [...COLLAB_LOG_REDACT_PATHS] });
@@ -165,7 +166,10 @@ export class YjsLiveDocumentGateway implements LiveDocumentGateway {
         try {
           Y.applyUpdate(saved, state);
           // A file saved since the state last saw it is newer; loading the room takes it in.
-          if (this.files === undefined || (await this.files.matchesFile(name, saved))) return work(new YjsLiveText(saved, false));
+          if (this.files === undefined || (await this.files.matchesFile(name, saved))) {
+            dropByteOrderMark(saved);
+            return work(new YjsLiveText(saved, false));
+          }
         } finally {
           saved.destroy();
         }

@@ -6,6 +6,7 @@ import {
   YjsStateId,
   computeMatches,
   selectSpans,
+  editableText,
   withUnixLineEndings,
   type YjsStateStore,
   type RegexEngine,
@@ -16,7 +17,7 @@ import {
 import { CollaborativeDocumentUnavailableError, carryOver, holdsChange, moveEdits, textVersion } from '@asciidocollab/domain';
 import type { VersionedEditsOutcome, VersionedTextEdits } from '@asciidocollab/domain';
 import { rememberFileBytes } from './file-digest.js';
-import { rememberLineEnding } from './line-endings.js';
+import { rememberFileForm } from './line-endings.js';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 
 /**
@@ -313,8 +314,8 @@ export async function replaceDocumentContent(
   request: ApplyFullContentRequest,
   heldWritebacks?: HeldWritebacks,
 ): Promise<FullContentOutcome> {
-  const content = withUnixLineEndings(request.content);
-  const base = request.base === undefined ? undefined : withUnixLineEndings(request.base);
+  const content = editableText(request.content);
+  const base = request.base === undefined ? undefined : editableText(request.base);
   const roomName = `${request.projectId}/${request.yjsStateId}`;
   // Nobody has typed into a room that is closed and has nothing waiting for git. If it differs from the
   // base all the same, its stored state is older than the file, and that is not an edit to keep.
@@ -337,7 +338,7 @@ export async function replaceDocumentContent(
         refused.version = textVersion(live);
         return;
       }
-      rememberLineEnding(document, request.content);
+      rememberFileForm(document, request.content);
       if (inFile !== null) rememberFileBytes(document, inFile);
       if (base === undefined || !mayHoldEdits) {
         replaceTextMinimalDiff(text, content);

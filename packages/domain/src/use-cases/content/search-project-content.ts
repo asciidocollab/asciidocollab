@@ -1,4 +1,4 @@
-import { withUnixLineEndings } from '@asciidocollab/asciidoc-core';
+import { editableText } from '../../text/file-text';
 import { UserId } from '../../value-objects/ids/user-id';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { FileNodeId } from '../../value-objects/ids/file-node-id';
@@ -295,7 +295,7 @@ export class SearchProjectContentUseCase {
       const live = await this.collaborativeContentReader.readContent(projectId, document.yjsStateId);
       if (live.success && live.value !== null) {
         // Live rooms hold collaborative text, so no binary sniff is needed.
-        return Buffer.byteLength(live.value, 'utf8') > maxFileBytes ? SKIPPED : withUnixLineEndings(live.value);
+        return Buffer.byteLength(live.value, 'utf8') > maxFileBytes ? SKIPPED : editableText(live.value);
       }
       if (!live.success) {
         this.logger?.warn('Live content read failed during search; falling back to file store', {
@@ -308,6 +308,6 @@ export class SearchProjectContentUseCase {
     if (!buffer) return null;
     if (buffer.byteLength > maxFileBytes) return SKIPPED;
     if (!isSearchableTextFile(buffer.subarray(0, TEXT_SNIFF_BYTES))) return SKIPPED;
-    return withUnixLineEndings(buffer.toString('utf8'));
+    return editableText(buffer.toString('utf8'));
   }
 }

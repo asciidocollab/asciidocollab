@@ -200,9 +200,10 @@ function fakeHocuspocus(initial = 'a', loadedRooms: Map<string, Y.Doc> = new Map
       text = text.slice(0, index) + value + text.slice(index);
     },
   };
+  const properties = new Y.Doc();
   const connection = {
-    transact: async (function_: (document: { getText: () => typeof ytext }) => void) =>
-      function_({ getText: () => ytext }),
+    transact: async (function_: (document: { getText: () => typeof ytext; getMap: Y.Doc['getMap'] }) => void) =>
+      function_({ getText: () => ytext, getMap: (name) => properties.getMap(name) }),
     disconnect: async () => {},
   };
   return { openDirectConnection: jest.fn().mockResolvedValue(connection), documents: loadedRooms } as never;

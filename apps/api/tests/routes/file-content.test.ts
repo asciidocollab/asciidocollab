@@ -28,7 +28,7 @@ const CONTENT_ID = '660e8400-e29b-41d4-a716-446655440004';
 const DOC_ID = '770e8400-e29b-41d4-a716-446655440005';
 const YJS_STATE_ID = '880e8400-e29b-41d4-a716-446655440006';
 
-function buildTestServer(options: { contentId?: string; activeSession?: boolean; role?: 'viewer' | 'editor' | 'owner' } = {}) {
+function buildTestServer(options: { contentId?: string; activeSession?: boolean; role?: 'viewer' | 'editor' | 'owner'; stored?: string } = {}) {
   const app = Fastify();
   decorateApp(app, 'repos', {
     ...gitActivity(),
@@ -56,7 +56,7 @@ function buildTestServer(options: { contentId?: string; activeSession?: boolean;
   });
   decorateApp(app, 'stores', {
     fileStore: {
-      read: jest.fn().mockResolvedValue(Buffer.from('= Hello')),
+      read: jest.fn().mockResolvedValue(Buffer.from(options.stored ?? '= Hello')),
       write: jest.fn().mockResolvedValue(undefined),
     },
     collaborativeContentEditor: { saveContent: jest.fn().mockResolvedValue({ success: true, value: undefined }) },
@@ -105,6 +105,19 @@ describe('the version of a text document, which a save is made against', () => {
     const response = await app.inject({ method: 'GET', url });
     expect(response.statusCode).toBe(200);
     expect(response.headers['text-version']).toBe(textVersion('= Hello'));
+  });
+
+  test('is that of the text without the byte order mark, which a browser does not show', async () => {
+    const app = buildTestServer({ stored: '\uFEFF= Hello' });
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.headers['text-version']).toBe(textVersion('= Hello'));
+  });
+
+  test('is not given for content that is no text', async () => {
+    const app = buildTestServer({ stored: 'a\u0000b' });
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['text-version']).toBeUndefined();
   });
 
   test('goes to the collaboration server with the save, and the saved text\'s version comes back', async () => {

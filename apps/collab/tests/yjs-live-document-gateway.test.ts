@@ -12,7 +12,7 @@ import { offsetOfPosition } from '../src/anchor-positions';
 import { LIVE_ATTRIBUTION_CONTEXT_KEY, YjsLiveDocumentGateway, roomNameOf } from '../src/yjs-live-document-gateway';
 
 /** A collab server whose saved states live in a map, with the gateway over it. */
-function gatewayWorld(fileNodes = fileStays(), logger = { error: jest.fn() }) {
+function gatewayWorld(fileNodes = fileStays(), logger?: { error: jest.Mock }) {
   const states = new Map<string, Uint8Array>();
   const loads: string[] = [];
   const origins: unknown[] = [];

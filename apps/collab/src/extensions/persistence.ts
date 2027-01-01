@@ -10,13 +10,13 @@ import {
   FilePath,
   ProjectId,
   YjsStateId,
-  restoreLineEndings,
+  asFileText,
 } from '@asciidocollab/domain';
 import { DatabaseContentionError } from '@asciidocollab/infrastructure';
 import type { FileTexts, HeldWritebacks } from '../apply-edits.js';
-import { SAVED_BY_CALLER, fileMovedOn, knowsItsFile, rememberFileBytes, syncedText } from '../file-digest.js';
+import { SAVED_BY_CALLER, dropByteOrderMark, fileMovedOn, knowsItsFile, rememberFileBytes, syncedText } from '../file-digest.js';
 import { takeInFile, type FileTakeIn } from '../file-take-in.js';
-import { rememberedLineEnding, seedFromFile } from '../line-endings.js';
+import { rememberedFileForm, seedFromFile } from '../line-endings.js';
 import { parseRoomName } from '../server.js';
 import { isPresenceRoom, COLLAB_TEXT_MISSING, COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 
@@ -307,7 +307,9 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
   }
 
   /**
-   * Loads the saved state of a document, or makes one of its file when it is opened for the first time.
+   * Loads the saved state of a document, or makes one of its file when it is opened for the first time. A byte order
+   * mark that an earlier version saved in the text goes before anybody reads it, as it does where a closed document is
+   * read, so that both give the same text for the same version.
    *
    * @throws {Error} When the document is deleted, as nothing that is typed into it would be saved; or when neither its
    *   state nor its file is there. That is never an empty document, which has a file: its text may come back, and what
@@ -321,6 +323,7 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     const saved = await this.savedText(projectId, yjsStateId);
     if (saved.state) {
       Y.applyUpdate(document, saved.state);
+      dropByteOrderMark(document);
       // Notes what the loaded text has in common with its file while it is plain to see, before anyone types.
       syncedText(document);
       const inFile = await this.fileTheDocumentHasToTakeIn(documentName, projectId, yjsStateId, document);
@@ -409,6 +412,7 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
    * @param inFile - What its file holds, or null when there is none or git is at work.
    */
   takeInAsOnLoad(documentName: string, copy: Y.Doc, inFile: Buffer | null): void {
+    dropByteOrderMark(copy);
     if (inFile === null || this.held.has(documentName)) return;
     const written = this.writtenFromSavedState.get(documentName);
     if (written !== undefined) rememberFileBytes(copy, written);
@@ -528,10 +532,10 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     return this.textOver(inFile || null, document);
   }
 
-  /** The document's text with the line endings of the file it goes over. */
+  /** The document's text in the form of the file it goes over: with its line endings and its byte order mark. */
   private textOver(inFile: Buffer | null, document: Y.Doc): string {
     const text = document.getText(COLLAB_TEXT_NAME).toString();
-    return restoreLineEndings(text, inFile?.toString('utf8') ?? '', rememberedLineEnding(document));
+    return asFileText(text, inFile?.toString('utf8') ?? null, rememberedFileForm(document));
   }
 
   /**

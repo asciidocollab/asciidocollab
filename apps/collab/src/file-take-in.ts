@@ -1,9 +1,9 @@
 import type { LocalTransactionOrigin } from '@hocuspocus/server';
 import type * as Y from 'yjs';
-import { carryOver, findLineEdits, withUnixLineEndings, type TextEdit } from '@asciidocollab/domain';
+import { carryOver, editableText, findLineEdits, type TextEdit } from '@asciidocollab/domain';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 import { rememberFileBytes, syncedText } from './file-digest.js';
-import { rememberLineEnding } from './line-endings.js';
+import { rememberFileForm } from './line-endings.js';
 
 /**
  * How a file that moved on came into its document: by carrying its change over onto what the document
@@ -44,7 +44,7 @@ export function takeInFile(document: Y.Doc, inFile: Buffer, origin?: LocalTransa
   const text = document.getText(COLLAB_TEXT_NAME);
   const live = text.toString();
   const fileText = inFile.toString('utf8');
-  const target = withUnixLineEndings(fileText);
+  const target = editableText(fileText);
   const base = syncedText(document);
   const edits = base === null ? keepBoth(live, target) : carryOver(base, target, live);
   document.transact(() => {
@@ -52,7 +52,7 @@ export function takeInFile(document: Y.Doc, inFile: Buffer, origin?: LocalTransa
       if (to > from) text.delete(from, to - from);
       if (insert !== '') text.insert(from, insert);
     }
-    rememberLineEnding(document, fileText);
+    rememberFileForm(document, fileText);
     rememberFileBytes(document, inFile);
   }, origin);
   return base === null ? 'kept-both' : 'carried-over';

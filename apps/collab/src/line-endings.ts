@@ -1,10 +1,11 @@
 import type * as Y from 'yjs';
-import { usualLineEnding, withUnixLineEndings, type LineEnding } from '@asciidocollab/domain';
+import { BYTE_ORDER_MARK, editableText, usualLineEnding, type FileForm, type LineEnding } from '@asciidocollab/domain';
 import { COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 
 /** The Y.Map, next to the text, for what a document has to know about its file. */
 export const FILE_PROPERTIES = 'file';
 const LINE_ENDING = 'lineEnding';
+const HAS_BYTE_ORDER_MARK = 'byteOrderMark';
 
 /**
  * The line ending a document's file had when its text was last taken from it.
@@ -36,6 +37,30 @@ export function rememberLineEnding(document: Y.Doc, fileText: string): void {
 }
 
 /**
+ * What a document knows of the form of its file, which the text does not show. Like the line ending, a byte order mark is
+ * asked of the file first, and this is for a file that is gone.
+ *
+ * @param document - The shared document.
+ * @returns The form the file had when the text was last taken from it.
+ */
+export function rememberedFileForm(document: Y.Doc): FileForm {
+  const hasByteOrderMark = document.getMap(FILE_PROPERTIES).get(HAS_BYTE_ORDER_MARK) === true;
+  return { lineEnding: rememberedLineEnding(document), hasByteOrderMark };
+}
+
+/**
+ * Remembers the form of the file a text was taken from: its usual line ending, and whether it starts with a byte order mark.
+ *
+ * @param document - The shared document.
+ * @param fileText - The text as the file holds it.
+ */
+export function rememberFileForm(document: Y.Doc, fileText: string): void {
+  rememberLineEnding(document, fileText);
+  const isMarked = fileText.startsWith(BYTE_ORDER_MARK);
+  if (isMarked !== rememberedFileForm(document).hasByteOrderMark) document.getMap(FILE_PROPERTIES).set(HAS_BYTE_ORDER_MARK, isMarked);
+}
+
+/**
  * Puts the text of a file into a document that has none yet.
  *
  * @param document - The empty shared document.
@@ -43,7 +68,7 @@ export function rememberLineEnding(document: Y.Doc, fileText: string): void {
  */
 export function seedFromFile(document: Y.Doc, fileText: string): void {
   document.transact(() => {
-    document.getText(COLLAB_TEXT_NAME).insert(0, withUnixLineEndings(fileText));
-    rememberLineEnding(document, fileText);
+    document.getText(COLLAB_TEXT_NAME).insert(0, editableText(fileText));
+    rememberFileForm(document, fileText);
   });
 }

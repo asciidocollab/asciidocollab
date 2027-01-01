@@ -106,10 +106,12 @@ elsewhere. Load the room before the row is held, because loading queries the dat
 is a `CollaborativeDocumentUnavailableError` and answered with 503, which promises the API that nothing was changed.
 
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`
-in it shifts every offset behind it. Text that enters a document goes through `seedFromFile` or
-`withUnixLineEndings`, and text that leaves it for a file or the API through `PersistenceExtension.fileText`. That puts
-the file's endings back line by line from the file itself, and falls back on the usual one kept in the document's
-`file` map (`src/line-endings.ts`).
+in it shifts every offset behind it. The byte order mark a file may start with stays out as well. The text of a whole file
+enters a document through `seedFromFile` or `editableText`, a piece of text through `withUnixLineEndings`, and text that
+leaves it for a file or the API goes through `PersistenceExtension.fileText`. That puts the mark and the file's endings
+back from the file itself, and falls back on what the document's `file` map keeps of them (`src/line-endings.ts`). A state
+saved with the mark in its text loses it when it is loaded or read, before the journal observes it (`dropByteOrderMark`): a
+closed document and its open room give the same text for the same version.
 
 **Hocuspocus gaps we close; do not remove these without the tests in `apps/collab/tests/`:**
 

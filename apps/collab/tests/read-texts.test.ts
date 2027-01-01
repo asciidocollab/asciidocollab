@@ -3,6 +3,7 @@ import { FilePath, ProjectId, YjsStateId } from '@asciidocollab/domain';
 import type { LiveDocumentKey } from '@asciidocollab/domain';
 import { answerReadTexts, parseReadTextsBody, type TextNow } from '../src/read-texts';
 import { roomNameOf } from '../src/yjs-live-document-gateway';
+import { stateOfEarlierServer } from './helpers/state-of-earlier-server';
 import { textWorld } from './helpers/text-world';
 
 type World = Awaited<ReturnType<typeof textWorld>>;
@@ -70,6 +71,13 @@ describe('the text of a room that is not open', () => {
   it('is that of its file while it was never opened', async () => {
     const document = await world.add('/a.adoc', 'one\r\ntwo\r\n');
     expect(await isWhatALoadGives(document)).toBe('one\ntwo\n');
+  });
+
+  it.each(['on its own', 'after its file was saved some other way'])('has no byte order mark when an earlier server saved one with it, %s', async (how) => {
+    const document = await world.add('/a.adoc', '\uFEFFone\ntwo\n');
+    await world.states.save(document.projectId, document.yjsStateId, stateOfEarlierServer('\uFEFFone\ntwo\n'));
+    if (how !== 'on its own') await write('/a.adoc', '\uFEFFone\nTWO\n');
+    expect(await isWhatALoadGives(document)).toBe(how === 'on its own' ? 'one\ntwo\n' : 'one\nTWO\n');
   });
 
   it('is that of its saved state after somebody typed', async () => {

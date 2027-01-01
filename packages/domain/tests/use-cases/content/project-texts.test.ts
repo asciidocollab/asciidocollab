@@ -28,7 +28,7 @@ async function world() {
   const edited = fileOf(1, 'edited.adoc');
   const stored = fileOf(2, 'stored.adoc');
   await documents.save(new Document(DocumentId.create('550e8400-e29b-41d4-a716-446655440301'), edited.id, ContentId.create('550e8400-e29b-41d4-a716-446655440401'), STATE, MimeType.create('text/asciidoc')));
-  await fileStore.write(PROJECT, stored.path, Buffer.from('a\r\nb'));
+  await fileStore.write(PROJECT, stored.path, Buffer.from('\uFEFFa\r\nb'));
   const read = async (file: FileNode, have: string | null = null) => {
     const answer = await texts.read(PROJECT, [{ file, have }]);
     return answer.success ? answer.value.get(file.id.value) : answer.error.name;
