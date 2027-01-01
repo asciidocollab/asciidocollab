@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { API_BASE_URL } from '@/lib/api/base-url';
 import { listenToEventsWorker } from '@/lib/events-worker';
 import type {
+  AgentEditMarkedEventDto,
   AgentFileWriteEventDto,
   ContentChangedEventDto,
   FileTreeEventDto,
@@ -70,6 +71,12 @@ export interface ProjectEventHandlers {
    * @param event - The file write, ids only.
    */
   onAgentFileChanged?: (event: AgentFileWriteEventDto) => void;
+  /**
+   * The marks on text an agent changed can be read; an editor with the file open re-reads them.
+   *
+   * @param event - The marked file, by its id.
+   */
+  onAgentEditMarked?: (event: AgentEditMarkedEventDto) => void;
   /** The SSE connection dropped (fires on error and on each failed retry); the consumer should resync. */
   onReconnect?: () => void;
   /** The SSE connection was (re)established; content is live again. */
@@ -136,6 +143,10 @@ export function useFileTreeEvents(projectId: string | undefined, handlers: Proje
         }
         case 'agent-file-changed': {
           current.onAgentFileChanged?.(event);
+          break;
+        }
+        case 'agent-edit-marked': {
+          current.onAgentEditMarked?.(event);
           break;
         }
         case 'proposal-changed':

@@ -120,6 +120,7 @@ export class AuthorizeStreamEventUseCase {
       case 'agent-policy-changed':
       case 'agents-changed':
       case 'agent-file-changed':
+      case 'agent-edit-marked':
       case 'members-changed': {
         return null;
       }

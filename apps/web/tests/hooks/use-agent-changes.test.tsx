@@ -135,6 +135,21 @@ describe('useAgentChanges', () => {
     await waitFor(() => expect(result.current.map(({ id }) => id)).toEqual(['good']));
   });
 
+  it('shows a change whose mark was stored only after the new text was announced', async () => {
+    const doc = shared('One two three.');
+    const fetchMock = serve();
+    const { result } = run(doc);
+    await act(async () => eventHandlers.onContentChanged?.(CONTENT_CHANGED));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual([]);
+
+    const stored = serve(record(doc, 4, 7));
+    await act(async () => eventHandlers.onAgentEditMarked?.({ type: 'agent-edit-marked', fileNodeId: 'f2' }));
+    expect(stored).not.toHaveBeenCalled();
+    await act(async () => eventHandlers.onAgentEditMarked?.({ type: 'agent-edit-marked', fileNodeId: FILE }));
+    expect(result.current).toMatchObject([{ id: 'c1', from: 4, to: 7 }]);
+  });
+
   it('reads again when this file was saved, an agent moved on or the events were interrupted, not for another file', async () => {
     const doc = shared('One two three.');
     const fetchMock = serve();

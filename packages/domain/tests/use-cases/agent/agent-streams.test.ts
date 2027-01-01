@@ -386,4 +386,9 @@ describe('AuthorizeStreamEventUseCase', () => {
     const event = { type: 'agent-file-changed', change: 'deleted', fileNodeId: access.grant.id.value, grantId: access.grant.id.value, approved: false } as const;
     expect(await filter(authorizeEvent, access, event)).toBeNull();
   });
+
+  it('keeps the notice of a mark on changed text for the browsers', async () => {
+    const { authorizeEvent, access } = await eventWorld();
+    expect(await filter(authorizeEvent, access, { type: 'agent-edit-marked', fileNodeId: access.grant.id.value })).toBeNull();
+  });
 });

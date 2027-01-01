@@ -83,6 +83,15 @@ describe('useFileTreeEvents', () => {
     expect(onContentChanged).not.toHaveBeenCalled();
   });
 
+  it('routes the mark on an agent’s edit to onAgentEditMarked only', () => {
+    const onAgentEditMarked = jest.fn();
+    renderHook(() => useFileTreeEvents(projectId, { ...handlers, onAgentEditMarked }));
+    const event = { type: 'agent-edit-marked', fileNodeId: 'node-7' };
+    act(() => triggerMessage({ type: 'project-event', event }));
+    expect(onAgentEditMarked).toHaveBeenCalledWith(event);
+    expect(onContentChanged).not.toHaveBeenCalled();
+  });
+
   it('routes a content-changed event to onContentChanged only', () => {
     renderHook(() => useFileTreeEvents(projectId, handlers));
     const event = { type: 'content-changed', fileNodeId: 'node-7' };
