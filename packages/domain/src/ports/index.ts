@@ -155,7 +155,7 @@ export type { DocumentRepository } from './file-tree/document.repository';
 export type { AssetRepository } from './file-tree/asset.repository';
 
 // storage/
-export type { FilesSetAside, PlacedFile, ProjectFileStore, StagedFile } from './storage/project-file-store';
+export type { FilesSetAside, PlacedFile, ProjectFileStore, ProjectSetAside, StagedFile } from './storage/project-file-store';
 export type { YjsStateStore } from './storage/yjs-state-store';
 export type { FileStamp } from './storage/file-stamp';
 export type { CollaborativeTextReader, CurrentText } from './storage/collaborative-text-reader';

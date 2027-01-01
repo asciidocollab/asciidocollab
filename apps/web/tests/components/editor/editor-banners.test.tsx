@@ -153,6 +153,21 @@ describe('SessionRefusedNotice', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  test('a missing text is said to be missing, with what happens by itself and what can be done', () => {
+    render(<SessionRefusedNotice refusal="text-missing" operationKind={null} awaitsDecision={false} keepsTyping={false} />);
+    expect(shown()).toMatch(/The text of this file is not on the server at the moment/);
+    expect(shown()).toMatch(/keeps trying, and editing returns by itself/);
+    expect(shown()).toMatch(/ask an administrator to check the project storage/);
+    expect(shown()).toMatch(/deleted and created again/);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  test('a missing text that this page still has can be copied', () => {
+    render(<SessionRefusedNotice refusal="text-missing" operationKind={null} awaitsDecision={false} keepsTyping={false} getText={() => 'here'} />);
+    expect(shown()).toMatch(/Copy the text first/);
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+  });
+
   test('any other refusal says that it keeps trying', () => {
     render(<SessionRefusedNotice refusal="not-accepted" operationKind={null} awaitsDecision={false} keepsTyping={false} />);
     expect(shown()).toMatch(/not accepting/);

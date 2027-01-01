@@ -335,6 +335,20 @@ describe('useCollabDocument — an editing session the server turns away', () =>
     expect(getProvider().askAgain).toHaveBeenCalledTimes(2);
   });
 
+  test('says that the text is missing, and asks for it no faster than for any other refused session', () => {
+    const { view, getProvider } = setup();
+    const refuse = () => getProvider().emit('authenticationFailed', { reason: 'text_missing' });
+    act(refuse);
+    expect(view.result.current.refusal).toBe('text-missing');
+    for (const [asked, delay] of [2000, 5000, 10_000, 15_000, 15_000].entries()) {
+      act(() => { jest.advanceTimersByTime(delay - 1); });
+      expect(getProvider().askAgain).toHaveBeenCalledTimes(asked);
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(getProvider().askAgain).toHaveBeenCalledTimes(asked + 1);
+      act(refuse);
+    }
+  });
+
   test('asks at once when the git operation moves on', () => {
     const { view, getProvider } = setup();
     act(() => { view.rerender({ projectId: 'p1', yjsStateId: 'y1', enabled: true, retrySignal: 'op:RUNNING' }); });

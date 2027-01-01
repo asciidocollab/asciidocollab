@@ -192,8 +192,9 @@ export async function provisionDemoProject(deps: DemoProjectDeps): Promise<void>
 
     if (!existing || storedHash !== currentHash) {
       // Missing, or the bundled content has changed since it was last seeded.
-      // Tear down any stale copy (DB rows + file bytes + Yjs state) and rebuild.
-      if (existing) await resetDemoProject(deps, projectId);
+      // Tear down any stale copy (DB rows + file bytes + Yjs state) and rebuild. Its files can be there without
+      // the project, when a process ended in the middle of this.
+      await resetDemoProject(deps, projectId);
       await createDemoProject(deps, projectId);
       await deps.repos.systemSetting.set(DEMO_CONTENT_HASH_KEY, currentHash);
       deps.logger.info(

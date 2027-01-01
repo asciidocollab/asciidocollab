@@ -5,6 +5,7 @@ import { useUnsentState } from '@/hooks/use-unsent-text';
 import { useProjectPresence } from '@/hooks/use-project-presence';
 import { useCurrentUser } from '@/contexts/current-user-context';
 import { getDocumentContent } from '@/lib/api/file-content';
+import { MISSING_TEXT } from '@/components/editor/session-refused-notice';
 import { isDeletion } from '@/lib/collab/deleted-project';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 import type { CollabAuthRole } from '@asciidocollab/shared';
@@ -54,6 +55,13 @@ const SESSION_LOST_STATES: ReadonlySet<ConnectionState> = new Set(['reconnecting
 
 /** How long to wait before the saved text is read again after a failed attempt. */
 const CONTENT_RETRY_MS = 5000;
+
+/** Says why neither the document nor its saved text is shown. */
+function loadFailure(isGone: boolean, refusal: SessionRefusal | null): string {
+  if (isGone) return 'The text of this file could not be loaded.';
+  if (refusal === 'text-missing') return MISSING_TEXT;
+  return 'This file cannot be edited right now, and its text could not be loaded either. The page keeps trying.';
+}
 
 /**
  * Collaboration orchestration for the open file: the Yjs binding, mid-session role enforcement
@@ -181,10 +189,7 @@ export function useManagedCollab({
   // Presence can hear of the deletion before the editing session does.
   const sessionState = projectDeleted ? 'refused' : connectionState;
   const editorConnectionState = collabInfo ? sessionState : undefined;
-  const loadFailure = isGone
-    ? 'The text of this file could not be loaded.'
-    : 'This file cannot be edited right now, and its text could not be loaded either. The page keeps trying.';
-  const editorContentError = savedTextMissing && savedTextFailed ? loadFailure : null;
+  const editorContentError = savedTextMissing && savedTextFailed ? loadFailure(isGone, refusal) : null;
   const editorPending =
     (collabInfo != null && !showsSavedText && editorCollab === null) || (savedTextMissing && !savedTextFailed);
 

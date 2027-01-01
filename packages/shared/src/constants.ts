@@ -27,6 +27,12 @@ export const COLLAB_PROJECT_DELETED = 'project_deleted';
 export const COLLAB_FILE_DELETED = 'file_deleted';
 
 /**
+ * Reason the collaboration server gives for turning an editing session away because nothing of the document's text is
+ * in the storage. It may come back, so the browser goes on asking.
+ */
+export const COLLAB_TEXT_MISSING = 'text_missing';
+
+/**
  * Path of the internal content-changed notify endpoint (apps/api internal server). The collab server
  * POSTs here on a debounced live edit so the API can broadcast a content-changed event to the
  * project's SSE subscribers. Shared so the collab notifier and the API route reference one source.

@@ -18,7 +18,7 @@ import { SAVED_BY_CALLER, fileMovedOn, knowsItsFile, rememberFileBytes, syncedTe
 import { takeInFile, type FileTakeIn } from '../file-take-in.js';
 import { rememberedLineEnding, seedFromFile } from '../line-endings.js';
 import { parseRoomName } from '../server.js';
-import { isPresenceRoom, COLLAB_TEXT_NAME } from '@asciidocollab/shared';
+import { isPresenceRoom, COLLAB_TEXT_MISSING, COLLAB_TEXT_NAME } from '@asciidocollab/shared';
 
 // Hocuspocus delivers a `Y.Doc` (its `Document` extends `Y.Doc`) to the load/store hooks. A single
 // resolved yjs version guarantees this is the same Y instance, so a normal ESM import
@@ -60,6 +60,12 @@ const MISSING_FILE_WAIT_MS = 5000;
  */
 const WRITE_WAIT_MS = 2000;
 
+/**
+ * How long a load waits for a change of its document's place, in ms. A page that is refused asks again, and the API
+ * stops listening after five seconds, in which the change it asks for has to be made as well.
+ */
+const LOAD_WAIT_MS = 2000;
+
 /** How long a write of a file that waits already waits for the rename, in ms: it was given its time, and is tried again soon. */
 const NEXT_WRITE_WAIT_MS = 250;
 
@@ -73,6 +79,16 @@ const STATE_WAIT_MS = 250;
 const SAVED_DOCUMENT_GONE = 'The saved document has no file';
 
 const logger = pino();
+
+/** Refuses to open a document nobody can write to any more. */
+function deletedDocument({ value }: YjsStateId): Error {
+  return new Error(`The document ${value} is deleted`);
+}
+
+/** Refuses to open a document of which nothing is there, and has the page say so. */
+function missingText({ value }: YjsStateId): Error {
+  return Object.assign(new Error(`The text of the document ${value} is not in the storage`), { reason: COLLAB_TEXT_MISSING });
+}
 
 /** A room and the document behind it. */
 interface Room {
@@ -290,15 +306,21 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     logger.info({ projectId: projectId.value, yjsStateId: yjsStateId.value }, 'Removed what a write left of a document that is deleted or elsewhere');
   }
 
-  /** Loads existing Yjs state or bootstraps from file content on first open. */
+  /**
+   * Loads the saved state of a document, or makes one of its file when it is opened for the first time.
+   *
+   * @throws {Error} When the document is deleted, as nothing that is typed into it would be saved; or when neither its
+   *   state nor its file is there. That is never an empty document, which has a file: its text may come back, and what
+   *   somebody types into an empty one would go over it.
+   */
   async onLoadDocument({ documentName, document }: LoadPayload): Promise<void> {
     // Feature 024: a presence room has no backing document — nothing to load (and parseRoomName
     // would reject its `presence/<projectId>` name). Presence carries only awareness, no content.
     if (isPresenceRoom(documentName)) return;
     const { projectId, yjsStateId } = parseRoomName(documentName);
-    const state = await this.yjsStateStore.load(projectId, yjsStateId);
-    if (state) {
-      Y.applyUpdate(document, state);
+    const saved = await this.savedText(projectId, yjsStateId);
+    if (saved.state) {
+      Y.applyUpdate(document, saved.state);
       // Notes what the loaded text has in common with its file while it is plain to see, before anyone types.
       syncedText(document);
       const inFile = await this.fileTheDocumentHasToTakeIn(documentName, projectId, yjsStateId, document);
@@ -306,13 +328,30 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
       return;
     }
 
-    // In its place: during a rename nothing is at the path yet or any more, and an empty document would go over the file.
-    const content = await this.inPlace(yjsStateId, (filePath) => this.projectFileStore.read(projectId, filePath));
-    if (!content) return;
-
-    seedFromFile(document, content.toString('utf8'));
-    rememberFileBytes(document, content);
+    seedFromFile(document, saved.content.toString('utf8'));
+    rememberFileBytes(document, saved.content);
     await this.saveState(projectId, yjsStateId, document);
+  }
+
+  /**
+   * Finds what a document is loaded from: its saved state or else its file.
+   *
+   * @throws {Error} When the document is deleted or has neither, or when another holds its file for too long.
+   */
+  private async savedText(projectId: ProjectId, yjsStateId: YjsStateId): Promise<{ state: Buffer } | { state: null; content: Buffer }> {
+    const state = await this.yjsStateStore.load(projectId, yjsStateId);
+    if (state) return { state };
+    // In its place: during a rename or a deletion nothing is at the path yet or any more.
+    const look = async (filePath: FilePath) => {
+      const content = await this.projectFileStore.read(projectId, filePath);
+      // Both may have come back since the first look, and the state can hold more than the file.
+      return { content, state: await this.yjsStateStore.load(projectId, yjsStateId) };
+    };
+    const saved = await this.inPlace(yjsStateId, look, LOAD_WAIT_MS);
+    if (!saved) throw deletedDocument(yjsStateId);
+    if (saved.state) return { state: saved.state };
+    if (!saved.content) throw missingText(yjsStateId);
+    return { state: null, content: saved.content };
   }
 
   /**
@@ -343,6 +382,8 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
    * The file a saved state loaded into a room has to give way to: one saved some other way since the
    * state last saw it. Not while git is at work or a write waits for it: then the file lags behind the
    * document, and git's result reaches the document by its landing.
+   *
+   * @throws {Error} When the document is deleted.
    */
   private async fileTheDocumentHasToTakeIn(
     documentName: string,
@@ -350,10 +391,11 @@ export class PersistenceExtension implements HeldWritebacks, FileTexts {
     yjsStateId: YjsStateId,
     document: Y.Doc,
   ): Promise<Buffer | null> {
+    const filePath = await this.resolveFilePath(yjsStateId);
+    if (!filePath) throw deletedDocument(yjsStateId);
     if (this.held.has(documentName)) return null;
     this.rememberWriteFromSavedState(documentName, document);
-    const filePath = await this.resolveFilePath(yjsStateId);
-    const inFile = filePath && (await this.projectFileStore.read(projectId, filePath));
+    const inFile = await this.projectFileStore.read(projectId, filePath);
     if (!inFile || !fileMovedOn(document, inFile)) return null;
     return (await this.gitIsAtWorkIn(projectId)) ? null : inFile;
   }

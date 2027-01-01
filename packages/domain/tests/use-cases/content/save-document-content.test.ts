@@ -87,6 +87,16 @@ describe('SaveDocumentContentUseCase', () => {
     expect(result.success).toBe(true);
   });
 
+  it.each([
+    ['against no version', undefined],
+    ['against a version', textVersion('')],
+  ])('writes nothing %s while the text of the document is not on the disk', async (_what, baseVersion) => {
+    await fileStore.remove(projectId, filePath);
+    const result = await useCase.execute(actorId, projectId, fileNodeId, newContent, undefined, baseVersion);
+    expect(result.success).toBe(false);
+    expect(await fileStore.read(projectId, filePath)).toBeNull();
+  });
+
   it('subsequent read returns new content', async () => {
     await useCase.execute(actorId, projectId, fileNodeId, newContent);
     const stored = await fileStore.read(projectId, filePath);

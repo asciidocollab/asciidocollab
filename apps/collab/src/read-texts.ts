@@ -206,7 +206,10 @@ export class CurrentTexts implements TextReader {
       if (state === null) {
         // During a rename nothing is at the path yet or any more.
         const inPlace = inFile === null ? await fileNodes.whileInPlace(place.id, (path) => files.read(projectId, path), waitMs).catch(heldOrThrow) : null;
-        return inPlace === 'held' ? inPlace : { text: withUnixLineEndings((inFile ?? inPlace?.value)?.toString('utf8') ?? '') };
+        if (inPlace === 'held') return inPlace;
+        const content = inFile ?? inPlace?.value;
+        // Not an empty text: a new empty document has a file.
+        return content ? { text: withUnixLineEndings(content.toString('utf8')) } : 'unreadable';
       }
       const copy = new Y.Doc();
       try {

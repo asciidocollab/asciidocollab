@@ -225,7 +225,7 @@ describe('a text somebody types in while its file changes its place', () => {
           await typeDuring(file, async () => {
             expect(await project.removeAndDie(doomed, step)).toBe('');
             expect(await project.setAside()).toBe(setAside);
-            expect(await project.settle()).toEqual({ putBack: setAside, removed: 0 });
+            expect(await project.settle()).toEqual({ putBack: setAside, removed: 0, unsettled: 0 });
           });
         }
         await project.remove(folder);
@@ -237,7 +237,7 @@ describe('a text somebody types in while its file changes its place', () => {
       await typeDuring(file, async () => {
         expect(await project.removeAndDie(folder, 'before the deletion is saved')).toBe('');
         await new Promise((resolve) => setTimeout(resolve, 7000));
-        expect(await project.settle()).toEqual({ putBack: 1, removed: 0 });
+        expect(await project.settle()).toEqual({ putBack: 1, removed: 0, unsettled: 0 });
       });
       await project.remove(folder);
     });
@@ -250,7 +250,7 @@ describe('a text somebody types in while its file changes its place', () => {
           expect(await project.pathOf(doomed)).toBeNull();
           // A single file is gone at once.
           const isGone = doomed === file.id && step === 'while the files are removed';
-          expect(await project.settle()).toEqual({ putBack: 0, removed: isGone ? 0 : 1 });
+          expect(await project.settle()).toEqual({ putBack: 0, removed: isGone ? 0 : 1, unsettled: 0 });
           expect(await project.differences()).toEqual({ orphans: [], missing: [] });
           expect(await project.setAside()).toBe(0);
         }

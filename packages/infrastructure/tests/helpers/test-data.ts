@@ -156,7 +156,7 @@ export async function createTestReviewComment(prisma: PrismaClient, overrides: R
   });
 }
 
-export function createTestAuditLog(userId: UserId, overrides?: { id?: AuditLogId; projectId?: ProjectId | null; action?: string; resourceType?: string; resourceId?: string; timestamp?: Date; metadata?: Record<string, unknown> }): AuditLog {
+export function createTestAuditLog(userId: UserId | null, overrides?: { id?: AuditLogId; projectId?: ProjectId | null; action?: string; resourceType?: string; resourceId?: string; timestamp?: Date; metadata?: Record<string, unknown> }): AuditLog {
   return new AuditLog(
     overrides?.id ?? AuditLogId.create(randomUUID()),
     userId,

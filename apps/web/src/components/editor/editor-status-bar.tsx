@@ -1,5 +1,5 @@
 import type * as Y from 'yjs';
-import { useUnsentState } from '@/hooks/use-unsent-text';
+import { useIsKeptByServer, useUnsentState } from '@/hooks/use-unsent-text';
 
 /** Whether the collaboration server has everything typed: yes, on its way, or not while there is no connection. */
 type EditorSaveState = 'saved' | 'saving' | 'unsaved';
@@ -42,6 +42,7 @@ export function EditorStatusBar({
   const unsent = useUnsentState(document);
   const unsentState: EditorSaveState = unsent === 'sending' ? 'saving' : 'unsaved';
   const saveState = unsent === null ? 'saved' : unsentState;
+  const isKept = useIsKeptByServer(document);
   return (
     // A narrow editor puts whole items on a second line. No item breaks in the middle or is cut off.
     <div
@@ -59,7 +60,7 @@ export function EditorStatusBar({
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-x-3">
         {grammarStatus}
-        <span className={STATE_CLASSES[saveState]}>{STATE_LABELS[saveState]}</span>
+        {(isKept || unsent !== null) && <span className={STATE_CLASSES[saveState]}>{STATE_LABELS[saveState]}</span>}
       </div>
     </div>
   );

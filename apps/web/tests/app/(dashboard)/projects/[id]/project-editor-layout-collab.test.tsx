@@ -487,6 +487,37 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
   });
 });
 
+describe('ProjectEditorLayout — a file whose text is missing when it is opened', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockConnectionState = 'refused';
+    mockRefusal = 'text-missing';
+    mockHasSynced = false;
+    mockGetDocumentContent.mockRejectedValue(new Error('Not found'));
+    mockGetCollabInfo.mockResolvedValue(null);
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('is not shown as an empty one: the page says what is wrong and what can be done', async () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(screen.queryByTestId('editor')).not.toBeInTheDocument();
+    expect(screen.getByText(/text of this file is not on the server at the moment.*ask an administrator.*deleted and created again/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
+  });
+
+  test('opens normally once the text is back', async () => {
+    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    mockConnectionState = 'synced';
+    mockRefusal = null;
+    mockHasSynced = true;
+    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(screen.getByTestId('editor')).toHaveAttribute('data-can-edit', 'true');
+    expect(screen.queryByText(/not on the server/)).not.toBeInTheDocument();
+  });
+});
+
 describe('ProjectEditorLayout — a file that is deleted while it is open', () => {
   beforeEach(() => {
     mockConnectionState = 'refused';

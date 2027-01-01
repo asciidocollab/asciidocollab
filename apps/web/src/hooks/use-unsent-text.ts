@@ -5,6 +5,7 @@ import type * as Y from 'yjs';
 import {
   getHeldTexts,
   hasUnsentText,
+  isKeptByServer,
   subscribeToSessions,
   unsentStateOf,
   type HeldText,
@@ -24,6 +25,17 @@ const isNothingUnsent = () => false;
 export function useUnsentState(sharedDocument: Y.Doc | null | undefined): UnsentState | null {
   const getState = useCallback(() => unsentStateOf(sharedDocument), [sharedDocument]);
   return useSyncExternalStore(subscribeToSessions, getState, getNoHeldTexts);
+}
+
+/**
+ * Follows whether the server still keeps the text of an open document.
+ *
+ * @param sharedDocument - The document of an open editor, or null when there is none to follow.
+ * @returns False once its file is deleted, or while its text is missing on the server.
+ */
+export function useIsKeptByServer(sharedDocument: Y.Doc | null | undefined): boolean {
+  const isKept = useCallback(() => isKeptByServer(sharedDocument), [sharedDocument]);
+  return useSyncExternalStore(subscribeToSessions, isKept, isKept);
 }
 
 /**

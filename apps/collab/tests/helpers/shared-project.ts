@@ -38,6 +38,7 @@ import {
   ProjectMember,
   ProjectName,
   RenameFileUseCase,
+  SettleProjectsSetAsideUseCase,
   SettleSetAsideFilesUseCase,
   Role,
   User,
@@ -46,6 +47,7 @@ import {
   type ProjectFileStore,
 } from '@asciidocollab/domain';
 import { startTestContainer, stopTestContainer } from '@asciidocollab/testing';
+import { destroyFailedLoads } from '../../src/failed-loads';
 import { UnloadGuardExtension } from '../../src/extensions/unload-guard';
 import { PersistenceExtension } from '../../src/extensions/persistence';
 
@@ -102,6 +104,7 @@ export async function sharedProject() {
     new PrismaProjectContentWrites(collabDatabase),
   );
   const server = new Server({ port: 0, debounce: 2, maxDebounce: 10, extensions: [new UnloadGuardExtension(), persistence] });
+  destroyFailedLoads(server.hocuspocus);
 
   const pathOf = async (id: FileNodeId) => {
     const node = await nodes.findById(id);
@@ -187,10 +190,13 @@ export async function sharedProject() {
     async remove(id: FileNodeId) {
       return unwrap(await new DeleteFileUseCase(members, nodes, documents, auditLog, files, states).execute(actorId, id, projectId));
     },
-    /** Deletes in a process of its own, which dies at the step; answers with what it said of itself, nothing when it died. */
-    async removeAndDie(id: FileNodeId, step: string): Promise<string> {
+    /**
+     * Deletes a node, or the whole project, in a process of its own, which dies at the step; answers with what it
+     * said of itself, nothing when it died.
+     */
+    async removeAndDie(id: FileNodeId | 'project', step: string): Promise<string> {
       const script = path.join(process.cwd(), 'tests/helpers/deletion-that-dies.mjs');
-      const child = spawn(process.execPath, [script, databaseUrl, storageRoot, projectId.value, actorId.value, id.value, step], {
+      const child = spawn(process.execPath, [script, databaseUrl, storageRoot, projectId.value, actorId.value, id === 'project' ? '' : id.value, step], {
         env: { ...process.env, NODE_OPTIONS: '' },
         stdio: ['ignore', 'ignore', 'pipe'],
       });
@@ -202,6 +208,19 @@ export async function sharedProject() {
     /** Does what the API does when it starts again. */
     settle() {
       return new SettleSetAsideFilesUseCase({ fileNodeRepo: nodes, projectRepo: projects, fileStore: files }).execute();
+    },
+    /** Does for projects what the API does when it starts again. */
+    settleProjects() {
+      return new SettleProjectsSetAsideUseCase({ projectRepo: projects, auditLogRepo: auditLog, fileStore: files }).execute();
+    },
+    /** Whether the database still has the project. */
+    async isThere(): Promise<boolean> {
+      return (await projects.findById(projectId)) !== null;
+    },
+    /** Every file in the storage, of this project and beside it. */
+    async everyFile(): Promise<string[]> {
+      const entries = await readdir(storageRoot, { recursive: true, withFileTypes: true });
+      return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
     },
     /** How much is set aside for deletions. */
     async setAside(): Promise<number> {

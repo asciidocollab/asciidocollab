@@ -269,7 +269,7 @@ describe('telling git about a write to the file', () => {
       await editInSession(project.server, project.roomName, (text) => text.insert(0, BEFORE));
 
       expect(project.steps.slice(0, 3)).toEqual(['announced', 'looked', 'over']);
-      expect(await project.fileStore.read(project.projectId, INTRO)).toBeNull();
+      expect(await project.fileText('/intro.adoc')).toBe('');
       expect(await project.persistedText()).toBe(BEFORE);
     } finally {
       await project.cleanup();

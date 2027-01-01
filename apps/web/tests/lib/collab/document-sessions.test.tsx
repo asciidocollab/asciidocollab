@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { awarenessIdTakenMessage, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED, type CollabDocumentInfo } from '@asciidocollab/shared';
+import {
+  awarenessIdTakenMessage, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_TEXT_MISSING, type CollabDocumentInfo,
+} from '@asciidocollab/shared';
 import {
   abandonAllSessions,
   acquireSession,
@@ -107,6 +109,15 @@ describe('text typed in a file that is closed before the server has it', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard text' }));
     expect(provider.destroyed).toBe(true);
     expect(notice()).not.toBeInTheDocument();
+  });
+
+  test('can be copied or given up while the text of its file is missing on the server', () => {
+    render(<HeldTextNotice userId="ada" />);
+    const { provider } = leaveUnsentText();
+    act(() => { provider.connect(); provider.refuse(COLLAB_TEXT_MISSING); });
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Discard text' })).toBeInTheDocument();
+    expect(provider.destroyed).toBe(false);
   });
 
   test('says so when copying is not possible', async () => {
@@ -269,6 +280,29 @@ describe('the status bar of an open file', () => {
   const bar = (session: DocumentSession) => (
     <EditorStatusBar line={1} col={1} totalLines={1} document={session.doc} />
   );
+
+  test.each<[string, (provider: FakeCollabProvider) => void]>([
+    ['the file was deleted', (provider) => provider.end(COLLAB_FILE_DELETED)],
+    ['the project was deleted', (provider) => provider.end(COLLAB_PROJECT_DELETED)],
+    ['its text is missing on the server', (provider) => provider.refuse(COLLAB_TEXT_MISSING)],
+  ])('does not say "Saved" when %s', (_what, lose) => {
+    const { session, provider } = open();
+    act(() => { provider.connect(); provider.accept(); });
+    render(bar(session));
+    act(() => lose(provider));
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    act(() => releaseSession(session));
+  });
+
+  test('says "Saved" again when a missing text is back, and while the session is refused for another reason', () => {
+    const { session, provider } = open();
+    act(() => { provider.connect(); provider.accept(); provider.refuse(COLLAB_TEXT_MISSING); provider.accept(); });
+    render(bar(session));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    act(() => provider.refuse(COLLAB_REFUSED_DURING_GIT_OPERATION));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    act(() => releaseSession(session));
+  });
 
   test('says "Saved" only when the server has everything', () => {
     const { session, provider } = open();

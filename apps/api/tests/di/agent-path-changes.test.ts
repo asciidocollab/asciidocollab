@@ -111,6 +111,8 @@ function bookOnlyWorld() {
     mergeDirectory: notReached,
     setAside: notReached,
     listSetAside: notReached,
+    setProjectAside: notReached,
+    listProjectsSetAside: notReached,
     createDirectory: notReached,
     removeEmptyDirectory: notReached,
     removeDirectory: notReached,
@@ -141,6 +143,8 @@ function bookOnlyWorld() {
     save: notReached,
     archive: notReached,
     restore: notReached,
+    deleteWithFiles: notReached,
+    whileThere: notReached,
     delete: notReached,
   };
   const renderConfigs: ProjectRenderConfigRepository = {

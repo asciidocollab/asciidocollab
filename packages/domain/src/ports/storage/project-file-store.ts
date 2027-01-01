@@ -72,6 +72,30 @@ export interface FilesSetAside {
   discard(): Promise<void>;
 }
 
+/**
+ * All files of a project that is being deleted, out of their place but not gone. It outlives the process that put
+ * it there, and says whose it is.
+ */
+export interface ProjectSetAside {
+  /** The project they belong to, or did. */
+  readonly projectId: ProjectId;
+  /**
+   * Puts them back. What is there by now was written after they were taken away: that stays, and its predecessor
+   * goes. Nothing happens when somebody else has settled them already.
+   *
+   * @returns Resolves once they are back.
+   * @throws {Error} On a storage failure; what is not back is still set aside.
+   */
+  putBack(): Promise<void>;
+  /**
+   * Removes them for good.
+   *
+   * @returns Resolves once they are gone.
+   * @throws {Error} On a storage failure; what is left is still set aside.
+   */
+  discard(): Promise<void>;
+}
+
 /** Port for reading and writing user-visible project files on the filesystem. */
 export interface ProjectFileStore {
   /**
@@ -177,6 +201,25 @@ export interface ProjectFileStore {
    * @throws {Error} On a storage failure.
    */
   listSetAside(): Promise<readonly FilesSetAside[]>;
+
+  /**
+   * Takes everything a project has on disk out of its place in one step, to where its name says that it is being
+   * deleted. That covers its own folder of live states and its git history.
+   *
+   * @param projectId - Whose files they are.
+   * @returns What was set aside, or null when it has nothing on disk.
+   * @throws {Error} When the storage refuses it; it is then where it was.
+   */
+  setProjectAside(projectId: ProjectId): Promise<ProjectSetAside | null>;
+
+  /**
+   * Finds every project that is set aside: those being deleted this moment, and what a process left that ended in
+   * the middle of it.
+   *
+   * @returns All of them.
+   * @throws {Error} On a storage failure.
+   */
+  listProjectsSetAside(): Promise<readonly ProjectSetAside[]>;
 
   /**
    * Creates the directory and all intermediate directories. No-op if already exists.

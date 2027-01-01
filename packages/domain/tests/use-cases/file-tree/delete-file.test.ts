@@ -598,6 +598,15 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
       expect(fileStore.pathsOf(projectId)).toEqual(['/child-folder/inner/deep.adoc', '/test-file.txt']);
     });
 
+    it.each([['file', deepId], ['folder', innerId]])('deletes a %s whose text is not on the disk any more', async (_kind, id) => {
+      await fileStore.remove(projectId, FilePath.create('/child-folder/inner/deep.adoc'));
+
+      expect(await useCase.execute(actorId, id, projectId)).toMatchObject({ success: true });
+
+      expect(await fileNodeRepo.findById(deepId)).toBeNull();
+      expect(await fileStore.listSetAside()).toEqual([]);
+    });
+
     it.each([
       ['file', deepId, '/child-folder/inner/deep.adoc'],
       ['folder', innerId, '/child-folder/inner'],
@@ -680,13 +689,21 @@ describe('DeleteFileUseCase with ProjectFileStore + YjsStateStore', () => {
       if (isDeleted) await fileNodeRepo.delete(deepId);
       await renameOuter();
 
-      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0 });
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 0 });
       expect(await fileStore.listSetAside()).toHaveLength(1);
       await projectRepo.save(new Project(projectId, ProjectName.create('Book'), null, [], rootFolderId));
       jest.spyOn(fileNodeRepo, 'whileInPlace').mockRejectedValueOnce(new Error('its deletion is under way'));
-      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0 });
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 1 });
       expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(await settling.execute()).toEqual({ putBack: isDeleted ? 0 : 1, removed: isDeleted ? 1 : 0 });
+      const [files] = await fileStore.listSetAside();
+      const disk = jest.spyOn(fileStore, 'listSetAside').mockResolvedValueOnce([
+        { ...files, putBack: jest.fn().mockRejectedValue(new Error('disk')), discard: jest.fn().mockRejectedValue(new Error('disk')) },
+      ]);
+      // Another try soon would fail just the same.
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 0 });
+      expect(logger.warn).toHaveBeenCalledTimes(2);
+      disk.mockRestore();
+      expect(await settling.execute()).toEqual({ putBack: isDeleted ? 0 : 1, removed: isDeleted ? 1 : 0, unsettled: 0 });
 
       expect(fileStore.pathsOf(projectId)).toEqual(paths);
       expect(await fileStore.listSetAside()).toEqual([]);

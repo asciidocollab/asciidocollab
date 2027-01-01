@@ -1,6 +1,7 @@
 import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { FilesSetAside, ProjectFileStore } from '../../ports/storage/project-file-store';
+import { FilePath } from '../../value-objects/files/file-path';
 import { Logger } from '../../ports/observability/logger';
 
 /** How long to wait for a deletion under way, in ms: one that is takes care of its files itself. */
@@ -15,6 +16,8 @@ export interface SettledFiles {
   readonly putBack: number;
   /** How many were removed, their node being deleted. */
   readonly removed: number;
+  /** How many are worth another try soon, as the database did not answer yet or still holds what they belong to. */
+  readonly unsettled: number;
 }
 
 /**
@@ -24,6 +27,7 @@ export interface SettledFiles {
  * @param fileNodeRepo - Knows whether the node is there, and where.
  * @param files - What was set aside.
  * @param waitMs - How long to wait for a deletion under way.
+ * @param onAnswer - Told when the database said what becomes of them. What fails after that is the disk.
  * @returns True when they went back, false when they were removed.
  * @throws {Error} On a storage failure, or when the deletion took longer; the files are then still set aside.
  */
@@ -31,10 +35,16 @@ export async function settleSetAside(
   fileNodeRepo: Pick<FileNodeRepository, 'whileInPlace'>,
   files: FilesSetAside,
   waitMs?: number,
+  onAnswer: () => void = () => undefined,
 ): Promise<boolean> {
-  const back = await fileNodeRepo.whileInPlace(files.fileNodeId, (path) => files.putBack(path), waitMs);
-  if (back === null) await files.discard();
-  return back !== null;
+  const putBack = (path: FilePath): Promise<void> => {
+    onAnswer();
+    return files.putBack(path);
+  };
+  if (await fileNodeRepo.whileInPlace(files.fileNodeId, putBack, waitMs)) return true;
+  onAnswer();
+  await files.discard();
+  return false;
 }
 
 /**
@@ -60,19 +70,22 @@ export class SettleSetAsideFilesUseCase {
    * Settles all there is. Files of a project the database does not know are left alone: a deleted project takes
    * its files along, so the database may be the wrong one.
    *
-   * @returns How many were put back and how many removed.
+   * @returns How many were put back, how many removed, and how many are worth another try soon.
    * @throws {Error} When the files can not be listed.
    */
   async execute(): Promise<SettledFiles> {
     const { fileNodeRepo, projectRepo, fileStore, logger } = this.dependencies;
-    const settled = { putBack: 0, removed: 0 };
+    const settled = { putBack: 0, removed: 0, unsettled: 0 };
     const all = await fileStore.listSetAside();
     const settle = async (files: FilesSetAside): Promise<void> => {
+      let hasAnswer = false;
+      const onAnswer = (): void => { hasAnswer = true; };
       try {
         if ((await projectRepo.findById(files.projectId)) === null) return;
-        const isBack = await settleSetAside(fileNodeRepo, files, DELETION_WAIT_MS);
+        const isBack = await settleSetAside(fileNodeRepo, files, DELETION_WAIT_MS, onAnswer);
         settled[isBack ? 'putBack' : 'removed'] += 1;
       } catch (error) {
+        if (!hasAnswer) settled.unsettled += 1;
         logger?.warn('Could not settle the files of an unfinished deletion; trying again later', {
           projectId: files.projectId.value,
           fileNodeId: files.fileNodeId.value,

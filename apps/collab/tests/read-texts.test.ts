@@ -78,6 +78,14 @@ describe('the text of a room that is not open', () => {
     expect(await isWhatALoadGives(document)).toBe('typed one\ntwo\n');
   });
 
+  it('can not be read while a recorded document has neither a state nor a file, and is not taken for empty', async () => {
+    const document = await world.add('/a.adoc', 'one\n');
+    await world.files.remove(world.projectId, FilePath.create('/a.adoc'));
+    expect(await world.ask(document)).toBe('unreadable');
+    await write('/a.adoc', '');
+    expect(text(await world.ask(document)).content).toBe('');
+  });
+
   it('takes in a file that was saved some other way since', async () => {
     const document = await world.add('/a.adoc', 'one\ntwo\n');
     await world.edit(document, 'typed ');
@@ -198,13 +206,11 @@ describe('the text of a room that is not open', () => {
     expect(text(await world.ask(document)).content).toBe('typed one\n');
   });
 
-  it('waits for a rename when nothing is at the path yet, and is empty when nothing comes', async () => {
+  it('waits for a rename when nothing is at the path yet', async () => {
     const document = await world.add('/a.adoc', 'one\n');
     const { read } = world.files;
     jest.spyOn(world.files, 'read').mockResolvedValueOnce(null).mockImplementation((...where) => read.apply(world.files, where));
     expect(text(await world.ask(document)).content).toBe('one\n');
-    await world.files.remove(world.projectId, FilePath.create('/a.adoc'));
-    expect(text(await world.ask(document)).content).toBe('');
   });
 
   it('has another token in another process, which knows less of its files', async () => {

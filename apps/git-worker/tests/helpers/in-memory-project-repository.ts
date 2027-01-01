@@ -38,6 +38,14 @@ export class InMemoryProjectRepository implements ProjectRepository {
     project?.restore();
   }
 
+  async deleteWithFiles(): Promise<boolean> {
+    throw new Error('the worker deletes no project');
+  }
+
+  async whileThere<T>(id: ProjectId, work: () => Promise<T>): Promise<{ readonly value: T } | null> {
+    return this.storage.has(id.value) ? { value: await work() } : null;
+  }
+
   async delete(id: ProjectId): Promise<void> {
     this.storage.delete(id.value);
   }

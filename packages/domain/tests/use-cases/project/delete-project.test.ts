@@ -1,4 +1,5 @@
 import { DeleteProjectUseCase } from '../../../src/use-cases/project/delete-project';
+import { SettleProjectsSetAsideUseCase } from '../../../src/use-cases/project/settle-projects-set-aside';
 import { InMemoryProjectRepository } from '../../ports/project/in-memory-project.repository';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
@@ -30,9 +31,9 @@ describe('DeleteProjectUseCase', () => {
   const projectId = ProjectId.create('660e8400-e29b-41d4-a716-446655440001');
 
   beforeEach(async () => {
-    projectRepo = new InMemoryProjectRepository();
-    projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
+    projectRepo = new InMemoryProjectRepository(undefined, auditLogRepo);
+    projectMemberRepo = new InMemoryProjectMemberRepository();
     agents = await agentRevocationWorld();
     useCase = new DeleteProjectUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant);
 
@@ -49,8 +50,10 @@ describe('DeleteProjectUseCase', () => {
     expect(result.success).toBe(true);
     const project = await projectRepo.findById(projectId);
     expect(project).toBeNull();
-    const logs = await auditLogRepo.findByProjectId(projectId);
-    expect(logs.some((l) => l.action === 'project.deleted')).toBe(true);
+    const logs = await auditLogRepo.findAll();
+    expect(logs).toEqual([
+      expect.objectContaining({ action: 'project.deleted', resourceType: 'Project', resourceId: projectId.value, userId: ownerId }),
+    ]);
   });
 
   test('takes the project out of every agent grant before deleting it, ending those left with none', async () => {
@@ -123,17 +126,14 @@ describe('DeleteProjectUseCase', () => {
     });
   });
 
-  test('a failed audit write does NOT fail the operation and is logged', async () => {
-    const throwingAudit = { save: jest.fn().mockRejectedValue(new Error('audit db down')) } as never;
-    const logger = { warn: jest.fn() };
-    useCase = new DeleteProjectUseCase(
-      projectRepo, projectMemberRepo, throwingAudit, agents.endAgentGrant, undefined, undefined, logger as never,
-    );
+  test('keeps the project when its deletion can not be recorded, and records none when it can not be deleted', async () => {
+    jest.spyOn(auditLogRepo, 'save').mockRejectedValueOnce(new Error('audit db down'));
+    await expect(useCase.execute(ownerId, projectId)).rejects.toThrow('audit db down');
+    expect(await projectRepo.findById(projectId)).not.toBeNull();
 
-    const result = await useCase.execute(ownerId, projectId);
-
-    expect(result.success).toBe(true);
-    expect(logger.warn).toHaveBeenCalled();
+    jest.spyOn(projectRepo, 'delete').mockRejectedValueOnce(new Error('connection lost'));
+    await expect(useCase.execute(ownerId, projectId)).rejects.toThrow('connection lost');
+    expect(await auditLogRepo.findAll()).toEqual([]);
   });
 });
 
@@ -150,9 +150,9 @@ describe('DeleteProjectUseCase with storage cleanup', () => {
   const yjsId = YjsStateId.create('770e8400-e29b-41d4-a716-446655440002');
 
   beforeEach(async () => {
-    projectRepo = new InMemoryProjectRepository();
-    projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
+    projectRepo = new InMemoryProjectRepository(undefined, auditLogRepo);
+    projectMemberRepo = new InMemoryProjectMemberRepository();
     fileStore = new InMemoryProjectFileStore();
     yjsStateStore = new InMemoryYjsStateStore();
     const { endAgentGrant } = await agentRevocationWorld();
@@ -176,6 +176,224 @@ describe('DeleteProjectUseCase with storage cleanup', () => {
     await useCase.execute(ownerId, projectId);
     const state = await yjsStateStore.load(projectId, yjsId);
     expect(state).toBeNull();
+  });
+});
+
+/** Has the deletion fail after the files were set aside; `isSaved` when only its answer is lost. */
+function loseTheDatabase(projectRepo: InMemoryProjectRepository, isSaved: boolean): void {
+  const deleteWithFiles = projectRepo.deleteWithFiles.bind(projectRepo);
+  jest.spyOn(projectRepo, 'deleteWithFiles').mockImplementation(async (id, takeAway, entry) => {
+    await takeAway();
+    if (isSaved) await deleteWithFiles(id, async () => {}, entry);
+    throw new Error('connection lost');
+  });
+}
+
+/** Deletes, and lets the time pass in which the database is asked again. */
+async function outcomeOf(removing: Promise<unknown>): Promise<unknown> {
+  const outcome = removing.then(() => 'deleted', (error: unknown) => error);
+  await jest.advanceTimersByTimeAsync(10_000);
+  return outcome;
+}
+
+describe('DeleteProjectUseCase cut short or failing', () => {
+  const ownerId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
+  const projectId = ProjectId.create('660e8400-e29b-41d4-a716-446655440001');
+  const text = FilePath.create('/a.adoc');
+
+  /** A project with one file, and the use case that deletes it. */
+  async function world() {
+    const auditLogRepo = new InMemoryAuditLogRepository();
+    const projectRepo = new InMemoryProjectRepository(undefined, auditLogRepo);
+    const members = new InMemoryProjectMemberRepository();
+    const fileStore = new InMemoryProjectFileStore();
+    const logger = { warn: jest.fn() };
+    const { endAgentGrant } = await agentRevocationWorld();
+    await projectRepo.save(new Project(projectId, ProjectName.create('Book'), null, [], null));
+    await members.addMember(new ProjectMember(projectId, ownerId, Role.create('owner')));
+    await fileStore.write(projectId, text, Buffer.from('text'));
+    const deleting = new DeleteProjectUseCase(projectRepo, members, auditLogRepo, endAgentGrant, fileStore, new InMemoryYjsStateStore(), logger);
+    const settling = new SettleProjectsSetAsideUseCase({ projectRepo, auditLogRepo, fileStore, logger });
+    return { projectRepo, auditLogRepo, fileStore, logger, settling, remove: () => deleting.execute(ownerId, projectId) };
+  }
+
+  test('sets the files aside before the project is gone', async () => {
+    const { projectRepo, fileStore, remove } = await world();
+    const deleteRow = projectRepo.delete.bind(projectRepo);
+    let asideAtDeletion = 0;
+    projectRepo.delete = async (id) => {
+      const aside = await fileStore.listProjectsSetAside();
+      asideAtDeletion = aside.length;
+      await deleteRow(id);
+    };
+
+    expect(await remove()).toMatchObject({ success: true });
+
+    expect(asideAtDeletion).toBe(1);
+    expect(await fileStore.listProjectsSetAside()).toEqual([]);
+    expect(fileStore.pathsOf(projectId)).toEqual([]);
+  });
+
+  test('keeps the files when the deletion can not be saved', async () => {
+    const { projectRepo, fileStore, remove } = await world();
+    loseTheDatabase(projectRepo, false);
+
+    await expect(remove()).rejects.toThrow('connection lost');
+
+    expect(fileStore.pathsOf(projectId)).toEqual(['/a.adoc']);
+    expect(await fileStore.listProjectsSetAside()).toEqual([]);
+  });
+
+  test('keeps the files where they are when the deletion fails before its last step', async () => {
+    const { projectRepo, fileStore, remove } = await world();
+    jest.spyOn(projectRepo, 'deleteWithFiles').mockRejectedValue(new Error('connection lost'));
+
+    await expect(remove()).rejects.toThrow('connection lost');
+
+    expect(fileStore.pathsOf(projectId)).toEqual(['/a.adoc']);
+  });
+
+  test('is done when only the answer of the deletion was lost', async () => {
+    const { projectRepo, fileStore, remove } = await world();
+    loseTheDatabase(projectRepo, true);
+
+    expect(await remove()).toMatchObject({ success: true });
+
+    expect(fileStore.pathsOf(projectId)).toEqual([]);
+    expect(await fileStore.listProjectsSetAside()).toEqual([]);
+  });
+
+  describe('when the database goes away while it saves the deletion', () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    test.each([
+      ['it kept the project', false, new Error('connection lost'), ['/a.adoc']],
+      ['it deleted the project', true, 'deleted', []],
+    ])('asks until it answers, and does what is right when %s', async (_what, isSaved, expected, paths) => {
+      const { projectRepo, fileStore, logger, remove } = await world();
+      loseTheDatabase(projectRepo, isSaved);
+      const away = new Error('no database');
+      jest.spyOn(projectRepo, 'whileThere').mockRejectedValueOnce(away).mockRejectedValueOnce(away).mockRejectedValueOnce(away);
+
+      expect(await outcomeOf(remove())).toEqual(expected);
+
+      expect(fileStore.pathsOf(projectId)).toEqual(paths);
+      expect(await fileStore.listProjectsSetAside()).toEqual([]);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['kept the project', false, { putBack: 1, removed: 0, unsettled: 0 }, ['/a.adoc']],
+      ['deleted the project', true, { putBack: 0, removed: 1, unsettled: 0 }, []],
+    ])('leaves the files set aside without an answer, for the clean-up to settle when the database %s', async (_what, isSaved, settled, paths) => {
+      const { projectRepo, fileStore, logger, settling, remove } = await world();
+      loseTheDatabase(projectRepo, isSaved);
+      const asking = jest.spyOn(projectRepo, 'whileThere').mockRejectedValue(new Error('no database'));
+
+      expect(await outcomeOf(remove())).toEqual(new Error('connection lost'));
+      expect(await fileStore.listProjectsSetAside()).toHaveLength(1);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+
+      asking.mockRestore();
+      expect(await settling.execute()).toEqual(settled);
+      expect(fileStore.pathsOf(projectId)).toEqual(paths);
+      expect(await fileStore.listProjectsSetAside()).toEqual([]);
+    });
+
+    test('leaves files it can not put back to the clean-up', async () => {
+      const { projectRepo, fileStore, logger, settling, remove } = await world();
+      loseTheDatabase(projectRepo, false);
+      const setProjectAside = fileStore.setProjectAside.bind(fileStore);
+      let isDiskFailing = true;
+      fileStore.setProjectAside = async (id) => {
+        const aside = await setProjectAside(id);
+        if (aside === null) return null;
+        const { putBack } = aside;
+        return Object.assign(aside, {
+          putBack: async () => {
+            if (isDiskFailing) throw new Error('disk full');
+            await putBack();
+          },
+        });
+      };
+
+      expect(await outcomeOf(remove())).toEqual(new Error('connection lost'));
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(await fileStore.listProjectsSetAside()).toHaveLength(1);
+
+      isDiskFailing = false;
+      expect(await settling.execute()).toEqual({ putBack: 1, removed: 0, unsettled: 0 });
+      expect(fileStore.pathsOf(projectId)).toEqual(['/a.adoc']);
+    });
+  });
+
+  test('removes the files where they are when the disk refuses to set them aside', async () => {
+    const { fileStore, logger, remove } = await world();
+    fileStore.setProjectAside = async () => { throw new Error('read-only'); };
+
+    expect(await remove()).toMatchObject({ success: true });
+
+    expect(fileStore.pathsOf(projectId)).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  test('is deleted, and goes on removing, when a part of the files can not be removed', async () => {
+    const { fileStore, logger, remove } = await world();
+    fileStore.removeProject = async () => { throw new Error('read-only'); };
+
+    expect(await remove()).toMatchObject({ success: true });
+
+    expect(await fileStore.listProjectsSetAside()).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith('Could not remove all files of a deleted project', expect.objectContaining({ projectId: projectId.value }));
+  });
+
+  describe('when the process ends with the files set aside', () => {
+    test('the clean-up gives them back to a project that is still there', async () => {
+      const { fileStore, settling } = await world();
+      await fileStore.setProjectAside(projectId);
+
+      expect(await settling.execute()).toEqual({ putBack: 1, removed: 0, unsettled: 0 });
+
+      expect(fileStore.pathsOf(projectId)).toEqual(['/a.adoc']);
+    });
+
+    test('the clean-up removes them when this database deleted the project', async () => {
+      const { fileStore, settling, remove } = await world();
+      const setProjectAside = fileStore.setProjectAside.bind(fileStore);
+      fileStore.setProjectAside = async (id) => {
+        await setProjectAside(id);
+        return null;
+      };
+      await remove();
+      expect(await fileStore.listProjectsSetAside()).toHaveLength(1);
+
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 1, unsettled: 0 });
+
+      expect(await fileStore.listProjectsSetAside()).toEqual([]);
+      expect(fileStore.pathsOf(projectId)).toEqual([]);
+    });
+
+    test('the clean-up keeps them when the database never heard of the project', async () => {
+      const { projectRepo, fileStore, logger, settling } = await world();
+      await fileStore.setProjectAside(projectId);
+      await projectRepo.delete(projectId);
+
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 0 });
+
+      expect(await fileStore.listProjectsSetAside()).toHaveLength(1);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    test('the clean-up leaves a deletion under way alone, and tries again', async () => {
+      const { projectRepo, fileStore, logger, settling } = await world();
+      await fileStore.setProjectAside(projectId);
+      jest.spyOn(projectRepo, 'whileThere').mockRejectedValueOnce(new Error('its deletion is under way'));
+
+      expect(await settling.execute()).toEqual({ putBack: 0, removed: 0, unsettled: 1 });
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(await settling.execute()).toEqual({ putBack: 1, removed: 0, unsettled: 0 });
+    });
   });
 });
 

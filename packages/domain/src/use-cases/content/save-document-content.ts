@@ -235,6 +235,8 @@ export class SaveDocumentContentUseCase {
     baseVersion: string | undefined,
   ): Promise<Document | TextChangedError | FileNodeNotFoundError | ApplyOutcomeUnknownError> {
     const notFound = new FileNodeNotFoundError(document.fileNodeId.value);
+    // Its text may come back, and would be lost under this one.
+    if (stored === null) return notFound;
     const current = movedOnFrom(baseVersion, stored, saved);
     if (current !== null) return new TextChangedError(current);
     // What the disk refuses is a file that can not be written; anything else is the database's, and no word on the file.

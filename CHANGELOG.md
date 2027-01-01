@@ -42,6 +42,14 @@ When somebody deletes a file, everyone who has it open is told at once, can no l
 The text of a file or project that is deleted while it is being saved no longer stays on the server. It still can when
 the collaboration server gets no answer from the database at that moment and is stopped within half a minute.
 
+When the server stops in the middle of deleting a project, its files no longer stay behind: they are removed at the next
+start, or are all there again when the project was not deleted yet. A project deleted while its files can not be removed
+shows as deleted, and the log of the API says what was left. Files marked as deleted that the connected database knows
+nothing about are kept in `.deleted-projects` in the project storage.
+
+A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
+missing and keeps trying, and the file can be deleted and created again.
+
 The preview differs from that of an older source build:
 
 - `:compat-mode:` counts only in the header of a document, as AsciiDoc asks for. The preview ignores it further down;

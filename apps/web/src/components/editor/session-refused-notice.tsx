@@ -22,6 +22,14 @@ interface SessionRefusedNoticeProperties {
   onOpenConflicts?: () => void;
 }
 
+/** Said of a file whose text is missing: what is wrong, what happens by itself, and what can be done. */
+export const MISSING_TEXT = [
+  'The text of this file is not on the server at the moment.',
+  'This file is read-only; the page keeps trying, and editing returns by itself.',
+  'If this lasts, ask an administrator to check the project storage.',
+  'The file can also be deleted and created again.',
+].join(' ');
+
 /** Names the operation the way it starts a sentence. */
 function operationName(kind: GitOperationKind | null): string {
   switch (kind) {
@@ -46,6 +54,9 @@ function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: Se
   if (refusal === 'not-accepted') {
     return 'The collaboration server is not accepting this editing session. This file is read-only; the page keeps trying, and editing returns by itself.';
   }
+  if (refusal === 'text-missing') {
+    return MISSING_TEXT;
+  }
   const operation = operationName(operationKind);
   if (!awaitsDecision) {
     return `${operation} is running. This file is read-only until it finishes, then editing returns by itself.`;
@@ -62,8 +73,9 @@ function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: Se
 export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties) {
   const { refusal, awaitsDecision, keepsTyping, getText, onOpenConflicts } = properties;
   const isGone = isDeletion(refusal);
-  // A deleted file's text is nowhere but on this page, whether or not the last of it was sent.
-  const mayBeCopied = isGone || (keepsTyping && refusal !== 'git-operation');
+  // The text of a deleted file or a missing one is nowhere but on this page, whether or not the last of it was sent.
+  const isOnlyHere = isGone || refusal === 'text-missing';
+  const mayBeCopied = isOnlyHere || (keepsTyping && refusal !== 'git-operation');
   return (
     <>
       <span>
@@ -71,6 +83,7 @@ export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties)
         {keepsTyping && !isGone && ' What you typed last is not saved yet: keep this page open and it is saved then.'}
         {keepsTyping && isGone && ' What you typed last was not saved.'}
         {isGone && getText && ' Copy the text if you still need it.'}
+        {refusal === 'text-missing' && getText && ' Copy the text first: this page still has it.'}
       </span>
       {mayBeCopied && getText && <CopyTextButton getText={getText} />}
       {refusal === 'project-deleted' && (

@@ -95,7 +95,9 @@ deleting files the API and the git worker call `POST /internal/collab/close-dele
 `extensions/deleted-documents.ts` looks up itself which rooms of the project have no document any more, and ends their
 sessions with `file_deleted`. The watchdog asks it for all projects, for a call that did not arrive, and ends a room
 only when its document is gone at two looks in a row. Somebody who joins such a room is looked at twice as well, and only
-their own connection is ended. A connection refused
+their own connection is ended. A document without a record is not loaded, nor one with
+neither a state nor a file (`text_missing`), and the page asks again. There is no exception: whoever wants one has to know
+that the text never comes back. A connection refused
 because its document is gone is logged at info.
 
 **Line endings:** the shared `Y.Text` holds `\n` only, because CodeMirror counts a line break as one character; a `\r`
@@ -109,6 +111,8 @@ the file's endings back line by line from the file itself, and falls back on the
 - A client that leaves during setup, or whose document fails to load, gets no `onDisconnect`. `server.ts` gives back its
   session row and connection slot itself. `room-sessions.ts` orders the row's open and close per room. A row left behind
   makes the file refuse every save and delete.
+- The document of a load that fails is not destroyed, and its timer runs for ever. `failed-loads.ts` destroys it; a test that
+  makes its own `Server` calls `destroyFailedLoads` too, or Jest does not exit.
 - A closed room is unloaded twice, so reopening it in between gives two diverging documents.
   `extensions/unload-guard.ts` prevents that.
 
