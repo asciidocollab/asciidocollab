@@ -22,6 +22,8 @@ import { TextBody, type Changes, type ValuesAhead } from './text-body';
 export interface FileViews {
   /** What conditions, the targets of includes and block macros, attribute lists, entries and titles find. */
   readonly parser: ReadonlyMap<string, string>;
+  /** What the parser finds for the blocks at the place. In a cell that is a document of its own, its entries count for them. */
+  readonly blocks: ReadonlyMap<string, string>;
   /** What text finds when the page is written. */
   readonly text: ReadonlyMap<string, string>;
   /** What the text of list items, terms and plain cells finds, which Asciidoctor.js replaces ahead of all other text. */

@@ -22,14 +22,6 @@ const TABLE_FENCE = /^([|,:!])===/;
 /** The mark a cell begins with, where a line has it in front of its first formula. */
 const CELL_BEFORE_FORMULA = /^(?:(?!stem:\[)(?:\\.|[^\\|]))*\|/;
 
-/** Where to ask for the notation of the formulas in a line. */
-interface AskedPlace {
-  /** The line to ask at. */
-  readonly line: number;
-  /** Whether that is in a cell. What the cell sets is known there to its text alone, which has it for its blocks as well. */
-  readonly isInCell: boolean;
-}
-
 /**
  * Finds the title of the document, whose formulas are read with what the whole header sets.
  *
@@ -47,12 +39,16 @@ function findHeader({ events }: DocumentStructure, lines: readonly string[]): { 
  */
 function findPlacesInTables({ blocks }: DocumentStructure, lines: readonly string[]): ReadonlyMap<number, number> {
   const places = new Map<number, number>();
+  /** The last lines of the blocks around, of which the innermost ends a table without an end. */
+  const around: number[] = [];
   let end = 0;
   for (const { terminator, opening, closing } of blocks) {
+    while ((around.at(-1) ?? lines.length) < opening.line) around.pop();
     const separator = TABLE_FENCE.exec(terminator)?.[1];
+    if (separator === undefined && closing !== null) around.push(closing.line - 1);
     // A table in a cell belongs to the cell.
     if (separator === undefined || opening.line <= end) continue;
-    end = closing?.line ?? lines.length;
+    end = closing?.line ?? around.at(-1) ?? lines.length;
     for (let line = opening.line + 1; line <= end; line++) {
       // In the other kinds of table, a line is a row.
       const startsCell = separator !== '|' || CELL_BEFORE_FORMULA.test(lines[line - 1]);
@@ -68,14 +64,14 @@ function findPlacesInTables({ blocks }: DocumentStructure, lines: readonly strin
  *
  * @returns By line, for those with a formula that the renderer reads.
  */
-function findPlaces(document: string, start: ReadonlyMap<string, string>, asked: readonly number[]): ReadonlyMap<number, AskedPlace> {
+function findPlaces(document: string, start: ReadonlyMap<string, string>, asked: readonly number[]): ReadonlyMap<number, number> {
   const structure = readStructure(document, { file: '', attributes: start });
   const lines = document.split('\n');
   const { title, end } = findHeader(structure, lines);
   const inTables = findPlacesInTables(structure, lines);
   const rendered = renderedLines(document, start);
   const sets = lines.flatMap((line, index) => (SETS_STEM.test(line) ? [index + 1] : []));
-  const places = new Map<number, AskedPlace>();
+  const places = new Map<number, number>();
   let passed = 0;
   let place = 0;
   for (const line of asked.filter((one) => one !== title && rendered[one - 1] !== undefined)) {
@@ -83,10 +79,10 @@ function findPlaces(document: string, start: ReadonlyMap<string, string>, asked:
     const before = passed;
     while (sets[passed] < line) passed++;
     if (place === 0 || passed > before) place = line;
-    places.set(line, { line: inTable ?? place, isInCell: inTable === line });
+    places.set(line, inTable ?? place);
     if (inTable !== undefined) place = 0;
   }
-  return places.set(title, { line: end, isInCell: false });
+  return places.set(title, end);
 }
 
 /**
@@ -101,11 +97,11 @@ export function areInTex(text: string, start: ReadonlyMap<string, string>, formu
   const asked = SETS_STEM.test(text) ? formulas.filter(({ own }) => own === undefined) : [];
   // With an empty line at the end, a header that is all of the document has an end as well.
   const document = `${text}\n`;
-  const places = asked.length > 0 ? findPlaces(document, start, asked.map(({ line }) => line)) : new Map<number, AskedPlace>();
-  const attributesAt = attributesAtLines(document, new Set([...places.values()].map((place) => place.line)), start);
+  const places = asked.length > 0 ? findPlaces(document, start, asked.map(({ line }) => line)) : new Map<number, number>();
+  const attributesAt = attributesAtLines(document, new Set(places.values()), start);
   return formulas.map(({ line, isBlock, own }) => {
     const place = places.get(line);
-    const at = place === undefined ? { parser: start, text: start } : attributesAt(place.line);
-    return TEX_NAMES.has(own ?? (isBlock && place?.isInCell !== true ? at.parser : at.text).get('stem'));
+    const at = place === undefined ? { blocks: start, text: start } : attributesAt(place);
+    return TEX_NAMES.has(own ?? (isBlock ? at.blocks : at.text).get('stem'));
   });
 }

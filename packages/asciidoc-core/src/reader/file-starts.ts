@@ -32,6 +32,8 @@ export class FileStarts {
   private readonly files = new Map<string, StartedFile>();
   /** What the text sees now, or null in the header. */
   private shown: DocumentAttributes | null = null;
+  /** What the parser sees in the cell that is read, or null outside of all cells. */
+  private cell: DocumentAttributes | null = null;
   /** What entries have set since the last block, which counts for the text from the next one on. */
   private readonly waiting = new Map<string, string | null>();
   /** The numbers of the lines the files start with, as long as no text with one of them was read. */
@@ -82,6 +84,17 @@ export class FileStarts {
     this.shown = shown;
     this.waiting.clear();
     this.atHeader ??= shown.all;
+  }
+
+  /**
+   * Notes that a cell which is a document of its own starts or ends.
+   *
+   * @param parser - What the parser sees from here on; null outside of all cells.
+   * @param shown - What the text sees.
+   */
+  enter(parser: DocumentAttributes | null, shown: DocumentAttributes): void {
+    this.cell = parser;
+    this.see(shown);
   }
 
   /**
@@ -175,11 +188,12 @@ export class FileStarts {
       }
       return all;
     };
-    return { parser, text: this.shown === null ? parser : withEntries(this.shown), early: this.shown === null ? parser : withEntries(this.shown.early) };
+    return { parser, blocks: this.cell?.all ?? parser, text: this.shown === null ? parser : withEntries(this.shown), early: this.shown === null ? parser : withEntries(this.shown.early) };
   }
 
-  private shared({ parser, text, early }: FileViews): FileViews {
-    this.last = { parser: oneOf(parser, this.last?.parser), text: oneOf(text, this.last?.text), early: oneOf(early, this.last?.early) };
+  private shared({ parser, blocks, text, early }: FileViews): FileViews {
+    const own = blocks === parser ? oneOf(parser, this.last?.parser) : oneOf(blocks, this.last?.blocks);
+    this.last = { parser: oneOf(parser, this.last?.parser), blocks: own, text: oneOf(text, this.last?.text), early: oneOf(early, this.last?.early) };
     return this.last;
   }
 }

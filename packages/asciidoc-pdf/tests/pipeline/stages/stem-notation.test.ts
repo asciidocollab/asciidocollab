@@ -53,6 +53,20 @@ describe('the notation of a formula that leaves it to the document', () => {
       `// Note\n= The stem:[a]\n:stem: latexmath\n\n:stem: asciimath\n\n${MACRO}`, ['TeX', 'AsciiMath']],
     ['is that of a header that is all of the document', '= The stem:[a]\n:stem: latexmath', ['TeX']],
     ['is that of the place in the title of a section', `== The stem:[a]\n\n:stem: latexmath\n\n== The stem:[b]`, ['AsciiMath', 'TeX']],
+    ...['====', '****', '____', '--'].map((fence): [string, string, string[]] => [
+      `is that of its place below a table without an end in a block between two lines of ${fence}`,
+      `${fence}\n|===\n|a\n${fence}\n\n:stem: latexmath\n\n|===\n|stem:[b]\n|===`, ['TeX']]),
+    ['is that of its place below a table without an end in the inner one of two blocks',
+      `****\n====\n|===\n|a\n====\n\n:stem: latexmath\n\n|===\n|stem:[b]\n|===\n****\n\n|===\n|stem:[c]\n|===`, ['TeX', 'TeX']],
+    ['is that of its cell in a table without an end in an example',
+      `====\n|===\na|\n:stem: latexmath\n\nstem:[a]\n====\n\n|===\na|stem:[b]\n|===`, ['TeX', 'AsciiMath']],
+    ['does not follow what a text above the block sets in its cell or above the table',
+      `Text {set:stem:latexmath}\n\n|===\na|\n${BLOCK}\n\n${MACRO}\na|\nText {set:stem:latexmath}\n\n${BLOCK}\n|===`,
+      ['AsciiMath', 'AsciiMath', 'AsciiMath']],
+    ['does not follow a text that unsets it above the block in its cell',
+      `|===\na|\n:stem: latexmath\n\nText {set:stem!}\n\n${BLOCK}\n\n${MACRO}\n|===`, ['TeX', 'AsciiMath']],
+    ['is that of its own cell for a block in a table in a cell, and of the cell around it below that table',
+      `|===\na|\n!===\na!\n:stem: latexmath\n\n${BLOCK}\n!===\n\n${BLOCK}\n|===\n\n${BLOCK}`, ['TeX', 'AsciiMath', 'AsciiMath']],
   ])('%s', (_, text, expected) => {
     expect(notationsOf(text)).toEqual(expected);
   });

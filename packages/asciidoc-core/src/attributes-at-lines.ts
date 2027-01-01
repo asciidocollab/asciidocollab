@@ -4,8 +4,11 @@ import { DocumentReadings, type FileViews, type IncludeResolver } from './reader
 const DOCUMENT = '';
 const PLACE = 'at-line-';
 
-/** An entry that changes nothing: one that set a name would make the attributes grow with the number of places. */
-const ENTRY = `:${PLACE}!:`;
+/**
+ * An entry for a name that nothing asks for, the same at each place, so that the attributes do not grow with their number.
+ * It does not unset the name, as the `!` for that starts a cell in a table within a cell.
+ */
+const ENTRY = ':at-line:';
 
 /** Gives the text of a place. The other includes are in place already; one that is left names a file that cannot be read. */
 const resolveInclude: IncludeResolver = (target) => (target.startsWith(PLACE) ? { file: target, content: ENTRY } : 'missing');
@@ -20,8 +23,8 @@ function startsOfEntries(lines: readonly string[]): number[] {
   return starts;
 }
 
-/** What the parser and the text find in effect at a line. */
-export type AttributesAtLine = Pick<FileViews, 'parser' | 'text'>;
+/** What the blocks and the text find in effect at a line. */
+export type AttributesAtLine = Pick<FileViews, 'blocks' | 'text'>;
 
 /**
  * Finds the attributes in effect at some lines. Above each of them the document gets an include of an entry, which can
@@ -34,7 +37,7 @@ export type AttributesAtLine = Pick<FileViews, 'parser' | 'text'>;
  * @returns What holds at one of these lines. At one that the renderer leaves out it is what the document starts with.
  */
 export function attributesAtLines(content: string, asked: ReadonlySet<number>, start: ReadonlyMap<string, string>): (line: number) => AttributesAtLine {
-  const atStart = { parser: start, text: start };
+  const atStart = { blocks: start, text: start };
   if (asked.size === 0) return () => atStart;
   const lines = content.split('\n');
   const starts = startsOfEntries(lines);

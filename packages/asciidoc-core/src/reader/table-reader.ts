@@ -213,10 +213,10 @@ export class TableReader {
     const { attributes, isNested } = this.context;
     const before = !isNested && lines.some(({ text }) => EMPTY_ID.test(text)) ? this.rememberAll() : null;
     const own = attributes.forCell();
-    this.starts?.see(own);
+    this.starts?.enter(own, own);
     const { ahead } = yield* this.readDocument(lines, { attributes: own, shownAround: this.text.shown, ahead: null });
     if (before !== null && ahead !== null) yield* this.readAgain(lines, before, ahead);
-    this.starts?.see(this.text.shown);
+    this.starts?.enter(isNested ? attributes : null, this.text.shown);
     return own;
   }
 
@@ -235,7 +235,7 @@ export class TableReader {
     this.starts?.readAgain(lines);
     Object.assign(this.context.spent, before.spent);
     const own = before.attributes.forCell();
-    this.starts?.see(own);
+    this.starts?.enter(own, own);
     yield* this.readDocument(lines, { attributes: own, shownAround: before.shown, ahead });
   }
 }
