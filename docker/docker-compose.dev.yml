@@ -20,7 +20,7 @@ services:
 
   # Primary database. The credentials match the .env.example defaults.
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: asciidocollab
       POSTGRES_PASSWORD: asciidocollab

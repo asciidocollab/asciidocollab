@@ -16,7 +16,7 @@ describe('the start of a test database', () => {
   });
 
   it.each([
-    ['the download of the image broke off', '(HTTP code 404) no such container - No such image: postgres:16-alpine', SECOND_TRY.message],
+    ['the download of the image broke off', '(HTTP code 404) no such container - No such image: postgres:19-alpine', SECOND_TRY.message],
     ['the registry reset the connection', 'read ECONNRESET', SECOND_TRY.message],
     ['the registry does not have the image', '(HTTP code 404) unexpected - manifest for postgres:none not found', 'manifest for postgres:none not found'],
   ])('fails with the right error when %s', async (_, first, expected) => {

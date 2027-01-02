@@ -23,7 +23,7 @@ name: asciidocollab-e2e
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     labels:
       com.asciidocollab.e2e.owner: "${ASCIIDOCOLLAB_E2E_OWNER:-}"
     environment:
