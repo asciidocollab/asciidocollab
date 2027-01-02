@@ -71,6 +71,12 @@ type Joined = ReturnType<Awaited<ReturnType<typeof openProject>>['join']>;
 const textOf = ({ provider }: Joined) => provider.document.getText('codemirror');
 const isSynced = (...all: Joined[]) => () => all.every(({ provider }) => provider.synced);
 
+/** Waits until the clock shows another time than now. */
+const nextMillisecond = () => {
+  const now = Date.now();
+  return waitUntil(() => Date.now() > now);
+};
+
 /** The server's side of everybody in the document. */
 const connectionsOf = ({ server, roomName }: Awaited<ReturnType<typeof projectAskingTheApi>>) =>
   server.hocuspocus.documents.get(roomName)?.getConnections() ?? [];
@@ -79,14 +85,28 @@ describe('open connections and what the API allows', () => {
   let project: Awaited<ReturnType<typeof projectAskingTheApi>>;
   let annas: string;
   let bens: string;
+  let runsOutWhenConnected: boolean;
 
   beforeEach(async () => {
-    project = await projectAskingTheApi();
+    runsOutWhenConnected = false;
+    project = await projectAskingTheApi([{
+      async connected({ context }) {
+        if (runsOutWhenConnected) context.sessionEndsAt = Date.now() - 1;
+      },
+    }]);
     annas = project.api.signIn(ANNA, 'sessionId=anna');
     bens = project.api.signIn(BEN, 'sessionId=ben');
   });
 
   afterEach(async () => { await project.close(); });
+
+  /** Ends a sign-in by time alone: the end that the API named last is over. */
+  const letRunOut = (cookie: string) => {
+    for (const connection of connectionsOf(project)) {
+      if (connection.request.headers.get('cookie') === cookie) connection.context.sessionEndsAt = Date.now() - 1;
+    }
+    project.api.signIns.delete(cookie);
+  };
 
   const inProject = (userId: string) => ({ userId, projectId: project.projectId.value });
 
@@ -155,6 +175,77 @@ describe('open connections and what the API allows', () => {
     expect(here.ends).toEqual([]);
   });
 
+  describe('when the sign-ins of a person are ended', () => {
+    it('ends what was opened with one that had run out before', async () => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      const annaHere = project.join(project.presenceRoom, { cookie: annas });
+      const ben = project.join(project.roomName, { cookie: bens });
+      await waitUntil(isSynced(anna, annaHere, ben));
+      letRunOut(annas);
+      letRunOut(bens);
+
+      expect(await project.connections.check({ userId: ANNA })).toBe(2);
+      await waitUntil(() => anna.ends.length > 0 && annaHere.ends.length > 0);
+      expect(await project.connections.checkAll()).toBe(0);
+      expect(ben.ends).toEqual([]);
+    });
+
+    it.each([
+      ['soon after', async () => {}],
+      ['in a later round', async () => { await project.connections.checkAll(); await project.connections.checkAll(); }],
+    ])('ends it %s when the API could not be reached at first', async (_when, meanwhile) => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      await waitUntil(isSynced(anna));
+      letRunOut(annas);
+      project.api.answerInstead = async () => new Response('{}', { status: 503 });
+      expect(await project.connections.check({ userId: ANNA })).toBe(0);
+      await meanwhile();
+      expect(anna.ends).toEqual([]);
+
+      project.api.answerInstead = null;
+      await waitUntil(() => anna.ends.length > 0);
+    });
+
+    it('ends a connection that was being made, also when its sign-in runs out meanwhile', async () => {
+      project.api.beforeAnswer = async () => {
+        project.api.beforeAnswer = async () => {};
+        await nextMillisecond();
+        project.api.signIns.delete(annas);
+        await project.connections.check({ userId: ANNA });
+      };
+      runsOutWhenConnected = true;
+      const anna = project.join(project.roomName, { cookie: annas });
+      await waitUntil(() => anna.ends.length > 0);
+      expect(anna.ends).toEqual([COLLAB_ACCESS_CHANGED]);
+    });
+
+    it('leaves the browser that is still signed in, and later lets its sign-in run out', async () => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      await waitUntil(isSynced(anna));
+      expect(await project.connections.check({ userId: ANNA })).toBe(0);
+      letRunOut(annas);
+      expect(await project.connections.checkAll()).toBe(0);
+    });
+
+    it('is not misled by an answer from before', async () => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      await waitUntil(isSynced(anna));
+      const late = Promise.withResolvers<void>();
+      project.api.beforeAnswer = () => late.promise;
+      const round = project.connections.checkAll();
+      await waitUntil(() => project.api.questions.length > 1);
+      await nextMillisecond();
+
+      project.api.answerInstead = async () => new Response('{}', { status: 503 });
+      expect(await project.connections.check({ userId: ANNA })).toBe(0);
+      late.resolve();
+      expect(await round).toBe(0);
+      letRunOut(annas);
+      project.api.answerInstead = null;
+      await waitUntil(() => anna.ends.length > 0);
+    });
+  });
+
   describe('in the regular round', () => {
     it('finds a changed role, a lost access and an ended sign-in that nobody told of', async () => {
       const elsewhere = project.api.signIn(ANNA, 'sessionId=anna-elsewhere');
@@ -171,16 +262,12 @@ describe('open connections and what the API allows', () => {
       await waitUntil(() => [changed, signedOut, removed].every(({ ends }) => ends.length > 0));
     });
 
-    it('leaves a connection whose sign-in ran out, whoever asks, until its person loses access', async () => {
+    it('leaves a connection whose sign-in ran out, in a round and when a membership changed, until its person loses access', async () => {
       const anna = project.join(project.roomName, { cookie: annas });
       await waitUntil(isSynced(anna));
-      // The API named this end when the connection was made; it is over now.
-      for (const connection of connectionsOf(project)) connection.context.sessionEndsAt = Date.now() - 1;
-      project.api.signIns.delete(annas);
+      letRunOut(annas);
       expect(await project.connections.checkAll()).toBe(0);
       expect(await project.connections.check(inProject(ANNA))).toBe(0);
-      // Signing out on the phone ends nothing of a browser whose sign-in had only run out.
-      expect(await project.connections.check({ userId: ANNA })).toBe(0);
 
       project.api.roles.delete(ANNA);
       expect(await project.connections.checkAll()).toBe(1);
@@ -341,8 +428,6 @@ describe('open connections and what the API allows', () => {
     };
     const anna = project.join(project.roomName, { cookie: annas });
     await waitUntil(isSynced(anna));
-    // After two rounds it is the next round that finds it.
-    if (rounds === 2) expect(await project.connections.checkAll()).toBe(1);
     await waitUntil(() => anna.ends.length > 0);
     expect(anna.ends).toEqual([COLLAB_ACCESS_CHANGED]);
   });

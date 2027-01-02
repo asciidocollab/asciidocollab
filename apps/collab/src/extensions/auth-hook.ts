@@ -58,8 +58,8 @@ export class AuthHookExtension implements Extension {
 
   /**
    * Called by Hocuspocus for each new WebSocket connection. A connection the API accepts gets the person, the role
-   * and the end of the sign-in in its context. An observer's takes no changes, and neither does a presence room: who has which file open is
-   * published as awareness, which that does not stop.
+   * and the time of the sign-in in its context. An observer's takes no changes, and neither does a presence room: who
+   * has which file open is published as awareness, which that does not stop.
    *
    * @param payload - The connection, its room and its request.
    * @returns Once the connection is accepted.
@@ -88,7 +88,8 @@ export class AuthHookExtension implements Extension {
     }
 
     payload.context.userId = answer.userId;
-    if (answer.sessionMsLeft !== null) payload.context.sessionEndsAt = askedAt + answer.sessionMsLeft;
+    payload.context.signedInAt = askedAt;
+    payload.context.sessionEndsAt = askedAt + (answer.sessionMsLeft ?? 0);
     if (answer.role !== null) payload.context.role = answer.role;
     // The boundary itself: what the page lets an observer type is not relied upon.
     payload.connectionConfig.readOnly = answer.role !== 'editor';

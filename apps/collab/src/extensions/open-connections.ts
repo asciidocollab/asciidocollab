@@ -57,15 +57,17 @@ export interface OpenConnectionsDependencies {
  * goes on, and is asked about once more soon and then in the next round.
  *
  * A sign-in that runs out does not end a connection by itself: somebody may be reading or typing, which the API does
- * not see. One that was ended does. What tells them apart is the end the API named last.
+ * not see. One that was ended does: it is over before the end that the API named last. When all sign-ins of a person
+ * were ended, each of their connections has to be signed in once more, and one whose sign-in had run out before ends too.
  *
- * A connection still being set up belongs to no room yet and may have asked before the change. So the people named
- * lately are remembered, and a connection of theirs is asked about once more when it is made.
+ * A connection still being set up belongs to no room yet and may have asked before the change. It is asked about once
+ * more when it is made. So it is remembered when the access of each person changed, and when their sign-ins were ended.
  */
 export class OpenConnectionsExtension implements Extension, ConnectionChecks {
-  /** People named since the last round, and between the two before; setting up a connection can outlast one. */
-  private named = new Set<string>();
-  private namedBefore = new Set<string>();
+  /** When the access of a person changed last. */
+  private readonly changedAt = new Map<string, number>();
+  /** When the sign-ins of a person were ended last. */
+  private readonly signInsEndedAt = new Map<string, number>();
   /** What was ended here, for as long as messages of it may still be waiting. */
   private readonly ended = new WeakSet<Connection>();
 
@@ -80,7 +82,8 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
    * @throws {Error} Never.
    */
   async check({ userId, projectId }: AccessChange): Promise<number> {
-    this.named.add(userId);
+    this.changedAt.set(userId, Date.now());
+    if (projectId === undefined) this.signInsEndedAt.set(userId, Date.now());
     return this.settle(this.connections(projectId).filter((connection) => connection.context.userId === userId));
   }
 
@@ -91,8 +94,6 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
    * @throws {Error} Never.
    */
   async checkAll(): Promise<number> {
-    this.namedBefore = this.named;
-    this.named = new Set();
     return this.settle(this.connections());
   }
 
@@ -104,8 +105,9 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
    * @throws {Error} Never.
    */
   async connected({ connection }: Pick<connectedPayload, 'connection'>): Promise<void> {
-    const { userId } = connection.context;
-    if (this.named.has(userId) || this.namedBefore.has(userId)) await this.settle([connection]);
+    const { userId, signedInAt } = connection.context;
+    const changedAt = this.changedAt.get(userId);
+    if (changedAt !== undefined && changedAt >= signedInAt) await this.settle([connection]);
   }
 
   /**
@@ -141,7 +143,7 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
         reasons.add(answer.reason);
         return;
       }
-      const changed = group.filter((connection) => !goesOn(connection, answer, askedAt));
+      const changed = group.filter((connection) => !this.goesOn(connection, answer, askedAt));
       for (const connection of changed) this.end(connection);
       ended += changed.length;
     });
@@ -153,6 +155,20 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
       if (!isSecondTime) setTimeout(askAgain, askAgainMs).unref();
     }
     return ended;
+  }
+
+  /** Whether a connection is still what the API answers, and notes when its browser was signed in, and until when. */
+  private goesOn({ context }: Connection, answer: Extract<RightsAnswer, { kind: 'granted' | 'refused' }>, askedAt: number): boolean {
+    if (answer.kind === 'refused' || answer.role !== (context.role ?? null)) return false;
+    if (answer.sessionMsLeft !== null) {
+      context.signedInAt = Math.max(context.signedInAt, askedAt);
+      context.sessionEndsAt = askedAt + answer.sessionMsLeft;
+      return true;
+    }
+    const endedAt = this.signInsEndedAt.get(context.userId);
+    if (endedAt !== undefined && endedAt > context.signedInAt) return false;
+    // It may have run out while the question was on its way.
+    return Date.now() >= context.sessionEndsAt;
   }
 
   private end(connection: Connection): void {
@@ -181,15 +197,4 @@ function groupsOf(connections: readonly Connection[]): Connection[][] {
     else groups.set(key, [connection]);
   }
   return [...groups.values()];
-}
-
-/** Whether a connection is still what the API answers, and notes until when its sign-in lasts. */
-function goesOn({ context }: Connection, answer: Extract<RightsAnswer, { kind: 'granted' | 'refused' }>, askedAt: number): boolean {
-  if (answer.kind === 'refused' || answer.role !== (context.role ?? null)) return false;
-  if (answer.sessionMsLeft !== null) {
-    context.sessionEndsAt = askedAt + answer.sessionMsLeft;
-    return true;
-  }
-  // It may have run out while the question was on its way.
-  return !(Date.now() < context.sessionEndsAt);
 }
