@@ -10,7 +10,7 @@ const PART = new RegExp(
   [
     '(?<callout><b[^>]*>.*?</b>)',
     '(?<comment>(?<!\\S)#.*)',
-    '(?<separator>\\n|&amp;&amp;|[;|])',
+    '(?<separator>\\n|&amp;&amp;|(?<!&gt;)&amp;(?!\\S)|[;|])',
     '(?<continuation>\\\\\\n)',
     '(?<word>(?:"[^"]*"|\'[^\']*\'|\\\\.|(?!&amp;&amp;)&\\w+;|[^\\s<;|&\\\\])+)'
   ].join('|'),

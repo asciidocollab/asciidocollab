@@ -1275,7 +1275,7 @@ passed on from `docker/.env`.
 | `ASCIIDOCOLLAB_AUTH_SESSION_MAX_AGE`             | `1800000`  | People are signed out after this time without use (30 minutes) |
 | `ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_TOKEN_EXPIRY` | `3600000`  | How long a reset link works (1 hour)                           |
 | `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` | `3`        | Attempts to register from one address in an hour               |
-| `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`         | `20971520` | Largest file (20 MiB)                                          |
+| `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`         | `20971520` | Largest file (20 MiB). A lower one saved in the app wins       |
 
 When somebody registers, accepts an invitation or changes their password, the API asks `api.pwnedpasswords.com` whether
 the password is known from a breach. It sends the first five characters of the password's hash, never the password.
