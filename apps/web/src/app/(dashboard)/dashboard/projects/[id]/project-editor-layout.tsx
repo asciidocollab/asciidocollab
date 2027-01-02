@@ -513,7 +513,6 @@ export function ProjectEditorLayout({
   useLayoutEffect(() => {
     resetScroll();
     setCurrentLine(null);
-    followedLineReference.current = null;
     // Clear review interaction state tied to the previous document so a pending composer or an armed
     // reattach never applies to the newly-opened document (which would post an anchor captured against
     // the old document's Y.Text). The active/hover focus is likewise per-document.
@@ -527,6 +526,10 @@ export function ProjectEditorLayout({
     // completes); otherwise a later unrelated open would spuriously focus the stale thread.
     setPendingReviewFocus((previous) => (previous && previous.fileNodeId === selectedFile?.nodeId ? previous : null));
   }, [selectedFile?.nodeId, resetScroll]);
+  // The editor also starts anew when the file that is open is picked again.
+  useLayoutEffect(() => {
+    followedLineReference.current = null;
+  }, [selectedFile]);
 
   // The whole render pipeline for the open document: resolved editor scopes, PDF/HTML export, the
   // live HTML/PDF preview, click-to-source navigation and the assembled outline.

@@ -419,11 +419,11 @@ describe('a preview that starts to follow the editor, or is opened again', () =>
     expect(askedOfThePreview()).toBe('5');
   });
 
-  test('asks for nothing of the file that was open before', async () => {
+  test.each([['another file', 'chapter'], ['the same file again', 'book']])('forgets what the editor showed when somebody opens %s', async (_, file) => {
     await openTheBook();
     click('scroll to line 5');
-    click('file chapter.adoc');
-    await expectCursorIn('chapter:1');
+    click(`file ${file}.adoc`);
+    await expectCursorIn(`${file}:1`);
     click('follow the editor');
     expect(askedOfThePreview()).not.toBe('5');
   });

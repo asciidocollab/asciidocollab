@@ -89,6 +89,16 @@ async function topEditorLine(page: Page): Promise<number> {
   return BOOK.indexOf(text) + 1;
 }
 
+/** The last line of the book with text that starts at or above the top edge of the editor: the preview shows its block. */
+async function lineReachingEditorTop(page: Page): Promise<number> {
+  const text = await page.locator('.cm-scroller').evaluate((scroller) => {
+    const edge = scroller.getBoundingClientRect().top;
+    const lines = [...scroller.querySelectorAll('.cm-line')].filter((line) => line.textContent.trim() !== '');
+    return lines.findLast((line) => line.getBoundingClientRect().top <= edge + 1)?.textContent ?? '';
+  });
+  return BOOK.indexOf(text) + 1;
+}
+
 /** The line of the book that the block at the top edge of the preview was written on. */
 async function lineAtPreviewTop(page: Page): Promise<number> {
   return previewContent(page).evaluate((content, slack) => {
@@ -238,13 +248,19 @@ test.describe('the editor and the preview show the same place', () => {
       if ((await topEditorLine(page)) < lineOf(BOOK, 'Operation paragraph 4')) await page.mouse.wheel(0, 200);
       expect(await topEditorLine(page)).toBeGreaterThanOrEqual(lineOf(BOOK, 'Operation paragraph 4'));
     }).toPass({ timeout: 20_000, intervals: [60] });
+    // The editor tells a line once it stands still. Nothing on the page shows that it has, so this looks until two
+    // looks in a row find it at the same place.
+    let lastSeen = -1;
+    await expect(async () => {
+      const [seen, before] = [await page.locator('.cm-scroller').evaluate((scroller) => scroller.scrollTop), lastSeen];
+      lastSeen = seen;
+      expect(seen).toBe(before);
+    }).toPass({ timeout: 20_000, intervals: [200] });
     await expectCursorIn(page, 1);
+    const shown = await lineReachingEditorTop(page);
 
     await page.getByRole('button', { name: 'enable scroll sync' }).click();
-    await expect(async () => {
-      const [editor, preview] = [await topEditorLine(page), await lineAtPreviewTop(page)];
-      expect(Math.abs(editor - preview), `editor at line ${editor}, preview at line ${preview}`).toBeLessThanOrEqual(1);
-    }).toPass({ timeout: 15_000 });
+    await expect.poll(() => lineAtPreviewTop(page), { timeout: 15_000 }).toBe(shown);
     await expectCursorIn(page, 1);
   });
 
