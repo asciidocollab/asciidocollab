@@ -156,20 +156,3 @@ The preview differs from that of an older source build:
 - After a lost connection the editor loads changed files by itself and keeps showing the older ones until then. A file
   that does not arrive within 20 seconds no longer holds up the export, nor do many of them one after another; the
   export names them. So does the dialog that renames a symbol.
-- *Next* and *Previous* in the Review tab pass over a suggestion that is just being accepted or rejected, and go on to
-  the next file when the one they opened has nothing left.
-- The Heading buttons leave the lines that open and close a block (`====`, `----`, `|===`) as they are. *Heading 4* and
-  *Heading 5* on an empty line write a title to type over, because `====` alone opens an example block.
-- Bold and the other style buttons find and remove a style in the words of a link, a cross-reference or a footnote, in an
-  index term, in the text of an anchor, in curved quotes and in a quoted cell of a CSV table. When the same style is
-  around a link and in its words, they remove one of the two and leave the other whole.
-- Far down in a very large document, which the editor has not read up to there, a style button reads the section that the
-  cursor is in. It removes the style there, and no longer writes marks inside marks.
-- The editor colors `** Press **Save** now` as a list item with one bold word. Before, *Press* was bold and *Save* was not.
-- The spelling checker passes over code in curved quotes and in an index term.
-- The theme editor warns of a font only once it knows the files of the project. Before, it could first say that a font
-  could not be loaded when the project does not have it.
-- A page of the demo project that is open during an upgrade shows the new text, not the old and the new together. Pages
-  opened with an older version have to be reloaded once.
-- The editor reads a link, a cross-reference or a footnote to its end when its words have a role, as in
-  `link:page.html[a [.red]#red# word]`. Before, it ended at the first `]`.
