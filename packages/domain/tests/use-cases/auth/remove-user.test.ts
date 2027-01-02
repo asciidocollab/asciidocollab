@@ -1,3 +1,4 @@
+import { InMemoryCollaborativeAccessChecker } from '../../ports/storage/in-memory-collaborative-access-checker';
 import { RemoveUserUseCase } from '../../../src/use-cases/auth/remove-user';
 import { InMemoryUserRepository } from '../../ports/user/in-memory-user.repository';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
@@ -49,6 +50,7 @@ describe('RemoveUserUseCase', () => {
   let projectMemberRepo: InMemoryProjectMemberRepository;
   let sessionRepo: InMemorySessionRepository;
   let auditLogRepo: InMemoryAuditLogRepository;
+  let access: InMemoryCollaborativeAccessChecker;
   let useCase: RemoveUserUseCase;
   let agents: Awaited<ReturnType<typeof agentRevocationWorld>>;
 
@@ -58,7 +60,8 @@ describe('RemoveUserUseCase', () => {
     projectMemberRepo = new InMemoryProjectMemberRepository();
     sessionRepo = new InMemorySessionRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, agents.events, agents.clock);
+    access = new InMemoryCollaborativeAccessChecker();
+    useCase = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, agents.events, access, agents.clock);
   });
 
   function removalFrom(users: InMemoryUserRepository) {
@@ -183,7 +186,7 @@ describe('RemoveUserUseCase', () => {
     await projectMemberRepo.addMember(new ProjectMember(ProjectId.create(randomUUID()), target.id, Role.create('viewer'), new Date()));
     const warnings: string[] = [];
     const events = { publish: () => { throw new Error('no listeners'); } };
-    const logged = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, events, agents.clock, { warn: (message) => warnings.push(message) });
+    const logged = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, events, access, agents.clock, { warn: (message) => warnings.push(message) });
 
     const result = await logged.execute(admin.id, target.id);
 
@@ -198,7 +201,7 @@ describe('RemoveUserUseCase', () => {
     await userRepo.save(admin);
     await userRepo.save(target);
     const grant = await agents.grant(randomUUID(), target.id, [ProjectId.create(randomUUID())]);
-    const late = new RemoveUserUseCase(userRepo, removalFrom(new InMemoryUserRepository()), agents.endAgentGrant, agents.events, agents.clock);
+    const late = new RemoveUserUseCase(userRepo, removalFrom(new InMemoryUserRepository()), agents.endAgentGrant, agents.events, access, agents.clock);
 
     const result = await late.execute(admin.id, target.id);
 
@@ -252,6 +255,7 @@ describe('RemoveUserUseCase', () => {
       removalFrom(lastAdminRepo),
       agents.endAgentGrant,
       agents.events,
+      access,
       agents.clock,
     );
 
@@ -302,5 +306,25 @@ describe('RemoveUserUseCase', () => {
     const logs = await auditLogRepo.findAll();
     const removal = logs.find((l) => l.action === 'user.removed');
     expect(removal?.metadata).toEqual({ projectIdsTransferred: [projectId.value] });
+  });
+
+  test('has everything checked that the person has open, and the projects the administrator took over', async () => {
+    const admin = makeUser(true);
+    const target = makeUser(false);
+    await userRepo.save(admin);
+    await userRepo.save(target);
+    const [theirs, shared] = [ProjectId.create(randomUUID()), ProjectId.create(randomUUID())];
+    await projectMemberRepo.addMember(new ProjectMember(theirs, target.id, Role.create('owner'), new Date()));
+    await projectMemberRepo.addMember(new ProjectMember(shared, target.id, Role.create('editor'), new Date()));
+    await projectMemberRepo.addMember(new ProjectMember(shared, makeUser(false).id, Role.create('owner'), new Date()));
+
+    await useCase.execute(admin.id, admin.id);
+    expect(access.checked).toEqual([]);
+
+    await useCase.execute(admin.id, target.id);
+    expect(access.checked).toEqual([
+      { userId: target.id.value },
+      { userId: admin.id.value, projectId: theirs.value },
+    ]);
   });
 });

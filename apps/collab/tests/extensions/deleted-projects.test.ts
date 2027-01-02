@@ -100,12 +100,12 @@ describe('closing the rooms of a deleted project', () => {
   it('ends the session of a person whose room was still loading', async () => {
     const loading = Promise.withResolvers<void>();
     const reached = Promise.withResolvers<void>();
-    const project = await openProject({
+    const project = await openProject([{
       onLoadDocument: async () => {
         reached.resolve();
         await loading.promise;
       },
-    });
+    }]);
     try {
       const late = project.join(project.roomName);
       await reached.promise;

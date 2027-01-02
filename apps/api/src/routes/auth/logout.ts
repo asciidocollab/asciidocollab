@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { SESSION_COOKIE_NAME } from '@asciidocollab/shared';
 import { UserId, LogoutUseCase } from '@asciidocollab/domain';
 import { requestContextFrom } from '../../lib/request-context';
 import '../../types/session';
@@ -21,7 +22,7 @@ export async function logoutRoute(app: FastifyInstance): Promise<void> {
       });
     });
 
-    reply.clearCookie('sessionId');
+    reply.clearCookie(SESSION_COOKIE_NAME);
 
     if (actorId) {
       // Best-effort: a failed audit write must never fail logout.

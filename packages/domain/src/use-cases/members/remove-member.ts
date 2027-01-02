@@ -5,6 +5,7 @@ import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
 import type { ProjectEventPublisher } from '../../ports/events/project-event-publisher';
+import type { CollaborativeAccessChecker } from '../../ports/storage/collaborative-access-checker';
 import { Logger } from '../../ports/observability/logger';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { ProjectNotFoundError } from '../../errors/project/project-not-found';
@@ -13,6 +14,7 @@ import { MemberNotFoundError } from '../../errors/members/member-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { RequestContext } from '../../types/request-context';
+import { recheckOpenAccess } from '../recheck-open-access';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
 
 /**
@@ -29,6 +31,7 @@ export class RemoveMemberUseCase {
    * @param auditLogRepo - Records the removal and refused attempts.
    * @param endAgentGrant - Takes the project out of the member's agents' grants.
    * @param events - Tells the project's listeners that its members changed.
+   * @param access - Ends what the member has open.
    * @param logger - Receives an audit write that failed, and a failed second pass over the member's agents.
    */
   constructor(
@@ -37,13 +40,15 @@ export class RemoveMemberUseCase {
     private readonly auditLogRepo: AuditLogRepository,
     private readonly endAgentGrant: EndAgentGrant,
     private readonly events: ProjectEventPublisher,
+    private readonly access: CollaborativeAccessChecker,
     private readonly logger?: Logger,
   ) {}
 
   /**
    * Removes a member from the project after verifying owner authorization. Their agents lose the project
-   * first, and again once the membership is gone, for a grant approved in between; only then are the
-   * project's listeners told and the removal audited.
+   * first, and again once the membership is gone, for a grant approved in between. What the
+   * member has open ends as soon as the membership is gone; then the project's listeners are told and the
+   * removal is audited.
    *
    * @param actorId - The owner removing the member.
    * @param projectId - The project the member leaves.
@@ -114,6 +119,7 @@ export class RemoveMemberUseCase {
     const options = { actorId, ...(context === undefined ? {} : { context }) };
     await this.endAgentGrant.removeMember(targetUserId, projectId, options);
     await this.projectMemberRepo.removeMember(projectId, targetUserId);
+    void recheckOpenAccess(this.access, { userId: targetUserId, projectId }, this.logger);
     // A grant the member approved between the two steps still covers the project, so it is ended now that
     // no new one can be. The membership is gone either way, so a failure here is logged, not returned.
     try {

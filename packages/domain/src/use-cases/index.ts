@@ -129,6 +129,7 @@ export { RequestEmailChangeUseCase } from './auth/request-email-change';
 export type { RequestEmailChangeDependencies, RequestEmailChangeInput } from './auth/request-email-change';
 export { ConfirmEmailChangeUseCase } from './auth/confirm-email-change';
 export type { ConfirmEmailChangeDependencies, ConfirmEmailChangeResult } from './auth/confirm-email-change';
+export { recheckOpenAccess } from './recheck-open-access';
 export { DeleteProjectUseCase } from './project/delete-project';
 export { CloneProjectUseCase } from './project/clone-project';
 export type { CloneProjectResult } from './project/clone-project';

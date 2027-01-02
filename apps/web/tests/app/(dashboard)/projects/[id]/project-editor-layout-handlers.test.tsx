@@ -10,6 +10,7 @@ import type { XrefTarget } from '@/lib/codemirror/asciidoc-link-handler';
 // main-file picker wiring, go-to-symbol + refactor dialogs, xref/usage navigation
 // (index-backed lineOf), binary/image/error content branches, and keyboard shortcuts.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));
@@ -219,8 +220,7 @@ jest.mock('@/lib/api/projects', () => ({
   renameSymbol: jest.fn(),
 }));
 
-const mockGetCollabInfo = jest.fn();
-jest.mock('@/lib/api/collab', () => ({ getCollabDocumentInfo: (...a: unknown[]) => mockGetCollabInfo(...a) }));
+jest.mock('@/lib/api/collab', () => ({ getCollabDocumentInfo: jest.fn() }));
 
 const mockGetDocumentContent = jest.fn();
 jest.mock('@/lib/api/file-content', () => ({
@@ -228,7 +228,7 @@ jest.mock('@/lib/api/file-content', () => ({
   API_BASE_URL: 'http://localhost:4000',
 }));
 
-let mockCollabDoc: { doc: unknown; awareness: unknown; connectionState: string } = {
+let mockCollabDoc: { doc: unknown; awareness: unknown; connectionState: string; readOnly?: boolean } = {
   doc: null, awareness: null, connectionState: 'synced',
 };
 jest.mock('@/hooks/use-collab-document', () => ({
@@ -391,7 +391,6 @@ beforeEach(() => {
   mockAuxiliaryFiles = {};
   mockFetchAsset.mockClear();
   mockExportHtml.mockReset();
-  mockGetCollabInfo.mockReset();
   mockGetDocumentContent.mockReset();
   mockLineOf.mockClear();
   mockPathOf.mockReset();
@@ -953,21 +952,18 @@ describe('ProjectEditorLayout — collaboration-backed selection', () => {
     expect(screen.queryByTestId('asciidoc-editor')).not.toBeInTheDocument();
   });
 
-  test('a reconnect that re-checks the role to observer flips the editor read-only', async () => {
+  test('a session that comes back read-only flips the editor to observer', () => {
     mockFileSelection = collabAdocFile();
-    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'synced' };
-    mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y1', role: 'observer' });
-
+    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'synced', readOnly: false };
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     expect(lastEditorProperties()?.collab?.role).toBe('editor');
 
-    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'reconnecting' };
+    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'reconnecting', readOnly: false };
     rerender(<ProjectEditorLayout {...defaultProps} />);
-    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'synced' };
+    mockCollabDoc = { doc: {}, awareness: {}, connectionState: 'synced', readOnly: true };
     rerender(<ProjectEditorLayout {...defaultProps} />);
 
-    await waitFor(() => expect(lastEditorProperties()?.collab?.role).toBe('observer'));
-    expect(mockGetCollabInfo).toHaveBeenCalledWith('p1', 'cf1');
+    expect(lastEditorProperties()?.collab?.role).toBe('observer');
   });
 });
 

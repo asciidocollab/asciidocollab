@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs';
 import pino from 'pino';
 import { COLLAB_LOG_REDACT_PATHS } from './log-redaction.js';
 import { compositionRoot } from './composition-root.js';
-import { startOrphanedRoomWatchdog } from './watchdog.js';
+import { startConnectionChecks, startOrphanedRoomWatchdog } from './watchdog.js';
 import { verifySharedStorage } from './storage-probe.js';
 import { startInternalEditServer } from './internal-edit-server.js';
 
 const logger = pino({
   redact: [...COLLAB_LOG_REDACT_PATHS],
 });
+
+/** How often everybody's access is asked about again, for a change nobody told of. */
+const CONNECTION_CHECK_INTERVAL_MS = 60_000;
 
 async function main() {
   const root = await compositionRoot();
@@ -28,6 +31,7 @@ async function main() {
   await collaborationSessionRepo.closeAll();
 
   const watchdogInterval = startOrphanedRoomWatchdog(root.deletedDocuments, config.get('watchdogIntervalMs'));
+  const connectionChecks = startConnectionChecks(root.openConnections, CONNECTION_CHECK_INTERVAL_MS);
 
   // Releases the revision journals no loaded room or recent agent request keeps, and takes agents that went
   // silent and claims that lapsed out of sight.
@@ -59,6 +63,7 @@ async function main() {
     fileTexts: root.persistenceExtension,
     projectRooms: root.deletedProjects,
     documentRooms: root.deletedDocuments,
+    connectionChecks: root.openConnections,
     regexEngine: root.regexEngine,
     live: root.live,
     host: config.get('internalEditHost'),
@@ -72,6 +77,7 @@ async function main() {
     logger.info('Shutting down collab server…');
     try {
       clearInterval(watchdogInterval);
+      clearInterval(connectionChecks);
       clearInterval(journalRelease);
       await root.agentPresence.close();
       // close() only fires its callback once all sockets end; the API client keeps idle keep-alive

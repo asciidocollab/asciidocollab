@@ -237,6 +237,17 @@ describe('useCollabDocument', () => {
     expect(hocuspocusConstructor).toHaveBeenCalledWith(expect.objectContaining({ name: 'p1/y1' }));
   });
 
+  test('names the person the page was opened by in the address, when that is known', () => {
+    const { getProvider } = setup();
+    expect(new URL(getProvider().url).searchParams.get('user')).toBeNull();
+    const created: FakeProvider[] = [];
+    renderHook(() => useCollabDocument({
+      projectId: 'p1', yjsStateId: 'y9', enabled: true, user: { userId: 'u-ada', name: 'Ada' },
+      createProvider: (options) => { const provider = new FakeProvider(options); created.push(provider); return provider; },
+    }));
+    expect(new URL(created[0].url).searchParams.get('user')).toBe('u-ada');
+  });
+
   // readStatus line 83 `: undefined` path — payload has a non-string `status` key.
   test('ignores a status event whose status field is present but not a string', () => {
     const { view, getProvider } = setup();
@@ -411,12 +422,12 @@ function leavingIsStopped(): boolean {
 describe('useCollabDocument — a project that is deleted', () => {
   test('names the project whose session ended, and none once another document is open', () => {
     const { view, getProvider } = setup();
-    expect(view.result.current.deletedProjectId).toBeNull();
+    expect(view.result.current.endedProject).toBeNull();
     act(() => getProvider().emit('close', { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } }));
-    expect(view.result.current).toMatchObject({ refusal: 'project-deleted', deletedProjectId: 'p1' });
+    expect(view.result.current).toMatchObject({ refusal: 'project-deleted', endedProject: { projectId: 'p1', end: 'project-deleted' } });
 
     view.rerender({ projectId: 'p2', yjsStateId: 'y2', enabled: true });
-    expect(view.result.current).toMatchObject({ refusal: null, deletedProjectId: null });
+    expect(view.result.current).toMatchObject({ refusal: null, endedProject: null });
   });
 });
 

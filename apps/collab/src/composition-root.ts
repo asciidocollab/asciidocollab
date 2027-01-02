@@ -40,6 +40,7 @@ import {
 import { AgentPresenceExtension, AwarenessAgentPresencePublisher } from './agent-presence.js';
 import { PersistenceExtension } from './extensions/persistence.js';
 import { resolveAllowedOrigins } from './extensions/allowed-origins.js';
+import { ApiRights } from './api-rights.js';
 import { AuthHookExtension } from './extensions/auth-hook.js';
 import { DeletedDocumentsExtension } from './extensions/deleted-documents.js';
 import { DeletedProjectsExtension } from './extensions/deleted-projects.js';
@@ -47,6 +48,7 @@ import { ConnectionLimitExtension } from './extensions/connection-limit.js';
 import { ChangeNotifierExtension } from './extensions/change-notifier.js';
 import { ReviewAnchorHintExtension } from './extensions/review-anchor-hints.js';
 import { createMtlsFetch } from './extensions/mtls-fetch.js';
+import { OpenConnectionsExtension } from './extensions/open-connections.js';
 import { RevisionRecorderExtension } from './extensions/revision-recorder.js';
 import { CurrentTexts } from './read-texts.js';
 import { YjsLiveDocumentGateway } from './yjs-live-document-gateway.js';
@@ -96,12 +98,16 @@ export async function compositionRoot() {
     logger.warn('The Origin check is off, so a page on any website can try to join documents: set ASCIIDOCOLLAB_API_FRONTEND_URL to the address of the app');
   }
 
-  const authHookExtension = new AuthHookExtension({
+  const apiRightsOptions = {
     apiInternalUrl: config.get('apiInternalUrl'),
     authTimeoutMs: config.get('authTimeoutMs'),
-    logger,
-    allowedOrigins,
     ...(mtlsFetch && { fetch: mtlsFetch }),
+  };
+  const authHookExtension = new AuthHookExtension({ ...apiRightsOptions, logger, allowedOrigins });
+  const openConnections = new OpenConnectionsExtension({
+    hocuspocus: () => server.hocuspocus,
+    rights: new ApiRights(apiRightsOptions),
+    logger,
   });
 
   // Runs after the auth hook (which sets context.userId) and before persistence.
@@ -170,6 +176,7 @@ export async function compositionRoot() {
       new AgentPresenceExtension(agentPresence),
       deletedProjects,
       deletedDocuments,
+      openConnections,
     ],
     systemSettingRepo,
     {
@@ -235,6 +242,8 @@ export async function compositionRoot() {
     deletedProjects,
     // Exposed so the internal endpoint and the watchdog can disconnect people from deleted files.
     deletedDocuments,
+    // Exposed so the internal endpoint and the timer can ask about open connections again.
+    openConnections,
     // Exposed so the internal structured-apply endpoint re-matches with the same engine as search.
     regexEngine,
     openCollaborationSessionUseCase,

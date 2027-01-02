@@ -17,6 +17,7 @@ import type {
   ApplySuggestionsRequest,
   ApplySuggestionsResult,
   ChangesSince,
+  CollaborativeAccessChecker,
   CollaborativeContentEditor,
   CollaborativeContentReader,
   CollaborativeContentWriter,
@@ -38,6 +39,7 @@ import type {
   Result,
   SessionDocumentChanges,
   SessionToReport,
+  UserId,
   VersionedContent,
   VersionedEditsOutcome,
   VersionedTextEdits,
@@ -81,6 +83,9 @@ export const COLLAB_CLOSE_PROJECT_PATH = '/internal/collab/close-project';
 
 /** Path of the internal close-deleted-documents endpoint on the collaboration server. */
 export const COLLAB_CLOSE_DELETED_DOCUMENTS_PATH = '/internal/collab/close-deleted-documents';
+
+/** Path of the internal check-access endpoint on the collaboration server. */
+export const COLLAB_CHECK_ACCESS_PATH = '/internal/collab/check-access';
 
 /** Path of the internal versioned-read endpoint on the collaboration server. */
 export const COLLAB_READ_VERSIONED_PATH = '/internal/collab/read-versioned';
@@ -191,7 +196,7 @@ export interface HttpCollaborativeContentEditorConfig {
 /**
  * {@link CollaborativeContentEditor} + {@link CollaborativeContentReader} +
  * {@link CollaborativeContentWriter} + {@link CollaborativeContentSaver} +
- * {@link CollaborativeWritebackFlusher} + {@link CollaborativeRoomCloser} + {@link CollaborativeTextReader} implementation that
+ * {@link CollaborativeWritebackFlusher} + {@link CollaborativeRoomCloser} + {@link CollaborativeAccessChecker} + {@link CollaborativeTextReader} implementation that
  * delegates to the collaboration server over an internal HTTP call. The collab server owns the live
  * Yjs documents, so it is the only process that can apply an edit to — read the current text of, or
  * force the write-back of — the source of truth; this adapter is the client that asks it to.
@@ -205,6 +210,7 @@ export class HttpCollaborativeContentEditor
     CollaborativeContentSaver,
     CollaborativeWritebackFlusher,
     CollaborativeRoomCloser,
+    CollaborativeAccessChecker,
     CollaborativeDocumentService,
     CollaborativeTextReader
 {
@@ -392,6 +398,20 @@ export class HttpCollaborativeContentEditor
    */
   async closeDeletedDocuments(projectId: ProjectId): Promise<Result<void, Error>> {
     const posted = await this.post(COLLAB_CLOSE_DELETED_DOCUMENTS_PATH, { projectId: projectId.value }, 'close-deleted-documents');
+    return posted.success ? { success: true, value: undefined } : posted;
+  }
+
+  /**
+   * Asks the collab server to have everything a person has open decided again.
+   *
+   * @param userId - Whose access changed.
+   * @param projectId - Where; everywhere when left out.
+   * @returns Success once it is done, or why the request failed.
+   * @throws {Error} Never.
+   */
+  async checkAccess(userId: UserId, projectId?: ProjectId): Promise<Result<void, Error>> {
+    const body = { userId: userId.value, ...(projectId && { projectId: projectId.value }) };
+    const posted = await this.post(COLLAB_CHECK_ACCESS_PATH, body, 'check-access');
     return posted.success ? { success: true, value: undefined } : posted;
   }
 

@@ -21,6 +21,9 @@ function explain({ fileName, state }: HeldText): string {
     case 'blocked': {
       return `The server does not accept what you typed last in “${fileName}”. Keep this page open to go on trying, or copy the text.`;
     }
+    case 'no-access': {
+      return `Your access to “${fileName}” ended before what you typed last in it was saved. Copy the text if you still need it.`;
+    }
     case 'deleted': {
       return `“${fileName}” was deleted before what you typed last in it was saved. Copy the text if you still need it.`;
     }
@@ -49,7 +52,7 @@ export function HeldTextNotice({ userId }: HeldTextNoticeProperties) {
           {held.state === 'blocked' && (
             <Button size="compact" variant="outline" opens="dialog" onClick={() => setDiscarding(held)}>Discard text</Button>
           )}
-          {held.state === 'deleted' && (
+          {(held.state === 'deleted' || held.state === 'no-access') && (
             <Button size="compact" variant="outline" onClick={() => discardHeldText(held.id)}>Dismiss</Button>
           )}
         </div>

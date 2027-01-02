@@ -269,7 +269,8 @@ model {
           document somebody may have open. The Saver hands a person's save to
           the collaboration server, which writes the file itself. The
           RoomCloser disconnects everyone from a project, or from files, that
-          were deleted.
+          were deleted. The AccessChecker has it asked again what somebody may
+          do in what they have open.
         '''
       }
       extensionSource = port 'PdfExtensionSourcePort' {
@@ -329,6 +330,7 @@ model {
       ucAuth -> credentialServices
       ucAuth -> notifiers
       ucAuth -> eventPorts 'announces a removed person through'
+      ucAuth -> collabContent 'has open access checked again through'
       ucAdmin -> userRepos
       ucAdmin -> adminRepos
       ucSettings -> userRepos
@@ -345,6 +347,7 @@ model {
       ucProject -> extensionSource
       ucMembers -> projectRepos
       ucMembers -> eventPorts 'announces changed members through'
+      ucMembers -> collabContent 'has open access checked again through'
       ucFileTree -> projectRepos
       ucFileTree -> fileTreeRepos
       ucFileTree -> fileStore

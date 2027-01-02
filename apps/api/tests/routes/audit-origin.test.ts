@@ -30,6 +30,8 @@ function buildTestServer() {
     auditLog,
   });
   decorateApp(app, 'config', { project: { memberAdd: { rateLimitMax: 100, rateLimitWindow: 60_000 } } });
+  decorateApp(app, 'projectEvents', { publish: jest.fn() });
+  decorateApp(app, 'stores', { collaborativeContentEditor: { checkAccess: jest.fn(async () => ({ success: true, value: undefined })) } });
   app.register(memberRoutes);
   return { app, auditLog };
 }

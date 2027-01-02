@@ -12,6 +12,7 @@ import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/p
 
 // This test exercises the legacy REST restore path; the file is not a collaborative
 // document, so collab discovery returns null and the GET /content fetch runs.
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/lib/api/collab', () => ({
   getCollabDocumentInfo: jest.fn().mockResolvedValue(null),
 }));

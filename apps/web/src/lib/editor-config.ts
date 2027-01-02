@@ -8,6 +8,7 @@
  * Server-side API configuration lives in apps/api/config/*.yaml.
  */
 
+import { COLLAB_USER_PARAMETER } from '@asciidocollab/shared';
 import { resolveCollabUrl } from '@/lib/api/public-origin';
 
 /** Milliseconds of inactivity before the live preview panel auto-refreshes. */
@@ -115,6 +116,17 @@ export const FONT_SIZE_MAX = 32;
  * image is built as `same-origin`: the socket is `/collab` on the page's own host.
  */
 export const COLLAB_URL = resolveCollabUrl(process.env.NEXT_PUBLIC_COLLAB_URL, globalThis.location);
+
+/**
+ * The collaboration server's address for a page of one person. The page names them, because the browser may be
+ * signed in as somebody else by the time it connects again, and what is typed here must not go out in their name.
+ *
+ * @param userId - The person the page was opened by, when known.
+ * @returns The address to connect to.
+ */
+export function collabUrlFor(userId: string | undefined): string {
+  return userId === undefined ? COLLAB_URL : `${COLLAB_URL}?${COLLAB_USER_PARAMETER}=${encodeURIComponent(userId)}`;
+}
 
 /**
  * Maximum milliseconds to wait for the provider to reach `synced` before the

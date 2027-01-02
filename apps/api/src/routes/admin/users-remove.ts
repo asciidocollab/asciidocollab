@@ -21,6 +21,7 @@ export async function usersRemoveRoute(app: FastifyInstance): Promise<void> {
       request.server.repos.userRemoval,
       request.server.agent.endAgentGrant,
       request.server.projectEvents,
+      request.server.stores.collaborativeContentEditor,
       clock,
       requestLogger(request),
     );

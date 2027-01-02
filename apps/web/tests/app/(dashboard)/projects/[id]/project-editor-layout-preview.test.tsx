@@ -10,6 +10,7 @@ import type { ProjectSnapshot } from '@asciidocollab/asciidoc-pdf';
 // scroll-sync bridge and click-to-source), the one-click exports and their root-content guard, and the
 // outline/search navigation that routes a click either into the open editor or into another file.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));

@@ -1,10 +1,13 @@
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Awareness } from 'y-protocols/awareness';
-import { COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_TEXT_MISSING, type CollabDocumentInfo } from '@asciidocollab/shared';
-import { COLLAB_URL, COLLAB_SYNC_TIMEOUT_MS, COLLAB_YTEXT_KEY, collabRoomName } from '@/lib/editor-config';
+import {
+  COLLAB_OTHER_USER, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_SIGNED_OUT, COLLAB_TEXT_MISSING, type CollabDocumentInfo,
+} from '@asciidocollab/shared';
+import { COLLAB_SYNC_TIMEOUT_MS, COLLAB_YTEXT_KEY, collabRoomName, collabUrlFor } from '@/lib/editor-config';
+import { connectAnew } from '@/lib/collab/connect-anew';
 import { keepOwnAwarenessId } from '@/lib/collab/own-awareness-id';
-import { deletionThatEnded, isDeletion, isProjectDeleted, type Deletion } from '@/lib/collab/deleted-project';
+import { endOf, findProjectEnd, isAccessChange, isSessionEnd, type SessionEnd } from '@/lib/collab/session-end';
 import { getCollabDocumentInfo } from '@/lib/api/collab';
 
 /**
@@ -13,13 +16,20 @@ import { getCollabDocumentInfo } from '@/lib/api/collab';
  */
 export type ConnectionState = 'connecting' | 'synced' | 'reconnecting' | 'offline' | 'refused';
 
-/** Why there is no editing session: git is changing the project, the text is not there, something was deleted, or the server did not say. */
-export type SessionRefusal = 'git-operation' | 'text-missing' | 'not-accepted' | Deletion;
+/**
+ * Why there is no editing session. Besides what ends it for good: git is changing the project, the text is not there,
+ * the browser is signed out or signed in as somebody else, what this person may do is being asked again, or the server
+ * did not say.
+ */
+export type SessionRefusal =
+  | 'git-operation' | 'text-missing' | 'signed-out' | 'other-user' | 'access-changed' | 'not-accepted' | SessionEnd;
 
 /** The reasons of the server for a refusal that can end by itself. */
 const REFUSALS: ReadonlyMap<unknown, SessionRefusal> = new Map([
   [COLLAB_REFUSED_DURING_GIT_OPERATION, 'git-operation'],
   [COLLAB_TEXT_MISSING, 'text-missing'],
+  [COLLAB_SIGNED_OUT, 'signed-out'],
+  [COLLAB_OTHER_USER, 'other-user'],
 ]);
 
 /** Waits between attempts to get a refused session accepted; the last one repeats. */
@@ -98,10 +108,12 @@ export interface SessionView {
   readonly refusal: SessionRefusal | null;
   /** Whether the document has held the file's text since it was opened; before that it is empty. */
   readonly hasSynced: boolean;
+  /** Whether the server takes no changes from this user, as it said when it last let them in. */
+  readonly readOnly: boolean;
 }
 
 /** What is shown before there is a session. */
-export const NO_SESSION_VIEW: SessionView = { connectionState: 'connecting', refusal: null, hasSynced: false };
+export const NO_SESSION_VIEW: SessionView = { connectionState: 'connecting', refusal: null, hasSynced: false, readOnly: false };
 
 const createHocuspocusProvider: CreateCollabProvider = ({ url, name, document }) => {
   const provider = new HocuspocusProvider({ url, name, document });
@@ -114,9 +126,7 @@ const createHocuspocusProvider: CreateCollabProvider = ({ url, name, document })
     if (connection.webSocket?.readyState === WebSocket.OPEN) send(message);
   };
   return Object.assign(provider, {
-    // The server reads the sign-in cookie once per connection, so after signing in again only a new
-    // connection can succeed. The provider opens one by itself when the present one closes.
-    askAgain: () => connection.webSocket?.close(),
+    askAgain: () => connectAnew(provider),
   });
 };
 
@@ -133,14 +143,14 @@ function readRefusal(payload: unknown): SessionRefusal {
   return REFUSALS.get(reason) ?? 'not-accepted';
 }
 
-/** Finds out what was deleted, or null when nothing was or nobody can tell. */
-async function findDeletion(projectId: string, yjsStateId: string, nodeId: string): Promise<Deletion | null> {
+/** Finds out what ended a session, or null when it can come back or nobody can tell. */
+async function findEnd({ projectId, yjsStateId, userId }: DocumentSessionOptions, nodeId: string): Promise<SessionEnd | null> {
   try {
     const found = await getCollabDocumentInfo(projectId, nodeId);
     return found?.yjsStateId === yjsStateId ? null : 'file-deleted';
   } catch {
-    // A deleted project has no members, so the API refuses to say anything about its files.
-    return (await isProjectDeleted(projectId)) ? 'project-deleted' : null;
+    // The API says nothing about the files of a project to somebody who is no member, and a deleted one has none.
+    return findProjectEnd(projectId, userId);
   }
 }
 
@@ -171,14 +181,12 @@ export class DocumentSession {
   view: SessionView = NO_SESSION_VIEW;
   /** Whether something typed here has not been acknowledged by the server yet. */
   unsent = false;
-  /** Whether the server takes no changes from this user, so that unsent text cannot be delivered. */
-  readOnly = false;
 
   private readonly handlers: ReadonlyArray<readonly [string, (payload?: unknown) => void]>;
   private offlineTimer: ReturnType<typeof setTimeout> | undefined;
   private askAgainTimer: ReturnType<typeof setTimeout> | undefined;
   private refusals = 0;
-  private checkingFile = false;
+  private checkingForEnd = false;
   // The handshake is one unacknowledged change by itself, whether or not anybody typed.
   private inHandshake = true;
   private disposed = false;
@@ -188,11 +196,11 @@ export class DocumentSession {
    * Opens the document and starts connecting.
    *
    * @param options - The room, its user and file.
-   * @param onChange - Called after every change of `view`, `unsent` or `readOnly`.
+   * @param onChange - Called after every change of `view` or `unsent`.
    */
   constructor(readonly options: DocumentSessionOptions, private readonly onChange: () => void) {
     this.provider = (options.createProvider ?? createHocuspocusProvider)({
-      url: COLLAB_URL,
+      url: collabUrlFor(options.userId),
       name: collabRoomName(options.projectId, options.yjsStateId),
       document: this.doc,
     });
@@ -270,45 +278,50 @@ export class DocumentSession {
     this.refusals += 1;
     const refusal = readRefusal(payload);
     this.show({ connectionState: 'refused', refusal });
-    if (refusal === 'not-accepted') void this.checkStillExists();
+    if (refusal === 'not-accepted') void this.checkForEnd();
   }
 
   private handleClose(payload: unknown): void {
-    const deletion = deletionThatEnded(payload);
-    if (deletion !== null) this.end(deletion);
+    const end = endOf(payload);
+    if (end !== null) {
+      this.end(end);
+    } else if (isAccessChange(payload) && !this.hasEnded()) {
+      // Nothing is typed until the server has said what this person may do now.
+      this.show({ connectionState: 'refused', refusal: 'access-changed' });
+      this.ask();
+    }
   }
 
   private hasEnded(): boolean {
-    return isDeletion(this.view.refusal);
+    return isSessionEnd(this.view.refusal);
   }
 
   /** Stops for good: the text stays on the page to be read and copied, and nothing connects any more. */
-  private end(deletion: Deletion): void {
+  private end(end: SessionEnd): void {
     if (this.hasEnded()) return;
     this.stopOfflineTimer();
     this.stopAsking();
-    this.show({ connectionState: 'refused', refusal: deletion });
+    this.show({ connectionState: 'refused', refusal: end });
     this.provider.disconnect();
   }
 
-  /** The server does not say why it refuses, but what is gone will never be accepted again. */
-  private async checkStillExists(): Promise<void> {
-    const { projectId, yjsStateId, file } = this.options;
-    if (!file || this.checkingFile) return;
-    this.checkingFile = true;
+  /** The server does not say why it refuses, but what is over for this person will never be accepted again. */
+  private async checkForEnd(): Promise<void> {
+    const { file } = this.options;
+    if (!file || this.checkingForEnd) return;
+    this.checkingForEnd = true;
     try {
-      const deletion = await findDeletion(projectId, yjsStateId, file.nodeId);
-      // Unless something was deleted, the next refusal asks again.
-      if (deletion === null || this.disposed || this.view.connectionState !== 'refused') return;
-      this.end(deletion);
+      const end = await findEnd(this.options, file.nodeId);
+      // Unless it is over, the next refusal asks again.
+      if (end === null || this.disposed || this.view.connectionState !== 'refused') return;
+      this.end(end);
     } finally {
-      this.checkingFile = false;
+      this.checkingForEnd = false;
     }
   }
 
   private handleAuthenticated(payload: unknown): void {
-    this.readOnly = readScope(payload) === 'readonly';
-    this.onChange();
+    this.show({ readOnly: readScope(payload) === 'readonly' });
   }
 
   private handleUnsyncedChanges(): void {

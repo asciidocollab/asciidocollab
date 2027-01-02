@@ -1,8 +1,9 @@
 // Tests for apps/web/src/hooks/use-project-presence.ts
+import type { ProjectEnd } from '@/lib/collab/session-end';
 import { renderHook, act } from '@testing-library/react';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
-import { awarenessIdTakenMessage, COLLAB_PROJECT_DELETED, type AgentAwarenessUser } from '@asciidocollab/shared';
+import { awarenessIdTakenMessage, COLLAB_ACCESS_CHANGED, COLLAB_OTHER_USER, COLLAB_PROJECT_DELETED, COLLAB_SIGNED_OUT, type AgentAwarenessUser } from '@asciidocollab/shared';
 import {
   useProjectPresence,
   type PresenceAwareness,
@@ -12,6 +13,7 @@ import { ApiError } from '@/lib/api/transport';
 import type { AwarenessUser } from '@/lib/collab/awareness-user';
 
 const mockGetProject = jest.fn();
+jest.mock('@/lib/api/auth', () => ({ authApi: { me: async () => ({ userId: 'u' }) } }));
 jest.mock('@/lib/api/projects', () => ({ projectsApi: { get: (id: string) => mockGetProject(id) } }));
 
 function fakeUser(userId: string, name: string, avatarKey: string | null = null): AwarenessUser {
@@ -58,7 +60,7 @@ function render(options: {
   capture?: (document: Y.Doc) => void;
 }) {
   const awareness = fakeAwareness(options.localClientId, options.states);
-  const provider: PresenceProvider = { awareness, destroy: jest.fn(), on: jest.fn(), off: jest.fn() };
+  const provider: PresenceProvider = { awareness, destroy: jest.fn(), askAgain: jest.fn(), on: jest.fn(), off: jest.fn() };
   const createProvider = ({ document }: { document: Y.Doc }) => {
     options.capture?.(document);
     return provider;
@@ -154,7 +156,7 @@ describe('useProjectPresence', () => {
   });
 
   test('tolerates a provider with no awareness and still destroys on unmount', () => {
-    const provider: PresenceProvider = { awareness: null, destroy: jest.fn(), on: jest.fn(), off: jest.fn() };
+    const provider: PresenceProvider = { awareness: null, destroy: jest.fn(), askAgain: jest.fn(), on: jest.fn(), off: jest.fn() };
     const { result, unmount } = renderHook(() =>
       useProjectPresence({ projectId: 'p', enabled: true, user: { userId: 'u', name: 'Me' }, openFileNodeId: null, createProvider: () => provider }),
     );
@@ -234,7 +236,7 @@ describe('useProjectPresence', () => {
       const clientId = created.length + 1;
       const awareness = fakeAwareness(clientId, new Map<number, FakeState>([[clientId, {}]]));
       created.push(awareness);
-      return { awareness, destroy: jest.fn(), on: jest.fn(), off: jest.fn() };
+      return { awareness, destroy: jest.fn(), askAgain: jest.fn(), on: jest.fn(), off: jest.fn() };
     };
     const { rerender } = renderHook(
       (props: { user: { userId: string; name: string } }) =>
@@ -252,7 +254,7 @@ describe('useProjectPresence', () => {
   test('republishes openFileNodeId when the viewer opens a different file', () => {
     const states = new Map<number, FakeState>([[1, {}]]);
     const awareness = fakeAwareness(1, states);
-    const provider: PresenceProvider = { awareness, destroy: jest.fn(), on: jest.fn(), off: jest.fn() };
+    const provider: PresenceProvider = { awareness, destroy: jest.fn(), askAgain: jest.fn(), on: jest.fn(), off: jest.fn() };
     const baseProperties = { projectId: 'p', enabled: true, user: { userId: 'u-local', name: 'Me' }, createProvider: () => provider };
     const { rerender } = renderHook((props: { openFileNodeId: string | null }) => useProjectPresence({ ...baseProperties, openFileNodeId: props.openFileNodeId }), {
       initialProps: { openFileNodeId: 'file-a' as string | null },
@@ -270,7 +272,7 @@ describe('useProjectPresence — cursorLine (feature 032)', () => {
   test('publishes cursorLine to awareness after debounce when given a cursor line', async () => {
     const states = new Map<number, FakeState>([[1, {}]]);
     const awareness = fakeAwareness(1, states);
-    const provider: PresenceProvider = { awareness, destroy: jest.fn(), on: jest.fn(), off: jest.fn() };
+    const provider: PresenceProvider = { awareness, destroy: jest.fn(), askAgain: jest.fn(), on: jest.fn(), off: jest.fn() };
     const baseProperties = { projectId: 'p', enabled: true, user: { userId: 'u', name: 'Me' }, openFileNodeId: 'file-a', createProvider: () => provider };
 
     const { rerender } = renderHook(
@@ -327,6 +329,7 @@ describe('useProjectPresence — cursorLine (feature 032)', () => {
           return {
             awareness,
             destroy: jest.fn(),
+            askAgain: jest.fn(),
             on: (event, handler) => { handlers.set(event, (handlers.get(event) ?? new Set()).add(handler)); },
             off: (event, handler) => { handlers.get(event)?.delete(handler); },
           };
@@ -356,52 +359,106 @@ describe('useProjectPresence — cursorLine (feature 032)', () => {
   });
 });
 
-function join(onProjectDeleted?: () => void) {
+function join(onProjectEnd?: (end: ProjectEnd) => void) {
   const handlers = new Map<string, (payload?: unknown) => void>();
+  const askAgain = jest.fn();
+  const urls: string[] = [];
   const provider: PresenceProvider = {
     awareness: fakeAwareness(1, new Map<number, FakeState>()),
     destroy: jest.fn(),
+    askAgain,
     on: (event, handler) => { handlers.set(event, handler); },
     off: jest.fn(),
   };
-  renderHook(() =>
+  const { unmount } = renderHook(() =>
     useProjectPresence({
-      projectId: 'p', enabled: true, user: { userId: 'u', name: 'Me' }, openFileNodeId: null, createProvider: () => provider, onProjectDeleted,
+      projectId: 'p', enabled: true, user: { userId: 'u', name: 'Me' }, openFileNodeId: null, onProjectEnd,
+      createProvider: ({ url }) => { urls.push(url); return provider; },
     }),
   );
   const receive = (event: string, payload: unknown) => act(async () => { handlers.get(event)?.(payload); });
-  return receive;
+  return { receive, askAgain, unmount, urls };
 }
 
-describe('useProjectPresence in a project that is deleted', () => {
+describe('useProjectPresence in a project that ends for its person', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const ENDED = { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } };
+  const REFUSED = { reason: 'Policy Violation' };
+
   test('says so when the server ends the session with that reason, and only then', async () => {
-    const onProjectDeleted = jest.fn();
-    const receive = join(onProjectDeleted);
+    const onProjectEnd = jest.fn();
+    const { receive } = join(onProjectEnd);
     await receive('close', { event: { code: 1006, reason: '' } });
-    expect(onProjectDeleted).not.toHaveBeenCalled();
-    await receive('close', { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } });
-    expect(onProjectDeleted).toHaveBeenCalledTimes(1);
+    expect(onProjectEnd).not.toHaveBeenCalled();
+    await receive('close', ENDED);
+    expect(onProjectEnd.mock.calls).toEqual([['project-deleted']]);
   });
 
   test('ends quietly where nobody asked to be told', async () => {
-    const receive = join();
-    await expect(receive('close', { event: { code: 1000, reason: COLLAB_PROJECT_DELETED } })).resolves.toBeUndefined();
+    const { receive } = join();
+    await expect(receive('close', ENDED)).resolves.toBeUndefined();
   });
 
-  test('finds out when it is refused after coming back', async () => {
-    mockGetProject.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Project not found'));
-    const onProjectDeleted = jest.fn();
-    const receive = join(onProjectDeleted);
-    await receive('authenticationFailed', { reason: 'Policy Violation' });
+  test.each([
+    ['deleted', new ApiError(404, 'NOT_FOUND', 'Project not found'), 'project-deleted'],
+    ['closed to them', new ApiError(403, 'FORBIDDEN', 'No'), 'no-access'],
+  ])('finds out that it is %s when it is refused, and asks no more', async (_what, error, end) => {
+    mockGetProject.mockRejectedValue(error);
+    const onProjectEnd = jest.fn();
+    const { receive, askAgain } = join(onProjectEnd);
+    await receive('authenticationFailed', REFUSED);
     expect(mockGetProject).toHaveBeenCalledWith('p');
-    expect(onProjectDeleted).toHaveBeenCalledTimes(1);
+    expect(onProjectEnd.mock.calls).toEqual([[end]]);
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).not.toHaveBeenCalled();
   });
 
-  test('says nothing when it is refused for another reason', async () => {
-    mockGetProject.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'));
-    const onProjectDeleted = jest.fn();
-    const receive = join(onProjectDeleted);
-    await receive('authenticationFailed', { reason: 'Policy Violation' });
-    expect(onProjectDeleted).not.toHaveBeenCalled();
+  test('asks at once what its person may do now when the server says that it changed', async () => {
+    const onProjectEnd = jest.fn();
+    const { receive, askAgain, urls } = join(onProjectEnd);
+    expect(new URL(urls[0]).searchParams.get('user')).toBe('u');
+    await receive('close', { event: { code: 1000, reason: COLLAB_ACCESS_CHANGED } });
+    expect(askAgain).toHaveBeenCalledTimes(1);
+    expect(onProjectEnd).not.toHaveBeenCalled();
+  });
+
+  test.each([COLLAB_SIGNED_OUT, COLLAB_OTHER_USER])('goes on asking while another sign-in is the reason (%s), until it leaves', async (reason) => {
+    const onProjectEnd = jest.fn();
+    const { receive, askAgain, unmount } = join(onProjectEnd);
+    await receive('authenticationFailed', { reason });
+    jest.advanceTimersByTime(20_000);
+    expect(askAgain).toHaveBeenCalledTimes(1);
+    await receive('authenticationFailed', { reason });
+    unmount();
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).toHaveBeenCalledTimes(1);
+    expect(onProjectEnd).not.toHaveBeenCalled();
+  });
+
+  test('leaves a connection that was let in meanwhile alone', async () => {
+    mockGetProject.mockResolvedValue({ data: {} });
+    const { receive, askAgain } = join();
+    await receive('authenticationFailed', REFUSED);
+    await receive('authenticated', { scope: 'readonly' });
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).not.toHaveBeenCalled();
+  });
+
+  test('goes on asking after a refusal for a passing reason while the project goes on', async () => {
+    mockGetProject.mockResolvedValue({ data: {} });
+    const onProjectEnd = jest.fn();
+    const { receive, askAgain, unmount } = join(onProjectEnd);
+    for (const times of [1, 2]) {
+      await receive('authenticationFailed', REFUSED);
+      jest.advanceTimersByTime(60_000);
+      expect(askAgain).toHaveBeenCalledTimes(times);
+    }
+    await receive('authenticationFailed', REFUSED);
+    unmount();
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).toHaveBeenCalledTimes(2);
+    expect(onProjectEnd).not.toHaveBeenCalled();
   });
 });

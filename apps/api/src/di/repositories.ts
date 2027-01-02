@@ -32,15 +32,17 @@ import {
   PrismaProjectAgentPolicyRepository,
   PrismaIgnoredIssueRepository,
 } from '@asciidocollab/infrastructure';
+import type { UserId } from '@asciidocollab/domain';
 import type { AppContainer } from '..';
 
 /**
  * Instantiates the full set of Prisma-backed domain repositories.
  *
  * @param prisma - The Prisma client used to construct each repository.
+ * @param onSessionsEnded - Told once sessions of somebody were ended.
  * @returns The repository container decorated onto the Fastify instance.
  */
-export function createRepositories(prisma: PrismaClient): AppContainer['repos'] {
+export function createRepositories(prisma: PrismaClient, onSessionsEnded: (userId: UserId) => void): AppContainer['repos'] {
   return {
     user: new PrismaUserRepository(prisma),
     project: new PrismaProjectRepository(prisma),
@@ -63,7 +65,7 @@ export function createRepositories(prisma: PrismaClient): AppContainer['repos'] 
     userInvitation: new PrismaUserInvitationRepository(prisma),
     emailVerificationToken: new PrismaEmailVerificationTokenRepository(prisma),
     systemSetting: new PrismaSystemSettingRepository(prisma),
-    session: new PrismaSessionRepository(prisma),
+    session: new PrismaSessionRepository(prisma, onSessionsEnded),
     userRemoval: new PrismaUserRemoval(prisma),
     keyBinding: new PrismaKeyBindingRepository(prisma),
     editorPreferences: new PrismaEditorPreferencesRepository(prisma),

@@ -13,6 +13,7 @@ import {
   APPLY_FULL_CONTENT_PATH,
   READ_CONTENT_PATH,
   FLUSH_WRITEBACKS_PATH,
+  CHECK_ACCESS_PATH,
   CLOSE_PROJECT_PATH,
   CLOSE_DELETED_DOCUMENTS_PATH,
   READ_VERSIONED_PATH,
@@ -30,6 +31,7 @@ import { AGENT_PRESENCE_PATH } from '../src/presence-endpoints';
 import { READ_TEXTS_PATH, type TextNow } from '../src/read-texts';
 import { ANCHOR_PLACES_PATH } from '../src/suggestion-endpoints';
 import type { DocumentRooms } from '../src/extensions/deleted-documents';
+import type { ConnectionChecks } from '../src/extensions/open-connections';
 import { noRoomsToClose } from './helpers/no-rooms-to-close';
 
 const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440003';
@@ -63,6 +65,7 @@ interface HandlerDoubles {
   flushWritebacks: jest.Mock;
   closeProject: jest.Mock;
   closeDeletedDocuments: jest.Mock;
+  checkAccess: jest.Mock;
   readVersioned: jest.Mock;
   listActiveAgents: jest.Mock;
   liveEdits: ReturnType<typeof idleLiveEdits>;
@@ -117,6 +120,7 @@ function handlerDoubles(): HandlerDoubles {
     flushWritebacks: jest.fn(async () => 2),
     closeProject: jest.fn(async () => 3),
     closeDeletedDocuments: jest.fn(async () => 2),
+    checkAccess: jest.fn(async () => 1),
     readVersioned: jest.fn(async () => ({ success: true, value: { content: 'live-text', version: 1_797_768_000_000 } })),
     listActiveAgents: jest.fn(async () => []),
     liveEdits: idleLiveEdits(),
@@ -466,7 +470,7 @@ describe('internal edit server (HTTP)', () => {
     await new Promise<void>((resolve) => target.once('listening', () => resolve()));
   }
 
-  async function startWith(options: { secret?: string; documentRooms?: DocumentRooms } = {}): Promise<void> {
+  async function startWith(options: { secret?: string; documentRooms?: DocumentRooms; connectionChecks?: Pick<ConnectionChecks, 'check'> } = {}): Promise<void> {
     server = await startInternalEditServer({
       hocuspocus: fakeHocuspocus(),
       yjsStateStore: fakeStateStore(),
@@ -549,6 +553,18 @@ describe('internal edit server (HTTP)', () => {
     expect(await response.json()).toMatchObject({ closed: 3 });
     expect(documentRooms.findDeleted).toHaveBeenCalledWith(PROJECT_ID);
     expect(documentRooms.end).toHaveBeenCalledWith(deleted);
+  });
+
+  it('has the connections of a person checked', async () => {
+    const check = jest.fn(async () => 2);
+    await startWith({ connectionChecks: { check } });
+    const response = await fetch(`${baseUrl}${CHECK_ACCESS_PATH}`, {
+      method: 'POST',
+      headers: { connection: 'close' },
+      body: JSON.stringify({ userId: YJS_STATE_ID, projectId: PROJECT_ID }),
+    });
+    expect(await response.json()).toEqual({ closed: 2 });
+    expect(check).toHaveBeenCalledWith({ userId: YJS_STATE_ID, projectId: PROJECT_ID });
   });
 
   it('applies full content and returns { ok: true }', async () => {
@@ -951,6 +967,35 @@ describe('createApplyEditsRequestHandler', () => {
       const response = await handle(doubles, fakeRequest('POST', path, headers), recordingResponse(), named);
       expect(response.statusCode).toBe(401);
       expect(doubles[close]).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('check-access', () => {
+    const USER_ID = '550e8400-e29b-41d4-a716-446655440009';
+
+    it.each([
+      ['in one project', { userId: USER_ID, projectId: PROJECT_ID }],
+      ['everywhere', { userId: USER_ID }],
+    ])('has the connections of a person checked %s, and answers how many ended', async (_where, change) => {
+      const doubles = handlerDoubles();
+      const response = await handle(doubles, fakeRequest('POST', CHECK_ACCESS_PATH), recordingResponse(), JSON.stringify(change));
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe('{"closed":1}');
+      expect(doubles.checkAccess).toHaveBeenCalledWith(change);
+    });
+
+    it.each([
+      ['not json'],
+      ['null'],
+      ['{}'],
+      [JSON.stringify({ userId: 'not-a-uuid' })],
+      [JSON.stringify({ userId: USER_ID, projectId: 'not-a-uuid' })],
+      [JSON.stringify({ userId: USER_ID, projectId: null })],
+    ])('refuses %s', async (body) => {
+      const doubles = handlerDoubles();
+      const response = await handle(doubles, fakeRequest('POST', CHECK_ACCESS_PATH), recordingResponse(), body);
+      expect(response.statusCode).toBe(400);
+      expect(doubles.checkAccess).not.toHaveBeenCalled();
     });
   });
 

@@ -132,7 +132,12 @@ describe('AuthHookExtension', () => {
     await expect(hook.onConnect(makePayload())).rejects.toEqual({ code: 1008, reason: 'git_operation_in_progress' });
   });
 
-  it.each([401, 403, 500])('%s: gives no reason beyond the policy violation', async (status) => {
+  it('401: says that the browser is not signed in, which a sign-in ends', async () => {
+    const hook = makeAuthHook(jest.fn().mockResolvedValue({ status: 401, json: async () => ({}) }));
+    await expect(hook.onConnect(makePayload())).rejects.toEqual({ code: 1008, reason: 'signed_out' });
+  });
+
+  it.each([403, 500])('%s: gives no reason beyond the policy violation', async (status) => {
     const hook = makeAuthHook(jest.fn().mockResolvedValue({ status, json: async () => ({}) }));
     await expect(hook.onConnect(makePayload())).rejects.toEqual({ code: 1008, reason: 'Policy Violation' });
   });
@@ -390,12 +395,16 @@ describe('AuthHookExtension', () => {
 
     // A non-200 must be rejected on the status alone: a body that would otherwise be accepted
     // must not rescue it, and the audit reason carries the exact status code.
-    it.each([401, 403, 500])('denies status %i with reason auth_status_<code> even when the body is valid', async (status) => {
+    it.each([
+      [401, 'signed_out'],
+      [403, 'Policy Violation'],
+      [500, 'Policy Violation'],
+    ])('denies status %i with reason auth_status_<code> even when the body is valid', async (status, told) => {
       const mockFetch = jest.fn().mockResolvedValue({ status, json: async () => OK_DOCUMENT_BODY });
       const extension = makeAuthHook(mockFetch);
       const payload = makePayload();
 
-      await expect(extension.onConnect(payload)).rejects.toEqual({ code: 1008, reason: 'Policy Violation' });
+      await expect(extension.onConnect(payload)).rejects.toEqual({ code: 1008, reason: told });
       expect(mockLogger.warn).toHaveBeenCalledWith(
         { actor: undefined, resource: DOCUMENT_NAME, reason: `auth_status_${status}` },
         'collab connection rejected',

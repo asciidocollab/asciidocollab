@@ -55,7 +55,8 @@ export async function createInternalServer(deps: InternalServerDeps): Promise<Fa
   app.decorate('services', deps.services);
   app.decorate('fileTreeEventBus', deps.fileTreeEventBus);
 
-  app.register(authPluginWrapped);
+  // Other processes ask without anybody using the app; the route of a new connection keeps its session itself.
+  app.register(authPluginWrapped, { rolling: false });
   app.register(collabAuthRoute);
   app.register(collabContentChangedRoute);
   app.register(storageProbeRoute);

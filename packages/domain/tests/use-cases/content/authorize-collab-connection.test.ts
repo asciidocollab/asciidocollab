@@ -96,6 +96,14 @@ describe('AuthorizeCollabConnectionUseCase', () => {
   });
 
   describe('write-lock: a content-changing git operation is active', () => {
+    it('goes on authorizing a connection that is open already, with the present role', async () => {
+      await gitOperationRepo.enqueue({ projectId, kind: 'PULL', triggeredByUserId: editorId });
+
+      expect(await useCase.execute(editorId, projectId, yjsStateId, { isOpen: true })).toEqual({ success: true, value: { role: 'editor' } });
+      const outsider = await useCase.execute(nonMemberId, projectId, yjsStateId, { isOpen: true });
+      expect(outsider).toMatchObject({ success: false, error: { reason: 'not_a_member' } });
+    });
+
     it('denies with reason "git_operation_in_progress" while a PULL is active for the project', async () => {
       await gitOperationRepo.enqueue({ projectId, kind: 'PULL', triggeredByUserId: editorId });
 

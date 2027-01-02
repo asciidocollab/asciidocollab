@@ -174,6 +174,17 @@ describe('useFileTreeEvents', () => {
     expect(onFileTreeEvent).not.toHaveBeenCalled();
   });
 
+  it('routes a members-changed event to onMembersChanged only', () => {
+    const onMembersChanged = jest.fn();
+    const onAgentsChanged = jest.fn();
+    renderHook(() => useFileTreeEvents(projectId, { onMembersChanged, onAgentsChanged }));
+    act(() => triggerMessage({ type: 'project-event', event: { type: 'members-changed' } }));
+    expect(onMembersChanged).toHaveBeenCalledTimes(1);
+    expect(onAgentsChanged).not.toHaveBeenCalled();
+    renderHook(() => useFileTreeEvents(projectId, {}));
+    expect(() => act(() => triggerMessage({ type: 'project-event', event: { type: 'members-changed' } }))).not.toThrow();
+  });
+
   it('routes an agents-changed event to onAgentsChanged only', () => {
     const onAgentsChanged = jest.fn();
     const onAgentWorkChanged = jest.fn();

@@ -37,12 +37,15 @@ export class AuthorizeCollabConnectionUseCase {
    * @param actorId - The authenticated user requesting the connection.
    * @param projectId - The project claimed in the room name.
    * @param yjsStateId - The Yjs state id identifying the document/room.
+   * @param options - `isOpen` says that the connection is there already. Git leaves those alone, so they are
+   *   authorized while it is at work too.
    * @returns The authorized role, or a `CollabConnectionDeniedError` carrying the denial reason.
    */
   async execute(
     actorId: UserId,
     projectId: ProjectId,
     yjsStateId: YjsStateId,
+    { isOpen = false }: { readonly isOpen?: boolean } = {},
   ): Promise<Result<CollabConnectionAuthorization, CollabConnectionDeniedError>> {
     const document = await this.documentRepo.findByYjsStateId(yjsStateId);
     if (!document) {
@@ -65,7 +68,7 @@ export class AuthorizeCollabConnectionUseCase {
     // Write-lock: a content-changing op (import/pull/checkout) is currently replacing this
     // project's working tree, so no new edit session may open until it finishes — the same signal
     // the file-tree mutation routes return as a 409.
-    const activeOperation = await this.gitOperationRepo.findActiveOperation(projectId);
+    const activeOperation = isOpen ? null : await this.gitOperationRepo.findActiveOperation(projectId);
     if (activeOperation && CONTENT_CHANGING_GIT_OPERATION_KINDS.includes(activeOperation.kind)) {
       return { success: false, error: new CollabConnectionDeniedError('git_operation_in_progress') };
     }

@@ -164,6 +164,7 @@ export type { CollaborativeContentEditor, VersionedEditsOutcome, VersionedTextEd
 export type { CollaborativeContentReader } from './storage/collaborative-content-reader';
 export type { CollaborativeContentWriter } from './storage/collaborative-content-writer';
 export type { CollaborativeContentSaver, SaveHandOffError } from './storage/collaborative-content-saver';
+export type { CollaborativeAccessChecker } from './storage/collaborative-access-checker';
 export type { CollaborativeRoomCloser } from './storage/collaborative-room-closer';
 export type { CollaborativeWritebackFlusher, FlushWritebacksOptions } from './storage/collaborative-writeback-flusher';
 export type { StructuredCollaborativeEditor, StructuredReplacementSpec } from './storage/structured-collaborative-editor';

@@ -50,6 +50,7 @@ import type {
   CollaborativeTextReader,
   CollaborativeContentWriter,
   CollaborativeContentSaver,
+  CollaborativeAccessChecker,
   CollaborativeRoomCloser,
   StructuredCollaborativeEditor,
   RegexEngine,
@@ -65,6 +66,7 @@ import type {
   ActiveCloneRegistry,
   UploadContentChecks,
 } from '@asciidocollab/domain';
+import { recheckOpenAccess, type UserId } from '@asciidocollab/domain';
 import { loadConfig, getConfig } from './config';
 import { createRepositories } from './di/repositories';
 import { createStores } from './di/stores';
@@ -73,6 +75,7 @@ import { registerPlugins } from './di/plugins';
 import { registerRoutes } from './di/routes';
 import { createAgentContainer } from './di/agent';
 import { PasswordAttempts } from './lib/password-attempts';
+import { backgroundLogger } from './lib/request-logger';
 import type { AgentContainer } from './di/agent';
 import { agentSweepsPlugin } from './plugins/agent-sweeps';
 import { createInternalServer } from './internal-server';
@@ -157,7 +160,7 @@ export interface AppContainer {
     /** Filesystem-backed store for Yjs collaborative state. */
     yjsStateStore: YjsStateStore;
     /** Applies content edits to, reads live content from and lands saves in collaborative documents (Yjs source of truth). */
-    collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser;
+    collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser & CollaborativeAccessChecker;
     /** Applies selection-/regex-aware structured replacements to collaborative documents. */
     structuredCollaborativeEditor: StructuredCollaborativeEditor;
     /** Linear-time (RE2) engine for compiling and matching untrusted user regexes. */
@@ -259,10 +262,16 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
     app.decorate('prisma', overrides.prisma);
   }
 
+  // Whoever is signed out may have documents open. The store is looked up when that happens, as it comes later.
+  const sessionsLogger = backgroundLogger('sessions');
+  const onSessionsEnded = (userId: UserId): void => {
+    void recheckOpenAccess(app.stores.collaborativeContentEditor, { userId }, sessionsLogger);
+  };
+
   if (overrides?.repos) {
     app.decorate('repos', overrides.repos);
   } else if (app.prisma) {
-    app.decorate('repos', createRepositories(app.prisma));
+    app.decorate('repos', createRepositories(app.prisma, onSessionsEnded));
   }
 
   if (overrides?.stores) {
@@ -277,6 +286,7 @@ export async function buildServer(overrides?: Partial<AppContainer>) {
     const services = createServices({
       appConfig,
       prisma: app.prisma,
+      onSessionsEnded,
       commonPasswordsPath: path.join(__dirname, '..', 'data', 'common-passwords.txt'),
     });
     app.decorate('services', services);
@@ -452,7 +462,7 @@ declare module 'fastify' {
     stores: {
       fileStore: ProjectFileStore;
       yjsStateStore: YjsStateStore;
-      collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser;
+      collaborativeContentEditor: CollaborativeContentEditor & CollaborativeContentReader & CollaborativeTextReader & CollaborativeContentWriter & CollaborativeContentSaver & CollaborativeRoomCloser & CollaborativeAccessChecker;
       structuredCollaborativeEditor: StructuredCollaborativeEditor;
       regexEngine: RegexEngine;
     /** Reads administrator-provided PDF converter extensions; the only route to that folder. */

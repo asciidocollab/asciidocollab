@@ -4,6 +4,8 @@ import { Role } from '../../value-objects/identity/role';
 import { ProjectRepository } from '../../ports/project/project.repository';
 import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
 import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
+import type { CollaborativeAccessChecker } from '../../ports/storage/collaborative-access-checker';
+import type { ProjectEventPublisher } from '../../ports/events/project-event-publisher';
 import { Logger } from '../../ports/observability/logger';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { ProjectNotFoundError } from '../../errors/project/project-not-found';
@@ -12,6 +14,7 @@ import { MemberNotFoundError } from '../../errors/members/member-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
 import { RequestContext } from '../../types/request-context';
+import { recheckOpenAccess } from '../recheck-open-access';
 import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recording';
 
 /**
@@ -22,11 +25,20 @@ import { recordAuthorizationDenial, recordAuditSuccess } from '../audit-recordin
  * - The last owner cannot be demoted (CannotRemoveLastOwnerError).
  */
 export class ChangeMemberRoleUseCase {
-  /** Creates a new ChangeMemberRoleUseCase instance. */
+  /**
+   * @param projectRepo - Tells a missing project apart.
+   * @param projectMemberRepo - The memberships checked and changed.
+   * @param auditLogRepo - Records the change and refused attempts.
+   * @param events - Tells the project's listeners that a role changed.
+   * @param access - Has what the member has open go on with the new role.
+   * @param logger - Receives what failed after the role was changed.
+   */
   constructor(
     private readonly projectRepo: ProjectRepository,
     private readonly projectMemberRepo: ProjectMemberRepository,
     private readonly auditLogRepo: AuditLogRepository,
+    private readonly events: ProjectEventPublisher,
+    private readonly access: CollaborativeAccessChecker,
     private readonly logger?: Logger,
   ) {}
 
@@ -89,6 +101,8 @@ export class ChangeMemberRoleUseCase {
     const previousRole = targetMembership.role.value;
 
     await this.projectMemberRepo.updateRole(projectId, targetUserId, newRole);
+    void recheckOpenAccess(this.access, { userId: targetUserId, projectId }, this.logger);
+    this.events.publish(projectId, { type: 'members-changed' });
 
     await recordAuditSuccess(
       this.auditLogRepo,

@@ -287,6 +287,12 @@ describe('Project Members', () => {
         payload: { userId: await idOf(memberEmail), role: 'viewer' },
       });
       const memberId = inviteResponse.json().data.userId;
+      const roles: unknown[] = [];
+      const checkAccess = jest.spyOn(app.stores.collaborativeContentEditor, 'checkAccess').mockImplementation(async (userId, ofProject) => {
+        const member = ofProject && await app.repos.projectMember.findByCompositeKey(ofProject, userId);
+        roles.push(member?.role.value);
+        return { success: true, value: undefined };
+      });
 
       const response = await app.inject({
         method: 'PATCH',
@@ -298,6 +304,11 @@ describe('Project Members', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json().data.role).toBe('editor');
       expect(response.json().data.userId).toBe(memberId);
+      // What they have open is asked again, once the new role is stored.
+      expect(checkAccess.mock.calls.map(([user, project]) => [user.value, project?.value])).toEqual([[memberId, projectId]]);
+      await checkAccess.mock.results[0]?.value;
+      expect(roles).toEqual(['editor']);
+      checkAccess.mockRestore();
     });
   });
 
@@ -327,6 +338,7 @@ describe('Project Members', () => {
         payload: { userId: await idOf(memberEmail), role: 'viewer' },
       });
       const memberId = inviteResponse.json().data.userId;
+      const checkAccess = jest.spyOn(app.stores.collaborativeContentEditor, 'checkAccess').mockRejectedValue(new Error('down'));
 
       const response = await app.inject({
         method: 'DELETE',
@@ -336,6 +348,8 @@ describe('Project Members', () => {
 
       expect(response.statusCode).toBe(200);
       expect(response.json().data.message).toBe('Member removed successfully');
+      expect(checkAccess.mock.calls.map(([user, project]) => [user.value, project?.value])).toEqual([[memberId, projectId]]);
+      checkAccess.mockRestore();
 
       const listResponse = await app.inject({
         method: 'GET',

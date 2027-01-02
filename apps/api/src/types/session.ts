@@ -13,5 +13,7 @@ declare module 'fastify' {
      * needs this to be recent; a new sign-in starts without it.
      */
     reauthAt?: number;
+    /** When the session runs out as it was stored when this request came, in epoch milliseconds; set by the store. */
+    storedUntil?: number;
   }
 }

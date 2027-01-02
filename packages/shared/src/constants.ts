@@ -33,6 +33,30 @@ export const COLLAB_FILE_DELETED = 'file_deleted';
 export const COLLAB_TEXT_MISSING = 'text_missing';
 
 /**
+ * Reason the collaboration server gives for ending a session whose person may do something else now than when it
+ * began. The browser connects again at once, and the API decides anew.
+ */
+export const COLLAB_ACCESS_CHANGED = 'access_changed';
+
+/**
+ * Reason the collaboration server gives for turning away a browser that is not signed in. It ends with the next
+ * sign-in, so the browser goes on asking.
+ */
+export const COLLAB_SIGNED_OUT = 'signed_out';
+
+/**
+ * Reason the collaboration server gives for turning away a page opened by one person while the browser is signed in
+ * as another. The page has to be loaded again.
+ */
+export const COLLAB_OTHER_USER = 'other_user';
+
+/** Name of the cookie a browser is signed in with. The API sets it, and the collaboration server hands it back to the API. */
+export const SESSION_COOKIE_NAME = 'sessionId';
+
+/** Query parameter of the collaboration server's address in which a page names the person it was opened by. */
+export const COLLAB_USER_PARAMETER = 'user';
+
+/**
  * Path of the internal content-changed notify endpoint (apps/api internal server). The collab server
  * POSTs here on a debounced live edit so the API can broadcast a content-changed event to the
  * project's SSE subscribers. Shared so the collab notifier and the API route reference one source.

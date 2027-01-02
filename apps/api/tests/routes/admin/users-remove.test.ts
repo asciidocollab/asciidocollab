@@ -31,6 +31,8 @@ function buildTestServer() {
     userRemoval: { remove: jest.fn() },
   });
   decorateApp(app, 'agent', { endAgentGrant: { settleDeletedAccount: jest.fn() } });
+  decorateApp(app, 'projectEvents', { publish: jest.fn() });
+  decorateApp(app, 'stores', { collaborativeContentEditor: { checkAccess: jest.fn(async () => ({ success: true, value: undefined })) } });
   app.register(usersRemoveRoute);
   return app;
 }

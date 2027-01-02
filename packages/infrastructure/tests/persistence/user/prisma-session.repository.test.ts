@@ -81,4 +81,17 @@ describe('PrismaSessionRepository', () => {
     const randomId = UserId.create(randomUUID());
     await expect(repo.deleteByUserId(randomId)).resolves.not.toThrow();
   });
+
+  it('deleteByUserId says whose sessions it ended, once they are gone', async () => {
+    const user = createTestUser();
+    await userRepo.save(user);
+    await client.session.create({ data: { userId: user.id.value, sid: 'ended', data: {}, expiresAt: new Date(Date.now() + 60_000) } });
+    const counted: Promise<number>[] = [];
+    const onEnded = jest.fn(() => void counted.push(client.session.count()));
+
+    await new PrismaSessionRepository(client, onEnded).deleteByUserId(user.id);
+
+    expect(onEnded.mock.calls).toEqual([[user.id]]);
+    expect(await Promise.all(counted)).toEqual([0]);
+  });
 });

@@ -35,6 +35,7 @@ import { PRESENCE_ENDPOINTS, type PresenceUseCases } from './presence-endpoints.
 import { SUGGESTION_ENDPOINTS, type SuggestionUseCases } from './suggestion-endpoints.js';
 import { answerReadTexts, READ_TEXTS_PATH, type TextReading } from './read-texts.js';
 import type { DocumentRooms } from './extensions/deleted-documents.js';
+import type { AccessChange, ConnectionChecks } from './extensions/open-connections.js';
 import type { ProjectRooms } from './extensions/deleted-projects.js';
 import { flushProjectWritebacks, type FlushWritebacksRequest } from './flush-writebacks.js';
 
@@ -61,6 +62,9 @@ export const CLOSE_PROJECT_PATH = '/internal/collab/close-project';
 
 /** Path of the internal endpoint the API and the git worker call after deleting files of a project. */
 export const CLOSE_DELETED_DOCUMENTS_PATH = '/internal/collab/close-deleted-documents';
+
+/** Path of the internal endpoint the API calls after somebody's access changed. */
+export const CHECK_ACCESS_PATH = '/internal/collab/check-access';
 
 /** Path of the internal endpoint the API calls to read a live document with the version covering it. */
 export const READ_VERSIONED_PATH = '/internal/collab/read-versioned';
@@ -91,6 +95,7 @@ const KNOWN_PATHS: ReadonlySet<string> = new Set([
   FLUSH_WRITEBACKS_PATH,
   CLOSE_PROJECT_PATH,
   CLOSE_DELETED_DOCUMENTS_PATH,
+  CHECK_ACCESS_PATH,
   READ_VERSIONED_PATH,
   AGENT_ACTIVITY_PATH,
   ...LIVE_EDIT_ENDPOINTS.keys(),
@@ -328,28 +333,47 @@ export function parseAgentActivityBody(raw: string): AgentActivityRequest | null
   return { projectId };
 }
 
+/**
+ * Validates a check-access request body.
+ *
+ * @param raw - The raw JSON request body.
+ * @returns Whose access changed and where, or null if invalid.
+ */
+function parseAccessChange(raw: string): AccessChange | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(json)) return null;
+  const { userId, projectId } = json;
+  if (typeof userId !== 'string' || !UUID_REGEX.test(userId)) return null;
+  if (projectId === undefined) return { userId };
+  return typeof projectId === 'string' && UUID_REGEX.test(projectId) ? { userId, projectId } : null;
+}
+
 /** Says that a change failed. One that did not begin may be asked for again; of any other nobody knows what it did. */
 function answerFailure(response: ServerResponse, error: unknown, problem: string): void {
   const [status, reason] = error instanceof CollaborativeDocumentUnavailableError ? [503, 'unavailable'] : [500, problem];
   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: reason }));
 }
 
-/** Ends the sessions of the project a request names, and answers how many that were. */
-async function answerClosing(
+/** Ends the sessions a request is about, and answers how many that were. */
+async function answerClosing<Request>(
   operation: string,
-  close: (projectId: string) => Promise<number>,
-  raw: string,
+  parsed: Request | null,
+  close: (request: Request) => Promise<number>,
   response: ServerResponse,
   logger: Logger,
 ): Promise<void> {
   const answer = (status: number, body: object) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  const parsed = parseAgentActivityBody(raw);
-  if (!parsed) {
+  if (parsed === null) {
     answer(400, { error: 'Invalid body' });
     return;
   }
   try {
-    answer(200, { closed: await close(parsed.projectId) });
+    answer(200, { closed: await close(parsed) });
   } catch (error) {
     logger.error({ err: error }, `${operation} failed`);
     answer(500, { error: `${operation} failed` });
@@ -429,6 +453,13 @@ export interface ApplyEditsHandlerDeps {
    * @returns How many connections were ended.
    */
   closeDeletedDocuments: (projectId: string) => Promise<number>;
+  /**
+   * Asks the API again about one person's open connections.
+   *
+   * @param change - Whose access changed, and where.
+   * @returns How many connections were ended.
+   */
+  checkAccess: (change: AccessChange) => Promise<number>;
   /**
    * Reads a live document with the version that covers its text.
    *
@@ -568,12 +599,17 @@ export function createApplyEditsRequestHandler(
     }
 
     if (path === CLOSE_PROJECT_PATH) {
-      await answerClosing('close-project', deps.closeProject, raw, response, deps.logger);
+      await answerClosing('close-project', parseAgentActivityBody(raw), ({ projectId }) => deps.closeProject(projectId), response, deps.logger);
       return;
     }
 
     if (path === CLOSE_DELETED_DOCUMENTS_PATH) {
-      await answerClosing('close-deleted-documents', deps.closeDeletedDocuments, raw, response, deps.logger);
+      await answerClosing('close-deleted-documents', parseAgentActivityBody(raw), ({ projectId }) => deps.closeDeletedDocuments(projectId), response, deps.logger);
+      return;
+    }
+
+    if (path === CHECK_ACCESS_PATH) {
+      await answerClosing('check-access', parseAccessChange(raw), deps.checkAccess, response, deps.logger);
       return;
     }
 
@@ -642,6 +678,8 @@ export interface InternalEditServerOptions {
   projectRooms: ProjectRooms;
   /** Ends the sessions of documents whose files are deleted. */
   documentRooms: DocumentRooms;
+  /** Keeps open connections at what their people may do now. */
+  connectionChecks: Pick<ConnectionChecks, 'check'>;
   /** Gives the text the read endpoint answers with the line endings of its file. */
   fileTexts: FileTexts;
   /** Linear-time (RE2) engine used by the structured-apply endpoint to re-match a regex query. */
@@ -683,6 +721,7 @@ export function startInternalEditServer(options: InternalEditServerOptions): Pro
     flushWritebacks: (request) => flushProjectWritebacks(options.hocuspocus, request, options.heldWritebacks),
     closeProject: (projectId) => options.projectRooms.closeProject(projectId),
     closeDeletedDocuments: async (projectId) => options.documentRooms.end(await options.documentRooms.findDeleted(projectId)),
+    checkAccess: (change) => options.connectionChecks.check(change),
     readVersioned: (request) =>
       options.live.readVersioned.execute({ projectId: ProjectId.create(request.projectId), yjsStateId: YjsStateId.create(request.yjsStateId) }, request.at),
     listActiveAgents: async (request) => {

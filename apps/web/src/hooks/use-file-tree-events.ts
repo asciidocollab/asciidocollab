@@ -55,6 +55,8 @@ export interface ProjectEventHandlers {
    * @param event - The git-state-changed event.
    */
   onGitStateChanged?: (event: GitStateChangedEventDto) => void;
+  /** Somebody was removed from the project, or their role changed; the consumer re-reads what this person may do. */
+  onMembersChanged?: () => void;
   /** A project owner changed the agent policy; the consumer re-reads it. */
   onAgentPolicyChanged?: () => void;
   /** An agent started or stopped working in the project, or used another file; the consumer re-reads the active agents. */
@@ -135,6 +137,10 @@ export function useFileTreeEvents(projectId: string | undefined, handlers: Proje
         }
         case 'agent-policy-changed': {
           current.onAgentPolicyChanged?.();
+          break;
+        }
+        case 'members-changed': {
+          current.onMembersChanged?.();
           break;
         }
         case 'agents-changed': {

@@ -9,7 +9,7 @@ const RATE_WINDOW_MS = 60_000;
 
 /** Options for {@link ConnectionLimitExtension}. */
 export interface ConnectionLimitOptions {
-  /** Maximum concurrent connections per authenticated user. */
+  /** Maximum concurrent connections to documents per authenticated user, and as many again to presence rooms. */
   maxConnectionsPerUser: number;
   /** Maximum distinct rooms a user may join concurrently. */
   maxRoomsPerUser: number;
@@ -23,6 +23,8 @@ export interface ConnectionLimitOptions {
 
 interface UserState {
   connections: number;
+  /** Connections to presence rooms, which have a limit of their own. */
+  presences: number;
   rooms: Map<string, number>;
   connectTimestamps: number[];
 }
@@ -87,22 +89,20 @@ export class ConnectionLimitExtension implements Extension {
     // user, and a turned-away attempt must not consume rate-window budget.
     const recentTimestamps = (existing?.connectTimestamps ?? []).filter((t) => now - t < RATE_WINDOW_MS);
     const connections = existing?.connections ?? 0;
+    const presences = existing?.presences ?? 0;
     const rooms = existing?.rooms ?? new Map<string, number>();
 
     if (recentTimestamps.length + 1 > this.connectRatePerMin) {
       this.deny(userId, documentName, 'connect_rate_exceeded');
     }
 
-    // Feature 024: presence rooms are exempt from the per-document connection/room caps (a user
-    // idling on a project with the tree open must not burn a document slot). The connect-rate limit
-    // above still applies; record the accepted timestamp but do NOT count a connection or room, and
-    // do NOT register a socketId→user mapping (onDisconnect skips presence too, so nothing leaks).
+    // Presence rooms do not count as documents: a user idling on a project with the tree open must not burn a
+    // document slot. Each page has one of either at most, so a limit of the same size is not met any sooner.
     if (isPresenceRoom(documentName)) {
+      if (presences + 1 > this.maxConnectionsPerUser) this.deny(userId, documentName, 'max_presences_exceeded');
       this.denials.granted(`${userId}|${documentName}`);
       recentTimestamps.push(now);
-      this.users.set(userId, { connections, rooms, connectTimestamps: recentTimestamps });
-      // Track the socket so onDisconnect can resolve the user and evict an otherwise-empty entry
-      // (presence-only users never reach the connection/room cleanup path otherwise).
+      this.users.set(userId, { connections, presences: presences + 1, rooms, connectTimestamps: recentTimestamps });
       this.socketConnections.set(payload.socketId, { userId, documentName });
       return;
     }
@@ -121,7 +121,7 @@ export class ConnectionLimitExtension implements Extension {
     // socketId→userId mapping used to release the slot on disconnect.
     recentTimestamps.push(now);
     rooms.set(documentName, (rooms.get(documentName) ?? 0) + 1);
-    this.users.set(userId, { connections: connections + 1, rooms, connectTimestamps: recentTimestamps });
+    this.users.set(userId, { connections: connections + 1, presences, rooms, connectTimestamps: recentTimestamps });
     this.socketConnections.set(payload.socketId, { userId, documentName });
   }
 
@@ -159,10 +159,8 @@ export class ConnectionLimitExtension implements Extension {
     const state = this.users.get(userId);
     if (!state) return;
 
-    // Feature 024: a presence connection was never counted against connections/rooms (see onConnect),
-    // so do NOT decrement — just evict the entry if it now holds no document connections/rooms,
-    // otherwise a presence-only user's record would linger until restart.
     if (isPresenceRoom(documentName)) {
+      state.presences = Math.max(0, state.presences - 1);
       this.evictIfEmpty(userId, state);
       return;
     }
@@ -192,6 +190,6 @@ export class ConnectionLimitExtension implements Extension {
   private evictIfEmpty(userId: string, state: UserState): void {
     if (state.connections !== 0) return;
     state.rooms.clear();
-    this.users.delete(userId);
+    if (state.presences === 0) this.users.delete(userId);
   }
 }
