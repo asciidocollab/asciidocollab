@@ -36,7 +36,6 @@ The first release. AsciiDoCollab is a web editor for your own server, where a te
 
 ### Database and upgrade
 
-This is the first database schema, and a new installation needs no extra step. If you run a version that you built from
-the source, read [Moving from a source build to a release](docker/README.md#moving-from-a-source-build-to-a-release).
+This is the first database schema, and a new installation needs no extra step.
 
 The [deployment guide](docker/README.md) has the steps to install, back up and upgrade.

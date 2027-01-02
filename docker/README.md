@@ -554,108 +554,6 @@ version-controlled migrations in `packages/db/prisma/migrations/`. It never
 computes a schema diff of its own, so it cannot drop a column to make
 the database match the schema file. It skips migrations that are already applied.
 
-#### Upgrading an instance first deployed with `db push`
-
-Earlier versions of this stack applied the schema with `prisma db push`, which
-leaves no migration history. Such a database already has the tables but no
-`_prisma_migrations` table, so `migrate deploy` would try to create everything
-again and fail. Baseline it **once**:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml run --rm --entrypoint sh migrate \
-  -c 'node_modules/.bin/prisma migrate resolve --applied 0_init'
-```
-
-That records the baseline migration as already applied without running its SQL.
-Subsequent upgrades then work normally. A fresh install needs none of this.
-
-#### Moving from a source build to a release
-
-This is for a source build from before 0.9.0. A later one has the same migrations as the releases, so move it to a
-release that is at least as new, and leave out the comparison of the database below. It could delete newer data.
-
-**Move an older build to 0.9.0, also when there is a newer release, and [upgrade](#upgrading) from there.** The
-comparison is only right for 0.9.0. The data is in Docker volumes, which the release uses too, so only your settings
-have to move. Download and check the archive of 0.9.0 as in [Deploy](#2-deploy), next to your clone,
-`asciidocollab/`. The release has the same folder name, so rename the clone first:
-
-```bash
-mv asciidocollab asciidocollab-source
-tar -xzpf asciidocollab-0.9.0.tar.gz
-sudo cp -a asciidocollab-source/docker/{.env,pki,git-ca,pdf-extensions} asciidocollab/docker/
-cd asciidocollab
-./docker/generate-secrets.sh
-```
-
-An old clone has no `docker/git-ca`, so `cp` may say that it is missing. Everything else has to be copied. Copy your
-own compose files too, with the files they mount, such as `docker-compose.egress.yml` and
-`git-egress-allowlist.acl`, and add them with `-f` to every command below.
-
-Replace the old containers and make a backup, which needs the container of the git worker that an old installation
-doesn't have. `down` keeps the data; never add `-v`, which deletes it. From here until the last step nobody can reach
-the site. Go on only if the backup succeeds:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml down
-docker compose -f docker/docker-compose.prod.yml create git-worker
-docker compose -f docker/docker-compose.prod.yml up -d --wait postgres
-./docker/backup.sh
-```
-
-Before 0.9.0, a change to the database schema rewrote the first migration, and `migrate` does not apply that
-one twice. So compare your database with the schema of the release, once, and look at what will change:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml run --rm -T migrate node_modules/.bin/prisma \
-  migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script > schema-update.sql
-less schema-update.sql
-```
-
-An empty file means that the comparison failed; without changes, it says `This is an empty migration`.
-
-Apply it, and add the one index that this comparison doesn't cover:
-
-```bash
-psql="docker compose -f docker/docker-compose.prod.yml exec -T postgres psql -U asciidocollab -d asciidocollab -v ON_ERROR_STOP=1"
-$psql --single-transaction < schema-update.sql
-$psql <<'SQL'
-CREATE UNIQUE INDEX IF NOT EXISTS "GitOperation_one_active_per_project"
-  ON "GitOperation" ("projectId")
-  WHERE "state" IN ('QUEUED', 'RUNNING', 'AWAITING_CONFLICT');
-SQL
-```
-
-If one of them fails, nothing of that command was applied. Find the cause and repeat it before you go on. An
-installation first deployed with `db push` also needs its
-[baseline](#upgrading-an-instance-first-deployed-with-db-push) now. Then start the release:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml up -d
-```
-
-A backup made before the move, the one above included, holds the old schema, so restore it with 0.9.0 too. `restore.sh` starts the services, so
-after you restore such a backup, stop them at once with `docker compose -f docker/docker-compose.prod.yml stop`. Then
-compare, apply and start again as above.
-
-Earlier backups are in `asciidocollab-source/docker/backups/`. Move them before you delete that folder.
-
-**What people notice after the move.** Tell them before you start:
-
-- People who registered themselves and never confirmed their email address cannot sign in until they do. The sign-in
-  page sends a new link, or you can [turn this off](../CONFIGURATION.md#verifying-email-addresses).
-- The grammar issues that people ignored are shown again, once.
-- Two includes of chapters need an empty line between them. Without one, the title of the second can become part of the
-  text above it.
-- `leveloffset=1` on an include sets the level. Only a number with a sign, such as `+1` or `-1`, adds to the level above.
-- `:compat-mode:` counts only in the header of a document. The PDF export still obeys it further down.
-
-**For owners and for programs that use the web API:**
-
-- An owner finds people by their name or their whole email address. Part of an address finds nobody.
-- A program that adds members over the web API sends the person's `userId` instead of an email address, and names the
-  project when it searches.
-- A program that removes users gets the ID and the name of each transferred project, not only the ID.
-
 ### Changing the domain
 
 The web image works on any domain, because the browser calls the API and the
@@ -716,10 +614,6 @@ redeploys or every deploy re-issues.
 must match the origin the browser uses. It is derived from `ADC_DOMAIN`,
 so a mismatch usually means the domain changed in `docker/.env` without
 recreating the containers (`up -d`).
-
-**`migrate` fails with `P3005`, "The database schema is not empty".** The database was
-first created with `db push`. Baseline it once, as described in
-[Upgrading an instance first deployed with `db push`](#upgrading-an-instance-first-deployed-with-db-push).
 
 ## 6. Security
 
