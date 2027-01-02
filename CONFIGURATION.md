@@ -1144,9 +1144,10 @@ In development, `scripts/dev.sh` starts it on port 4005 and the web app passes `
 | `ASCIIDOCOLLAB_MCP_TRUST_PROXY`          | `false`                 | Addresses and CIDR ranges of the proxy in front of it, comma-separated |
 | `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES` | `20971520`              | The upload limit it shares with the API                                |
 
-Assistants learn the public address from both the API and the MCP server, so the two settings must agree. Only requests
-from an address in `ASCIIDOCOLLAB_MCP_TRUST_PROXY` have the first entry of their `X-Forwarded-For` believed; `true` is
-refused. `docker/` sets it to Caddy's fixed address, and the API's address to `http://api:4000`.
+Assistants learn the public address from both the API and the MCP server, so the two settings must agree. From a proxy
+in `ASCIIDOCOLLAB_MCP_TRUST_PROXY`, the MCP server believes the last entry of `X-Forwarded-For` that is not such a proxy
+itself, so name all of them if there are several; `true` is refused. `docker/` sets it to Caddy's fixed address, and the
+API's address to `http://api:4000`.
 
 An assistant can send files up to the upload limit, the same as a person in the browser. A message without a file holds
 at most 8 MiB, or more when the upload limit needs it. If you raise the upload limit, raise both `max_size` values in
@@ -1230,17 +1231,32 @@ Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_
 | `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` | `false` | Whether the API itself redirects HTTP to HTTPS                                          |
 | `ASCIIDOCOLLAB_API_CORS_ORIGINS`   | empty   | Browser origins allowed to call the API                                                 |
 
-`ASCIIDOCOLLAB_API_TRUST_PROXY` takes `false` for nobody, or the addresses and CIDR ranges of your proxies, separated by
-commas. `true` believes every caller, so use it only when nothing but your proxy can reach the API. `docker/` sets it to
-the fixed addresses of Caddy and of the web server, whose server rendering forwards the visitor's address.
+`docker/` sets all of this. Without Docker, set `ASCIIDOCOLLAB_API_TRUST_PROXY` to the address of your proxy, and to the
+address of the web server if that runs on another machine or in another container. It takes addresses and CIDR ranges,
+separated by commas. If a proxy is missing there,
+the API takes its address for the visitor's and the connection for plain HTTP:
+
+- everybody is signed out 30 minutes after signing in, also while they work;
+- limits count all visitors as one, so five attempts to sign in within 15 minutes are allowed for everybody together;
+- the audit log shows the proxy's address for everyone.
+
+In production, the API writes a warning to its log at the start when no proxy is named. Name only the proxies, not their
+whole network: a visitor from an address on the list is taken for one more proxy. `true` believes every caller, so
+anybody who can reach the API directly can pretend to have another address.
+
+The proxy has to write the visitor's address into `X-Forwarded-For` itself, without a port, and drop what the visitor
+sent there. Caddy does this by itself; nginx needs `proxy_set_header X-Forwarded-For $remote_addr;`. It also has to send
+`X-Forwarded-Proto`, which nginx does with `proxy_set_header X-Forwarded-Proto $scheme;`.
 
 The proxy has to pass on the `Host` that the browser sent, or send it as `X-Forwarded-Host` from an address in
-`ASCIIDOCOLLAB_API_TRUST_PROXY`. Otherwise the API takes the address that it shares with the app for
-[one of its own](#public-address), and other websites on the same domain can use up the limit on downloads.
-Caddy passes `Host` on by itself; nginx needs `proxy_set_header Host $http_host;`.
+`ASCIIDOCOLLAB_API_TRUST_PROXY`. Otherwise the API takes the address that it shares with the app for [one of its
+own](#public-address), and other websites on the same domain can use up the limit on downloads. Caddy passes `Host` on
+by itself when it calls the app over HTTP, and needs `header_up Host {host}` over HTTPS; nginx needs `proxy_set_header
+Host $http_host;`.
 
 Leave `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` off when the proxy already redirects. Otherwise calls inside the network are
-redirected into a failing TLS handshake. `ASCIIDOCOLLAB_API_CORS_ORIGINS` is unnecessary when the app and the API share
+redirected into a failing TLS handshake. If you turn it on, name the proxy as well, or every page redirects to itself
+without end. `ASCIIDOCOLLAB_API_CORS_ORIGINS` is unnecessary when the app and the API share
 one address.
 
 ## Everything else
