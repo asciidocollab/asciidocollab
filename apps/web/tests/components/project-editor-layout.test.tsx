@@ -140,8 +140,8 @@ const mockUseEditorPreferences = mockPreferenceValues;
 
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
 
-const adocFile = { nodeId: 'node-1', nodeName: 'doc.adoc', nodePath: '/doc.adoc', nodeType: 'file' as const };
-const imageFile = { nodeId: 'img-1', nodeName: 'photo.png', nodePath: '/photo.png', nodeType: 'file' as const };
+const adocFile = { nodeId: 'node-1', nodeName: 'doc.adoc', path: '/doc.adoc', nodeType: 'file' as const };
+const imageFile = { nodeId: 'img-1', nodeName: 'photo.png', path: '/photo.png', nodeType: 'file' as const };
 const noFile = null;
 
 function makeContentState(overrides = {}) {

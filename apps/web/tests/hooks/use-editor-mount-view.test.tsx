@@ -8,6 +8,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { collabExtensions } from '@/components/editor/editor-collab-extensions';
+import { toggleInlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 import { answerSuggestionCommand } from '@/lib/codemirror/suggestion-bar';
 import { indexOf } from '../lib/codemirror/helpers/index-of';
 import { projectOf } from '../lib/codemirror/helpers/project-of';
@@ -317,6 +318,13 @@ describe('useEditorMount initialLine restore (REST path)', () => {
     const rendered = mount(baseOptions({ content: 'a\nb\nc\n', initialLine: 2 }));
     const view = rendered.getView();
     expect(view.state.selection.main.head).toBe(view.state.doc.line(2).from);
+    rendered.unmount();
+  });
+
+  test.each([[0, 'first'], [1000, 'last']])('opens at the nearest line there is when asked for line %s', (initialLine, text) => {
+    const rendered = mount(baseOptions({ content: 'first\nmiddle\nlast', initialLine }));
+    const { doc, selection } = rendered.getView().state;
+    expect(doc.lineAt(selection.main.head).text).toBe(text);
     rendered.unmount();
   });
 
@@ -650,6 +658,55 @@ describe('useEditorMount collab path', () => {
     }
 
     expect(rendered.getView().state.selection.main.head).toBe(rendered.getView().state.doc.line(2).from);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('shows the line that was asked for while the text was still on its way, not the remembered one', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 2, revealRequest: null }));
+    rendered.rerender(collabOptions(doc, awareness, { initialLine: 3, revealRequest: { line: 3, nonce: 1 } }));
+
+    await act(async () => doc.getText('codemirror').insert(0, 'alpha\nbeta\ngamma\ndelta\n'));
+    const { state } = rendered.getView();
+    expect(state.doc.lineAt(state.selection.main.head).number).toBe(3);
+
+    rendered.rerender(collabOptions(doc, awareness, { initialLine: 4, revealRequest: { line: 4, nonce: 2 } }));
+    const later = rendered.getView().state;
+    expect(later.doc.lineAt(later.selection.main.head).number).toBe(4);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('leaves the cursor behind the first character typed in an empty file', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 1 }));
+
+    await act(async () => rendered.getView().dispatch({
+      changes: { from: 0, insert: 'H' }, selection: { anchor: 1 }, userEvent: 'input.type',
+    }));
+    expect(rendered.getView().state.selection.main.head).toBe(1);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('leaves the cursor between the marks that Bold writes into an empty file', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 1 }));
+
+    await act(async () => { toggleInlineFormat('bold')(rendered.getView()); });
+    const { doc: text, selection } = rendered.getView().state;
+    expect(text.toString()).toBe('*bold*');
+    expect(text.sliceString(selection.main.from, selection.main.to)).toBe('bold');
 
     rendered.unmount();
     awareness.destroy();

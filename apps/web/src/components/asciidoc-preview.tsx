@@ -337,6 +337,7 @@ export function AsciiDocPreview({
     engineFailed,
     retryEngine,
     renderNonce,
+    renderedFile,
   } = useAsciidocPreview({
     content,
     isEnabled: isEnabled && page !== null,
@@ -353,6 +354,11 @@ export function AsciiDocPreview({
     openFileId: openFilePath,
     showIncludes: showIncludedFiles,
   });
+  // What names no file of its own on the page is of the file that the page was rendered from. That is still
+  // the one before while the next file is loading.
+  const shownFile = renderedFile ?? openFilePath;
+  const shownFileReference = useRef(shownFile);
+  shownFileReference.current = shownFile;
   // The page itself scrolls.
   useLayoutEffect(() => {
     previewRef.current = page?.documentElement ?? null;
@@ -539,7 +545,7 @@ export function AsciiDocPreview({
         return renderDiagrams(container, { readFile }).then((result) => {
           if (cancelled) return;
           setDiagramDiagnostics(
-            result.warnings.map((warning) => toPreviewDiagnostic(warning, openFilePath)),
+            result.warnings.map((warning) => toPreviewDiagnostic(warning, shownFile)),
           );
         });
       })
@@ -552,7 +558,7 @@ export function AsciiDocPreview({
           {
             severity: 'warning',
             code: DIAGRAM_ERROR_CODE,
-            resource: openFilePath ?? 'diagram',
+            resource: shownFile ?? 'diagram',
             message: 'Diagram rendering could not run; the diagram source is shown instead.',
           },
         ]);
@@ -560,7 +566,7 @@ export function AsciiDocPreview({
     return () => {
       cancelled = true;
     };
-  }, [renderNonce, diagramsPresent, openFilePath, readFile, readFilesVersion]);
+  }, [renderNonce, diagramsPresent, shownFile, readFile, readFilesVersion]);
 
   // Delegated listener for include-placeholder interactions (click + keyboard).
   // A single listener on the container handles all placeholders — even those added
@@ -599,8 +605,8 @@ export function AsciiDocPreview({
       const sourced = event.target.closest('[data-source-line]');
       if (isHtmlElement(sourced) && !isSelectionDragClick(sourced)) {
         const line = Number(sourced.dataset['sourceLine']);
-        if (Number.isFinite(line) && line > 0) {
-          onNavigateToSourceReference.current?.(line, sourced.dataset['sourceFile']);
+        if (Number.isSafeInteger(line) && line > 0) {
+          onNavigateToSourceReference.current?.(line, sourced.dataset['sourceFile'] ?? shownFileReference.current);
         }
       }
     };

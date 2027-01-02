@@ -366,7 +366,7 @@ async function focusPreviewLink(
   return previewContent(page).evaluate(
     (output, options: { marker: string; key: string }) => {
       const link = output.querySelector('a');
-      if (!(link instanceof HTMLElement)) throw new Error('the rendered preview holds no link to focus');
+      if (link === null) throw new Error('the rendered preview holds no link to focus');
       const alreadyRefreshed = (output.textContent ?? '').includes(options.marker);
       link.focus();
       Reflect.set(globalThis, options.key, link);
@@ -391,12 +391,12 @@ async function focusAfterRefresh(
 ): Promise<{ stillInDocument: boolean; stillFocused: boolean; activeText: string }> {
   return previewContent(page).evaluate(
     (output, options: { key: string }) => {
-      const remembered: unknown = Reflect.get(globalThis, options.key);
+      const remembered: Element | null = Reflect.get(globalThis, options.key) ?? null;
       const active = document.activeElement;
       return {
-        stillInDocument: remembered instanceof HTMLElement && output.contains(remembered),
-        stillFocused: remembered instanceof HTMLElement && active === remembered,
-        activeText: active instanceof HTMLElement ? active.textContent ?? '' : '',
+        stillInDocument: remembered !== null && output.contains(remembered),
+        stillFocused: remembered !== null && active === remembered,
+        activeText: active?.textContent ?? '',
       };
     },
     { key: FOCUS_KEY },

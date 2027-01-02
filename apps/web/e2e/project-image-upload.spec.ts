@@ -51,7 +51,7 @@ test.describe('Image drag-and-drop upload', () => {
     await dropZone.dispatchEvent('drop', { dataTransfer });
 
     // Upload progress panel should appear showing the file name
-    await expect(page.getByText('test-upload.png')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('items-list').getByText('test-upload.png')).toBeVisible({ timeout: 5000 });
 
     // After the upload completes the file node should appear in the file tree
     await expect(

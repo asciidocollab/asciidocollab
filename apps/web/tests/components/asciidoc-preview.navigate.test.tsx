@@ -57,6 +57,20 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     expect(onNavigateToSource).toHaveBeenCalledWith(2, 'chapters/one.adoc');
   });
 
+  it('names the file of the page on screen while the next file is loading', () => {
+    const onNavigateToSource = jest.fn();
+    const html = '<p id="b1" data-source-line="7">Body</p>';
+    mockUsePreview.mockReturnValue(previewHookResult({ html, state: 'pending', renderNonce: 1, renderedFile: 'book.adoc' }));
+    render(
+      <AsciiDocPreview
+        content="" isEnabled projectId="p1" scrollToLine={null} openFilePath="chapter.adoc" onNavigateToSource={onNavigateToSource}
+      />,
+    );
+    commitToPreviewOutput(html);
+    fireEvent.click(previewPage().querySelector('#b1')!);
+    expect(onNavigateToSource).toHaveBeenCalledWith(7, 'book.adoc');
+  });
+
   it('navigates using the nearest ancestor carrying data-source-line', () => {
     const onNavigateToSource = jest.fn();
     renderPreview(
@@ -65,6 +79,13 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     );
     fireEvent.click(previewPage().querySelector('#inner')!);
     expect(onNavigateToSource).toHaveBeenCalledWith(3, undefined);
+  });
+
+  it.each(['0.5', '7.5', 'x'])('ignores a line that is no whole number (%s)', (line) => {
+    const onNavigateToSource = jest.fn();
+    renderPreview(`<p id="b1" data-source-line="${line}">Body</p>`, onNavigateToSource);
+    fireEvent.click(previewPage().querySelector('#b1')!);
+    expect(onNavigateToSource).not.toHaveBeenCalled();
   });
 
   it('does not navigate when the clicked block has no source line', () => {

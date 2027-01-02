@@ -38,7 +38,8 @@ function sortChildren(node: FileTreeNodeType): FileTreeNodeType {
 interface Properties {
   projectId: string;
   canEdit: boolean;
-  onSelectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder') => void;
+  // `line` comes with a file that is opened by a request which names one.
+  onSelectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', line?: number) => void;
   selectedNodeId: string | null;
   /** Feature 024: other users currently editing each file, keyed by file node id (for the marker). */
   presenceByFile?: ReadonlyMap<string, ParticipantPresence[]>;
@@ -55,7 +56,7 @@ interface Properties {
   // A request to reveal and select a file by its project-relative path, such as from a Ctrl+click
   // on an include or image macro in the editor. The nonce makes repeat requests for the same path
   // distinct so they re-fire.
-  openPathRequest?: { path: string; nonce: number } | null;
+  openPathRequest?: { path: string; line?: number; nonce: number } | null;
   // The project's main file node id, to select automatically the FIRST time this user opens the
   // project — when no previous selection was remembered, the editor would otherwise open on an empty
   // "no file selected" state. The parent passes this ONLY on a genuine first open (nothing stored),
@@ -347,7 +348,7 @@ export function FileTree({ projectId, canEdit, onSelectFile, selectedNodeId, pre
     const node = findNodeByPath(tree, target);
     if (!node) return;
     if (node.type === 'file') {
-      onSelectFile(node.id, node.name, node.path, node.type);
+      onSelectFile(node.id, node.name, node.path, node.type, openPathRequest.line);
     } else {
       revealSelected(node.id);
       setTimeout(() => {

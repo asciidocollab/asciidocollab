@@ -256,6 +256,8 @@ export function ContentArea({
         refusalNotice={refusalNotice}
         collabUnavailable={collabUnavailable}
         onChange={onChange}
+        initialLine={initialLine}
+        revealRequest={revealRequest}
       />
     );
   }

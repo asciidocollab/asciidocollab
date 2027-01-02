@@ -115,6 +115,9 @@ test.describe('the controls in the YAML of a theme', () => {
   test('stay alone on the screen, without the explanation that hovering brings', async ({ page }) => {
     await openThemeToChange(page);
     const explanation = page.locator('.cm-tooltip-hover');
+    // What is said about the sample moves the text below it, also from under the mouse.
+    const sample = page.getByRole('region', { name: 'PDF preview' }).locator('canvas').first();
+    await expect(sample.or(page.getByText(/could not be rendered with this theme|is not accepted here/))).toBeVisible({ timeout: 60_000 });
     for (const name of ['Text, colour', 'Page, size']) {
       await change(page, name).hover();
       await expect(explanation).toBeVisible();
@@ -132,6 +135,22 @@ test.describe('the controls in the YAML of a theme', () => {
       await page.keyboard.press('Escape');
       await page.mouse.move(0, 0);
     }
+  });
+
+  test('are shown at the line of a search result, whatever view the theme was left in', async ({ page }) => {
+    const cursor = page.getByText(/^Ln \d+, Col \d+$/);
+    await openProject(page, projectId);
+    await page.getByRole('tab', { name: /search/i }).click();
+    const results = page.getByTestId('search-view');
+    await page.getByLabel('Search query').fill('font');
+    await results.getByText('our blue').click();
+    await expect(editorContent(page)).toBeVisible({ timeout: 15_000 });
+    await expect(cursor).toHaveText(/^Ln 7, /);
+
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await results.getByText('bold').click();
+    await expect(editorContent(page)).toBeVisible();
+    await expect(cursor).toHaveText(/^Ln 10, /);
   });
 
   test('leave a wrong value alone until the member chooses', async ({ page }) => {

@@ -53,18 +53,7 @@ import {
 import { reportError } from '@/lib/browser-console';
 import { folderForImages } from '@/lib/codemirror/image-folder';
 import { withPauses } from '@/lib/steps';
-
-/**
- * Clamps a remembered 1-based line number to the document's valid range — the "closest
- * valid line" rule, applied when restoring a cursor that may exceed the current document length.
- *
- * @param line - The remembered 1-based line number.
- * @param totalLines - The document's current line count.
- * @returns A line number within `[1, totalLines]`.
- */
-function clampToValidLine(line: number, totalLines: number): number {
-  return Math.min(Math.max(line, 1), totalLines);
-}
+import { clampToValidLine } from '@/lib/codemirror/valid-line';
 
 /** Stable empty default for the inherited-attributes prop (avoids a new map identity per render). */
 
@@ -450,8 +439,9 @@ export function useEditorMount({
   useEffect(() => () => {
     if (namesRefreshTimerReference.current !== null) clearTimeout(namesRefreshTimerReference.current);
   }, []);
-  // Tracks whether the collab cursor-line restore has fired for the current (re)mount.
-  const collabLineRestoredReference = useRef(false);
+  // Whether the shared text is in the editor since the current (re)mount, and the line to show once it is.
+  const collabTextArrivedReference = useRef(false);
+  const openingLineReference = useRef(initialLine);
 
   // Stable heading-click callback — viewReference is a ref, so no deps needed.
   const handleHeadingClick = useCallback((entry: { from: number }) => {
@@ -467,7 +457,7 @@ export function useEditorMount({
   // Mount / teardown the EditorView once.
   useEffect(() => {
     if (!containerReference.current) return;
-    collabLineRestoredReference.current = false;
+    openingLineReference.current = initialLine;
 
     // Debounces the selection-driven preview sync so dragging a selection or holding an arrow key
     // coalesces into one request; cleared on teardown below.
@@ -478,23 +468,23 @@ export function useEditorMount({
       if (outline !== undefined && outline !== outlineOfOpenFile(update.startState)) onOutlineChange(outline);
       if (update.docChanged) {
         onDocChange(update.state.doc.toString());
-        // Collab path: the editor mounts empty and is populated by Yjs sync, so the remembered
-        // cursor line is restored when content FIRST arrives (not merely on `synced`,
-        // which can precede the populating transaction), clamped to the populated document.
+        // Collab path: the editor mounts empty and is populated by Yjs sync, so the line to open at
+        // is shown when content FIRST arrives (not merely on `synced`, which can precede the
+        // populating transaction), clamped to the populated document. Text written here into an
+        // empty file is not an arrival: it says itself where the cursor goes.
         // Scheduled to a microtask to avoid dispatching while an update is in progress.
-        if (
-          collabActive &&
-          initialLine !== undefined &&
-          !collabLineRestoredReference.current &&
-          update.state.doc.length > 0
-        ) {
-          collabLineRestoredReference.current = true;
-          queueMicrotask(() => {
-            const view = viewReference.current;
-            if (!view) return;
-            const targetLine = clampToValidLine(initialLine, view.state.doc.lines);
-            view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
-          });
+        if (collabActive && !collabTextArrivedReference.current && update.state.doc.length > 0) {
+          collabTextArrivedReference.current = true;
+          const isWrittenHere = update.transactions.some((transaction) => transaction.selection !== undefined);
+          const openingLine = openingLineReference.current;
+          if (!isWrittenHere && openingLine !== undefined) {
+            queueMicrotask(() => {
+              const view = viewReference.current;
+              if (!view) return;
+              const targetLine = clampToValidLine(openingLine, view.state.doc.lines);
+              view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
+            });
+          }
         }
       }
       const head = update.state.selection.main.head;
@@ -616,10 +606,9 @@ export function useEditorMount({
     // doc mounts empty and is populated by Yjs sync, so the restore is deferred until after
     // sync (handled by the editor component once `connectionState` reaches `synced`).
     // A seeded collab view already holds its content, so the update listener's "restore once content
-    // FIRST arrives" branch will never fire for it — restore here instead, and latch it so the two
-    // paths can never both run.
+    // FIRST arrives" branch must never fire for it — restore here instead.
+    collabTextArrivedReference.current = view.state.doc.length > 0;
     if (initialLine !== undefined && (!collabActive || view.state.doc.length > 0)) {
-      if (collabActive) collabLineRestoredReference.current = true;
       const targetLine = clampToValidLine(initialLine, view.state.doc.lines);
       view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
     }
@@ -661,15 +650,20 @@ export function useEditorMount({
 
   // Live reveal: move the cursor to a requested line and scroll it into view (same-file
   // go-to-definition). Runs on the already-mounted view; each new nonce reveals once. The request that is
-  // there when the editor mounts was for the editor before it.
+  // there when the editor mounts is not new: `initialLine` says where to open. One that comes before the
+  // shared text does is kept for when it arrives.
   const revealedNonceReference = useRef<number | null>(revealRequest?.nonce ?? null);
   useEffect(() => {
     const view = viewReference.current;
     if (!view || !revealRequest || revealRequest.nonce === revealedNonceReference.current) return;
     revealedNonceReference.current = revealRequest.nonce;
+    if (collabActive && !collabTextArrivedReference.current) {
+      openingLineReference.current = revealRequest.line;
+      return;
+    }
     const targetLine = clampToValidLine(revealRequest.line, view.state.doc.lines);
     view.dispatch({ selection: { anchor: view.state.doc.line(targetLine).from }, scrollIntoView: true });
-  }, [revealRequest]);
+  }, [revealRequest, collabActive]);
 
   // What the headings, the outline, the dimming, the diagnostics and each `{name}` say depends on the
   // other files as well, so it can change without an edit when the index is there or was built anew.

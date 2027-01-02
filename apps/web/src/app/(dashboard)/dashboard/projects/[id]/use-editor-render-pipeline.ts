@@ -1,5 +1,5 @@
 'use client';
-import { useState, useCallback, useMemo, useRef, type RefObject } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { usePrintTheme } from '@/hooks/use-print-theme';
 import type { SectionOutlineEntry } from '@/lib/codemirror/asciidoc-outline';
@@ -107,9 +107,8 @@ interface UseEditorRenderPipelineOptions {
   editorConnectionState: ConnectionState | undefined;
   scrollRequest: ScrollRequest | null;
   revealLine: (line: number) => void;
-  handleNavigateToFile: (path: string) => void;
+  handleNavigateToFile: (path: string, line?: number) => void;
   handleLineClick: (line: number) => void;
-  pendingXrefLine: RefObject<number | null>;
 }
 
 /**
@@ -148,7 +147,6 @@ export function useEditorRenderPipeline({
   revealLine,
   handleNavigateToFile,
   handleLineClick,
-  pendingXrefLine,
 }: UseEditorRenderPipelineOptions) {
   // Render the assembled main document (includes inlined) only while the open file IS the
   // configured main file. Editing an included child still previews that child standalone with exact
@@ -163,8 +161,10 @@ export function useEditorRenderPipeline({
   // file is NOT it, the preview resolves the open file's `{name}` references against the scope it
   // inherits under the main-file root. Paths key the worker's resolution model (matching getFiles).
   const previewRootPath = mainFile && projectIndex ? (projectIndex.pathOf(mainFile) ?? undefined) : undefined;
-  const previewOpenPath =
-    selectedFile && projectIndex ? (projectIndex.pathOf(selectedFile.nodeId) ?? undefined) : undefined;
+  // The index knows a new path after a rename. Before it is there, the file is where it was selected.
+  const previewOpenPath = selectedFile
+    ? (projectIndex?.pathOf(selectedFile.nodeId) ?? selectedFile.path.replace(/^\/+/, ''))
+    : undefined;
 
   // ── Export to PDF ──────────────────────────────────────────────────────────────────────────
   // Fully client-side one-click export. The render root mirrors the symbol-index root: the
@@ -639,10 +639,9 @@ export function useEditorRenderPipeline({
         revealLine(location.line ?? 1);
         return;
       }
-      pendingXrefLine.current = location.line ?? null;
-      handleNavigateToFile(location.path);
+      handleNavigateToFile(location.path, location.line);
     },
-    [previewOpenPath, revealLine, handleNavigateToFile, pendingXrefLine],
+    [previewOpenPath, revealLine, handleNavigateToFile],
   );
 
   // Reveal the editor source of a block clicked in the HTML preview. The render writes each block's own
@@ -714,24 +713,22 @@ export function useEditorRenderPipeline({
   // Outline navigation (feature 032): route by provenance.
   // - Open-file entries (no provenance OR isOpenFile=true) → reveal in the open editor.
   // - Foreign-file entries (isOpenFile=false with a sourcePath) → switch to that file and reveal
-  //   the source line once the new editor mounts (reuses the xref pending-line seam).
+  //   the source line once the new editor mounts.
   const handleOutlineHeadingClick = useCallback(
     (entry: SectionOutlineEntry) => {
       if (entry.isOpenFile === false && entry.sourcePath) {
-        pendingXrefLine.current = entry.sourceLine ?? null;
-        handleNavigateToFile(entry.sourcePath);
+        handleNavigateToFile(entry.sourcePath, entry.sourceLine);
         return;
       }
       const targetLine = entry.sourceLine ?? entry.line;
       revealLine(targetLine);
       if (previewOpen && !scrollSyncEnabled) handleLineClick(targetLine);
     },
-    [revealLine, handleLineClick, handleNavigateToFile, pendingXrefLine, previewOpen, scrollSyncEnabled],
+    [revealLine, handleLineClick, handleNavigateToFile, previewOpen, scrollSyncEnabled],
   );
 
   // Project-wide search result activation: reveal in place when the match is in the open file,
-  // otherwise switch to its file and reveal the match line once the new editor mounts (reuses the
-  // same pending-line seam as xref/outline navigation).
+  // otherwise switch to its file and reveal the match line once the new editor mounts.
   const handleSearchResultNavigate = useCallback(
     (target: SearchResultTarget) => {
       if (selectedFile?.nodeId === target.fileNodeId) {
@@ -739,10 +736,9 @@ export function useEditorRenderPipeline({
         if (previewOpen && !scrollSyncEnabled) handleLineClick(target.line);
         return;
       }
-      pendingXrefLine.current = target.line;
-      handleNavigateToFile(target.path);
+      handleNavigateToFile(target.path, target.line);
     },
-    [selectedFile, revealLine, handleLineClick, handleNavigateToFile, pendingXrefLine, previewOpen, scrollSyncEnabled],
+    [selectedFile, revealLine, handleLineClick, handleNavigateToFile, previewOpen, scrollSyncEnabled],
   );
 
   const showPreview = openFilePreviewable;

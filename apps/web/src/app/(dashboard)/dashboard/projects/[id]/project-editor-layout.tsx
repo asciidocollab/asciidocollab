@@ -158,7 +158,6 @@ export function ProjectEditorLayout({
   // Whether the preview panel is shown: a remembered preference, open until the user closes it.
   const previewOpen = previewPanelOpen;
   const collapsePreview = useCallback(() => setPreviewPanelOpen(false), [setPreviewPanelOpen]);
-  const expandPreview = useCallback(() => setPreviewPanelOpen(true), [setPreviewPanelOpen]);
 
   // The project's render options, the attributes every document starts from: an `image::` target
   // resolves under the project's `imagesdir` where no document line sets one, in the editor as in the
@@ -218,6 +217,8 @@ export function ProjectEditorLayout({
   // Declared before useManagedCollab so cursorLine can be forwarded to presence publishing.
   const [cmOutlineEntries, setOutlineEntries] = useState<SectionOutlineEntry[]>([]);
   const [currentLine, setCurrentLine] = useState<number | null>(null);
+  // The line that the editor was scrolled to or the cursor went to, whichever was last. Also kept without a preview.
+  const followedLineReference = useRef<number | null>(null);
 
   // The agents active on this project now: the header list and the file tree's marks read one state.
   const activeAgents = useActiveAgents(projectId);
@@ -398,7 +399,7 @@ export function ProjectEditorLayout({
 
   // File + cross-reference navigation, the go-to-symbol palette, and the refactor dialog.
   const {
-    scrollRequest, resetScroll, revealRequest, openPathRequest, pendingXrefLine,
+    scrollRequest, resetScroll, revealRequest, resetReveal, openPathRequest,
     handleScrollLine, handleLineClick, revealLine, handleNavigateToFile, handleNavigateToXref, handleOpenUrl,
     goToSymbolOpen, setGoToSymbolOpen, symbolPathOf, handleSelectSymbol,
     refactorOpen, setRefactorOpen, refactorInitial, openRefactor,
@@ -421,7 +422,7 @@ export function ProjectEditorLayout({
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
   const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
-    userId, projectId, selectedFile, contentState, selectFile, clearSelection, pendingXrefLine,
+    userId, projectId, selectedFile, contentState, selectFile, clearSelection, revealRequest, resetReveal,
   });
 
   // The file opened without a shared document, so its comments will not come.
@@ -525,6 +526,10 @@ export function ProjectEditorLayout({
     // completes); otherwise a later unrelated open would spuriously focus the stale thread.
     setPendingReviewFocus((previous) => (previous && previous.fileNodeId === selectedFile?.nodeId ? previous : null));
   }, [selectedFile?.nodeId, resetScroll]);
+  // The editor also starts anew when the file that is open is picked again.
+  useLayoutEffect(() => {
+    followedLineReference.current = null;
+  }, [selectedFile]);
 
   // The whole render pipeline for the open document: resolved editor scopes, PDF/HTML export, the
   // live HTML/PDF preview, click-to-source navigation and the assembled outline.
@@ -558,7 +563,6 @@ export function ProjectEditorLayout({
     revealLine,
     handleNavigateToFile,
     handleLineClick,
-    pendingXrefLine,
   });
   const {
     previewMainPath,
@@ -610,6 +614,33 @@ export function ProjectEditorLayout({
     handleOutlineHeadingClick,
     handleSearchResultNavigate,
   } = pipeline;
+
+  /** Takes a line that the editor was scrolled to or the cursor went to; an open preview that follows goes there. */
+  const followEditor = (line: number) => {
+    followedLineReference.current = line;
+    if (previewOpen && scrollSyncEnabled) handleScrollLine(line);
+  };
+  /** Brings the preview to what the editor shows now, also when it went to that line before. */
+  const catchUpWithEditor = () => {
+    resetScroll();
+    if (followedLineReference.current !== null) handleScrollLine(followedLineReference.current);
+  };
+  // A preview that opens again knows only what was asked for before it was closed. It starts where the editor is
+  // now, or at the top when it does not follow it.
+  const expandPreview = () => {
+    if (scrollSyncEnabled) catchUpWithEditor();
+    else resetScroll();
+    setPreviewPanelOpen(true);
+  };
+  const toggleScrollSync = () => {
+    if (!scrollSyncEnabled) catchUpWithEditor();
+    setScrollSyncEnabled(!scrollSyncEnabled);
+  };
+  // The other preview starts where this one followed the editor to; without following it starts at the top.
+  const changePreviewMode = (mode: 'html' | 'pdf') => {
+    if (!scrollSyncEnabled) resetScroll();
+    setPreviewMode(mode);
+  };
 
   // The default sizes of the panels on screen have to add up to 100, or the panel library rescales them.
   const previewShown = showPreview && previewOpen;
@@ -802,8 +833,8 @@ export function ProjectEditorLayout({
               auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
               ignoredIssues={ignoredIssues}
-              onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
-              onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
+              onScrollLine={followEditor}
+              onSelectionLine={followEditor}
               onLineClick={previewOpen ? handleLineClick : undefined}
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}
@@ -887,7 +918,7 @@ export function ProjectEditorLayout({
                     scrollToLine={scrollRequest}
                     onCollapse={collapsePreview}
                     scrollSyncEnabled={scrollSyncEnabled}
-                    onToggleScrollSync={() => setScrollSyncEnabled(!scrollSyncEnabled)}
+                    onToggleScrollSync={toggleScrollSync}
                     previewStyle={previewStyle}
                     onPreviewStyleChange={setPreviewStyle}
                     themeText={printTheme.themeText}
@@ -910,7 +941,7 @@ export function ProjectEditorLayout({
                     readFile={readProjectFile}
                     readFilesVersion={auxiliaryTextCache.auxiliaryVersion}
                     previewMode={previewMode}
-                    onPreviewModeChange={setPreviewMode}
+                    onPreviewModeChange={changePreviewMode}
                   />
                 ) : (
                   <PdfPreviewPanel
@@ -925,7 +956,7 @@ export function ProjectEditorLayout({
                     onNavigateToSource={handlePdfSourceNavigate}
                     onNavigateToExactSource={handlePdfExactSourceNavigate}
                     previewMode={previewMode}
-                    onPreviewModeChange={setPreviewMode}
+                    onPreviewModeChange={changePreviewMode}
                     // The open file always contributes to the rendered document — it is either the render
                     // root (out-of-tree files preview standalone; see openFileOutsideMainTree) or an
                     // included child of the main document — so its lines always have a rendered position
@@ -936,7 +967,7 @@ export function ProjectEditorLayout({
                     totalLines={liveContentLineCount}
                     outsideMainTree={openFileOutsideMainTree}
                     scrollSyncEnabled={scrollSyncEnabled}
-                    onToggleScrollSync={() => setScrollSyncEnabled(!scrollSyncEnabled)}
+                    onToggleScrollSync={toggleScrollSync}
                     onCollapse={collapsePreview}
                     className="h-full rounded-none border-0"
                   />

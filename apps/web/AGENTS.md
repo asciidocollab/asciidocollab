@@ -44,7 +44,7 @@ without an answer holds back the answers of every other form. Only `router.push`
 button busy until the next page is there.
 
 **HTML preview:** Asciidoctor.js runs in a dedicated Web Worker (`apps/web/src/workers/asciidoc-render.worker.ts`) and
-auto-renders on a debounce (`PREVIEW_DEBOUNCE_MS`, 1500 ms) so typing never blocks the editor thread — there is no
+auto-renders on a debounce (`PREVIEW_DEBOUNCE_MS`, 500 ms) so typing never blocks the editor thread — there is no
 manual Refresh button. The worker post-processes Asciidoctor's HTML with highlight.js (`highlightCodeBlocks`) to add
 `.hljs-*` token spans to fenced source blocks; the result is sanitized by DOMPurify on the main thread before injection.
 Preview styling (`styles/asciidoc-preview.css`) is driven by the app's `--*` design tokens, so it follows light/dark

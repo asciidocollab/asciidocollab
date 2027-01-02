@@ -46,6 +46,7 @@ import { EditorStatusBar } from '@/components/editor/editor-status-bar';
 import type { ConnectionState } from '@/hooks/use-collab-document';
 import { useEditorPreferences, type ThemeEditorView } from '@/hooks/use-editor-preferences';
 import { useEditorUndo } from '@/hooks/use-editor-undo';
+import { clampToValidLine } from '@/lib/codemirror/valid-line';
 import { applyThemeEdit, type ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { notAcceptedText, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
@@ -99,6 +100,10 @@ interface ThemeEditorProperties {
    * @param value - The theme document's full text after the edit.
    */
   onChange?: (value: string) => void;
+  /** The 1-based line to open at, such as that of a search result. */
+  initialLine?: number;
+  /** A 1-based line to go to in the open theme; each nonce goes there once. */
+  revealRequest?: { line: number; nonce: number } | null;
 }
 
 /** No extensions enabled. A shared constant so the default prop keeps a stable identity. */
@@ -138,6 +143,8 @@ export function ThemeEditor({
   themeFiles,
   projectOptions,
   onChange,
+  initialLine,
+  revealRequest,
 }: ThemeEditorProperties): React.JSX.Element {
   // The SAME account-synced preferences the AsciiDoc editor reads. A theme is edited in the same
   // sitting as the documents it styles, so an author who set their font size once should not find it
@@ -223,16 +230,22 @@ export function ThemeEditor({
     },
     [showView],
   );
+  // A line that is asked for is one of the text, so the text is shown with it.
+  useEffect(() => {
+    const line = revealRequest?.line ?? initialLine;
+    if (line !== undefined) showInYaml(line);
+  }, [revealRequest]);
+  const isTextThere = isLive || text !== '';
   useEffect(() => {
     if (view === null || isDesign) return;
     // It measured nothing while it was hidden.
     view.requestMeasure();
-    if (target === undefined) return;
-    const { from, to } = view.state.doc.line(Math.min(target.line, view.state.doc.lines));
+    if (target === undefined || !isTextThere) return;
+    const { from, to } = view.state.doc.line(clampToValidLine(target.line, view.state.doc.lines));
     view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
     view.focus();
     setTarget(undefined);
-  }, [view, isDesign, target]);
+  }, [view, isDesign, target, isTextThere]);
 
   const showInDesign = (key: string, setting: EffectiveSetting) => {
     design.reveal(key, setting);

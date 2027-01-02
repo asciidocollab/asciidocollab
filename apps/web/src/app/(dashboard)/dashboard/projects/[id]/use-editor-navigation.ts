@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentLoad } from '@/hooks/use-project-symbol-index';
 import type { ScrollRequest } from '@/hooks/use-asciidoc-preview';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
@@ -24,11 +24,10 @@ interface EditorNavigation {
   resetScroll: () => void;
   /** Live same-file go-to-definition reveal request; each nonce reveals once. */
   revealRequest: { line: number; nonce: number } | null;
-  /** Live request asking the file tree to reveal + select a path; each nonce re-fires. */
-  openPathRequest: { path: string; nonce: number } | null;
-  // Pending cross-file go-to-definition line: set when an xref targets another file, consumed by
-  // the next selection so the opened file reveals the definition via its mount-time initialLine.
-  pendingXrefLine: RefObject<number | null>;
+  /** Drops the reveal request (used when a file is selected: the request was for the file before it). */
+  resetReveal: () => void;
+  /** Live request asking the file tree to reveal + select a path, at a line of it or where its cursor was left. */
+  openPathRequest: { path: string; line?: number; nonce: number } | null;
   // Scroll-sync handler: dedups identical consecutive lines to avoid jitter.
   handleScrollLine: (line: number) => void;
   // Line-click handler: always fires, even for the same line clicked twice.
@@ -36,8 +35,8 @@ interface EditorNavigation {
   // Moves the EDITOR cursor to a 1-based line and scrolls it into view (same-file reveal, e.g. an
   // Outline heading click). Reuses the revealRequest seam; the preview follows via scroll-sync.
   revealLine: (line: number) => void;
-  // Ctrl+click on a macro path: asks the file tree to reveal + select that file.
-  handleNavigateToFile: (path: string) => void;
+  // Asks the file tree to reveal + select a file, at a line of it or where its cursor was left.
+  handleNavigateToFile: (path: string, line?: number) => void;
   // Cross-reference go-to-definition: same-file reveal or cross-file switch.
   handleNavigateToXref: (target: XrefTarget) => void;
   // Ctrl+click on a link or URL: opens it in a new tab.
@@ -64,8 +63,7 @@ interface EditorNavigation {
 
 /**
  * File + cross-reference navigation, the go-to-symbol palette, and the refactor dialog. Owns the
- * reveal/open-path/scroll requests and the keyboard shortcuts that drive them. The pending xref
- * line ref is exposed so the restoration hook's selection handler can consume it.
+ * reveal/open-path/scroll requests and the keyboard shortcuts that drive them.
  */
 export function useEditorNavigation({
   projectIndex,
@@ -78,7 +76,6 @@ export function useEditorNavigation({
   const revealNonce = useRef(0);
   // Track the last line scrolled via scroll-sync to deduplicate rapid fire events.
   const lastScrolledLine = useRef<number | null>(null);
-  const pendingXrefLine = useRef<number | null>(null);
 
   const resetScroll = useCallback(() => {
     setScrollRequest(null);
@@ -106,25 +103,25 @@ export function useEditorNavigation({
     setRevealRequest({ line, nonce: revealNonce.current });
   }, []);
 
-  // Ctrl+click on a macro path asks the file tree to reveal + select that file. A bumped nonce
-  // makes each request distinct so repeat clicks on the same path re-fire.
-  const [openPathRequest, setOpenPathRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const resetReveal = useCallback(() => setRevealRequest(null), []);
+
+  // Asks the file tree to reveal + select a file. The line travels with the request, so it can never
+  // reach another file. A bumped nonce makes repeat clicks on the same path re-fire.
+  const [openPathRequest, setOpenPathRequest] = useState<EditorNavigation['openPathRequest']>(null);
   const openPathNonce = useRef(0);
-  const handleNavigateToFile = useCallback((path: string) => {
+  const handleNavigateToFile = useCallback((path: string, line?: number) => {
     openPathNonce.current += 1;
-    setOpenPathRequest({ path, nonce: openPathNonce.current });
+    setOpenPathRequest({ path, line, nonce: openPathNonce.current });
   }, []);
   // Cross-reference go-to-definition: reveal in place when the target is the open file,
   // otherwise switch to the defining file (carrying the line to reveal once it mounts).
   const handleNavigateToXref = useCallback((target: XrefTarget) => {
     if (target.sameFile || target.path === null) {
-      revealNonce.current += 1;
-      setRevealRequest({ line: target.line, nonce: revealNonce.current });
+      revealLine(target.line);
       return;
     }
-    pendingXrefLine.current = target.line;
-    handleNavigateToFile(target.path);
-  }, [handleNavigateToFile]);
+    handleNavigateToFile(target.path, target.line);
+  }, [revealLine, handleNavigateToFile]);
 
   // Go to Symbol palette: jump to any section/anchor across the project tree. Selecting a
   // symbol reuses the xref go-to-definition path (same-file reveal or cross-file switch).
@@ -196,8 +193,8 @@ export function useEditorNavigation({
     scrollRequest,
     resetScroll,
     revealRequest,
+    resetReveal,
     openPathRequest,
-    pendingXrefLine,
     handleScrollLine,
     handleLineClick,
     revealLine,

@@ -158,6 +158,8 @@ export interface UseAsciidocPreviewResult {
    * rather than inferring it from a value that merely tends to change alongside it.
    */
   renderNonce: number;
+  /** The file that the page on screen was rendered from: until the next file is there, the one before it. */
+  renderedFile: string | undefined;
 }
 
 /**
@@ -213,6 +215,13 @@ export function useAsciidocPreview({
   const [timings, setTimings] = useState<RenderTimings | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
   const [renderNonce, setRenderNonce] = useState(0);
+  const [renderedFile, setRenderedFile] = useState<string | undefined>();
+  /** The file of the latest render that was asked for. */
+  const requestedFileReference = useRef<string | undefined>(undefined);
+  const filesVersionReference = useRef(filesVersion);
+  filesVersionReference.current = filesVersion;
+  /** Whether the files of the project were not there yet at that render, or at the start, so that the page lacks its includes. */
+  const isWithoutFilesReference = useRef(filesVersion === 0);
 
   // Held in a ref so the debounced render always posts the current base path without
   // re-running the debounce effects when it changes (it is stable per editor session).
@@ -362,6 +371,7 @@ export function useAsciidocPreview({
           // something on screen that only a render can take down. See `isWorthRendering`.
           hasRenderedReference.current = true;
           setRenderedSource(markup);
+          setRenderedFile(requestedFileReference.current);
           // The worker gates this on the resolved `:stem:`; MathJax delimiters (`\(`, `\[`, `\$`) are
           // plain text and survive DOMPurify, so the sanitized HTML still carries the math to typeset.
           setMathPresent(result.mathPresent === true);
@@ -464,6 +474,8 @@ export function useAsciidocPreview({
       // (the open file = the main file here), so the preview never blanks while the tree loads.
       const mainFilePath = mainPathReference.current;
       const openId = openFileIdReference.current;
+      requestedFileReference.current = openId;
+      isWithoutFilesReference.current = filesVersionReference.current === 0;
       // Always fetch files when any open file has an id (for assembly), not only for main file.
       const needsFiles = openId !== undefined || mainFilePath !== undefined;
       const files = needsFiles ? getFilesReference.current?.() : undefined;
@@ -675,7 +687,11 @@ export function useAsciidocPreview({
   // preview picks up the fresh snapshot — the counterpart to the outline recomputing on that signal.
   useEffect(() => {
     if (!isEnabled || !isWorthRendering(content)) return;
+    // All of this also changes when another file is opened. Its text, once it is there, is rendered with it.
+    if (contentPending && content === '') return;
     scheduleRender(content);
+    // The files are there now. The delay is there for typing, so the page does not wait it out for its includes.
+    if (isWithoutFilesReference.current && filesVersion !== 0) debounceReference.current?.flush();
   }, [mainPath, JSON.stringify(place), showIncludes, filesVersion, projectAttributes]);
 
   // An image file changed without any text changing: no render is due, only another look at the images.
@@ -683,9 +699,13 @@ export function useAsciidocPreview({
     if (outputReference.current !== null) refreshImages(outputReference.current);
   }, [imageRevision]);
 
-  // Scroll to line when scrollToLine changes.
+  // Scroll to line when scrollToLine changes, once. While there is no page yet, or still that of the file before,
+  // the line is not on it, so the request waits for the next page.
+  const reachedRequestReference = useRef<ScrollRequest | null>(null);
   useEffect(() => {
-    if (!scrollToLine || !previewReference.current) return;
+    if (!scrollToLine || !previewReference.current || reachedRequestReference.current === scrollToLine) return;
+    if (renderedFile !== openFileId) return;
+    reachedRequestReference.current = scrollToLine;
     const { line } = scrollToLine;
 
     // Match on the FILE as well as the line. The rendered document can span several files (an assembled
@@ -722,7 +742,7 @@ export function useAsciidocPreview({
       target = best;
     }
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [scrollToLine]);
+  }, [scrollToLine, renderedFile]);
 
   return {
     // A property that computes itself, rather than a value computed for everyone whether or not
@@ -742,5 +762,6 @@ export function useAsciidocPreview({
     engineFailed,
     retryEngine,
     renderNonce,
+    renderedFile,
   };
 }

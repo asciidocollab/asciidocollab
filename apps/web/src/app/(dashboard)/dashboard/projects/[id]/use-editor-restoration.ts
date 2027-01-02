@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import { useLastSelection } from '@/hooks/use-last-selection';
 import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
@@ -11,16 +11,18 @@ interface EditorRestorationOptions {
   contentState: FileContentState;
   selectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder') => void;
   clearSelection: () => void;
-  /** Cross-file go-to-definition line set by navigation, consumed on the next selection. */
-  pendingXrefLine: RefObject<number | null>;
+  /** The line asked for in the selected file since it was selected, if any. */
+  revealRequest: { line: number } | null;
+  /** Drops that request. */
+  resetReveal: () => void;
 }
 
 interface EditorRestoration {
-  // Selection handler that remembers the file, threads any pending xref line, and selects it.
-  handleSelectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder') => void;
+  // Selection handler that remembers the file and selects it, at a line of it or where its cursor was left.
+  handleSelectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', line?: number) => void;
   // Debounced cursor-line persistence — AsciiDoc files only.
   handleCursorLineChange: (line: number) => void;
-  /** 1-based line to restore on the restored file's first mount, or undefined otherwise. */
+  /** 1-based line the selected file opens at; undefined opens it at the top. */
   initialLine: number | undefined;
 }
 
@@ -36,7 +38,8 @@ export function useEditorRestoration({
   contentState,
   selectFile,
   clearSelection,
-  pendingXrefLine,
+  revealRequest,
+  resetReveal,
 }: EditorRestorationOptions): EditorRestoration {
   const {
     readLastSelection,
@@ -74,22 +77,22 @@ export function useEditorRestoration({
   // ignored by rememberFile, so only content files are remembered.
   //
   // The line to restore is chosen in priority order:
-  //   1. A pending cross-file go-to-definition line (an xref targeting this file), if set.
+  //   1. The line that whoever opens the file asks for (a reference, a click in the preview, ...).
   //   2. The file's own per-file remembered cursor line — so reopening any file,
   //      even via an in-tree click mid-session, returns the cursor to where it was last left.
   //   3. None → open at the top.
   // Either way the chosen line reaches the editor via the mount-time `initialLine`, which clamps it
-  // to the nearest valid line against the live document length (use-editor-mount.ts).
+  // to the nearest valid line against the live document length (use-editor-mount.ts). A line asked for
+  // in the file before is dropped, or coming back to that file would jump there again.
   const handleSelectFile = useCallback(
-    (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder') => {
-      const xrefLine = pendingXrefLine.current;
-      pendingXrefLine.current = null;
-      const line = xrefLine ?? readCursorLine(nodeId);
+    (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', askedLine?: number) => {
+      const line = askedLine ?? readCursorLine(nodeId);
       setRestoredLine(line === undefined ? null : { nodeId, line });
+      resetReveal();
       rememberFile({ nodeId, nodeName, nodeType, path: nodePath });
       selectFile(nodeId, nodeName, nodePath, nodeType);
     },
-    [rememberFile, selectFile, pendingXrefLine, readCursorLine],
+    [rememberFile, selectFile, resetReveal, readCursorLine],
   );
 
   // Debounced cursor-line persistence — AsciiDoc files only. Saves into BOTH the single
@@ -134,10 +137,12 @@ export function useEditorRestoration({
     selectFile(stored.nodeId, stored.nodeName, stored.path, stored.nodeType);
   }, []);
 
-  // Apply the restored line only to the restored file (matched by id); undefined otherwise.
-  const initialLine = restoredLine && selectedFile?.nodeId === restoredLine.nodeId
+  // Apply the restored line only to the restored file (matched by id). A line asked for since then, while
+  // the file was still loading, is newer.
+  const restored = restoredLine && selectedFile?.nodeId === restoredLine.nodeId
     ? restoredLine.line
     : undefined;
+  const initialLine = revealRequest?.line ?? restored;
 
   // The selected file is gone (content fetch 404). Clear the stale memory so it is not retried,
   // and reset to the no-file state — no error is shown. Prune the deleted file's

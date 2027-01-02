@@ -621,6 +621,8 @@ describe('useAsciidocPreview', () => {
           useAsciidocPreview({ content: '= Doc', isEnabled: true, openFileId, scrollToLine }),
         { initialProps: { scrollToLine: null as { line: number } | null } },
       );
+      act(() => jest.advanceTimersByTime(200));
+      act(() => lastWorker().emit({ requestId: 1, ok: true, html: markup, error: null }));
       const div = document.createElement('div');
       div.innerHTML = markup;
       const scrolled: string[] = [];
@@ -1640,6 +1642,88 @@ describe('useAsciidocPreview — opening a different file', () => {
     expect(scrollOffset()).toBe(0);
   });
 
+  it('goes to a line of the next file once its page is there, and leaves the page before it alone', () => {
+    const beforeTheClick: { content: string; openFileId: string; scrollToLine: { line: number } | null } = {
+      content: '= First', openFileId: 'first.adoc', scrollToLine: null,
+    };
+    const { result, rerender } = renderHook(
+      ({ content, openFileId, scrollToLine }) =>
+        useAsciidocPreview({ content, isEnabled: true, scrollToLine, openFileId, contentPending: content === '' }),
+      { initialProps: beforeTheClick },
+    );
+    const output = document.createElement('div');
+    result.current.previewRef.current = output;
+    result.current.outputRef.current = output;
+    const shown: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent); };
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<p data-source-line="3">First</p>', error: null }));
+
+    const line = { line: 3 };
+    act(() => rerender({ content: '', openFileId: 'second.adoc', scrollToLine: line }));
+    expect(shown).toEqual([]);
+    act(() => rerender({ content: '= Second', openFileId: 'second.adoc', scrollToLine: line }));
+    act(() => lastWorker().emit({ requestId: 2, ok: true, html: '<p data-source-line="3">Second</p>', error: null }));
+    expect(shown).toEqual(['Second']);
+
+    // It was gone to, so a new path of the file does not lead there again.
+    act(() => rerender({ content: '= Second', openFileId: 'renamed.adoc', scrollToLine: line }));
+    act(() => lastWorker().emit({ requestId: 3, ok: true, html: '<p data-source-line="3">Second</p>', error: null }));
+    expect(shown).toEqual(['Second']);
+  });
+
+  it('goes to a line that was asked for before the first page is there', () => {
+    const { result, rerender } = renderHook(
+      ({ scrollToLine }: { scrollToLine: { line: number } | null }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine, openFileId: 'first.adoc' }),
+      { initialProps: { scrollToLine: null as { line: number } | null } },
+    );
+    const output = document.createElement('div');
+    result.current.previewRef.current = output;
+    result.current.outputRef.current = output;
+    const shown: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent); };
+
+    act(() => rerender({ scrollToLine: { line: 3 } }));
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<p data-source-line="3">First</p>', error: null }));
+    expect(shown).toEqual(['First']);
+  });
+
+  it('draws the includes at once when the files arrive after the text, and waits with later changes', () => {
+    let files: Record<string, string> = {};
+    const { rerender } = renderHook(
+      ({ filesVersion }: { filesVersion: number }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine: null, openFileId: 'first.adoc', getFiles: () => files, filesVersion }),
+      { initialProps: { filesVersion: 0 } },
+    );
+    act(() => jest.advanceTimersByTime(200));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
+
+    files = switchedProjectFiles();
+    act(() => rerender({ filesVersion: 1 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
+    expect(lastWorker().postMessage.mock.calls[1][0].files).toEqual(files);
+
+    act(() => rerender({ filesVersion: 2 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws the page at once when the files arrive before its first render was sent', () => {
+    let files: Record<string, string> = {};
+    const { rerender } = renderHook(
+      ({ filesVersion }: { filesVersion: number }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine: null, openFileId: 'first.adoc', getFiles: () => files, filesVersion }),
+      { initialProps: { filesVersion: 0 } },
+    );
+    expect(lastWorker().postMessage).not.toHaveBeenCalled();
+
+    files = switchedProjectFiles();
+    act(() => rerender({ filesVersion: 1 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
+    expect(lastWorker().postMessage.mock.calls[0][0].files).toEqual(files);
+  });
+
   it('leaves the scroll position alone while the same file is edited', () => {
     const { result, rerender } = previewingFirstFile();
     const scrollOffset = trackScrollOffset(result.current.previewRef, 640);
@@ -1649,6 +1733,49 @@ describe('useAsciidocPreview — opening a different file', () => {
 
     // Typing must not throw the reader back to the top of the document they are working in.
     expect(scrollOffset()).toBe(640);
+  });
+
+  it('says which file the page on screen was rendered from, until the next one is there', () => {
+    const harness = renderHook(
+      ({ content, openFileId }: { content: string; openFileId: string }) =>
+        useAsciidocPreview({ content, isEnabled: true, scrollToLine: null, openFileId, contentPending: content === '' }),
+      { initialProps: { content: '= First', openFileId: 'first.adoc' } },
+    );
+    expect(harness.result.current.renderedFile).toBeUndefined();
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<h1>First</h1>', error: null }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+
+    act(() => harness.rerender({ content: '', openFileId: 'second.adoc' }));
+    act(() => harness.rerender({ content: '= Second', openFileId: 'second.adoc' }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+    act(() => lastWorker().emit({ requestId: 2, ok: false, html: null, error: 'broken' }));
+    expect(harness.result.current.renderedFile).toBe('first.adoc');
+
+    act(() => harness.rerender({ content: '= Second, again', openFileId: 'second.adoc' }));
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 3, ok: true, html: '<h1>Second</h1>', error: null }));
+    expect(harness.result.current.renderedFile).toBe('second.adoc');
+  });
+
+  it('keeps the page on screen while the next file is loading, also when what it is rendered with changes', () => {
+    const harness = renderHook(
+      ({ content, openFileId, filesVersion }: { content: string; openFileId: string; filesVersion: number }) =>
+        useAsciidocPreview({ content, isEnabled: true, scrollToLine: null, openFileId, filesVersion, contentPending: content === '' }),
+      { initialProps: { content: '= First', openFileId: 'first.adoc', filesVersion: 0 } },
+    );
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<h1>First</h1>', error: null }));
+    lastWorker().postMessage.mockClear();
+
+    act(() => harness.rerender({ content: '', openFileId: 'second.adoc', filesVersion: 0 }));
+    act(() => harness.rerender({ content: '', openFileId: 'second.adoc', filesVersion: 1 }));
+    act(() => jest.advanceTimersByTime(5000));
+    expect(lastWorker().postMessage).not.toHaveBeenCalled();
+    expect(harness.result.current.state).toBe('pending');
+
+    act(() => harness.rerender({ content: '= Second', openFileId: 'second.adoc', filesVersion: 1 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
   });
 
   it('publishes nothing for a file whose content has not arrived yet', () => {
