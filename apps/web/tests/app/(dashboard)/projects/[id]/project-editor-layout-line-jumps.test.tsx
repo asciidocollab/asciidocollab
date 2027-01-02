@@ -26,8 +26,18 @@ jest.mock('@/hooks/use-pdf-preview', () => ({
   usePdfPreview: () => ({ pdf: undefined, isRendering: false, diagnostics: [] }),
 }));
 jest.mock('@/components/pdf-preview-panel', () => ({
-  PdfPreviewPanel: ({ onPreviewModeChange }: { onPreviewModeChange: (mode: 'html' | 'pdf') => void }) => (
-    <button onClick={() => onPreviewModeChange('html')}>HTML</button>
+  PdfPreviewPanel: ({ scrollToLine, onCollapse, onToggleScrollSync, onPreviewModeChange }: {
+    scrollToLine: { line: number } | null;
+    onCollapse: () => void;
+    onToggleScrollSync: () => void;
+    onPreviewModeChange: (mode: 'html' | 'pdf') => void;
+  }) => (
+    <div>
+      <output data-testid="asked-of-the-preview">{scrollToLine?.line ?? 'nothing'}</output>
+      <button onClick={onCollapse}>hide the preview</button>
+      <button onClick={onToggleScrollSync}>follow the editor</button>
+      <button onClick={() => onPreviewModeChange('html')}>HTML</button>
+    </div>
   ),
 }));
 jest.mock('@/components/theme-editor/theme-editor', () => ({ ThemeEditor: () => null }));
@@ -337,10 +347,46 @@ describe('a preview that is opened again', () => {
   });
 
   test('stays where the editor is after the PDF when it follows the editor', async () => {
-    await askForLine3();
+    await openTheBook();
     click('follow the editor');
+    click('line 3 in the editor');
     click('PDF');
     click('HTML');
     expect(askedOfThePreview()).toBe('3');
+  });
+
+  test('goes to the cursor when it starts to follow the editor in the PDF', async () => {
+    await askForLine3();
+    click('heading on line 7');
+    await expectCursorIn('book:7');
+    click('PDF');
+    expect(askedOfThePreview()).toBe('nothing');
+    click('follow the editor');
+    expect(askedOfThePreview()).toBe('7');
+  });
+
+  test('goes to the cursor when it starts to follow the editor after the PDF was opened again', async () => {
+    await askForLine3();
+    click('heading on line 7');
+    await expectCursorIn('book:7');
+    click('PDF');
+    click('hide the preview');
+    click('expand preview');
+    expect(askedOfThePreview()).toBe('nothing');
+    click('follow the editor');
+    expect(askedOfThePreview()).toBe('7');
+  });
+
+  test('goes to the cursor each time it starts to follow the editor in the HTML', async () => {
+    await openTheBook();
+    click('heading on line 7');
+    await expectCursorIn('book:7');
+    click('follow the editor');
+    expect(askedOfThePreview()).toBe('7');
+    click('follow the editor');
+    click('line 3 in the editor');
+    expect(askedOfThePreview()).toBe('3');
+    click('follow the editor');
+    expect(askedOfThePreview()).toBe('7');
   });
 });

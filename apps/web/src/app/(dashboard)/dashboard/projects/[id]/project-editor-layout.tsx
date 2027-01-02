@@ -609,12 +609,21 @@ export function ProjectEditorLayout({
     handleSearchResultNavigate,
   } = pipeline;
 
+  /** Asks the preview for the line the cursor is in, also when that line was the last one it followed to. */
+  const goToCursor = () => {
+    resetScroll();
+    if (currentLine !== null) handleScrollLine(currentLine);
+  };
   // A preview that opens again knows only what was asked for before it was closed. It starts where the cursor is
   // now, or at the top when it does not follow the editor.
   const expandPreview = () => {
-    resetScroll();
-    if (scrollSyncEnabled && currentLine !== null) handleScrollLine(currentLine);
+    if (scrollSyncEnabled) goToCursor();
+    else resetScroll();
     setPreviewPanelOpen(true);
+  };
+  const toggleScrollSync = () => {
+    if (!scrollSyncEnabled) goToCursor();
+    setScrollSyncEnabled(!scrollSyncEnabled);
   };
   // The other preview starts where this one followed the editor to; without following it starts at the top.
   const changePreviewMode = (mode: 'html' | 'pdf') => {
@@ -898,7 +907,7 @@ export function ProjectEditorLayout({
                     scrollToLine={scrollRequest}
                     onCollapse={collapsePreview}
                     scrollSyncEnabled={scrollSyncEnabled}
-                    onToggleScrollSync={() => setScrollSyncEnabled(!scrollSyncEnabled)}
+                    onToggleScrollSync={toggleScrollSync}
                     previewStyle={previewStyle}
                     onPreviewStyleChange={setPreviewStyle}
                     themeText={printTheme.themeText}
@@ -947,7 +956,7 @@ export function ProjectEditorLayout({
                     totalLines={liveContentLineCount}
                     outsideMainTree={openFileOutsideMainTree}
                     scrollSyncEnabled={scrollSyncEnabled}
-                    onToggleScrollSync={() => setScrollSyncEnabled(!scrollSyncEnabled)}
+                    onToggleScrollSync={toggleScrollSync}
                     onCollapse={collapsePreview}
                     className="h-full rounded-none border-0"
                   />
