@@ -8,7 +8,7 @@ video::{media}/export.mp4[poster={media}/export.jpg,width=1280,height=800]
 
 == A PDF for print and email
 
-The PDF has a cover, a table of contents and page numbers, along with your images, citations, diagrams and formulas. It is made by Asciidoctor PDF, the converter you would run on the command line, inside your browser. Your document is not uploaded to be converted.
+The PDF can have a cover and a table of contents. It has page numbers, and your images, citations, diagrams and formulas. It is made by Asciidoctor PDF, the converter you would run on the command line, inside your browser. Your document is not uploaded to be converted.
 
 image::export-pdf.webp["Three pages of an exported PDF: the cover, a page with text and a page with formulas.",1113,516]
 
@@ -18,9 +18,9 @@ An HTML export is one file with everything inside it: images, diagrams, formulas
 
 If you are putting it on a website, export a zip instead. It keeps the images and the stylesheet as separate files.
 
-image::export-html.webp["The exported HTML file open in a browser, with its table of contents and a diagram.",1000,620]
+image::export-html.webp["The exported HTML file open in a browser, with a diagram between the paragraphs.",1000,620]
 
-The project's settings hold the format, the style and whether the page is light, dark or follows the reader's system.
+The project's settings hold the format, the style and whether the page is light, dark or follows the reader's system. Only the AsciiDoCollab style can be dark.
 
 image::export-html-settings.webp["The HTML Export settings: one self-contained file, or a zip with a separate assets folder.",940,728]
 
@@ -28,13 +28,15 @@ image::export-html-settings.webp["The HTML Export settings: one self-contained f
 
 Switch the preview to PDF and it shows the real pages while you write, so you can fix a badly placed page break on the spot.
 
+For HTML, set the preview to the style your project exports, and open the main file with *Show included files* on. You then see the page you will export. Light or dark can differ: the preview follows the app, and the export follows the project's settings.
+
 image::export-preview.webp["The source of a chapter on the left and its PDF pages on the right.",1280,800]
 
 The colours, fonts and margins come from a theme. xref:themes.adoc[Make your own] in the editor.
 
 == Add what your documents need
 
-Some documents need numbered paragraphs, a licence page, a list of figures, or a landscape page for a wide table. Turn on the ones you want in the project's settings.
+Some documents need numbered paragraphs, a licence page, a list of figures, or a landscape page for a wide table. Turn on the ones you want in the project's settings. Most of them also need a line in the document, and the settings say what to write.
 
 image::export-extensions.webp["The PDF Extensions settings, a list of options with a description of each.",940,700]
 

@@ -30,7 +30,8 @@ its references change across the project.
 **Work together.** You see everyone's cursor, selection and edits as they happen. Each person is a Viewer, an Editor or
 an Owner of a project.
 
-**Review.** Comment on a passage, reply in the thread, and turn a comment into a task with an assignee and a due date.
+**Review.** Comment on a passage, suggest other words, reply in the thread, and turn a comment into a task with an
+assignee and a due date. An editor or owner accepts or rejects each suggestion.
 
 **Export.** The PDF is made by Asciidoctor PDF inside your browser, so the document is not uploaded to be converted. Edit
 the PDF theme beside a sample document to set its colours, fonts and margins. HTML comes as one file or as a zip.
@@ -46,8 +47,9 @@ and then each project's owners decide for their project.
 ## Run it on your server
 
 You need an x86-64 server that has Docker with the Compose and buildx plugins, about 4 GB of memory and 15 GB of disk, a
-domain name (a fixed IP address or a LAN hostname also works) and an SMTP account. Sign-up, invitations and password
-resets are sent by email.
+domain name (a fixed IP address or a LAN hostname also works) and an SMTP account, because invitations, password resets
+and the links that verify an address are sent by email. You can also
+[run it without email](docker/README.md#running-without-email).
 
 ```bash
 git clone https://github.com/asciidocollab/asciidocollab.git

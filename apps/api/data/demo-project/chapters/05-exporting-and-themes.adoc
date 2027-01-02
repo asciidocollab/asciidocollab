@@ -118,7 +118,8 @@ f(x) = (1) / (sqrt(2 pi sigma^2)) e^(-((x - mu)^2) / (2 sigma^2))
 ++++
 
 TIP: The notation above is AsciiMath. It renders the same way in the live HTML
-preview and in the exported PDF, so what you draft is what you ship.
+preview and in the exported PDF, so what you draft is what you ship. For LaTeX, write
+`:stem: latexmath` in the header.
 
 === Diagrams
 

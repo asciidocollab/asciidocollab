@@ -25,10 +25,9 @@ compose files for development and tests.
   LAN hostname also works: see [Deploying without a domain](#deploying-without-a-domain).
 - Inbound TCP **80** and **443** open. With a public domain, port 80 is required
   for certificate issuance as well as for the HTTPS redirect.
-- An SMTP account. Email is required: account verification, invitations
-  and password resets all depend on it, and the api refuses to start without a
-  sender address. You can turn account verification off, but not the rest: see
-  [Verifying email addresses](../CONFIGURATION.md#verifying-email-addresses).
+- An SMTP account. Invitations, password resets and the links that verify an address are sent by email. You can also
+  [run without email](#running-without-email).
+- `openssl` on the host, for the script that creates the keys.
 - Roughly 4 GB RAM and 15 GB disk to start. Most of the disk is for building the images, which a release
   doesn't need. Project storage grows with use.
 
@@ -62,9 +61,12 @@ Then, in that folder:
 # Both are gitignored. Safe to re-run; it will not overwrite existing files.
 ./docker/generate-secrets.sh --domain docs.example.com --acme-email ops@example.com
 
-# Add your SMTP details, the only values you must fill in by hand.
+# Add your SMTP details, the only values you fill in by hand.
 $EDITOR docker/.env
 ```
+
+If the script ends with a note about file permissions, run the command it gives you. Without it, the services cannot
+read their keys and don't start.
 
 Start a release:
 
@@ -91,6 +93,22 @@ docker compose -f docker/docker-compose.prod.yml logs -f caddy
 Then open `https://docs.example.com` and register. **The first account to
 register becomes the administrator**, so do this immediately after deploying,
 before the instance is reachable by anyone else.
+
+### Running without email
+
+Invitations, password resets and changes of an email address are sent by email. You can do without them:
+
+1. Leave the SMTP settings in `docker/.env` empty, and add `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED=false`.
+   Nobody has to confirm an address then. Three people an hour can register from one address, and an office often shares
+   one. To let in more, raise `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` well above their number: an attempt that
+   the server refuses, for example because the password is too common, counts too.
+2. Start the stack and register the first account, which becomes the administrator.
+3. Open *Administrator Settings* in the menu under your name and turn on *Open Registration*. Everybody who can reach
+   the server can now create an account.
+4. Turn it off again when everybody has one.
+
+Without email, nobody can reset a forgotten password, and an administrator can't do it for them. Anybody can also
+register with an address that is not theirs.
 
 ### Deploying without a domain
 
@@ -300,7 +318,13 @@ memory; a restart ends every session, and assistants reconnect. Its protected re
 `/.well-known/oauth-protected-resource/mcp`, is served by the api.
 
 An assistant can send files up to the upload limit, as people can. They travel as base64, a third larger, so the edge
-allows `/mcp` bodies of 28 MiB; raise that with the upload limit.
+allows `/mcp` bodies of 28 MiB, and 25 MB elsewhere. If you raise the upload limit, raise both `max_size` values in
+`Caddyfile`, and do it again after an upgrade, which replaces that file. Then apply both changes:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml up -d
+docker compose -f docker/docker-compose.prod.yml restart caddy
+```
 
 ### What the api fetches for assistants
 
@@ -333,6 +357,12 @@ After `--rotate certs`:
 
 ```bash
 docker compose -f docker/docker-compose.prod.yml restart api collab git-worker
+```
+
+After `--rotate session`, recreate the api. Until then it uses the old keys:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml up -d api
 ```
 
 After `--rotate collab-secret` or `--rotate git-worker-secret`, recreate the
@@ -602,6 +632,23 @@ compare, apply and start again as above.
 
 Earlier backups are in `asciidocollab-source/docker/backups/`. Move them before you delete that folder.
 
+**What people notice after the move.** Tell them before you start:
+
+- People who registered themselves and never confirmed their email address cannot sign in until they do. The sign-in
+  page sends a new link, or you can [turn this off](../CONFIGURATION.md#verifying-email-addresses).
+- The grammar issues that people ignored are shown again, once.
+- Two includes of chapters need an empty line between them. Without one, the title of the second can become part of the
+  text above it.
+- `leveloffset=1` on an include sets the level. Only a number with a sign, such as `+1` or `-1`, adds to the level above.
+- `:compat-mode:` counts only in the header of a document. The PDF export still obeys it further down.
+
+**For owners and for programs that use the web API:**
+
+- An owner finds people by their name or their whole email address. Part of an address finds nobody.
+- A program that adds members over the web API sends the person's `userId` instead of an email address, and names the
+  project when it searches.
+- A program that removes users gets the ID and the name of each transferred project, not only the ID.
+
 ### Changing the domain
 
 The web image works on any domain, because the browser calls the API and the
@@ -650,9 +697,8 @@ it shares a filesystem root with the api. Both must mount `project_storage` at
 exactly `/data/storage`. If they diverge, edits are written to two different
 places and overwrite each other, so `collab` refuses to start.
 
-**`api` exits with `ASCIIDOCOLLAB_AUTH_EMAIL_FROM is required`.** Set it in
-`docker/.env`. The api refuses to start without it, because users could not
-verify accounts or reset passwords.
+**`docker compose` says that `ASCIIDOCOLLAB_AUTH_EMAIL_FROM` is missing a value.** Set it in
+`docker/.env`. It is the sender of every mail, and the api does not start without it.
 
 **Certificate issuance fails.** Confirm DNS resolves to this host and that port
 80 is reachable from the internet. Let's Encrypt rate-limits failures, so fix
@@ -699,10 +745,10 @@ It stays readable only by you.
   that sends none. An API response that sends a stricter policy of its own keeps
   it: a project file's SVG is served with `sandbox; default-src 'none'`, so it
   runs no script even when opened on its own, however it reached the project.
-- Containers run as an unprivileged user with a read-only filesystem, no extra
-  Linux capabilities, no ability to gain privileges, and CPU, memory and process
-  limits. Nothing has access to the Docker socket.
-- Base images are pinned by digest, so a rebuild cannot pull different content.
+- Our own containers run as an unprivileged user with a read-only filesystem and no Linux capabilities. Postgres and
+  Caddy keep the few capabilities they need. No container can gain privileges, each has CPU, memory and process
+  limits, and none has access to the Docker socket.
+- Base images are pinned by digest.
 
 ### Administering the database
 
@@ -730,10 +776,9 @@ docker compose -f docker/docker-compose.prod.yml exec postgres psql -U asciidoco
   log aggregation or metrics. Connect your own.
 - **Upgrades apply database migrations automatically.** Take a backup first; see
   [Upgrading](#upgrading).
-- **Saving through the editor's REST path is last-writer-wins between people.** When a file is edited without a
-  collaboration session (the editor's legacy mode), a save replaces the whole text with no version check, so of two
-  people saving the same file the later one wins. Viewers
-  are refused and every save is in the audit log. Agents never write this way.
+- **A program that saves a file over the web API can overwrite newer text.** The api compares versions only when the
+  program sends the version it read, in `If-Text-Version`. The editor and the agents don't save this way. Viewers
+  are refused and every save is in the audit log.
 
 #### LLM agents and MCP
 

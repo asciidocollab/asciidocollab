@@ -102,12 +102,11 @@ Search it by agent name, or filter it by the state of the grant or by the policy
 of its projects. *Connect an assistant* at the top <<ai-connect,connects another
 one>>.
 
-Each agent's card shows what it may do, the folders it may see, when the grant
-ends, when the agent last used it, and how many changes it made today out of its
-daily allowance. Below that you can:
+Select an agent to open it. *Access* shows what it may do, the folders it may see, when
+the grant ends, when the agent last used it, and how many changes it made today out of
+its daily allowance. *Projects* lists its projects. *Activity* shows what it is doing
+now, how much of each limit it has used, and what it did, newest first. You can also:
 
-* show its projects, and its activity: what it is doing now, how much of each
-  limit it has used, and what it did, newest first;
 * *Change access*: add or take away permissions, projects and folders, or move the
   date it ends. Adding asks for your password. The change takes effect at once, and
   the agent is told what changed;

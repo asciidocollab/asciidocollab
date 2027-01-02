@@ -182,8 +182,8 @@ footnotes:
   font-size: 8.5
 
 # --- Title page ---------------------------------------------------------------
-# Big navy title, an italic teal-grey subtitle and a muted author line — the
-# cover a reader sees first, and the thing most worth screenshotting.
+# Big navy title, an italic teal-grey subtitle and a muted author line. The PDF has
+# this page because index.adoc sets `:title-page:`.
 title-page:
   title:
     font-color: 1A4E8A

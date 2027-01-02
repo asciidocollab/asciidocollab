@@ -1,12 +1,17 @@
 # Configuration reference
 
 Every setting has a secure default, so a local install needs almost none of this.
-Copy `.env.example` to `.env.local` and override what you need — `.env.example`
-carries the full list with inline descriptions.
+In a clone of the repository, copy `.env.example` to `.env.local` and override what
+you need. That file has the settings for development and a few more; it does not list all of them.
 
 If you are deploying with Docker, most of this is handled for you: see
 [`docker/README.md`](docker/README.md), where `generate-secrets.sh` produces the
 secrets and the compose file derives the URLs from your domain.
+
+With Docker, `docker/.env` only sets what `docker/docker-compose.prod.yml` names. A line for any other setting does
+nothing there, and nothing tells you. Put such a setting under `environment:` of its service in a second compose file,
+and add that file with `-f` to every command. The scripts that back up and restore take it from
+[`COMPOSE_FILE`](docker/README.md#upgrading) instead. An upgrade keeps your second file.
 
 ---
 
@@ -125,12 +130,14 @@ certificates — see the mTLS section of [`docker/README.md`](docker/README.md).
 
 ## Email delivery
 
-Email is not optional: account verification, invitations and password resets all
-depend on it. Only [verifying addresses](#verifying-email-addresses) can be turned off.
+Invitations, password resets and changes of an email address are sent by email, and so is the link that
+[verifies an address](#verifying-email-addresses). You can also
+[run without email](docker/README.md#running-without-email).
 
 | Variable                                                         | Purpose                                                |
 |------------------------------------------------------------------|--------------------------------------------------------|
 | `ASCIIDOCOLLAB_AUTH_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | The mail server, and the account to sign in to it with |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_ENABLED`                               | `false` sends no mail at all. Docker ignores it        |
 
 Email is sent over SMTP. For a service such as SendGrid or Amazon SES, enter its SMTP address and credentials here.
 
@@ -268,16 +275,7 @@ disables the extension for every project that had selected it.
 Add the directory and it appears in each project's extension list within the scan
 cache TTL. Nothing is restarted, and no image is rebuilt.
 
-With Docker, bind-mount the folder:
-
-```yaml
-services:
-  api:
-    volumes:
-      - ./pdf-extensions:/data/pdf-extensions:ro
-```
-
-Mounting it read-only is worth doing: the application only ever reads from it.
+With Docker, put the directory in `docker/pdf-extensions/`. The stack mounts that folder, read-only.
 
 A missing folder is not an error — it simply means no extensions beyond the
 shipped ones are offered.
@@ -1127,7 +1125,7 @@ production, but then no assistant can connect; `scripts/dev.sh` sets one.
 Raising `ASCIIDOCOLLAB_AGENT_DEFAULT_READ_MAX_BYTES`, or the same limit on the **AI Agents** page, helps up to about 6
 MiB: the MCP server passes on no answer over 8 MiB as it is sent, and tells the assistant to read a part.
 
-The rate limits, lifetimes and defaults are listed in `.env.example`.
+The rate limits, lifetimes and defaults are listed in [`.env.example`](https://github.com/asciidocollab/asciidocollab/blob/main/.env.example).
 
 ## MCP server
 
@@ -1151,8 +1149,10 @@ from an address in `ASCIIDOCOLLAB_MCP_TRUST_PROXY` have the first entry of their
 refused. `docker/` sets it to Caddy's fixed address, and the API's address to `http://api:4000`.
 
 An assistant can send files up to the upload limit, the same as a person in the browser. A message without a file holds
-at most 8 MiB, or more when the upload limit needs it. If you raise the upload limit, raise the `/mcp` limit in
-`docker/Caddyfile` too: a file grows by a third on its way.
+at most 8 MiB, or more when the upload limit needs it. If you raise the upload limit, raise both `max_size` values in
+`docker/Caddyfile` too: 25MB for the browser, and 28MiB for assistants, whose files grow by a third on their way. An
+upgrade replaces that file, so change it again afterwards. Caddy reads the file when it starts, so restart it:
+`docker compose -f docker/docker-compose.prod.yml restart caddy`.
 
 It checks the token before it reads any of a body, and reads at most 1 MiB of a request that opens a session. A body is
 held in memory whole while it is read, so bodies over 64 KiB take turns for a number of places, one for every 10 MiB.
@@ -1179,7 +1179,8 @@ An assistant that starts when its connection holds 10 sessions already (`ASCIIDO
 its person 50, takes the place of the one of theirs idle longest, and gets `503` only when all are in use.
 
 Its limits (sessions, sessions per grant and per person, requests in progress per person, subscriptions,
-idle time, stream age, failed authentications, bodies read at once) are listed with their defaults in `.env.example`.
+idle time, stream age, failed authentications, bodies read at once) are listed with their defaults in
+[`.env.example`](https://github.com/asciidocollab/asciidocollab/blob/main/.env.example).
 
 It names the assistant's address, the one it counts failures under, in `X-Forwarded-For` on every call to the API.
 The API believes it only from the addresses in `ASCIIDOCOLLAB_AGENT_MCP_SERVER_ADDRESSES` (comma-separated addresses
@@ -1244,6 +1245,25 @@ one address.
 
 ## Everything else
 
-Password policy, rate limits, lockout windows, session lifetimes, upload limits
-and retention periods all have secure defaults. `.env.example` documents each one
-alongside its default value.
+More settings of the API. Times are in milliseconds. With Docker, only the last two are
+passed on from `docker/.env`.
+
+| Variable                                         | Default    | Purpose                                                        |
+|--------------------------------------------------|------------|----------------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_MIN_LENGTH`         | `12`       | Shortest password, in characters                               |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_UPPERCASE`  | `true`     | Passwords need a capital letter                                |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_LOWERCASE`  | `true`     | Passwords need a small letter                                  |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_DIGITS`     | `true`     | Passwords need a digit                                         |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_SYMBOLS`    | `true`     | Passwords need a symbol                                        |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_HISTORY_DEPTH`      | `5`        | How many earlier passwords cannot be used again                |
+| `ASCIIDOCOLLAB_AUTH_SESSION_MAX_AGE`             | `1800000`  | People are signed out after this time without use (30 minutes) |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_TOKEN_EXPIRY` | `3600000`  | How long a reset link works (1 hour)                           |
+| `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` | `3`        | Attempts to register from one address in an hour               |
+| `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`         | `20971520` | Largest file (20 MiB)                                          |
+
+When somebody registers, accepts an invitation or changes their password, the API asks `api.pwnedpasswords.com` whether
+the password is known from a breach. It sends the first five characters of the password's hash, never the password.
+Without an answer the password is accepted.
+
+The files in [`apps/api/src/config/`](apps/api/src/config/) define every setting of the API. The values in
+[`apps/api/config/`](apps/api/config/) replace the defaults there.

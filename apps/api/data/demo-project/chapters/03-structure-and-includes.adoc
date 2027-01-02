@@ -15,7 +15,9 @@ introduction and lines like these:
 [source,asciidoc]
 ----
 \include::chapters/01-welcome.adoc[]
+
 \include::chapters/02-asciidoc-essentials.adoc[]
+
 \include::chapters/03-structure-and-includes.adoc[]
 ----
 
@@ -25,6 +27,9 @@ the backslash. Paths are resolved *relative to the including file*: because
 `index.adoc` sits at the project root, it uses `include::chapters/01-welcome.adoc[]`,
 whereas a file already inside `chapters/` would include a sibling with just
 `include::01-welcome.adoc[]`.
+
+IMPORTANT: Leave an empty line between two includes. Without it, the title of the
+second chapter can become part of the text above it.
 
 Each included file has *no* level-0 `=` title, and its headings start at `==`, so
 it slots cleanly under the root document's title.
@@ -120,12 +125,12 @@ monospaced second column.
 === Conditional regions
 
 AsciiDoc can include or drop content based on whether an attribute is set.
-Because `:showcase-version:` is defined in the header, the region below renders;
+Because `:tour-edition:` is defined in the header, the region below renders;
 if it were undefined, it would vanish:
 
-ifdef::showcase-version[]
-NOTE: You are reading showcase version *{showcase-version}* of this tour. This
-sentence exists only because `showcase-version` is defined.
+ifdef::tour-edition[]
+NOTE: You are reading edition *{tour-edition}* of this tour. This sentence exists
+only because `tour-edition` is defined.
 endif::[]
 
 ifndef::draft[]
@@ -133,10 +138,10 @@ This line appears because the `draft` attribute is *not* set — that is what
 `ifndef` checks.
 endif::[]
 
-`ifeval` compares values. Here it confirms the showcase version numerically:
+`ifeval` compares values. Here it compares the edition with a number:
 
-ifeval::[{showcase-version} == 1.0]
-TIP: `ifeval` evaluated `+{showcase-version} == 1.0+` as true, so this tip shows.
+ifeval::[{tour-edition} == 2]
+TIP: `ifeval` evaluated `+{tour-edition} == 2+` as true, so this tip shows.
 endif::[]
 
 Conditional regions are perfect for maintaining one source with several

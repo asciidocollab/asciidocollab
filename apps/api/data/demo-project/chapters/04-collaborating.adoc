@@ -54,7 +54,8 @@ your project as a single connected document and offers:
   jump to its target, even in another file.
 * *Go to Symbol* — jump to any heading or anchor in the project by name.
 * *Rename / Refactor* — rename an anchor or attribute and every reference across
-  every file updates together.
+  every file updates together. If renaming an attribute would change what the page
+  shows, the editor refuses and says where.
 
 TIP: Without a main file, these features start from the file you have open and
 follow its includes. This tour's main file is `index.adoc`, so they cover every
@@ -79,8 +80,8 @@ click or rejects it. <<ai-suggestions,AI agents>> use the same suggestions.
 *Previous* and *Next* on the same tab go through the comments, tasks and
 suggestions of every file in the project. The menu above them narrows that to
 comments, all tasks, your own tasks or suggestions, and *Include resolved* adds
-what is already done. The comments panel lists the same selection. With *Accept all* and *Reject all*
-you choose between this file and the whole project.
+what is already done. The comments panel lists the same selection for the
+open file. With *Accept all* and *Reject all* you choose between this file and the whole project.
 
 You have now met the collaboration model. The next chapter covers getting your
 work out of the browser: <<exporting,exporting and themes>>.

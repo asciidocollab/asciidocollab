@@ -34,10 +34,10 @@ image::themes-completion.webp["The list of settings for code blocks, with their 
 
 == Use it for the whole project
 
-Choose the theme in the project's settings. Everyone who exports a PDF from the project then gets the same look.
+If the project has one theme file, it is used by itself. If it has several, an owner chooses one in the project's settings. Until then the first by path is used. Everyone who exports a PDF from the project then gets the same look.
 
 .Limits today
 ****
-* A project uses one theme at a time.
+* The project's settings hold one theme. A document can name another by its path, such as `:pdf-theme: themes/print-theme.yml`, in its header.
 * Themes are for PDF. An HTML export has its own styles to choose from, on the xref:export.adoc[Export] page.
 ****

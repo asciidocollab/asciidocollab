@@ -1,24 +1,22 @@
 = AsciiDoCollab: A Guided Tour
 The AsciiDoCollab Team <hello@asciidocollab.example>
-v1.0, 2026-07-18
 :toc: left
 :toclevels: 3
 :icons: font
 :experimental:
+:title-page:
 :sectnums:
 :sectnumlevels: 3
 :stem:
 :product-name: AsciiDoCollab
-:showcase-version: 1.0
+:tour-edition: 2
 
 // The document header above lives ONLY in this root file. Each chapter is a
 // plain include that begins at a section heading (==), so every chapter slots
 // neatly beneath this level-0 title. This file is the project's "main file" —
 // see the Collaborating chapter for why that designation matters.
 
-// Start the welcome preamble on a fresh page, after the title page and table of
-// contents. `<<<` is a page break: it paginates the PDF export and is a
-// print-only break that stays invisible in the on-screen HTML preview.
+// Start the welcome text on a new page in the PDF. `<<<` is a page break.
 <<<
 
 Welcome to {product-name} — a browser-based, real-time collaborative AsciiDoc

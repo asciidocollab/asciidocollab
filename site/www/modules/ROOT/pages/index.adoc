@@ -31,7 +31,7 @@ The editor, its live preview, diagrams and math
 * xref:collaboration.adoc[Working together] +
 Several people in one document at the same time
 * xref:review.adoc[Review] +
-Comments on passages, replies and tasks
+Comments on passages, suggested changes and tasks
 * xref:export.adoc[Export] +
 PDF and HTML from the same source
 * xref:themes.adoc[PDF themes] +

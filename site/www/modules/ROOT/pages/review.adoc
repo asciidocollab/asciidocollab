@@ -1,5 +1,5 @@
 = Review
-:description: Comment on passages, reply, resolve, and turn comments into tasks with an owner and a due date.
+:description: Comment on passages, suggest other words, and turn comments into tasks with an owner and a due date.
 
 [.lead]
 Reviewers comment on the exact passage they mean, and the writer answers in the same place. Nothing is pasted into email or a spreadsheet.
@@ -18,6 +18,8 @@ image::review-thread.webp["A highlighted passage in the editor with its comment 
 
 To propose a change, select the passage and choose *Suggest a change* on the *Review* tab. The form starts with the original text. The suggestion marks the words that go and the words that come, and an editor or owner accepts or rejects it.
 
+*Accept all* and *Reject all* do this for the file or the whole project, after showing you the list. You can undo accepted text changes for 20 seconds. New files and images stay, and a rejection is final.
+
 == Turn a comment into a task
 
 When a comment needs work, convert it to a task, give it to someone and set a due date. The discussion stays with it.
@@ -28,12 +30,12 @@ image::review-task.webp["A comment turned into a task, with Peter as its assigne
 
 One list holds the comments and tasks of every file. Filter it by status, by document, or to what is assigned to you. Selecting an entry opens the file at that passage.
 
-*Previous* and *Next* on the *Review* tab take you through them one by one, from file to file, suggestions included. The menu above them narrows this to comments, all tasks, your own tasks or suggestions, and the comments panel lists the same selection. Resolved items are left out until you press *Include resolved*.
+*Previous* and *Next* on the *Review* tab take you through them one by one, from file to file, suggestions included. The menu above them narrows this to comments, all tasks, your own tasks or suggestions, and the comments panel lists the same selection for the open file. Resolved items are left out until you press *Include resolved*.
 
 image::review-list.webp["The list of comments and tasks across the project, with filters above it.",315,450]
 
 .Limits today
 ****
-* Comments and tasks stay in AsciiDoCollab. They are not written into your `.adoc` files or pushed to Git.
+* Comments, tasks and suggestions stay in AsciiDoCollab. They are not written into your `.adoc` files or pushed to Git.
 * Viewers can read comments, but not write them.
 ****

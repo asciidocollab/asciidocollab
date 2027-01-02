@@ -6,8 +6,8 @@ now, and how the pieces of the screen fit together. Later chapters teach the
 AsciiDoc syntax itself and go deeper on collaboration and export.
 
 TIP: Everything you read here is a real {product-name} document, with its source in
-the editor and the rendered page in the preview. Select *enable scroll sync* above
-the preview to make it follow the editor.
+the editor and the rendered page in the preview. Select the button with the two arrows
+above the preview (*Scroll preview with editor*) to make it follow the editor.
 
 === The three-panel editor
 
@@ -23,6 +23,9 @@ When you open a project you get three panels working together:
 
 This split lets you write on the left-of-center and immediately see the
 formatted result, without ever leaving the browser or running a build.
+
+At the far right, *Comments* opens the review comments, and *Writing* the spelling
+and grammar issues.
 
 TIP: You never have to save. Every keystroke is persisted automatically and
 synced to your collaborators in real time, so there is no *Save* button and no
@@ -47,7 +50,8 @@ role and the <<ai-agents,limits the member and the owners set>>.
 ====
 *This demo project is read-only for everyone* — you are joining as a *viewer*.
 That is deliberate: it keeps the tour pristine for the next person. To try
-editing, create your own project and paste in snippets you like from here.
+editing, open the menu on this project's card on the dashboard and choose *Clone*.
+The copy is yours.
 ====
 
 === What you will learn

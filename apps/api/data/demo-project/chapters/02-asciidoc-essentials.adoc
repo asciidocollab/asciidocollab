@@ -24,7 +24,7 @@ You can make text *bold*, _italic_, and `monospaced`. Combine them for
 *_bold italic_*. Mark a phrase with #a highlight#, lower text, as in H~2~O
 (subscript), or raise it, as in E = mc^2^ (superscript). Because `:experimental:` is enabled in
 the document header, you can also render UI keys and buttons: press
-kbd:[Ctrl+F] to search the open file, or click the btn:[Export to PDF] button.
+kbd:[Ctrl+Shift+O] to jump to a heading, or click the btn:[Export to PDF] button.
 Menu paths render too, e.g. menu:Git[History].
 
 NOTE: There is no *Save* command in {product-name}. Your edits are saved

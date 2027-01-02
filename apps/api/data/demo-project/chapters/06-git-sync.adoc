@@ -55,22 +55,21 @@ deployment sets it up, so if you do not see the button, use the access token abo
 [#git-sync]
 === Everyday sync
 
-Once a project is connected, the toolbar becomes your control panel:
+Once a project is connected, the header shows its branch and how many commits wait to
+be pushed or pulled. Beside them is the button for what comes next:
 
 Commit:: Bundle your latest edits into a commit with a message. This is your
 save-point in the repository's history.
 Pull:: Bring down changes teammates have pushed to the remote.
 Push:: Send your commits up to the remote so others can pull them.
 
-The toolbar always shows how far you have diverged from the remote — an
-*ahead/behind* count that tells you how many commits you have to push and how many
-are waiting to be pulled. In the file tree, the color of a file's name says whether
+The *Git* menu has the rest, such as the history. In the file tree, the color of a file's name says whether
 it is new or modified, and a dot marks a folder that holds changes.
 
 [#git-branches]
 === Branches
 
-The branch switcher in the toolbar shows the branch you are on and lets you move
+The branch switcher in the header shows the branch you are on and lets you move
 between branches — or *create a new one* — without touching a command line. Switch
 branches to review a colleague's work, or start a branch to draft a change in
 isolation before you merge it back.
@@ -108,7 +107,8 @@ project returns to normal editing.
 ====
 You can go back. While a conflict is open, *Undo pull* or *Undo switch* returns the
 project to how it was before. After a pull or switch without conflicts, *Undo* does
-the same, as long as nobody has changed the project since.
+the same, as long as nobody has changed the project since. The button goes away
+with your next Git action, or when you reload the page.
 ====
 
 Next chapter: <<ai-agents,working with AI agents>>.
