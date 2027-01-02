@@ -1137,6 +1137,18 @@ describe('the MCP server over Streamable HTTP', () => {
     expect(statuses).toEqual([401, 429, 429]);
   });
 
+  it('counts by the address that connects when the header names only the proxies', async () => {
+    await h.stop();
+    h = await startMcpHarness({ trustedProxies: ['127.0.0.0/8', '10.0.0.2'], failedAuthentication: { max: 1, windowMs: 60_000 } });
+    const statuses: number[] = [];
+    for (const forwarded of ['10.0.0.2', '127.0.0.9, 10.0.0.2', ' , ']) {
+      const response = await post(h, { authorization: 'Bearer wrong', 'x-forwarded-for': forwarded });
+      statuses.push(response.status);
+    }
+
+    expect(statuses).toEqual([401, 429, 429]);
+  });
+
   it('believes X-Forwarded-For only from the edge proxy’s address, so a neighbour cannot pick the address it is counted under', async () => {
     await h.stop();
     h = await startMcpHarness({ trustedProxies: ['192.0.2.10', '198.51.100.0/24'], failedAuthentication: { max: 1, windowMs: 60_000 } });
