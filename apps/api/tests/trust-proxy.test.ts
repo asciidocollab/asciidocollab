@@ -7,9 +7,9 @@ import { setupTestEnvironment } from './helpers/test-environment';
  * the https-redirect plugin but never passed to the Fastify factory, so behind a
  * TLS-terminating reverse proxy `request.protocol` stayed 'http'.
  *
- * That silently broke authentication — `@fastify/session` refuses to issue a
- * cookie marked `secure` unless `request.protocol === 'https'`, so login
- * answered 200 with no Set-Cookie and no user could ever sign in — and it
+ * That silently broke authentication — `@fastify/session` renews a
+ * cookie marked `secure` only when `request.protocol === 'https'`, so everybody
+ * is signed out when the first one expires — and it
  * collapsed every per-IP rate limit into a single bucket keyed on the proxy.
  *
  * Both symptoms are invisible in development, where TLS is not terminated
@@ -20,8 +20,8 @@ describe('trust proxy', () => {
   beforeAll(() => {
     setupTestEnvironment();
     // The test config leaves trustProxy off, matching development where nothing
-    // terminates TLS upstream. Production enables it, and that is the case under
-    // test here.
+    // terminates TLS upstream. An installation behind a proxy turns it on, and that is
+    // the case under test here.
     process.env.ASCIIDOCOLLAB_API_TRUST_PROXY = 'true';
   });
 

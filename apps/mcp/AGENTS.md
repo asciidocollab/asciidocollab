@@ -83,9 +83,9 @@ again before raising one, and tune the numbers rather than add a rule. Many smal
 bytes once parsed, so `src/bodies.ts` counts them before parsing, by the rule of the API's `bounded-json.ts`. Every list
 in a tool's schema needs a `max`: zod then refuses a long one without a finding for each entry.
 
-**Client address.** Failures are counted, and the API told, under the first `X-Forwarded-For` entry only when the
-peer connects from an address in `trustedProxies` (Caddy's fixed one in `docker/`); from anyone else, under the
-peer's own address. There is no "trust every caller" setting: a neighbour on the network could then pick its address.
+**Client address.** Failures are counted, and the API told, under the last `X-Forwarded-For` entry that is no address in
+`trustedProxies` (Caddy's fixed one in `docker/`), only when the peer connects from one of them; from anyone else, under
+the peer's own address. What stands before that entry was written by the caller. There is no "trust every caller" setting: a neighbour on the network could then pick its address.
 
 **Untrusted text.** Tool results carry the agent interface's answers as they came: JSON bodies already wrap people's
 text as `{ untrusted: true, text }`, and a file read is wrapped the same way here. A changes notice comes first.

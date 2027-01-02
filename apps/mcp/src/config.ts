@@ -180,7 +180,7 @@ export function loadMcpConfig(environment: Readonly<Record<string, string | unde
       env: 'ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES',
     },
     trustedProxies: {
-      doc: 'The edge proxy\'s addresses and CIDR ranges, whose first X-Forwarded-For entry is believed; false for none.',
+      doc: 'The edge proxy\'s addresses and CIDR ranges, whose X-Forwarded-For is believed; false for none.',
       format: 'mcp-trusted-proxies',
       default: [],
       env: 'ASCIIDOCOLLAB_MCP_TRUST_PROXY',
