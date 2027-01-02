@@ -621,6 +621,8 @@ describe('useAsciidocPreview', () => {
           useAsciidocPreview({ content: '= Doc', isEnabled: true, openFileId, scrollToLine }),
         { initialProps: { scrollToLine: null as { line: number } | null } },
       );
+      act(() => jest.advanceTimersByTime(200));
+      act(() => lastWorker().emit({ requestId: 1, ok: true, html: markup, error: null }));
       const div = document.createElement('div');
       div.innerHTML = markup;
       const scrolled: string[] = [];
@@ -1668,6 +1670,24 @@ describe('useAsciidocPreview — opening a different file', () => {
     act(() => rerender({ content: '= Second', openFileId: 'renamed.adoc', scrollToLine: line }));
     act(() => lastWorker().emit({ requestId: 3, ok: true, html: '<p data-source-line="3">Second</p>', error: null }));
     expect(shown).toEqual(['Second']);
+  });
+
+  it('goes to a line that was asked for before the first page is there', () => {
+    const { result, rerender } = renderHook(
+      ({ scrollToLine }: { scrollToLine: { line: number } | null }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine, openFileId: 'first.adoc' }),
+      { initialProps: { scrollToLine: null as { line: number } | null } },
+    );
+    const output = document.createElement('div');
+    result.current.previewRef.current = output;
+    result.current.outputRef.current = output;
+    const shown: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent); };
+
+    act(() => rerender({ scrollToLine: { line: 3 } }));
+    act(() => jest.advanceTimersByTime(200));
+    act(() => lastWorker().emit({ requestId: 1, ok: true, html: '<p data-source-line="3">First</p>', error: null }));
+    expect(shown).toEqual(['First']);
   });
 
   it('draws the includes at once when the files arrive after the text, and waits with later changes', () => {

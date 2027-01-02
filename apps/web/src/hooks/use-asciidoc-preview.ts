@@ -699,12 +699,12 @@ export function useAsciidocPreview({
     if (outputReference.current !== null) refreshImages(outputReference.current);
   }, [imageRevision]);
 
-  // Scroll to line when scrollToLine changes, once. While the page on screen is still that of the file before,
+  // Scroll to line when scrollToLine changes, once. While there is no page yet, or still that of the file before,
   // the line is not on it, so the request waits for the next page.
   const reachedRequestReference = useRef<ScrollRequest | null>(null);
   useEffect(() => {
     if (!scrollToLine || !previewReference.current || reachedRequestReference.current === scrollToLine) return;
-    if (renderedFile !== undefined && renderedFile !== openFileId) return;
+    if (renderedFile !== openFileId) return;
     reachedRequestReference.current = scrollToLine;
     const { line } = scrollToLine;
 
