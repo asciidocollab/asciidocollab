@@ -38,9 +38,13 @@ const CONTAINER_START_BACKOFF_MS = [2000, 5000, 10_000];
  *
  * Pulling the image is a network call to a third party, and it fails in ways that have nothing to do
  * with the code under test: a 500 from the registry, a reset connection, a DNS blip, an anonymous
- * pull-rate limit. Those are transient by nature and retrying is the correct response. A missing
- * image or a malformed configuration is not, and retrying it just delays a failure that was never
- * going to resolve itself — so the match is on the transport, not on "anything that threw".
+ * pull-rate limit. Those are transient by nature and retrying is the correct response. An image that
+ * the registry does not have or a malformed configuration is not, and retrying it just delays a failure
+ * that was never going to resolve itself — so the match is on the transport, not on "anything that threw".
+ *
+ * A download that breaks off after it began is not reported by testcontainers. It shows only when the
+ * container is created, as "No such image". An image that the registry does not have fails before that,
+ * with another message.
  *
  * @param error - The rejection from `.start()`.
  * @returns True when the failure looks like the registry or the network rather than the container.
@@ -59,6 +63,7 @@ function isTransientStartFailure(error: unknown): boolean {
     'toomanyrequests',
     'i/o timeout',
     'server error',
+    'no such image',
   ].some((marker) => message.toLowerCase().includes(marker.toLowerCase()));
 }
 
