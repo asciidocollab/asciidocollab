@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { EditorSelection, EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { ensureSyntaxTree, syntaxTreeAvailable } from '@codemirror/language';
+import { ensureSyntaxTree, forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { ribbonEditorState, useRibbonEditorState } from '@/hooks/use-ribbon-editor-state';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
 import { asciidocTestLanguage } from '../lib/codemirror/helpers/asciidoc-test-language';
@@ -24,7 +24,7 @@ function editor(doc: string, cursor: number): EditorView {
     }),
     parent: document.body,
   });
-  ensureSyntaxTree(view.state, doc.length, 5000);
+  forceParsing(view, doc.length, 5000);
   views.push(view);
   return view;
 }

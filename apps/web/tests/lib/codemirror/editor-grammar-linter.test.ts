@@ -5,7 +5,7 @@ import path from 'node:path';
 import { buildParser } from '@lezer/generator';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, forceParsing } from '@codemirror/language';
 import { forceLinting, forEachDiagnostic, linter, type Diagnostic } from '@codemirror/lint';
 import {
   createGrammarLinter,
@@ -67,7 +67,7 @@ describe('grammar lint refresh', () => {
         extensions: [langExtension, createGrammarLinter(countingDeps(() => { runs += 1; }))],
       }),
     });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    forceParsing(view, view.state.doc.length, 5000);
     jest.useFakeTimers();
     // Flush the lint pass the plugin schedules on creation so every test starts from a known count.
     forceLinting(view);
@@ -176,7 +176,7 @@ function lintingView(readOnly: boolean, deps: HarperLintSourceDeps): EditorView 
       extensions: [langExtension, EditorState.readOnly.of(readOnly), createGrammarLinter(deps)],
     }),
   });
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 
@@ -301,7 +301,7 @@ function busyEngineView() {
       ],
     }),
   });
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return {
     view,
     answers,

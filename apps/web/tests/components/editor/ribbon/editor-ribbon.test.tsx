@@ -2,7 +2,7 @@ import { FIRST_REVIEW_FILTER } from '@/lib/review/review-filter';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { forceParsing } from '@codemirror/language';
 import { EditorRibbon, type EditorRibbonProperties, type RibbonReview, type RibbonSuggestionDecisions } from '@/components/editor/ribbon/editor-ribbon';
 import { RibbonChoiceProvider } from '@/components/editor/ribbon/ribbon-choice';
 import { tableContextField } from '@/lib/codemirror/asciidoc-table-context';
@@ -46,7 +46,7 @@ function editor(source: string): EditorView {
     state: EditorState.create({ doc, extensions: [asciidocTestLanguage, tableContextField] }),
     parent: document.body,
   });
-  ensureSyntaxTree(view.state, doc.length, 5000);
+  forceParsing(view, doc.length, 5000);
   view.dispatch({ selection: EditorSelection.cursor(cursor) });
   views.push(view);
   return view;

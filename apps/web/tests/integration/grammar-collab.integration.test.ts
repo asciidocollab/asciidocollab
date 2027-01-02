@@ -7,7 +7,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { buildParser } from '@lezer/generator';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, forceParsing } from '@codemirror/language';
 import { harperLintSource } from '@/lib/codemirror/harper/harper-linter-source';
 import { applyGrammarSuggestion } from '@/lib/codemirror/harper/apply-suggestion';
 import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
@@ -96,14 +96,14 @@ describe('grammar fixes under concurrent collaboration', () => {
     const ytext = ydoc.getText(COLLAB_YTEXT_KEY);
 
     view.dispatch({ changes: { from: 0, insert: 'The wrold turns.' } });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    forceParsing(view, view.state.doc.length, 5000);
 
     const before = await harperLintSource(deps(fakeClient()))(view);
     expect(view.state.sliceDoc(before[0].from, before[0].to)).toBe('wrold');
 
     // A collaborator inserts a whole sentence ABOVE the issue.
     ydoc.transact(() => ytext.insert(0, 'A new opening sentence. '), 'remote-peer');
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    forceParsing(view, view.state.doc.length, 5000);
 
     // Re-linting the updated document still lands the mark exactly on "wrold", now shifted down.
     const after = await harperLintSource(deps(fakeClient()))(view);
