@@ -32,7 +32,7 @@ export interface UserRemoval {
   /**
    * Makes the actor the owner of every project that would have none, ends the person's agent grants and
    * sessions, deletes the account and writes the audit entry: all of it, or nothing. Which projects these are
-   * is found out while nobody can add the person to another one, and no other owner can leave unnoticed.
+   * is found out while nobody can add the person to another one or change who owns theirs.
    *
    * @param actorId - The administrator who removes the account.
    * @param targetId - Whose account goes.

@@ -5,6 +5,7 @@ import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-p
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { ProjectName } from '../../../src/value-objects/project/project-name';
+import { UserNotFoundError } from '../../../src/errors/auth/user-not-found';
 import { InvalidProjectNameError } from '../../../src/errors/project/invalid-project-name';
 
 describe('CreateProjectUseCase', () => {
@@ -14,20 +15,16 @@ describe('CreateProjectUseCase', () => {
   let auditLogRepo: InMemoryAuditLogRepository;
   let useCase: CreateProjectUseCase;
   let actorId: UserId;
+  let accounts: Set<string>;
 
   beforeEach(async () => {
-    projectRepo = new InMemoryProjectRepository();
     fileNodeRepo = new InMemoryFileNodeRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new CreateProjectUseCase(
-      projectRepo,
-      fileNodeRepo,
-      projectMemberRepo,
-      auditLogRepo,
-    );
-
     actorId = UserId.create('550e8400-e29b-41d4-a716-446655440001');
+    accounts = new Set([actorId.value]);
+    projectRepo = new InMemoryProjectRepository(undefined, auditLogRepo, { fileNodes: fileNodeRepo, members: projectMemberRepo, accounts });
+    useCase = new CreateProjectUseCase(projectRepo);
   });
 
   test('creates project with root folder, owner-as-admin, and audit log', async () => {
@@ -76,6 +73,14 @@ describe('CreateProjectUseCase', () => {
     expect(result.value.projectId).toBeDefined();
     expect(result.value.rootFolderId).toBeDefined();
     expect(result.value.ownerRole).toBe('owner');
+  });
+
+  test('creates nothing for a creator whose account is gone', async () => {
+    accounts.clear();
+    const result = await useCase.execute(actorId, ProjectName.create('Late Project'), null, []);
+
+    expect(result).toEqual({ success: false, error: expect.any(UserNotFoundError) });
+    expect(await projectMemberRepo.findByUserId(actorId)).toEqual([]);
   });
 
   test('rejects empty project name', async () => {

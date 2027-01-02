@@ -93,7 +93,7 @@ export class RemoveUserUseCase {
   /** The account is gone by now, so a failure is logged and the removal still counts. */
   private async closeWhatWasOpen(actorId: UserId, targetId: UserId, removed: RemovedAccount): Promise<void> {
     try {
-      // Whoever holds an event stream of these projects is asked again for the membership, so the person's ends.
+      // Whoever holds an event stream of these projects is asked again for the membership.
       for (const projectId of removed.memberOf) this.events.publish(projectId, { type: 'members-changed' });
       await this.endAgentGrant.settleDeletedAccount(targetId, removed, { actorId });
     } catch (error) {

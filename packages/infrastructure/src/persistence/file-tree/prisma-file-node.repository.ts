@@ -272,7 +272,8 @@ function toDomainFileNode(record: FileNodeRecord): FileNode {
   );
 }
 
-function toPersistenceFileNode(fileNode: FileNode): Prisma.FileNodeUncheckedCreateInput {
+/** Writes a node as the row it is stored in. */
+export function toPersistenceFileNode(fileNode: FileNode): Prisma.FileNodeUncheckedCreateInput {
   return {
     id: fileNode.id.value,
     projectId: fileNode.projectId.value,

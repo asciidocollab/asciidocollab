@@ -1,6 +1,8 @@
 import { PrismaClient } from '@prisma/client';
 import {
   type AuditLog,
+  type FileNode,
+  type ProjectMember,
   Project,
   ProjectId,
   UserId,
@@ -14,6 +16,8 @@ import {
 } from '@asciidocollab/domain';
 import { toPersistenceAuditLog } from '../admin/prisma-audit-log.repository';
 import { NOT_YET, takeTurn, WORK_TIMEOUT_MS } from '../file-tree/file-in-place';
+import { toPersistenceFileNode } from '../file-tree/prisma-file-node.repository';
+import { toPersistenceProjectMember } from './prisma-project-member.repository';
 
 /** How long a deletion may take, in ms: far longer than that of the largest project does. */
 const DELETE_TIMEOUT_MS = 600_000;
@@ -77,6 +81,33 @@ export class PrismaProjectRepository implements ProjectRepository {
       limit: pagination.limit,
       totalPages: Math.ceil(total / pagination.limit),
     };
+  }
+
+  /**
+   * Stores the project and what belongs to it from the start in one transaction. It holds the owner's row, shared, so
+   * the removal of that account comes before or after it and never in between.
+   *
+   * @param project - What to store, not stored before.
+   * @param rootFolder - Its folder at `/`.
+   * @param owner - Who owns it.
+   * @param entry - What the audit log says of it.
+   * @returns True once it is stored; false, with nothing done, when the owner has no account any more.
+   * @throws {DatabaseContentionError} When a removal of the account under way did not end in time.
+   * @throws {Error} On a database failure.
+   */
+  async create(project: Project, rootFolder: FileNode, owner: ProjectMember, entry: AuditLog): Promise<boolean> {
+    const { value: userId } = owner.userId;
+    return takeTurn(this.prisma, WORK_TIMEOUT_MS, async (transaction) => {
+      const [account] = await transaction.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR KEY SHARE SKIP LOCKED
+      `;
+      if (!account) return (await transaction.user.count({ where: { id: userId } })) === 0 ? false : NOT_YET;
+      await transaction.project.create({ data: toPersistenceProject(project) });
+      await transaction.fileNode.create({ data: toPersistenceFileNode(rootFolder) });
+      await transaction.projectMember.create({ data: toPersistenceProjectMember(owner) });
+      await transaction.auditLog.create({ data: toPersistenceAuditLog(entry) });
+      return true;
+    });
   }
 
   /**

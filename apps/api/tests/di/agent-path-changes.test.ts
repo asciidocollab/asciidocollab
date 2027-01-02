@@ -140,6 +140,7 @@ function bookOnlyWorld() {
   const projects: ProjectRepository = {
     findById: async (id) => (id.value === projectId.value ? project : null),
     findByMemberId: notReached,
+    create: notReached,
     save: notReached,
     archive: notReached,
     restore: notReached,

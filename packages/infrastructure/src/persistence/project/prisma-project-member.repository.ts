@@ -120,7 +120,8 @@ function toDomainProjectMember(record: ProjectMemberRecord): ProjectMember {
   );
 }
 
-function toPersistenceProjectMember(member: ProjectMember): Prisma.ProjectMemberUncheckedCreateInput {
+/** Writes a membership as the row it is stored in. */
+export function toPersistenceProjectMember(member: ProjectMember): Prisma.ProjectMemberUncheckedCreateInput {
   return {
     projectId: member.projectId.value,
     userId: member.userId.value,

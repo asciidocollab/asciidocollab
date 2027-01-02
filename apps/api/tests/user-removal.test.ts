@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { Email, Timestamps, User, UserId } from '@asciidocollab/domain';
 import { startTestContainer, stopTestContainer } from '@asciidocollab/testing';
 import { buildServer } from '../src/index';
 import { usersRemoveRoute } from '../src/routes/admin/users-remove';
 import { loginRoute } from '../src/routes/auth/login';
+import { requireAuth } from '../src/plugins/require-auth';
+import { projectRoutes } from '../src/routes/projects';
 import { setupTestEnvironment } from './helpers/test-environment';
 
 const PASSWORD = 'ValidP@ssw0rd123!';
@@ -20,6 +23,10 @@ describe('DELETE /admin/users/:id with a real database', () => {
     app = await buildServer({ prisma: testContext.client });
     await app.register(loginRoute);
     await app.register(usersRemoveRoute);
+    await app.register(async (signedIn) => {
+      signedIn.addHook('preHandler', requireAuth);
+      await signedIn.register(projectRoutes);
+    });
     await app.ready();
   });
 
@@ -106,34 +113,64 @@ describe('DELETE /admin/users/:id with a real database', () => {
     expect(await app.repos.user.findById(administrator.id)).not.toBeNull();
   });
 
-  it('leaves no project without an owner when one is created for the person at the same moment', async () => {
-    const headers = await signIn(administrator);
-    const id = randomUUID();
-    const created = Promise.withResolvers<void>();
-    const mayCommit = Promise.withResolvers<void>();
-    const creating = app.prisma.$transaction(async (transaction) => {
-      await transaction.project.create({ data: { id, name: 'Travel Notes', members: { create: { userId: leaver.id.value, role: 'OWNER' } } } });
-      created.resolve();
-      await mayCommit.promise;
-    });
-    await created.promise;
-
+  it('hands over a project that the person is creating at that moment', async () => {
+    const [headers, own] = [await signIn(administrator), await signIn(leaver)];
+    const folders = await hold((transaction) => transaction.$executeRaw`LOCK TABLE "FileNode" IN SHARE MODE`);
+    const creating = create('Exhibition in Spring', own);
+    await waitForBlockedStatements(1);
     const removing = remove(leaver, headers);
-    await waitForBlockedStatement();
-    mayCommit.resolve();
-    await creating;
-    const response = await removing;
+    await Promise.race([removing, waitForBlockedStatements(2)]);
+    await folders.release();
 
-    expect(response.json().projectsTransferred).toEqual([{ id, name: 'Travel Notes' }]);
+    const created = await creating;
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json().data;
+    const response = await removing;
+    expect(response.json().projectsTransferred).toEqual([{ id, name: 'Exhibition in Spring' }]);
     expect(await owners(id)).toEqual([administrator.id.value]);
   });
 
-  /** Waits until a statement in the database waits for a lock. */
-  async function waitForBlockedStatement(): Promise<void> {
+  it('creates no project for a person who is removed first, and answers 401', async () => {
+    const [headers, own] = [await signIn(administrator), await signIn(leaver)];
+    const handbook = await createProject('Operations Handbook');
+    const projects = await hold((transaction) => transaction.$executeRaw`SELECT 1 FROM "Project" FOR UPDATE`);
+    const removing = remove(leaver, headers);
+    await waitForBlockedStatements(1);
+    const creating = create('Exhibition in Spring', own);
+    await projects.release();
+
+    const [removal, creation] = [await removing, await creating];
+    expect([removal.statusCode, creation.statusCode]).toEqual([200, 401]);
+    expect(await app.prisma.project.findMany({ select: { id: true } })).toEqual([{ id: handbook }]);
+  });
+
+  const create = (name: string, headers: { cookie: string }) =>
+    app.inject({ method: 'POST', url: '/api/projects', headers, payload: { name } });
+
+  /** Takes a lock in a transaction that stays open until it is released. */
+  async function hold(take: (transaction: Prisma.TransactionClient) => Promise<unknown>): Promise<{ release: () => Promise<void> }> {
+    const taken = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const done = app.prisma.$transaction(async (transaction) => {
+      await take(transaction);
+      taken.resolve();
+      await released.promise;
+    });
+    await Promise.race([taken.promise, done]);
+    return {
+      async release() {
+        released.resolve();
+        await done;
+      },
+    };
+  }
+
+  /** Waits until this many statements in the database wait for a lock. */
+  async function waitForBlockedStatements(count: number): Promise<void> {
     for (;;) {
       const blocked = await app.prisma.$queryRaw<unknown[]>`
         SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      if (blocked.length > 0) return;
+      if (blocked.length >= count) return;
       await new Promise((resolve) => setImmediate(resolve));
     }
   }

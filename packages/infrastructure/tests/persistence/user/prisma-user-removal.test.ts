@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { PrismaClient, Role } from '@prisma/client';
-import { AuditLog, AuditLogId, PermissionDeniedError, UserId, UserNotFoundError } from '@asciidocollab/domain';
+import {
+  AuditLog, AuditLogId, CreateProjectUseCase, PermissionDeniedError, ProjectName, UserId, UserNotFoundError,
+} from '@asciidocollab/domain';
 import type { TakenOverProject } from '@asciidocollab/domain';
+import { PrismaProjectRepository } from '../../../src/persistence/project/prisma-project.repository';
 import { PrismaUserRemoval } from '../../../src/persistence/user/prisma-user-removal';
 import { waitForBlockedStatements } from '../../helpers/blocked-statements';
 import { startTestContainer, stopTestContainer, TestContainer } from '../../helpers/prisma-test-container';
@@ -53,6 +56,9 @@ describe('PrismaUserRemoval', () => {
     await prisma.project.create({ data: withMembers(id, name, members) });
     return id;
   }
+
+  /** Creates a project the way the app does. */
+  const create = (name: string) => new CreateProjectUseCase(new PrismaProjectRepository(prisma)).execute(leaver, ProjectName.create(name), null, []);
 
   async function grant(userId: UserId, projectId: string, state: 'ACTIVE' | 'PAUSED' | 'REVOKED' = 'ACTIVE'): Promise<string> {
     const { id } = await prisma.agentGrant.create({
@@ -181,16 +187,20 @@ describe('PrismaUserRemoval', () => {
   });
 
   describe('while something else changes', () => {
-    it('takes over a project that is being created for the person', async () => {
-      const id = randomUUID();
-      const creating = await holding((transaction) => transaction.project.create({ data: withMembers(id, 'Handbook', [[leaver, 'OWNER']]) }));
-      const removing = removed();
+    it('takes over a project that the person is creating', async () => {
+      // Holds the creation where it has the project and needs its root folder.
+      const holdingFolders = await holding((transaction) => transaction.$executeRaw`LOCK TABLE "FileNode" IN SHARE MODE`);
+      const creating = create('Handbook');
       await waitForBlockedStatements(prisma, 1);
-      await creating.commit();
+      const removing = removed();
+      await waitForBlockedStatements(prisma, 2);
+      await holdingFolders.commit();
 
+      const created = await creating;
+      if (!created.success) throw created.error;
       const { takenOver } = await removing;
-      expect(namesOf(takenOver)).toEqual(['Handbook']);
-      expect(await membersOf(id)).toEqual(new Map([[admin.value, 'OWNER']]));
+      expect(takenOver).toEqual([{ id: created.value.projectId, name: 'Handbook' }]);
+      expect(await membersOf(created.value.projectId.value)).toEqual(new Map([[admin.value, 'OWNER']]));
     });
 
     it('takes over a project whose other owner is leaving', async () => {
@@ -250,22 +260,22 @@ describe('PrismaUserRemoval', () => {
       expect(await exists(leaver)).toBe(false);
     });
 
-    it('lets a new project and a new grant for the person wait, and then fail', async () => {
+    it('lets a project that the person creates and a new grant wait, and stores neither', async () => {
       const handbook = await project('Handbook', [leaver, 'OWNER']);
       // Holds the removal where it has both accounts and needs the project.
       const holdingProject = await holding((transaction) => transaction.$executeRaw`SELECT 1 FROM "Project" FOR UPDATE`);
       const removing = removed();
       await waitForBlockedStatements(prisma, 1);
-      const id = randomUUID();
-      const late = Promise.allSettled([prisma.project.create({ data: withMembers(id, 'Late', [[leaver, 'OWNER']]) }), grant(leaver, handbook)]);
-      await waitForBlockedStatements(prisma, 3);
+      const creating = create('Late');
+      const granting = Promise.allSettled([grant(leaver, handbook)]);
+      await waitForBlockedStatements(prisma, 2);
       await holdingProject.commit();
 
       const { takenOver } = await removing;
       expect(namesOf(takenOver)).toEqual(['Handbook']);
-      const ends = await late;
-      expect(ends.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
-      expect(await prisma.project.count({ where: { id } })).toBe(0);
+      expect(await creating).toEqual({ success: false, error: expect.any(UserNotFoundError) });
+      expect(await granting).toEqual([expect.objectContaining({ status: 'rejected' })]);
+      expect(await prisma.project.findMany({ select: { name: true } })).toEqual([{ name: 'Handbook' }]);
       expect(await prisma.agentGrant.count()).toBe(0);
     });
 

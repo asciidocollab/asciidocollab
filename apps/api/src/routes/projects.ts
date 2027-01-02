@@ -233,12 +233,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const useCase = new CreateProjectUseCase(
-      request.server.repos.project,
-      request.server.repos.fileNode,
-      request.server.repos.projectMember,
-      request.server.repos.auditLog,
-    );
+    const useCase = new CreateProjectUseCase(request.server.repos.project);
 
     const result = await useCase.execute(
       UserId.create(userId),
@@ -247,10 +242,9 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       tags || [],
     );
 
+    // The account was removed since the request came in, so nobody is signed in any more.
     if (!result.success) {
-      return reply.status(400).send({
-        error: { code: "VALIDATION_ERROR", message: result.error.message },
-      });
+      return reply.status(401).send({ error: { code: "UNAUTHORIZED", message: "Authentication required" } });
     }
 
     return reply.status(201).send({
