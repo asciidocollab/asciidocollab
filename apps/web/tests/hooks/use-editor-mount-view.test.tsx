@@ -640,6 +640,40 @@ describe('useEditorMount collab path', () => {
     doc.destroy();
   });
 
+  test('reports no cursor line before the shared text arrives', () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const onCursorChange = jest.fn();
+    const rendered = mount(collabOptions(doc, awareness, { onCursorChange, canEdit: true }));
+
+    act(() => {
+      rendered.rerender(collabOptions(doc, awareness, { onCursorChange, canEdit: false }));
+    });
+    expect(rendered.getView().state.readOnly).toBe(true);
+    expect(onCursorChange).not.toHaveBeenCalled();
+
+    act(() => {
+      doc.getText('codemirror').insert(0, 'alpha\nbeta');
+    });
+    expect(onCursorChange).toHaveBeenCalledWith({ line: 1, col: 1, totalLines: 2 });
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('reports where the cursor is in a file without a shared session when only a setting changes', () => {
+    const onCursorChange = jest.fn();
+    const rendered = mount(baseOptions({ content: 'a\nb\nc', initialLine: 2, onCursorChange, canEdit: true }));
+
+    act(() => {
+      rendered.rerender(baseOptions({ content: 'a\nb\nc', initialLine: 2, onCursorChange, canEdit: false }));
+    });
+
+    expect(onCursorChange).toHaveBeenLastCalledWith({ line: 2, col: 1, totalLines: 3 });
+    rendered.unmount();
+  });
+
   test('restores the remembered line once content first arrives via Yjs sync', async () => {
     const doc = new Y.Doc();
     const awareness = new Awareness(doc);
