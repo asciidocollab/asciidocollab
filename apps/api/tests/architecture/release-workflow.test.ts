@@ -364,8 +364,11 @@ describe('the scripts of a release', () => {
     });
   }
 
-  function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = []) {
+  const cleanLockfile = { results: [{ packages: [{ package: { name: 'yjs', version: '1.0.0', ecosystem: 'npm' } }] }] };
+
+  function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = [], lockfile: unknown = cleanLockfile) {
     writeFileSync(path.join(work, 'report.json'), JSON.stringify(found));
+    writeFileSync(path.join(work, 'lockfile.json'), JSON.stringify(lockfile));
     writeFileSync(path.join(work, 'node.json'), JSON.stringify(nodeReleases));
     writeFileSync(path.join(work, 'bin/curl'), `#!/usr/bin/env bash\nwhile [ "$1" != -o ]; do shift; done; cp ${work}/node.json "$2"\n`, { mode: 0o755 });
     writeFileSync(
@@ -375,7 +378,7 @@ describe('the scripts of a release', () => {
       to="\${@: -1}"; to="\${to#docker-archive:}"; echo > "\${to%%:*}"\n`,
       { mode: 0o755 },
     );
-    writeFileSync(path.join(work, 'bin/osv-scanner'), `#!/usr/bin/env bash\necho "scanner log" >&2; cat ${work}/report.json; exit ${exit}\n`, { mode: 0o755 });
+    writeFileSync(path.join(work, 'bin/osv-scanner'), `#!/usr/bin/env bash\necho "scanner log" >&2\n[ "$2" = source ] && { cat ${work}/lockfile.json; exit; }\ncat ${work}/report.json; exit ${exit}\n`, { mode: 0o755 });
     return spawnSync('bash', [path.join(REPO, 'scripts/release/scan-images.sh'), 'layout', 'api', 'web'], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${path.join(work, 'bin')}:${process.env.PATH}` },
@@ -470,7 +473,7 @@ describe('the scripts of a release', () => {
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('6.9\tbusybox\t1.38.0-r9\tCVE-1\tfixed in 1.38.0-r12\n');
       expect(result.stdout).toContain('?\tbusybox\t1.38.0-r9\tCVE-2\tno fix yet\n');
-      expect(result.stdout).toContain('::warning::The images have 2 known vulnerabilities without a rating');
+      expect(result.stdout).toContain('::warning::The scan found 2 known vulnerabilities without a rating');
     });
 
     it('fails on one rated High or worse, after scanning every image', () => {
@@ -486,6 +489,15 @@ describe('the scripts of a release', () => {
       const result = scan(report(), 0, [{ version: 'v24.10.1', security: true }, ...harmless]);
       expect(result.status).toBe(1);
       expect(result.stdout).toContain('Node.js 24.9.0 has vulnerabilities that were fixed in v24.10.1.');
+    });
+
+    it('fails on a package of the lockfile, which the scripts of the web app may hold', () => {
+      const dompurify = { name: 'dompurify', version: '3.0.0', ecosystem: 'npm' };
+      const lockfile = { results: [{ packages: [{ package: dompurify, groups: [{ ids: ['GHSA-1'], max_severity: '8.1' }] }] }] };
+      const result = scan(report(), 0, [], lockfile);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('8.1\tdompurify\t3.0.0\tGHSA-1');
+      expect(scan(report(), 0, [], { results: [] }).stderr).toContain('The scan of pnpm-lock.yaml failed.');
     });
 
     it('fails on malware, which has no rating', () => {

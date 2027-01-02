@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Looks for known vulnerabilities in images: in the Alpine packages, the npm packages and the Go programs they hold.
+# Looks for known vulnerabilities in images: in the Alpine packages, the npm packages and the Go programs they hold. The
+# npm packages in the web app's scripts can't be recognised there any more, so pnpm-lock.yaml is scanned as well.
 #
 #   scripts/release/scan-images.sh <OCI layout> <image>...
 #
@@ -9,7 +10,8 @@
 # osv-scanner.toml beside this script holds the ones that are let pass, with the reason.
 set -euo pipefail
 
-CONFIG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/osv-scanner.toml"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONFIG="$ROOT/scripts/release/osv-scanner.toml"
 LAYOUT="${1:?Usage: scan-images.sh <OCI layout> <image>...}"
 shift
 [ $# -gt 0 ] || { echo "Name at least one image." >&2; exit 1; }
@@ -21,17 +23,18 @@ curl -fsSL --retry 3 -o "$work/node.json" https://nodejs.org/dist/index.json
 stopping=0
 unrated=0
 
-for image in "$@"; do
-  echo "── $image"
-  skopeo copy --quiet "oci:$LAYOUT:$image" "docker-archive:$work/image.tar:$image:scan"
+# Scans with the given options of osv-scanner, and prints and counts what it found. $1 is what to call it, $2 the
+# beginning of an ecosystem that the report has to name, because otherwise the scanner could not read it.
+scan() {
+  local name="$1" ecosystem="$2" status=0
+  shift 2
+  echo "── $name"
   # The scanner exits with 1 when it found something, and with another code when it could not scan.
-  status=0
-  osv-scanner scan image --archive "$work/image.tar" --all-packages --config "$CONFIG" --format json > "$work/report.json" 2> "$work/log" || status=$?
-  rm "$work/image.tar"
-  # An image without Alpine packages is one the scanner could not read.
-  if [ "$status" -gt 1 ] || ! jq -e 'any(.results[].packages[]; .package.ecosystem | startswith("Alpine"))' "$work/report.json" >/dev/null; then
+  osv-scanner scan "$@" --all-packages --format json > "$work/report.json" 2> "$work/log" || status=$?
+  if [ "$status" -gt 1 ] || ! jq -e --arg ecosystem "$ecosystem" \
+    'any(.results[].packages[]; .package.ecosystem | startswith($ecosystem))' "$work/report.json" >/dev/null; then
     cat "$work/log" >&2
-    echo "The scan of $image failed." >&2
+    echo "The scan of $name failed." >&2
     exit 1
   fi
   # One line for each advisory: its score, the package, the name of the advisory, and the version with the fix. A
@@ -45,6 +48,14 @@ for image in "$@"; do
     | unique | sort_by(.[0] | if . == "?" then 11 else . end) | reverse | .[] | @tsv' "$work/report.json" | tee "$work/found"
   stopping=$((stopping + $(awk -F '\t' '($1 != "?" && $1 >= 7) || $4 ~ /MAL-/' "$work/found" | wc -l)))
   unrated=$((unrated + $(awk -F '\t' '$1 == "?" && $4 !~ /MAL-/' "$work/found" | wc -l)))
+}
+
+scan pnpm-lock.yaml npm source --lockfile "$ROOT/pnpm-lock.yaml"
+
+for image in "$@"; do
+  skopeo copy --quiet "oci:$LAYOUT:$image" "docker-archive:$work/image.tar:$image:scan"
+  scan "$image" Alpine image --archive "$work/image.tar" --config "$CONFIG"
+  rm "$work/image.tar"
 
   node="$(skopeo inspect --config "oci:$LAYOUT:$image" | jq -er '.config.Env[] | select(startswith("NODE_VERSION=")) | ltrimstr("NODE_VERSION=")')"
   fixed="$(jq -r --arg node "$node" '
@@ -58,10 +69,10 @@ for image in "$@"; do
 done
 
 if [ "$unrated" -gt 0 ]; then
-  echo "::warning::The images have $unrated known vulnerabilities without a rating. Read the list in the log of the scan before you approve the release."
+  echo "::warning::The scan found $unrated known vulnerabilities without a rating. Read them in the log of the scan before you approve the release."
 fi
 if [ "$stopping" -gt 0 ]; then
   echo "Rated High or worse, or malware: $stopping. Update what they name, then start the release again." >&2
   exit 1
 fi
-echo "No image has malware or a vulnerability that is known and rated High or worse."
+echo "The scanned images have no malware, and no known vulnerability that is rated High or worse."
