@@ -88,16 +88,20 @@ export function isProjectEnd(refusal: string | null): refusal is ProjectEnd {
  *   the API restarts.
  */
 export async function findProjectEnd(projectId: string, userId: string | undefined): Promise<ProjectEnd | null> {
+  const wasSignedIn = await isSignedIn(userId);
   try {
     await projectsApi.get(projectId);
     return null;
   } catch (error) {
     if (!(error instanceof ApiError)) return null;
     if (error.status === 404 && error.code === 'NOT_FOUND') return 'project-deleted';
-    return error.status === 403 && error.code === 'FORBIDDEN' && (await isSignedIn(userId)) ? 'no-access' : null;
+    const isRefused = error.status === 403 && error.code === 'FORBIDDEN';
+    // Who is signed in can change while the API is asked, so they have to be both before and after.
+    return isRefused && wasSignedIn && (await isSignedIn(userId)) ? 'no-access' : null;
   }
 }
 
+/** Whether the browser is signed in as this person; no answer counts as no. */
 async function isSignedIn(userId: string | undefined): Promise<boolean> {
   try {
     const me = await authApi.me();

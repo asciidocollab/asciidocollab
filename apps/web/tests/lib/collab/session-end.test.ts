@@ -66,7 +66,7 @@ describe('asking whether a project is over for somebody', () => {
   beforeEach(() => { mockFetch.mockReset(); });
 
   test('believes the API when it does not know the project', async () => {
-    mockFetch.mockResolvedValue(Response.json(API_SAYS_GONE, { status: 404 }));
+    mockFetch.mockImplementation(async () => Response.json(API_SAYS_GONE, { status: 404 }));
     expect(await findProjectEnd('p', 'anna')).toBe('project-deleted');
   });
 
@@ -85,6 +85,19 @@ describe('asking whether a project is over for somebody', () => {
   });
 
   test.each([
+    ['comes back right after somebody else was refused', 'ben', 'anna'],
+    ['leaves while it asks', 'anna', 'ben'],
+  ])('says nothing about its person when they %s', async (_how, before, after) => {
+    let signedIn = before;
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/me')) return Response.json({ userId: signedIn });
+      signedIn = after;
+      return NO_MEMBER();
+    });
+    expect(await findProjectEnd('p', 'anna')).toBeNull();
+  });
+
+  test.each([
     ['a proxy answers 404 with a page', () => new Response('<h1>404 page not found</h1>', { status: 404 })],
     ['a proxy answers 404 with nothing', () => new Response(null, { status: 404 })],
     ['a server without the route answers 404', () => Response.json({ statusCode: 404, error: 'Not Found', message: 'Route not found' }, { status: 404 })],
@@ -93,7 +106,7 @@ describe('asking whether a project is over for somebody', () => {
     ['the user is signed out', () => Response.json({ error: { code: 'UNAUTHORIZED', message: 'No' } }, { status: 401 })],
     ['the project is there', () => Response.json({ data: {} })],
   ])('does not claim it when %s', async (_name, answer) => {
-    mockFetch.mockResolvedValue(answer());
+    mockFetch.mockImplementation(async () => answer());
     expect(await findProjectEnd('p', 'anna')).toBeNull();
   });
 
