@@ -63,13 +63,6 @@ describe('use-editor-mount initialLine restore', () => {
     expect(source).toContain('initialLine');
   });
 
-  test('clamps the target line between 1 and the document line count', () => {
-    // targetLine = min(max(initialLine, 1), doc.lines)
-    expect(source).toContain('Math.min');
-    expect(source).toContain('Math.max');
-    expect(source).toContain('doc.lines');
-  });
-
   test('scrolls the restored line into view on mount', () => {
     expect(source).toContain('scrollIntoView');
   });

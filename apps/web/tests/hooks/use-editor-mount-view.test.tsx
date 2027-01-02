@@ -321,6 +321,13 @@ describe('useEditorMount initialLine restore (REST path)', () => {
     rendered.unmount();
   });
 
+  test.each([[0, 'first'], [1000, 'last']])('opens at the nearest line there is when asked for line %s', (initialLine, text) => {
+    const rendered = mount(baseOptions({ content: 'first\nmiddle\nlast', initialLine }));
+    const { doc, selection } = rendered.getView().state;
+    expect(doc.lineAt(selection.main.head).text).toBe(text);
+    rendered.unmount();
+  });
+
   test('leaves the caret at the document start when no initialLine is provided', () => {
     const rendered = mount(baseOptions({ content: 'a\nb\nc\n' }));
     const view = rendered.getView();
