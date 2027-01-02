@@ -1,11 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { RemoveUserUseCase, UserId } from '@asciidocollab/domain';
+import { SystemClock } from '@asciidocollab/infrastructure';
+import type { UserRemovedDto } from '@asciidocollab/shared';
 import { requireAuth, getAuthenticatedUserId } from '../../plugins/require-auth';
 import { requireAdmin } from '../../plugins/require-admin';
+import { requestLogger } from '../../lib/request-logger';
 import '../../types/session';
 
 /** Registers the admin user removal route on the Fastify instance. */
 export async function usersRemoveRoute(app: FastifyInstance): Promise<void> {
+  const clock = new SystemClock();
   app.delete<{ Params: { id: string } }>('/admin/users/:id', {
     preHandler: [requireAuth, requireAdmin],
   }, async (request, reply) => {
@@ -14,10 +18,11 @@ export async function usersRemoveRoute(app: FastifyInstance): Promise<void> {
 
     const useCase = new RemoveUserUseCase(
       request.server.repos.user,
-      request.server.repos.projectMember,
-      request.server.repos.session,
-      request.server.repos.auditLog,
+      request.server.repos.userRemoval,
       request.server.agent.endAgentGrant,
+      request.server.projectEvents,
+      clock,
+      requestLogger(request),
     );
     const result = await useCase.execute(actorId, targetId);
 
@@ -32,9 +37,10 @@ export async function usersRemoveRoute(app: FastifyInstance): Promise<void> {
       return reply.status(status).send({ error: { code, message: result.error.message } });
     }
 
-    return reply.status(200).send({
+    const answer: UserRemovedDto = {
       message: 'User removed',
-      projectsTransferred: result.value.projectIdsTransferred,
-    });
+      projectsTransferred: result.value.projectsTransferred.map(({ id, name }) => ({ id: id.value, name })),
+    };
+    return reply.status(200).send(answer);
   });
 }

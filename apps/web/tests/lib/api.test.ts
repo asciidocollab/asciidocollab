@@ -363,8 +363,9 @@ describe('adminApi behavior', () => {
   });
 
   test('removeUser sends DELETE to /admin/users/:id', async () => {
-    fetchMock.mockReturnValueOnce(mockOkResponse(undefined));
-    await adminApi.removeUser('u1');
+    const handbook = { id: 'p1', name: 'Operations Handbook' };
+    fetchMock.mockReturnValueOnce(mockOkResponse({ message: 'User removed', projectsTransferred: [handbook] }));
+    expect(await adminApi.removeUser('u1')).toEqual([handbook]);
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
     expect(String(fetchMock.mock.calls[0][0])).toContain('/admin/users/u1');
   });

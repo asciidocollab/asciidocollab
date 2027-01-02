@@ -42,14 +42,16 @@ export class StopAgentWork {
    *
    * @param selector - Whose work, and where.
    * @param reason - What a listening agent is told.
+   * @param deleted - The edit sessions, when they were deleted together with the access; otherwise they are
+   *   looked up and closed here.
    * @returns Once people no longer see the agents, or the live side did not answer.
    */
-  async stop(selector: AgentWorkSelector, reason: AgentRefusalReason): Promise<void> {
+  async stop(selector: AgentWorkSelector, reason: AgentRefusalReason, deleted?: readonly AgentEditSession[]): Promise<void> {
     const { streams, sessions, clock, logger } = this.dependencies;
     streams.close(selector, reason);
-    let ended: AgentEditSession[];
+    let ended = deleted;
     try {
-      ended = await sessions.closeAll(selector, clock.now());
+      ended ??= await sessions.closeAll(selector, clock.now());
     } catch (error) {
       logger?.warn("could not close agents' edit sessions", { error, selector: selector.kind });
       return;

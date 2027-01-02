@@ -1,44 +1,52 @@
 import type { EndAgentGrant } from '../../services/end-agent-grant';
-import { ProjectMember } from '../../entities/project-member';
-import { Role } from '../../value-objects/identity/role';
-import { AuditLog } from '../../entities/audit-log';
-import { AuditLogId } from '../../value-objects/ids/audit-log-id';
 import { UserId } from '../../value-objects/ids/user-id';
+import type { ProjectEventPublisher } from '../../ports/events/project-event-publisher';
+import type { Logger } from '../../ports/observability/logger';
+import type { Clock } from '../../ports/time/clock';
 import { UserRepository } from '../../ports/user/user.repository';
-import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
-import { SessionRepository } from '../../ports/user/session.repository';
-import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
+import type { RemovedAccount, TakenOverProject, UserRemoval } from '../../ports/user/user-removal';
 import { PermissionDeniedError } from '../../errors/common/permission-denied';
 import { CannotRemoveSelfError } from '../../errors/members/cannot-remove-self';
 import { CannotRemoveLastAdminError } from '../../errors/members/cannot-remove-last-admin';
 import { UserNotFoundError } from '../../errors/auth/user-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
-import { randomUUID } from 'crypto';
+import { auditEntryOf } from '../audit-recording';
 
-/** Result returned after successfully removing a user. */
+/** What the removal of a user changed for the administrator. */
 export interface RemoveUserResult {
-  /** IDs of projects that were transferred to the acting admin. */
-  projectIdsTransferred: string[];
+  /** Every project that had no other owner and now belongs to the administrator. */
+  projectsTransferred: readonly TakenOverProject[];
 }
 
-/** Use case for permanently removing a user account, transferring sole-owner projects. */
+/** Removes a user account for good; the administrator takes over the projects that would have no owner. */
 export class RemoveUserUseCase {
-  /** Injects the repositories required to remove a user and its associated data. */
+  /**
+   * @param userRepo - Tells who may remove whom.
+   * @param userRemoval - Removes the account with everything that hangs on it, in one step.
+   * @param endAgentGrant - Ends what the person's agents have open.
+   * @param events - Tells the person's projects that their members changed.
+   * @param clock - Time of the removal.
+   * @param logger - Receives what failed after the account was gone.
+   */
   constructor(
     private readonly userRepo: UserRepository,
-    private readonly projectMemberRepo: ProjectMemberRepository,
-    private readonly sessionRepo: SessionRepository,
-    private readonly auditLogRepo: AuditLogRepository,
+    private readonly userRemoval: UserRemoval,
     private readonly endAgentGrant: EndAgentGrant,
+    private readonly events: ProjectEventPublisher,
+    private readonly clock: Clock,
+    private readonly logger?: Logger,
   ) {}
 
   /**
-   * Removes the target user and transfers their sole-owner projects to the actor.
+   * Removes the target user and makes the actor the owner of their sole-owner projects. Everything stored
+   * changes in one step; only then is open work closed, as that cannot be taken back.
    *
    * @param actorId - ID of the administrator performing the removal.
    * @param targetId - ID of the user to remove.
-   * @returns Success with transferred project IDs, or an appropriate domain error.
+   * @returns The projects transferred, or `PermissionDeniedError`, `CannotRemoveSelfError`,
+   *   `UserNotFoundError` or `CannotRemoveLastAdminError`.
+   * @throws {Error} Only on a storage failure; nothing has changed then.
    */
   async execute(actorId: UserId, targetId: UserId): Promise<Result<RemoveUserResult, DomainError>> {
     const actor = await this.userRepo.findById(actorId);
@@ -62,39 +70,34 @@ export class RemoveUserUseCase {
       }
     }
 
-    // Transfer sole-owner projects to actor
-    const soleOwnerProjects = await this.projectMemberRepo.findSoleOwnerProjects(targetId);
-    const projectIdsTransferred: string[] = [];
+    const at = this.clock.now();
+    const removed = await this.userRemoval.remove(actorId, targetId, at, (takenOver) =>
+      auditEntryOf(
+        {
+          actorId,
+          projectId: null,
+          action: 'user.removed',
+          resourceType: 'User',
+          resourceId: targetId.value,
+          metadata: { projectIdsTransferred: takenOver.map(({ id }) => id.value) },
+        },
+        at,
+      ),
+    );
+    if (!removed.success) return removed;
 
-    for (const project of soleOwnerProjects) {
-      const actorMembership = await this.projectMemberRepo.findByCompositeKey(project.id, actorId);
-      await (actorMembership ? this.projectMemberRepo.updateRole(project.id, actorId, Role.create('owner')) : this.projectMemberRepo.addMember(
-          new ProjectMember(project.id, actorId, Role.create('owner'), new Date()),
-        ));
-      projectIdsTransferred.push(project.id.value);
+    await this.closeWhatWasOpen(actorId, targetId, removed.value);
+    return { success: true, value: { projectsTransferred: removed.value.takenOver } };
+  }
+
+  /** The account is gone by now, so a failure is logged and the removal still counts. */
+  private async closeWhatWasOpen(actorId: UserId, targetId: UserId, removed: RemovedAccount): Promise<void> {
+    try {
+      // Whoever holds an event stream of these projects is asked again for the membership, so the person's ends.
+      for (const projectId of removed.memberOf) this.events.publish(projectId, { type: 'members-changed' });
+      await this.endAgentGrant.settleDeletedAccount(targetId, removed, { actorId });
+    } catch (error) {
+      this.logger?.warn('could not close everything a removed user had open', { error, userId: targetId.value });
     }
-
-    // Every agent grant ends (closing its streams and revoking its credentials) before the user
-    // row goes, so nothing the user delegated survives as a dangling credential.
-    await this.endAgentGrant.revokeAllForUser(targetId, 'ACCOUNT_DELETED', { actorId });
-
-    // Delete all sessions before hard-deleting the user
-    await this.sessionRepo.deleteByUserId(targetId);
-
-    // Hard delete (cascades memberships, verification tokens, etc.)
-    await this.userRepo.delete(targetId);
-
-    await this.auditLogRepo.save(new AuditLog(
-      AuditLogId.create(randomUUID()),
-      actorId,
-      null,
-      'user.removed',
-      'User',
-      targetId.value,
-      new Date(),
-      { projectIdsTransferred },
-    ));
-
-    return { success: true, value: { projectIdsTransferred } };
   }
 }

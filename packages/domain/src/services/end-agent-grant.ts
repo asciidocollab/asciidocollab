@@ -11,6 +11,7 @@ import type { ProjectEventPublisher } from '../ports/events/project-event-publis
 import type { AgentWorkSelector } from '../ports/events/stream-registry';
 import type { Logger } from '../ports/observability/logger';
 import type { Clock } from '../ports/time/clock';
+import type { RemovedAccount } from '../ports/user/user-removal';
 import type { Result } from '../types/result';
 import type { RequestContext } from '../types/request-context';
 import { changeAgentGrant } from './change-agent-grant';
@@ -183,6 +184,26 @@ export class EndAgentGrant {
       }
       await this.audit(grant, AUDIT_AGENT_GRANT_REVOKED, reason, options);
     }
+  }
+
+  /**
+   * Finishes the grants that went with a deleted account: closes their streams, takes their agents out of the
+   * editor, tells their projects and audits. Their credentials are gone with them, and nobody is left to notify.
+   *
+   * @param userId - Whose account was deleted.
+   * @param deleted - The grants, as revoked, and the edit sessions that were open.
+   * @param options - Who acts and from where.
+   * @returns Resolves when every side effect has run.
+   * @throws {Error} Never for a storage failure: what fails here is logged.
+   */
+  async settleDeletedAccount(
+    userId: UserId,
+    deleted: Pick<RemovedAccount, 'grants' | 'editSessions'>,
+    options: EndAgentGrantOptions,
+  ): Promise<void> {
+    announceAgentsChanged(this.deps.events, deleted.grants);
+    await this.deps.work.stop({ kind: 'user', userId }, 'grant_state', deleted.editSessions);
+    for (const grant of deleted.grants) await this.audit(grant, AUDIT_AGENT_GRANT_REVOKED, grant.revokedReason, options);
   }
 
   /**

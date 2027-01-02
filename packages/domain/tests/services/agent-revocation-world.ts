@@ -51,13 +51,14 @@ export async function agentRevocationWorld() {
       createdVia: 'ADMIN',
     }),
   );
-  const { work, openSession, open } = agentWorkWorld({ streams, grants, clock });
+  const { work, sessions: editSessions, openSession, open } = agentWorkWorld({ streams, grants, clock });
+  const events = new InMemoryProjectEventPublisher();
   const endAgentGrant = new EndAgentGrant({
     grants,
     clients,
     tokens,
     work,
-    events: new InMemoryProjectEventPublisher(),
+    events,
     notifyUsers: new NotifyUsersUseCase(notifications, clock),
     auditLogs,
     clock,
@@ -68,6 +69,10 @@ export async function agentRevocationWorld() {
     grants,
     tokens,
     streams,
+    editSessions,
+    events,
+    auditLogs,
+    clock,
     openSession,
     open,
     notifications,

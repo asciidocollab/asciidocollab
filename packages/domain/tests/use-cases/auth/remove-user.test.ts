@@ -15,6 +15,7 @@ import { ProjectMember } from '../../../src/entities/project-member';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { Role } from '../../../src/value-objects/identity/role';
 import { randomUUID } from 'crypto';
+import { InMemoryUserRemoval } from '../../ports/user/in-memory-user-removal';
 import { agentRevocationWorld } from '../../services/agent-revocation-world';
 
 // Stands in for the window where another request demotes an admin between the target lookup and
@@ -41,6 +42,8 @@ function makeUser(isAdmin = false): User {
   );
 }
 
+const idsOf = (projects: readonly { id: ProjectId }[]) => projects.map(({ id }) => id.value);
+
 describe('RemoveUserUseCase', () => {
   let userRepo: InMemoryUserRepository;
   let projectMemberRepo: InMemoryProjectMemberRepository;
@@ -55,8 +58,13 @@ describe('RemoveUserUseCase', () => {
     projectMemberRepo = new InMemoryProjectMemberRepository();
     sessionRepo = new InMemorySessionRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new RemoveUserUseCase(userRepo, projectMemberRepo, sessionRepo, auditLogRepo, agents.endAgentGrant);
+    useCase = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, agents.events, agents.clock);
   });
+
+  function removalFrom(users: InMemoryUserRepository) {
+    const { grants, editSessions } = agents;
+    return new InMemoryUserRemoval({ users, members: projectMemberRepo, sessions: sessionRepo, grants, editSessions, auditLogs: auditLogRepo });
+  }
 
   test('returns PermissionDeniedError when actor is not admin', async () => {
     const nonAdmin = makeUser(false);
@@ -137,6 +145,68 @@ describe('RemoveUserUseCase', () => {
     expect(await agents.notifications.listForUser(target.id, { unreadOnly: false, limit: 10 })).toEqual([]);
   });
 
+  test('takes the agents of the removed user out of the editor and records that their grants ended', async () => {
+    const admin = makeUser(true);
+    const target = makeUser(false);
+    await userRepo.save(admin);
+    await userRepo.save(target);
+    const projectId = ProjectId.create(randomUUID());
+    const grant = await agents.grant(randomUUID(), target.id, [projectId]);
+    await agents.openSession(grant.id, projectId, 1);
+
+    await useCase.execute(admin.id, target.id);
+
+    expect(await agents.open()).toEqual({ shown: [], stored: [] });
+    const logs = await agents.auditLogs.findAll();
+    expect(logs.map(({ action, resourceId }) => [action, resourceId])).toEqual([['agent.grant_revoked', grant.id.value]]);
+    expect(agents.events.published).toContainEqual({ projectId: projectId.value, event: { type: 'agents-changed' } });
+  });
+
+  test('tells every project of the removed user that its members changed', async () => {
+    const admin = makeUser(true);
+    const target = makeUser(false);
+    await userRepo.save(admin);
+    await userRepo.save(target);
+    const projectId = ProjectId.create(randomUUID());
+    await projectMemberRepo.addMember(new ProjectMember(projectId, target.id, Role.create('viewer'), new Date()));
+
+    await useCase.execute(admin.id, target.id);
+
+    expect(agents.events.published).toEqual([{ projectId: projectId.value, event: { type: 'members-changed' } }]);
+  });
+
+  test('the removal counts although closing what was open failed, and the failure is logged', async () => {
+    const admin = makeUser(true);
+    const target = makeUser(false);
+    await userRepo.save(admin);
+    await userRepo.save(target);
+    await projectMemberRepo.addMember(new ProjectMember(ProjectId.create(randomUUID()), target.id, Role.create('viewer'), new Date()));
+    const warnings: string[] = [];
+    const events = { publish: () => { throw new Error('no listeners'); } };
+    const logged = new RemoveUserUseCase(userRepo, removalFrom(userRepo), agents.endAgentGrant, events, agents.clock, { warn: (message) => warnings.push(message) });
+
+    const result = await logged.execute(admin.id, target.id);
+
+    expect(result.success).toBe(true);
+    expect(await userRepo.findById(target.id)).toBeNull();
+    expect(warnings).toHaveLength(1);
+  });
+
+  test('closes nothing when the account went between the first look and the removal', async () => {
+    const admin = makeUser(true);
+    const target = makeUser(false);
+    await userRepo.save(admin);
+    await userRepo.save(target);
+    const grant = await agents.grant(randomUUID(), target.id, [ProjectId.create(randomUUID())]);
+    const late = new RemoveUserUseCase(userRepo, removalFrom(new InMemoryUserRepository()), agents.endAgentGrant, agents.events, agents.clock);
+
+    const result = await late.execute(admin.id, target.id);
+
+    expect(result.success).toBe(false);
+    expect(agents.closed).toEqual([]);
+    expect(await agents.grants.findById(grant.id)).toMatchObject({ state: 'ACTIVE' });
+  });
+
   test('leaves agent grants alone when the removal is refused', async () => {
     const admin = makeUser(true);
     await userRepo.save(admin);
@@ -179,10 +249,10 @@ describe('RemoveUserUseCase', () => {
     await lastAdminRepo.save(target);
     const guarded = new RemoveUserUseCase(
       lastAdminRepo,
-      projectMemberRepo,
-      sessionRepo,
-      auditLogRepo,
+      removalFrom(lastAdminRepo),
       agents.endAgentGrant,
+      agents.events,
+      agents.clock,
     );
 
     const result = await guarded.execute(admin.id, target.id);
@@ -208,7 +278,7 @@ describe('RemoveUserUseCase', () => {
     const result = await useCase.execute(admin.id, target.id);
 
     expect(result.success).toBe(true);
-    if (result.success) expect(result.value.projectIdsTransferred).toEqual([projectId.value]);
+    if (result.success) expect(idsOf(result.value.projectsTransferred)).toEqual([projectId.value]);
     const membership = await projectMemberRepo.findByCompositeKey(projectId, admin.id);
     expect(membership?.role.value).toBe('owner');
   });
@@ -226,7 +296,7 @@ describe('RemoveUserUseCase', () => {
     const result = await useCase.execute(admin.id, target.id);
 
     expect(result.success).toBe(true);
-    if (result.success) expect(result.value.projectIdsTransferred).toEqual([projectId.value]);
+    if (result.success) expect(idsOf(result.value.projectsTransferred)).toEqual([projectId.value]);
     const membership = await projectMemberRepo.findByCompositeKey(projectId, admin.id);
     expect(membership?.role.value).toBe('owner');
     const logs = await auditLogRepo.findAll();

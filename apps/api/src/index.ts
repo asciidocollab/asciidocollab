@@ -27,6 +27,7 @@ import type {
   AuthAttemptTelemetryRepository,
   ExpiredRecords,
   UnfinishedProjects,
+  UserRemoval,
   PasswordResetTokenRepository,
   EmailChangeTokenRepository,
   UserInvitationRepository,
@@ -127,6 +128,8 @@ export interface AppContainer {
     systemSetting: SystemSettingRepository;
     /** Repository for session persistence. */
     session: SessionRepository;
+    /** Removes an account with everything that hangs on it. */
+    userRemoval: UserRemoval;
     /** Repository for user key bindings. */
     keyBinding: KeyBindingRepository;
     /** Repository for editor preferences. */
@@ -438,6 +441,7 @@ declare module 'fastify' {
       emailVerificationToken: EmailVerificationTokenRepository;
       systemSetting: SystemSettingRepository;
       session: SessionRepository;
+      userRemoval: UserRemoval;
       keyBinding: KeyBindingRepository;
       editorPreferences: EditorPreferencesRepository;
       collaborationSession: CollaborationSessionRepository;

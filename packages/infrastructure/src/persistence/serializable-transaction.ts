@@ -37,6 +37,26 @@ export interface SerializableClient {
 }
 
 /**
+ * Runs a transaction again, after a short random pause, for as long as the database ends it because of a
+ * concurrent one.
+ *
+ * @param run - Runs the whole transaction; it may be called more than once.
+ * @returns What it returned.
+ * @throws {DatabaseContentionError} When it keeps losing against concurrent transactions, or cannot start in time.
+ * @throws {Error} When it fails for another reason.
+ */
+export async function untilItWins<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!lostToAnother(error) || attempt === MAX_ATTEMPTS) throw asContention(error);
+      await pauseAfter(attempt);
+    }
+  }
+}
+
+/**
  * Runs work as if no other transaction ran at the same time, again after a short random pause when the
  * database found one that did. Under heavy contention every attempt can lose; a write checked against
  * a limit runs under `underRowLock` instead, which never makes a writer lose.
@@ -48,12 +68,5 @@ export interface SerializableClient {
  * @throws {Error} When the work fails for another reason.
  */
 export async function serializable<T>(prisma: SerializableClient, work: (transaction: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await prisma.$transaction(work, { isolationLevel: 'Serializable' });
-    } catch (error) {
-      if (!lostToAnother(error) || attempt === MAX_ATTEMPTS) throw asContention(error);
-      await pauseAfter(attempt);
-    }
-  }
+  return untilItWins(() => prisma.$transaction(work, { isolationLevel: 'Serializable' }));
 }

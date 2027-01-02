@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import {
+  ProjectId,
   RemoveUserUseCase,
   CannotRemoveSelfError,
   UserNotFoundError,
@@ -20,26 +21,25 @@ jest.mock('../../../src/plugins/require-admin', () => ({
   requireAdmin: jest.fn((_request: unknown, _rep: unknown, done: () => void) => done()),
 }));
 
+const HANDBOOK_ID = '550e8400-e29b-41d4-a716-446655440011';
 const TARGET_ID = '550e8400-e29b-41d4-a716-446655440002';
 
 function buildTestServer() {
   const app = Fastify();
   decorateApp(app, 'repos', {
     user: { findById: jest.fn(), delete: jest.fn() },
-    projectMember: { findByUserId: jest.fn(), findSoleOwnerProjects: jest.fn() },
-    session: { deleteByUserId: jest.fn() },
-    auditLog: { save: jest.fn() },
+    userRemoval: { remove: jest.fn() },
   });
-  decorateApp(app, 'agent', { endAgentGrant: { revokeAllForUser: jest.fn().mockResolvedValue([]) } });
+  decorateApp(app, 'agent', { endAgentGrant: { settleDeletedAccount: jest.fn() } });
   app.register(usersRemoveRoute);
   return app;
 }
 
 describe('DELETE /admin/users/:id', () => {
-  it('returns 200 with projectsTransferred on success', async () => {
+  it('returns 200 with the id and the name of each project taken over', async () => {
     jest.spyOn(RemoveUserUseCase.prototype, 'execute').mockResolvedValue({
       success: true,
-      value: { projectIdsTransferred: ['proj-1', 'proj-2'] },
+      value: { projectsTransferred: [{ id: ProjectId.create(HANDBOOK_ID), name: 'Operations Handbook' }] },
     });
 
     const app = buildTestServer();
@@ -47,7 +47,7 @@ describe('DELETE /admin/users/:id', () => {
 
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.body);
-    expect(body.projectsTransferred).toEqual(['proj-1', 'proj-2']);
+    expect(body.projectsTransferred).toEqual([{ id: HANDBOOK_ID, name: 'Operations Handbook' }]);
   });
 
   it('returns 403 CANNOT_REMOVE_SELF', async () => {

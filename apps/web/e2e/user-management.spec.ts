@@ -114,7 +114,8 @@ test.describe('Admin user management', () => {
       await page.request.post(`${API_URL}/auth/login`, {
         data: { email, password: 'TestP@ssw0rd123!' },
       });
-      const projectId = await createProject(page, `Sole Owner Project ${Date.now()}`);
+      const projectName = `Sole Owner Project ${Date.now()}`;
+      const projectId = await createProject(page, projectName);
 
       // Switch back to admin and remove the user
       await loginAdminViaApi(page);
@@ -131,6 +132,11 @@ test.describe('Admin user management', () => {
 
       // Confirm the removal dialog
       await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+
+      // The window that follows names what the administrator owns now.
+      const removed = page.getByRole('dialog', { name: /was removed$/ });
+      await expect(removed.getByRole('listitem').filter({ hasText: projectName })).toBeVisible();
+      await removed.getByRole('button', { name: 'Close' }).click();
 
       // Positive anchor — the admin user's own row must still be visible, proving
       // the list re-rendered after removal rather than silently erroring out.

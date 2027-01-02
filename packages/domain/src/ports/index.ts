@@ -4,6 +4,7 @@
 export { USER_SEARCH_MAX_RESULTS } from './user/user.repository';
 export type { SaveChangesOptions, UserRepository, UserSearchFilter } from './user/user.repository';
 export type { SessionRepository } from './user/session.repository';
+export type { RemovedAccount, TakenOverProject, UserRemoval } from './user/user-removal';
 export type { KeyBindingRepository } from './user/key-binding.repository';
 export type { UserInvitationRepository } from './user/user-invitation.repository';
 export type { EditorPreferencesRepository } from './user/editor-preferences.repository';

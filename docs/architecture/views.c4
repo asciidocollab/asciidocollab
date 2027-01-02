@@ -596,6 +596,8 @@ views {
       The use cases for people and settings, one card per directory, and the
       ports they reach through. Nearly every use case also checks a role, writes
       the audit log and logs, which the domain views leave out.
+      Removing a person, from a project or for good, is also announced to open
+      pages through the port for events, which is not drawn here.
     '''
 
     include
