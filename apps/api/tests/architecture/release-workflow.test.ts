@@ -364,7 +364,7 @@ describe('the scripts of a release', () => {
     });
   }
 
-  const cleanLockfile = { results: [{ packages: [{ package: { name: 'yjs', version: '1.0.0', ecosystem: 'npm' } }] }] };
+  const cleanLockfile = { results: [{ packages: [{ package: { name: 'yjs', version: '1.0.0', ecosystem: 'npm' } }, { package: { name: 'prawn', version: '1.0.0', ecosystem: 'RubyGems' } }] }] };
 
   function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = [], lockfile: unknown = cleanLockfile) {
     writeFileSync(path.join(work, 'report.json'), JSON.stringify(found));
@@ -491,12 +491,13 @@ describe('the scripts of a release', () => {
       expect(result.stdout).toContain('Node.js 24.9.0 has vulnerabilities that were fixed in v24.10.1.');
     });
 
-    it('fails on a package of the lockfile, which the scripts of the web app may hold', () => {
+    it('fails on a package of the lockfiles, which the scripts of the web app and the PDF engine may hold', () => {
       const dompurify = { name: 'dompurify', version: '3.0.0', ecosystem: 'npm' };
-      const lockfile = { results: [{ packages: [{ package: dompurify, groups: [{ ids: ['GHSA-1'], max_severity: '8.1' }] }] }] };
+      const lockfile = { results: [{ packages: [{ package: dompurify, groups: [{ ids: ['GHSA-1'], max_severity: '8.1' }] }, ...cleanLockfile.results[0].packages] }] };
       const result = scan(report(), 0, [], lockfile);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain('8.1\tdompurify\t3.0.0\tGHSA-1');
+      expect(result.stdout).toContain('── pnpm-lock.yaml\n8.1\tdompurify\t3.0.0\tGHSA-1');
+      expect(result.stdout).toContain('── Gemfile.lock\n8.1');
       expect(scan(report(), 0, [], { results: [] }).stderr).toContain('The scan of pnpm-lock.yaml failed.');
     });
 

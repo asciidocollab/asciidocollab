@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Looks for known vulnerabilities in images: in the Alpine packages, the npm packages and the Go programs they hold. The
-# npm packages in the web app's scripts can't be recognised there any more, so pnpm-lock.yaml is scanned as well.
+# npm packages in the web app's scripts and the Ruby gems in its PDF engine can't be recognised there any more, so their
+# lockfiles are scanned as well.
 #
 #   scripts/release/scan-images.sh <OCI layout> <image>...
 #
@@ -51,6 +52,7 @@ scan() {
 }
 
 scan pnpm-lock.yaml npm source --lockfile "$ROOT/pnpm-lock.yaml"
+scan Gemfile.lock RubyGems source --lockfile "$ROOT/packages/asciidoc-pdf/ruby/Gemfile.lock" --config "$CONFIG"
 
 for image in "$@"; do
   skopeo copy --quiet "oci:$LAYOUT:$image" "docker-archive:$work/image.tar:$image:scan"
