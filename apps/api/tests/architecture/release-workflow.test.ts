@@ -189,13 +189,14 @@ describe('the release workflow', () => {
     const copies = (tag: string) => REGISTRIES.flatMap((registry) => IMAGES.map((image) => `copy ${image} ${registry}/${image}:${tag}`));
 
     /** Publishes, and tells what it did to GitHub and to the registries, in order. */
-    function publishAll({ tag = 'v0.9.0', releases = [], tags = [], published = 'same', workflows = 'same', private: hidden = 'none' }: {
+    function publishAll({ tag = 'v0.9.0', releases = [], tags = [], published = 'same', workflows = 'same', private: hidden = 'none', otherBytes = 'none' }: {
       tag?: string;
       releases?: string[];
       tags?: string[];
       published?: string;
       workflows?: string;
       private?: string;
+      otherBytes?: string;
     }) {
       const sum = `asciidocollab-${tag.slice(1)}.tar.gz.sha256`;
       mkdirSync(path.join(work, 'release/files'), { recursive: true });
@@ -220,7 +221,10 @@ describe('the release workflow', () => {
         'skopeo',
         `case "$1" in
            login) echo "login $2 $4 $(cat)" >> log ;;
-           copy) from="\${@: -2:1}"; to="\${@: -1}"; echo "copy \${from##*:} \${to#docker://}" >> log ;;
+           copy)
+             from="\${@: -2:1}"; to="\${@: -1}"; echo "copy \${from##*:} \${to#docker://}" >> log
+             while [ "$1" != --digestfile ]; do shift; done
+             if [ "\${from##*:}" = ${otherBytes} ]; then echo sha256:other; else jq -r --arg image "\${from##*:}" '.[$image]' release/digests.json; fi > "$2" ;;
            inspect) case "$*" in *--no-creds*) ;; *) exit 2 ;; esac; case "$*" in *${hidden}*) exit 1 ;; esac ;;
          esac`,
       );
@@ -282,7 +286,14 @@ describe('the release workflow', () => {
       expect(result.log).toEqual([]);
     });
 
-    it('makes no release while an image is private, or is not the one that the archive names', () => {
+    it('stops when a registry has another image than the archive names', () => {
+      const result = publishAll({ otherBytes: 'api' });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain('ghcr.io/asciidocollab/api has the digest sha256:other, but the archive names sha256:111');
+      expect(result.log).toEqual([...signedIn, ...copies('0.9.0').slice(0, 2)]);
+    });
+
+    it('makes no release while an image is private', () => {
       const result = publishAll({ private: 'docker.io/asciidocollab/web@sha256:5' });
       expect(result.status).not.toBe(0);
       expect(result.stdout).toContain('docker.io/asciidocollab/web cannot be downloaded');

@@ -66,22 +66,29 @@ echo "Tags: $VERSION ${moving[*]}"
 skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
 skopeo login docker.io --username "$DOCKERHUB_USER" --password-stdin <<<"$DOCKERHUB_TOKEN"
 
-# Copies every image to both registries under the tag $1.
+digest_of() { jq -er --arg image "$1" '.[$image]' "$FOLDER/digests.json"; }
+
+# Copies every image to both registries under the tag $1. The archive names the images by digest, so each has to be the
+# one it names.
 copy_images() {
-  local registry image
+  local registry image expected found
   for registry in "${REGISTRIES[@]}"; do
     for image in "${IMAGES[@]}"; do
-      skopeo copy --quiet --preserve-digests --retry-times 3 "oci:$FOLDER/images:$image" "docker://$registry/$image:$1"
-      echo "$registry/$image:$1"
+      expected="$(digest_of "$image")"
+      skopeo copy --quiet --preserve-digests --retry-times 3 --digestfile "$work/digest" \
+        "oci:$FOLDER/images:$image" "docker://$registry/$image:$1"
+      found="$(cat "$work/digest")"
+      [ "$found" = "$expected" ] || fail "$registry/$image has the digest $found, but the archive names $expected."
+      echo "$registry/$image:$1@$found"
     done
   done
 }
 copy_images "$VERSION"
 
-# The archive names the images by digest. GitHub makes a new package private, and then nobody could install the release.
+# GitHub makes a new package private, and then nobody could install the release.
 for registry in "${REGISTRIES[@]}"; do
   for image in "${IMAGES[@]}"; do
-    digest="$(jq -er --arg image "$image" '.[$image]' "$FOLDER/digests.json")"
+    digest="$(digest_of "$image")"
     skopeo inspect --no-creds --retry-times 3 --format '{{.Digest}}' "docker://$registry/$image@$digest" \
       || fail "$registry/$image cannot be downloaded without signing in. Make it public, then run this job again."
   done
