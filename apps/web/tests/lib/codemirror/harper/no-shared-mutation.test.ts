@@ -7,7 +7,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { buildParser } from '@lezer/generator';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, forceParsing } from '@codemirror/language';
 import { harperLintSource } from '@/lib/codemirror/harper/harper-linter-source';
 import { applyGrammarSuggestion } from '@/lib/codemirror/harper/apply-suggestion';
 import { collabExtensions, COLLAB_YTEXT_KEY } from '@/components/editor/editor-collab-extensions';
@@ -49,7 +49,7 @@ describe('grammar checking never mutates shared content (except an accepted fix)
     const view = new EditorView({
       state: EditorState.create({ doc: 'The wrold turns.\n', extensions: [langExtension] }),
     });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    forceParsing(view, view.state.doc.length, 5000);
     const dispatchSpy = jest.spyOn(view, 'dispatch');
 
     const diagnostics = await harperLintSource(deps(fakeClient()))(view);
@@ -71,7 +71,7 @@ describe('grammar checking never mutates shared content (except an accepted fix)
     });
     const ytext = ydoc.getText(COLLAB_YTEXT_KEY);
     view.dispatch({ changes: { from: 0, insert: 'The wrold turns.' } });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    forceParsing(view, view.state.doc.length, 5000);
     const before = ytext.toString();
 
     await harperLintSource(deps(fakeClient()))(view);

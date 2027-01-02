@@ -3,7 +3,7 @@
 /**
  * Live-view coverage for the tree-based delimited-block fold path of
  * `asciidocFold`. A real `EditorView` (jsdom) is required because
- * the headless `EditorState` runs the Lezer parser lazily — `ensureSyntaxTree`
+ * the headless `EditorState` runs the Lezer parser lazily — `forceParsing`
  * only yields a populated tree once a view drives the parse scheduler. With a
  * populated tree the fold service's `foldDelimitedAt` walk visits real block
  * nodes, exercising the node-spanning and node-before iteration branches.
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { buildParser } from '@lezer/generator';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, foldable, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, foldable, forceParsing } from '@codemirror/language';
 import { asciidocFold } from '@/lib/codemirror/asciidoc-fold';
 import { createTestBlockTokenizer, createTestBlockContext } from '../../helpers/asciidoc-test-tokenizer';
 import { workInOneGo } from '../../helpers/work-in-one-go';
@@ -36,7 +36,7 @@ function makeView(documentContent: string): EditorView {
     state: EditorState.create({ doc: documentContent, extensions: [langExtension, asciidocFold] }),
   });
   // Force the whole document to parse so the tree-walk has real block nodes.
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 
@@ -67,7 +67,7 @@ function makeChildBearingView(documentContent: string): EditorView {
   const view = new EditorView({
     state: EditorState.create({ doc: documentContent, extensions: [childBearingLang, asciidocFold] }),
   });
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 

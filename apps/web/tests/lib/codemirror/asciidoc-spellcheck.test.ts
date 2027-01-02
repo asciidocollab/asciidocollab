@@ -5,7 +5,7 @@ import path from 'node:path';
 import { buildParser } from '@lezer/generator';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, forceParsing } from '@codemirror/language';
 import type { Diagnostic } from '@codemirror/lint';
 import {
   tokenizeWords,
@@ -59,7 +59,7 @@ function makeView(documentText: string): EditorView {
     state: EditorState.create({ doc: documentText, extensions: [langExtension] }),
   });
   // Force a full parse so the tree-walk sees real block nodes (e.g. ListingBlock).
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 

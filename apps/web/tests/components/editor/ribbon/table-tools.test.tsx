@@ -1,6 +1,6 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { ensureSyntaxTree } from '@codemirror/language';
+import { forceParsing } from '@codemirror/language';
 import { tableTools, type TableTool } from '@/components/editor/ribbon/table-tools';
 import { tableContextField, tableSource, type TableContext } from '@/lib/codemirror/asciidoc-table-context';
 import { parseTable } from '@/lib/codemirror/asciidoc-table-operations';
@@ -28,7 +28,7 @@ function editor(doc: string, cursor: number): EditorView {
     state: EditorState.create({ doc, extensions: [asciidocTestLanguage, tableContextField] }),
     parent: document.body,
   });
-  ensureSyntaxTree(view.state, doc.length, 5000);
+  forceParsing(view, doc.length, 5000);
   view.dispatch({ selection: EditorSelection.cursor(cursor) });
   views.push(view);
   return view;

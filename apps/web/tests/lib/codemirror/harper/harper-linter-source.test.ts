@@ -5,7 +5,7 @@ import path from 'node:path';
 import { buildParser } from '@lezer/generator';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { LRLanguage, LanguageSupport, ensureSyntaxTree } from '@codemirror/language';
+import { LRLanguage, LanguageSupport, forceParsing } from '@codemirror/language';
 import { harperLintSource, buildGrammarDiagnostics } from '@/lib/codemirror/harper/harper-linter-source';
 import type { HarperWorkerClient, SegmentLints, SegmentInput } from '@/lib/codemirror/harper/harper-worker-client';
 import type { EngineLint } from '@/lib/codemirror/harper/harper-engine';
@@ -24,7 +24,7 @@ function makeView(documentText: string): EditorView {
   const view = new EditorView({
     state: EditorState.create({ doc: documentText, extensions: [langExtension] }),
   });
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 

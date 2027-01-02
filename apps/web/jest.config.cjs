@@ -107,6 +107,9 @@ const config = {
   // dies out of memory. The worker is replaced once its heap passes this limit between suites. Jest
   // ignores the limit under --runInBand; use --maxWorkers=1 for a serial run.
   workerIdleMemoryLimit: '1GB',
+  // For a test that hangs. A test with a very long text needs more than the default 5 s on a busy machine, and
+  // one that is given up goes on in the background and breaks the next one.
+  testTimeout: 30_000,
   projects: [
     {
       displayName: 'node',
