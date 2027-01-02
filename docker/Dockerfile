@@ -248,7 +248,10 @@ ENV NODE_ENV=production
 # (SMTP, breach checks).
 # tini runs as PID 1: it forwards signals to Node and reaps zombie processes.
 # The upgrade brings the security fixes that Alpine has released since the base image was built.
-RUN apk upgrade --no-cache && apk add --no-cache openssl ca-certificates tini libc6-compat
+# No service runs a package manager, so those of the base image go, and with them the vulnerabilities of their packages.
+RUN apk upgrade --no-cache && apk add --no-cache openssl ca-certificates tini libc6-compat \
+    && rm -r /usr/local/lib/node_modules /opt/yarn-* \
+    && cd /usr/local/bin && rm corepack npm npx pnpm pnpx yarn yarnpkg
 # Our own license, and the notices of the packages that have no license file. The
 # others keep theirs in node_modules.
 COPY LICENSE docker/THIRD-PARTY-NOTICES.txt /app/

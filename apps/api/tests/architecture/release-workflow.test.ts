@@ -434,12 +434,13 @@ describe('the scripts of a release', () => {
 
   describe('the scan of the images', () => {
     const busybox = { name: 'busybox', version: '1.38.0-r9', ecosystem: 'Alpine:v3.25' };
+    const fastify = { name: 'fastify', version: '5.8.0', ecosystem: 'npm' };
 
     /** A report on busybox with these advisories, each as its name, its score and the version with the fix. */
     function report(...advisories: [string, string, string?][]) {
       return {
         results: [{
-          packages: [{
+          packages: [{ package: fastify }, {
             package: busybox,
             vulnerabilities: advisories.map(([id, , fixed]) => ({
               id,
@@ -452,6 +453,11 @@ describe('the scripts of a release', () => {
           }],
         }],
       };
+    }
+
+    /** The report without advisories, as it is when the scanner could not read one kind of package. */
+    function reportWithout(missing: object) {
+      return { results: [{ packages: [busybox, fastify].filter((found) => found !== missing).map((found) => ({ package: found })) }] };
     }
 
     it('passes without advisories, and with ones below High, which it prints with their fix', () => {
@@ -495,8 +501,8 @@ describe('the scripts of a release', () => {
       expect(result.stdout).not.toContain('::warning::');
     });
 
-    it('fails when an image could not be scanned', () => {
-      for (const failed of [scan(report(), 127), scan({ results: [] }, 0), scan('', 0)]) {
+    it('fails when an image could not be scanned, or only its Alpine or its npm packages were', () => {
+      for (const failed of [scan(report(), 127), scan({ results: [] }, 0), scan('', 0), scan(reportWithout(fastify), 0), scan(reportWithout(busybox), 0)]) {
         expect(failed.status).toBe(1);
         expect(failed.stderr).toContain('scanner log\nThe scan of api failed.');
       }
