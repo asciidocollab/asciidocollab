@@ -57,8 +57,8 @@ export interface McpServerSettings {
   /** The instance upload limit, in bytes, for assistants as for people. */
   readonly maxUploadBytes: number;
   /**
-   * The edge proxy's addresses and CIDR ranges: the first `X-Forwarded-For` entry is believed from a peer
-   * connecting from one of them, and from nobody else. Empty: never believed.
+   * The addresses and CIDR ranges of the proxies in front: `X-Forwarded-For` is believed from a peer connecting
+   * from one of them, and from nobody else. Empty: never believed.
    */
   readonly trustedProxies: readonly string[];
   /**
@@ -436,10 +436,10 @@ export function createMcpHttpServer(settings: McpServerSettings, deps: { client:
 
   const addressOf = (request: IncomingMessage): string => {
     const peer = request.socket.remoteAddress;
-    const forwarded = request.headers['x-forwarded-for'];
-    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-    if (first !== undefined && first !== '' && isTrustedPeer(proxies, peer)) return first;
-    return peer ?? 'unknown';
+    if (!isTrustedPeer(proxies, peer)) return peer ?? 'unknown';
+    // Each proxy writes behind what it was sent, so only the entries of our own ones, at the end, can be believed.
+    const entries = [request.headers['x-forwarded-for'] ?? []].flat().join(',').split(',').map((entry) => entry.trim());
+    return entries.findLast((entry) => entry !== '' && !isTrustedPeer(proxies, entry)) ?? peer ?? 'unknown';
   };
 
   const closeSession = (session: Session): void => {

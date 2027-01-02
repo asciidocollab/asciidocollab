@@ -8,6 +8,8 @@ import { setupTestEnvironment } from './helpers/test-environment';
 
 const SITE = 'https://docs.example.com';
 const PROXY = '172.16.103.2';
+/** A request as the proxy passes it on. */
+const throughProxy = { remoteAddress: PROXY, headers: { origin: SITE, host: 'docs.example.com', 'x-forwarded-proto': 'https' } };
 const PERSON = { email: 'ana.keller@example.com', password: 'ValidP@ssw0rd123!' };
 
 /** What an installation has to set. The limits and the cookie are those of the files with the settings. */
@@ -48,6 +50,9 @@ describe('forwarded headers with the settings of production', () => {
     setupTestEnvironment();
     setEnvironment(INSTALLATION);
     testContext = await startTestContainer();
+    const server = await start(PROXY);
+    await server.inject({ method: 'POST', url: '/auth/register', ...throughProxy, payload: { ...PERSON, displayName: 'Ana Keller' } });
+    await server.close();
   });
 
   afterEach(async () => {
@@ -81,42 +86,22 @@ describe('forwarded headers with the settings of production', () => {
   it('a request through a proxy that is not named is answered, and not sent back to the address it came by', async () => {
     const server = await start();
 
-    const response = await server.inject({
-      method: 'POST',
-      url: '/auth/login',
-      remoteAddress: PROXY,
-      headers: { origin: SITE, host: 'docs.example.com', 'x-forwarded-proto': 'https' },
-      payload: { ...PERSON, password: 'wrong' },
-    });
+    const response = await server.inject({ method: 'POST', url: '/auth/login', ...throughProxy, payload: { ...PERSON, password: 'wrong' } });
 
     expect(response.statusCode).toBe(401);
   });
 
-  it('signing in through a proxy that is named sets the session cookie', async () => {
-    const server = await start(PROXY);
-    const throughProxy = { remoteAddress: PROXY, headers: { origin: SITE, 'x-forwarded-proto': 'https', 'x-forwarded-for': '198.51.100.9' } };
-    await server.inject({ method: 'POST', url: '/auth/register', ...throughProxy, payload: { ...PERSON, displayName: 'Ana Keller' } });
+  it.each([
+    ['goes on with each request when the proxy is named', PROXY, true],
+    ['ends with its first cookie when the proxy is not named', undefined, false],
+  ])('a session %s', async (_case, trustProxy, isRenewed) => {
+    const server = await start(trustProxy);
+    const signedIn = await server.inject({ method: 'POST', url: '/auth/login', ...throughProxy, payload: PERSON });
+    const [cookie] = signedIn.cookies;
 
-    const response = await server.inject({ method: 'POST', url: '/auth/login', ...throughProxy, payload: PERSON });
+    const next = await server.inject({ method: 'GET', url: '/auth/login', ...throughProxy, cookies: { sessionId: cookie.value } });
 
-    expect(response.statusCode).toBe(200);
-    expect(response.cookies).toEqual([expect.objectContaining({ name: 'sessionId', secure: true })]);
-  });
-
-  it('a session goes on with each request only when the proxy is named', async () => {
-    const throughProxy = { remoteAddress: PROXY, headers: { origin: SITE, 'x-forwarded-proto': 'https' } };
-    const renewed: boolean[] = [];
-    for (const trustProxy of [PROXY, undefined]) {
-      const server = await start(trustProxy);
-      const signedIn = await server.inject({ method: 'POST', url: '/auth/login', ...throughProxy, payload: PERSON });
-      const cookies = { sessionId: signedIn.cookies[0].value };
-
-      const next = await server.inject({ method: 'GET', url: '/auth/login', ...throughProxy, cookies });
-
-      renewed.push(next.cookies.some(({ name }) => name === 'sessionId'));
-      await server.close();
-    }
-
-    expect(renewed).toEqual([true, false]);
+    expect(cookie).toMatchObject({ name: 'sessionId', secure: true });
+    expect(next.cookies.some(({ name }) => name === 'sessionId')).toBe(isRenewed);
   });
 });

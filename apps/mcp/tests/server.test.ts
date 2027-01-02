@@ -1115,7 +1115,7 @@ describe('the MCP server over Streamable HTTP', () => {
 
   it('counts failed authentications by the forwarded address when it sits behind the edge proxy', async () => {
     await h.stop();
-    h = await startMcpHarness({ trustedProxies: ['127.0.0.0/8'], failedAuthentication: { max: 1, windowMs: 60_000 } });
+    h = await startMcpHarness({ trustedProxies: ['127.0.0.0/8', '10.0.0.2'], failedAuthentication: { max: 1, windowMs: 60_000 } });
     const statuses: number[] = [];
     for (const address of ['203.0.113.1', '203.0.113.1', '203.0.113.2']) {
       const response = await post(h, { authorization: 'Bearer wrong', 'x-forwarded-for': `${address}, 10.0.0.2` });
@@ -1123,6 +1123,18 @@ describe('the MCP server over Streamable HTTP', () => {
     }
 
     expect(statuses).toEqual([401, 429, 401]);
+  });
+
+  it('counts by the address that the proxy saw when the header held other ones already', async () => {
+    await h.stop();
+    h = await startMcpHarness({ trustedProxies: ['127.0.0.0/8'], failedAuthentication: { max: 1, windowMs: 60_000 } });
+    const statuses: number[] = [];
+    for (const sent of ['198.51.100.1', '198.51.100.2', '127.0.0.9']) {
+      const response = await post(h, { authorization: 'Bearer wrong', 'x-forwarded-for': `${sent}, 203.0.113.9` });
+      statuses.push(response.status);
+    }
+
+    expect(statuses).toEqual([401, 429, 429]);
   });
 
   it('believes X-Forwarded-For only from the edge proxy’s address, so a neighbour cannot pick the address it is counted under', async () => {
@@ -1155,7 +1167,7 @@ describe('the MCP server over Streamable HTTP', () => {
 
   it('passes the assistant address it counts failures under on with the exchange and every call, behind the edge proxy', async () => {
     await h.stop();
-    h = await startMcpHarness({ trustedProxies: ['127.0.0.1'] });
+    h = await startMcpHarness({ trustedProxies: ['127.0.0.1', '10.0.0.2'] });
     meRoute(h);
 
     const response = await post(h, { ...h.authHeaders(h.agent(GRANT)), 'x-forwarded-for': '203.0.113.5, 10.0.0.2' });
