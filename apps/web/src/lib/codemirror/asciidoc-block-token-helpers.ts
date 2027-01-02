@@ -767,34 +767,41 @@ function lineAbove(input: PeekInput, offset: number): number {
   return at;
 }
 
-/** Whether the line at the cursor is text of a paragraph: no break, title, marker or empty cell. */
+/** The line above with text of its own, past conditional directives and comments, which are gone before any block is read. */
+function aboveDirectives(input: PeekInput): { line: PeekInput; isPastCondition: boolean } | null {
+  let at = 0;
+  let isPastCondition = false;
+  while (input.peek(at - 1) === NEWLINE) {
+    at = lineAbove(input, at);
+    const text = lineAt(input, at);
+    const isConditional = CONDITIONAL_LINE_RE.test(text);
+    if (!isConditional && !COMMENT_LINE_RE.test(text)) return { line: { peek: (offset) => input.peek(at + offset) }, isPastCondition };
+    isPastCondition ||= isConditional;
+  }
+  return null;
+}
+
+/** Whether the line at the cursor is text of a paragraph: no title, marker or empty cell, and a break only below such text. */
 function isParagraphLine(input: PeekInput): boolean {
-  if (isBreakLine(input, APOSTROPHE, 3) || isBreakLine(input, LANGLE, 3) || isMarkdownBreakLine(input)) return false;
-  if (EMPTY_CELL_RE.test(lineAt(input, 0)) || !continuesInline(input, 0) || !lineWraps(input)) return false;
-  if (input.peek(-1) === -1) return true;
-  const above = lineAbove(input, 0);
-  return setextTitleLevel({ peek: (offset) => input.peek(above + offset) }) === null;
+  const offset = input.peek(-1) === -1 ? 0 : lineAbove(input, 0);
+  if (offset < 0 && setextTitleLevel({ peek: (at) => input.peek(offset + at) }) !== null) return false;
+  if (isBreakLine(input, APOSTROPHE, 3) || isBreakLine(input, LANGLE, 3) || isMarkdownBreakLine(input)) {
+    const above = aboveDirectives(input);
+    return above !== null && isParagraphLine(above.line);
+  }
+  return !EMPTY_CELL_RE.test(lineAt(input, 0)) && continuesInline(input, 0) && lineWraps(input);
 }
 
 /**
  * Whether the text of a paragraph stands above the line at the cursor with conditional directives alone in between, or
- * comments as well. They are gone before any block is read, so the line goes on with that text.
+ * comments as well. The line then goes on with that text.
  *
  * @param input - The look-ahead view over the input, at a line start.
  * @returns `true` when the line is a further one of a paragraph.
  */
 export function isTextPastDirective(input: PeekInput): boolean {
-  let at = 0;
-  let isPast = false;
-  for (;;) {
-    if (input.peek(at - 1) !== NEWLINE) return false;
-    at = lineAbove(input, at);
-    const line = lineAt(input, at);
-    const isConditional = CONDITIONAL_LINE_RE.test(line);
-    if (!isConditional && !COMMENT_LINE_RE.test(line)) break;
-    isPast ||= isConditional;
-  }
-  return isPast && isParagraphLine({ peek: (offset) => input.peek(at + offset) });
+  const above = aboveDirectives(input);
+  return above !== null && above.isPastCondition && isParagraphLine(above.line);
 }
 
 /** An attribute entry, `:name: value` or either way to unset one. */

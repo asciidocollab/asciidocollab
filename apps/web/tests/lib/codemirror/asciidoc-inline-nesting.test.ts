@@ -114,6 +114,11 @@ describe('a line that starts with several stars', () => {
     ['a paragraph with a condition in it', 'text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
     ['a paragraph with a comment and a condition in it', 'text\n// note\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
     ['a cell with text and a condition in it', '|===\na|text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n|===\n'],
+    ['a paragraph with three quotes in it', "text\n'''\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with two breaks in it', "text\n'''\n<<<\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with a comment and a break in it', "text\n// note\n'''\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with a break in a condition', "text\nifdef::x[]\n'''\nendif::[]\n** a ** b\n"],
+    ['a paragraph with a Markdown break in it', 'text\n* * *\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
     ['a paragraph with two conditions in it', 'text\nifdef::asciidoctor[]\nifndef::x[]\n** a ** b\nendif::[]\nendif::[]\n'],
   ])('is no item in %s', (_what, source) => {
     expect(nodesAt(source, ' a ')).toContain('Bold');
