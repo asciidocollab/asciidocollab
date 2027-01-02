@@ -7,7 +7,7 @@
 # Makes in <folder>:
 #   images/        an OCI layout, where each image has its own name as its tag
 #   digests.json   the digest of each image
-#   files/         the archive, its checksum, and the source of the GPL dictionaries
+#   files/         the archive and its checksum
 #   notes.md       the text of the release
 #
 # Publishing copies the layout unchanged, so the digests are those of the published images, and the archive can name
@@ -44,5 +44,4 @@ done
 (IFS=,; echo "{${digests[*]}}") > "$OUT/digests.json"
 
 node scripts/release/build-bundle.mjs --version "$VERSION" --digests "$OUT/digests.json" --out "$OUT/files"
-node scripts/release/dictionary-sources.mjs --out "$OUT/files"
 node scripts/release/release-notes.mjs --tag "$TAG" --out "$OUT/notes.md"

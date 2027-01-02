@@ -315,12 +315,11 @@ describe('the scripts of a release', () => {
 
   beforeEach(() => {
     work = mkdtempSync(path.join(tmpdir(), 'release-scripts-test-'));
-    for (const folder of ['bin', 'docker', 'scripts/release', 'apps/web/scripts/lib', 'apps/api', 'packages/domain']) {
+    for (const folder of ['bin', 'docker', 'scripts/release', 'apps/web', 'apps/api', 'packages/domain']) {
       mkdirSync(path.join(work, folder), { recursive: true });
     }
-    for (const file of ['scripts/release/release-notes.mjs', 'scripts/release/dictionary-sources.mjs']) {
-      writeFileSync(path.join(work, file), readFileSync(path.join(REPO, file)));
-    }
+    const script = 'scripts/release/release-notes.mjs';
+    writeFileSync(path.join(work, script), readFileSync(path.join(REPO, script)));
     writeFileSync(path.join(work, 'docker/README.md'), 'version=1.2.3\n');
     for (const folder of ['apps/web', 'apps/api', 'packages/domain']) {
       writeFileSync(path.join(work, folder, 'package.json'), '{"version": "1.2.3"}');
@@ -336,19 +335,6 @@ describe('the scripts of a release', () => {
     const out = path.join(work, 'notes.md');
     const result = spawnSync('node', [path.join(work, 'scripts/release/release-notes.mjs'), '--tag', tag, '--out', out], { encoding: 'utf8' });
     return { ...result, text: result.status === 0 ? readFileSync(out, 'utf8') : '' };
-  }
-
-  function download(sha256: string) {
-    const record = { language: 'German', copy: { file: 'de.tar', url: 'https://example.invalid/de.tar', sha256 } };
-    writeFileSync(
-      path.join(work, 'apps/web/scripts/lib/dictionary-notices.mjs'),
-      `export const DICTIONARIES = ${JSON.stringify([{ language: 'Turkish' }, record])};`,
-    );
-    writeFileSync(path.join(work, 'bin/curl'), '#!/usr/bin/env bash\nwhile [ "$1" != -o ]; do shift; done; printf source > "$2"\n', { mode: 0o755 });
-    return spawnSync('node', [path.join(work, 'scripts/release/dictionary-sources.mjs'), '--out', path.join(work, 'out')], {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${path.join(work, 'bin')}:${process.env.PATH}` },
-    });
   }
 
   const cleanLockfile = { results: [{ packages: [{ package: { name: 'yjs', version: '1.0.0', ecosystem: 'npm' } }, { package: { name: 'prawn', version: '1.0.0', ecosystem: 'RubyGems' } }] }] };
@@ -409,26 +395,6 @@ describe('the scripts of a release', () => {
       }
       expect(notes('v1.2.4', '## 1.2.4\n').stderr).toContain('has version 1.2.3, but the release is v1.2.4');
       expect(notes('v1.2.3', '## 1.2.2\n').stderr).toContain('no section for 1.2.3');
-    });
-  });
-
-  describe('the dictionary sources', () => {
-    it('are downloaded when they are what was checked', () => {
-      const result = download('41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d');
-      expect(result.stderr).toBe('');
-      expect(readFileSync(path.join(work, 'out/de.tar'), 'utf8')).toBe('source');
-    });
-
-    it('stop the release when one changed', () => {
-      const result = download('0'.repeat(64));
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain('The source of the German dictionary');
-    });
-
-    it('exist for every dictionary that is used under the GPL', () => {
-      const records = spawnSync('node', ['-e', `import('${path.join(REPO, 'apps/web/scripts/lib/dictionary-notices.mjs')}').then(({ DICTIONARIES }) =>
-        console.log(JSON.stringify(DICTIONARIES.filter(({ use }) => use.startsWith('GNU')).map(({ code, copy }) => [code, copy?.sha256.length]))))`], { encoding: 'utf8' });
-      expect(JSON.parse(records.stdout)).toEqual([['de', 64], ['it', 64], ['uk', 64]]);
     });
   });
 

@@ -78,7 +78,5 @@ sha256sum --check "asciidocollab-$version.tar.gz.sha256"
 \`\`\`
 
 Then follow the guide to [install](${guide}#2-deploy) it or to [upgrade](${guide}#upgrading) to it.
-
-The files whose names start with \`dictionary-\` are the source of the German, Italian and Ukrainian spelling dictionaries, which are under the GNU General Public License. You do not need them to run AsciiDoCollab.
 `,
 );

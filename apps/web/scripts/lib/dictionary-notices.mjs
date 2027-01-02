@@ -18,8 +18,6 @@
  * @property {string} use - The license these copies are distributed under.
  * @property {readonly string[]} texts - License texts in `third-party/dictionaries` that it needs.
  * @property {string} source - Where the source can be downloaded.
- * @property {{ file: string, url: string, sha256: string }} [copy] - The source as one file. Every release has a copy
- *   of it, because the GPL asks for the source from whoever hands out the dictionary.
  */
 
 /** @type {readonly DictionaryRecord[]} */
@@ -69,11 +67,6 @@ export const DICTIONARIES = [
     texts: ['GPL-2.0', 'GPL-3.0'],
     // The word list is generated from this archive with `make hunspell-all`.
     source: 'https://www.j3e.de/ispell/igerman98/dict/igerman98-20161207.tar.bz2',
-    copy: {
-      file: 'dictionary-de-igerman98-20161207.tar.bz2',
-      url: 'https://www.j3e.de/ispell/igerman98/dict/igerman98-20161207.tar.bz2',
-      sha256: '17296f03c5fea62d76ecc530ebe80f6adc430278f58d472dc1842d71612960a8',
-    },
   },
   {
     code: 'it',
@@ -83,11 +76,6 @@ export const DICTIONARIES = [
     use: 'GNU General Public License, version 3',
     texts: ['GPL-3.0'],
     source: 'https://sourceforge.net/projects/aoo-extensions/files/1204/14/dict-it.oxt/download',
-    copy: {
-      file: 'dictionary-it-dict-it-14.oxt',
-      url: 'https://sourceforge.net/projects/aoo-extensions/files/1204/14/dict-it.oxt/download',
-      sha256: '74d24b4c11709111053860d825286c4f11436d5265756f6882a62170ec771941',
-    },
   },
   {
     code: 'uk',
@@ -98,11 +86,6 @@ export const DICTIONARIES = [
     texts: ['GPL-3.0'],
     // The word list is generated from this version of the project.
     source: 'https://github.com/brown-uk/dict_uk/tree/v6.1.0',
-    copy: {
-      file: 'dictionary-uk-dict_uk-6.1.0.tar.gz',
-      url: 'https://github.com/brown-uk/dict_uk/archive/refs/tags/v6.1.0.tar.gz',
-      sha256: 'd58223b3a6e0febb0b7b506a3f09447e72800b6a998ca99874719af22deba33c',
-    },
   },
   {
     code: 'pl',
