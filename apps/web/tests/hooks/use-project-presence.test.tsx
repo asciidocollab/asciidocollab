@@ -437,6 +437,15 @@ describe('useProjectPresence in a project that ends for its person', () => {
     expect(onProjectEnd).not.toHaveBeenCalled();
   });
 
+  test('leaves a connection that was let in meanwhile alone', async () => {
+    mockGetProject.mockResolvedValue({ data: {} });
+    const { receive, askAgain } = join();
+    await receive('authenticationFailed', REFUSED);
+    await receive('authenticated', { scope: 'readonly' });
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).not.toHaveBeenCalled();
+  });
+
   test('goes on asking after a refusal for a passing reason while the project goes on', async () => {
     mockGetProject.mockResolvedValue({ data: {} });
     const onProjectEnd = jest.fn();

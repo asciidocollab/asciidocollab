@@ -59,7 +59,7 @@ export interface PresenceAwareness extends MovableAwareness {
 }
 
 /** The provider events the presence hook listens to, those of its awareness id among them. */
-type PresenceEvent = AwarenessIdEvent | 'authenticationFailed';
+type PresenceEvent = AwarenessIdEvent | 'authenticationFailed' | 'authenticated';
 
 /** The subset of the provider the presence hook needs. */
 export interface PresenceProvider extends AwarenessIdEvents {
@@ -257,13 +257,16 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
         onProjectEndReference.current?.(end);
       });
     };
+    const handleLetIn = (): void => clearTimeout(askAgainTimer);
     provider.on('close', handleClose);
     provider.on('authenticationFailed', handleRefused);
+    provider.on('authenticated', handleLetIn);
     return () => {
       hasLeft = true;
       clearTimeout(askAgainTimer);
       provider.off('close', handleClose);
       provider.off('authenticationFailed', handleRefused);
+      provider.off('authenticated', handleLetIn);
       stopKeepingId();
       awareness.off('change', update);
       awareness.setLocalState(null);
