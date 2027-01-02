@@ -1709,6 +1709,21 @@ describe('useAsciidocPreview — opening a different file', () => {
     expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
   });
 
+  it('draws the page at once when the files arrive before its first render was sent', () => {
+    let files: Record<string, string> = {};
+    const { rerender } = renderHook(
+      ({ filesVersion }: { filesVersion: number }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine: null, openFileId: 'first.adoc', getFiles: () => files, filesVersion }),
+      { initialProps: { filesVersion: 0 } },
+    );
+    expect(lastWorker().postMessage).not.toHaveBeenCalled();
+
+    files = switchedProjectFiles();
+    act(() => rerender({ filesVersion: 1 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
+    expect(lastWorker().postMessage.mock.calls[0][0].files).toEqual(files);
+  });
+
   it('leaves the scroll position alone while the same file is edited', () => {
     const { result, rerender } = previewingFirstFile();
     const scrollOffset = trackScrollOffset(result.current.previewRef, 640);

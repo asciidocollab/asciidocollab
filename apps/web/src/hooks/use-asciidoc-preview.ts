@@ -220,8 +220,8 @@ export function useAsciidocPreview({
   const requestedFileReference = useRef<string | undefined>(undefined);
   const filesVersionReference = useRef(filesVersion);
   filesVersionReference.current = filesVersion;
-  /** Whether that render was asked for before the files of the project were there, so that it lacks its includes. */
-  const isWithoutFilesReference = useRef(false);
+  /** Whether the files of the project were not there yet at that render, or at the start, so that the page lacks its includes. */
+  const isWithoutFilesReference = useRef(filesVersion === 0);
 
   // Held in a ref so the debounced render always posts the current base path without
   // re-running the debounce effects when it changes (it is stable per editor session).
