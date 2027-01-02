@@ -14,7 +14,8 @@ The first release. AsciiDoCollab is a web editor for your own server, where a te
   editor completes images, includes and cross-references, and renames a section ID, an attribute or a file across the
   project. It checks spelling in nine languages and grammar in English.
 - **Work together** in the same file, and see each other's cursors. Everyone is a Viewer, an Editor or an Owner of a
-  project.
+  project. A changed role or a removed member takes effect at once in the documents that person has open, without a
+  reload.
 - **Review** with comments, suggested changes and tasks on a passage.
 - **Export** to PDF or HTML in the browser, and change the look of the PDF with a theme editor.
 - **Use Git** with GitHub, GitLab, Bitbucket Cloud and Bitbucket Data Center: commit, pull, push, switch branches and

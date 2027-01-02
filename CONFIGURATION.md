@@ -86,9 +86,12 @@ The web client connects directly to the collaboration WebSocket server.
 | `NEXT_PUBLIC_COLLAB_URL`                        | WebSocket URL of the collab server, set at build time ([Public address](#public-address)) |
 | `ASCIIDOCOLLAB_COLLAB_ALLOWED_ORIGINS`          | Comma-separated Origins that may connect (default: `ASCIIDOCOLLAB_API_FRONTEND_URL` only) |
 | `ASCIIDOCOLLAB_COLLAB_MAX_PAYLOAD_BYTES`        | Maximum size of a single inbound collaboration message                                    |
-| `ASCIIDOCOLLAB_COLLAB_MAX_CONNECTIONS_PER_USER` | Concurrent WebSocket connections allowed per user                                         |
+| `ASCIIDOCOLLAB_COLLAB_MAX_CONNECTIONS_PER_USER` | Concurrent WebSocket connections allowed per user, counted as described below             |
 | `ASCIIDOCOLLAB_COLLAB_MAX_ROOMS_PER_USER`       | Distinct documents a user may have open at once                                           |
 | `ASCIIDOCOLLAB_COLLAB_CONNECT_RATE_PER_MIN`     | New connections accepted per user per minute                                              |
+
+Each user may have that many connections for documents, and as many again for presence, which shows who is in a
+project. Each open tab of a project uses one of those.
 
 Two constraints that are easy to miss:
 
@@ -1275,6 +1278,11 @@ Times are in milliseconds. With Docker, `docker/.env` passes on only the last tw
 | `ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_TOKEN_EXPIRY` | `3600000`  | How long a reset link works (1 hour)                           |
 | `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` | `3`        | Attempts to register from one address in an hour               |
 | `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`         | `20971520` | Largest file (20 MiB). A lower one saved in the app wins       |
+
+A document that is open stays open when the sign-in runs out from lack of use, as long as the connection to the server
+lasts. It becomes read-only when the page has to connect again, for example after the computer slept. It also does when
+the person signs out in that browser, changes the password in another browser, or resets it. Editing returns after they
+sign in again.
 
 When somebody registers, accepts an invitation or changes their password, the API asks `api.pwnedpasswords.com` whether
 the password is known from a breach. It sends the first five characters of the password's hash, never the password.
