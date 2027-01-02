@@ -37,6 +37,7 @@
   --teal: #136f7b;
   --teal-deep: #0b4e57;
   --source: #eef4f5;
+  --option: #8a4b0f;
 
   /* Type scale: a 1.25 ratio from a 1.125rem body */
   --step--1: 0.9rem;
@@ -69,6 +70,7 @@
     --teal: #6cc6d1;
     --teal-deep: #a3e3ea;
     --source: #18262a;
+    --option: #e5b07a;
   }
 }
 
@@ -126,6 +128,9 @@ code { font-size: 0.86em; }
   overflow-x: auto; line-height: 1.55; font-size: 0.92rem;
 }
 .listingblock pre code { font-size: inherit; }
+.sh-command { color: var(--teal); font-weight: 600; }
+.sh-setting { color: var(--teal); }
+.sh-option { color: var(--option); }
 
 .videoblock { margin: 2.2rem 0; }
 .videoblock video {
