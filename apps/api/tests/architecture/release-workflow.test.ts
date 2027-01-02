@@ -328,12 +328,13 @@ describe('the scripts of a release', () => {
 
   beforeEach(() => {
     work = mkdtempSync(path.join(tmpdir(), 'release-scripts-test-'));
-    for (const folder of ['bin', 'scripts/release', 'apps/web/scripts/lib', 'apps/api', 'packages/domain']) {
+    for (const folder of ['bin', 'docker', 'scripts/release', 'apps/web/scripts/lib', 'apps/api', 'packages/domain']) {
       mkdirSync(path.join(work, folder), { recursive: true });
     }
     for (const file of ['scripts/release/release-notes.mjs', 'scripts/release/dictionary-sources.mjs']) {
       writeFileSync(path.join(work, file), readFileSync(path.join(REPO, file)));
     }
+    writeFileSync(path.join(work, 'docker/README.md'), 'version=1.2.3\n');
     for (const folder of ['apps/web', 'apps/api', 'packages/domain']) {
       writeFileSync(path.join(work, folder, 'package.json'), '{"version": "1.2.3"}');
     }
@@ -383,7 +384,7 @@ describe('the scripts of a release', () => {
         'A line that goes on. See [it](https://github.com/asciidocollab/asciidocollab/blob/v1.2.3/docker/README.md#x).\n\n' +
           '- One [a](https://a.example/) more\n- Two\n\n### More\nText\n\n## Install or upgrade\n',
       );
-      expect(text).toContain('`asciidocollab-1.2.3.tar.gz`');
+      expect(text).toContain('\nversion=1.2.3\n');
       expect(text).not.toMatch(/Later|Older|candidate/);
     });
 
@@ -395,7 +396,13 @@ describe('the scripts of a release', () => {
     it('are refused while the changelog says the version is not released, except for a candidate', () => {
       const changelog = '## 1.2.3 (not released yet)\n\nText.\n';
       expect(notes('v1.2.3', changelog).stderr).toContain('still says that 1.2.3 is not released yet');
+      expect(notes('v1.2.3-rc.1', changelog).text).toContain('\nversion=1.2.3-rc.1\n');
       expect(notes('v1.2.3-rc.1', changelog).text).toMatch(/^A candidate for 1\.2\.3.*\n\nText\.\n/);
+    });
+
+    it('are refused while the guide installs another version', () => {
+      writeFileSync(path.join(work, 'docker/README.md'), 'version=1.2.2\n');
+      expect(notes('v1.2.3', '## 1.2.3\n').stderr).toContain('docker/README.md tells people to install version=1.2.2');
     });
 
     it('are refused for a tag that is no version, another version, or one without changes', () => {
@@ -455,13 +462,21 @@ describe('the scripts of a release', () => {
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('6.9\tbusybox\t1.38.0-r9\tCVE-1\tfixed in 1.38.0-r12\n');
       expect(result.stdout).toContain('?\tbusybox\t1.38.0-r9\tCVE-2\tno fix yet\n');
+      expect(result.stdout).toContain('::warning::The images have 2 known vulnerabilities without a rating');
     });
 
     it('fails on one rated High or worse, after scanning every image', () => {
       const result = scan(report(['CVE-1', '10.0'], ['CVE-2', '7.0'], ['CVE-3', '6.9']), 1);
       expect(result.status).toBe(1);
       expect(result.stdout).toContain('── web');
-      expect(result.stderr).toContain('Rated High or worse: 4.');
+      expect(result.stderr).toContain('malware: 4.');
+    });
+
+    it('fails on malware, which has no rating', () => {
+      const result = scan(report(['MAL-2027-1', '']), 1);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('malware: 2.');
+      expect(result.stdout).not.toContain('::warning::');
     });
 
     it('fails when an image could not be scanned', () => {

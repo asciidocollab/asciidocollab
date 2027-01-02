@@ -3,7 +3,8 @@
 #
 #   scripts/release/scan-images.sh <OCI layout> <image>...
 #
-# Fails on one rated High or worse (CVSS 7.0), as the security scan of the repository does, and prints the rest.
+# Fails on one rated High or worse (CVSS 7.0), as the security scan of the repository does, and on a package that is
+# known malware. It prints the rest, and gives a warning on the page of the run for those that nobody rated.
 # osv-scanner.toml beside this script holds the ones that are let pass, with the reason.
 set -euo pipefail
 
@@ -15,7 +16,8 @@ for tool in skopeo osv-scanner jq; do command -v "$tool" >/dev/null || { echo "$
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-high=0
+stopping=0
+unrated=0
 
 for image in "$@"; do
   echo "── $image"
@@ -36,14 +38,18 @@ for image in "$@"; do
     [.results[].packages[] | .package as $package | (.vulnerabilities // []) as $all | .groups[]?
       | .ids as $ids
       | [$all[] | select(.id | IN($ids[])) | .affected[] | select(.package.name == $package.name and .package.ecosystem == $package.ecosystem) | .ranges[]?.events[]?.fixed // empty] as $fixed
-      | [(.max_severity | if . == null or . == "" then "?" else . end), $package.name, $package.version, .ids[0],
+      | [(.max_severity | tonumber? // "?"), $package.name, $package.version, .ids[0],
          if $fixed == [] then "no fix yet" else "fixed in " + ($fixed | unique | join(", ")) end]]
-    | unique | sort_by(.[0] | tonumber? // 11) | reverse | .[] | @tsv' "$work/report.json" | tee "$work/found"
-  high=$((high + $(awk -F '\t' '$1 ~ /^[0-9.]+$/ && $1 >= 7' "$work/found" | wc -l)))
+    | unique | sort_by(.[0] | if . == "?" then 11 else . end) | reverse | .[] | @tsv' "$work/report.json" | tee "$work/found"
+  stopping=$((stopping + $(awk -F '\t' '($1 != "?" && $1 >= 7) || $4 ~ /^MAL-/' "$work/found" | wc -l)))
+  unrated=$((unrated + $(awk -F '\t' '$1 == "?" && $4 !~ /^MAL-/' "$work/found" | wc -l)))
 done
 
-if [ "$high" -gt 0 ]; then
-  echo "Rated High or worse: $high. Update what they name, and release the next version." >&2
+if [ "$unrated" -gt 0 ]; then
+  echo "::warning::The images have $unrated known vulnerabilities without a rating. Read the list in the log of the scan before you approve the release."
+fi
+if [ "$stopping" -gt 0 ]; then
+  echo "Rated High or worse, or malware: $stopping. Update what they name, then start the release again." >&2
   exit 1
 fi
-echo "No image has a known vulnerability that is rated High or worse."
+echo "No image has malware or a vulnerability that is known and rated High or worse."

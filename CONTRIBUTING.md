@@ -68,8 +68,9 @@ it takes a while.
 
 A maintainer does this. You do not make a tag: the workflow makes it at the end, when everything worked.
 
-1. Merge a pull request that sets the new version in every `package.json` of `apps/` and `packages/`, and gives the
-   version its section in [CHANGELOG.md](CHANGELOG.md), without "(not released yet)". Wait until CI passed on `main`.
+1. Merge a pull request that sets the new version in every `package.json` of `apps/` and `packages/` and in the install
+   commands of [docker/README.md](docker/README.md#2-deploy), and gives it a section in [CHANGELOG.md](CHANGELOG.md),
+   without "(not released yet)". Wait until CI passed on `main`.
 2. On GitHub, open *Actions*, *Release*, *Run workflow*, and choose `release`. Choose `candidate` for a version to try
    out first, such as `0.9.1-rc.1`. Its section may still say "(not released yet)", and `latest` does not move to it.
 3. The [workflow](.github/workflows/release.yml) checks the version, builds the images, tests and scans them. That

@@ -33,6 +33,9 @@ for (const group of ['apps', 'packages']) {
   }
 }
 
+const installed = /^version=(.+)$/m.exec(readFileSync(join(ROOT, 'docker/README.md'), 'utf8'))?.[1];
+if (installed !== version) refuse(`docker/README.md tells people to install version=${installed}, not ${version}.`);
+
 const sections = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').split(/^## /m).slice(1);
 const section = sections.find((text) => text.split(/\s/, 1)[0] === version);
 if (section === undefined) refuse(`CHANGELOG.md has no section for ${version}.`);
@@ -65,7 +68,16 @@ writeFileSync(
 
 ## Install or upgrade
 
-Download \`asciidocollab-${values.tag.slice(1)}.tar.gz\`, then follow the guide to [install](${guide}#2-deploy) or to [upgrade](${guide}#upgrading).
+Download this version and check it:
+
+\`\`\`bash
+version=${values.tag.slice(1)}
+curl -fLO "${REPOSITORY}/releases/download/v$version/asciidocollab-$version.tar.gz"
+curl -fLO "${REPOSITORY}/releases/download/v$version/asciidocollab-$version.tar.gz.sha256"
+sha256sum --check "asciidocollab-$version.tar.gz.sha256"
+\`\`\`
+
+Then follow the guide to [install](${guide}#2-deploy) it or to [upgrade](${guide}#upgrading) to it.
 
 The files whose names start with \`dictionary-\` are the source of the German, Italian and Ukrainian spelling dictionaries, which are under the GNU General Public License. You do not need them to run AsciiDoCollab.
 `,
