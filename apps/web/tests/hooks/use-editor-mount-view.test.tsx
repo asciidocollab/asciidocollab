@@ -8,6 +8,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { useEditorMount } from '@/hooks/use-editor-mount';
 import { collabExtensions } from '@/components/editor/editor-collab-extensions';
+import { toggleInlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 import { answerSuggestionCommand } from '@/lib/codemirror/suggestion-bar';
 import { indexOf } from '../lib/codemirror/helpers/index-of';
 import { projectOf } from '../lib/codemirror/helpers/project-of';
@@ -684,6 +685,21 @@ describe('useEditorMount collab path', () => {
       changes: { from: 0, insert: 'H' }, selection: { anchor: 1 }, userEvent: 'input.type',
     }));
     expect(rendered.getView().state.selection.main.head).toBe(1);
+
+    rendered.unmount();
+    awareness.destroy();
+    doc.destroy();
+  });
+
+  test('leaves the cursor between the marks that Bold writes into an empty file', async () => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const rendered = mount(collabOptions(doc, awareness, { initialLine: 1 }));
+
+    await act(async () => { toggleInlineFormat('bold')(rendered.getView()); });
+    const { doc: text, selection } = rendered.getView().state;
+    expect(text.toString()).toBe('*bold*');
+    expect(text.sliceString(selection.main.from, selection.main.to)).toBe('bold');
 
     rendered.unmount();
     awareness.destroy();

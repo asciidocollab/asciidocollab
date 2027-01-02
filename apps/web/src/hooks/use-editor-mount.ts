@@ -470,14 +470,14 @@ export function useEditorMount({
         onDocChange(update.state.doc.toString());
         // Collab path: the editor mounts empty and is populated by Yjs sync, so the line to open at
         // is shown when content FIRST arrives (not merely on `synced`, which can precede the
-        // populating transaction), clamped to the populated document. Text typed into an empty file is
-        // not an arrival: the cursor stays behind it.
+        // populating transaction), clamped to the populated document. Text written here into an
+        // empty file is not an arrival: it says itself where the cursor goes.
         // Scheduled to a microtask to avoid dispatching while an update is in progress.
         if (collabActive && !collabTextArrivedReference.current && update.state.doc.length > 0) {
           collabTextArrivedReference.current = true;
-          const isTyped = update.transactions.some((transaction) => transaction.isUserEvent('input'));
+          const isWrittenHere = update.transactions.some((transaction) => transaction.selection !== undefined);
           const openingLine = openingLineReference.current;
-          if (!isTyped && openingLine !== undefined) {
+          if (!isWrittenHere && openingLine !== undefined) {
             queueMicrotask(() => {
               const view = viewReference.current;
               if (!view) return;
