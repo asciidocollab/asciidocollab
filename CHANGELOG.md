@@ -70,6 +70,8 @@ loading. In an empty file that was opened before, the first letter you type no l
 write after "Bold" stands between its marks.
 A search result in a theme opens the theme's text at that line; it opened the theme at the top. While the next file is
 loading, the preview keeps showing the last one instead of an empty page.
+The window that asks before a folder is deleted says how many files and folders go with it, and the number follows the
+folder while the window is open. The window that asks before a member is removed from a project names the person.
 
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.

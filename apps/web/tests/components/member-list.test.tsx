@@ -193,7 +193,8 @@ describe('MemberList', () => {
     fireEvent.click(within(rowFor('Alice')).getByRole('button', { name: /remove/i }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Remove member')).toBeInTheDocument();
+    expect(within(dialog).getByText('Remove Alice?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Are you sure you want to remove Alice from this project?')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: /^remove$/i }));
 
     await waitFor(() => expect(mockRemove).toHaveBeenCalledWith('p1', 'u1'));

@@ -3,7 +3,7 @@ import { FileTreeActions } from '@/components/file-tree/file-tree-actions';
 
 // The real menu, not a stand-in: who gets the focus when it closes is the point.
 
-const properties = { projectId: 'proj-1', fileNodeId: 'root', parentId: '', nodeType: 'folder' as const, nodeName: 'root', hasChildren: true, canCreate: false, isRoot: true, onUpdate: jest.fn(), onError: jest.fn() };
+const properties = { projectId: 'proj-1', fileNodeId: 'root', parentId: '', nodeType: 'folder' as const, nodeName: 'root', contents: [], canCreate: false, isRoot: true, onUpdate: jest.fn(), onError: jest.fn() };
 
 /** Opens the menu and chooses an entry by its text. */
 async function choose(entry: RegExp) {

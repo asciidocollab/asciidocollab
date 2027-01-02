@@ -129,7 +129,7 @@ test.describe('File management', () => {
     await page.getByRole('menuitem', { name: /Delete/i }).click();
     const folderDeleteDialog = page.locator('[role="dialog"]');
     await expect(folderDeleteDialog).toBeVisible();
-    await expect(folderDeleteDialog.getByText(/also delete all files inside/i)).toBeVisible();
+    await expect(folderDeleteDialog.getByText('This also deletes 1 file, for everyone in this project.')).toBeVisible();
     await folderDeleteDialog.getByRole('button', { name: /delete/i }).click();
     await expect(page.getByTestId('tree-node-docs')).not.toBeVisible({ timeout: 10_000 });
   });
@@ -266,7 +266,7 @@ test.describe('File management', () => {
 
     const confirmDialog = page.locator('[role="dialog"]');
     await expect(confirmDialog).toBeVisible();
-    await expect(confirmDialog.getByText(/also delete all files inside/i)).toBeVisible();
+    await expect(confirmDialog.getByText('This also deletes 1 file, for everyone in this project.')).toBeVisible();
     await confirmDialog.getByRole('button', { name: /delete/i }).click();
     await expect(page.getByTestId('tree-node-folder-with-files')).not.toBeVisible({ timeout: 10_000 });
   });

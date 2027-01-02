@@ -87,6 +87,21 @@ function lastingFocus(focused: Element | null): Element | null {
 }
 
 /**
+ * Reads out the risk when it changes while the dialog is open, such as a number in it. It is empty until then, as the
+ * description reads the risk out when the dialog opens.
+ */
+function ChangedRisk({ risk }: { risk: string }) {
+  const [atOpening] = React.useState(risk);
+  const [hasChanged, setHasChanged] = React.useState(false);
+  if (risk !== atOpening && !hasChanged) setHasChanged(true);
+  return (
+    <p className="sr-only" aria-live="polite" aria-atomic="true">
+      {hasChanged && risk}
+    </p>
+  );
+}
+
+/**
  * The shell of every dialog: icon and title, description, a body that scrolls inside the window, the
  * dialog's one error, and buttons that never leave the screen.
  *
@@ -188,6 +203,7 @@ export function AppDialog(properties: AppDialogProperties) {
                 )}
               </div>
             </Dialog.Description>
+            {risk !== undefined && <ChangedRisk risk={risk} />}
           </div>
           {onSubmit ? (
             <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
