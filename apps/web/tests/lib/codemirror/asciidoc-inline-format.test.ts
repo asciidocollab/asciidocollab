@@ -388,3 +388,24 @@ test.each([
   undo({ state: after, dispatch: (transaction) => { after = transaction.state; } });
   expect(after.doc.toString()).toBe(state.doc.toString());
 });
+
+describe('a second press takes away what the first one wrote', () => {
+  test.each([
+    ['monospace', 'in a cell that starts with a dot', '|===\n|‸.gitignore‸ |Ignored files\n|===', '|===\n|`.gitignore` |Ignored files\n|==='],
+    ['bold', 'on a further line that starts with a dot', 'First line\n‸.NET‸ is next', 'First line\n*.NET* is next'],
+    ['bold', 'in an item that starts with a dot', '* ‸.gitignore‸ lists files', '* *.gitignore* lists files'],
+    ['bold', 'in a title that starts with a dot', '== ‸.NET‸ Core', '== *.NET* Core'],
+    ['bold', 'on a further line that looks like an item', 'First line\n‸- one‸ two', 'First line\n*- one* two'],
+    ['bold', 'in a paragraph with a star of its own', '*Prices may vary\nand ‸shipping‸ is extra', '*Prices may vary\nand *shipping* is extra'],
+    ['italic', 'in curved quotes over two lines', '"`‸Hello‸\nto you`"', '"`_Hello_\nto you`"'],
+    ['monospace', 'in a quoted cell of delimited data', ',===\n"‸word‸",b\n,===', ',===\n"`word`",b\n,==='],
+    ['bold', 'over two cells', '|===\n|a ‸b |c‸ d\n|===', '|===\n|a *b |c* d\n|==='],
+    ['superscript', 'right after a link', 'see link:a.html[the notes]‸2‸', 'see link:a.html[the notes]^2^'],
+    ['subscript', 'around a superscript with a role', 'x [.red]‸^2^‸', 'x [.red]~^2^~'],
+  ] as const)('%s %s', (format, _where, source, written) => {
+    const first = asciidocState(source);
+    const pressed = first.update(toggleInlineFormatChange(first, format) ?? {}).state;
+    expect(pressed.doc.toString()).toBe(written);
+    expect(pressed.update(toggleInlineFormatChange(pressed, format) ?? {}).state.doc.toString()).toBe(first.doc.toString());
+  });
+});

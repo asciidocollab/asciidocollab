@@ -2,7 +2,8 @@ import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
 import { language } from '@codemirror/language';
 import type { Parser } from '@lezer/common';
-import { pairedStyle, readingInside, withoutEdges, type InlineReading } from './asciidoc-inline-reading';
+import { pairedStyle, readingInside, readInline, type InlineReading } from './asciidoc-inline-reading';
+import { textAround } from './asciidoc-text-range';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -63,14 +64,6 @@ export function wrapWith(selected: string, mark: string, placeholder = ''): { in
 const STEM_BLOCK: ReadonlySet<string> = new Set(['StemBlock']);
 
 /**
- * Line starts that are not inline text: indentation, a section marker, a block-title dot, or a list marker (with a
- * checkbox). They are stripped so the rest parses as a plain paragraph line, where the grammar reads inline styles.
- * Indentation goes too: an indented line read alone is a literal paragraph, while the positions where one really is
- * verbatim are refused before this.
- */
-const LINE_PREFIX = /^[ \t]*(?:(?:={1,6}|#{1,6})[ \t]+|\.(?=[^.\s])|(?:\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(?:\[[ xX*]\][ \t]+)?)?/;
-
-/**
  * `[.role]#text#` or `[#id]#text#`: the grammar's node for `#` marks with an attribute list in front. Asciidoctor renders
  * it as a span carrying the role or id, not a `<mark>`, so it is no highlight; the styles written inside it still count.
  */
@@ -78,6 +71,17 @@ const ROLE_SPAN_NODE = 'RoleSpan';
 
 /** A role at the end of a text. */
 const ROLE_BEFORE_RE = /(?<!\\)\[[^[\]]+\]$/;
+
+/** The mark of any style. */
+const MARK_RE = /[*_`#~^]/;
+
+/** The length of a role at the end of `text`. The brackets of a link or another macro (`link:a[b]`) are none. */
+function roleLengthBefore(text: string): number {
+  const role = ROLE_BEFORE_RE.exec(text);
+  if (role === null) return 0;
+  const word = text.slice(text.lastIndexOf(' ', role.index) + 1, role.index);
+  return word.includes(':') ? 0 : role[0].length;
+}
 
 /** The styled text that the grammar found in `[from, to)` of `text`, with the marks it is written with. */
 function styleSpan(text: string, from: number, to: number, format: InlineFormat): InlineSpan {
@@ -95,8 +99,9 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
   }
   const markerLength = text[from - 1] === mark && text[to] === mark ? 2 : 1;
   const open = from - markerLength + 1;
-  // The node of these two begins at the mark, also behind a role.
-  const role = ROLE_BEFORE_RE.exec(text.slice(0, open))?.[0].length ?? 0;
+  // The node of these two begins at the mark, also behind a role. A role that stands before another style as well stays with that.
+  const isAroundStyle = MARK_RE.test(text.charAt(open + markerLength));
+  const role = isAroundStyle ? 0 : roleLengthBefore(text.slice(0, open));
   return { from: open - role, to: to + markerLength - 1, markerLength, openLength: role + markerLength };
 }
 
@@ -104,10 +109,10 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
  * Adds the styles around `[from, to]` to `found`, the innermost last.
  *
  * @param parser - The document's AsciiDoc parser.
- * @param reading - The line, or the text inside one of its nodes.
- * @param from - Start of the selection in the line.
- * @param to - End of the selection in the line.
- * @param found - The styles found so far, with their places in the line.
+ * @param reading - The text on the line, or the text inside one of its nodes.
+ * @param from - Start of the selection.
+ * @param to - End of the selection.
+ * @param found - The styles found so far, with their places in the document.
  */
 function addStylesAround(parser: Parser, reading: InlineReading, from: number, to: number, found: Map<InlineFormat, InlineSpan>): void {
   const { base, text, tree } = reading;
@@ -127,20 +132,20 @@ function addStylesAround(parser: Parser, reading: InlineReading, from: number, t
       const contentFrom = base + span.from + (span.openLength ?? span.markerLength);
       const contentTo = base + span.to - span.markerLength;
       // Inside means within the marks, or a selection of exactly the styled text marks included.
-      const isCovered = from === base + span.from && to === base + span.to;
+      const isCovered = (from === base + span.from || from === contentFrom - span.markerLength) && to === base + span.to;
       if (!isCovered && (contentFrom > from || to > contentTo)) return;
       const { range, crossed } = pairedStyle(parser, reading, node);
       const paired = styleSpan(text, range.from, range.to, format);
       found.set(format, { ...paired, from: base + paired.from, to: base + paired.to });
       const inside = readingInside(reading, node);
       // In `_*word*_` the stars are text to Asciidoctor. The button writes them so, and has to take them away again.
-      visit(inside !== null && format === 'italic' ? withoutEdges(parser, inside) : inside);
+      visit(inside !== null && format === 'italic' ? readInline(parser, inside.text, inside.base) : inside);
       visit(crossed);
     },
   });
 }
 
-/** Whether `[from, to]` in the line meets a role span, its edges included, in `reading` or in the text inside its nodes. */
+/** Whether `[from, to]` meets a role span, its edges included, in `reading` or in the text inside its nodes. */
 function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolean {
   let isMet = false;
   reading.tree.iterate({
@@ -155,13 +160,8 @@ function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolea
   return isMet;
 }
 
-/** Reads a line, or what follows its marker. */
-function readLine(parser: Parser, text: string): InlineReading {
-  return { text, tree: parser.parse(text), base: 0 };
-}
-
 /**
- * Whether the main selection meets a role span on any line it covers, a list or heading marker it starts in included.
+ * Whether the main selection meets a role span on any line it covers.
  *
  * @param state - Editor state asked.
  * @param parser - The document's AsciiDoc parser.
@@ -171,9 +171,7 @@ function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
   const { from, to } = state.selection.main;
   for (let number = state.doc.lineAt(from).number; number <= state.doc.lineAt(to).number; number += 1) {
     const line = state.doc.line(number);
-    const prefix = LINE_PREFIX.exec(line.text)?.[0].length ?? 0;
-    const base = line.from + prefix;
-    if (meetsRoleSpan(readLine(parser, line.text.slice(prefix)), from - base, to - base)) return true;
+    if (meetsRoleSpan(readInline(parser, line.text, line.from), from, to)) return true;
   }
   return false;
 }
@@ -181,9 +179,9 @@ function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
 /**
  * Every inline style the main selection lies wholly inside, with the span of each.
  *
- * Only the selection's line is parsed, on its own, with the document's AsciiDoc parser: a lone line reads as the first
- * line of a paragraph, so styles on continuation lines, in block bodies, titles and table cells are found by the same
- * rules the highlighter uses. Nothing is found inside listing, literal, passthrough, comment or STEM blocks.
+ * Only the text on the selection's line is parsed, on its own, with the document's AsciiDoc parser, so styles on further
+ * lines, in block bodies, titles and table cells are found by the same rules the highlighter uses. Nothing is found inside
+ * listing, literal, passthrough, comment or STEM blocks.
  * Limit: a style crossing a line break is not found; toggling there wraps, as before. A multi-line parse would
  * lift that.
  *
@@ -197,11 +195,10 @@ function activeInlineFormatSpans(state: EditorState): Map<InlineFormat, InlineSp
   const line = state.doc.lineAt(from);
   if (parser === undefined || to > line.to) return found;
   if (isVerbatimAt(state, from) || enclosingBlock(state, from, STEM_BLOCK)) return found;
-  const prefix = LINE_PREFIX.exec(line.text)?.[0].length ?? 0;
-  const base = line.from + prefix;
-  if (from < base) return found;
-  addStylesAround(parser, readLine(parser, line.text.slice(prefix)), from - base, to - base, found);
-  for (const [format, span] of found) found.set(format, { ...span, from: base + span.from, to: base + span.to });
+  const text = textAround(state, { from, to });
+  if (text === null) return found;
+  const start = Math.max(text.from, line.from);
+  addStylesAround(parser, readInline(parser, state.sliceDoc(start, Math.min(text.to, line.to)), start), from, to, found);
   return found;
 }
 

@@ -161,8 +161,8 @@ The preview differs from that of an older source build:
 - The Heading buttons leave the lines that open and close a block (`====`, `----`, `|===`) as they are. *Heading 4* and
   *Heading 5* on an empty line write a title to type over, because `====` alone opens an example block.
 - Bold and the other style buttons find and remove a style in the words of a link, a cross-reference or a footnote, in an
-  index term, in the text of an anchor and in curved quotes. When the same style is around a link and in its words, they
-  remove one of the two and leave the other whole.
+  index term, in the text of an anchor, in curved quotes and in a quoted cell of a CSV table. When the same style is
+  around a link and in its words, they remove one of the two and leave the other whole.
 - The theme editor warns of a font only once it knows the files of the project. Before, it could first say that a font
   could not be loaded when the project does not have it.
 - A page of the demo project that is open during an upgrade shows the new text, not the old and the new together. Pages

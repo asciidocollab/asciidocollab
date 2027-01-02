@@ -7,7 +7,7 @@ export interface InlineReading {
   text: string;
   /** Its tree, whose positions are those of `text`. */
   tree: Tree;
-  /** Where the text starts in the line. */
+  /** Where the text starts in the document. */
   base: number;
 }
 
@@ -58,15 +58,16 @@ export function readingInside(reading: InlineReading, node: SyntaxNodeRef): Inli
 }
 
 /**
- * Reads a text again as if nothing stood against its ends.
+ * Reads a text on its own, as if nothing stood against its ends. Nothing in it starts a line: `- a` is text.
  *
  * @param parser - The document's AsciiDoc parser.
- * @param reading - The text inside a node.
+ * @param text - Words of a paragraph, or of a node inside one.
+ * @param base - Where they start in the document.
  * @returns Its reading.
  */
-export function withoutEdges(parser: Parser, reading: InlineReading): InlineReading {
-  const text = INLINE_LEAD + reading.text;
-  return { text, tree: parser.parse(text), base: reading.base - INLINE_LEAD.length };
+export function readInline(parser: Parser, text: string, base: number): InlineReading {
+  const source = INLINE_LEAD + text;
+  return { text: source, tree: parser.parse(source), base: base - INLINE_LEAD.length };
 }
 
 /** Every link in `reading`, those inside a style left out. All places count from where the base of `reading` does. */
