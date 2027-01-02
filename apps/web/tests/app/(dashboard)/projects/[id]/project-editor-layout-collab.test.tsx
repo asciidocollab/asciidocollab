@@ -90,9 +90,9 @@ jest.mock('@/hooks/use-file-tree-events', () => ({
   },
 }));
 
-let mockPresence: { enabled: boolean; onProjectDeleted?: () => void } = { enabled: false };
+let mockPresence: { enabled: boolean; cursorLine?: number | null; onProjectDeleted?: () => void } = { enabled: false };
 jest.mock('@/hooks/use-project-presence', () => ({
-  useProjectPresence: (options: { enabled: boolean; onProjectDeleted?: () => void }) => {
+  useProjectPresence: (options: typeof mockPresence) => {
     mockPresence = options;
     return new Map();
   },
@@ -138,6 +138,7 @@ jest.mock('@/hooks/use-last-selection', () => ({
     readLastSelection: () => null,
     rememberFile: jest.fn(),
     rememberLine: jest.fn(),
+    rememberCursorLine: jest.fn(),
     clearLastSelection: jest.fn(),
   }),
 }));
@@ -154,12 +155,16 @@ jest.mock('react-resizable-panels', () => ({
   PanelResizeHandle: () => <div />,
 }));
 
+let mockMoveCursorTo: ((line: number) => void) | undefined;
+
 // Capture the props the editor receives.
 jest.mock('@/components/editor/asciidoc-editor', () => ({
-  AsciiDocEditor: ({ content, canEdit, collab, connectionState, refusalNotice }: {
-    content: string; canEdit: boolean; collab?: { role: string } | null; connectionState?: string;
+  AsciiDocEditor: ({ content, canEdit, collab, connectionState, refusalNotice, onCursorLineChange }: {
+    content: string; onCursorLineChange?: (line: number) => void; canEdit: boolean; collab?: { role: string } | null; connectionState?: string;
     refusalNotice?: React.ReactNode;
-  }) => (
+  }) => {
+    mockMoveCursorTo = onCursorLineChange;
+    return (
     <div
       data-testid="editor"
       data-can-edit={String(canEdit)}
@@ -170,7 +175,8 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
       {refusalNotice}
       {content}
     </div>
-  ),
+    );
+  },
 }));
 
 const defaultProps = {
@@ -411,6 +417,19 @@ test('ProjectEditorLayout — a file whose document was replaced is opened again
   mockGetCollabInfo.mockResolvedValue(found);
   render(<ProjectEditorLayout {...defaultProps} />);
   await waitFor(() => { expect(mockSelectFile).toHaveBeenCalledWith('n1', 'doc.adoc', '/doc.adoc', 'file', found); });
+});
+
+test('ProjectEditorLayout — others no longer see the line of a document that was replaced', async () => {
+  const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+  act(() => { mockMoveCursorTo?.(7); });
+  expect(mockPresence.cursorLine).toBe(7);
+
+  mockConnectionState = 'refused';
+  mockRefusal = 'file-deleted';
+  mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y2', documentId: 'd1', role: 'observer' });
+  rerender(<ProjectEditorLayout {...defaultProps} />);
+
+  await waitFor(() => { expect(mockPresence.cursorLine).toBeNull(); });
 });
 
 describe('ProjectEditorLayout — a project that is deleted while it is open', () => {
