@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Looks for known vulnerabilities in images: in the Alpine packages, the npm packages and the Go programs they hold. The
 # npm packages in the web app's scripts and the Ruby gems in its PDF engine can't be recognised there any more, so their
-# lockfiles are scanned as well.
+# lockfiles are scanned as well. Not covered: the Ruby that the PDF engine is compiled from, and the images of other
+# projects that the stack uses, Caddy and PostgreSQL.
 #
 #   scripts/release/scan-images.sh <OCI layout> <image>...
 #
