@@ -204,7 +204,7 @@ model {
     releaseScan = helperJob 'Scan the images' {
       style { icon bootstrap:shield-check }
       summary 'For known vulnerabilities.'
-      description 'OSV-Scanner reads the Alpine packages, the npm packages and the Go programs in each image. One rated High or worse stops the release.'
+      description 'OSV-Scanner reads the Alpine packages, the npm packages and the Go programs in each image. One rated High or worse stops the release, and so do malware and a Node.js that lacks a security fix.'
     }
     releasePublish = helperJob 'Publish' {
       style { icon bootstrap:box-seam }

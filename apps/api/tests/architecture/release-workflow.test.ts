@@ -364,9 +364,17 @@ describe('the scripts of a release', () => {
     });
   }
 
-  function scan(found: unknown, exit: number) {
+  function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = []) {
     writeFileSync(path.join(work, 'report.json'), JSON.stringify(found));
-    writeFileSync(path.join(work, 'bin/skopeo'), '#!/usr/bin/env bash\nto="${@: -1}"; to="${to#docker-archive:}"; echo > "${to%%:*}"\n', { mode: 0o755 });
+    writeFileSync(path.join(work, 'node.json'), JSON.stringify(nodeReleases));
+    writeFileSync(path.join(work, 'bin/curl'), `#!/usr/bin/env bash\nwhile [ "$1" != -o ]; do shift; done; cp ${work}/node.json "$2"\n`, { mode: 0o755 });
+    writeFileSync(
+      path.join(work, 'bin/skopeo'),
+      `#!/usr/bin/env bash
+      if [ "$1" = inspect ]; then echo '{"config": {"Env": ["PATH=/bin", "NODE_VERSION=24.9.0"]}}'; exit; fi
+      to="\${@: -1}"; to="\${to#docker-archive:}"; echo > "\${to%%:*}"\n`,
+      { mode: 0o755 },
+    );
     writeFileSync(path.join(work, 'bin/osv-scanner'), `#!/usr/bin/env bash\necho "scanner log" >&2; cat ${work}/report.json; exit ${exit}\n`, { mode: 0o755 });
     return spawnSync('bash', [path.join(REPO, 'scripts/release/scan-images.sh'), 'layout', 'api', 'web'], {
       encoding: 'utf8',
@@ -472,8 +480,16 @@ describe('the scripts of a release', () => {
       expect(result.stderr).toContain('malware: 4.');
     });
 
+    it('fails when a later Node.js of the same major version fixes a vulnerability', () => {
+      const harmless = [{ version: 'v24.10.0', security: false }, { version: 'v24.9.0', security: true }, { version: 'v24.8.1', security: true }, { version: 'v25.1.0', security: true }];
+      expect(scan(report(), 0, harmless).status).toBe(0);
+      const result = scan(report(), 0, [{ version: 'v24.10.1', security: true }, ...harmless]);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('Node.js 24.9.0 has vulnerabilities that were fixed in v24.10.1.');
+    });
+
     it('fails on malware, which has no rating', () => {
-      const result = scan(report(['MAL-2027-1', '']), 1);
+      const result = scan(report(['GHSA-1 MAL-2027-1', '']), 1);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('malware: 2.');
       expect(result.stdout).not.toContain('::warning::');
