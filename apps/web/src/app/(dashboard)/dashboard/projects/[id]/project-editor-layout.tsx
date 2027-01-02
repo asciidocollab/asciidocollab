@@ -217,6 +217,8 @@ export function ProjectEditorLayout({
   // Declared before useManagedCollab so cursorLine can be forwarded to presence publishing.
   const [cmOutlineEntries, setOutlineEntries] = useState<SectionOutlineEntry[]>([]);
   const [currentLine, setCurrentLine] = useState<number | null>(null);
+  // The line that the editor was scrolled to or the cursor went to, whichever was last. Also kept without a preview.
+  const followedLineReference = useRef<number | null>(null);
 
   // The agents active on this project now: the header list and the file tree's marks read one state.
   const activeAgents = useActiveAgents(projectId);
@@ -511,6 +513,7 @@ export function ProjectEditorLayout({
   useLayoutEffect(() => {
     resetScroll();
     setCurrentLine(null);
+    followedLineReference.current = null;
     // Clear review interaction state tied to the previous document so a pending composer or an armed
     // reattach never applies to the newly-opened document (which would post an anchor captured against
     // the old document's Y.Text). The active/hover focus is likewise per-document.
@@ -609,20 +612,25 @@ export function ProjectEditorLayout({
     handleSearchResultNavigate,
   } = pipeline;
 
-  /** Asks the preview for the line the cursor is in, also when that line was the last one it followed to. */
-  const goToCursor = () => {
-    resetScroll();
-    if (currentLine !== null) handleScrollLine(currentLine);
+  /** Takes a line that the editor was scrolled to or the cursor went to; an open preview that follows goes there. */
+  const followEditor = (line: number) => {
+    followedLineReference.current = line;
+    if (previewOpen && scrollSyncEnabled) handleScrollLine(line);
   };
-  // A preview that opens again knows only what was asked for before it was closed. It starts where the cursor is
-  // now, or at the top when it does not follow the editor.
+  /** Brings the preview to what the editor shows now, also when it went to that line before. */
+  const catchUpWithEditor = () => {
+    resetScroll();
+    if (followedLineReference.current !== null) handleScrollLine(followedLineReference.current);
+  };
+  // A preview that opens again knows only what was asked for before it was closed. It starts where the editor is
+  // now, or at the top when it does not follow it.
   const expandPreview = () => {
-    if (scrollSyncEnabled) goToCursor();
+    if (scrollSyncEnabled) catchUpWithEditor();
     else resetScroll();
     setPreviewPanelOpen(true);
   };
   const toggleScrollSync = () => {
-    if (!scrollSyncEnabled) goToCursor();
+    if (!scrollSyncEnabled) catchUpWithEditor();
     setScrollSyncEnabled(!scrollSyncEnabled);
   };
   // The other preview starts where this one followed the editor to; without following it starts at the top.
@@ -822,8 +830,8 @@ export function ProjectEditorLayout({
               auxiliaryTextCache={auxiliaryTextCache}
               projectLanguage={projectLanguage}
               ignoredIssues={ignoredIssues}
-              onScrollLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
-              onSelectionLine={previewOpen && scrollSyncEnabled ? handleScrollLine : undefined}
+              onScrollLine={followEditor}
+              onSelectionLine={followEditor}
               onLineClick={previewOpen ? handleLineClick : undefined}
               onNavigateToFile={handleNavigateToFile}
               onNavigateToXref={handleNavigateToXref}

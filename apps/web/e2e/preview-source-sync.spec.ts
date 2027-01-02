@@ -230,6 +230,24 @@ test.describe('the editor and the preview show the same place', () => {
     });
   }
 
+  test('the preview goes to what the editor shows when it starts to follow, not to the cursor', async ({ page }) => {
+    await setEditorPreferences(page, { scrollSyncEnabled: false, previewStyle: 'asciidocollab', softWrap: true });
+    await openBook(page, projectId);
+    await page.locator('.cm-scroller').hover({ position: { x: 200, y: 200 } });
+    await expect(async () => {
+      if ((await topEditorLine(page)) < lineOf(BOOK, 'Operation paragraph 4')) await page.mouse.wheel(0, 200);
+      expect(await topEditorLine(page)).toBeGreaterThanOrEqual(lineOf(BOOK, 'Operation paragraph 4'));
+    }).toPass({ timeout: 20_000, intervals: [60] });
+    await expectCursorIn(page, 1);
+
+    await page.getByRole('button', { name: 'enable scroll sync' }).click();
+    await expect(async () => {
+      const [editor, preview] = [await topEditorLine(page), await lineAtPreviewTop(page)];
+      expect(Math.abs(editor - preview), `editor at line ${editor}, preview at line ${preview}`).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 15_000 });
+    await expectCursorIn(page, 1);
+  });
+
   test('each click leads to the line of its own file, also while that file is loading', async ({ page }) => {
     await openBook(page, projectId);
     await clickInPreview(block(page, 'Operation paragraph 5'));

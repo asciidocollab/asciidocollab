@@ -94,7 +94,7 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
 }));
 
 /** The editor itself, without what stands around it. */
-function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, onNavigateToXref, onNavigateToFile, onCursorLineChange, onLineClick }: {
+function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, onNavigateToXref, onNavigateToFile, onCursorLineChange, onLineClick, onScrollLine, onSelectionLine }: {
   fileNodeId: string;
   content: string;
   canEdit: boolean;
@@ -104,13 +104,17 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
   onNavigateToFile: (path: string) => void;
   onCursorLineChange: (line: number) => void;
   onLineClick?: (line: number) => void;
+  onScrollLine?: (line: number) => void;
+  onSelectionLine?: (line: number) => void;
 }) {
   const [line, setLine] = React.useState<number | null>(null);
+  const [told, setTold] = React.useState<number | null>(null);
   const { containerReference, viewReference } = useEditorMount({
     content, canEdit, initialLine, revealRequest, asciidocEditing: false, spellcheckEnabled: false, includePaths: [],
     onDocChange: () => {},
     onCursorChange: (position) => { setLine(position.line); onCursorLineChange(position.line); },
     onOutlineChange: () => {},
+    onSelectionLine: (selected) => { setTold(selected); onSelectionLine?.(selected); },
   });
   // The line that the file opened at.
   React.useEffect(() => {
@@ -120,8 +124,10 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
   return (
     <div>
       <output data-testid="cursor">{`${fileNodeId}:${line}`}</output>
+      <output data-testid="told">{told}</output>
       <div ref={containerReference} />
       <button onClick={() => viewReference.current?.dispatch({ selection: { anchor: 0 } })}>go to the top</button>
+      <button onClick={() => { setTold(5); onScrollLine?.(5); }}>scroll to line 5</button>
       <button onClick={() => onLineClick?.(3)}>line 3 in the editor</button>
       <button onClick={() => onNavigateToXref({ fileId: 'chapter', path: 'chapter.adoc', line: 3, sameFile: false })}>reference to the chapter</button>
       <button onClick={() => onNavigateToFile('chapter.adoc')}>include of the chapter</button>
@@ -312,22 +318,24 @@ describe('a line that is asked for', () => {
   });
 });
 
-describe('a preview that is opened again', () => {
-  const askedOfThePreview = () => screen.getByTestId('asked-of-the-preview').textContent;
+const askedOfThePreview = () => screen.getByTestId('asked-of-the-preview').textContent;
+/** Waits until the editor has told a line: the one it was scrolled to, or the one the cursor went to. */
+const expectTold = (line: number) => waitFor(() => expect(screen.getByTestId('told')).toHaveTextContent(new RegExp(`^${line}$`)));
 
-  /** Opens the book and clicks on its third line, so that the preview goes there. */
-  async function askForLine3() {
-    await openTheBook();
-    click('line 3 in the editor');
-    expect(askedOfThePreview()).toBe('3');
-  }
+/** Opens the book and clicks on its third line, so that the preview goes there. */
+async function askForLine3() {
+  await openTheBook();
+  click('line 3 in the editor');
+  expect(askedOfThePreview()).toBe('3');
+}
 
-  test('goes to the line the cursor is in by now', async () => {
+describe('a preview that starts to follow the editor, or is opened again', () => {
+  test('goes to the line the cursor went to meanwhile', async () => {
     await askForLine3();
     click('follow the editor');
     click('hide the preview');
     click('heading on line 7');
-    await expectCursorIn('book:7');
+    await expectTold(7);
     click('expand preview');
     expect(askedOfThePreview()).toBe('7');
   });
@@ -358,7 +366,7 @@ describe('a preview that is opened again', () => {
   test('goes to the cursor when it starts to follow the editor in the PDF', async () => {
     await askForLine3();
     click('heading on line 7');
-    await expectCursorIn('book:7');
+    await expectTold(7);
     click('PDF');
     expect(askedOfThePreview()).toBe('nothing');
     click('follow the editor');
@@ -368,7 +376,7 @@ describe('a preview that is opened again', () => {
   test('goes to the cursor when it starts to follow the editor after the PDF was opened again', async () => {
     await askForLine3();
     click('heading on line 7');
-    await expectCursorIn('book:7');
+    await expectTold(7);
     click('PDF');
     click('hide the preview');
     click('expand preview');
@@ -380,7 +388,7 @@ describe('a preview that is opened again', () => {
   test('goes to the cursor each time it starts to follow the editor in the HTML', async () => {
     await openTheBook();
     click('heading on line 7');
-    await expectCursorIn('book:7');
+    await expectTold(7);
     click('follow the editor');
     expect(askedOfThePreview()).toBe('7');
     click('follow the editor');
@@ -388,5 +396,35 @@ describe('a preview that is opened again', () => {
     expect(askedOfThePreview()).toBe('3');
     click('follow the editor');
     expect(askedOfThePreview()).toBe('7');
+  });
+
+  test('goes to the part that the editor was scrolled to, not to the cursor', async () => {
+    await openTheBook();
+    click('scroll to line 5');
+    click('follow the editor');
+    expect(askedOfThePreview()).toBe('5');
+    click('hide the preview');
+    click('expand preview');
+    expect(askedOfThePreview()).toBe('5');
+  });
+
+  test('goes to the part that the editor was scrolled to while the preview was closed', async () => {
+    await openTheBook();
+    click('follow the editor');
+    click('heading on line 7');
+    await expectTold(7);
+    click('hide the preview');
+    click('scroll to line 5');
+    click('expand preview');
+    expect(askedOfThePreview()).toBe('5');
+  });
+
+  test('asks for nothing of the file that was open before', async () => {
+    await openTheBook();
+    click('scroll to line 5');
+    click('file chapter.adoc');
+    await expectCursorIn('chapter:1');
+    click('follow the editor');
+    expect(askedOfThePreview()).not.toBe('5');
   });
 });
