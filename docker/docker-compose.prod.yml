@@ -82,8 +82,7 @@ services:
   # `prisma migrate deploy` applies only the committed migrations in
   # packages/db/prisma/migrations/. It computes no schema diff of its own, so it
   # drops a column only if a migration says so. Take a backup before a schema
-  # change. A database first created with `db push` needs a one-time baseline: see
-  # "Upgrading" in README.md.
+  # change.
   migrate:
     build: {<<: *build, target: migrate}
     image: asciidocollab/migrate:latest
