@@ -1,0 +1,9 @@
+# The vulnerabilities in the images that scripts/release/scan-images.sh lets pass.
+#
+# Only for one that no package we can install fixes. Say why it is acceptable, and give it a date: after that day the
+# scan stops the release again, so that somebody looks for the fix.
+
+[[IgnoredVulns]]
+id = "GO-2026-6865"
+ignoreUntil = 2027-04-01
+reason = "In git-lfs 3.8.1, the newest version, which Alpine builds with klauspost/compress 1.19.1. A server that sends broken data ends the git-lfs process of that one pull, which then fails. Nothing else is affected."

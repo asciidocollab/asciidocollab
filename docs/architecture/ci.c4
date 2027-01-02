@@ -1,6 +1,6 @@
 // What CI checks, in which order, and which of it can block a merge.
 //
-// Read from `.github/workflows/ci.yml` and `scripts/ci/`. Which checks are
+// Read from the workflows in `.github/workflows/`, and `scripts/ci/`. Which checks are
 // required is the one fact that is not in the tree: it is set in the branch
 // protection of `main` on GitHub.
 //
@@ -183,6 +183,42 @@ model {
     siteBuild -[needs]-> siteDeploy
   }
 
+  releaseStart = trigger 'Run workflow' {
+    style { icon bootstrap:hand-index-thumb }
+    summary 'A maintainer starts it on main.'
+    description 'With a choice between a release and a candidate such as 0.9.0-rc.1, which `latest` does not move to. Merging to main releases nothing.'
+  }
+  releaseWorkflow = workflow 'release.yml' {
+    description 'Publishes a version. Only its last job has secrets, and that one runs nothing from the repository or its packages.'
+
+    releaseCheck = helperJob 'Check the version' {
+      style { icon bootstrap:check2-square }
+      summary 'Packages, changelog, CI.'
+      description 'Every package has to have the version, which must not be released yet, the changelog needs a section for it, and CI has to have passed for that commit of main.'
+    }
+    releaseBuild = helperJob 'Build and test' {
+      style { icon tech:docker }
+      summary 'The images, and the stack they form.'
+      description 'The same script as the Docker images job of CI, without any cache. It keeps the images it tested, and makes the archive that names them by digest.'
+    }
+    releaseScan = helperJob 'Scan the images' {
+      style { icon bootstrap:shield-check }
+      summary 'For known vulnerabilities.'
+      description 'OSV-Scanner reads the Alpine packages, the npm packages and the Go programs in each image. One rated High or worse stops the release.'
+    }
+    releasePublish = helperJob 'Publish' {
+      style { icon bootstrap:box-seam }
+      summary 'Waits until a maintainer approves it.'
+      description 'Copies the images to GitHub\'s registry and to Docker Hub, checks that anybody can download them, then makes the tag and the release with its archive, and moves `latest` last. A run that fails before that leaves no tag.'
+    }
+
+    releaseCheck -[needs]-> releaseBuild
+    releaseBuild -[needs]-> releaseScan
+    releaseScan -[needs]-> releasePublish
+  }
+
+  releaseStart -[starts]-> releaseWorkflow.releaseCheck 'starts'
+
   siteChange -[starts]-> siteWorkflow.siteBuild 'starts'
   siteMedia -[starts]-> siteWorkflow.siteBuild 'feeds'
 
@@ -226,6 +262,24 @@ views {
     include siteChange, siteMedia, siteWorkflow, siteWorkflow.*
 
     style siteWorkflow.* {
+      size small
+      textSize medium
+    }
+
+    autoLayout LeftRight 120 40
+  }
+
+  view release {
+    title '7 CI / 7.03 How a version is released'
+    description '''
+      A workflow of four jobs, which a maintainer starts by hand. It publishes
+      nothing before a maintainer approves the last job, and that job makes the
+      version tag, so a version that fails a check never has one.
+    '''
+
+    include releaseStart, releaseWorkflow, releaseWorkflow.*
+
+    style releaseWorkflow.* {
       size small
       textSize medium
     }

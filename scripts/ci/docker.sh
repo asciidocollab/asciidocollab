@@ -13,6 +13,9 @@
 # requests; the e2e job covers behaviour, against a web server run from the checkout rather than these images.
 #
 # The images are built with buildx rather than by compose, so CI can pass its layer cache.
+#
+# KEEP_IMAGES=1 leaves the images in Docker once every check passed. A release publishes those, so that it
+# publishes what was tested.
 set -euo pipefail
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; RESET='\033[0m'
@@ -31,7 +34,8 @@ docker buildx version &>/dev/null || die "docker buildx is required (Docker 23+ 
 # and not here would go unbuilt and untested.
 TARGETS=(migrate api collab git-worker mcp web)
 
-# CI passes --cache-from/--cache-to type=gha to share layers between runs; locally the daemon's own
+# Passed on to every build. CI passes --cache-from/--cache-to type=gha to share layers between runs, and a release
+# passes its labels; locally the daemon's own
 # build cache already does that, so the caller supplies whatever it needs and this script adds none.
 CACHE_ARGS=("$@")
 
@@ -73,10 +77,14 @@ done
 # that a release publishes, unpacked as an administrator does.
 STACK="$WORK/asciidocollab/docker"
 OVERRIDE="$WORK/override.yml"
+# Set once every check passed, so that images that failed one are never kept.
+keep_images=0
 compose() { docker compose -p "$IMAGE_PREFIX" -f "$STACK/docker-compose.prod.yml" -f "$OVERRIDE" "$@"; }
 cleanup() {
   compose down --volumes --remove-orphans >/dev/null 2>&1 || true
-  for target in "${TARGETS[@]}"; do docker image rm "$IMAGE_PREFIX/$target:$IMAGE_VERSION" >/dev/null 2>&1 || true; done
+  if [ "$keep_images" != 1 ]; then
+    for target in "${TARGETS[@]}"; do docker image rm "$IMAGE_PREFIX/$target:$IMAGE_VERSION" >/dev/null 2>&1 || true; done
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -282,4 +290,5 @@ step "Checking that a backup restores the stack …"
 COMPOSE_PROJECT_NAME="$IMAGE_PREFIX" COMPOSE_FILE="$STACK/docker-compose.prod.yml:$OVERRIDE" \
   bash scripts/ci/backup-check.sh "$STACK" "$WORK/backup-check"
 
+keep_images="${KEEP_IMAGES:-0}"
 ok "All production images built (${TARGETS[*]}) and the stack they form is healthy, exports a PDF and restores from a backup."
