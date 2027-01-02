@@ -30,6 +30,10 @@ describe('textAround', () => {
     ['a later paragraph of a cell', '|===\n|one\n\ntwo ‸three\n|===', 'two three'],
     ['a block in a cell', '|===\na|* one ‸two\n|===', 'one two'],
     ['a quoted cell of delimited data', ',===\n"one, ‸two",three\n,===', 'one, two'],
+    ['a block in a quoted AsciiDoc cell of delimited data', '[cols="1,a"]\n,===\nx,"* one\n** two ‸three"\n,===', 'two three'],
+    ['an AsciiDoc cell of delimited data', '[cols="1,a"]\n,===\nx,one ‸two\n,===', 'one two'],
+    ['the author line', '= Guide\nJane ‸Doe\n\ntext', 'Jane Doe'],
+    ['the revision line', '= Guide\nJane Doe\nv1, ‸draft\n\ntext', 'v1, draft'],
     ['two cells', '|===\n|on‸e |two‸ |three\n|===', 'one |two'],
     ['a line before a comment', 'one ‸two\n// three\nfour', 'one two'],
   ])('finds %s', (_what, source, text) => {

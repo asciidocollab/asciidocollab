@@ -1,5 +1,5 @@
 import type { SyntaxNode, SyntaxNodeRef, Tree } from '@lezer/common';
-import { footnoteTextRange, isQuotedDataCell, labelRange } from './asciidoc-inline-nesting';
+import { footnoteTextRange, inlineTextRange, isQuotedDataCell, labelRange } from './asciidoc-inline-nesting';
 import { dataCellTextRange } from './asciidoc-data-table';
 import { builtInCharacterAttribute } from '@asciidocollab/asciidoc-core';
 import { NOTHING_READ, type FileReading } from './file-reading';
@@ -88,6 +88,9 @@ const INLINE_FORMAT_MARKS: Readonly<Record<string, string>> = {
   Bold: '*', Italic: '_', Highlight: '#', Subscript: '~', Superscript: '^',
 };
 const INLINE_FORMAT_NODES = new Set(Object.keys(INLINE_FORMAT_MARKS));
+
+/** An index term that is shown and a text in curved quotes: what is nested in them is classified as on any line. */
+const TEXT_IN_SIGNS_NODES = new Set(['IndexTerm', 'SmartQuote']);
 
 /** Titles, the document's too: the text is prose, the leading `=` marker is markup. */
 const HEADING_NODES = new Set(['DocumentTitle', 'Heading1', 'Heading2', 'Heading3', 'Heading4', 'Heading5']);
@@ -464,6 +467,10 @@ function classify(tree: Tree | SyntaxNode, text: string, { uses, noProse }: Line
     if (node.name === 'IndexTerm') {
       // `((term))` shows its text: the parentheses are markup.
       for (const index of [node.from, node.from + 1, node.to - 2, node.to - 1]) cls[index] = DROP;
+    }
+    if (TEXT_IN_SIGNS_NODES.has(node.name)) {
+      const words = inlineTextRange(node.name, text.slice(node.from, node.to));
+      if (words !== null) visitNested(node, node.from + words.from);
       return false;
     }
     if (node.name === 'ConcealedIndexTerm') {

@@ -162,7 +162,7 @@ export function startsListMarker(input: PeekInput, offset: number): boolean {
   if (code === STAR) {
     let n = 0;
     while (input.peek(offset + n) === STAR) n++;
-    return input.peek(offset + n) === SPACE; // `* `, `** ` … (checklist is `* [x] `, also a space)
+    return isSpaceOrTab(input.peek(offset + n)); // `* `, `** ` … (checklist is `* [x] `, also a space)
   }
   if (code === DASH) {
     return input.peek(offset + 1) === SPACE; // single `- ` only; `--`/`----` are delimiters

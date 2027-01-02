@@ -60,6 +60,12 @@ const ATTRIBUTE_FIRST_RE = /^[ \t]*[\p{L}\p{N}_][\p{L}\p{N}_.-]*[ \t]*=/u;
  */
 const READ_AS_ATTRIBUTES_RE = /=|\[[^[\]]+\][*_`#~^]/;
 
+/** Words that make curved quotes with the quotation marks around them. */
+const CURVED_RE = /^`[^]+`$/;
+
+/** Names the quotation marks around the words of a link (`link:a["the words",role=b]`). */
+export const QUOTED_WORDS = 'QuotedWords';
+
 /** A label in quotes, in which a backslash goes before a quotation mark that does not end it. */
 const QUOTED_RE = /^"((?:[^"\\]|\\.)*)"/;
 
@@ -93,6 +99,7 @@ export function labelRange(name: string, source: string): TextBounds | null {
     const quoted = QUOTED_RE.exec(content);
     if (quoted !== null) {
       const words = quoted[1];
+      if (CURVED_RE.test(words)) return trimmedRange(source, from + 2, from + words.length);
       return trimmedRange(source, from + 1, from + 1 + words.length - (endsWithWindowMark(words) ? 1 : 0));
     }
     if (content.includes(',')) to = from + content.indexOf(',');
@@ -183,6 +190,12 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
   };
 }
 
+/** What stands right around the text of a node named `name`, which has `opening` in front of it. */
+function edgeOf(name: string, opening: string): string {
+  if (opening.endsWith('"`')) return 'SmartQuote';
+  return opening.endsWith('"') ? QUOTED_WORDS : name;
+}
+
 /**
  * Parse the text of a formatting span, or the words of a link and the like, for the markup nested in it
  * (`*see _this_ link:a[the `x` page]*`).
@@ -192,13 +205,14 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
  *
  * @param node - The node the outer parse produced.
  * @param input - The document.
- * @param parserFor - The parser for text inside a span of the given node name.
+ * @param parserFor - The parser for text inside a span of the given node name, and next to what `edge` names: the span, or
+ *   the quotation marks around the words of a link.
  * @returns The nested parse, or `null` for any other node or a text with no markup in it.
  */
-export function nestInlineMarkup(node: SyntaxNodeRef, input: Input, parserFor: (span: string) => Parser): NestedParse | null {
-  if (SPAN_MARKS[node.name] === undefined && !(node.name in TEXT_RANGES)) return null;
+export function nestInlineMarkup(node: SyntaxNodeRef, input: Input, parserFor: (span: string, edge: string) => Parser): NestedParse | null {
+  if (!(node.name in SPAN_MARKS) && !(node.name in TEXT_RANGES)) return null;
   const span = input.read(node.from, node.to);
   const range = inlineTextRange(node.name, span);
   if (range === null || range.from >= range.to || !MARKUP_RE.test(span.slice(range.from, range.to))) return null;
-  return { parser: parserFor(node.name), overlay: [{ from: node.from + range.from, to: node.from + range.to }] };
+  return { parser: parserFor(node.name, edgeOf(node.name, span.slice(0, range.from))), overlay: [{ from: node.from + range.from, to: node.from + range.to }] };
 }

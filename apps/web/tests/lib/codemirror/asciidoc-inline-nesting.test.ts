@@ -45,6 +45,9 @@ describe('text the checkers read in nested markup', () => {
     ['A.footnote:[See https://x.org[the *site*], `code` too.]\n', ['A.', 'See the site, Code too.']],
     ['See.footnote:[Read xref:a.adoc[the guide\\] now] first.]\n', ['See.', 'Read the guide] now first.']],
     ['A *bold footnote:[In _it_.] end*.\n', ['A bold end.', 'In it.']],
+    ['Say "`run `npmci` now`" twice.\n', ['Say "`run Code now`" twice.']],
+    ["Say '`see link:x.html[the page] now`' twice.\n", ["Say '`see the page now`' twice."]],
+    ['Say ((run `npmci`)) twice.\n', ['Say run Code twice.']],
   ])('%j reads as %j', (source, expected) => {
     expect(prose(source)).toEqual(expected);
   });
@@ -68,6 +71,31 @@ test.each([
 
 test.each(['"`_word_`"', '"`#word#`"', "'`_word_ b`'"])('a single mark right after a curved quote is text: %s', (source) => {
   expect(nodesAt(`See ${source} now.\n`, 'word')[0]).toBe('InlineText');
+});
+
+describe('a line that starts with several stars', () => {
+  test.each([
+    ['an item below another', '* a\n** Press **Save** now\n'],
+    ['an item with more stars', '*** Press **Save** now\n'],
+    ['a checklist item', '** [x] Press **Save** now\n'],
+    ['an item below one with a dash', '- a\n** Press **Save** now\n'],
+    ['an item in a table cell', '|===\na|** Press **Save** now\n|===\n'],
+    ['an item in a block', '====\n** Press **Save** now\n====\n'],
+    ['an item with a tab behind its marker', '**\tPress **Save** now\n'],
+  ])('is %s: only the words between two marks are bold', (_what, source) => {
+    expect(nodesAt(source, 'Press')).not.toContain('Bold');
+    expect(drawnAt(source, 'Press', 'font-weight')).toBe(drawnAt('* Press now\n', 'Press', 'font-weight'));
+    expect(nodesAt(source, 'Save')).toContain('Bold');
+    expect(nodesAt(source, 'now')).not.toContain('Bold');
+  });
+
+  test.each([
+    ['a further line of a paragraph', 'text\n** a ** b\n'],
+    ['the text of an item', '. ** a ** b\n'],
+    ['a plain table cell', '|===\n|** a ** b\n|===\n'],
+  ])('is no item in %s', (_what, source) => {
+    expect(nodesAt(source, ' a ')).toContain('Bold');
+  });
 });
 
 describe('markup nested in a formatting span', () => {

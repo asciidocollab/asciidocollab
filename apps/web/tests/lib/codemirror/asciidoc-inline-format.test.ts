@@ -409,3 +409,64 @@ describe('a second press takes away what the first one wrote', () => {
     expect(pressed.update(toggleInlineFormatChange(pressed, format) ?? {}).state.doc.toString()).toBe(first.doc.toString());
   });
 });
+
+describe('an item with several stars that holds bold text', () => {
+  test.each([
+    ['* a\n** See ‸Save‸ and **Open**', '* a\n** See *Save* and **Open**'],
+    ['* a\n** Press **Sa‸ve** now', '* a\n** Press Save now'],
+    ['* a\n*** Press **Sa‸ve** now', '* a\n*** Press Save now'],
+    ['* a\n** [x] Press **Sa‸ve** now', '* a\n** [x] Press Save now'],
+    ['- a\n** Press **Sa‸ve** now', '- a\n** Press Save now'],
+    ['|===\na|** Press **Sa‸ve** now\n|===', '|===\na|** Press Save now\n|==='],
+    ['**\tPress **Sa‸ve** now', '**\tPress Save now'],
+    ['[cols="1,a"]\n,===\nx,"* one\n** Press **Sa‸ve** now"\n,===', '[cols="1,a"]\n,===\nx,"* one\n** Press Save now"\n,==='],
+  ])('keeps its marker when bold is pressed in %j', (source, expected) => {
+    expect(toggle(source, 'bold').doc).toBe(expected);
+  });
+
+  test.each([
+    ['an item', '** see [.red]#a **b** ‸c‸#'],
+    ['a Markdown title', '## [.red]##‸Title‸##'],
+    ['a later line', 'see [.red]#a\nb ‸c‸ d#'],
+    ['the second of two texts', '* ‸one\n** see [.red]#a **b** c‸#'],
+  ])('finds the role span in %s, where highlight would end it', (_what, source) => {
+    expect(toggleInlineFormatChange(asciidocState(source), 'highlight')).toBeNull();
+  });
+});
+
+describe('the author and revision lines', () => {
+  test.each([
+    ['= Guide\nThis is *impor‸tant* text', '= Guide\nThis is important text'],
+    ['= Guide\nJane Doe\nv1, *dr‸aft*', '= Guide\nJane Doe\nv1, draft'],
+  ])('loses the style around the cursor in %j', (source, expected) => {
+    expect(toggle(source, 'bold').doc).toBe(expected);
+  });
+});
+
+describe('a superscript behind brackets', () => {
+  test.each([
+    ['see image:my photo.png[the photo]^2‸^ x', 'see image:my photo.png[the photo]2 x'],
+    ['see xref:my file.adoc[the file]^2‸^ x', 'see xref:my file.adoc[the file]2 x'],
+    ['https://a.org/[the page]^2‸^', 'https://a.org/[the page]2'],
+    ['Note:[.red]^2‸^ x', 'Note:2 x'],
+    ['E=mc[.red]^2‸^', 'E=mc2'],
+  ])('takes a role with it, but not the words of a macro: %j', (source, expected) => {
+    expect(toggle(source, 'superscript').doc).toBe(expected);
+  });
+});
+
+describe('the quoted words of a link', () => {
+  test('have no code at their edge, where the quotation marks make the backticks text', () => {
+    expect(active('link:x["a `wo‸rd`",role=r]')).toEqual([]);
+    expect(active('link:x["`wo‸rd` a",role=r]')).toEqual([]);
+    expect(active('link:x["a `wo‸rd` b",role=r]')).toEqual(['monospace']);
+  });
+
+  test('have bold at their edge', () => {
+    expect(active('link:x["a *wo‸rd*",role=r]')).toEqual(['bold']);
+  });
+
+  test('may be in curved quotes', () => {
+    expect(active('link:x["`a *wo‸rd*`",role=r]')).toEqual(['bold']);
+  });
+});

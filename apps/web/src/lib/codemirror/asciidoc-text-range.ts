@@ -1,15 +1,16 @@
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { dataCellTextRange } from './asciidoc-data-table';
 import { isQuotedDataCell, type TextBounds } from './asciidoc-inline-nesting';
 
-/** The blocks whose text holds styles: a paragraph, an item, a title, a table cell. */
+/** The blocks whose text holds styles: a paragraph, an item, a title, the author line, a table cell. */
 const TEXT_BLOCK_RE =
-  /^(?:Paragraph|QuoteParagraph|Admonition\w*Paragraph|\w+ListItem|Check\w+Item|DescriptionList|DocumentTitle|Heading\d|BlockTitle|\w*Cell)$/;
+  /^(?:Paragraph|QuoteParagraph|Admonition\w*Paragraph|\w+ListItem|Check\w+Item|DescriptionList|DocumentTitle|Heading\d|BlockTitle|AuthorLine|RevisionLine|\w*Cell)$/;
 
-/** A cell that holds blocks with texts of their own. */
+/** The cells that hold blocks with texts of their own. In a table of delimited data those blocks are a tree of their own. */
 const CELL_WITH_BLOCKS = 'AsciidocTableCell';
+const DATA_CELL_WITH_BLOCKS = 'AsciidocDataCell';
 
 /** The cell of a table of delimited data. */
 const DATA_CELL_RE = /DataCell$/;
@@ -66,11 +67,18 @@ function* textsOfBlock(state: EditorState, block: SyntaxNode, range: TextBounds)
   yield* betweenEmptyLines(state, start, block.to);
 }
 
+/** The blocks in an AsciiDoc cell of a table of delimited data. */
+function blocksOfDataCell(state: EditorState, cell: SyntaxNode): SyntaxNode | null {
+  const text = dataCellTextRange(state.sliceDoc(cell.from, cell.to), isQuotedDataCell(cell));
+  return text && cell.enter(cell.from + text.from, 1);
+}
+
 /** The texts in `node` that `range` touches. */
 function* textsIn(state: EditorState, node: SyntaxNode, range: TextBounds): Generator<TextBounds> {
   for (let child = node.childAfter(range.from - 1); child !== null && child.from <= range.to; child = child.nextSibling) {
-    if (!TEXT_BLOCK_RE.test(child.name) || child.name === CELL_WITH_BLOCKS) {
-      yield* textsIn(state, child, range);
+    const blocks = child.name === DATA_CELL_WITH_BLOCKS ? blocksOfDataCell(state, child) : child;
+    if (blocks !== child || !TEXT_BLOCK_RE.test(child.name) || child.name === CELL_WITH_BLOCKS) {
+      if (blocks !== null) yield* textsIn(state, blocks, range);
       continue;
     }
     for (const text of textsOfBlock(state, child, range)) {
@@ -80,16 +88,28 @@ function* textsIn(state: EditorState, node: SyntaxNode, range: TextBounds): Gene
 }
 
 /**
- * The text that a selection is in: that of a paragraph, an item, a title, a term or a table cell, as the tree has it. Markers,
- * labels and quotes around a cell are no part of it, and what looks like a marker inside it is text.
+ * The texts that a selection touches: that of a paragraph, an item, a title, a term or a table cell, as the tree has them.
+ * Markers, labels and quotes around a cell are no part of them, and what looks like a marker inside one is text.
  *
  * @param state - Editor state asked.
  * @param selected - The selection, or a cursor.
- * @returns Where the text is, from the first to the last when the selection is in several; `null` when it goes beyond them.
+ * @returns Where the texts are, in order; none as long as the document is not read up to there.
+ */
+export function textsAround(state: EditorState, selected: TextBounds): TextBounds[] {
+  // A tree that ends at the cursor knows only the first half of what is around it.
+  const tree = ensureSyntaxTree(state, state.doc.lineAt(selected.to).to);
+  return tree === null ? [] : [...textsIn(state, tree.topNode, selected)];
+}
+
+/**
+ * The text that a selection is in.
+ *
+ * @param state - Editor state asked.
+ * @param selected - The selection, or a cursor.
+ * @returns Where it is, from the first to the last when the selection is in several; `null` when it goes beyond them.
  */
 export function textAround(state: EditorState, selected: TextBounds): TextBounds | null {
-  const tree = ensureSyntaxTree(state, selected.to) ?? syntaxTree(state);
-  const texts = [...textsIn(state, tree.topNode, selected)];
+  const texts = textsAround(state, selected);
   const from = texts.at(0)?.from ?? Number.POSITIVE_INFINITY;
   const to = texts.at(-1)?.to ?? from;
   return from <= selected.from && selected.to <= to ? { from, to } : null;

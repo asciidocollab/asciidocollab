@@ -1,9 +1,9 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
-import { language } from '@codemirror/language';
+import { ensureSyntaxTree, language } from '@codemirror/language';
 import type { Parser } from '@lezer/common';
 import { pairedStyle, readingInside, readInline, type InlineReading } from './asciidoc-inline-reading';
-import { textAround } from './asciidoc-text-range';
+import { textAround, textsAround } from './asciidoc-text-range';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -72,19 +72,21 @@ const ROLE_SPAN_NODE = 'RoleSpan';
 /** A role at the end of a text. */
 const ROLE_BEFORE_RE = /(?<!\\)\[[^[\]]+\]$/;
 
+/** How long a press of a button waits for the document to be read up to the selected text, in milliseconds. */
+const PRESS_WAITS = 5000;
+
 /** The mark of any style. */
 const MARK_RE = /[*_`#~^]/;
 
-/** The length of a role at the end of `text`. The brackets of a link or another macro (`link:a[b]`) are none. */
-function roleLengthBefore(text: string): number {
-  const role = ROLE_BEFORE_RE.exec(text);
-  if (role === null) return 0;
-  const word = text.slice(text.lastIndexOf(' ', role.index) + 1, role.index);
-  return word.includes(':') ? 0 : role[0].length;
+/** The length of a role that ends at `end`. The brackets of a link or another macro (`link:a[b]`) are none. */
+function roleLengthBefore({ text, tree }: InlineReading, end: number): number {
+  const isMacro = tree.resolveInner(end, -1).to === end;
+  return isMacro ? 0 : ROLE_BEFORE_RE.exec(text.slice(0, end))?.[0].length ?? 0;
 }
 
-/** The styled text that the grammar found in `[from, to)` of `text`, with the marks it is written with. */
-function styleSpan(text: string, from: number, to: number, format: InlineFormat): InlineSpan {
+/** The styled text that the grammar found in `[from, to)` of a text, with the marks it is written with. */
+function styleSpan(reading: InlineReading, from: number, to: number, format: InlineFormat): InlineSpan {
+  const { text } = reading;
   const { mark, doubledNode } = FORMATS[format];
   // A role in front of the marks (`[.role]*bold*`) is part of the span's opening markup.
   if (text[from] === '[') {
@@ -101,7 +103,7 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
   const open = from - markerLength + 1;
   // The node of these two begins at the mark, also behind a role. A role that stands before another style as well stays with that.
   const isAroundStyle = MARK_RE.test(text.charAt(open + markerLength));
-  const role = isAroundStyle ? 0 : roleLengthBefore(text.slice(0, open));
+  const role = isAroundStyle ? 0 : roleLengthBefore(reading, open);
   return { from: open - role, to: to + markerLength - 1, markerLength, openLength: role + markerLength };
 }
 
@@ -115,7 +117,7 @@ function styleSpan(text: string, from: number, to: number, format: InlineFormat)
  * @param found - The styles found so far, with their places in the document.
  */
 function addStylesAround(parser: Parser, reading: InlineReading, from: number, to: number, found: Map<InlineFormat, InlineSpan>): void {
-  const { base, text, tree } = reading;
+  const { base, tree } = reading;
   const visit = (inside: InlineReading | null): void => {
     if (inside !== null && inside.base <= from && to <= inside.base + inside.text.length) addStylesAround(parser, inside, from, to, found);
   };
@@ -128,14 +130,14 @@ function addStylesAround(parser: Parser, reading: InlineReading, from: number, t
         visit(readingInside(reading, node));
         return;
       }
-      const span = styleSpan(text, node.from, node.to, format);
+      const span = styleSpan(reading, node.from, node.to, format);
       const contentFrom = base + span.from + (span.openLength ?? span.markerLength);
       const contentTo = base + span.to - span.markerLength;
       // Inside means within the marks, or a selection of exactly the styled text marks included.
       const isCovered = (from === base + span.from || from === contentFrom - span.markerLength) && to === base + span.to;
       if (!isCovered && (contentFrom > from || to > contentTo)) return;
       const { range, crossed } = pairedStyle(parser, reading, node);
-      const paired = styleSpan(text, range.from, range.to, format);
+      const paired = styleSpan(reading, range.from, range.to, format);
       found.set(format, { ...paired, from: base + paired.from, to: base + paired.to });
       const inside = readingInside(reading, node);
       // In `_*word*_` the stars are text to Asciidoctor. The button writes them so, and has to take them away again.
@@ -161,7 +163,7 @@ function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolea
 }
 
 /**
- * Whether the main selection meets a role span on any line it covers.
+ * Whether the main selection meets a role span in any text it touches.
  *
  * @param state - Editor state asked.
  * @param parser - The document's AsciiDoc parser.
@@ -169,11 +171,7 @@ function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolea
  */
 function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
   const { from, to } = state.selection.main;
-  for (let number = state.doc.lineAt(from).number; number <= state.doc.lineAt(to).number; number += 1) {
-    const line = state.doc.line(number);
-    if (meetsRoleSpan(readInline(parser, line.text, line.from), from, to)) return true;
-  }
-  return false;
+  return textsAround(state, { from, to }).some((text) => meetsRoleSpan(readInline(parser, state.sliceDoc(text.from, text.to), text.from), from, to));
 }
 
 /**
@@ -193,7 +191,8 @@ function activeInlineFormatSpans(state: EditorState): Map<InlineFormat, InlineSp
   const parser = state.facet(language)?.parser;
   const { from, to } = state.selection.main;
   const line = state.doc.lineAt(from);
-  if (parser === undefined || to > line.to) return found;
+  // Without the tree up to here nothing is known. It is asked for once, as each time takes a while.
+  if (parser === undefined || to > line.to || ensureSyntaxTree(state, line.to) === null) return found;
   if (isVerbatimAt(state, from) || enclosingBlock(state, from, STEM_BLOCK)) return found;
   const text = textAround(state, { from, to });
   if (text === null) return found;
@@ -223,6 +222,13 @@ export function inlineFormatAt(state: EditorState, format: InlineFormat): Inline
   return activeInlineFormatSpans(state).get(format) ?? null;
 }
 
+/** The end of the lines around `position` up to a blank one. A role span may go on to any of them. */
+function paragraphEnd({ doc }: EditorState, position: number): number {
+  let line = doc.lineAt(position);
+  while (line.text.trim() !== '' && line.number < doc.lines) line = doc.line(line.number + 1);
+  return line.to;
+}
+
 /**
  * The change that toggles `format` at the main selection: inside the style it removes the opening and closing marks,
  * keeping the cursor or selection on the same text; elsewhere it wraps the selection, or a selected placeholder, in
@@ -234,9 +240,11 @@ export function inlineFormatAt(state: EditorState, format: InlineFormat): Inline
  *
  * @param state - Editor state the change applies to.
  * @param format - Style toggled.
- * @returns The transaction to dispatch, or `null` when the style cannot be written there.
+ * @returns The transaction to dispatch, or `null` when the style cannot be written there, or the document is not read up to there.
  */
 export function toggleInlineFormatChange(state: EditorState, format: InlineFormat): TransactionSpec | null {
+  const parser = state.facet(language)?.parser;
+  if (parser !== undefined && ensureSyntaxTree(state, paragraphEnd(state, state.selection.main.to), PRESS_WAITS) === null) return null;
   const span = inlineFormatAt(state, format);
   if (span !== null) {
     return {
@@ -246,7 +254,6 @@ export function toggleInlineFormatChange(state: EditorState, format: InlineForma
       ],
     };
   }
-  const parser = state.facet(language)?.parser;
   if (format === 'highlight' && parser !== undefined && selectionMeetsRoleSpan(state, parser)) return null;
   const { mark, placeholder } = FORMATS[format];
   const { from, to } = state.selection.main;

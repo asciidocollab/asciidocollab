@@ -955,7 +955,7 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
           return acceptBlockToken(input, stack, isDone ? checkDoneMarker : checkTodoMarker);
         }
       }
-      if (afterStar === SPACE) {
+      if (afterStar === SPACE || afterStar === TAB) {
         for (let index = 0; index <= count; index++) input.advance();
         return acceptBlockToken(input, stack, unorderedMarker);
       }
@@ -1409,9 +1409,15 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
     // A line that belongs to the open block, or that starts a description-list term (`` `code`:: ``),
     // is read by the line-start branches first.
     const startsOwnLine = startsOwnLineAt(input, stack);
-    // A fence, a thematic break or a `#` title opening a line is read as that, not as marks.
-    const opensBlock = isLineStart(input) &&
-      (startsDelimitedBlock(input) || isMarkdownBreakLine(input) || markdownTitleMarkerLength(input) > 0);
+    // The start of an AsciiDoc cell's text is a line start for its first block (`a|* item` is a list).
+    const startsAsciidocCell = tableAt?.innermost === true && stack.canShift(unorderedMarker) &&
+      !stack.canShift(paragraphLineToken) && (input.peek(-1) === tableAt.table.separator.codePointAt(0) ||
+        input.peek(-1) === SPACE || input.peek(-1) === TAB);
+    // A fence, a thematic break or a `#` title opening a line is read as that, not as marks. So is the marker of an item
+    // (`** one **two**`), but for a further line of a paragraph, where no list starts.
+    const opensBlock = (isLineStart(input) &&
+      (startsDelimitedBlock(input) || isMarkdownBreakLine(input) || markdownTitleMarkerLength(input) > 0)) ||
+      ((isLineStart(input) || startsAsciidocCell) && startsListMarker(input, 0) && stack.canShift(unorderedMarker));
     if (emphasis !== undefined && !startsOwnLine && !opensBlock) {
       const token = emphasis;
       if (stack.canShift(token)) {
@@ -1443,10 +1449,6 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       return;
     }
 
-    // The start of an AsciiDoc cell's text is a line start for its first block (`a|* item` is a list).
-    const startsAsciidocCell = tableAt?.innermost === true && stack.canShift(unorderedMarker) &&
-      !stack.canShift(paragraphLineToken) && (input.peek(-1) === tableAt.table.separator.codePointAt(0) ||
-        input.peek(-1) === SPACE || input.peek(-1) === TAB);
     if (!isLineStart(input) && !startsAsciidocCell) return;
     if (input.next === -1) return;
 

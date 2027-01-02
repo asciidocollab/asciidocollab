@@ -6,7 +6,7 @@ import { parser } from './asciidoc-parser.js';
 import { cellBlockContext } from './asciidoc-block-context';
 import { createNestedContext } from './asciidoc-block-context-logic';
 import { asciidocHighlightTags, SPAN_TAGS, TITLE_TAGS } from './asciidoc-highlight-tags';
-import { nestDataCell, nestInlineMarkup } from './asciidoc-inline-nesting';
+import { nestDataCell, nestInlineMarkup, QUOTED_WORDS } from './asciidoc-inline-nesting';
 import { nestSourceBody } from './asciidoc-source-highlight';
 
 const LANGUAGE_DATA = { commentTokens: { line: '//' } };
@@ -20,18 +20,20 @@ const italicContext = createNestedContext('_'.codePointAt(0) ?? -1);
 const quoteContext = createNestedContext(';'.codePointAt(0) ?? -1);
 
 /** What stands against the text in a node, where that changes which marks open and close at its ends. */
-const EDGE_CONTEXTS = new Map([['Italic', italicContext], ['SmartQuote', quoteContext]]);
+const EDGE_CONTEXTS = new Map([
+  ['Italic', italicContext], ['SmartQuote', quoteContext], [QUOTED_WORDS, createNestedContext('"'.codePointAt(0) ?? -1)],
+]);
 
 /** The parsers for text nested in formatting spans, by the names of the spans around it. */
 const nestedParsers = new Map<string, Parser>();
 
 /**
- * The AsciiDoc parser for the text inside `spans` (and the title they stand in, if any), `innermost` the one right around it. The highlighter starts a nested tree unstyled, so the
- * parser styles its whole text as the spans around it do.
+ * The AsciiDoc parser for the text inside `spans` (and the title they stand in, if any), `edge` what stands right around it.
+ * The highlighter starts a nested tree unstyled, so the parser styles its whole text as the spans around it do.
  */
-function nestedParser(spans: ReadonlySet<string>, innermost: string): Parser {
-  const context = EDGE_CONTEXTS.get(innermost) ?? plainContext;
-  const key = `${[...spans].toSorted().join(' ')} ${EDGE_CONTEXTS.has(innermost) ? innermost : ''}`;
+function nestedParser(spans: ReadonlySet<string>, edge: string): Parser {
+  const context = EDGE_CONTEXTS.get(edge) ?? plainContext;
+  const key = `${[...spans].toSorted().join(' ')} ${EDGE_CONTEXTS.has(edge) ? edge : ''}`;
   const known = nestedParsers.get(key);
   if (known !== undefined) return known;
   const tags = [...spans].flatMap((span) => SPAN_TAGS[span] ?? TITLE_TAGS[span] ?? []);
@@ -72,7 +74,7 @@ function withNestedParsers(spans: ReadonlySet<string>): LRParser {
     props: [asciidocHighlightTags],
     wrap: parseMixed((node, input) => nestSourceBody(node, input) ??
       nestDataCell(node, input, () => nestedParser(NO_SPANS, ''), cellParser) ??
-      nestInlineMarkup(node, input, (span) => nestedParser(new Set([...spans, ...titleAround(node), span]), span))),
+      nestInlineMarkup(node, input, (span, edge) => nestedParser(new Set([...spans, ...titleAround(node), span]), edge))),
   });
 }
 
