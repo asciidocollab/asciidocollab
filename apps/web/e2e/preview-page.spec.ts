@@ -4,6 +4,7 @@ import { signIn, createProject, cleanupProject } from './helpers/test-project';
 import { createAdocFile, editorContent, expandPreview, openFile, openProject, waitCollabSynced } from './helpers/editor';
 import { resetEditorPreferences, setEditorPreferences } from './helpers/editor-preferences';
 import { distanceFromTop, previewContent, previewFrame, previewScroller, selectPreviewStyle } from './helpers/preview';
+import { expectTabOpened } from './helpers/tabs';
 
 /**
  * The HTML preview shows the document on a page of its own, the page that the HTML export writes. What the
@@ -330,10 +331,7 @@ test.describe('the page of the preview', () => {
     await openProject(page, projectId);
     await openFile(page, 'links.adoc', 'Links');
     await expandPreview(page);
-    const tab = context.waitForEvent('page');
-    await previewContent(page).getByText('the notices').click({ button: 'middle', timeout: 20_000 });
-    const opened = await tab;
-    await opened.waitForURL(notices);
+    await expectTabOpened(context, notices, () => previewContent(page).getByText('the notices').click({ button: 'middle', timeout: 20_000 }));
     await expect(previewContent(page)).toContainText('See the notices.');
   });
 
