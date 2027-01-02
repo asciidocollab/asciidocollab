@@ -43,3 +43,11 @@ export interface UserRemovalPreviewDto {
   /** Projects that will be transferred to the acting admin because the target user is their sole owner. */
   projectsToTransfer: Array<{ /** Unique identifier of the project. */ id: string; /** Name of the project. */ name: string }>;
 }
+
+/** Answer to the removal of a user. */
+export interface UserRemovedDto {
+  /** Says that the account is gone. */
+  message: string;
+  /** Every project the acting administrator took over: what the preview showed can have changed since. */
+  projectsTransferred: UserRemovalPreviewDto['projectsToTransfer'];
+}

@@ -2,8 +2,11 @@
  * Admin and account-lifecycle API client (user administration, invitations,
  * email verification, session status, audit logs, and application settings).
  */
-import type { OpenRegistrationStatusDto } from '@asciidocollab/shared';
+import type { OpenRegistrationStatusDto, UserRemovalPreviewDto, UserRemovedDto } from '@asciidocollab/shared';
 import { apiRequest } from '@/lib/api/transport';
+
+/** A project as the lists of a removal name it. */
+export type NamedProject = UserRemovalPreviewDto['projectsToTransfer'][number];
 
 /** Admin view of a user account. */
 export interface AdminUser {
@@ -131,15 +134,14 @@ export const adminApi = {
     });
   },
 
-  async getUserRemovalPreview(userId: string): Promise<{ /** Projects that will be transferred to the acting admin. */
-  projectsToTransfer: Array<{ /** Unique identifier of the project. */
-  id: string; /** Name of the project. */
-  name: string }> }> {
+  async getUserRemovalPreview(userId: string): Promise<UserRemovalPreviewDto> {
     return apiRequest(`/admin/users/${userId}/removal-preview`);
   },
 
-  async removeUser(userId: string): Promise<void> {
-    return apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
+  /** Removes a user; answers with the projects that the acting administrator took over. */
+  async removeUser(userId: string): Promise<NamedProject[]> {
+    const { projectsTransferred } = await apiRequest<UserRemovedDto>(`/admin/users/${userId}`, { method: 'DELETE' });
+    return projectsTransferred;
   },
 
   async getAdminSettings(): Promise<AdminSettings> {

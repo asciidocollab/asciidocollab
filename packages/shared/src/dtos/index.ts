@@ -40,6 +40,7 @@ export type {
   AdminInviteUserDto,
   AcceptInviteDto,
   UserRemovalPreviewDto,
+  UserRemovedDto,
 } from './admin.dto';
 export type { FileTreeEventDto } from './file-tree-event.dto';
 export type { ContentChangedEventDto, MainFileChangedEventDto, ReviewItemsChangedEventDto, GitStateChangedEventDto, TreeChangedEventDto, ProposalChangedEventDto, PendingActionChangedEventDto, AgentRequestEventDto, AgentPolicyChangedEventDto, AgentsChangedEventDto, AgentFileWriteEventDto, AgentEditMarkedEventDto, ProjectEventDto } from './project-event.dto';

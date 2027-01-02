@@ -22,4 +22,4 @@ export { usersApi } from '@/lib/api/users';
 export type { UserSearchResult } from '@/lib/api/users';
 
 export { adminApi } from '@/lib/api/admin';
-export type { AdminUser, SessionStatus, AuditLogItem, AdminSettings } from '@/lib/api/admin';
+export type { AdminUser, NamedProject, SessionStatus, AuditLogItem, AdminSettings } from '@/lib/api/admin';

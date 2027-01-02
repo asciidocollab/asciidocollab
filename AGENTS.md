@@ -299,8 +299,8 @@ Each line is a non-negotiable rule; the arrow names the file that explains it.
 - **Project cloning**: the owner `ProjectMember` row is written LAST (the commit point); everything before it is
   invisible and is cleaned up on failure. → `apps/api/AGENTS.md`
 
-**Project creation invariant:** Creating a project always runs a single DB transaction: insert Project (
-rootFolderId=null) → insert root FileNode → update Project.rootFolderId. Every project always has a root folder.
+**Project creation invariant:** Creating a project always runs a single DB transaction: insert Project →
+insert root FileNode → insert the owner `ProjectMember` → insert the audit entry. Every project always has a root folder.
 
 **RBAC:** Roles (viewer/editor/administrator) are assigned per project via `ProjectMember`. Global admins are a separate
 flag on `User`. Role checks happen in use cases, not in route handlers.

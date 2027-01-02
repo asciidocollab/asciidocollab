@@ -8,7 +8,7 @@ import { serializable } from '../serializable-transaction';
 import { fromScopeColumn, toScopeColumn } from './agent-scope-column';
 
 /** A grant row with its project rows in grant order. */
-const WITH_PROJECTS = { projects: { orderBy: [{ createdAt: 'asc' }, { projectId: 'asc' }] } } satisfies Prisma.AgentGrantInclude;
+export const WITH_PROJECTS = { projects: { orderBy: [{ createdAt: 'asc' }, { projectId: 'asc' }] } } satisfies Prisma.AgentGrantInclude;
 
 type GrantRow = Prisma.AgentGrantGetPayload<{ include: typeof WITH_PROJECTS }>;
 
@@ -53,9 +53,9 @@ const LIVE = { state: { not: 'REVOKED' }, projects: { some: { removedAt: null } 
  * while its project was being deleted); it lost its access all the same, and reads as revoked.
  *
  * @param row - The grant row with its project rows.
- * @returns The grant.
+ * @returns The same grant as the domain sees it, with its projects in the order they were given.
  */
-function toDomain(row: GrantRow): AgentGrant {
+export function toDomainGrant(row: GrantRow): AgentGrant {
   const orphaned = row.state !== 'REVOKED' && !row.projects.some((project) => project.removedAt === null);
   return AgentGrant.create(
     {
@@ -134,7 +134,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
     return serializable(this.prisma, async (transaction) => {
       const row = await transaction.agentGrant.findUnique({ where: { id: id.value }, include: WITH_PROJECTS });
       if (row === null) return null;
-      const stored = toDomain(row);
+      const stored = toDomainGrant(row);
       const changed = apply(stored);
       if (changed === stored) return changed;
       // Only here is a project that left known to be given back, and not just missing its removal in an old copy.
@@ -157,7 +157,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
    */
   async findById(id: AgentGrantId): Promise<AgentGrant | null> {
     const row = await this.prisma.agentGrant.findUnique({ where: { id: id.value }, include: WITH_PROJECTS });
-    return row === null ? null : toDomain(row);
+    return row === null ? null : toDomainGrant(row);
   }
 
   /**
@@ -171,7 +171,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /**
@@ -185,7 +185,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /**
@@ -211,7 +211,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: { id: 'asc' },
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /**
@@ -240,7 +240,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: { id: 'asc' },
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /**
@@ -254,7 +254,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /**
@@ -410,7 +410,7 @@ export class PrismaAgentGrantRepository implements AgentGrantRepository {
       include: WITH_PROJECTS,
       orderBy: { id: 'asc' },
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainGrant(row));
   }
 
   /** Writes a grant with its project rows; the last use is written only when given. */

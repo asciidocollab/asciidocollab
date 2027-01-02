@@ -231,7 +231,7 @@ model {
       }
       userRepos = port 'User repositories' {
         summary 'Users, sessions, invitations, preferences.'
-        description 'UserRepository, SessionRepository, UserInvitationRepository, EditorPreferencesRepository, KeyBindingRepository.'
+        description 'UserRepository, SessionRepository, UserRemoval (an account and everything that hangs on it, in one transaction), UserInvitationRepository, EditorPreferencesRepository, KeyBindingRepository.'
       }
       tokenRepos = port 'Token repositories' {
         summary 'Password reset, email change, verification.'
@@ -328,6 +328,7 @@ model {
       ucAuth -> adminRepos
       ucAuth -> credentialServices
       ucAuth -> notifiers
+      ucAuth -> eventPorts 'announces a removed person through'
       ucAdmin -> userRepos
       ucAdmin -> adminRepos
       ucSettings -> userRepos
@@ -343,6 +344,7 @@ model {
       ucProject -> cloneRegistry
       ucProject -> extensionSource
       ucMembers -> projectRepos
+      ucMembers -> eventPorts 'announces changed members through'
       ucFileTree -> projectRepos
       ucFileTree -> fileTreeRepos
       ucFileTree -> fileStore

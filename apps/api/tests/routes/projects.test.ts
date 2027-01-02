@@ -10,6 +10,7 @@ import {
   ProjectNotFoundError,
   ProjectAlreadyArchivedError,
   ProjectNotArchivedError,
+  UserNotFoundError,
 } from '@asciidocollab/domain';
 import { projectRoutes } from '../../src/routes/projects';
 import { decorateApp } from '../helpers/decorate-app';
@@ -256,21 +257,14 @@ describe('POST /api/projects', () => {
     expect(JSON.parse(response.body).data.description).toBeNull();
   });
 
-  it('returns 400 when use case fails', async () => {
-    jest.spyOn(CreateProjectUseCase.prototype, 'execute').mockResolvedValue({
-      success: false,
-      error: Object.assign(new Error('Name contains invalid characters'), { name: 'ValidationError' }) as never,
-    });
+  it('returns 401 when the account was removed since the request came in', async () => {
+    jest.spyOn(CreateProjectUseCase.prototype, 'execute').mockResolvedValue({ success: false, error: new UserNotFoundError(USER_ID) });
 
     const app = buildTestServer();
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/projects',
-      payload: { name: 'ValidName' },
-    });
+    const response = await app.inject({ method: 'POST', url: '/api/projects', payload: { name: 'Late Project' } });
 
-    expect(response.statusCode).toBe(400);
-    expect(JSON.parse(response.body).error.code).toBe('VALIDATION_ERROR');
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } });
   });
 
   it('refuses a name of only spaces with 400 and the reason, without creating anything', async () => {

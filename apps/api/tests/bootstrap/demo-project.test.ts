@@ -84,6 +84,7 @@ function makeDeps(overrides?: { failDocumentSave?: string; failWith?: unknown })
   const projectRepo: ProjectRepository = {
     findById: async (id) => state.projects.get(id.value) ?? null,
     findByMemberId: async () => ({ projects: [], total: 0, page: 1, limit: 20, totalPages: 0 }),
+    create: async () => { throw new Error('the demo project is stored step by step'); },
     save: async (project) => {
       state.projects.set(project.id.value, project);
     },

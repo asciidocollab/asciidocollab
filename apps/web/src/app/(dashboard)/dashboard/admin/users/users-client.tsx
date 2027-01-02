@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { adminApi, type AdminUser, ApiError } from "@/lib/api";
+import { adminApi, type AdminUser, ApiError, type NamedProject } from "@/lib/api";
 import { RemoveUserDialog } from "./remove-user-dialog";
+import { type RemovedUser, UserRemovedDialog } from "./user-removed-dialog";
 
 /** Shown on the actions held back while another one is being saved. */
 const SAVING = "Saving the last change…";
@@ -18,6 +19,7 @@ export function UsersClient() {
   type: "success" | "error"; /** Human-readable feedback message. */
   text: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<AdminUser | null>(null);
+  const [removed, setRemoved] = useState<RemovedUser | null>(null);
   const [openRegistration, setOpenRegistration] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -58,13 +60,14 @@ export function UsersClient() {
     }
   }
 
-  async function confirmRemove() {
+  async function confirmRemove(announced: NamedProject[]) {
     if (!removeTarget) return;
     setIsSaving(true);
     try {
-      await adminApi.removeUser(removeTarget.id);
+      const takenOver = await adminApi.removeUser(removeTarget.id);
       setUsers((previous) => previous.filter((u) => u.id !== removeTarget.id));
       setRemoveTarget(null);
+      if (announced.length > 0 || takenOver.length > 0) setRemoved({ name: removeTarget.displayName, announced, takenOver });
     } catch (error) {
       alert(error instanceof ApiError ? error.message : "Failed to remove user");
     } finally {
@@ -159,9 +162,10 @@ export function UsersClient() {
           user={removeTarget}
           busy={isSaving}
           onClose={() => setRemoveTarget(null)}
-          onConfirm={() => void confirmRemove()}
+          onConfirm={(announced) => void confirmRemove(announced)}
         />
       )}
+      {removed && <UserRemovedDialog removed={removed} onClose={() => setRemoved(null)} />}
     </div>
   );
 }

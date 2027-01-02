@@ -11,10 +11,7 @@ import { FilePath } from '../../value-objects/files/file-path';
 import { Role } from '../../value-objects/identity/role';
 import { AuditLogId } from '../../value-objects/ids/audit-log-id';
 import { ProjectRepository } from '../../ports/project/project.repository';
-import { FileNodeRepository } from '../../ports/file-tree/file-node.repository';
-import { ProjectMemberRepository } from '../../ports/project/project-member.repository';
-import { AuditLogRepository } from '../../ports/admin/audit-log.repository';
-import { DomainError } from '../../errors/domain-error';
+import { UserNotFoundError } from '../../errors/auth/user-not-found';
 import { Result } from '../../types/result';
 import { randomUUID } from 'crypto';
 
@@ -29,90 +26,45 @@ export interface CreateProjectResult {
 }
 
 /**
- * Creates a new project with a root folder, adds the creator as an administrator,
+ * Creates a new project with a root folder, makes the creator its owner,
  * and records an audit log entry.
  * Requires the actorId to exist as a registered user.
  */
 export class CreateProjectUseCase {
-  /** Creates a new CreateProjectUseCase instance. */
-  constructor(
-    private readonly projectRepo: ProjectRepository,
-    private readonly fileNodeRepo: FileNodeRepository,
-    private readonly projectMemberRepo: ProjectMemberRepository,
-    private readonly auditLogRepo: AuditLogRepository,
-  ) {}
+  /**
+   * @param projectRepo - Stores the project with its root folder, its owner and the audit entry in one step.
+   */
+  constructor(private readonly projectRepo: ProjectRepository) {}
 
   /**
-   * Creates a new project with a root folder, adds the creator as an administrator,
-   * and records an audit log entry.
+   * Creates a new project with a root folder, makes the creator its owner, and records an audit log entry: all of
+   * it or nothing, so no project is left without an owner when the creator's account is removed at that moment.
    *
    * @param actorId - The user who is creating the project.
    * @param name - The validated project name.
    * @param description - An optional project description.
    * @param initialTags - Tags to associate with the project on creation.
-   * @returns The newly created project ID, root folder ID, owner ID, and owner role.
-   * Never returns an error under current logic (always succeeds if dependencies are available).
+   * @returns The ids of the project and its root folder, and the creator's role; or `UserNotFoundError` when the
+   *   creator has no account any more.
+   * @throws {Error} On a storage failure.
    */
   async execute(
     actorId: UserId,
     name: ProjectName,
     description: string | null,
     initialTags: string[],
-  ): Promise<Result<CreateProjectResult, DomainError>> {
+  ): Promise<Result<CreateProjectResult, UserNotFoundError>> {
     const projectId = ProjectId.create(randomUUID());
     const rootFolderId = FileNodeId.create(randomUUID());
+    const role = Role.create('owner');
 
-    const project = new Project(
-      projectId,
-      name,
-      description,
-      initialTags,
-      null,
-    );
+    const project = new Project(projectId, name, description, initialTags, rootFolderId);
+    const rootFolder = new FileNode(rootFolderId, projectId, null, name.value, FileNodeType.create('folder'), FilePath.create('/'));
+    const owner = new ProjectMember(projectId, actorId, role, new Date());
+    const entry = new AuditLog(AuditLogId.create(randomUUID()), actorId, projectId, 'project.created', 'Project', projectId.value);
 
-    await this.projectRepo.save(project);
-
-    const rootFolder = new FileNode(
-      rootFolderId,
-      projectId,
-      null,
-      name.value,
-      FileNodeType.create('folder'),
-      FilePath.create('/'),
-    );
-
-    await this.fileNodeRepo.save(rootFolder);
-
-    project.setRootFolderId(rootFolderId);
-    await this.projectRepo.save(project);
-
-    const member = new ProjectMember(
-      projectId,
-      actorId,
-      Role.create('owner'),
-      new Date(),
-    );
-
-    await this.projectMemberRepo.addMember(member);
-
-    const auditLog = new AuditLog(
-      AuditLogId.create(randomUUID()),
-      actorId,
-      projectId,
-      'project.created',
-      'Project',
-      projectId.value,
-    );
-
-    await this.auditLogRepo.save(auditLog);
-
-    return {
-      success: true,
-      value: {
-        projectId,
-        rootFolderId,
-        ownerRole: Role.create('owner').value,
-      },
-    };
+    const isCreated = await this.projectRepo.create(project, rootFolder, owner, entry);
+    if (!isCreated) return { success: false, error: new UserNotFoundError(actorId.value) };
+    return { success: true, value: { projectId, rootFolderId, ownerRole: role.value } };
   }
 }

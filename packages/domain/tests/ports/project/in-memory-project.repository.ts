@@ -1,6 +1,10 @@
 import type { AuditLog } from '../../../src/entities/audit-log';
+import type { FileNode } from '../../../src/entities/file-node';
+import type { ProjectMember } from '../../../src/entities/project-member';
 import { Project } from '../../../src/entities/project';
 import type { AuditLogRepository } from '../../../src/ports/admin/audit-log.repository';
+import type { FileNodeRepository } from '../../../src/ports/file-tree/file-node.repository';
+import type { ProjectMemberRepository } from '../../../src/ports/project/project-member.repository';
 import { ProjectId } from '../../../src/value-objects/ids/project-id';
 import { UserId } from '../../../src/value-objects/ids/user-id';
 import { Timestamps } from '../../../src/value-objects/common/timestamps';
@@ -33,6 +37,16 @@ function asStored(project: Project): Project {
   );
 }
 
+/** What a new project is stored with, and who has an account to own it. */
+export interface ProjectCreation {
+  /** Where its root folder goes. */
+  readonly fileNodes: Pick<FileNodeRepository, 'save'>;
+  /** Where its owner goes. */
+  readonly members: Pick<ProjectMemberRepository, 'addMember'>;
+  /** The ids of the people who have an account. */
+  readonly accounts: ReadonlySet<string>;
+}
+
 /**
  * In-memory implementation of ProjectRepository for testing.
  * Accepts an optional membership map for testing findByMemberId with non-owner members.
@@ -45,11 +59,13 @@ export class InMemoryProjectRepository implements ProjectRepository {
    * Creates a new InMemoryProjectRepository.
    *
    * @param membershipMap - Optional map of userId to set of projectIds for membership testing.
-   * @param auditLogRepo - Where the entry of a deletion goes; left out, it is lost.
+   * @param auditLogRepo - Where the entry of a creation or a deletion goes; left out, it is lost.
+   * @param creation - Where the other rows of a new project go; left out, none can be created.
    */
   constructor(
     membershipMap?: Map<string, Set<string>>,
     private readonly auditLogRepo?: Pick<AuditLogRepository, 'save'>,
+    private readonly creation?: ProjectCreation,
   ) {
     this.membershipMap = membershipMap || new Map();
   }
@@ -102,6 +118,16 @@ export class InMemoryProjectRepository implements ProjectRepository {
     const limit = pagination.limit;
     const projects = all.slice((page - 1) * limit, page * limit).map(asStored);
     return { projects, total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  async create(project: Project, rootFolder: FileNode, owner: ProjectMember, entry: AuditLog): Promise<boolean> {
+    if (this.creation === undefined) throw new Error('this test creates no project');
+    if (!this.creation.accounts.has(owner.userId.value)) return false;
+    await this.save(project);
+    await this.creation.fileNodes.save(rootFolder);
+    await this.creation.members.addMember(owner);
+    await this.auditLogRepo?.save(entry);
+    return true;
   }
 
   /**

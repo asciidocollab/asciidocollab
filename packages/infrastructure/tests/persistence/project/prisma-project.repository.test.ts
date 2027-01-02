@@ -12,6 +12,9 @@ import { ProjectId, UserId } from '@asciidocollab/domain';
 const deletionOf = (project: Project, userId: UserId | null = null) =>
   createTestAuditLog(userId, { action: 'project.deleted', resourceType: 'Project', resourceId: project.id.value });
 
+/** The folder that every project has. */
+const rootFolderOf = ({ id }: Project) => createTestFileNode(id, { type: FileNodeType.create('folder'), path: FilePath.create('/') });
+
 describe('PrismaProjectRepository', () => {
   let container: TestContainer;
   let client: PrismaClient;
@@ -44,6 +47,44 @@ describe('PrismaProjectRepository', () => {
     const found = await repo.findById(project.id);
     expect(found).not.toBeNull();
     expect(found!.id.value).toBe(project.id.value);
+  });
+
+  describe('create', () => {
+    it('stores the project with its root folder, its owner and the audit entry', async () => {
+      const [creator, project] = [createTestUser(), createTestProject()];
+      await userRepo.save(creator);
+      const rootFolder = rootFolderOf(project);
+      const owner = createTestProjectMember(project.id, creator.id, { role: Role.create('owner') });
+
+      expect(await repo.create(project, rootFolder, owner, createTestAuditLog(creator.id, { projectId: project.id }))).toBe(true);
+
+      const stored = await client.project.findUnique({ where: { id: project.id.value }, include: { fileNodes: true, members: true, auditLogs: true } });
+      expect(stored).toMatchObject({
+        fileNodes: [{ id: rootFolder.id.value, path: '/', type: 'FOLDER' }],
+        members: [{ userId: creator.id.value, role: 'OWNER' }],
+        auditLogs: [{ userId: creator.id.value }],
+      });
+    });
+
+    it('stores nothing for an owner without an account', async () => {
+      const project = createTestProject();
+      const owner = createTestProjectMember(project.id, UserId.create('00000000-0000-4000-8000-000000000002'));
+
+      expect(await repo.create(project, rootFolderOf(project), owner, createTestAuditLog(null))).toBe(false);
+      expect(await client.project.count()).toBe(0);
+    });
+
+    it('stores nothing when the last row cannot be written', async () => {
+      const [creator, project] = [createTestUser(), createTestProject()];
+      await userRepo.save(creator);
+      const entry = createTestAuditLog(creator.id);
+      await client.auditLog.create({ data: { id: entry.id.value, action: 'taken', resourceType: 'Project', resourceId: project.id.value } });
+
+      const creating = repo.create(project, rootFolderOf(project), createTestProjectMember(project.id, creator.id), entry);
+      await expect(creating).rejects.toThrow();
+      expect(await client.project.count()).toBe(0);
+      expect(await client.fileNode.count({ where: { projectId: project.id.value } })).toBe(0);
+    });
   });
 
   it('should return null when finding by non-existent id', async () => {

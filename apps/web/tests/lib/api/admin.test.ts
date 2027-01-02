@@ -137,9 +137,9 @@ describe('adminApi.setAdminStatus', () => {
 
 describe('adminApi.removeUser', () => {
   test('DELETEs /admin/users/:id without a JSON content type', async () => {
-    okOnce(undefined);
+    okOnce({ message: 'User removed', projectsTransferred: [] });
 
-    await adminApi.removeUser('u1');
+    expect(await adminApi.removeUser('u1')).toEqual([]);
 
     expect(requestUrl()).toBe(`${API_BASE_URL}/admin/users/u1`);
     expect(requestInit().method).toBe('DELETE');

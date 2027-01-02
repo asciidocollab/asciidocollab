@@ -8,6 +8,7 @@ export { DatabaseContentionError } from './persistence/database-contention';
 // user/
 export { PrismaUserRepository } from './persistence/user/prisma-user.repository';
 export { PrismaSessionRepository } from './persistence/user/prisma-session.repository';
+export { PrismaUserRemoval } from './persistence/user/prisma-user-removal';
 export { PrismaKeyBindingRepository } from './persistence/user/prisma-key-binding.repository';
 export { PrismaUserInvitationRepository } from './persistence/user/prisma-user-invitation.repository';
 

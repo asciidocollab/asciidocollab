@@ -24,6 +24,10 @@ export class InMemoryProjectRepository implements ProjectRepository {
     return { projects: [], total: 0, page: pagination.page, limit: pagination.limit, totalPages: 0 };
   }
 
+  async create(): Promise<boolean> {
+    throw new Error('the worker creates no project');
+  }
+
   async save(project: Project): Promise<void> {
     this.storage.set(project.id.value, project);
   }

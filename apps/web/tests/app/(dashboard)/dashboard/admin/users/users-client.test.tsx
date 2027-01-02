@@ -67,7 +67,7 @@ beforeEach(() => {
   mockInviteUser.mockResolvedValue(undefined);
   mockSetAdminStatus.mockResolvedValue(undefined);
   mockGetUserRemovalPreview.mockResolvedValue({ projectsToTransfer: [] });
-  mockRemoveUser.mockResolvedValue(undefined);
+  mockRemoveUser.mockResolvedValue([]);
   mockUpdateAdminSettings.mockResolvedValue({ openRegistration: true });
 });
 
@@ -397,6 +397,79 @@ describe('UsersClient — the dialog shows the person whose Remove was pressed l
     expect(screen.getByRole('alert')).toHaveTextContent(/could not be loaded, so nothing can be removed yet/i);
     fireEvent.click(confirmButton());
     expect(mockRemoveUser).not.toHaveBeenCalled();
+  });
+});
+
+/** The projects in the dialog, each with its mark. */
+const listed = () => within(screen.getByRole('region', { name: 'Projects' })).getAllByRole('listitem').map((item) => item.textContent);
+
+/** Removes Alice; the server answers with the projects it transferred. */
+async function removeWith(...projects: { id: string; name: string }[]) {
+  mockRemoveUser.mockResolvedValue(projects);
+  fireEvent.click(confirmButton());
+  await waitFor(() => expect(screen.queryByText('Alice')).not.toBeInTheDocument());
+}
+
+describe('UsersClient — what a removal transfers', () => {
+  const HANDBOOK = { id: 'p-handbook', name: 'Handbook' };
+  const RECIPES = { id: 'p-recipes', name: 'Recipes' };
+  const ATLAS = { id: 'p-atlas', name: 'Atlas' };
+
+  /** Opens the dialog for Alice with the projects that are found. */
+  async function askAbout(...projects: { id: string; name: string }[]) {
+    mockGetUserRemovalPreview.mockResolvedValue({ projectsToTransfer: projects });
+    render(<UsersClient />);
+    await screen.findByText('Alice');
+    fireEvent.click(rowOf('Alice').getByRole('button', { name: 'Remove' }));
+    await screen.findByText(/This is how it is now/);
+  }
+
+  test('says how many projects there are, what else ends, and that the list can change', async () => {
+    await askAbout(RECIPES, HANDBOOK);
+
+    expect(screen.getByText('2 projects without another owner will be transferred to you:')).toBeInTheDocument();
+    expect(listed()).toEqual(['Handbook', 'Recipes']);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/leave every project.*assistants lose their access/);
+  });
+
+  test('lists what was transferred afterwards and marks what was not on the first list', async () => {
+    await askAbout(HANDBOOK);
+    expect(screen.getByText('1 project without another owner will be transferred to you:')).toBeInTheDocument();
+    await removeWith(HANDBOOK, ATLAS);
+
+    expect(screen.getByRole('heading', { name: 'Alice was removed' })).toBeInTheDocument();
+    expect(screen.getByText('2 projects were transferred to you:')).toBeInTheDocument();
+    expect(listed()).toEqual(['AtlasNot on the first list', 'Handbook']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('lists a project that appeared although none was announced', async () => {
+    await askAbout();
+    await removeWith(ATLAS);
+
+    expect(screen.getByText('1 project was transferred to you:')).toBeInTheDocument();
+    expect(listed()).toEqual(['AtlasNot on the first list']);
+  });
+
+  test.each([
+    [[HANDBOOK], '1 project from the first list was not transferred: it has another owner or was deleted.'],
+    [[HANDBOOK, RECIPES], '2 projects from the first list were not transferred: they have another owner or were deleted.'],
+  ])('says how many of the announced projects were not transferred', async (announced, text) => {
+    await askAbout(...announced);
+    await removeWith();
+
+    expect(screen.getByText('No project was transferred to you.')).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('closes without another window when nothing was announced or transferred', async () => {
+    await askAbout();
+    await removeWith();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

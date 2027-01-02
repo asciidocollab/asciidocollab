@@ -73,6 +73,12 @@ loading, the preview keeps showing the last one instead of an empty page.
 The window that asks before a folder is deleted says how many files and folders go with it, and the number follows the
 folder while the window is open. The window that asks before a member is removed from a project names the person.
 
+Removing somebody now happens completely or not at all, also when the server stops in the middle. A list of projects
+that changes meanwhile no longer leads to a half-done removal. A project that the person is creating at that moment goes
+to the administrator or is not created; it could stay behind without an owner. The window says how many projects are
+transferred, in a list that scrolls, and afterwards lists what was transferred and marks what was not on the first list.
+Programs that use the web API now get the id and the name of each transferred project, not only the id.
+
 A file whose text is missing in the project storage no longer opens as an empty one. The page says that the text is
 missing and keeps trying, and the file can be deleted and created again.
 

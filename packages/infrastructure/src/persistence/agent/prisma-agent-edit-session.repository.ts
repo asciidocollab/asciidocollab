@@ -19,7 +19,7 @@ import { fromJsonObjectColumn } from './json-column';
  * @param row - The stored row.
  * @returns The session it holds.
  */
-function toDomain(row: AgentEditSessionRow): AgentEditSession {
+export function toDomainEditSession(row: AgentEditSessionRow): AgentEditSession {
   const lastSeen = new Map<string, number>();
   for (const [file, version] of Object.entries(fromJsonObjectColumn(row.lastSeen, 'Last seen versions'))) {
     if (typeof version !== 'number') throw new Error('A last seen version must be a number');
@@ -38,8 +38,13 @@ function toDomain(row: AgentEditSessionRow): AgentEditSession {
   });
 }
 
-/** Narrows a query to the sessions that are open. */
-function openAt(now: Date): Prisma.AgentEditSessionWhereInput {
+/**
+ * Narrows a query to the sessions that are open.
+ *
+ * @param now - The current time.
+ * @returns The condition.
+ */
+export function openAt(now: Date): Prisma.AgentEditSessionWhereInput {
   return { closedAt: null, expiresAt: { gt: now } };
 }
 
@@ -117,7 +122,7 @@ export class PrismaAgentEditSessionRepository implements AgentEditSessionReposit
    */
   async findOpen(grantId: AgentGrantId, id: AgentEditSessionId, now: Date): Promise<AgentEditSession | null> {
     const row = await this.prisma.agentEditSession.findFirst({ where: { id: id.value, grantId: grantId.value, ...openAt(now) } });
-    return row === null ? null : toDomain(row);
+    return row === null ? null : toDomainEditSession(row);
   }
 
   /**
@@ -136,7 +141,7 @@ export class PrismaAgentEditSessionRepository implements AgentEditSessionReposit
       where: { grantId: grantId.value, ...openAt(now) },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainEditSession(row));
   }
 
   /**
@@ -150,7 +155,7 @@ export class PrismaAgentEditSessionRepository implements AgentEditSessionReposit
       where: { projectId: projectId.value, ...openAt(now) },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainEditSession(row));
   }
 
   /**
@@ -166,7 +171,7 @@ export class PrismaAgentEditSessionRepository implements AgentEditSessionReposit
       where: { id: id.value, grantId: grantId.value, ...openAt(now) },
       data: { activity },
     });
-    return rows.length === 0 ? null : toDomain(rows[0]);
+    return rows.length === 0 ? null : toDomainEditSession(rows[0]);
   }
 
   /**
@@ -230,6 +235,6 @@ export class PrismaAgentEditSessionRepository implements AgentEditSessionReposit
   /** Closes the open sessions a condition names. */
   private async closeWhere(where: Prisma.AgentEditSessionWhereInput, now: Date): Promise<AgentEditSession[]> {
     const rows = await this.prisma.agentEditSession.updateManyAndReturn({ where: { ...where, ...openAt(now) }, data: { closedAt: now } });
-    return rows.map((row) => toDomain(row));
+    return rows.map((row) => toDomainEditSession(row));
   }
 }

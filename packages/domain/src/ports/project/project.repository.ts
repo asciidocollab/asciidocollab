@@ -1,5 +1,7 @@
 import type { AuditLog } from '../../entities/audit-log';
+import type { FileNode } from '../../entities/file-node';
 import { Project } from '../../entities/project';
+import type { ProjectMember } from '../../entities/project-member';
 import { ProjectId } from '../../value-objects/ids/project-id';
 import { UserId } from '../../value-objects/ids/user-id';
 
@@ -55,6 +57,19 @@ export interface ProjectRepository {
     pagination: PaginationParameters,
     archivedOnly?: boolean,
   ): Promise<PaginatedProjects>;
+
+  /**
+   * Stores a new project with its root folder and its first owner, and records that in the audit log, all or nothing.
+   * When the owner's account is being removed at that moment, this waits until that is over.
+   *
+   * @param project - What to store, not stored before.
+   * @param rootFolder - Its folder at `/`.
+   * @param owner - Who owns it.
+   * @param entry - What the audit log says of it.
+   * @returns True once it is stored; false, with nothing done, when the owner has no account any more.
+   * @throws {Error} On a storage failure; nothing is stored then, unless only the answer was lost.
+   */
+  create(project: Project, rootFolder: FileNode, owner: ProjectMember, entry: AuditLog): Promise<boolean>;
 
   /**
    * Persists a project entity (create or update).
