@@ -4,6 +4,7 @@ import { themeSeedContent } from '@/lib/pdf/theme-seed';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { TreeFlashProvider } from '@/components/file-tree/tree-flash';
 import { FileTreeActions } from '@/components/file-tree/file-tree-actions';
+import type { FileTreeNode } from '@/components/file-tree/types';
 
 // Mock Radix dropdown so items render inline for testing
 jest.mock('@/components/ui/dropdown-menu', () => ({
@@ -101,6 +102,8 @@ function openRenameAndConfirm() {
   fireEvent.click(within(screen.getByTestId('dialog-content')).getByRole('button', { name: 'Rename' }));
 }
 
+const fileInside = (name: string): FileTreeNode => ({ id: name, name, type: 'file', path: `/src/${name}`, parentId: 'node-1', children: [] });
+
 describe('FileTreeActions', () => {
   const projectId = 'proj-1';
   const fileNodeId = 'node-1';
@@ -118,7 +121,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
         canCreate
         onUpdate={jest.fn()}
         onError={jest.fn()}
@@ -140,7 +143,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -163,7 +166,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -193,7 +196,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -218,7 +221,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -240,7 +243,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -267,7 +270,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={onError}
       />,
@@ -295,7 +298,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={onUpdate}
         onError={jest.fn()}
       />,
@@ -312,25 +315,24 @@ describe('FileTreeActions', () => {
     await waitFor(() => expect(screen.queryByTestId('confirmation-dialog')).not.toBeInTheDocument());
   });
 
-  // Delete non-empty folder — ConfirmationDialog with "also delete all files inside" warning
-  it('Delete non-empty folder shows warning in ConfirmationDialog', () => {
-    render(
+  it('says what goes with a folder, and follows the tree while the question is open', () => {
+    const actions = (...contents: FileTreeNode[]) => (
       <FileTreeActions
         projectId={projectId}
         fileNodeId={fileNodeId}
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={true}
+        contents={contents}
         onUpdate={jest.fn()}
         onError={jest.fn()}
-      />,
+      />
     );
-
+    const { rerender } = render(actions(fileInside('a.adoc')));
     fireEvent.click(screen.getByText(/Delete/i));
-
-    expect(screen.getByTestId('confirmation-dialog')).toBeInTheDocument();
-    expect(screen.getByTestId('confirm-description')).toHaveTextContent(/This will also delete all files inside/i);
+    expect(screen.getByTestId('confirm-description')).toHaveTextContent('This also deletes 1 file, for everyone in this project.');
+    rerender(actions(fileInside('a.adoc'), fileInside('b.adoc')));
+    expect(screen.getByTestId('confirm-description')).toHaveTextContent('This also deletes 2 files, for everyone in this project.');
   });
 
   // Create file — Dialog with input defaulted to "new-document.adoc"
@@ -343,7 +345,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
         canCreate
         onUpdate={jest.fn()}
         onError={jest.fn()}
@@ -371,7 +373,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
         canCreate
         onUpdate={jest.fn()}
         onError={jest.fn()}
@@ -398,7 +400,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={onError}
       />,
@@ -420,7 +422,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
         onFind={jest.fn()}
         onCollapseAll={jest.fn()}
@@ -447,7 +449,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
         onFind={onFind}
         onCollapseAll={onCollapseAll}
@@ -474,7 +476,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
         onRevealInTree={jest.fn()}
         hasSelection={false}
@@ -491,7 +493,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
         onRevealInTree={jest.fn()}
         hasSelection
@@ -508,7 +510,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -528,7 +530,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="test.adoc"
-        hasChildren={false}
+        contents={[]}
         onUpdate={jest.fn()}
         onError={jest.fn()}
       />,
@@ -549,7 +551,7 @@ describe('FileTreeActions', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
         canCreate
         onUpdate={jest.fn()}
         onError={jest.fn()}
@@ -582,7 +584,7 @@ describe('FileTreeActions — Download', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="readme.adoc"
-        hasChildren={false}
+        contents={[]}
       />,
     );
     expect(screen.getByText(/download/i)).toBeInTheDocument();
@@ -596,7 +598,7 @@ describe('FileTreeActions — Download', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
       />,
     );
     expect(screen.queryByText(/download/i)).not.toBeInTheDocument();
@@ -610,7 +612,7 @@ describe('FileTreeActions — Download', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="readme.adoc"
-        hasChildren={false}
+        contents={[]}
       />,
     );
     const downloadLink = screen.getByRole('link', { name: /download/i });
@@ -625,7 +627,7 @@ describe('FileTreeActions — Download', () => {
         parentId={parentId}
         nodeType="file"
         nodeName="readme.adoc"
-        hasChildren={false}
+        contents={[]}
       />,
     );
     const downloadLink = screen.getByRole('link', { name: /download/i });
@@ -648,7 +650,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
       />,
     );
@@ -663,7 +665,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="root"
-        hasChildren={false}
+        contents={[]}
         isRoot
       />,
     );
@@ -680,7 +682,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
         parentId={parentId}
         nodeType="folder"
         nodeName="src"
-        hasChildren={false}
+        contents={[]}
       />,
     );
     expect(screen.queryByText(/download zip/i)).not.toBeInTheDocument();
@@ -693,7 +695,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
       parentId,
       nodeType: 'file' as const,
       nodeName: 'test.adoc',
-      hasChildren: false,
+      contents: [],
     };
 
     it('reports a friendly message on a 409 conflict', async () => {
@@ -775,7 +777,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
   describe('upload actions', () => {
     const folderProperties = {
       projectId, fileNodeId, parentId,
-      nodeType: 'folder' as const, nodeName: 'src', hasChildren: false, canCreate: true,
+      nodeType: 'folder' as const, nodeName: 'src', contents: [], canCreate: true,
     };
 
     it('a folder shows Upload Files… and Upload Folder… with backing inputs', () => {
@@ -790,7 +792,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
       render(
         <FileTreeActions
           projectId={projectId} fileNodeId={fileNodeId} parentId={parentId}
-          nodeType="file" nodeName="a.adoc" hasChildren={false}
+          nodeType="file" nodeName="a.adoc" contents={[]}
           onUpdate={jest.fn()} onError={jest.fn()}
         />,
       );
@@ -830,7 +832,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
       render(
         <FileTreeActions
           projectId={projectId} fileNodeId={fileNodeId} parentId={parentId}
-          nodeType="file" nodeName="pic.png" nodePath="/New Folder/pic.png" hasChildren={false}
+          nodeType="file" nodeName="pic.png" nodePath="/New Folder/pic.png" contents={[]}
           onUpdate={jest.fn()} onError={jest.fn()}
         />,
       );
@@ -842,7 +844,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
       render(
         <FileTreeActions
           projectId={projectId} fileNodeId={fileNodeId} parentId="" isRoot
-          nodeType="folder" nodeName="root" nodePath="/" hasChildren
+          nodeType="folder" nodeName="root" nodePath="/" contents={[]}
           onUpdate={jest.fn()} onError={jest.fn()}
         />,
       );
@@ -862,7 +864,7 @@ describe('FileTreeActions — Download ZIP (root)', () => {
             parentId={parentId}
             nodeType={nodeType}
             nodeName={nodeType === 'folder' ? 'src' : 'test.adoc'}
-            hasChildren={false}
+            contents={[]}
             canCreate
             onUpdate={jest.fn()}
             onError={jest.fn()}

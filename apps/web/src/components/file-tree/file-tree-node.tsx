@@ -96,7 +96,6 @@ export function FileTreeNode({ node, depth, projectId, canEdit, selectedNodeId, 
   };
 
   const isSelected = node.id === selectedNodeId;
-  const hasChildren = node.children.length > 0;
 
   // The folder a drop on this row targets: a folder drops INTO itself; a file drops into its
   // containing folder (so dropping onto a file behaves like dropping onto its folder).
@@ -206,7 +205,7 @@ export function FileTreeNode({ node, depth, projectId, canEdit, selectedNodeId, 
             nodeType={node.type}
             nodeName={node.name}
             nodePath={node.path}
-            hasChildren={hasChildren}
+            contents={node.children}
             canCreate={node.type === 'folder'}
             onUpdate={onUpdate}
             onError={onError}

@@ -36,7 +36,7 @@ export function MemberList({
 }: MemberListProperties) {
   const [loading, setLoading] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<ProjectMember | null>(null);
 
   const canManageRoles = currentUserRole === "owner";
   const ownerCount = members.filter((m) => m.role === "owner").length;
@@ -57,10 +57,10 @@ export function MemberList({
 
   const handleConfirmRemove = async () => {
     if (!removeTarget) return;
-    setLoading(removeTarget);
+    setLoading(removeTarget.userId);
     try {
-      await membersApi.remove(projectId, removeTarget);
-      onRemove?.(removeTarget);
+      await membersApi.remove(projectId, removeTarget.userId);
+      onRemove?.(removeTarget.userId);
     } catch (caughtError) {
       setRoleError(caughtError instanceof Error ? caughtError.message : "Failed to remove member");
     } finally {
@@ -126,7 +126,7 @@ export function MemberList({
                       variant="outline"
                       size="toolbar"
                       opens="dialog"
-                      onClick={() => setRemoveTarget(member.userId)}
+                      onClick={() => setRemoveTarget(member)}
                       busy={loading === member.userId}
                     >
                       Remove
@@ -145,8 +145,8 @@ export function MemberList({
         icon={UserMinus}
         tone="destructive"
         risk="They will lose access to the project."
-        title="Remove member"
-        description="Are you sure you want to remove this member?"
+        title={`Remove ${removeTarget?.displayName ?? "member"}?`}
+        description={`Are you sure you want to remove ${removeTarget?.displayName ?? "this member"} from this project?`}
         confirmLabel="Remove"
         onConfirm={handleConfirmRemove}
         loading={!!loading}

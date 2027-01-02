@@ -528,7 +528,7 @@ export function FileTree({ projectId, canEdit, onSelectFile, selectedNodeId, pre
                 parentId=""
                 nodeType="folder"
                 nodeName="root"
-                hasChildren={tree.children.length > 0}
+                contents={tree.children}
                 isRoot
                 canCreate={canEdit}
                 onUpdate={fetchTree}

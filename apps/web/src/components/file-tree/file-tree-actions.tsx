@@ -44,7 +44,8 @@ import { unreferenceableNameReason } from '@asciidocollab/asciidoc-core';
 import { saveDocumentContent } from '@/lib/api/file-content';
 import { themeSeedContent } from '@/lib/pdf/theme-seed';
 import { API_BASE_URL } from '@/lib/api/base-url';
-import type { NodeActionKind } from './types';
+import { deletionRisk } from './deletion-risk';
+import type { FileTreeNode, NodeActionKind } from './types';
 
 /** How each dialog that asks for a name introduces itself, and what its button does. */
 const INPUT_DIALOGS = {
@@ -68,7 +69,8 @@ interface Properties {
   nodeName: string;
   /** Project-relative path of this node, used by the "Copy path" action. */
   nodePath?: string;
-  hasChildren: boolean;
+  /** What the folder holds now, counted when it is to be deleted; nothing for a file. */
+  contents: readonly FileTreeNode[];
   onUpdate?: () => void;
   onError?: (message: string | null) => void;
   /** When true, hides Rename and Delete — used for the root folder. */
@@ -130,7 +132,7 @@ function initialInputValue(kind: NonNullable<DialogKind>): string {
 
 /** Renders the context-menu action buttons (create, rename, delete, tree navigation) for a file tree node. */
 export function FileTreeActions({
-  projectId, fileNodeId, nodeType, nodeName, nodePath, hasChildren,
+  projectId, fileNodeId, nodeType, nodeName, nodePath, contents,
   onUpdate, onError, isRoot = false, canCreate = false,
   onFind, onCollapseAll, onExpandAll, onRevealInTree, hasSelection = false, actionRequest,
   deleting = false, onDeletingChange,
@@ -489,11 +491,7 @@ export function FileTreeActions({
         onOpenChange={(open) => { if (!open) closeDialog(); }}
         icon={Trash2}
         tone="destructive"
-        risk={
-          nodeType === 'folder' && hasChildren
-            ? 'This will also delete all files inside.'
-            : 'It is deleted for everyone in this project.'
-        }
+        risk={isDeleteDialog ? deletionRisk(contents) : ''}
         title={`Delete ${nodeName}?`}
         description={`Are you sure you want to delete "${nodeName}"?`}
         confirmLabel="Delete"
