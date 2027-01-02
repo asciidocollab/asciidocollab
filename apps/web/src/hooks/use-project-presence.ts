@@ -87,7 +87,7 @@ export interface PresenceProvider extends AwarenessIdEvents {
   destroy(): void;
 }
 
-/** How long to wait before a browser that was signed out asks for the room again. */
+/** How long to wait before a room that was refused is asked for again. */
 const ASK_AGAIN_MS = 15_000;
 
 /** Factory that builds a presence-room provider; injectable for tests. */
@@ -248,13 +248,13 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
     };
     const handleRefused = (payload?: unknown): void => {
       clearTimeout(askAgainTimer);
-      if (isOtherSignIn(payload)) {
-        askAgainTimer = setTimeout(() => provider.askAgain(), ASK_AGAIN_MS);
-        return;
-      }
+      askAgainTimer = setTimeout(() => provider.askAgain(), ASK_AGAIN_MS);
+      if (isOtherSignIn(payload)) return;
       // The server does not say why, and somebody who was offline when the project ended for them was not told.
       void findProjectEnd(projectId, userId).then((end) => {
-        if (end !== null && !hasLeft) onProjectEndReference.current?.(end);
+        if (end === null || hasLeft) return;
+        clearTimeout(askAgainTimer);
+        onProjectEndReference.current?.(end);
       });
     };
     provider.on('close', handleClose);

@@ -404,13 +404,15 @@ describe('useProjectPresence in a project that ends for its person', () => {
   test.each([
     ['deleted', new ApiError(404, 'NOT_FOUND', 'Project not found'), 'project-deleted'],
     ['closed to them', new ApiError(403, 'FORBIDDEN', 'No'), 'no-access'],
-  ])('finds out that it is %s when it is refused', async (_what, error, end) => {
+  ])('finds out that it is %s when it is refused, and asks no more', async (_what, error, end) => {
     mockGetProject.mockRejectedValue(error);
     const onProjectEnd = jest.fn();
-    const { receive } = join(onProjectEnd);
+    const { receive, askAgain } = join(onProjectEnd);
     await receive('authenticationFailed', REFUSED);
     expect(mockGetProject).toHaveBeenCalledWith('p');
     expect(onProjectEnd.mock.calls).toEqual([[end]]);
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).not.toHaveBeenCalled();
   });
 
   test('asks at once what its person may do now when the server says that it changed', async () => {
@@ -435,13 +437,19 @@ describe('useProjectPresence in a project that ends for its person', () => {
     expect(onProjectEnd).not.toHaveBeenCalled();
   });
 
-  test('leaves a refusal for another reason at that, and says nothing of a project that goes on', async () => {
+  test('goes on asking after a refusal for a passing reason while the project goes on', async () => {
     mockGetProject.mockResolvedValue({ data: {} });
     const onProjectEnd = jest.fn();
-    const { receive, askAgain } = join(onProjectEnd);
+    const { receive, askAgain, unmount } = join(onProjectEnd);
+    for (const times of [1, 2]) {
+      await receive('authenticationFailed', REFUSED);
+      jest.advanceTimersByTime(60_000);
+      expect(askAgain).toHaveBeenCalledTimes(times);
+    }
     await receive('authenticationFailed', REFUSED);
+    unmount();
     jest.advanceTimersByTime(60_000);
-    expect(askAgain).not.toHaveBeenCalled();
+    expect(askAgain).toHaveBeenCalledTimes(2);
     expect(onProjectEnd).not.toHaveBeenCalled();
   });
 });
