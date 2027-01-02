@@ -105,7 +105,7 @@ Planned:
 - opening pull requests from the editor;
 - single sign-on with SAML 2.0, including Microsoft Entra ID;
 - two-factor authentication and IP-based access rules;
-- ready-made Docker images;
+- applying roles and choosing the PDF theme from the toolbar;
 - replacing Asciidoctor PDF with [adocpdf](https://github.com/joaoleal/adocpdf), a PDF converter written in Rust.
 
 ## Help and contributing

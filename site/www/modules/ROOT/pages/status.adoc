@@ -20,7 +20,7 @@ AsciiDoCollab has not reached 1.0. This page says what you can use today and wha
 * Opening pull requests from the editor.
 * Single sign-on with SAML 2.0, including Microsoft Entra ID.
 * Two-factor authentication and access rules based on IP address.
-* Ready-made Docker images, so that you don't build them on your server.
+* Applying roles and choosing the PDF theme from the toolbar.
 * A new PDF converter, https://github.com/joaoleal/adocpdf[adocpdf], in place of Asciidoctor PDF.
 
 == Not supported
