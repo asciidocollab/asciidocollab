@@ -218,6 +218,10 @@ export function useAsciidocPreview({
   const [renderedFile, setRenderedFile] = useState<string | undefined>();
   /** The file of the latest render that was asked for. */
   const requestedFileReference = useRef<string | undefined>(undefined);
+  const filesVersionReference = useRef(filesVersion);
+  filesVersionReference.current = filesVersion;
+  /** Whether that render was asked for before the files of the project were there, so that it lacks its includes. */
+  const isWithoutFilesReference = useRef(false);
 
   // Held in a ref so the debounced render always posts the current base path without
   // re-running the debounce effects when it changes (it is stable per editor session).
@@ -471,6 +475,7 @@ export function useAsciidocPreview({
       const mainFilePath = mainPathReference.current;
       const openId = openFileIdReference.current;
       requestedFileReference.current = openId;
+      isWithoutFilesReference.current = filesVersionReference.current === 0;
       // Always fetch files when any open file has an id (for assembly), not only for main file.
       const needsFiles = openId !== undefined || mainFilePath !== undefined;
       const files = needsFiles ? getFilesReference.current?.() : undefined;
@@ -685,6 +690,8 @@ export function useAsciidocPreview({
     // All of this also changes when another file is opened. Its text, once it is there, is rendered with it.
     if (contentPending && content === '') return;
     scheduleRender(content);
+    // The files are there now. The delay is there for typing, so the page does not wait it out for its includes.
+    if (isWithoutFilesReference.current && filesVersion !== 0) debounceReference.current?.flush();
   }, [mainPath, JSON.stringify(place), showIncludes, filesVersion, projectAttributes]);
 
   // An image file changed without any text changing: no render is due, only another look at the images.

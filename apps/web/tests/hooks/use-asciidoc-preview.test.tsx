@@ -1670,6 +1670,25 @@ describe('useAsciidocPreview — opening a different file', () => {
     expect(shown).toEqual(['Second']);
   });
 
+  it('draws the includes at once when the files arrive after the text, and waits with later changes', () => {
+    let files: Record<string, string> = {};
+    const { rerender } = renderHook(
+      ({ filesVersion }: { filesVersion: number }) =>
+        useAsciidocPreview({ content: '= First', isEnabled: true, scrollToLine: null, openFileId: 'first.adoc', getFiles: () => files, filesVersion }),
+      { initialProps: { filesVersion: 0 } },
+    );
+    act(() => jest.advanceTimersByTime(200));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(1);
+
+    files = switchedProjectFiles();
+    act(() => rerender({ filesVersion: 1 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
+    expect(lastWorker().postMessage.mock.calls[1][0].files).toEqual(files);
+
+    act(() => rerender({ filesVersion: 2 }));
+    expect(lastWorker().postMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves the scroll position alone while the same file is edited', () => {
     const { result, rerender } = previewingFirstFile();
     const scrollOffset = trackScrollOffset(result.current.previewRef, 640);
