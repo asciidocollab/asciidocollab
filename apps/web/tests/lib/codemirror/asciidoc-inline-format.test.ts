@@ -1,5 +1,5 @@
 import { history, undo } from '@codemirror/commands';
-import { activeInlineFormats, inlineFormatAt, toggleInlineFormatChange, type InlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
+import { activeInlineFormats, toggleInlineFormatChange, type InlineFormat } from '@/lib/codemirror/asciidoc-inline-format';
 import { asciidocState } from './helpers/asciidoc-test-language';
 
 /** The document and selected text after toggling `format` with the cursor or selection marked by `‸`. */
@@ -94,9 +94,8 @@ describe('activeInlineFormats', () => {
     expect(active('so‸me *bold‸* text')).toEqual([]);
   });
 
-  test('reports the span with its marker length', () => {
-    const state = asciidocState('a **bo‸ld** b');
-    expect(inlineFormatAt(state, 'bold')).toEqual({ from: 2, to: 10, markerLength: 2 });
+  test('goes with both of its doubled marks', () => {
+    expect(toggle('a **bo‸ld** b', 'bold').doc).toBe('a bold b');
   });
 });
 

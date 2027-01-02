@@ -1,10 +1,9 @@
-import { EditorView, hoverTooltip, type Tooltip } from '@codemirror/view';
-import type { Extension } from '@codemirror/state';
+import { EditorView, hoverTooltip, showTooltip, type Tooltip } from '@codemirror/view';
+import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { macroFromDropPayload, padBlockMacro, macroPathRange, type FileMacroResult } from '@/lib/codemirror/asciidoc-file-drop';
 import { xrefHoverPreview } from '@/lib/codemirror/asciidoc-link-handler';
 import type { ProjectSymbolIndex } from '@/lib/codemirror/asciidoc-symbol-index';
 import { noFolder, type FolderInSteps } from '@/lib/codemirror/image-folder';
-import { editorNotices, noticeView, showEditorNotice } from '@/lib/codemirror/editor-notice';
 import { inOneGo } from '@/lib/steps';
 
 /**
@@ -36,10 +35,31 @@ export function createLineClickHandler(
   });
 }
 
+/** Shows, or with null clears, the note saying why a dropped file got no macro. */
+const setDropNotice = StateEffect.define<Tooltip | null>();
+
+/** The note at the drop position; it goes away with the next edit or caret move. */
+const dropNoticeField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(notice, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setDropNotice)) return effect.value;
+    }
+    return transaction.docChanged || transaction.selection !== undefined ? null : notice;
+  },
+  provide: (field) => showTooltip.from(field),
+});
+
 /** Writes the macro of a dropped file at a place, or says why there is none. */
 function writeDropped(view: EditorView, pos: number, result: FileMacroResult): void {
   if (!result.ok) {
-    showEditorNotice(view, pos, result.message);
+    const { message } = result;
+    const create = (): { dom: HTMLElement } => {
+      const notice = tooltipView(message);
+      notice.dom.setAttribute('role', 'status');
+      return notice;
+    };
+    view.dispatch({ effects: setDropNotice.of({ pos, above: true, create }) });
     return;
   }
   const { doc } = view.state;
@@ -65,7 +85,7 @@ export function createFileDropHandler(
   getFromPath: () => string | null = () => null,
   getFolder: FolderInSteps = noFolder,
 ): Extension {
-  return [editorNotices, EditorView.domEventHandlers({
+  return [dropNoticeField, EditorView.domEventHandlers({
     drop(event, view) {
       const raw = event.dataTransfer?.getData('application/x-asciidoc-node');
       if (!raw) return false; // not a tree-file drag — let CodeMirror handle it normally
@@ -79,6 +99,20 @@ export function createFileDropHandler(
       return true;
     },
   })];
+}
+
+/**
+ * Renders a small tooltip DOM node carrying the given text, applying the shared affordance styling.
+ *
+ * @param text - The tooltip text content.
+ * @returns A tooltip view exposing the styled DOM node.
+ */
+function tooltipView(text: string): { dom: HTMLElement } {
+  const dom = document.createElement('div');
+  dom.textContent = text;
+  dom.style.padding = '2px 6px';
+  dom.style.fontSize = '12px';
+  return { dom };
 }
 
 /**
@@ -103,7 +137,7 @@ export function createCtrlClickTooltip(
           pos: line.from + preview.from,
           end: line.from + preview.to,
           above: true,
-          create: () => noticeView(preview.text),
+          create: () => tooltipView(preview.text),
         };
       }
     }
@@ -117,7 +151,7 @@ export function createCtrlClickTooltip(
       pos: start,
       end,
       above: true,
-      create: () => noticeView(affordance),
+      create: () => tooltipView(affordance),
     };
   });
 }

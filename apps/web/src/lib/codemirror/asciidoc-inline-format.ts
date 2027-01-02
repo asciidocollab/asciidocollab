@@ -1,10 +1,10 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
-import { ensureSyntaxTree, language } from '@codemirror/language';
-import type { Parser, SyntaxNode, Tree } from '@lezer/common';
+import { language } from '@codemirror/language';
+import type { Parser } from '@lezer/common';
 import { pairedStyle, readingInside, readInline, type InlineReading } from './asciidoc-inline-reading';
+import { readAroundSelection } from './asciidoc-read-around';
 import { textAround, textsAround } from './asciidoc-text-range';
-import { showEditorNotice } from './editor-notice';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -72,16 +72,6 @@ const ROLE_SPAN_NODE = 'RoleSpan';
 
 /** A role at the end of a text. */
 const ROLE_BEFORE_RE = /(?<!\\)\[[^[\]]+\]$/;
-
-/** How long a press of a button waits for the document to be read up to the selected text, in milliseconds. */
-const PRESS_WAITS = 500;
-
-/** Said when that was not enough. */
-const UNREAD_MESSAGE = 'The editor is still reading this document. Please try again in a moment.';
-
-/** A cell of a table whose cells a `|` starts, and a line with the start of one. */
-const TABLE_CELL_RE = /TableCell$/;
-const CELL_START_RE = /(?<!\\)\|/;
 
 /** The mark of any style. */
 const MARK_RE = /[*_`#~^]/;
@@ -186,7 +176,7 @@ function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
 }
 
 /**
- * Every inline style the main selection lies wholly inside, with the span of each.
+ * Every inline style the main selection lies wholly inside, with the span of each, in a text that is read up to there.
  *
  * Only the text on the selection's line is parsed, on its own, with the document's AsciiDoc parser, so styles on further
  * lines, in block bodies, titles and table cells are found by the same rules the highlighter uses. Nothing is found inside
@@ -197,13 +187,12 @@ function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
  * @param state - Editor state asked.
  * @returns The styles found, each with its span; empty when there is no parser or none applies.
  */
-function activeInlineFormatSpans(state: EditorState): Map<InlineFormat, InlineSpan> {
+function spansAroundSelection(state: EditorState): Map<InlineFormat, InlineSpan> {
   const found = new Map<InlineFormat, InlineSpan>();
   const parser = state.facet(language)?.parser;
   const { from, to } = state.selection.main;
   const line = state.doc.lineAt(from);
-  // Without the tree up to here nothing is known. It is asked for once, as each time takes a while.
-  if (parser === undefined || to > line.to || ensureSyntaxTree(state, line.to) === null) return found;
+  if (parser === undefined || to > line.to) return found;
   if (isVerbatimAt(state, from) || enclosingBlock(state, from, STEM_BLOCK)) return found;
   const text = textAround(state, { from, to });
   if (text === null) return found;
@@ -213,51 +202,13 @@ function activeInlineFormatSpans(state: EditorState): Map<InlineFormat, InlineSp
 }
 
 /**
- * The inline styles the main selection lies wholly inside.
+ * The inline styles the main selection lies wholly inside, in a document that is read up to there.
  *
  * @param state - Editor state asked.
  * @returns The styles, for the toolbar's pressed states.
  */
 export function activeInlineFormats(state: EditorState): ReadonlySet<InlineFormat> {
-  return new Set(activeInlineFormatSpans(state).keys());
-}
-
-/**
- * The span of `format` around the main selection, if the selection lies wholly inside one.
- *
- * @param state - Editor state asked.
- * @param format - Style looked for.
- * @returns The span, or `null` when the selection is not inside that style.
- */
-export function inlineFormatAt(state: EditorState, format: InlineFormat): InlineSpan | null {
-  return activeInlineFormatSpans(state).get(format) ?? null;
-}
-
-/** Whether `position` is in a table cell, in the blocks that one holds too. */
-function isInTableCell(tree: Tree, position: number): boolean {
-  let node: SyntaxNode | null = tree.resolveInner(position, -1);
-  while (node !== null && !TABLE_CELL_RE.test(node.name)) node = node.parent;
-  return node !== null;
-}
-
-/**
- * Reads the document up to the end of the selected text, which a role span may go on to: up to a blank line, or in a table
- * up to the line with the next cell. A table may have no blank line for thousands of rows.
- *
- * @param state - Editor state read.
- * @returns Whether it is read now; `false` when that takes too long.
- */
-function readSelectedText(state: EditorState): boolean {
-  const { doc, selection: { main: { to } } } = state;
-  let line = doc.lineAt(to);
-  const tree = ensureSyntaxTree(state, line.to, PRESS_WAITS);
-  if (tree === null) return false;
-  const isInCell = isInTableCell(tree, to);
-  while (line.text.trim() !== '' && line.number < doc.lines) {
-    line = doc.line(line.number + 1);
-    if (isInCell && CELL_START_RE.test(line.text)) break;
-  }
-  return ensureSyntaxTree(state, line.to, PRESS_WAITS) !== null;
+  return new Set(spansAroundSelection(state).keys());
 }
 
 /**
@@ -271,21 +222,18 @@ function readSelectedText(state: EditorState): boolean {
  *
  * @param state - Editor state the change applies to.
  * @param format - Style toggled.
- * @returns The transaction to dispatch, or `null` when the style cannot be written there, or the document is not read up to there.
+ * @returns The transaction to dispatch, or `null` when the style cannot be written there.
  */
 export function toggleInlineFormatChange(state: EditorState, format: InlineFormat): TransactionSpec | null {
   const parser = state.facet(language)?.parser;
-  if (parser !== undefined && !readSelectedText(state)) return null;
-  const span = inlineFormatAt(state, format);
-  if (span !== null) {
-    return {
-      changes: [
-        { from: span.from, to: span.from + (span.openLength ?? span.markerLength) },
-        { from: span.to - span.markerLength, to: span.to },
-      ],
-    };
+  const { state: read, start } = readAroundSelection(state);
+  const span = spansAroundSelection(read).get(format);
+  if (span !== undefined) {
+    const from = start + span.from;
+    const to = start + span.to;
+    return { changes: [{ from, to: from + (span.openLength ?? span.markerLength) }, { from: to - span.markerLength, to }] };
   }
-  if (format === 'highlight' && parser !== undefined && selectionMeetsRoleSpan(state, parser)) return null;
+  if (format === 'highlight' && parser !== undefined && selectionMeetsRoleSpan(read, parser)) return null;
   const { mark, placeholder } = FORMATS[format];
   const { from, to } = state.selection.main;
   const { insert, innerFrom, innerTo } = wrapWith(state.sliceDoc(from, to), mark, placeholder);
@@ -297,15 +245,11 @@ export function toggleInlineFormatChange(state: EditorState, format: InlineForma
  *
  * @param format - Style toggled.
  * @returns The command; it handles the key unless the editor is read-only or the style cannot be written there, where
- * it changes nothing. It changes nothing either where the document is not read yet, and says so.
+ * it changes nothing.
  */
 export function toggleInlineFormat(format: InlineFormat): Command {
   return (view) => {
     if (view.state.readOnly) return false;
-    if (view.state.facet(language) !== null && !readSelectedText(view.state)) {
-      showEditorNotice(view, view.state.selection.main.head, UNREAD_MESSAGE);
-      return true;
-    }
     const change = toggleInlineFormatChange(view.state, format);
     if (change === null) return false;
     view.dispatch(change);

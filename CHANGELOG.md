@@ -163,8 +163,8 @@ The preview differs from that of an older source build:
 - Bold and the other style buttons find and remove a style in the words of a link, a cross-reference or a footnote, in an
   index term, in the text of an anchor, in curved quotes and in a quoted cell of a CSV table. When the same style is
   around a link and in its words, they remove one of the two and leave the other whole.
-- A style button that is pressed while the editor still reads a very large document changes nothing and says so. Before, it
-  could write marks inside marks.
+- Far down in a very large document, which the editor has not read up to there, a style button reads the section that the
+  cursor is in. It removes the style there, and no longer writes marks inside marks.
 - The editor colors `** Press **Save** now` as a list item with one bold word. Before, *Press* was bold and *Save* was not.
 - The spelling checker passes over code in curved quotes and in an index term.
 - The theme editor warns of a font only once it knows the files of the project. Before, it could first say that a font

@@ -94,6 +94,12 @@ describe('a line that starts with several stars', () => {
     ['after an empty line', 'text\n\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
     ['below a block title', '.Title\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
     ['at the start of the document', 'ifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a thematic break', "'''\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n"],
+    ['below a Markdown break', '* * *\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a page break', '<<<\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below an underlined title', 'Title\n~~~~~\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below the start of a cell', '|===\na|\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n|===\n'],
+    ['below a comment', '// note\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
   ])('is an item past a condition %s', (_what, source) => {
     expect(nodesAt(source, ' a ')).not.toContain('Bold');
   });
@@ -106,6 +112,8 @@ describe('a line that starts with several stars', () => {
     ['a verse block', '[verse]\n____\n** a ** b\n____\n'],
     ['a further line of a verse', '[verse]\ntext\n** a ** b\n'],
     ['a paragraph with a condition in it', 'text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a paragraph with a comment and a condition in it', 'text\n// note\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a cell with text and a condition in it', '|===\na|text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n|===\n'],
     ['a paragraph with two conditions in it', 'text\nifdef::asciidoctor[]\nifndef::x[]\n** a ** b\nendif::[]\nendif::[]\n'],
   ])('is no item in %s', (_what, source) => {
     expect(nodesAt(source, ' a ')).toContain('Bold');
