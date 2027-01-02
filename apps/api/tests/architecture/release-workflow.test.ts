@@ -195,10 +195,13 @@ describe('the release workflow', () => {
       rmSync(path.join(work, 'output'), { force: true });
       stub(
         'gh',
-        `if [ "$1" = api ]; then jq -r "\${@: -1}" tags.json; exit; fi
+        `case "$2" in
+           */matching-refs/tags/${tag}) jq -r "\${@: -1}" tags.json; exit ;;
+           */contents/.github\\?ref=*) echo '[{"name": "workflows", "sha": "'"$(cat "workflows-\${2##*=}" 2>/dev/null || echo same)"'"}]' | jq -r "\${@: -1}"; exit ;;
+         esac
          case "$2" in list) cat releases ;; download) mkdir -p published; printf ${published} > published/${name} ;; *) exit 1 ;; esac`,
       );
-      const result = run(body, { TAG: tag });
+      const result = run(body, { TAG: tag, GITHUB_SHA: 'c0ffee' });
       const output = existsSync(path.join(work, 'output')) ? readFileSync(path.join(work, 'output'), 'utf8') : '';
       return { ...result, output: Object.fromEntries(output.trim().split('\n').map((line) => line.split('=', 2))) };
     }
@@ -236,9 +239,17 @@ describe('the release workflow', () => {
       expect(decide('v0.9.0', [], 'same', ['v0.9.0-rc.1']).status).toBe(0);
     });
 
+    it('stops before anything is published when a workflow file changed on main, as GitHub would refuse the tag', () => {
+      writeFileSync(path.join(work, 'workflows-main'), 'other');
+      const result = decide('v0.9.0', []);
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain('A workflow file changed on main');
+      expect(decide('v0.9.0', ['v0.9.0 false']).status).toBe(0);
+    });
+
     it('stops when GitHub does not answer', () => {
       stub('gh', 'exit 1');
-      expect(run(body, { TAG: 'v0.9.0' }).status).not.toBe(0);
+      expect(run(body, { TAG: 'v0.9.0', GITHUB_SHA: 'c0ffee' }).status).not.toBe(0);
     });
   });
 
@@ -365,6 +376,11 @@ describe('the scripts of a release', () => {
       );
       expect(text).toContain('`asciidocollab-1.2.3.tar.gz`');
       expect(text).not.toMatch(/Later|Older|candidate/);
+    });
+
+    it('keep nested lists, tables and code blocks as they are', () => {
+      const kept = '- One\n  - nested\n  - nested too\n\n1. First\n   - nested\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nRun:\n```bash\ncd docker\n./up.sh\n```\nDone.';
+      expect(notes('v1.2.3', `## 1.2.3\n\n${kept}\n`).text).toContain(`${kept}\n\n## Install or upgrade`);
     });
 
     it('are refused while the changelog says the version is not released, except for a candidate', () => {

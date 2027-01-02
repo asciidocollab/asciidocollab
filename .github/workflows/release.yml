@@ -215,9 +215,21 @@ jobs:
               echo "::error::$TAG is out already, with other images. Release a new version."
               exit 1
             fi
-          elif [ "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "any(.[]; .ref == \"refs/tags/$TAG\")")" != false ]; then
-            echo "::error::Somebody made the tag $TAG since this run started. Delete it, or release a new version."
-            exit 1
+          else
+            taken="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "any(.[]; .ref == \"refs/tags/$TAG\")")"
+            if [ "$taken" != false ]; then
+              echo "::error::Somebody made the tag $TAG since this run started. Delete it, or release a new version."
+              exit 1
+            fi
+            # GitHub lets a workflow tag only a commit that has the workflow files of main. Asked here, because after
+            # the images are out it is too late.
+            workflows() { gh api "repos/$GH_REPO/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows") | .sha'; }
+            built="$(workflows "$GITHUB_SHA")"
+            now="$(workflows main)"
+            if [ -z "$built" ] || [ "$built" != "$now" ]; then
+              echo "::error::A workflow file changed on main since this run started, so GitHub would refuse the tag. Start a new run."
+              exit 1
+            fi
           fi
 
           # The newest of the versions that start with $1, this one included.

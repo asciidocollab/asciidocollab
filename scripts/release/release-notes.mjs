@@ -41,13 +41,23 @@ if (candidate === undefined && heading.includes('not released yet')) {
   refuse(`CHANGELOG.md still says that ${version} is not released yet.`);
 }
 
-// A release page has no folder, so a link to a page of the repository gets its address at this tag. It also shows
-// every line break, so the lines of a paragraph or a list item are joined.
+/**
+ * The text as a release page needs it. The page has no folder, so a link to a page of the repository gets its address
+ * at this tag. It also shows every line break, so the lines of a paragraph or a list item are joined.
+ */
+function forReleasePage(text) {
+  return text
+    .replaceAll(/\]\((?!https?:|mailto:|#)/g, `](${REPOSITORY}/blob/${values.tag}/`)
+    .replaceAll(/^(?!#|\|).+(?:\n(?! *(?:[-*>] |#+ |\||\d+\. )).+)+/gm, (block) => block.replaceAll(/\n */g, ' '));
+}
+
+// The odd parts are code blocks, which stay as they are.
 const changes = lines
   .join('\n')
   .trim()
-  .replaceAll(/\]\((?!https?:|mailto:|#)/g, `](${REPOSITORY}/blob/${values.tag}/`)
-  .replaceAll(/^(?!#|\|).+(?:\n *(?![-*>] |#+ |\||\d+\. ).+)+/gm, (block) => block.replaceAll(/\n */g, ' '));
+  .split(/^( *```[^]*?^ *```)$/m)
+  .map((part, index) => (index % 2 === 0 ? forReleasePage(part) : part))
+  .join('');
 const guide = `${REPOSITORY}/blob/${values.tag}/docker/README.md`;
 writeFileSync(
   values.out,
