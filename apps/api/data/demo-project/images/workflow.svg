@@ -38,14 +38,14 @@
   <!-- Editor -->
   <rect x="128" y="138" width="126" height="54" rx="10" fill="#FFFFFF" stroke="#1A4E8A" stroke-width="2"/>
   <text x="191" y="162" text-anchor="middle" class="lbl">Author</text>
-  <text x="191" y="180" text-anchor="middle" class="sub">CodeMirror editor</text>
+  <text x="191" y="180" text-anchor="middle" class="sub">types in the editor</text>
 
   <!-- Editor -> CRDT -->
   <path d="M254,165 L292,165" fill="none" stroke="#5B6B7B" stroke-width="1.8" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
 
   <!-- CRDT / server -->
   <rect x="294" y="132" width="128" height="66" rx="10" fill="#1A4E8A"/>
-  <text x="358" y="158" text-anchor="middle" class="white">Yjs CRDT</text>
+  <text x="358" y="158" text-anchor="middle" class="white">One document</text>
   <text x="358" y="176" text-anchor="middle" class="whitesub">Collaboration server</text>
   <text x="358" y="190" text-anchor="middle" class="whitesub">no merge conflicts</text>
 
@@ -55,13 +55,13 @@
 
   <!-- Live preview -->
   <rect x="360" y="66" width="150" height="52" rx="10" fill="#FFFFFF" stroke="#0B7285" stroke-width="2"/>
-  <text x="435" y="90" text-anchor="middle" class="lbl">Live HTML preview</text>
-  <text x="435" y="107" text-anchor="middle" class="sub">math + code, live</text>
+  <text x="435" y="90" text-anchor="middle" class="lbl">Preview</text>
+  <text x="435" y="107" text-anchor="middle" class="sub">formulas and code</text>
 
   <!-- PDF export -->
   <rect x="360" y="226" width="150" height="52" rx="10" fill="#FFFFFF" stroke="#0B7285" stroke-width="2"/>
-  <text x="435" y="250" text-anchor="middle" class="lbl">In-browser PDF</text>
-  <text x="435" y="267" text-anchor="middle" class="sub">Asciidoctor-PDF / wasm</text>
+  <text x="435" y="250" text-anchor="middle" class="lbl">PDF export</text>
+  <text x="435" y="267" text-anchor="middle" class="sub">made in the browser</text>
 
   <!-- legend footer -->
   <line x1="30" y1="316" x2="490" y2="316" stroke="#D3DBE3" stroke-width="1"/>
@@ -70,5 +70,5 @@
   <circle cx="170" cy="338" r="6" fill="#0B7285"/>
   <text x="182" y="342" class="sub">Rendered output</text>
   <circle cx="320" cy="338" r="6" fill="#C77D0A"/>
-  <text x="332" y="342" class="sub">Every collaborator, in real time</text>
+  <text x="332" y="342" class="sub">Everyone in the file</text>
 </svg>

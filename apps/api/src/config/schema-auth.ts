@@ -124,8 +124,6 @@ export interface AuthConfig {
   email: {
     /** Whether email sending is enabled. */
     enabled: boolean;
-    /** Email provider to use (smtp, sendgrid, ses, or console). */
-    provider: string;
     /** SMTP server hostname. */
     smtpHost: string;
     /** SMTP server port. */
@@ -134,10 +132,6 @@ export interface AuthConfig {
     smtpUser: string;
     /** SMTP authentication password. */
     smtpPassword: string;
-    /** SendGrid API key. */
-    sendgridApiKey: string;
-    /** AWS SES region. */
-    sesRegion: string;
     /** Sender email address shown in the From header. */
     from: string | null;
     /** Email templates configuration. */
@@ -526,12 +520,6 @@ export const authSchema: convict.Schema<AuthConfig> = {
       default: true,
       env: 'ASCIIDOCOLLAB_AUTH_EMAIL_ENABLED',
     },
-    provider: {
-      doc: 'Email provider type (smtp, sendgrid, ses).',
-      format: ['smtp', 'sendgrid', 'ses'],
-      default: 'smtp',
-      env: 'ASCIIDOCOLLAB_AUTH_EMAIL_PROVIDER',
-    },
     smtpHost: {
       doc: 'SMTP server host.',
       format: String,
@@ -556,19 +544,6 @@ export const authSchema: convict.Schema<AuthConfig> = {
       default: '',
       sensitive: true,
       env: 'ASCIIDOCOLLAB_AUTH_SMTP_PASSWORD',
-    },
-    sendgridApiKey: {
-      doc: 'SendGrid API key.',
-      format: String,
-      default: '',
-      sensitive: true,
-      env: 'ASCIIDOCOLLAB_AUTH_SENDGRID_API_KEY',
-    },
-    sesRegion: {
-      doc: 'AWS SES region.',
-      format: String,
-      default: '',
-      env: 'ASCIIDOCOLLAB_AUTH_SES_REGION',
     },
     from: {
       doc: 'From address for transactional emails.',

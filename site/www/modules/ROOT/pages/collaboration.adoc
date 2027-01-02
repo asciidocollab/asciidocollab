@@ -32,4 +32,4 @@ A project is a set of files and folders, like the ones on your computer. You can
 
 == For the person who runs it
 
-An administrator invites people to the server by email or opens registration to everyone, and can review an audit log of what was done and by whom.
+An administrator invites people to the server by email or opens registration to everyone, and can review an audit log of what was done and by whom. People who register themselves confirm their email address first, unless the administrator turns that off. Anyone can reset a forgotten password by email.

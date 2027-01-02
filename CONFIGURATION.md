@@ -1,12 +1,17 @@
 # Configuration reference
 
 Every setting has a secure default, so a local install needs almost none of this.
-Copy `.env.example` to `.env.local` and override what you need — `.env.example`
-carries the full list with inline descriptions.
+In a clone of the repository, copy `.env.example` to `.env.local` and override what
+you need. That file has the settings for development and a few more; it does not list all of them.
 
 If you are deploying with Docker, most of this is handled for you: see
 [`docker/README.md`](docker/README.md), where `generate-secrets.sh` produces the
 secrets and the compose file derives the URLs from your domain.
+
+With Docker, `docker/.env` only sets what `docker/docker-compose.prod.yml` names. A line for any other setting does
+nothing there, and nothing tells you. Put such a setting under `environment:` of its service in a second compose file,
+and add that file with `-f` to every command. The scripts that back up and restore take it from
+[`COMPOSE_FILE`](docker/README.md#upgrading) instead. An upgrade keeps your second file.
 
 ---
 
@@ -81,9 +86,12 @@ The web client connects directly to the collaboration WebSocket server.
 | `NEXT_PUBLIC_COLLAB_URL`                        | WebSocket URL of the collab server, set at build time ([Public address](#public-address)) |
 | `ASCIIDOCOLLAB_COLLAB_ALLOWED_ORIGINS`          | Comma-separated Origins that may connect (default: `ASCIIDOCOLLAB_API_FRONTEND_URL` only) |
 | `ASCIIDOCOLLAB_COLLAB_MAX_PAYLOAD_BYTES`        | Maximum size of a single inbound collaboration message                                    |
-| `ASCIIDOCOLLAB_COLLAB_MAX_CONNECTIONS_PER_USER` | Concurrent WebSocket connections allowed per user                                         |
+| `ASCIIDOCOLLAB_COLLAB_MAX_CONNECTIONS_PER_USER` | Concurrent WebSocket connections allowed per user, counted as described below             |
 | `ASCIIDOCOLLAB_COLLAB_MAX_ROOMS_PER_USER`       | Distinct documents a user may have open at once                                           |
 | `ASCIIDOCOLLAB_COLLAB_CONNECT_RATE_PER_MIN`     | New connections accepted per user per minute                                              |
+
+Each user may have that many connections for documents, and as many again for presence, which shows who is in a
+project. Each open tab of a project uses one of those.
 
 Two constraints that are easy to miss:
 
@@ -125,15 +133,16 @@ certificates — see the mTLS section of [`docker/README.md`](docker/README.md).
 
 ## Email delivery
 
-Email is not optional: account verification, invitations and password resets all
-depend on it. Only [verifying addresses](#verifying-email-addresses) can be turned off.
+Invitations, password resets and changes of an email address are sent by email, and so is the link that
+[verifies an address](#verifying-email-addresses). You can also
+[run without email](docker/README.md#running-without-email).
 
-| Variable                                                         | Purpose                     |
-|------------------------------------------------------------------|-----------------------------|
-| `ASCIIDOCOLLAB_AUTH_EMAIL_PROVIDER`                              | `smtp`, `sendgrid` or `ses` |
-| `ASCIIDOCOLLAB_AUTH_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | SMTP relay settings         |
-| `ASCIIDOCOLLAB_AUTH_SENDGRID_API_KEY`                            | SendGrid credentials        |
-| `ASCIIDOCOLLAB_AUTH_SES_REGION`                                  | AWS SES region              |
+| Variable                                                         | Purpose                                                |
+|------------------------------------------------------------------|--------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | The mail server, and the account to sign in to it with |
+| `ASCIIDOCOLLAB_AUTH_EMAIL_ENABLED`                               | `false` sends no mail at all. Docker ignores it        |
+
+Email is sent over SMTP. For a service such as SendGrid or Amazon SES, enter its SMTP address and credentials here.
 
 For local development, `scripts/dev.sh` starts [Mailpit](https://mailpit.axllent.org)
 and captures everything at `http://localhost:8025`; nothing reaches real addresses.
@@ -269,16 +278,7 @@ disables the extension for every project that had selected it.
 Add the directory and it appears in each project's extension list within the scan
 cache TTL. Nothing is restarted, and no image is rebuilt.
 
-With Docker, bind-mount the folder:
-
-```yaml
-services:
-  api:
-    volumes:
-      - ./pdf-extensions:/data/pdf-extensions:ro
-```
-
-Mounting it read-only is worth doing: the application only ever reads from it.
+With Docker, put the directory in `docker/pdf-extensions/`. The stack mounts that folder, read-only.
 
 A missing folder is not an error — it simply means no extensions beyond the
 shipped ones are offered.
@@ -1128,7 +1128,7 @@ production, but then no assistant can connect; `scripts/dev.sh` sets one.
 Raising `ASCIIDOCOLLAB_AGENT_DEFAULT_READ_MAX_BYTES`, or the same limit on the **AI Agents** page, helps up to about 6
 MiB: the MCP server passes on no answer over 8 MiB as it is sent, and tells the assistant to read a part.
 
-The rate limits, lifetimes and defaults are listed in `.env.example`.
+The rate limits, lifetimes and defaults are listed in [`.env.example`](https://github.com/asciidocollab/asciidocollab/blob/main/.env.example).
 
 ## MCP server
 
@@ -1147,13 +1147,16 @@ In development, `scripts/dev.sh` starts it on port 4005 and the web app passes `
 | `ASCIIDOCOLLAB_MCP_TRUST_PROXY`          | `false`                 | Addresses and CIDR ranges of the proxy in front of it, comma-separated |
 | `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES` | `20971520`              | The upload limit it shares with the API                                |
 
-Assistants learn the public address from both the API and the MCP server, so the two settings must agree. Only requests
-from an address in `ASCIIDOCOLLAB_MCP_TRUST_PROXY` have the first entry of their `X-Forwarded-For` believed; `true` is
-refused. `docker/` sets it to Caddy's fixed address, and the API's address to `http://api:4000`.
+Assistants learn the public address from both the API and the MCP server, so the two settings must agree. From a proxy
+in `ASCIIDOCOLLAB_MCP_TRUST_PROXY`, the MCP server believes the last entry of `X-Forwarded-For` that is not such a proxy
+itself, so name all of them if there are several; `true` is refused. `docker/` sets it to Caddy's fixed address, and the
+API's address to `http://api:4000`.
 
 An assistant can send files up to the upload limit, the same as a person in the browser. A message without a file holds
-at most 8 MiB, or more when the upload limit needs it. If you raise the upload limit, raise the `/mcp` limit in
-`docker/Caddyfile` too: a file grows by a third on its way.
+at most 8 MiB, or more when the upload limit needs it. If you raise the upload limit, raise both `max_size` values in
+`docker/Caddyfile` too: 25MB for the browser, and 28MiB for assistants, whose files grow by a third on their way. An
+upgrade replaces that file, so change it again afterwards. Caddy reads the file when it starts, so restart it:
+`docker compose -f docker/docker-compose.prod.yml restart caddy`.
 
 It checks the token before it reads any of a body, and reads at most 1 MiB of a request that opens a session. A body is
 held in memory whole while it is read, so bodies over 64 KiB take turns for a number of places, one for every 10 MiB.
@@ -1180,7 +1183,8 @@ An assistant that starts when its connection holds 10 sessions already (`ASCIIDO
 its person 50, takes the place of the one of theirs idle longest, and gets `503` only when all are in use.
 
 Its limits (sessions, sessions per grant and per person, requests in progress per person, subscriptions,
-idle time, stream age, failed authentications, bodies read at once) are listed with their defaults in `.env.example`.
+idle time, stream age, failed authentications, bodies read at once) are listed with their defaults in
+[`.env.example`](https://github.com/asciidocollab/asciidocollab/blob/main/.env.example).
 
 It names the assistant's address, the one it counts failures under, in `X-Forwarded-For` on every call to the API.
 The API believes it only from the addresses in `ASCIIDOCOLLAB_AGENT_MCP_SERVER_ADDRESSES` (comma-separated addresses
@@ -1230,21 +1234,59 @@ Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_
 | `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` | `false` | Whether the API itself redirects HTTP to HTTPS                                          |
 | `ASCIIDOCOLLAB_API_CORS_ORIGINS`   | empty   | Browser origins allowed to call the API                                                 |
 
-`ASCIIDOCOLLAB_API_TRUST_PROXY` takes `false` for nobody, or the addresses and CIDR ranges of your proxies, separated by
-commas. `true` believes every caller, so use it only when nothing but your proxy can reach the API. `docker/` sets it to
-the fixed addresses of Caddy and of the web server, whose server rendering forwards the visitor's address.
+`docker/` sets all of this. Without Docker, set `ASCIIDOCOLLAB_API_TRUST_PROXY` to the address of your proxy, and to the
+address of the web server if that runs on another machine or in another container. It takes addresses and CIDR ranges,
+separated by commas. If a proxy is missing there, the API takes its address for the visitor's and the connection for
+plain HTTP:
+
+- everybody is signed out 30 minutes after signing in, also while they work;
+- limits count all visitors as one, so five attempts to sign in within 15 minutes are allowed for everybody together;
+- the audit log shows the proxy's address for everyone.
+
+In production, the API writes a warning to its log at the start when no proxy is named. Name only the proxies, not their
+whole network: a visitor from an address on the list is taken for one more proxy. `true` believes every caller, so
+anybody who can reach the API directly can pretend to have another address.
+
+The proxy has to write the visitor's address into `X-Forwarded-For` itself, without a port, and drop what the visitor
+sent there. Caddy does this by itself; nginx needs `proxy_set_header X-Forwarded-For $remote_addr;`. It also has to send
+`X-Forwarded-Proto`, which nginx does with `proxy_set_header X-Forwarded-Proto $scheme;`.
 
 The proxy has to pass on the `Host` that the browser sent, or send it as `X-Forwarded-Host` from an address in
-`ASCIIDOCOLLAB_API_TRUST_PROXY`. Otherwise the API takes the address that it shares with the app for
-[one of its own](#public-address), and other websites on the same domain can use up the limit on downloads.
-Caddy passes `Host` on by itself; nginx needs `proxy_set_header Host $http_host;`.
+`ASCIIDOCOLLAB_API_TRUST_PROXY`. Otherwise the API takes the address that it shares with the app for [one of its
+own](#public-address), and other websites on the same domain can use up the limit on downloads. Caddy passes `Host` on
+by itself when it calls the app over HTTP, and needs `header_up Host {host}` over HTTPS; nginx needs `proxy_set_header
+Host $http_host;`.
 
 Leave `ASCIIDOCOLLAB_API_HTTPS_REDIRECT` off when the proxy already redirects. Otherwise calls inside the network are
-redirected into a failing TLS handshake. `ASCIIDOCOLLAB_API_CORS_ORIGINS` is unnecessary when the app and the API share
+redirected into a failing TLS handshake. If you turn it on, name the proxy as well, or every page redirects to itself
+without end. `ASCIIDOCOLLAB_API_CORS_ORIGINS` is unnecessary when the app and the API share
 one address.
 
 ## Everything else
 
-Password policy, rate limits, lockout windows, session lifetimes, upload limits
-and retention periods all have secure defaults. `.env.example` documents each one
-alongside its default value.
+Times are in milliseconds. With Docker, `docker/.env` passes on only the last two.
+
+| Variable                                         | Default    | Purpose                                                        |
+|--------------------------------------------------|------------|----------------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_MIN_LENGTH`         | `12`       | Shortest password, in characters                               |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_UPPERCASE`  | `true`     | Passwords need a capital letter                                |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_LOWERCASE`  | `true`     | Passwords need a small letter                                  |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_DIGITS`     | `true`     | Passwords need a digit                                         |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_REQUIRE_SYMBOLS`    | `true`     | Passwords need a symbol                                        |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_HISTORY_DEPTH`      | `5`        | How many earlier passwords cannot be used again                |
+| `ASCIIDOCOLLAB_AUTH_SESSION_MAX_AGE`             | `1800000`  | People are signed out after this time without use (30 minutes) |
+| `ASCIIDOCOLLAB_AUTH_PASSWORD_RESET_TOKEN_EXPIRY` | `3600000`  | How long a reset link works (1 hour)                           |
+| `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` | `3`        | Attempts to register from one address in an hour               |
+| `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`         | `20971520` | Largest file (20 MiB). A lower one saved in the app wins       |
+
+A document that is open stays open when the sign-in runs out from lack of use, as long as the connection to the server
+lasts. It becomes read-only when the page has to connect again, for example after the computer slept. It also does when
+the person signs out in that browser, changes the password in another browser, or resets it. Editing returns after they
+sign in again.
+
+When somebody registers, accepts an invitation or changes their password, the API asks `api.pwnedpasswords.com` whether
+the password is known from a breach. It sends the first five characters of the password's hash, never the password.
+Without an answer the password is accepted.
+
+The files in [`apps/api/src/config/`](apps/api/src/config/) define every setting of the API. The values in
+[`apps/api/config/`](apps/api/config/) replace the defaults there.

@@ -37,6 +37,7 @@
   --teal: #136f7b;
   --teal-deep: #0b4e57;
   --source: #eef4f5;
+  --option: #8a4b0f;
 
   /* Type scale: a 1.25 ratio from a 1.125rem body */
   --step--1: 0.9rem;
@@ -48,7 +49,6 @@
 
   /* Measures */
   --measure: 42rem;
-  --column: 50rem;
   --wide: 72rem;
 
   font-family: 'Literata', Georgia, 'Times New Roman', serif;
@@ -69,6 +69,7 @@
     --teal: #6cc6d1;
     --teal-deep: #a3e3ea;
     --source: #18262a;
+    --option: #e5b07a;
   }
 }
 
@@ -108,10 +109,11 @@ code { font-size: 0.86em; }
   box-shadow: 0 10px 30px rgb(16 38 43 / 12%);
 }
 .site-nav .menu a { display: block; padding: 0.35rem 1rem; }
+.site-nav .github svg { width: 1em; height: 1em; margin-right: 0.2rem; vertical-align: -0.12em; }
 
 /* Pages */
-/* Text, pictures and videos have the same width. */
-.site-main { max-width: calc(var(--column) + 3rem); margin: 0 auto; padding: 3.5rem 1.5rem 4rem; }
+/* Every page is as wide as the home page, and its text, pictures and videos share that width. */
+.site-main { max-width: var(--wide); margin: 0 auto; padding: 3.5rem 1.5rem 4rem; }
 .page-title { font-size: var(--step-3); line-height: 1.15; font-weight: 600; margin: 0 0 1.2rem; letter-spacing: -0.01em; }
 .doc h2 { font-size: var(--step-1); font-weight: 600; line-height: 1.3; margin: 2.8rem 0 0.8rem; }
 .doc p { margin: 0 0 1rem; }
@@ -126,6 +128,9 @@ code { font-size: 0.86em; }
   overflow-x: auto; line-height: 1.55; font-size: 0.92rem;
 }
 .listingblock pre code { font-size: inherit; }
+.sh-command { color: var(--teal); font-weight: 600; }
+.sh-setting { color: var(--teal); }
+.sh-option { color: var(--option); }
 
 .videoblock { margin: 2.2rem 0; }
 .videoblock video {
@@ -165,7 +170,7 @@ code { font-size: 0.86em; }
 .button.primary:hover { background: var(--teal-deep); border-color: var(--teal-deep); color: var(--paper); }
 
 /* Home */
-.home-content { max-width: var(--wide); padding-top: 4.5rem; }
+.home-content { padding-top: 4.5rem; }
 .home-content .hero > .content > .paragraph.lead p {
   font-size: var(--step-4); line-height: 1.04; font-weight: 600; letter-spacing: -0.025em;
   margin: 0 0 1.4rem; max-width: 14ch; color: var(--ink);

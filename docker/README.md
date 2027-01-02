@@ -25,10 +25,9 @@ compose files for development and tests.
   LAN hostname also works: see [Deploying without a domain](#deploying-without-a-domain).
 - Inbound TCP **80** and **443** open. With a public domain, port 80 is required
   for certificate issuance as well as for the HTTPS redirect.
-- An SMTP account. Email is required: account verification, invitations
-  and password resets all depend on it, and the api refuses to start without a
-  sender address. You can turn account verification off, but not the rest: see
-  [Verifying email addresses](../CONFIGURATION.md#verifying-email-addresses).
+- An SMTP account. Invitations, password resets and the links that verify an address are sent by email. You can also
+  [run without email](#running-without-email).
+- `openssl` on the host, for the script that creates the keys.
 - Roughly 4 GB RAM and 15 GB disk to start. Most of the disk is for building the images, which a release
   doesn't need. Project storage grows with use.
 
@@ -62,9 +61,12 @@ Then, in that folder:
 # Both are gitignored. Safe to re-run; it will not overwrite existing files.
 ./docker/generate-secrets.sh --domain docs.example.com --acme-email ops@example.com
 
-# Add your SMTP details, the only values you must fill in by hand.
+# Add your SMTP details, the only values you fill in by hand.
 $EDITOR docker/.env
 ```
+
+If the script ends with a note about file permissions, run the command it gives you. Without it, the services cannot
+read their keys and don't start.
 
 Start a release:
 
@@ -91,6 +93,27 @@ docker compose -f docker/docker-compose.prod.yml logs -f caddy
 Then open `https://docs.example.com` and register. **The first account to
 register becomes the administrator**, so do this immediately after deploying,
 before the instance is reachable by anyone else.
+
+### Running without email
+
+Invitations, password resets and changes of an email address are sent by email. You can do without them:
+
+1. Leave the SMTP host, user and password in `docker/.env` empty, and add
+   `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED=false`.
+   Nobody has to confirm an address then. Three people an hour can register from one address, and an office often shares
+   one. To let in more, raise `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` well above their number: an attempt that
+   the server refuses, for example because the password is too common, counts too.
+2. Start the stack and register the first account, which becomes the administrator.
+3. Open *Administrator Settings* in the menu under your name and turn on *Open Registration*. Everybody who can reach
+   the server can now create an account.
+4. Turn it off again when everybody has one.
+
+Without email, nobody can reset a forgotten password, and an administrator can't do it for them. Anybody can also
+register with an address that is not theirs.
+
+You can add email later. If you then require verified addresses again, everybody except the first account has to confirm
+their address before they can sign in. Somebody who registered with a wrong address can't do that, so let people correct
+theirs on their *Account* page first.
 
 ### Deploying without a domain
 
@@ -300,7 +323,15 @@ memory; a restart ends every session, and assistants reconnect. Its protected re
 `/.well-known/oauth-protected-resource/mcp`, is served by the api.
 
 An assistant can send files up to the upload limit, as people can. They travel as base64, a third larger, so the edge
-allows `/mcp` bodies of 28 MiB; raise that with the upload limit.
+allows `/mcp` bodies of 28 MiB, and 25 MB elsewhere. If you raise the upload limit, raise both `max_size` values in
+`Caddyfile`, and do it again after an upgrade, which replaces that file. If an administrator saved a *Max Upload Size*
+under *Administrator Settings*, the lower of that and `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES` counts, so raise both.
+Then apply the changes:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml up -d
+docker compose -f docker/docker-compose.prod.yml restart caddy
+```
 
 ### What the api fetches for assistants
 
@@ -333,6 +364,12 @@ After `--rotate certs`:
 
 ```bash
 docker compose -f docker/docker-compose.prod.yml restart api collab git-worker
+```
+
+After `--rotate session`, recreate the api. Until then it uses the old keys:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml up -d api
 ```
 
 After `--rotate collab-secret` or `--rotate git-worker-secret`, recreate the
@@ -517,91 +554,6 @@ version-controlled migrations in `packages/db/prisma/migrations/`. It never
 computes a schema diff of its own, so it cannot drop a column to make
 the database match the schema file. It skips migrations that are already applied.
 
-#### Upgrading an instance first deployed with `db push`
-
-Earlier versions of this stack applied the schema with `prisma db push`, which
-leaves no migration history. Such a database already has the tables but no
-`_prisma_migrations` table, so `migrate deploy` would try to create everything
-again and fail. Baseline it **once**:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml run --rm --entrypoint sh migrate \
-  -c 'node_modules/.bin/prisma migrate resolve --applied 0_init'
-```
-
-That records the baseline migration as already applied without running its SQL.
-Subsequent upgrades then work normally. A fresh install needs none of this.
-
-#### Moving from a source build to a release
-
-This is for a source build from before 0.9.0. A later one has the same migrations as the releases, so move it to a
-release that is at least as new, and leave out the comparison of the database below. It could delete newer data.
-
-**Move an older build to 0.9.0, also when there is a newer release, and [upgrade](#upgrading) from there.** The
-comparison is only right for 0.9.0. The data is in Docker volumes, which the release uses too, so only your settings
-have to move. Download and check the archive of 0.9.0 as in [Deploy](#2-deploy), next to your clone,
-`asciidocollab/`. The release has the same folder name, so rename the clone first:
-
-```bash
-mv asciidocollab asciidocollab-source
-tar -xzpf asciidocollab-0.9.0.tar.gz
-sudo cp -a asciidocollab-source/docker/{.env,pki,git-ca,pdf-extensions} asciidocollab/docker/
-cd asciidocollab
-./docker/generate-secrets.sh
-```
-
-An old clone has no `docker/git-ca`, so `cp` may say that it is missing. Everything else has to be copied. Copy your
-own compose files too, with the files they mount, such as `docker-compose.egress.yml` and
-`git-egress-allowlist.acl`, and add them with `-f` to every command below.
-
-Replace the old containers and make a backup, which needs the container of the git worker that an old installation
-doesn't have. `down` keeps the data; never add `-v`, which deletes it. From here until the last step nobody can reach
-the site. Go on only if the backup succeeds:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml down
-docker compose -f docker/docker-compose.prod.yml create git-worker
-docker compose -f docker/docker-compose.prod.yml up -d --wait postgres
-./docker/backup.sh
-```
-
-Before 0.9.0, a change to the database schema rewrote the first migration, and `migrate` does not apply that
-one twice. So compare your database with the schema of the release, once, and look at what will change:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml run --rm -T migrate node_modules/.bin/prisma \
-  migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script > schema-update.sql
-less schema-update.sql
-```
-
-An empty file means that the comparison failed; without changes, it says `This is an empty migration`.
-
-Apply it, and add the one index that this comparison doesn't cover:
-
-```bash
-psql="docker compose -f docker/docker-compose.prod.yml exec -T postgres psql -U asciidocollab -d asciidocollab -v ON_ERROR_STOP=1"
-$psql --single-transaction < schema-update.sql
-$psql <<'SQL'
-CREATE UNIQUE INDEX IF NOT EXISTS "GitOperation_one_active_per_project"
-  ON "GitOperation" ("projectId")
-  WHERE "state" IN ('QUEUED', 'RUNNING', 'AWAITING_CONFLICT');
-SQL
-```
-
-If one of them fails, nothing of that command was applied. Find the cause and repeat it before you go on. An
-installation first deployed with `db push` also needs its
-[baseline](#upgrading-an-instance-first-deployed-with-db-push) now. Then start the release:
-
-```bash
-docker compose -f docker/docker-compose.prod.yml up -d
-```
-
-A backup made before the move, the one above included, holds the old schema, so restore it with 0.9.0 too. `restore.sh` starts the services, so
-after you restore such a backup, stop them at once with `docker compose -f docker/docker-compose.prod.yml stop`. Then
-compare, apply and start again as above.
-
-Earlier backups are in `asciidocollab-source/docker/backups/`. Move them before you delete that folder.
-
 ### Changing the domain
 
 The web image works on any domain, because the browser calls the API and the
@@ -650,9 +602,8 @@ it shares a filesystem root with the api. Both must mount `project_storage` at
 exactly `/data/storage`. If they diverge, edits are written to two different
 places and overwrite each other, so `collab` refuses to start.
 
-**`api` exits with `ASCIIDOCOLLAB_AUTH_EMAIL_FROM is required`.** Set it in
-`docker/.env`. The api refuses to start without it, because users could not
-verify accounts or reset passwords.
+**`docker compose` says that `ASCIIDOCOLLAB_AUTH_EMAIL_FROM` is missing a value.** Set it in
+`docker/.env`. It is the sender of every mail, and the api does not start without it.
 
 **Certificate issuance fails.** Confirm DNS resolves to this host and that port
 80 is reachable from the internet. Let's Encrypt rate-limits failures, so fix
@@ -663,10 +614,6 @@ redeploys or every deploy re-issues.
 must match the origin the browser uses. It is derived from `ADC_DOMAIN`,
 so a mismatch usually means the domain changed in `docker/.env` without
 recreating the containers (`up -d`).
-
-**`migrate` fails with `P3005`, "The database schema is not empty".** The database was
-first created with `db push`. Baseline it once, as described in
-[Upgrading an instance first deployed with `db push`](#upgrading-an-instance-first-deployed-with-db-push).
 
 ## 6. Security
 
@@ -699,10 +646,10 @@ It stays readable only by you.
   that sends none. An API response that sends a stricter policy of its own keeps
   it: a project file's SVG is served with `sandbox; default-src 'none'`, so it
   runs no script even when opened on its own, however it reached the project.
-- Containers run as an unprivileged user with a read-only filesystem, no extra
-  Linux capabilities, no ability to gain privileges, and CPU, memory and process
-  limits. Nothing has access to the Docker socket.
-- Base images are pinned by digest, so a rebuild cannot pull different content.
+- Our own containers run as an unprivileged user with a read-only filesystem and no Linux capabilities. Postgres and
+  Caddy keep the few capabilities they need. No container can gain privileges, each has CPU, memory and process
+  limits, and none has access to the Docker socket.
+- Base images are pinned by digest.
 
 ### Administering the database
 
@@ -730,10 +677,9 @@ docker compose -f docker/docker-compose.prod.yml exec postgres psql -U asciidoco
   log aggregation or metrics. Connect your own.
 - **Upgrades apply database migrations automatically.** Take a backup first; see
   [Upgrading](#upgrading).
-- **Saving through the editor's REST path is last-writer-wins between people.** When a file is edited without a
-  collaboration session (the editor's legacy mode), a save replaces the whole text with no version check, so of two
-  people saving the same file the later one wins. Viewers
-  are refused and every save is in the audit log. Agents never write this way.
+- **A program that saves a file over the web API can overwrite newer text.** The api compares versions only when the
+  program sends the version it read, in `If-Text-Version`. The editor and the agents don't save this way. Viewers
+  are refused and every save is in the audit log.
 
 #### LLM agents and MCP
 

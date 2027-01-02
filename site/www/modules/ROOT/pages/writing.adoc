@@ -12,6 +12,8 @@ Your project's files are on the left, the text you are writing is in the middle,
 
 The left panel also shows an outline of the whole document, including the chapters kept in other files. Select a heading to go there.
 
+Choose how the preview looks: like the PDF (*Print*), or like the HTML export in the style of AsciiDoCollab or Asciidoctor. Print shows the PDF's fonts and colours, but no page breaks.
+
 image::writing-overview.webp["The editor with a chapter open. The project's files are on the left, the AsciiDoc source is in the middle and the rendered page is on the right.",1280,800]
 
 == You don't have to know the markup
@@ -37,18 +39,18 @@ image::writing-diagram.webp["A Mermaid diagram's source on the left and the draw
 
 == Tables without counting pipes
 
-Put the cursor in a table and the Table tab adds, removes and moves rows and columns. It can also line up the source so it is easy to read.
+Put the cursor in a table and the Table tab adds and removes rows and columns, and moves columns. It can also line up the source so it is easy to read.
 
-image::writing-table.webp["The Table tab with the cursor in a table. Its buttons add, remove and move rows and columns.",948,480]
+image::writing-table.webp["The Table tab with the cursor in a table. Its buttons add and remove rows and columns, and move columns.",948,480]
 
 == Rename once, everywhere
 
-Rename a section's ID or an attribute, and every reference to it changes across the project. You see where it is used before you decide. Renaming or moving a file updates the references to it as well.
+Rename a section's ID or an attribute, and every reference to it changes across the project. You see where it is used before you decide. If renaming an attribute would change what the page shows, the editor refuses and says where. Renaming or moving a file updates the references to it as well.
 
 image::writing-rename.webp["The Refactor symbol dialog listing every place in the project where a section's ID is used.",576,434]
 
 == Also in the editor
 
 * Search and replace across every file in the project.
-* Spelling in nine languages, and grammar in English, with a dictionary the project shares.
+* Spelling in nine languages, and grammar in English. Ignore an issue and it stays ignored for you, until somebody changes that passage. Editors and owners can add a word to the dictionary, and it is then right for everyone in the project.
 * A choice of editor themes, text sizes and keyboard shortcuts.

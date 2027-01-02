@@ -6,7 +6,7 @@ const logger = pino({ level: 'info' });
 /**
  * Stub email sender that logs messages to the console.
  *
- * Replace with a real email provider (nodemailer, SendGrid, SES) in production.
+ * `NodemailerEmailSender` sends real mail, over SMTP.
  */
 export class StubEmailSender implements EmailSender {
   /**

@@ -1,8 +1,8 @@
 # Administrator PDF extension folder
 
-Drop an Asciidoctor-PDF converter extension in this directory and the deployment offers it to every
-project, without rebuilding an image. Projects opt in individually; adding a file here never changes
-what an existing project renders until someone enables it in that project's options.
+Put the folder of an Asciidoctor-PDF converter extension in this directory and the deployment offers it to every
+project, without rebuilding an image. Projects opt in individually; adding one here never changes
+what an existing project renders until someone enables it in that project's settings.
 
 This directory is bind-mounted read-only into the `api` service at the path
 `ASCIIDOCOLLAB_PROJECT_PDF_EXTENSIONS_PATH` (default `/data/pdf-extensions`). The api serves the
@@ -12,12 +12,12 @@ asset.
 ## These extensions carry the same trust as the application's own code
 
 An extension placed here **runs inside every project member's browser, on the application's origin**,
-with the same reach as the shipped code — including the JavaScript bridge the rendering VM exposes.
+with the same reach as our own code, the JavaScript bridge of the rendering VM included.
 There is no sandbox between an extension and the session of the member previewing the document.
 
 That is acceptable only because writing to this folder already requires control of the deployment:
-anyone who can put a file here could equally change the served application. It is emphatically **not**
-a place to put code from an untrusted source. Review an extension exactly as you would review a patch
+anyone who can put a file here could equally change the served application. Never put
+code from an untrusted source here. Review an extension exactly as you would review a patch
 to this repository.
 
 This is also why projects cannot supply their own extensions. A `.rb` file in a project's file tree
@@ -25,16 +25,16 @@ is mounted as inert data and is never loaded.
 
 ## Adding an extension
 
-1. Copy the `.rb` file into this directory.
-2. Restart is not required — the api rescans on a short cache interval
+1. Copy the extension's folder, with `manifest.json` and `extension.rb`, into this directory.
+2. You don't have to restart anything: the api reads the folder again after a short time
    (`ASCIIDOCOLLAB_PROJECT_PDF_EXTENSIONS_SCAN_CACHE_TTL`).
-3. Enable it per project under **Project options → Extensions**.
+3. Enable it per project under **PDF Extensions** in the project's settings.
 
-Each file declares its own manifest (id, display name, description, targeting markup, contributed
-theme keys). A file whose manifest is malformed is excluded from the catalogue and reported rather
-than failing the whole scan; two files declaring the same id are reported as a conflict.
+The manifest has the id, display name, description, targeting markup and contributed theme keys. An
+extension whose manifest is malformed is excluded from the catalogue and reported rather
+than failing the whole scan; two extensions declaring the same id are reported as a conflict.
 
-Removing a file makes it unavailable. Projects that still have it enabled are shown the stale
+Removing the folder makes the extension unavailable. Projects that still have it enabled are shown the stale
 selection rather than having it silently dropped.
 
 ## Constraints
@@ -46,10 +46,10 @@ selection rather than having it silently dropped.
 
 ## Debugging a misbehaving extension
 
-The convert runs synchronously inside the worker (`vm.eval`, not `evalAsync` — see the comment in
-`packages/asciidoc-pdf/src/convert/invoke.ts`). An extension that hangs therefore blocks the worker's
+The convert runs synchronously inside the worker (`vm.eval`, not `evalAsync`; the comment in
+`packages/asciidoc-pdf/src/convert/invoke.ts` says why). An extension that hangs therefore blocks the worker's
 event loop entirely: it cannot process a cancel message, and the preview stalls rather than reporting
-an error. If previews stop completing after you add an extension, remove the file and reload — that
-is the fastest way to confirm which one is responsible.
+an error. If previews stop completing after you add an extension, remove its folder and reload to see
+whether it was the cause.
 
 Extension source is also documented in [`../../CONFIGURATION.md`](../../CONFIGURATION.md).

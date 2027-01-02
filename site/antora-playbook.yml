@@ -25,6 +25,7 @@ ui:
 asciidoc:
   extensions:
     - ./extensions/video-formats.js
+    - ./extensions/shell-colors.js
   attributes:
     # Where the videos are published, inside the folder Antora gives images and videos (_images).
     media: video

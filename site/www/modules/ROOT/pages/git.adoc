@@ -22,7 +22,7 @@ image::git-commit.webp["The Commit changes dialog, with the changed file and a m
 
 == Get everyone else's
 
-When someone changes the repository from outside, the editor's header says how many changes are waiting. You see what they are before you pull them in, and one click undoes the pull if you change your mind. Your uncommitted work is kept.
+When someone changes the repository from outside, the editor's header says how many changes are waiting. You see what they are before you pull them in, and one click undoes the pull, as long as nobody has changed the project since. Your uncommitted work is kept.
 
 image::git-pull.webp["The Pull from remote dialog, listing two of Peter's commits.",768,645]
 

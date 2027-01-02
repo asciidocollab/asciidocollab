@@ -250,7 +250,7 @@ ASCIIDOCOLLAB_GIT_OAUTH_STATE_ENCRYPTION_KEY=$GIT_OAUTH_STATE_KEY
 # services; compose wires this one value into both.
 ASCIIDOCOLLAB_AGENT_INTERNAL_SECRET=$AGENT_INTERNAL_SECRET
 
-# ─── Outbound email (REQUIRED — the api refuses to start without EMAIL_FROM) ──
+# ─── Outbound email (the api needs EMAIL_FROM; without the SMTP values nothing is sent) ──
 ASCIIDOCOLLAB_AUTH_EMAIL_FROM=$EMAIL_FROM
 ASCIIDOCOLLAB_AUTH_SMTP_HOST=$SMTP_HOST
 ASCIIDOCOLLAB_AUTH_SMTP_PORT=$SMTP_PORT
@@ -361,7 +361,7 @@ fi
 if [ "$EXISTING" -eq 0 ]; then
   echo
   echo "Next:"
-  echo "  1. Set your SMTP details in $ENV_FILE (email is required for signup and password reset)."
+  echo "  1. Set your SMTP details in $ENV_FILE (for invitations, password resets and the links that verify an address)."
   echo "  2. Point your domain's DNS A/AAAA record at this host."
   if grep -q '^    build:' "$COMPOSE_FILE"; then
     echo "  3. docker compose -f docker/docker-compose.prod.yml up -d --build (about half an hour the first time)"

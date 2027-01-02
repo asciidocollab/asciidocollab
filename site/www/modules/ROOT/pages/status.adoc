@@ -20,7 +20,7 @@ AsciiDoCollab has not reached 1.0. This page says what you can use today and wha
 * Opening pull requests from the editor.
 * Single sign-on with SAML 2.0, including Microsoft Entra ID.
 * Two-factor authentication and access rules based on IP address.
-* Ready-made Docker images, so that you don't build them on your server.
+* Applying roles and choosing the PDF theme from the toolbar.
 * A new PDF converter, https://github.com/joaoleal/adocpdf[adocpdf], in place of Asciidoctor PDF.
 
 == Not supported
@@ -40,7 +40,7 @@ AsciiDoCollab doesn't have these today.
 
 == Try it
 
-You need a server with Docker, a domain name and an email account. You can also try it on your own computer first.
+You need a server with Docker. It works best with a domain name and an email account that can send mail, but you can run it xref:self-host.adoc#without-domain[without a domain] and xref:self-host.adoc#without-email[without email]. You can also try it on your own computer first.
 
 [.actions]
 xref:self-host.adoc[Run it with Docker,role=button primary] xref:writing.adoc[See how it works,role=button]

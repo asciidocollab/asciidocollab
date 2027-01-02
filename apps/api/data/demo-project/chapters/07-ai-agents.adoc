@@ -102,12 +102,11 @@ Search it by agent name, or filter it by the state of the grant or by the policy
 of its projects. *Connect an assistant* at the top <<ai-connect,connects another
 one>>.
 
-Each agent's card shows what it may do, the folders it may see, when the grant
-ends, when the agent last used it, and how many changes it made today out of its
-daily allowance. Below that you can:
+Select an agent to open it. *Access* shows what it may do, the folders it may see, when
+the grant ends, when the agent last used it, and how many changes it made today out of
+its daily allowance. *Projects* lists its projects. *Activity* shows what it is doing
+now, how much of each limit it has used, and what it did, newest first. You can also:
 
-* show its projects, and its activity: what it is doing now, how much of each
-  limit it has used, and what it did, newest first;
 * *Change access*: add or take away permissions, projects and folders, or move the
   date it ends. Adding asks for your password. The change takes effect at once, and
   the agent is told what changed;
@@ -338,12 +337,9 @@ links, and what agents do is recorded in the audit log with the agent and the
 person it works for. The *notification centre* in the header tells you when
 something happens to your agents or a project's policy changes.
 
-=== That's the tour
+=== Start your own project
 
-You now know how to write in AsciiDoc, collaborate in real time, export a polished
-PDF, keep it all in a Git repository, and let AI agents help within limits you
-set. Jump back to <<welcome,the welcome chapter>> to recap the map — or better yet:
-create your own project, connect it to a remote, invite a teammate, and start
-writing together. Welcome aboard {product-name}.
+Choose *New Project* on the dashboard, or *Import from Git* if you already have a
+repository. Then add the people you write with.
 
 If you run this server, read the next chapter too: <<administrators,For administrators>>.

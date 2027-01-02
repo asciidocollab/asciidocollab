@@ -1,53 +1,51 @@
 [#welcome]
 == Welcome to the tour
 
-This chapter orients you: what {product-name} is, what you are looking at right
-now, and how the pieces of the screen fit together. Later chapters teach the
-AsciiDoc syntax itself and go deeper on collaboration and export.
+This chapter explains what you see on the screen and who may do what in a project.
 
-TIP: Everything you read here is a real {product-name} document, with its source in
-the editor and the rendered page in the preview. Select *enable scroll sync* above
-the preview to make it follow the editor.
+TIP: You are reading an {product-name} document, with its source in
+the editor and the rendered page in the preview. Select the button with the two arrows
+above the preview (*Scroll preview with editor*) to make it follow the editor.
 
-=== The three-panel editor
+=== The three panels
 
-When you open a project you get three panels working together:
+A project opens in three panels:
 
-. *File tree* (left) — every `.adoc` file, image, and asset in the project.
-  The left rail also hosts *Outline* and *Search* tabs, covered in
+. *File tree* (left): every file and image in the project.
+  The left panel also has the tabs *Outline* and *Search*. They are explained in
 <<collaborating,the Collaborating chapter>>.
-. *Editor* (center) — a CodeMirror surface with AsciiDoc syntax highlighting,
-  code folding, and multi-user cursors.
-. *Preview* (right) — a live HTML rendering that auto-refreshes as you type,
-  including math and syntax-highlighted code.
+. *Editor* (center): the AsciiDoc source, in colors, with the cursors of everyone
+  who is in the file.
+. *Preview* (right): the finished page. It changes as you type, formulas and code
+  included.
 
-This split lets you write on the left-of-center and immediately see the
-formatted result, without ever leaving the browser or running a build.
+At the far right, *Comments* opens the review comments, and *Writing* the spelling
+and grammar issues.
 
-TIP: You never have to save. Every keystroke is persisted automatically and
-synced to your collaborators in real time, so there is no *Save* button and no
-build step — just write.
+TIP: There is no *Save* button. What you type is saved as you type it, and the
+others in the file see it at once.
 
 [#roles]
 === Roles: who can do what
 
-{product-name} projects have three roles:
+A project has three roles:
 
-Viewer:: Read-only access. Can open files, browse the outline, search, see
-comments and suggestions, and export to PDF or HTML — but cannot change the text.
-Editor:: Everything a viewer can do, plus editing content, leaving review
-comments, suggesting changes, and accepting or rejecting suggestions.
-Owner:: Full control, including project settings, the render configuration, the
-main-file designation, and inviting collaborators.
+Viewer:: Opens files, uses the outline and the search, reads comments and
+suggestions, and exports to PDF or HTML. A viewer cannot change the text.
+Editor:: Does all of that, changes the text, comments, suggests changes, and
+accepts or rejects suggestions.
+Owner:: Does all of that, changes the project's settings, chooses its main file,
+and adds people to the project.
 
 An AI agent has no role of its own. It works for one member, within that member's
 role and the <<ai-agents,limits the member and the owners set>>.
 
 [IMPORTANT]
 ====
-*This demo project is read-only for everyone* — you are joining as a *viewer*.
-That is deliberate: it keeps the tour pristine for the next person. To try
-editing, create your own project and paste in snippets you like from here.
+You are a *viewer* of this project, as everyone is, so the tour stays the same for
+the next person. To try
+editing, open the menu on this project's card on the dashboard and choose *Clone*.
+The copy is yours.
 ====
 
 === What you will learn
@@ -63,10 +61,10 @@ editing, create your own project and paste in snippets you like from here.
 | Multi-file documents, tables, and conditional content.
 
 | <<collaborating,Collaborating>>
-| Real-time editing, presence, outline, search, comments, and suggested changes.
+| Writing in the same file, outline, search, comments, and suggested changes.
 
 | <<exporting,Exporting & Themes>>
-| PDF export, render configuration, code callouts, and live math.
+| PDF and HTML export, code, formulas, and diagrams.
 
 | <<git,Working with Git>>
 | Connecting a remote, everyday sync, branches, history, and merge conflicts.
@@ -78,5 +76,4 @@ editing, create your own project and paste in snippets you like from here.
 | Letting people in, backups, and upgrades, if you run this server.
 |===
 
-Ready? Let's start with the language. Continue to
-<<asciidoc-essentials,the essentials>>.
+The next chapter is about the language: <<asciidoc-essentials,the essentials>>.

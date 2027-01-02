@@ -11,12 +11,12 @@ You can look around on your own computer before you set up a server. The {repo-u
 == What you need
 
 * An x86-64 server with Docker Engine 24 or later and the Compose and buildx plugins, about 4{nbsp}GB of memory and 15{nbsp}GB of disk.
-* A domain name that points to it, with ports 80 and 443 open. A fixed IP address or a name on your own network also works, but browsers show a certificate warning until you {repo-url}/blob/main/docker/README.md#deploying-without-a-domain[install its certificate].
-* An SMTP account to send email. New accounts, invitations and password resets depend on it.
+* A domain name that points to it, with ports 80 and 443 open. You can also <<without-domain,run it without a domain>>, on a fixed IP address or a name on your own network.
+* An SMTP account to send email, for invitations, password resets and the links that verify an address. You can also <<without-email,run it without email>>.
 
 == Install
 
-Get the code and generate the settings, with your own domain and email address:
+Get the code and generate the settings, with your own domain and email address. Without a domain, follow <<without-domain>> for this step.
 
 [source,bash]
 ----
@@ -26,9 +26,9 @@ cd asciidocollab
   --acme-email ops@example.com
 ----
 
-The script creates every password, key and internal certificate. The email address is for warnings about your HTTPS certificate. If the script ends with a note about file permissions, run the command it gives you.
+The script creates every password, key and internal certificate. The server gets its HTTPS certificate from Let's Encrypt and renews it by itself; the email address is the contact for it. If the script ends with a note about file permissions, run the command it gives you.
 
-Open `docker/.env` in an editor and fill in the email settings:
+Open `docker/.env` in an editor and fill in the email settings, or follow <<without-email>> instead:
 
 [source,bash]
 ----
@@ -50,6 +50,57 @@ The first build takes about half an hour, most of it for the PDF engine. After t
 
 Open your domain in a browser and create an account straight away, because the first account becomes the administrator. After that, people join by invitation unless you open registration.
 
+[#without-domain]
+== Run it without a domain
+
+Give the script the server's fixed IP address. It needs no email address then:
+
+[source,bash]
+----
+git clone https://github.com/asciidocollab/asciidocollab.git
+cd asciidocollab
+./docker/generate-secrets.sh --domain 192.168.1.10
+----
+
+A name on your own network works too, if it ends in `.lan`, `.local`, `.internal` or `.home.arpa`. Everything else is the same as above.
+
+The server creates its HTTPS certificate itself, so there is nothing to set up. The connection is encrypted, but browsers don't know who signed the certificate and show a warning that people have to click through.
+
+If you want to remove the warning, copy the server's root certificate once everything runs:
+
+[source,bash]
+----
+docker compose -f docker/docker-compose.prod.yml cp \
+  caddy:/data/caddy/pki/authorities/local/root.crt \
+  ./asciidocollab-root.crt
+----
+
+Then add `asciidocollab-root.crt` to the trusted certificates of each computer that uses the server.
+
+If the address changes, run the script again with the new one. It keeps your passwords and keys. Then apply it with `docker compose -f docker/docker-compose.prod.yml up -d`.
+
+[#without-email]
+== Run it without email
+
+You need no SMTP account when people create their own accounts:
+
+. In `docker/.env`, leave the SMTP host, user and password empty. Keep the port and `ASCIIDOCOLLAB_AUTH_EMAIL_FROM`, which the script filled in. Add two lines:
++
+[source,bash]
+----
+ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED=false
+ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX=50
+----
++
+With the first, nobody has to confirm an email address. The second is how often people can try to register from one network address in an hour. It is 3 unless you set it, which is too few for an office that shares one.
+. Build and start everything as above, and create the first account, which becomes the administrator.
+. Open *Administrator Settings* in the menu under your name and turn on *Open Registration*. Everybody who can reach the server can now create an account.
+. Turn it off again when everybody has one.
+
+Invitations need email, and so does a forgotten password: nobody can reset it, not even an administrator. People can also register with an address that is not theirs.
+
+You can add email later. If you then remove the line about verification, everybody except the first account has to confirm their address before they can sign in again. Let people correct a wrong address on their *Account* page before you remove it.
+
 == Your first document
 
 The dashboard lists your projects. One is there already: the Guided Tour, a short document about AsciiDoc and the editor that you can open and read.
@@ -70,7 +121,7 @@ image::start-dashboard.webp["The dashboard with a project and the Guided Tour, a
 
 == Read more
 
-* {repo-url}/blob/main/docker/README.md[Deployment guide]: running without a domain, backups, upgrades and security.
+* {repo-url}/blob/main/docker/README.md[Deployment guide]: more settings, backups, upgrades and security.
 * {repo-url}/blob/main/CONFIGURATION.md[Configuration reference]: the settings and their defaults.
 * link:architecture/index.html[Architecture diagrams]: the parts of the system, how they talk to each other, and what runs in each container.
 
