@@ -359,11 +359,15 @@ model {
         summary 'Stops a room from being unloaded twice.'
         description 'Stops a room from being unloaded twice, which would leave two diverging documents.'
       }
+      openConnections = module 'open-connections' {
+        summary 'Asks again what people may do in what they have open.'
+        description 'Asks the API again about the connections of somebody whose access changed, and once a minute about all. Ends those whose answer is another one; the browser then connects anew.'
+      }
       editServer = module 'Internal edit server' {
         #trust-boundary
         technology 'HTTP, port 4003, mutual TLS'
         summary 'Reads and edits documents through Yjs.'
-        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. Gives the API the texts of many documents that are not the ones it has, without opening a closed one. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity. Disconnects everyone from a deleted project, and from files that were deleted. Asks the API again what somebody may do in what they have open, when it says that this changed.'
+        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. Gives the API the texts of many documents that are not the ones it has, without opening a closed one. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity. Disconnects everyone from a deleted project, and from files that were deleted. Has the access of a person to what they have open checked again.'
       }
 
       liveDocGateway = module 'yjs-live-document-gateway' {
@@ -567,6 +571,8 @@ model {
     // ------------------------------------------------ servers to each other --
 
     collab.authHook -[calls]-> api.internalServer 'asks who may join a room'
+    collab.openConnections -[calls]-> api.internalServer 'asks again who may stay in a room'
+    collab.editServer -> collab.openConnections 'has open access checked through'
     collab.changeNotifier -[calls]-> api.internalServer 'reports changed documents to'
     gitWorker.handlers -[calls]-> api.internalServer 'has expiring access tokens renewed by'
     gitWorker.rpcServer -[calls]-> api.internalServer 'has expiring access tokens renewed by'

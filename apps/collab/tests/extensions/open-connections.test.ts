@@ -1,5 +1,6 @@
 import type { Extension } from '@hocuspocus/server';
 import { COLLAB_ACCESS_CHANGED, COLLAB_OTHER_USER, COLLAB_SIGNED_OUT, presenceRoomName } from '@asciidocollab/shared';
+import { pino } from 'pino';
 import { ApiRights } from '../../src/api-rights';
 import { AuthHookExtension } from '../../src/extensions/auth-hook';
 import { OpenConnectionsExtension } from '../../src/extensions/open-connections';
@@ -30,6 +31,8 @@ class Api {
     const isSignedIn = signIn !== undefined && signIn.endsAt > Date.now();
     const userId = url.searchParams.get('openFor') ?? (isSignedIn ? signIn.userId : null);
     if (userId === null) return new Response('{}', { status: 401 });
+    const openedBy = url.searchParams.get('openedBy') ?? userId;
+    if (openedBy !== userId) return Response.json({ error: COLLAB_OTHER_USER }, { status: 403 });
     const role = this.roles.get(userId);
     const sessionMsLeft = isSignedIn && signIn.userId === userId ? signIn.endsAt - Date.now() : null;
     const isPresence = url.pathname.endsWith('/presence');
@@ -49,14 +52,17 @@ class Api {
 /** A project that asks the API, with what it logs. */
 async function projectAskingTheApi(alsoRuns: Extension[] = []) {
   const api = new Api();
-  const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
+  const logger = pino({ level: 'silent' });
+  jest.spyOn(logger, 'info');
+  jest.spyOn(logger, 'warn');
   const howToAsk = { apiInternalUrl: 'http://api', authTimeoutMs: 1000, fetch: api.fetch };
   const connections = new OpenConnectionsExtension({
     hocuspocus: () => project.server.hocuspocus,
     rights: new ApiRights(howToAsk),
     logger,
+    askAgainMs: 20,
   });
-  const project = await openProject([new AuthHookExtension({ ...howToAsk, logger: logger as never }), ...alsoRuns, connections]);
+  const project = await openProject([new AuthHookExtension({ ...howToAsk, logger }), ...alsoRuns, connections]);
   return { ...project, api, logger, connections, presenceRoom: presenceRoomName(project.projectId.value) };
 }
 
@@ -64,6 +70,10 @@ type Joined = ReturnType<Awaited<ReturnType<typeof openProject>>['join']>;
 
 const textOf = ({ provider }: Joined) => provider.document.getText('codemirror');
 const isSynced = (...all: Joined[]) => () => all.every(({ provider }) => provider.synced);
+
+/** The server's side of everybody in the document. */
+const connectionsOf = ({ server, roomName }: Awaited<ReturnType<typeof projectAskingTheApi>>) =>
+  server.hocuspocus.documents.get(roomName)?.getConnections() ?? [];
 
 describe('open connections and what the API allows', () => {
   let project: Awaited<ReturnType<typeof projectAskingTheApi>>;
@@ -97,7 +107,7 @@ describe('open connections and what the API allows', () => {
     textOf(ben).insert(0, 'Ben goes on. ');
     await waitUntil(() => !ben.provider.hasUnsyncedChanges);
     expect(textOf(ben).toString()).toMatch(/^Ben goes on\. typed before\. /);
-    expect(project.logger.info).toHaveBeenCalledWith(expect.objectContaining({ actor: ANNA, ended: 1 }), expect.any(String));
+    expect(project.logger.info).toHaveBeenCalledWith({ ended: 2 }, expect.any(String));
   });
 
   it.each<[Role, Role]>([['editor', 'observer'], ['observer', 'editor']])('lets a person who was %s go on as %s', async (before, after) => {
@@ -161,54 +171,108 @@ describe('open connections and what the API allows', () => {
       await waitUntil(() => [changed, signedOut, removed].every(({ ends }) => ends.length > 0));
     });
 
-    it('leaves a connection whose sign-in ran out, until its person loses access', async () => {
+    it('leaves a connection whose sign-in ran out, whoever asks, until its person loses access', async () => {
       const anna = project.join(project.roomName, { cookie: annas });
       await waitUntil(isSynced(anna));
       // The API named this end when the connection was made; it is over now.
-      for (const connection of project.server.hocuspocus.documents.get(project.roomName)?.getConnections() ?? []) {
-        connection.context.sessionEndsAt = Date.now() - 1;
-      }
+      for (const connection of connectionsOf(project)) connection.context.sessionEndsAt = Date.now() - 1;
       project.api.signIns.delete(annas);
       expect(await project.connections.checkAll()).toBe(0);
       expect(await project.connections.check(inProject(ANNA))).toBe(0);
+      // Signing out on the phone ends nothing of a browser whose sign-in had only run out.
+      expect(await project.connections.check({ userId: ANNA })).toBe(0);
 
       project.api.roles.delete(ANNA);
       expect(await project.connections.checkAll()).toBe(1);
     });
 
-    it('ends a connection whose sign-in ran out once the sign-ins of its person are ended', async () => {
+    it('leaves a connection whose sign-in runs out while the question is on its way', async () => {
       const anna = project.join(project.roomName, { cookie: annas });
       await waitUntil(isSynced(anna));
-      for (const connection of project.server.hocuspocus.documents.get(project.roomName)?.getConnections() ?? []) {
-        connection.context.sessionEndsAt = Date.now() - 1;
-      }
+      const endsAt = Date.now() + 50;
+      for (const connection of connectionsOf(project)) connection.context.sessionEndsAt = endsAt;
       project.api.signIns.delete(annas);
-      expect(await project.connections.check({ userId: ANNA })).toBe(1);
+      project.api.beforeAnswer = async () => { await waitUntil(() => Date.now() > endsAt); };
+      expect(await project.connections.checkAll()).toBe(0);
     });
 
-    it('stops at the first question the API can not be reached for, ends nothing, and finds the change later', async () => {
+    it('asks once more, soon, when the API can not be reached, and ends nothing before it has an answer', async () => {
       const anna = project.join(project.roomName, { cookie: annas });
       const ben = project.join(project.roomName, { cookie: bens });
       await waitUntil(isSynced(anna, ben));
       project.api.roles.delete(ANNA);
       project.api.answerInstead = async () => { throw new TypeError('connection refused'); };
-      project.api.questions.length = 0;
 
       expect(await project.connections.checkAll()).toBe(0);
-      expect(project.api.questions).toHaveLength(1);
-      expect(project.logger.warn).toHaveBeenCalledWith(expect.objectContaining({ reason: 'auth_unreachable' }), expect.any(String));
-
+      expect(project.logger.warn).toHaveBeenCalledWith({ unanswered: 2, reasons: ['auth_unreachable'] }, expect.any(String));
       project.api.answerInstead = null;
+      await waitUntil(() => anna.ends.length > 0);
+      expect(ben.ends).toEqual([]);
+    });
+
+    it('asks only once more, and no more about a connection that is gone by then', async () => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      const ben = project.join(project.roomName, { cookie: bens });
+      await waitUntil(isSynced(anna, ben));
+      project.api.answerInstead = async () => new Response('{}', { status: 503 });
+      project.api.questions.length = 0;
+      await project.connections.checkAll();
+      ben.provider.destroy();
+      await waitUntil(() => connectionsOf(project).length === 1 && project.api.questions.length > 2);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(project.api.questions.map((url) => url.searchParams.get('openFor')).toSorted()).toEqual([ANNA, ANNA, BEN]);
+    });
+
+    it('goes on with the others while one question stays without an answer', async () => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      const ben = project.join(project.roomName, { cookie: bens });
+      await waitUntil(isSynced(anna, ben));
+      const late = Promise.withResolvers<void>();
+      project.api.beforeAnswer = async () => { project.api.beforeAnswer = async () => {}; await late.promise; };
+      project.api.roles.delete(BEN);
+      const round = project.connections.checkAll();
+      await waitUntil(() => ben.ends.length > 0);
+      late.resolve();
+      expect(await round).toBe(1);
+    });
+
+    it('asks a few questions at once at most, and one for all tabs of a browser', async () => {
+      const tabs = Array.from({ length: 3 }, (_, index) => project.join(project.roomName, { cookie: `${annas}; theme=${index}` }));
+      const browsers = Array.from({ length: 8 }, (_, index) => {
+        const cookie = project.api.signIn(ANNA, `sessionId=anna-${index}`);
+        return project.join(project.roomName, { cookie });
+      });
+      await waitUntil(isSynced(...tabs, ...browsers));
+      project.api.questions.length = 0;
+      let onTheirWay = 0;
+      let most = 0;
+      project.api.beforeAnswer = async () => {
+        onTheirWay += 1;
+        most = Math.max(most, onTheirWay);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        onTheirWay -= 1;
+      };
+      expect(await project.connections.check(inProject(ANNA))).toBe(0);
+      expect(project.api.questions).toHaveLength(9);
+      expect(most).toBe(4);
+    });
+
+    it.each([400, 404, 431])('ends a connection whose question is refused with %i, as asking again would be', async (status) => {
+      const anna = project.join(project.roomName, { cookie: annas });
+      await waitUntil(isSynced(anna));
+      project.api.answerInstead = async () => new Response('{}', { status });
       expect(await project.connections.checkAll()).toBe(1);
     });
 
     it.each([
       ['an error', () => new Response('{}', { status: 500 })],
+      ['a request that took too long', () => new Response('{}', { status: 408 })],
+      ['too many requests', () => new Response('{}', { status: 429 })],
       ['git being at work', () => new Response('{}', { status: 409 })],
       ['no JSON', () => new Response('<html>')],
       ['JSON that names nobody', () => Response.json({ role: 'editor' })],
       ['JSON with another role', () => Response.json({ userId: ANNA, role: 'owner' })],
-    ])('goes on to the next question after %s', async (_what, answer) => {
+    ])('ends nothing after %s, and goes on to the next question', async (_what, answer) => {
       const anna = project.join(project.roomName, { cookie: annas });
       const ben = project.join(project.roomName, { cookie: bens });
       await waitUntil(isSynced(anna, ben));
@@ -216,6 +280,55 @@ describe('open connections and what the API allows', () => {
       project.api.questions.length = 0;
       expect(await project.connections.checkAll()).toBe(0);
       expect(project.api.questions).toHaveLength(2);
+    });
+  });
+
+  /** Holds back every message of the document until it is let go. */
+  async function withHeldMessages() {
+    const gate = Promise.withResolvers<void>();
+    const held = { isOn: false };
+    const waiting = { count: 0 };
+    await project.close();
+    project = await projectAskingTheApi([{
+      async beforeHandleMessage() {
+        if (!held.isOn) return;
+        waiting.count += 1;
+        await gate.promise;
+      },
+    }]);
+    const cookie = project.api.signIn(ANNA, 'sessionId=anna');
+    const ben = project.join(project.roomName, { cookie: project.api.signIn(BEN, 'sessionId=ben') });
+    const anna = project.join(project.roomName, { cookie });
+    await waitUntil(isSynced(anna, ben));
+    held.isOn = true;
+    textOf(anna).insert(0, 'first. ');
+    textOf(anna).insert(0, 'second. ');
+    await waitUntil(() => waiting.count > 0);
+    const text = () => project.server.hocuspocus.documents.get(project.roomName)?.getText('codemirror').toString() ?? '';
+    const letGo = () => { held.isOn = false; gate.resolve(); };
+    return { anna, text, letGo };
+  }
+
+  describe('what is still waiting to be handled', () => {
+    it('is left out once a connection was ended here, and stays with the browser', async () => {
+      const { anna, text, letGo } = await withHeldMessages();
+      project.api.roles.delete(ANNA);
+      expect(await project.connections.check(inProject(ANNA))).toBe(1);
+      letGo();
+      await waitUntil(() => anna.ends.length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(text()).not.toContain('second');
+      expect(textOf(anna).toString()).toMatch(/^second\. first\. /);
+      expect(anna.provider.hasUnsyncedChanges).toBe(true);
+    });
+
+    it('is taken when the browser leaves by itself', async () => {
+      const { anna, text, letGo } = await withHeldMessages();
+      const connections = connectionsOf(project).length;
+      anna.provider.configuration.websocketProvider.destroy();
+      await waitUntil(() => connectionsOf(project).length === connections - 1);
+      letGo();
+      await waitUntil(() => text().startsWith('second. first. '));
     });
   });
 
@@ -241,13 +354,14 @@ describe('open connections and what the API allows', () => {
       expect(nobody.refusals).toEqual([COLLAB_SIGNED_OUT]);
     });
 
-    it('is told that the browser is signed in as another person, and sends nothing in that name', async () => {
+    it.each([['a member', true], ['no member', false]])('is told that the browser is signed in as another person, who is %s, and sends nothing in that name', async (_who, isMember) => {
+      if (!isMember) project.api.roles.delete(ANNA);
       const ben = project.join(project.roomName, { cookie: bens, user: BEN });
-      const annasPage = project.join(project.roomName, { cookie: bens, user: ANNA });
-      textOf(annasPage).insert(0, 'written by Anna');
-      await waitUntil(() => ben.provider.synced && annasPage.refusals.length > 0);
-      expect(annasPage.refusals).toEqual([COLLAB_OTHER_USER]);
-      expect(textOf(ben).toString()).not.toContain('written by Anna');
+      const bensPage = project.join(project.roomName, { cookie: annas, user: BEN });
+      textOf(bensPage).insert(0, 'written by Ben');
+      await waitUntil(() => ben.provider.synced && bensPage.refusals.length > 0);
+      expect(bensPage.refusals).toEqual([COLLAB_OTHER_USER]);
+      expect(textOf(ben).toString()).not.toContain('written by Ben');
     });
   });
 });

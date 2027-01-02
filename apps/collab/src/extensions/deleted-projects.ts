@@ -88,7 +88,7 @@ export class DeletedProjectsExtension implements Extension, ProjectRooms {
  * Tells whether a room belongs to a project: its presence room or one of its documents.
  *
  * @param room - Anything that carries the room's name.
- * @param projectId - An open document, or as much of one as is known before it is open.
+ * @param projectId - The project it may belong to.
  * @returns True when it does.
  */
 export function isRoomOf(room: Pick<Document, 'name'>, projectId: string): boolean {

@@ -57,6 +57,7 @@ import { findSymbolUsages, renameSymbol } from '@/lib/api/projects';
 import { continuingStoppedRenames } from '@/lib/api/stopped-renames';
 import { useProjectEditorState } from '@/app/(dashboard)/dashboard/projects/[id]/use-project-editor-state';
 import { useAccessRefresh } from '@/app/(dashboard)/dashboard/projects/[id]/use-access-refresh';
+import type { ProjectMemberRole } from '@/lib/api/projects';
 import { useManagedCollab } from '@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab';
 import { COLLAB_YTEXT_KEY } from '@/lib/editor-config';
 import { ConnectionBanner } from '@/components/editor/editor-banners';
@@ -117,6 +118,12 @@ const REVIEW_WALK_PROBLEMS: Readonly<Record<ReviewWalkProblem, string>> = {
   unreadable: 'Could not load the comments. Try again in a moment.',
   unsent: 'The next one is in another file. Send or cancel what you are writing first.',
 };
+
+/** The role behind what somebody may do in a project. */
+function roleOf(canManage: boolean, canModifyFiles: boolean): ProjectMemberRole {
+  if (canManage) return 'owner';
+  return canModifyFiles ? 'editor' : 'viewer';
+}
 
 /** Three-panel editor layout: collapsible file tree, CM6 editor, AsciiDoc preview. */
 export function ProjectEditorLayout({
@@ -259,7 +266,7 @@ export function ProjectEditorLayout({
       handleDocumentReplaced(found);
     },
   });
-  useAccessRefresh({ projectId, mayWrite: canModifyFiles, sessionMayWrite });
+  useAccessRefresh({ projectId, userId, role: roleOf(canManage, canModifyFiles), sessionMayWrite });
   // For copying what nothing can save any more.
   const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
   const openConflicts = useCallback(() => git.setConflictPanelOpen(true), [git.setConflictPanelOpen]);

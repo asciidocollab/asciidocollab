@@ -1,4 +1,7 @@
-import { COLLAB_AUTH_DOCUMENT_PATH, COLLAB_AUTH_PRESENCE_PATH, COLLAB_REFUSED_DURING_GIT_OPERATION, isPresenceRoom } from '@asciidocollab/shared';
+import {
+  COLLAB_AUTH_DOCUMENT_PATH, COLLAB_AUTH_PRESENCE_PATH, COLLAB_OTHER_USER, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_SIGNED_OUT,
+  SESSION_COOKIE_NAME, isPresenceRoom,
+} from '@asciidocollab/shared';
 import { parsePresenceRoom, parseRoomName } from './server.js';
 
 type FetchFunction = typeof globalThis.fetch;
@@ -11,6 +14,8 @@ export const AUTH_UNREACHABLE = 'auth_unreachable';
 
 const SIGNED_OUT_STATUS = 401;
 const FORBIDDEN_STATUS = 403;
+/** The refusals of a request that say nothing about who asks: too slow, and too many. */
+const PASSING_STATUSES: ReadonlySet<number> = new Set([408, 429]);
 
 /** What the API says about one person and one room. */
 export type RightsAnswer =
@@ -19,12 +24,36 @@ export type RightsAnswer =
    * browser stays signed in for `sessionMsLeft`; null says that it is not any more.
    */
   | { readonly kind: 'granted'; readonly userId: string; readonly role: 'editor' | 'observer' | null; readonly sessionMsLeft: number | null }
-  /** They may not, because the browser is not signed in or the room is not open to them. */
-  | { readonly kind: 'refused'; readonly reason: string; readonly isSignedOut: boolean }
+  /** They may not. `told` is what the browser can act on: it is not signed in, or signed in as somebody else. */
+  | { readonly kind: 'refused'; readonly reason: string; readonly told?: typeof COLLAB_SIGNED_OUT | typeof COLLAB_OTHER_USER }
   /** Nobody may at the moment. */
   | { readonly kind: 'git-operation'; readonly reason: string }
   /** Nobody knows: there was no answer, or none that can be read. */
   | { readonly kind: 'unknown'; readonly reason: string; readonly errorClass?: string };
+
+/** A question to the API. */
+export interface RightsQuestion {
+  /** The room's name. */
+  readonly room: string;
+  /** The browser's cookies as it sent them when it connected. Only the one of the session goes to the API. */
+  readonly cookie: string | null;
+  /** The person of a connection that is open already. The answer is about them, signed in or not. */
+  readonly openFor?: string;
+  /** The person the page of a new connection names as its own. Anybody else who is signed in is refused. */
+  readonly openedBy?: string;
+}
+
+/**
+ * The session cookie of a browser, ready to be sent on. The others mean nothing to the API, and would count against
+ * the length of a request.
+ *
+ * @param cookies - The browser's `Cookie` header.
+ * @returns The first cookie of that name, which is the one the API would read too; empty when there is none.
+ */
+export function sessionCookieOf(cookies: string | null): string {
+  const pairs = (cookies ?? '').split(';').map((pair) => pair.trim());
+  return pairs.find((pair) => pair.startsWith(`${SESSION_COOKIE_NAME}=`)) ?? '';
+}
 
 /** How the API is reached. */
 export interface ApiRightsOptions {
@@ -47,22 +76,21 @@ export class ApiRights {
   /**
    * Asks about a room on behalf of a browser.
    *
-   * @param room - The room's name.
-   * @param cookie - The browser's cookies as it sent them when it connected.
-   * @param openFor - The person of a connection that is open already. The answer is about them, signed in or not.
-   *   Left out for a new connection, whose person is the one who is signed in.
+   * @param question - The room, the browser, and the person it is about.
    * @returns The answer; `unknown` when there was none.
    * @throws {Error} Never.
    */
-  async ask(room: string, cookie: string | null, openFor?: string): Promise<RightsAnswer> {
+  async ask({ room, cookie, openFor, openedBy }: RightsQuestion): Promise<RightsAnswer> {
     const path = pathFor(room);
-    if (path === null) return { kind: 'unknown', reason: 'invalid_room' };
+    if (path === null) return { kind: 'refused', reason: 'invalid_room' };
+    const person = new URLSearchParams({ ...(openFor !== undefined && { openFor }), ...(openedBy !== undefined && { openedBy }) });
+    const session = sessionCookieOf(cookie);
     let response: Awaited<ReturnType<FetchFunction>>;
     try {
-      const url = `${this.options.apiInternalUrl}${path}${openFor === undefined ? '' : `&openFor=${encodeURIComponent(openFor)}`}`;
+      const url = `${this.options.apiInternalUrl}${path}${person.size > 0 ? `&${person.toString()}` : ''}`;
       response = await (this.options.fetch ?? globalThis.fetch)(url, {
         signal: AbortSignal.timeout(this.options.authTimeoutMs),
-        headers: cookie ? { Cookie: cookie } : {},
+        headers: session ? { Cookie: session } : {},
       });
     } catch (error) {
       return { kind: 'unknown', reason: AUTH_UNREACHABLE, errorClass: error instanceof Error ? error.constructor.name : 'Error' };
@@ -70,11 +98,14 @@ export class ApiRights {
 
     const { status } = response;
     if (status === GIT_OPERATION_IN_PROGRESS_STATUS) return { kind: 'git-operation', reason: COLLAB_REFUSED_DURING_GIT_OPERATION };
-    if (status === SIGNED_OUT_STATUS || status === FORBIDDEN_STATUS) {
-      return { kind: 'refused', reason: `auth_status_${status}`, isSignedOut: status === SIGNED_OUT_STATUS };
-    }
-    if (status !== 200) return { kind: 'unknown', reason: `auth_status_${status}` };
-    return readGrant(await response.json().catch(() => null), isPresenceRoom(room));
+    const reason = `auth_status_${status}`;
+    if (status === SIGNED_OUT_STATUS) return { kind: 'refused', reason, told: COLLAB_SIGNED_OUT };
+    // Every other 4xx is about the request itself, and the same question would get it again.
+    if (status >= 400 && status < 500 && status !== FORBIDDEN_STATUS && !PASSING_STATUSES.has(status)) return { kind: 'refused', reason };
+    if (status !== 200 && status !== FORBIDDEN_STATUS) return { kind: 'unknown', reason };
+    const body: unknown = await response.json().catch(() => null);
+    if (status === 200) return readGrant(body, isPresenceRoom(room));
+    return saysOtherUser(body) ? { kind: 'refused', reason: COLLAB_OTHER_USER, told: COLLAB_OTHER_USER } : { kind: 'refused', reason };
   }
 }
 
@@ -90,6 +121,10 @@ function pathFor(room: string): string | null {
   } catch {
     return null;
   }
+}
+
+function saysOtherUser(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'error' in body && body.error === COLLAB_OTHER_USER;
 }
 
 function readGrant(body: unknown, isPresence: boolean): RightsAnswer {

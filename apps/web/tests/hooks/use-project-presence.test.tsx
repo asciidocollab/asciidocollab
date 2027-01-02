@@ -3,7 +3,7 @@ import type { ProjectEnd } from '@/lib/collab/session-end';
 import { renderHook, act } from '@testing-library/react';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
-import { awarenessIdTakenMessage, COLLAB_ACCESS_CHANGED, COLLAB_PROJECT_DELETED, type AgentAwarenessUser } from '@asciidocollab/shared';
+import { awarenessIdTakenMessage, COLLAB_ACCESS_CHANGED, COLLAB_OTHER_USER, COLLAB_PROJECT_DELETED, COLLAB_SIGNED_OUT, type AgentAwarenessUser } from '@asciidocollab/shared';
 import {
   useProjectPresence,
   type PresenceAwareness,
@@ -13,6 +13,7 @@ import { ApiError } from '@/lib/api/transport';
 import type { AwarenessUser } from '@/lib/collab/awareness-user';
 
 const mockGetProject = jest.fn();
+jest.mock('@/lib/api/auth', () => ({ authApi: { me: async () => ({ userId: 'u' }) } }));
 jest.mock('@/lib/api/projects', () => ({ projectsApi: { get: (id: string) => mockGetProject(id) } }));
 
 function fakeUser(userId: string, name: string, avatarKey: string | null = null): AwarenessUser {
@@ -421,17 +422,26 @@ describe('useProjectPresence in a project that ends for its person', () => {
     expect(onProjectEnd).not.toHaveBeenCalled();
   });
 
-  test('goes on asking when it is refused for another reason, until it leaves', async () => {
-    mockGetProject.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'No'));
+  test.each([COLLAB_SIGNED_OUT, COLLAB_OTHER_USER])('goes on asking while another sign-in is the reason (%s), until it leaves', async (reason) => {
     const onProjectEnd = jest.fn();
     const { receive, askAgain, unmount } = join(onProjectEnd);
-    await receive('authenticationFailed', REFUSED);
+    await receive('authenticationFailed', { reason });
     jest.advanceTimersByTime(20_000);
     expect(askAgain).toHaveBeenCalledTimes(1);
-    await receive('authenticationFailed', REFUSED);
+    await receive('authenticationFailed', { reason });
     unmount();
     jest.advanceTimersByTime(60_000);
     expect(askAgain).toHaveBeenCalledTimes(1);
+    expect(onProjectEnd).not.toHaveBeenCalled();
+  });
+
+  test('leaves a refusal for another reason at that, and says nothing of a project that goes on', async () => {
+    mockGetProject.mockResolvedValue({ data: {} });
+    const onProjectEnd = jest.fn();
+    const { receive, askAgain } = join(onProjectEnd);
+    await receive('authenticationFailed', REFUSED);
+    jest.advanceTimersByTime(60_000);
+    expect(askAgain).not.toHaveBeenCalled();
     expect(onProjectEnd).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { YjsStateId, UserId, ProjectId, AuthorizeCollabConnectionUseCase, Author
 import {
   COLLAB_AUTH_DOCUMENT_PATH,
   COLLAB_AUTH_PRESENCE_PATH,
+  COLLAB_OTHER_USER,
   type CollabDocumentAuthResponse,
   type CollabPresenceAuthResponse,
 } from '@asciidocollab/shared';
@@ -17,6 +18,8 @@ const uuidProperty = { type: 'string', format: 'uuid' } as const;
 interface ConnectionQuery {
   /** The person of a connection that is open already, when it is asked again what they may do. */
   openFor?: string;
+  /** The person the page of a new connection was opened by, as far as it says so. */
+  openedBy?: string;
 }
 
 /** The person a request is about. */
@@ -64,10 +67,16 @@ export async function collabAuthRoute(app: FastifyInstance): Promise<void> {
     resource: string,
   ): Promise<Asked | null> => {
     const { userId } = request.session;
-    const { openFor } = request.query;
+    const { openFor, openedBy } = request.query;
     if (openFor !== undefined) return { userId: openFor, sessionMsLeft: userId === openFor ? msLeftOf(request.session) : null };
     if (!userId) {
       reply.status(401).send({ error: 'Unauthorized' });
+      return null;
+    }
+    // Said before anything about what they may do: the page is not theirs, and waits for its own person.
+    if (openedBy !== undefined && openedBy !== userId) {
+      logDenial(request, userId, resource, COLLAB_OTHER_USER);
+      reply.status(403).send({ error: COLLAB_OTHER_USER });
       return null;
     }
     if (await hasVerifiedEmail(request)) {
@@ -89,7 +98,7 @@ export async function collabAuthRoute(app: FastifyInstance): Promise<void> {
         querystring: {
           type: 'object',
           required: ['projectId', 'yjsStateId'],
-          properties: { projectId: uuidProperty, yjsStateId: uuidProperty, openFor: uuidProperty },
+          properties: { projectId: uuidProperty, yjsStateId: uuidProperty, openFor: uuidProperty, openedBy: uuidProperty },
         },
       },
     },
@@ -125,7 +134,7 @@ export async function collabAuthRoute(app: FastifyInstance): Promise<void> {
         querystring: {
           type: 'object',
           required: ['projectId'],
-          properties: { projectId: uuidProperty, openFor: uuidProperty },
+          properties: { projectId: uuidProperty, openFor: uuidProperty, openedBy: uuidProperty },
         },
       },
     },

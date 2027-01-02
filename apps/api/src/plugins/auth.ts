@@ -2,8 +2,7 @@ import fp from 'fastify-plugin';
 import fastifyCookie from '@fastify/cookie';
 import fastifySession from '@fastify/session';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-
-const SESSION_COOKIE = 'sessionId';
+import { SESSION_COOKIE_NAME } from '@asciidocollab/shared';
 
 function isValidSameSite(value: string): 'strict' | 'lax' | 'none' {
   if (value === 'strict' || value === 'lax' || value === 'none') {
@@ -23,7 +22,7 @@ function settleSessionCookie(reply: FastifyReply, isStored: boolean): void {
   const header = reply.getHeader('set-cookie');
   if (header === undefined) return;
   const cookies = (Array.isArray(header) ? header : [header]).map(String);
-  const ofSession = cookies.filter((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`));
+  const ofSession = cookies.filter((cookie) => cookie.startsWith(`${SESSION_COOKIE_NAME}=`));
   const kept = cookies.filter((cookie) => !ofSession.includes(cookie));
   if (isStored) kept.push(...ofSession.slice(-1));
   reply.removeHeader('set-cookie');
@@ -54,7 +53,7 @@ async function authPlugin(app: FastifyInstance, { rolling }: AuthPluginOptions):
 
   await app.register(fastifySession, {
     store,
-    cookieName: SESSION_COOKIE,
+    cookieName: SESSION_COOKIE_NAME,
     secret: sessionSecret,
     cookie: {
       secure: app.config.auth.session.secure,

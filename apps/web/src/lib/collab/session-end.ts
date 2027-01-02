@@ -1,4 +1,7 @@
-import { COLLAB_ACCESS_CHANGED, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
+import {
+  COLLAB_ACCESS_CHANGED, COLLAB_FILE_DELETED, COLLAB_OTHER_USER, COLLAB_PROJECT_DELETED, COLLAB_SIGNED_OUT,
+} from '@asciidocollab/shared';
+import { authApi } from '@/lib/api/auth';
 import { projectsApi } from '@/lib/api/projects';
 import { ApiError } from '@/lib/api/transport';
 
@@ -12,12 +15,6 @@ export type SessionEnd = 'file-deleted' | ProjectEnd;
 const ENDS: ReadonlyMap<unknown, SessionEnd> = new Map([
   [COLLAB_FILE_DELETED, 'file-deleted'],
   [COLLAB_PROJECT_DELETED, 'project-deleted'],
-]);
-
-/** The codes with which the API answers a question about a project that is over for the person who asks. */
-const PROJECT_ENDS: ReadonlyMap<string, ProjectEnd> = new Map([
-  ['404 NOT_FOUND', 'project-deleted'],
-  ['403 FORBIDDEN', 'no-access'],
 ]);
 
 /** Reads the reason of the server from a provider's `close` event; a lost connection has none. */
@@ -49,6 +46,18 @@ export function isAccessChange(payload: unknown): boolean {
 }
 
 /**
+ * Reads from a provider's `authenticationFailed` event whether the server turned away the browser, and not the page's
+ * person: nobody is signed in there, or somebody else is. Signing in again ends that.
+ *
+ * @param payload - What the event carries.
+ * @returns True when nothing was said about what the page's person may do.
+ */
+export function isOtherSignIn(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null || !('reason' in payload)) return false;
+  return payload.reason === COLLAB_SIGNED_OUT || payload.reason === COLLAB_OTHER_USER;
+}
+
+/**
  * Tells whether a session has ended for good.
  *
  * @param refusal - Why there is no session, if there is none.
@@ -73,14 +82,27 @@ export function isProjectEnd(refusal: string | null): refusal is ProjectEnd {
  * and somebody who was offline when it happened was not told.
  *
  * @param projectId - Which one to ask about.
+ * @param userId - The person the page was opened by. The browser may be signed in as somebody else by now, and what
+ *   the API refuses them says nothing about this person.
  * @returns What ended it, or null. Only the API itself is believed, by its error code: a proxy can answer 404 while
  *   the API restarts.
  */
-export async function findProjectEnd(projectId: string): Promise<ProjectEnd | null> {
+export async function findProjectEnd(projectId: string, userId: string | undefined): Promise<ProjectEnd | null> {
   try {
     await projectsApi.get(projectId);
     return null;
   } catch (error) {
-    return error instanceof ApiError ? PROJECT_ENDS.get(`${error.status} ${error.code}`) ?? null : null;
+    if (!(error instanceof ApiError)) return null;
+    if (error.status === 404 && error.code === 'NOT_FOUND') return 'project-deleted';
+    return error.status === 403 && error.code === 'FORBIDDEN' && (await isSignedIn(userId)) ? 'no-access' : null;
+  }
+}
+
+async function isSignedIn(userId: string | undefined): Promise<boolean> {
+  try {
+    const me = await authApi.me();
+    return me.userId === userId;
+  } catch {
+    return false;
   }
 }

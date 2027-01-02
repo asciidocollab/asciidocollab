@@ -50,6 +50,9 @@ export const COLLAB_SIGNED_OUT = 'signed_out';
  */
 export const COLLAB_OTHER_USER = 'other_user';
 
+/** Name of the cookie a browser is signed in with. The API sets it, and the collaboration server hands it back to the API. */
+export const SESSION_COOKIE_NAME = 'sessionId';
+
 /** Query parameter of the collaboration server's address in which a page names the person it was opened by. */
 export const COLLAB_USER_PARAMETER = 'user';
 

@@ -1,5 +1,7 @@
-import { COLLAB_ACCESS_CHANGED, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED } from '@asciidocollab/shared';
-import { endOf, findProjectEnd, isAccessChange, isProjectEnd, isSessionEnd } from '@/lib/collab/session-end';
+import {
+  COLLAB_ACCESS_CHANGED, COLLAB_FILE_DELETED, COLLAB_OTHER_USER, COLLAB_PROJECT_DELETED, COLLAB_SIGNED_OUT,
+} from '@asciidocollab/shared';
+import { endOf, findProjectEnd, isAccessChange, isOtherSignIn, isProjectEnd, isSessionEnd } from '@/lib/collab/session-end';
 
 const mockFetch = jest.fn();
 globalThis.fetch = mockFetch;
@@ -42,17 +44,44 @@ test.each([
   expect(isProjectEnd(refusal)).toBe(project);
 });
 
+test.each([
+  [{ reason: COLLAB_SIGNED_OUT }, true],
+  [{ reason: COLLAB_OTHER_USER }, true],
+  [{ reason: 'Policy Violation' }, false],
+  [{}, false],
+  [null, false],
+  [undefined, false],
+])('a refusal of %j is about who is signed in: %s', (payload, expected) => {
+  expect(isOtherSignIn(payload)).toBe(expected);
+});
+
+const NO_MEMBER = () => Response.json({ error: { code: 'FORBIDDEN', message: 'No' } }, { status: 403 });
+
+/** The API refuses the project, and says who is signed in. */
+function refuseWhile(signedIn: () => Response): void {
+  mockFetch.mockImplementation(async (url: string) => (url.endsWith('/auth/me') ? signedIn() : NO_MEMBER()));
+}
+
 describe('asking whether a project is over for somebody', () => {
   beforeEach(() => { mockFetch.mockReset(); });
 
   test('believes the API when it does not know the project', async () => {
     mockFetch.mockResolvedValue(Response.json(API_SAYS_GONE, { status: 404 }));
-    expect(await findProjectEnd('p')).toBe('project-deleted');
+    expect(await findProjectEnd('p', 'anna')).toBe('project-deleted');
   });
 
-  test('believes the API when the user is no member', async () => {
-    mockFetch.mockResolvedValue(Response.json({ error: { code: 'FORBIDDEN', message: 'No' } }, { status: 403 }));
-    expect(await findProjectEnd('p')).toBe('no-access');
+  test('believes the API when its person is no member', async () => {
+    refuseWhile(() => Response.json({ userId: 'anna' }));
+    expect(await findProjectEnd('p', 'anna')).toBe('no-access');
+  });
+
+  test.each([
+    ['is signed in as somebody else', () => Response.json({ userId: 'ben' })],
+    ['is signed out by now', () => Response.json({ error: { code: 'UNAUTHORIZED', message: 'No' } }, { status: 401 })],
+  ])('says nothing about its person when the browser %s', async (_how, signedIn) => {
+    refuseWhile(signedIn);
+    expect(await findProjectEnd('p', 'anna')).toBeNull();
+    expect(await findProjectEnd('p', undefined)).toBeNull();
   });
 
   test.each([
@@ -65,11 +94,11 @@ describe('asking whether a project is over for somebody', () => {
     ['the project is there', () => Response.json({ data: {} })],
   ])('does not claim it when %s', async (_name, answer) => {
     mockFetch.mockResolvedValue(answer());
-    expect(await findProjectEnd('p')).toBeNull();
+    expect(await findProjectEnd('p', 'anna')).toBeNull();
   });
 
   test('does not claim it when nothing answers', async () => {
     mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
-    expect(await findProjectEnd('p')).toBeNull();
+    expect(await findProjectEnd('p', 'anna')).toBeNull();
   });
 });

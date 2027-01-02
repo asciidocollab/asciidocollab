@@ -144,13 +144,13 @@ function readRefusal(payload: unknown): SessionRefusal {
 }
 
 /** Finds out what ended a session, or null when it can come back or nobody can tell. */
-async function findEnd(projectId: string, yjsStateId: string, nodeId: string): Promise<SessionEnd | null> {
+async function findEnd({ projectId, yjsStateId, userId }: DocumentSessionOptions, nodeId: string): Promise<SessionEnd | null> {
   try {
     const found = await getCollabDocumentInfo(projectId, nodeId);
     return found?.yjsStateId === yjsStateId ? null : 'file-deleted';
   } catch {
     // The API says nothing about the files of a project to somebody who is no member, and a deleted one has none.
-    return findProjectEnd(projectId);
+    return findProjectEnd(projectId, userId);
   }
 }
 
@@ -307,11 +307,11 @@ export class DocumentSession {
 
   /** The server does not say why it refuses, but what is over for this person will never be accepted again. */
   private async checkForEnd(): Promise<void> {
-    const { projectId, yjsStateId, file } = this.options;
+    const { file } = this.options;
     if (!file || this.checkingForEnd) return;
     this.checkingForEnd = true;
     try {
-      const end = await findEnd(projectId, yjsStateId, file.nodeId);
+      const end = await findEnd(this.options, file.nodeId);
       // Unless it is over, the next refusal asks again.
       if (end === null || this.disposed || this.view.connectionState !== 'refused') return;
       this.end(end);

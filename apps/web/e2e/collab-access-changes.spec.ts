@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page, type WebSocket } from '@playwright/test';
 import { ensureTestUser, createInvitedUser } from './helpers/test-user';
 import { signIn, createProject, cleanupProject, createTestFile, addMemberByAddress } from './helpers/test-project';
 
@@ -14,6 +14,8 @@ interface Seat {
   context: BrowserContext;
   page: Page;
   text: Locator;
+  /** Every connection of the page to the collaboration server. */
+  sockets: WebSocket[];
 }
 
 test.describe('Access that changes while a document is open', () => {
@@ -54,8 +56,10 @@ test.describe('Access that changes while a document is open', () => {
   async function sitDown(browser: Browser): Promise<Seat> {
     const context = await browser.newContext();
     const page = await context.newPage();
+    const sockets: WebSocket[] = [];
+    page.on('websocket', (socket) => { if (!socket.url().includes('_next')) sockets.push(socket); });
     await signIn(page, colleague.email, colleague.password);
-    const seat = { context, page, text: await openFile(page) };
+    const seat = { context, page, sockets, text: await openFile(page) };
     seats.push(seat);
     return seat;
   }
@@ -102,11 +106,8 @@ test.describe('Access that changes while a document is open', () => {
     await typeLine(ours, 'Written without them.');
     await expect(theirs.text).not.toContainText('Written without them.');
 
-    const socketsOpened: string[] = [];
-    theirs.page.on('websocket', (socket) => { if (!socket.url().includes('_next')) socketsOpened.push(socket.url()); });
-    // Longer than the first waits between two attempts of a session that hopes to come back.
-    await theirs.page.waitForTimeout(8000);
-    expect(socketsOpened).toEqual([]);
+    // The page has left both rooms and asks for neither again.
+    await expect.poll(() => theirs.sockets.filter((socket) => !socket.isClosed())).toEqual([]);
 
     await strip.getByRole('link', { name: 'Back to projects' }).click();
     await expect(theirs.page).toHaveURL(/\/dashboard$/);
@@ -126,5 +127,31 @@ test.describe('Access that changes while a document is open', () => {
     await expect(theirs.text).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
     await typeLine(theirs, 'Written after signing in again.');
     await expect(await openFile(page)).toContainText('Written after signing in again.');
+  });
+
+  test('a page waits for its own person while somebody else is signed in to the browser', async ({ page, browser }) => {
+    const theirs = await sitDown(browser);
+    await typeLine(theirs, 'Written by the colleague.');
+    const visitor = { email: `access-visitor-${Date.now()}@example.com`, password: 'VisitorP@ssw0rd123!' };
+    await createInvitedUser(page, visitor.email, visitor.password, 'Visitor');
+    const signInAs = async ({ email, password }: typeof visitor) => {
+      const signedIn = await theirs.context.request.post(`${API_URL}/auth/login`, { data: { email, password } });
+      expect(signedIn.ok()).toBe(true);
+    };
+
+    await signInAs(visitor);
+    const strip = theirs.page.getByTestId('collab-banner-refused');
+    await expect(strip).toContainText('Somebody else is signed in', { timeout: 10_000 });
+    await expect(theirs.text).toHaveAttribute('contenteditable', 'false');
+
+    // A member changes meanwhile: the page is not led away from its text.
+    await giveRole(page, 'viewer');
+    await giveRole(page, 'editor');
+    await expect(strip).toContainText('Somebody else is signed in');
+
+    await signInAs(colleague);
+    await expect(theirs.text).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
+    await typeLine(theirs, 'Written after coming back.');
+    await expect(await openFile(page)).toContainText('Written after coming back.');
   });
 });

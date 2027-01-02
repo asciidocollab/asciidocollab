@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
 import type { ConnectionState, EndedProject, SessionRefusal, UseCollabDocumentOptions } from '@/hooks/use-collab-document';
+import { ApiError } from '@/lib/api/transport';
 import type { ProjectEnd } from '@/lib/collab/session-end';
 import type { GitOperationStatusDto } from '@asciidocollab/shared';
 
@@ -139,8 +140,12 @@ jest.mock('@/hooks/use-review-items', () => ({
   }),
 }));
 jest.mock('@/lib/api/members', () => ({
-  membersApi: { list: jest.fn().mockResolvedValue({ data: { members: [] } }) },
+  membersApi: { list: jest.fn(async () => ({ data: { members: mockMembers } })) },
 }));
+let mockMembers: { userId: string; role: string }[] = [];
+/** Who is signed in to the browser. */
+const mockMe = jest.fn();
+jest.mock('@/lib/api/auth', () => ({ authApi: { me: () => mockMe() } }));
 
 jest.mock('@/hooks/use-last-selection', () => ({
   readLastSelection: () => null,
@@ -208,6 +213,8 @@ beforeEach(() => {
   mockReadOnly = false;
   mockEndedProject = null;
   mockRefresh.mockReset();
+  mockMembers = [{ userId: 'u-test', role: 'editor' }];
+  mockMe.mockReset().mockResolvedValue({ userId: 'u-test' });
   mockMembersChangedHandlers.clear();
   mockHasSynced = true;
   mockUnsent = null;
@@ -271,8 +278,14 @@ describe('ProjectEditorLayout — observer role (integration)', () => {
 
 const editor = () => screen.getByTestId('editor');
 
+/** Tells the page that a member changed, and waits until it has looked. */
+async function announceMembersChanged(): Promise<void> {
+  await act(async () => { for (const announce of mockMembersChangedHandlers) announce(); });
+  expect(mockMe).toHaveBeenCalled();
+}
+
 describe('ProjectEditorLayout — a role that changes while the file is open', () => {
-  test('an editor who became a viewer reads on, from the moment their session is back', () => {
+  test('an editor who became a viewer reads on, from the moment their session is back', async () => {
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     expect(editor()).toHaveAttribute('data-collab-role', 'editor');
     expect(mockRefresh).not.toHaveBeenCalled();
@@ -286,13 +299,14 @@ describe('ProjectEditorLayout — a role that changes while the file is open', (
     mockConnectionState = 'synced';
     mockRefusal = null;
     mockReadOnly = true;
+    mockMembers = [{ userId: 'u-test', role: 'viewer' }];
     rerender(<ProjectEditorLayout {...defaultProps} />);
     expect(editor()).toHaveAttribute('data-collab-role', 'observer');
     // The buttons of the page follow once it has loaded the role.
-    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
   });
 
-  test('a viewer who became an editor writes once the page has loaded the role, without a reload', () => {
+  test('a viewer who became an editor writes once the page has loaded the role, without a reload', async () => {
     mockReadOnly = true;
     const viewer = { ...defaultProps, canEdit: false, canModifyFiles: false, canManageDictionary: false };
     const { rerender } = render(<ProjectEditorLayout {...viewer} />);
@@ -301,7 +315,7 @@ describe('ProjectEditorLayout — a role that changes while the file is open', (
 
     mockReadOnly = false;
     rerender(<ProjectEditorLayout {...viewer} />);
-    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     rerender(<ProjectEditorLayout {...defaultProps} />);
     expect(editor()).toHaveAttribute('data-can-edit', 'true');
     expect(editor()).toHaveAttribute('data-collab-role', 'editor');
@@ -314,12 +328,31 @@ describe('ProjectEditorLayout — a role that changes while the file is open', (
     expect(mockRefresh).not.toHaveBeenCalled();
   });
 
-  test('the page loads the role again when a member changed, also with no session', () => {
-    mockPlainText = '= Plain';
+  test.each(['owner', 'viewer'])('the page loads its data again when a member changed and its person is %s by now', async (role) => {
     render(<ProjectEditorLayout {...defaultProps} />);
-    act(() => { for (const announce of mockMembersChangedHandlers) announce(); });
-    mockPlainText = null;
-    expect(mockRefresh).toHaveBeenCalled();
+    mockMembers = [{ userId: 'u-test', role }];
+    await announceMembersChanged();
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+  });
+
+  test.each([
+    ['the role is the same', () => {}],
+    ['its person is no member any more', () => { mockMembers = []; }],
+    ['the browser is signed in as somebody else', () => { mockMe.mockResolvedValue({ userId: 'u-other' }); }],
+    ['the browser is signed out', () => { mockMe.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'No')); }],
+  ])('the page stays as it is when a member changed and %s', async (_what, arrange) => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    mockMembers = [{ userId: 'u-test', role: 'editor' }];
+    arrange();
+    await announceMembersChanged();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  test('an owner whose role is the same is asked about, and not loaded again', async () => {
+    mockMembers = [{ userId: 'u-test', role: 'owner' }];
+    render(<ProjectEditorLayout {...defaultProps} canManage />);
+    await announceMembersChanged();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 });
 

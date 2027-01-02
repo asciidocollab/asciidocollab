@@ -26,6 +26,8 @@ jest.mock('@/lib/api/collab', () => ({
 }));
 const mockGetProject = jest.fn();
 jest.mock('@/lib/api/projects', () => ({ projectsApi: { get: (id: string) => mockGetProject(id) } }));
+const mockMe = jest.fn();
+jest.mock('@/lib/api/auth', () => ({ authApi: { me: () => mockMe() } }));
 const mockLogout = jest.fn();
 jest.mock('@/lib/api', () => ({ authApi: { logout: () => mockLogout() } }));
 const mockPush = jest.fn();
@@ -60,6 +62,7 @@ const notice = () => screen.queryByTestId('held-text-notice');
 beforeEach(() => {
   mockGetCollabInfo.mockReset().mockResolvedValue(COLLAB);
   mockGetProject.mockReset().mockResolvedValue({ data: {} });
+  mockMe.mockReset().mockResolvedValue({ userId: 'ada' });
   mockLogout.mockReset().mockResolvedValue({ message: 'ok' });
   mockPush.mockReset();
 });
@@ -243,6 +246,10 @@ describe('a project that is deleted while a file of it is open', () => {
 
   test.each([
     ['the project can not be asked for', () => mockGetProject.mockRejectedValue(new TypeError('Failed to fetch'))],
+    ['somebody else is signed in, who is no member', () => {
+      mockGetProject.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'));
+      mockMe.mockResolvedValue({ userId: 'ben' });
+    }],
     ['the user is signed out', () => mockGetProject.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'No'))],
     ['the project is there', () => mockGetProject.mockResolvedValue({ data: {} })],
   ])('is not claimed when %s', async (_name, answer) => {

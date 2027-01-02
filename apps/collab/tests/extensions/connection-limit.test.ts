@@ -198,6 +198,22 @@ describe('ConnectionLimitExtension', () => {
       await expect(extension.onConnect(connectPayload('u1', 's2', PRESENCE))).resolves.toBeUndefined();
     });
 
+    it('gives presence connections a limit of their own, as large as that of documents', async () => {
+      const { extension, logger } = makeLoggedExtension({ maxConnectionsPerUser: 2 });
+      for (const tab of ['1', '2']) {
+        await extension.onConnect(connectPayload('u1', `doc-${tab}`, ROOM_A));
+        await extension.onConnect(connectPayload('u1', `here-${tab}`, PRESENCE));
+      }
+      await expect(extension.onConnect(connectPayload('u1', 'here-3', PRESENCE))).rejects.toMatchObject({ code: 1008 });
+      expect(logger.warn).toHaveBeenCalledWith({ actor: 'u1', resource: PRESENCE, reason: 'max_presences_exceeded' }, expect.any(String));
+
+      await extension.onDisconnect(disconnectPayload('doc-1', ROOM_A));
+      await extension.onDisconnect(disconnectPayload('doc-2', ROOM_A));
+      await expect(extension.onConnect(connectPayload('u1', 'here-3', PRESENCE))).rejects.toMatchObject({ code: 1008 });
+      await extension.onDisconnect(disconnectPayload('here-1', PRESENCE));
+      await expect(extension.onConnect(connectPayload('u1', 'here-3', PRESENCE))).resolves.toBeUndefined();
+    });
+
     it('still applies the connect-rate limit to presence connections', async () => {
       const extension = makeExtension({ connectRatePerMin: 1 }, () => 1000);
       await extension.onConnect(connectPayload('u1', 's1', PRESENCE));

@@ -1,17 +1,23 @@
-import type { connectedPayload, Connection, Extension, Hocuspocus } from '@hocuspocus/server';
+import type { beforeHandleMessagePayload, connectedPayload, Connection, Extension, Hocuspocus } from '@hocuspocus/server';
 import { COLLAB_ACCESS_CHANGED } from '@asciidocollab/shared';
 import type { Logger } from 'pino';
-import { AUTH_UNREACHABLE, type ApiRights, type RightsAnswer } from '../api-rights.js';
+import { sessionCookieOf, type ApiRights, type RightsAnswer } from '../api-rights.js';
 import { isRoomOf } from './deleted-projects.js';
 
 /** How a session ends whose person may do something else now; the browser connects again with the new rights. */
 const ACCESS_CHANGED = { code: 1008, reason: COLLAB_ACCESS_CHANGED };
 
+/** How many questions are on their way at once. The API answers everybody else as well. */
+const QUESTIONS_AT_ONCE = 4;
+
+/** How long after a question without an answer it is asked once more. */
+const ASK_AGAIN_MS = 5000;
+
 /** Whose access changed. */
 export interface AccessChange {
   /** The person. */
   readonly userId: string;
-  /** Where; when left out, sign-ins of theirs ended, and what was opened with one of those ends in every project. */
+  /** Where; everywhere when left out, as when their sign-ins ended. */
   readonly projectId?: string;
 }
 
@@ -40,16 +46,15 @@ export interface OpenConnectionsDependencies {
   rights: Pick<ApiRights, 'ask'>;
   /** Told of connections that ended, and of questions without an answer. */
   logger: Pick<Logger, 'info' | 'warn'>;
+  /** Replaces the wait before a question without an answer is asked once more, in milliseconds. */
+  askAgainMs?: number;
 }
 
-/** Whether a connection ends whose sign-in is over: always, or unless it only ran out. */
-type OverSignIn = 'ends' | 'ends-unless-run-out';
-
 /**
- * Asks the API again about connections that are open, with the cookie each was made with, and ends those whose answer
+ * Asks the API again about connections that are open, with the sign-in each was made with, and ends those whose answer
  * is another one than when they began. The API decides, not the caller, so a call that is late or made twice ends
  * nothing that is still allowed, and the person's other browsers and projects go on. Without an answer a connection
- * goes on until the next round.
+ * goes on, and is asked about once more soon and then in the next round.
  *
  * A sign-in that runs out does not end a connection by itself: somebody may be reading or typing, which the API does
  * not see. One that was ended does. What tells them apart is the end the API named last.
@@ -61,6 +66,8 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
   /** People named since the last round, and between the two before; setting up a connection can outlast one. */
   private named = new Set<string>();
   private namedBefore = new Set<string>();
+  /** What was ended here, for as long as messages of it may still be waiting. */
+  private readonly ended = new WeakSet<Connection>();
 
   /** @param dependencies - The rooms, the API and the log. */
   constructor(private readonly dependencies: OpenConnectionsDependencies) {}
@@ -74,14 +81,11 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
    */
   async check({ userId, projectId }: AccessChange): Promise<number> {
     this.named.add(userId);
-    const theirs = this.connections(projectId).filter((connection) => connection.context.userId === userId);
-    const overSignIn = projectId === undefined ? 'ends' : 'ends-unless-run-out';
-    const outcomes = await Promise.all(groupsOf(theirs).map((group) => this.settle(group, overSignIn)));
-    return outcomes.reduce((ended, outcome) => ended + outcome.ended, 0);
+    return this.settle(this.connections(projectId).filter((connection) => connection.context.userId === userId));
   }
 
   /**
-   * Asks again about every connection, one question after the other. When the API can not be reached, the round ends.
+   * Asks again about every connection.
    *
    * @returns How many connections were ended.
    * @throws {Error} Never.
@@ -89,13 +93,7 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
   async checkAll(): Promise<number> {
     this.namedBefore = this.named;
     this.named = new Set();
-    let ended = 0;
-    for (const group of groupsOf(this.connections())) {
-      const outcome = await this.settle(group, 'ends-unless-run-out');
-      ended += outcome.ended;
-      if (outcome.isUnreachable) break;
-    }
-    return ended;
+    return this.settle(this.connections());
   }
 
   /**
@@ -107,7 +105,19 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
    */
   async connected({ connection }: Pick<connectedPayload, 'connection'>): Promise<void> {
     const { userId } = connection.context;
-    if (this.named.has(userId) || this.namedBefore.has(userId)) await this.settle([connection], 'ends-unless-run-out');
+    if (this.named.has(userId) || this.namedBefore.has(userId)) await this.settle([connection]);
+  }
+
+  /**
+   * Leaves out what was still waiting when a connection was ended here. The browser has not been told that it arrived,
+   * keeps it, and sends it again once it is let in. What waits when a browser leaves by itself is still taken.
+   *
+   * @param payload - The connection of the message.
+   * @returns When the message may be handled.
+   * @throws {object} The code and the reason of the end.
+   */
+  async beforeHandleMessage({ connection }: Pick<beforeHandleMessagePayload, 'connection'>): Promise<void> {
+    if (this.ended.has(connection)) throw ACCESS_CHANGED;
   }
 
   private connections(projectId?: string): Connection[] {
@@ -116,29 +126,56 @@ export class OpenConnectionsExtension implements Extension, ConnectionChecks {
       .flatMap((room) => room.getConnections());
   }
 
-  /** Asks one question for connections that share their person, their room and their cookie. */
-  private async settle(group: readonly Connection[], overSignIn: OverSignIn): Promise<{ ended: number; isUnreachable: boolean }> {
-    const [{ document, request, context }] = group;
-    const askedAt = Date.now();
-    const answer = await this.dependencies.rights.ask(document.name, request.headers.get('cookie'), context.userId);
-    if (answer.kind === 'unknown' || answer.kind === 'git-operation') {
-      const entry = { resource: document.name, actor: context.userId, reason: answer.reason };
-      this.dependencies.logger.warn(entry, 'Could not see whether open connections are still allowed; they go on, and are asked about again');
-      return { ended: 0, isUnreachable: answer.reason === AUTH_UNREACHABLE };
+  /** Asks about connections, and ends those whose answer is another one. Returns how many that were. */
+  private async settle(connections: readonly Connection[], isSecondTime = false): Promise<number> {
+    const { rights, logger, askAgainMs = ASK_AGAIN_MS } = this.dependencies;
+    let ended = 0;
+    const unanswered: Connection[] = [];
+    const reasons = new Set<string>();
+    await inTurns(groupsOf(connections), async (group) => {
+      const [{ document, request, context }] = group;
+      const askedAt = Date.now();
+      const answer = await rights.ask({ room: document.name, cookie: request.headers.get('cookie'), openFor: context.userId });
+      if (answer.kind === 'unknown' || answer.kind === 'git-operation') {
+        unanswered.push(...group);
+        reasons.add(answer.reason);
+        return;
+      }
+      const changed = group.filter((connection) => !goesOn(connection, answer, askedAt));
+      for (const connection of changed) this.end(connection);
+      ended += changed.length;
+    });
+
+    if (ended > 0) logger.info({ ended }, 'Ended connections whose access changed');
+    if (unanswered.length > 0) {
+      logger.warn({ unanswered: unanswered.length, reasons: [...reasons] }, 'Could not see whether open connections are still allowed; they go on, and are asked about again');
+      const askAgain = () => void this.settle(unanswered.filter((connection) => connection.document.hasConnection(connection)), true);
+      if (!isSecondTime) setTimeout(askAgain, askAgainMs).unref();
     }
-    const changed = group.filter((connection) => !goesOn(connection, answer, overSignIn, askedAt));
-    for (const connection of changed) connection.close(ACCESS_CHANGED);
-    if (changed.length > 0) {
-      this.dependencies.logger.info({ resource: document.name, actor: context.userId, ended: changed.length }, 'Ended connections whose access changed');
-    }
-    return { ended: changed.length, isUnreachable: false };
+    return ended;
+  }
+
+  private end(connection: Connection): void {
+    this.ended.add(connection);
+    connection.close(ACCESS_CHANGED);
   }
 }
 
+/** Does the work for each item, a few at a time, so that one that takes long holds up none of the others. */
+async function inTurns<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  const waiting = items.values();
+  const worker = async (): Promise<void> => {
+    for (const item of waiting) await work(item);
+  };
+  await Promise.all(Array.from({ length: QUESTIONS_AT_ONCE }, worker));
+}
+
+/** Puts connections together that one answer is for: the same person, room and sign-in. */
 function groupsOf(connections: readonly Connection[]): Connection[][] {
   const groups = new Map<string, Connection[]>();
   for (const connection of connections) {
-    const key = JSON.stringify([connection.context.userId, connection.document.name, connection.request.headers.get('cookie')]);
+    const session = sessionCookieOf(connection.request.headers.get('cookie'));
+    const key = JSON.stringify([connection.context.userId, connection.document.name, session]);
     const group = groups.get(key);
     if (group) group.push(connection);
     else groups.set(key, [connection]);
@@ -147,16 +184,12 @@ function groupsOf(connections: readonly Connection[]): Connection[][] {
 }
 
 /** Whether a connection is still what the API answers, and notes until when its sign-in lasts. */
-function goesOn(
-  { context }: Connection,
-  answer: Extract<RightsAnswer, { kind: 'granted' | 'refused' }>,
-  overSignIn: OverSignIn,
-  askedAt: number,
-): boolean {
+function goesOn({ context }: Connection, answer: Extract<RightsAnswer, { kind: 'granted' | 'refused' }>, askedAt: number): boolean {
   if (answer.kind === 'refused' || answer.role !== (context.role ?? null)) return false;
   if (answer.sessionMsLeft !== null) {
     context.sessionEndsAt = askedAt + answer.sessionMsLeft;
     return true;
   }
-  return overSignIn === 'ends-unless-run-out' && !(askedAt < context.sessionEndsAt);
+  // It may have run out while the question was on its way.
+  return !(Date.now() < context.sessionEndsAt);
 }

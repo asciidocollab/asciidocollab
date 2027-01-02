@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { Extension, onConnectPayload } from '@hocuspocus/server';
 import { RepeatedDenials } from '@asciidocollab/infrastructure';
-import { COLLAB_OTHER_USER, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_SIGNED_OUT, COLLAB_USER_PARAMETER } from '@asciidocollab/shared';
+import { COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_USER_PARAMETER } from '@asciidocollab/shared';
 import type { Logger } from 'pino';
 import { logCollabConnectionDenial } from '../audit-log-denial.js';
-import { ApiRights, type ApiRightsOptions, type RightsAnswer } from '../api-rights.js';
+import { ApiRights, sessionCookieOf, type ApiRightsOptions, type RightsAnswer } from '../api-rights.js';
 
 /** Options for AuthHookExtension. */
 export interface AuthHookOptions extends ApiRightsOptions {
@@ -21,15 +21,14 @@ const POLICY_VIOLATION = { code: 1008, reason: 'Policy Violation' };
 
 /** Who asks for which document, for telling repeats apart. The API names nobody it refuses, so the sign-in cookie stands for the user, as a hash. */
 function subjectOf({ documentName, requestHeaders }: onConnectPayload): string {
-  const cookie = createHash('sha256').update(requestHeaders.get('cookie') ?? '').digest('base64');
+  const cookie = createHash('sha256').update(sessionCookieOf(requestHeaders.get('cookie'))).digest('base64');
   return `${cookie}|${documentName}`;
 }
 
 /** What the browser is told of a refusal: a reason that it can act on, or only that there is one. */
 function refusalFor(answer: Exclude<RightsAnswer, { kind: 'granted' }>): typeof POLICY_VIOLATION {
   if (answer.kind === 'git-operation') return { ...POLICY_VIOLATION, reason: COLLAB_REFUSED_DURING_GIT_OPERATION };
-  if (answer.kind === 'refused' && answer.isSignedOut) return { ...POLICY_VIOLATION, reason: COLLAB_SIGNED_OUT };
-  return POLICY_VIOLATION;
+  return answer.kind === 'refused' && answer.told ? { ...POLICY_VIOLATION, reason: answer.told } : POLICY_VIOLATION;
 }
 
 /** Hocuspocus extension that validates each incoming WebSocket connection against the API auth endpoint. */
@@ -80,16 +79,12 @@ export class AuthHookExtension implements Extension {
     }
 
     const askedAt = Date.now();
-    const answer = await this.rights.ask(documentName, requestHeaders.get('cookie'));
+    // What a page holds was written by the person who opened it, whoever signed in to the browser since.
+    const openedBy = requestParameters.get(COLLAB_USER_PARAMETER) ?? undefined;
+    const answer = await this.rights.ask({ room: documentName, cookie: requestHeaders.get('cookie'), openedBy });
     if (answer.kind !== 'granted') {
       const errorClass = answer.kind === 'unknown' ? answer.errorClass : undefined;
       this.deny(payload, answer.reason, { refusal: refusalFor(answer), errorClass });
-    }
-
-    // What a page holds was written by the person who opened it, whoever signed in to the browser since.
-    const openedBy = requestParameters.get(COLLAB_USER_PARAMETER);
-    if (openedBy !== null && openedBy !== answer.userId) {
-      this.deny(payload, COLLAB_OTHER_USER, { refusal: { ...POLICY_VIOLATION, reason: COLLAB_OTHER_USER } });
     }
 
     payload.context.userId = answer.userId;

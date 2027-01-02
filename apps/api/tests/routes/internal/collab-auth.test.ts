@@ -159,6 +159,30 @@ describe.each([['document', DOCUMENT_URL], ['presence', PRESENCE_URL]])('a %s ro
     await app.close();
   });
 
+  test.each(['editor', null])('a page opened by somebody else → 403 with that reason, before anything about the role (%s)', async (memberRole) => {
+    const session = loadedSession(USER_ID);
+    const app = buildTestServer({ session, memberRole, emailVerified: false });
+    const response = await app.inject({ method: 'GET', url: `${url}&openedBy=550e8400-e29b-41d4-a716-446655440077` });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'other_user' });
+    expect(session.save).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  test('a page opened by the person who is signed in → as without a name', async () => {
+    const app = buildTestServer();
+    const response = await app.inject({ method: 'GET', url: `${url}&openedBy=${USER_ID}` });
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  test('a page opened by somebody, in a browser where nobody is signed in → 401', async () => {
+    const app = buildTestServer({ authenticated: false });
+    const response = await app.inject({ method: 'GET', url: `${url}&openedBy=${USER_ID}` });
+    expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+
   test('a person who is not given by id → 400', async () => {
     const app = buildTestServer();
     const response = await app.inject({ method: 'GET', url: `${url}&openFor=somebody` });

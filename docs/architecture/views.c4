@@ -441,6 +441,7 @@ views {
       asciidocollab.collab,
       asciidocollab.collab.wsServer,
       asciidocollab.collab.authHook,
+      asciidocollab.collab.openConnections,
       asciidocollab.collab.changeNotifier,
       asciidocollab.collab.connectionLimit,
       asciidocollab.collab.awarenessGuard,

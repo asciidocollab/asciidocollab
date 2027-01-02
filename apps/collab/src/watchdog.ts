@@ -24,8 +24,8 @@ export function startOrphanedRoomWatchdog(rooms: DocumentRooms, intervalMs: numb
 
 /**
  * Asks the API from time to time whether everybody who is connected still may be. The API tells of a change of
- * somebody's access at once; this is for a message that did not arrive, and for a sign-in that ran out. A round
- * that takes longer than the interval leaves the next one out.
+ * somebody's access at once; this is for a message that did not arrive. A sign-in that only ran out ends
+ * nothing. A round that takes longer than the interval leaves the next one out.
  *
  * @param connections - The open connections.
  * @param intervalMs - How often to ask.
