@@ -46,6 +46,25 @@ describe('AppDialog', () => {
     expect(dialog.querySelector('[data-dialog-body]')).not.toHaveClass('overflow-y-auto');
   });
 
+  test('reads out the risk when it changes, and not a second time when the dialog opens', () => {
+    const asking = (risk: string) => (
+      <AppDialog open onOpenChange={jest.fn()} icon={Trash2} tone="destructive" title="Delete images?" description="It is a folder." risk={risk} footer={<Button>Delete</Button>} />
+    );
+    const { rerender } = render(asking('2 files are deleted.'));
+    const dialog = screen.getByRole('dialog');
+    const readOut = dialog.querySelector('[aria-live]');
+    expect(readOut).toHaveAttribute('aria-live', 'polite');
+    expect(readOut).toBeEmptyDOMElement();
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining('2 files are deleted.'));
+
+    rerender(asking('3 files are deleted.'));
+    expect(readOut).toHaveTextContent('3 files are deleted.');
+    expect(dialog).toHaveAccessibleDescription('It is a folder. 3 files are deleted.');
+    // Back at the first number, which is a change too.
+    rerender(asking('2 files are deleted.'));
+    expect(readOut).toHaveTextContent('2 files are deleted.');
+  });
+
   test('keeps its content while it fades out, though the caller has already dropped it', () => {
     // jsdom runs no animations; Radix keeps the dialog mounted as long as the style names one for leaving.
     const original = globalThis.getComputedStyle;
