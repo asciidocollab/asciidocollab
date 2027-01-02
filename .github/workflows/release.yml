@@ -96,6 +96,8 @@ jobs:
       contents: read
     env:
       TAG: ${{ needs.check.outputs.tag }}
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -135,8 +137,10 @@ jobs:
           node scripts/release/dictionary-sources.mjs --out "$RUNNER_TEMP/release/files"
           node scripts/release/release-notes.mjs --tag "$TAG" --out "$RUNNER_TEMP/release/notes.md"
 
-      # Kept as long as GitHub waits for an approval.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Kept as long as GitHub waits for an approval. The next jobs ask for it by its number, as another one with the
+      # same name could take its place after the scan.
+      - id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: ${{ runner.temp }}/release
@@ -158,7 +162,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: ${{ runner.temp }}/release
 
       - name: Install OSV-Scanner
@@ -193,8 +197,17 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: release
+
+      # A link could name a file of this job, such as the one with the registry passwords.
+      - name: The artifact holds plain files only
+        run: |
+          links="$(find release ! -type f ! -type d)"
+          if [ -n "$links" ]; then
+            echo "::error::The artifact holds something else than files: $links"
+            exit 1
+          fi
 
       # `0.9` and `latest` only move forward: not for a candidate, and not for a fix of an older version. A version
       # that is out stays as it is, so a second build of it stops here; running this job again does not.

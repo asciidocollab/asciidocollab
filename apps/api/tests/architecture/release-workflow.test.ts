@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
@@ -259,6 +259,15 @@ describe('the release workflow', () => {
     beforeEach(() => {
       mkdirSync(path.join(work, 'release'));
       writeFileSync(path.join(work, 'release/digests.json'), JSON.stringify(digests));
+    });
+
+    it('takes the artifact that was scanned, and no links in it', () => {
+      const ids = [scan, publish].map(({ steps }) => steps.find(({ uses }) => uses?.startsWith('actions/download-artifact@'))?.with);
+      for (const options of ids) expect(options).toMatchObject({ 'artifact-ids': '${{ needs.build.outputs.artifact }}' });
+      const body = script(publish, 'The artifact holds plain files only');
+      expect(run(body, {}).status).toBe(0);
+      symlinkSync('/etc/passwd', path.join(work, 'release/link'));
+      expect(run(body, {}).status).not.toBe(0);
     });
 
     it('copies every image to both registries under its version', () => {
