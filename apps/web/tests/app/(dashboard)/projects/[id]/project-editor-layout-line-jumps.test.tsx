@@ -25,7 +25,11 @@ jest.mock('@/hooks/use-project-render-config', () => ({
 jest.mock('@/hooks/use-pdf-preview', () => ({
   usePdfPreview: () => ({ pdf: undefined, isRendering: false, diagnostics: [] }),
 }));
-jest.mock('@/components/pdf-preview-panel', () => ({ PdfPreviewPanel: () => null }));
+jest.mock('@/components/pdf-preview-panel', () => ({
+  PdfPreviewPanel: ({ onPreviewModeChange }: { onPreviewModeChange: (mode: 'html' | 'pdf') => void }) => (
+    <button onClick={() => onPreviewModeChange('html')}>HTML</button>
+  ),
+}));
 jest.mock('@/components/theme-editor/theme-editor', () => ({ ThemeEditor: () => null }));
 jest.mock('@/lib/create-harper-worker', () => ({ createHarperEngine: () => ({}) }));
 jest.mock('@/lib/codemirror/asciidoc-language', () => ({ asciidoc: () => [] }));
@@ -80,7 +84,7 @@ jest.mock('@/hooks/use-project-symbol-index', () => ({
 }));
 
 /** The editor itself, without what stands around it. */
-function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, onNavigateToXref, onNavigateToFile, onCursorLineChange }: {
+function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, onNavigateToXref, onNavigateToFile, onCursorLineChange, onLineClick }: {
   fileNodeId: string;
   content: string;
   canEdit: boolean;
@@ -89,6 +93,7 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
   onNavigateToXref: (target: { fileId: string; path: string; line: number; sameFile: boolean }) => void;
   onNavigateToFile: (path: string) => void;
   onCursorLineChange: (line: number) => void;
+  onLineClick?: (line: number) => void;
 }) {
   const [line, setLine] = React.useState<number | null>(null);
   const { containerReference, viewReference } = useEditorMount({
@@ -107,6 +112,7 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
       <output data-testid="cursor">{`${fileNodeId}:${line}`}</output>
       <div ref={containerReference} />
       <button onClick={() => viewReference.current?.dispatch({ selection: { anchor: 0 } })}>go to the top</button>
+      <button onClick={() => onLineClick?.(3)}>line 3 in the editor</button>
       <button onClick={() => onNavigateToXref({ fileId: 'chapter', path: 'chapter.adoc', line: 3, sameFile: false })}>reference to the chapter</button>
       <button onClick={() => onNavigateToFile('chapter.adoc')}>include of the chapter</button>
     </div>
@@ -115,11 +121,19 @@ function MockEditor({ fileNodeId, content, canEdit, initialLine, revealRequest, 
 jest.mock('@/components/editor/asciidoc-editor', () => ({ AsciiDocEditor: MockEditor }));
 
 jest.mock('@/components/asciidoc-preview', () => ({
-  AsciiDocPreview: ({ openFilePath, onNavigateToSource }: {
+  AsciiDocPreview: ({ openFilePath, scrollToLine, onCollapse, onToggleScrollSync, onPreviewModeChange, onNavigateToSource }: {
     openFilePath: string | undefined;
+    scrollToLine: { line: number } | null;
+    onCollapse: () => void;
+    onToggleScrollSync: () => void;
+    onPreviewModeChange: (mode: 'html' | 'pdf') => void;
     onNavigateToSource: (line: number, path: string | undefined) => void;
   }) => (
     <div>
+      <output data-testid="asked-of-the-preview">{scrollToLine?.line ?? 'nothing'}</output>
+      <button onClick={onCollapse}>hide the preview</button>
+      <button onClick={onToggleScrollSync}>follow the editor</button>
+      <button onClick={() => onPreviewModeChange('pdf')}>PDF</button>
       <button onClick={() => onNavigateToSource(5, openFilePath)}>line 5 of the page</button>
       <button onClick={() => onNavigateToSource(5, 'book.adoc')}>Deep.</button>
       <button onClick={() => onNavigateToSource(7, 'book.adoc')}>Last.</button>
@@ -285,5 +299,48 @@ describe('a line that is asked for', () => {
     await expectCursorIn('chapter:1');
     click('line 5 of the page');
     await expectCursorIn('chapter:5');
+  });
+});
+
+describe('a preview that is opened again', () => {
+  const askedOfThePreview = () => screen.getByTestId('asked-of-the-preview').textContent;
+
+  /** Opens the book and clicks on its third line, so that the preview goes there. */
+  async function askForLine3() {
+    await openTheBook();
+    click('line 3 in the editor');
+    expect(askedOfThePreview()).toBe('3');
+  }
+
+  test('goes to the line the cursor is in by now', async () => {
+    await askForLine3();
+    click('follow the editor');
+    click('hide the preview');
+    click('heading on line 7');
+    await expectCursorIn('book:7');
+    click('expand preview');
+    expect(askedOfThePreview()).toBe('7');
+  });
+
+  test('goes to no line when it does not follow the editor', async () => {
+    await askForLine3();
+    click('hide the preview');
+    click('expand preview');
+    expect(askedOfThePreview()).toBe('nothing');
+  });
+
+  test('goes to no earlier line after the PDF when it does not follow the editor', async () => {
+    await askForLine3();
+    click('PDF');
+    click('HTML');
+    expect(askedOfThePreview()).toBe('nothing');
+  });
+
+  test('stays where the editor is after the PDF when it follows the editor', async () => {
+    await askForLine3();
+    click('follow the editor');
+    click('PDF');
+    click('HTML');
+    expect(askedOfThePreview()).toBe('3');
   });
 });

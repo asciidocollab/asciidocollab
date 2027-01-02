@@ -158,7 +158,6 @@ export function ProjectEditorLayout({
   // Whether the preview panel is shown: a remembered preference, open until the user closes it.
   const previewOpen = previewPanelOpen;
   const collapsePreview = useCallback(() => setPreviewPanelOpen(false), [setPreviewPanelOpen]);
-  const expandPreview = useCallback(() => setPreviewPanelOpen(true), [setPreviewPanelOpen]);
 
   // The project's render options, the attributes every document starts from: an `image::` target
   // resolves under the project's `imagesdir` where no document line sets one, in the editor as in the
@@ -610,6 +609,19 @@ export function ProjectEditorLayout({
     handleSearchResultNavigate,
   } = pipeline;
 
+  // A preview that opens again knows only what was asked for before it was closed. It starts where the cursor is
+  // now, or at the top when it does not follow the editor.
+  const expandPreview = () => {
+    resetScroll();
+    if (scrollSyncEnabled && currentLine !== null) handleScrollLine(currentLine);
+    setPreviewPanelOpen(true);
+  };
+  // The other preview starts where this one followed the editor to; without following it starts at the top.
+  const changePreviewMode = (mode: 'html' | 'pdf') => {
+    if (!scrollSyncEnabled) resetScroll();
+    setPreviewMode(mode);
+  };
+
   // The default sizes of the panels on screen have to add up to 100, or the panel library rescales them.
   const previewShown = showPreview && previewOpen;
   const rightPanelShown = rightPanelAvailable && commentsPanelOpen;
@@ -909,7 +921,7 @@ export function ProjectEditorLayout({
                     readFile={readProjectFile}
                     readFilesVersion={auxiliaryTextCache.auxiliaryVersion}
                     previewMode={previewMode}
-                    onPreviewModeChange={setPreviewMode}
+                    onPreviewModeChange={changePreviewMode}
                   />
                 ) : (
                   <PdfPreviewPanel
@@ -924,7 +936,7 @@ export function ProjectEditorLayout({
                     onNavigateToSource={handlePdfSourceNavigate}
                     onNavigateToExactSource={handlePdfExactSourceNavigate}
                     previewMode={previewMode}
-                    onPreviewModeChange={setPreviewMode}
+                    onPreviewModeChange={changePreviewMode}
                     // The open file always contributes to the rendered document — it is either the render
                     // root (out-of-tree files preview standalone; see openFileOutsideMainTree) or an
                     // included child of the main document — so its lines always have a rendered position
