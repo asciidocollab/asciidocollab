@@ -189,7 +189,7 @@ model {
     description 'With a choice between a release and a candidate such as 0.9.0-rc.1, which `latest` does not move to. Merging to main releases nothing.'
   }
   releaseWorkflow = workflow 'release.yml' {
-    description 'Publishes a version. Only its last job has secrets, and that one runs nothing from the repository or its packages.'
+    description 'Publishes a version. Only its last job has secrets, and that one installs no packages and runs nothing that the build made.'
 
     releaseCheck = helperJob 'Check the version' {
       style { icon bootstrap:check2-square }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
@@ -21,7 +21,6 @@ interface Job {
   environment?: string;
   permissions: Record<string, string>;
   needs?: string | string[];
-  env?: Record<string, string>;
   steps: Step[];
 }
 interface Workflow {
@@ -33,12 +32,7 @@ interface Workflow {
 const workflow: Workflow = parse(readFileSync(path.join(REPO, '.github/workflows/release.yml'), 'utf8'));
 const { check, build, scan, publish } = workflow.jobs;
 
-/** The script of the step with this name. */
-function script(job: Job, name: string) {
-  const step = job.steps.find((candidate) => candidate.name === name);
-  if (step?.run === undefined) throw new Error(`The workflow has no step "${name}" with a script.`);
-  return step.run;
-}
+const read = (file: string) => readFileSync(path.join(REPO, file), 'utf8');
 
 describe('the release workflow', () => {
   let work: string;
@@ -46,6 +40,7 @@ describe('the release workflow', () => {
   beforeEach(() => {
     work = mkdtempSync(path.join(tmpdir(), 'release-workflow-test-'));
     mkdirSync(path.join(work, 'bin'));
+    cpSync(path.join(REPO, 'scripts/release'), path.join(work, 'scripts/release'), { recursive: true });
   });
 
   afterEach(() => {
@@ -58,17 +53,18 @@ describe('the release workflow', () => {
     chmodSync(path.join(work, 'bin', name), 0o755);
   }
 
-  /** Runs a script as the runner does, in the folder of the test. */
-  function run(body: string, environment: Record<string, string>) {
-    return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', body], {
+  /** Runs a script of scripts/release as the runner does. */
+  function run(script: string, parameters: string[], environment: Record<string, string>) {
+    return spawnSync(path.join(work, 'scripts/release', script), parameters, {
       cwd: work,
       encoding: 'utf8',
       env: {
         ...process.env,
         PATH: `${path.join(work, 'bin')}:${process.env.PATH}`,
+        GITHUB_ACTOR: 'maintainer',
         GITHUB_OUTPUT: path.join(work, 'output'),
         GITHUB_REPOSITORY: 'asciidocollab/asciidocollab',
-        ...publish.env,
+        GITHUB_SHA: 'c0ffee',
         ...environment,
       },
     });
@@ -80,13 +76,25 @@ describe('the release workflow', () => {
     });
   });
 
-  it('gives its secrets to the approved job alone, and that job runs nothing of the repository', () => {
+  it('gives its secrets to the approved job alone, and that job runs one script and installs nothing', () => {
     expect(JSON.stringify([check, build, scan])).not.toMatch(/secrets\.|write"/);
     expect(workflow.permissions).toEqual({});
     expect(publish.environment).toBe('release');
     expect([publish.needs].flat()).toEqual(['check', 'build', 'scan']);
-    expect(publish.steps.flatMap(({ uses }) => uses ?? [])).toEqual([expect.stringMatching(/^actions\/download-artifact@/)]);
-    expect(publish.steps.map(({ run: body }) => body ?? '').join('\n')).not.toMatch(/\b(node|pnpm|npx|bash|sh|docker) |scripts\//);
+    expect(publish.steps.flatMap(({ uses }) => uses?.split('@')[0] ?? [])).toEqual(['actions/checkout', 'actions/download-artifact']);
+    expect(publish.steps.flatMap(({ run: command }) => command ?? [])).toEqual(['scripts/release/publish.sh "$RUNNER_TEMP/release"']);
+  });
+
+  it('keeps its scripts in files', () => {
+    const commands = [check, build, scan, publish].flatMap((job) => job.steps.flatMap((step) => step.run ?? []));
+    for (const command of commands) expect(command.trim().split('\n').length).toBeLessThanOrEqual(2);
+  });
+
+  it('scans and publishes the same artifact', () => {
+    for (const { steps } of [scan, publish]) {
+      const download = steps.find(({ uses }) => uses?.startsWith('actions/download-artifact@'));
+      expect(download?.with).toMatchObject({ 'artifact-ids': '${{ needs.build.outputs.artifact }}' });
+    }
   });
 
   it('restores no cache, and runs only actions pinned to a commit', () => {
@@ -100,225 +108,193 @@ describe('the release workflow', () => {
   });
 
   it('builds, scans and publishes every image of the production stack', () => {
-    const compose = readFileSync(path.join(REPO, 'docker/docker-compose.prod.yml'), 'utf8');
+    const compose = read('docker/docker-compose.prod.yml');
     const used = new Set([...compose.matchAll(/image: asciidocollab\/([\w-]+):latest/g)].map(([, name]) => name));
     expect([...used].toSorted()).toEqual([...IMAGES].toSorted());
-    expect(publish.env).toEqual({
-      GH_REPO: '${{ github.repository }}',
-      IMAGES: IMAGES.join(' '),
-      REGISTRIES: REGISTRIES.join(' '),
-      TAG: '${{ needs.check.outputs.tag }}',
-    });
-    expect(script(scan, 'Scan every image')).toContain(IMAGES.join(' '));
-    const packaging = readFileSync(path.join(REPO, 'scripts/release/package-images.sh'), 'utf8');
-    expect(packaging).toContain(`{${IMAGES.join(',')}}`);
+    expect(scan.steps.at(-1)?.run).toContain(IMAGES.join(' '));
+    expect(read('scripts/release/build.sh')).toContain(`{${IMAGES.join(',')}}`);
+    expect(read('scripts/release/publish.sh')).toContain(`IMAGES=(${IMAGES.join(' ')})`);
   });
 
   describe('before it builds', () => {
-    const body = script(check, 'The commit is on main, and CI passed for it');
+    const passed = [{ status: 'completed', conclusion: 'success' }];
 
-    function ask(reference: string, runs: unknown[]) {
-      writeFileSync(path.join(work, 'runs.json'), JSON.stringify({ workflow_runs: runs }));
-      stub(
-        'gh',
-        `while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift ;; repos/*) url="$1" ;; esac; shift; done
-         case "$url" in
-           *'/ci.yml/runs?head_sha=c0ffee&branch=main&event=push') jq -r "$filter" runs.json ;;
-           *) exit 1 ;;
-         esac`,
-      );
-      return run(body, { GITHUB_REF: reference, GITHUB_SHA: 'c0ffee' });
-    }
-
-    it('accepts a commit of main that passed CI', () => {
-      expect(ask('refs/heads/main', [{ status: 'completed', conclusion: 'success' }]).status).toBe(0);
-    });
-
-    it('refuses another branch, and a tag', () => {
-      for (const reference of ['refs/heads/fix', 'refs/tags/main']) {
-        const result = ask(reference, [{ status: 'completed', conclusion: 'success' }]);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain('Start this on main');
+    function prepare({ kind = 'release', ref: reference = 'refs/heads/main', runs = passed, tags = [] }: {
+      kind?: string;
+      ref?: string;
+      runs?: { status: string; conclusion: string | null }[];
+      tags?: string[];
+    }) {
+      for (const [folder, file, text] of [
+        ['apps/web', 'package.json', '{"version": "0.9.0"}'],
+        ['packages/domain', 'package.json', '{"version": "0.9.0"}'],
+        ['docker', 'README.md', 'version=0.9.0\n'],
+        ['.', 'CHANGELOG.md', '## 0.9.0\n\nThe first.\n'],
+        ['.', 'runs.json', JSON.stringify({ workflow_runs: runs })],
+        ['.', 'tags.json', JSON.stringify(tags.map((tag) => ({ ref: `refs/tags/${tag}` })))],
+      ]) {
+        mkdirSync(path.join(work, folder), { recursive: true });
+        writeFileSync(path.join(work, folder, file), text);
       }
-    });
-
-    it('refuses a commit that CI failed, is still testing or never tested', () => {
-      const failed = ask('refs/heads/main', [{ status: 'completed', conclusion: 'failure' }]);
-      expect(failed.status).not.toBe(0);
-      expect(failed.stdout).toContain('it is: failure');
-      expect(ask('refs/heads/main', [{ status: 'in_progress', conclusion: null }]).stdout).toContain('it is: in_progress');
-      expect(ask('refs/heads/main', []).stdout).toContain('it is: missing');
-    });
-  });
-
-  function choose(kind: string, tags: string[]) {
-    mkdirSync(path.join(work, 'apps/web'), { recursive: true });
-    writeFileSync(path.join(work, 'apps/web/package.json'), '{"version": "0.9.0"}');
-    writeFileSync(path.join(work, 'tags.json'), JSON.stringify(tags.map((tag) => ({ ref: `refs/tags/${tag}` }))));
-    rmSync(path.join(work, 'output'), { force: true });
-    stub('gh', 'jq -r "${@: -1}" tags.json');
-    const result = run(script(check, 'Choose the tag'), { KIND: kind });
-    return { ...result, output: existsSync(path.join(work, 'output')) ? readFileSync(path.join(work, 'output'), 'utf8') : '' };
-  }
-
-  describe('when it chooses the tag', () => {
-    it('takes the version of the packages', () => {
-      expect(choose('release', []).output).toBe('tag=v0.9.0\n');
-      expect(choose('release', ['v0.9.0-rc.1', 'v0.9.01']).output).toBe('tag=v0.9.0\n');
-    });
-
-    it('counts the candidates of that version', () => {
-      expect(choose('candidate', []).output).toBe('tag=v0.9.0-rc.1\n');
-      expect(choose('candidate', ['v0.9.0-rc.9', 'v0.9.0-rc.10', 'v0.9.0-rc.2']).output).toBe('tag=v0.9.0-rc.11\n');
-    });
-
-    it('refuses a version that is out, before anything is built', () => {
-      for (const kind of ['release', 'candidate']) {
-        const result = choose(kind, ['v0.9.0-rc.1', 'v0.9.0']);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain('v0.9.0 is out already');
-        expect(result.output).toBe('');
-      }
-      expect(build.needs).toBe('check');
-    });
-  });
-
-  describe('when it decides what to publish', () => {
-    const body = script(publish, 'Decide what to publish');
-
-    function decide(tag: string, releases: string[], published = 'same', tags: string[] = []) {
-      const name = `asciidocollab-${tag.slice(1)}.tar.gz.sha256`;
-      mkdirSync(path.join(work, 'release/files'), { recursive: true });
-      writeFileSync(path.join(work, 'release/files', name), 'same');
-      writeFileSync(path.join(work, 'releases'), releases.map((line) => `${line}\n`).join(''));
-      writeFileSync(path.join(work, 'tags.json'), JSON.stringify(tags.map((name) => ({ ref: `refs/tags/${name}` }))));
       rmSync(path.join(work, 'output'), { force: true });
       stub(
         'gh',
-        `case "$2" in
-           */matching-refs/tags/${tag}) jq -r "\${@: -1}" tags.json; exit ;;
-           */contents/.github\\?ref=*) echo '[{"name": "workflows", "sha": "'"$(cat "workflows-\${2##*=}" 2>/dev/null || echo same)"'"}]' | jq -r "\${@: -1}"; exit ;;
-         esac
-         case "$2" in list) cat releases ;; download) mkdir -p published; printf ${published} > published/${name} ;; *) exit 1 ;; esac`,
+        `case "$*" in
+           *'/ci.yml/runs?head_sha=c0ffee&branch=main&event=push '*) jq -r "\${@: -1}" runs.json ;;
+           *'/matching-refs/tags/v0.9.0 '*) jq -r "\${@: -1}" tags.json ;;
+           *) exit 1 ;;
+         esac`,
       );
-      const result = run(body, { TAG: tag, GITHUB_SHA: 'c0ffee' });
-      const output = existsSync(path.join(work, 'output')) ? readFileSync(path.join(work, 'output'), 'utf8') : '';
-      return { ...result, output: Object.fromEntries(output.trim().split('\n').map((line) => line.split('=', 2))) };
+      const result = run('prepare.sh', [], { KIND: kind, GITHUB_REF: reference });
+      const output = path.join(work, 'output');
+      return { ...result, output: existsSync(output) ? readFileSync(output, 'utf8') : '' };
     }
 
-    it('moves the minor version and latest for the first release, whatever else is released', () => {
-      expect(decide('v0.9.0', ['site-media true', 'v0.9.0-rc.1 true']).output).toEqual({
-        version: '0.9.0', released: 'false', moving: '0.9 latest', latest: 'true',
-      });
+    it('takes the version of the packages', () => {
+      expect(prepare({}).output).toBe('tag=v0.9.0\n');
+      expect(prepare({ tags: ['v0.9.0-rc.1', 'v0.9.01'] }).output).toBe('tag=v0.9.0\n');
     });
 
-    it('moves nothing for a candidate', () => {
-      expect(decide('v0.10.0-rc.1', ['v0.9.0 false']).output).toEqual({
-        version: '0.10.0-rc.1', released: 'false', moving: '', latest: 'false',
-      });
+    it('counts the candidates of that version', () => {
+      expect(prepare({ kind: 'candidate' }).output).toBe('tag=v0.9.0-rc.1\n');
+      expect(prepare({ kind: 'candidate', tags: ['v0.9.0-rc.9', 'v0.9.0-rc.10', 'v0.9.0-rc.2'] }).output).toBe('tag=v0.9.0-rc.11\n');
     });
 
-    it('leaves latest at the newest version when an older one is fixed', () => {
-      expect(decide('v0.9.10', ['v0.10.0 false', 'v0.9.9 false', 'v0.90.0 false']).output).toMatchObject({ moving: '0.9', latest: 'false' });
-      expect(decide('v0.9.1', ['v0.9.2 false']).output).toMatchObject({ moving: '', latest: 'false' });
-      expect(decide('v0.10.0', ['v0.9.9 false']).output).toMatchObject({ moving: '0.10 latest', latest: 'true' });
-    });
-
-    it('goes on with a release it already published, and refuses other images for it', () => {
-      expect(decide('v0.9.0', ['v0.9.0 false']).output).toMatchObject({ released: 'true', moving: '0.9 latest' });
-      const other = decide('v0.9.0', ['v0.9.0 false'], 'other');
-      expect(other.status).not.toBe(0);
-      expect(other.stdout).toContain('Release a new version');
-      expect(other.output).not.toHaveProperty('moving');
-    });
-
-    it('stops when somebody made the tag in the meantime', () => {
-      const result = decide('v0.9.0', [], 'same', ['v0.9.0-rc.1', 'v0.9.0']);
+    it.each([
+      ['another branch', { ref: 'refs/heads/fix' }, 'Start this on main'],
+      ['a tag', { ref: 'refs/tags/main' }, 'Start this on main'],
+      ['a commit that CI failed', { runs: [{ status: 'completed', conclusion: 'failure' }] }, 'it is: failure'],
+      ['a commit that CI is still testing', { runs: [{ status: 'in_progress', conclusion: null }] }, 'it is: in_progress'],
+      ['a commit that CI never tested', { runs: [] }, 'it is: missing'],
+      ['a version that is out', { tags: ['v0.9.0-rc.1', 'v0.9.0'] }, 'v0.9.0 is out already'],
+      ['a candidate of a version that is out', { kind: 'candidate', tags: ['v0.9.0'] }, 'v0.9.0 is out already'],
+    ])('refuses %s', (_what, state, message) => {
+      const result = prepare(state);
       expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain('Somebody made the tag v0.9.0');
-      expect(decide('v0.9.0', [], 'same', ['v0.9.0-rc.1']).status).toBe(0);
+      expect(result.stdout).toContain(message);
+      expect(result.output).toBe('');
     });
 
-    it('stops before anything is published when a workflow file changed on main, as GitHub would refuse the tag', () => {
-      writeFileSync(path.join(work, 'workflows-main'), 'other');
-      const result = decide('v0.9.0', []);
+    it('refuses a version that the repository is not ready for', () => {
+      prepare({});
+      writeFileSync(path.join(work, 'CHANGELOG.md'), '## 0.8.0\n');
+      const result = run('prepare.sh', [], { KIND: 'release', GITHUB_REF: 'refs/heads/main' });
       expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain('A workflow file changed on main');
-      expect(decide('v0.9.0', ['v0.9.0 false']).status).toBe(0);
-    });
-
-    it('stops when GitHub does not answer', () => {
-      stub('gh', 'exit 1');
-      expect(run(body, { TAG: 'v0.9.0', GITHUB_SHA: 'c0ffee' }).status).not.toBe(0);
+      expect(result.stderr).toContain('no section for 0.9.0');
     });
   });
 
   describe('when it publishes', () => {
     const digests = Object.fromEntries(IMAGES.map((image, index) => [image, `sha256:${String(index).repeat(64)}`]));
+    const copies = (tag: string) => REGISTRIES.flatMap((registry) => IMAGES.map((image) => `copy ${image} ${registry}/${image}:${tag}`));
 
-    beforeEach(() => {
-      mkdirSync(path.join(work, 'release'));
+    /** Publishes, and tells what it did to GitHub and to the registries, in order. */
+    function publishAll({ tag = 'v0.9.0', releases = [], tags = [], published = 'same', workflows = 'same', private: hidden = 'none' }: {
+      tag?: string;
+      releases?: string[];
+      tags?: string[];
+      published?: string;
+      workflows?: string;
+      private?: string;
+    }) {
+      const sum = `asciidocollab-${tag.slice(1)}.tar.gz.sha256`;
+      mkdirSync(path.join(work, 'release/files'), { recursive: true });
+      writeFileSync(path.join(work, 'release/files', sum), 'same');
       writeFileSync(path.join(work, 'release/digests.json'), JSON.stringify(digests));
-    });
-
-    it('takes the artifact that was scanned, and no links in it', () => {
-      const ids = [scan, publish].map(({ steps }) => steps.find(({ uses }) => uses?.startsWith('actions/download-artifact@'))?.with);
-      for (const options of ids) expect(options).toMatchObject({ 'artifact-ids': '${{ needs.build.outputs.artifact }}' });
-      const body = script(publish, 'The artifact holds plain files only');
-      expect(run(body, {}).status).toBe(0);
-      symlinkSync('/etc/passwd', path.join(work, 'release/link'));
-      expect(run(body, {}).status).not.toBe(0);
-    });
-
-    it('copies every image to both registries under its version', () => {
+      writeFileSync(path.join(work, 'releases'), releases.map((line) => `${line}\n`).join(''));
+      writeFileSync(path.join(work, 'tags.json'), JSON.stringify(tags.map((name) => ({ ref: `refs/tags/${name}` }))));
+      writeFileSync(path.join(work, 'log'), '');
+      stub(
+        'gh',
+        `case "$1 $2" in
+           'release list') cat releases ;;
+           'release download') mkdir -p "\${@: -1}"; printf ${published} > "\${@: -1}/${sum}" ;;
+           'release create') shift 2; echo "release $*" >> log ;;
+           'api '*/matching-refs/tags/${tag}) jq -r "$4" tags.json ;;
+           'api '*/contents/.github\\?ref=main) echo '[{"name": "workflows", "sha": "${workflows}"}]' | jq -r "$4" ;;
+           'api '*/contents/.github\\?ref=c0ffee) echo '[{"name": "workflows", "sha": "same"}]' | jq -r "$4" ;;
+           *) exit 1 ;;
+         esac`,
+      );
       stub(
         'skopeo',
-        `from="\${@: -2:1}"; echo "$from \${@: -1}" >> copies
-         while [ "$1" != --digestfile ]; do shift; done
-         jq -r --arg image "\${from##*:}" '.[$image]' release/digests.json > "$2"`,
+        `case "$1" in
+           login) echo "login $2 $4 $(cat)" >> log ;;
+           copy) from="\${@: -2:1}"; to="\${@: -1}"; echo "copy \${from##*:} \${to#docker://}" >> log ;;
+           inspect) case "$*" in *--no-creds*) ;; *) exit 2 ;; esac; case "$*" in *${hidden}*) exit 1 ;; esac ;;
+         esac`,
       );
-      expect(run(script(publish, 'Publish the images'), { VERSION: '0.9.0' }).status).toBe(0);
-      expect(readFileSync(path.join(work, 'copies'), 'utf8').trim().split('\n')).toEqual(
-        REGISTRIES.flatMap((registry) => IMAGES.map((image) => `oci:release/images:${image} docker://${registry}/${image}:0.9.0`)),
-      );
+      const result = run('publish.sh', ['release'], { TAG: tag, GH_TOKEN: 'github', DOCKERHUB_USER: 'hub', DOCKERHUB_TOKEN: 'secret' });
+      return { ...result, log: readFileSync(path.join(work, 'log'), 'utf8').trim().split('\n').filter((line) => line !== '') };
+    }
+
+    const signedIn = ['login ghcr.io maintainer github', 'login docker.io hub secret'];
+
+    it('publishes the images, then the tag with the release, and moves the following tags last', () => {
+      const { status, log } = publishAll({ releases: ['site-media true', 'v0.9.0-rc.1 true'] });
+      expect(status).toBe(0);
+      expect(log).toEqual([
+        ...signedIn,
+        ...copies('0.9.0'),
+        'release v0.9.0 release/files/asciidocollab-0.9.0.tar.gz.sha256 --target c0ffee --title AsciiDoCollab 0.9.0 --notes-file release/notes.md --latest=true',
+        ...copies('0.9'),
+        ...copies('latest'),
+      ]);
     });
 
-    it('stops when a registry has other bytes than the archive names', () => {
-      stub('skopeo', 'echo sha256:other > digest');
-      const result = run(script(publish, 'Publish the images'), { VERSION: '0.9.0' });
+    it('marks a candidate as a pre-release, and moves nothing for it', () => {
+      const { log } = publishAll({ tag: 'v0.10.0-rc.1', releases: ['v0.9.0 false'] });
+      expect(log.slice(signedIn.length, -1)).toEqual(copies('0.10.0-rc.1'));
+      expect(log.at(-1)).toMatch(/^release v0\.10\.0-rc\.1 .* --latest=false --prerelease$/);
+    });
+
+    it.each([
+      ['v0.9.10', ['v0.10.0 false', 'v0.9.9 false', 'v0.90.0 false'], 'Tags: 0.9.10 0.9\n'],
+      ['v0.9.1', ['v0.9.2 false'], 'Tags: 0.9.1 \n'],
+      ['v0.10.0', ['v0.9.9 false'], 'Tags: 0.10.0 0.10 latest\n'],
+    ])('leaves latest at the newest version when it publishes %s beside %s', (tag, releases, line) => {
+      expect(publishAll({ tag, releases }).stdout).toContain(line);
+    });
+
+    it('goes on with a release that is out already, without making it again', () => {
+      const { status, log } = publishAll({ releases: ['v0.9.0 false'], workflows: 'other' });
+      expect(status).toBe(0);
+      expect(log).toEqual([...signedIn, ...copies('0.9.0'), ...copies('0.9'), ...copies('latest')]);
+    });
+
+    it.each([
+      ['other images are out under that version', { releases: ['v0.9.0 false'], published: 'other' }, 'Release a new version'],
+      ['somebody made the tag in the meantime', { tags: ['v0.9.0-rc.1', 'v0.9.0'] }, 'Somebody made the tag v0.9.0'],
+      ['a workflow file changed on main, as GitHub would refuse the tag', { workflows: 'other' }, 'A workflow file changed on main'],
+    ])('publishes nothing when %s', (_what, state, message) => {
+      const result = publishAll(state);
       expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain('but the archive names sha256:000');
+      expect(result.stdout).toContain(message);
+      expect(result.log).toEqual([]);
     });
 
-    it('stops before the release when an image is private', () => {
-      stub('skopeo', 'case "$*" in *docker.io/asciidocollab/web@sha256:5*) exit 1 ;; *--no-creds*) echo ok ;; *) exit 2 ;; esac');
-      const result = run(script(publish, 'Anybody can download the images'), {});
+    it('publishes nothing when the artifact holds a link', () => {
+      mkdirSync(path.join(work, 'release'));
+      symlinkSync('/etc/passwd', path.join(work, 'release/link'));
+      const result = publishAll({});
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain('something else than files: release/link');
+      expect(result.log).toEqual([]);
+    });
+
+    it('makes no release while an image is private, or is not the one that the archive names', () => {
+      const result = publishAll({ private: 'docker.io/asciidocollab/web@sha256:5' });
       expect(result.status).not.toBe(0);
       expect(result.stdout).toContain('docker.io/asciidocollab/web cannot be downloaded');
-      const names = publish.steps.map(({ name }) => name);
-      expect(names.indexOf('Anybody can download the images')).toBeLessThan(names.indexOf('Publish the tag and the release on GitHub'));
+      expect(result.log).toEqual([...signedIn, ...copies('0.9.0')]);
     });
 
-    it('makes the tag on the commit that was built, and marks a candidate as a pre-release, and a release as the latest when it is', () => {
-      stub('gh', String.raw`printf "%s\n" "$@" > arguments`);
-      mkdirSync(path.join(work, 'release/files'));
-      writeFileSync(path.join(work, 'release/files/asciidocollab.tar.gz'), '');
-      const body = script(publish, 'Publish the tag and the release on GitHub');
-      run(body, { TAG: 'v0.9.0-rc.1', GITHUB_SHA: 'c0ffee', VERSION: '0.9.0-rc.1', LATEST: 'false' });
-      expect(readFileSync(path.join(work, 'arguments'), 'utf8')).toMatch(/^release\ncreate\nv0\.9\.0-rc\.1\nrelease\/files\/asciidocollab\.tar\.gz\n--target\nc0ffee\n[^]*--latest=false\n--prerelease\n/);
-      run(body, { TAG: 'v0.9.0', GITHUB_SHA: 'c0ffee', VERSION: '0.9.0', LATEST: 'true' });
-      expect(readFileSync(path.join(work, 'arguments'), 'utf8')).not.toContain('--prerelease');
-    });
-
-    it('moves the following tags after everything else, on both registries', () => {
-      stub('skopeo', 'echo "${@: -1}" >> moved');
-      const body = script(publish, 'Move the tags that follow the newest version');
-      expect(run(body, { MOVING: '0.9 latest' }).status).toBe(0);
-      const moved = readFileSync(path.join(work, 'moved'), 'utf8').trim().split('\n');
-      expect(moved).toHaveLength(2 * REGISTRIES.length * IMAGES.length);
-      expect(moved.slice(0, 12).every((name) => name.endsWith(':0.9'))).toBe(true);
-      expect(moved.slice(12).every((name) => name.endsWith(':latest'))).toBe(true);
-      expect(publish.steps.map(({ name }) => name).slice(-2)).toEqual(['Move the tags that follow the newest version', 'Sign out']);
+    it('publishes nothing when GitHub does not answer', () => {
+      publishAll({});
+      stub('gh', 'exit 1');
+      writeFileSync(path.join(work, 'log'), '');
+      expect(run('publish.sh', ['release'], { TAG: 'v0.9.0', GH_TOKEN: '', DOCKERHUB_USER: '', DOCKERHUB_TOKEN: '' }).status).not.toBe(0);
+      expect(readFileSync(path.join(work, 'log'), 'utf8')).toBe('');
     });
   });
 });
