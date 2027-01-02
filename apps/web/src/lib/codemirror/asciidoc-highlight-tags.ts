@@ -23,18 +23,21 @@ export const ad = {
   diagramDecl:   Tag.define(),
 } as const;
 
-/** The tag of each inline node whose text is parsed for nested markup, by its name: spans, link labels and footnotes. */
+/** The tag of each inline node whose text is parsed for nested markup, by its name: spans, and links and the like. */
 export const SPAN_TAGS: Readonly<Record<string, Tag>> = {
-  Bold:        t.strong,
-  Italic:      t.emphasis,
-  Monospace:   t.monospace,
-  Highlight:   t.special(t.string),
-  RoleSpan:    t.special(t.string),
-  Subscript:   t.number,
-  Superscript: t.special(t.number),
-  InlineMacro: t.link,
-  XrefLabel:   ad.xrefLabel,
-  Footnote:    t.string,
+  Bold:         t.strong,
+  Italic:       t.emphasis,
+  Monospace:    t.monospace,
+  Highlight:    t.special(t.string),
+  RoleSpan:     t.special(t.string),
+  Subscript:    t.number,
+  Superscript:  t.special(t.number),
+  InlineMacro:  t.link,
+  XrefLabel:    ad.xrefLabel,
+  Footnote:     t.string,
+  InlineAnchor: t.labelName,
+  IndexTerm:    t.labelName,
+  SmartQuote:   t.quote,
 };
 
 /** The tag of each node whose style carries on into the spans in it, by its name: titles and description-list terms. */
@@ -180,7 +183,6 @@ export const asciidocHighlightTags = styleTags({
   Callout:            ad.callout,
   // Inline `stem:[…]` carries its own tag so it can show a math chip (block stem body uses ad.stem).
   InlineStem:         ad.inlineStem,
-  SmartQuote:         t.quote,
   HardBreak:          ad.markup,
 
   // ── Document structure ────────────────────────────────────────────────────
@@ -196,9 +198,7 @@ export const asciidocHighlightTags = styleTags({
   ThematicBreak:      ad.markup,
   PageBreak:          ad.markup,
   Passthrough:        t.special(t.string),
-  InlineAnchor:       t.labelName,
-  // An index term: the visible form is an anchor on its words, the concealed form leaves no text.
-  IndexTerm:          t.labelName,
+  // An index term that leaves no text.
   ConcealedIndexTerm: t.meta,
   BlockAnchor:        t.labelName,
   BiblioAnchor:       t.special(t.labelName),

@@ -9,7 +9,7 @@ import { asciidocTestLanguage } from '../../../lib/codemirror/helpers/asciidoc-t
 const TODAY: ReadonlyArray<readonly [string, string]> = [
   ['Bold', '*bold*'], ['Italic', '_italic_'], ['Monospace', '`code`'], ['Highlight', '#highlight#'],
   ['Subscript', '~sub~'], ['Superscript', '^sup^'],
-  ['Heading 1', '= '], ['Heading 2', '== '], ['Heading 3', '=== '], ['Heading 4', '==== '], ['Heading 5', '===== '],
+  ['Heading 1', '= '], ['Heading 2', '== '], ['Heading 3', '=== '], ['Heading 4', '==== Section title'], ['Heading 5', '===== Section title'],
   ['Ordered List', '. '], ['Unordered List', '* '], ['Checklist', '* [ ] '], ['Description List', ':: '],
   ['Code Block', '[source,language]\n----\n\n----\n'], ['Example Block', '====\n\n====\n'], ['Sidebar', '****\n\n****\n'],
   ['Blockquote', '____\n\n____\n'], ['NOTE', '[NOTE]\n====\n\n====\n'], ['TIP', '[TIP]\n====\n\n====\n'],

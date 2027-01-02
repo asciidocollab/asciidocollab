@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import {
   Project,
   ProjectMember,
@@ -173,8 +174,8 @@ export interface DemoProjectDeps {
  * clears the file store (and thus the collaborative Yjs state), so a reopened
  * document is re-seeded from the fresh bytes rather than a stale cached copy.
  *
- * The project and all its rows use fixed ids (see the manifest), so the rebuild
- * is deterministic. A partial failure during (re)creation is rolled back (project
+ * The project, its files and its documents use fixed ids (see the manifest), so links
+ * to them stay good; only the shared state and the content of a document get new ones. A partial failure during (re)creation is rolled back (project
  * row + file bytes removed) so the next start-up retries from a clean slate.
  *
  * This function never throws: seeding a demo must not be able to stop the API
@@ -293,6 +294,10 @@ async function createDemoProject(deps: DemoProjectDeps, projectId: ProjectId): P
  * Persists one demo file: bytes to the store, the `FileNode`, and either a
  * collaborative `Document` (text) or a binary `Asset`.
  *
+ * The shared state has a new id each time. Under the old one, a page that is still open would bring its old text into
+ * the new document when it connects again, and a collaboration server that kept running would go on with the old one.
+ * Such a page finds the new document by itself.
+ *
  * @param deps - The provisioner dependencies.
  * @param projectId - The well-known, fixed demo project identifier from the manifest.
  * @param file - The file specification from the manifest.
@@ -320,8 +325,8 @@ async function createDemoFile(deps: DemoProjectDeps, projectId: ProjectId, file:
         new Document(
           DocumentId.create(file.documentId),
           fileNodeId,
-          ContentId.create(file.contentId),
-          YjsStateId.create(file.yjsStateId),
+          ContentId.create(randomUUID()),
+          YjsStateId.create(randomUUID()),
           MimeType.create(file.mimeType),
         ),
       )

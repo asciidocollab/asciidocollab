@@ -485,7 +485,7 @@ HardBreak     { hardBreakToken }
   // and the immediate-`[` UI/math macros out; it requires `[args]` so a plain `note:foo` stays text. The
   // target holds no space (`Note:see the docs [sic]` is prose); the few macros whose target may are
   // read by the external tokenizer.
-  inlineMacroMark { $[a-zA-Z] $[a-zA-Z0-9-]* ":" ![:\[ \t\n] ![\[ \t\n]* "[" ![\]\n]* "]" }
+  inlineMacroMark { $[a-zA-Z] $[a-zA-Z0-9-]* ":" ![:\[ \t\n] ![\[ \t\n]* "[" ![\[\]\n]* "]" }
   // The inline macros whose target is empty, so `inlineMacroMark` (which needs one) misses them:
   // index terms and the inline passthrough. Unparsed, an `indexterm:[…]` reached the checker as text.
   targetlessMacroMark { ("indexterm:" | "indexterm2:" | "pass:") "[" ![\]\n]* "]" }
@@ -495,8 +495,9 @@ HardBreak     { hardBreakToken }
   // Smart typographic quotes — AsciiDoc curly-quote syntax `"`…`"` / `'`…`'` (a straight
   // quote immediately wrapping a backtick pair). Self-contained tokens, so they win over the
   // bare quote/backtick by longest match; a plain `"hello"` or apostrophe never matches.
-  smartDoubleQuote { "\"`" ![`\n]+ "`\"" }
-  smartSingleQuote { "'`" ![`\n]+ "`'" }
+  // Code may stand in the text, also at its ends.
+  smartDoubleQuote { "\"`" ("`"* ![`"\n] | ![`\n])+ "`"* "`\"" }
+  smartSingleQuote { "'`" ("`"* ![`'\n] | ![`\n])+ "`"* "`'" }
 
   // Lone narrowed-out starter chars that began no construct — kept as plain text so prose
   // tokenizes without parser errors (`1 + 2`, `f(x)`, `Q&A`, `a < b`, `[note]`, `don't`, `"x"`).

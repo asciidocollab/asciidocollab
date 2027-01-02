@@ -223,9 +223,7 @@ describe('demo-project manifest integrity', () => {
     const ids = [
       DEMO_PROJECT_ID,
       ...DEMO_FOLDERS.map((f) => f.id),
-      ...DEMO_FILES.flatMap((f) =>
-        f.kind === 'text' ? [f.id, f.documentId, f.contentId, f.yjsStateId] : [f.id],
-      ),
+      ...DEMO_FILES.flatMap((f) => (f.kind === 'text' ? [f.id, f.documentId] : [f.id])),
       ...DEMO_DICTIONARY_TERMS.map((t) => t.id),
       DEMO_DICTIONARY_AUTHOR_ID,
     ];
@@ -371,6 +369,24 @@ describe('provisionDemoProject', () => {
 
     expect(state.fileBytes.has(leftBehind)).toBe(false);
     expect(state.fileBytes.size).toBe(DEMO_FILES.length);
+  });
+
+  it('gives every document a new shared state when it is rebuilt, so that no open page brings its old text along', async () => {
+    const { deps, state } = makeDeps();
+    await provisionDemoProject(deps);
+    const before = new Map(state.documents);
+    state.settings.set(DEMO_CONTENT_HASH_KEY, 'stale-hash-from-an-older-version');
+
+    await provisionDemoProject(deps);
+
+    expect([...state.documents.keys()]).toEqual([...before.keys()]);
+    for (const [id, document] of state.documents) {
+      expect(document.fileNodeId.value).toBe(before.get(id)?.fileNodeId.value);
+      expect(document.yjsStateId.value).not.toBe(before.get(id)?.yjsStateId.value);
+      expect(document.contentId.value).not.toBe(before.get(id)?.contentId.value);
+    }
+    const all = [...before.values(), ...state.documents.values()].map(({ yjsStateId }) => yjsStateId.value);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it('rolls back a partial creation and does not persist a half-built project', async () => {

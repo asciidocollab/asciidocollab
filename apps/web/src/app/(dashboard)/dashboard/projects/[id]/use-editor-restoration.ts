@@ -2,14 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAsciiDocFile } from '@/components/asciidoc-preview';
 import { useLastSelection } from '@/hooks/use-last-selection';
-import type { SelectedFile, FileContentState } from '@/hooks/use-file-selection';
+import type { FileToSelect, SelectedFile, SelectedFileCollab, FileContentState } from '@/hooks/use-file-selection';
 
 interface EditorRestorationOptions {
   userId: string;
   projectId: string;
   selectedFile: SelectedFile | null;
   contentState: FileContentState;
-  selectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder') => void;
+  selectFile: (...file: FileToSelect) => void;
   clearSelection: () => void;
   /** The line asked for in the selected file since it was selected, if any. */
   revealRequest: { line: number } | null;
@@ -20,6 +20,8 @@ interface EditorRestorationOptions {
 interface EditorRestoration {
   // Selection handler that remembers the file and selects it, at a line of it or where its cursor was left.
   handleSelectFile: (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', line?: number) => void;
+  // Opens the selected file again with the shared document it has now, at the line it was at.
+  handleDocumentReplaced: (found: SelectedFileCollab) => void;
   // Debounced cursor-line persistence — AsciiDoc files only.
   handleCursorLineChange: (line: number) => void;
   /** 1-based line the selected file opens at; undefined opens it at the top. */
@@ -53,6 +55,11 @@ export function useEditorRestoration({
   // The line to restore, paired with the file it belongs to. Applied only to that file's first
   // (restore) mount; cleared once the user navigates so in-session clicks never re-jump (Decision 4).
   const [restoredLine, setRestoredLine] = useState<{ nodeId: string; line: number } | null>(null);
+  // The line the open file is at: the one it was opened at, asked for or moved to, whichever came last.
+  const openLineReference = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (revealRequest) openLineReference.current = revealRequest.line;
+  }, [revealRequest]);
   const lineDebounceReference = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The pending (debounced) cursor line, captured with the file it belongs to. Held so a file switch
   // can FLUSH it instead of dropping it (see the flush effect below).
@@ -87,6 +94,7 @@ export function useEditorRestoration({
   const handleSelectFile = useCallback(
     (nodeId: string, nodeName: string, nodePath: string, nodeType: 'file' | 'folder', askedLine?: number) => {
       const line = askedLine ?? readCursorLine(nodeId);
+      openLineReference.current = line;
       setRestoredLine(line === undefined ? null : { nodeId, line });
       resetReveal();
       rememberFile({ nodeId, nodeName, nodeType, path: nodePath });
@@ -95,10 +103,20 @@ export function useEditorRestoration({
     [rememberFile, selectFile, resetReveal, readCursorLine],
   );
 
+  const handleDocumentReplaced = useCallback((found: SelectedFileCollab) => {
+    if (!selectedFile) return;
+    const { nodeId, nodeName, path, nodeType } = selectedFile;
+    const line = openLineReference.current;
+    setRestoredLine(line === undefined ? null : { nodeId, line });
+    resetReveal();
+    selectFile(nodeId, nodeName, path, nodeType, found);
+  }, [selectedFile, selectFile, resetReveal]);
+
   // Debounced cursor-line persistence — AsciiDoc files only. Saves into BOTH the single
   // last-selection entry (last-opened-file restore) and the per-file cursor map, keyed by the
   // file that was open when the debounce was scheduled, so a late timer never lands on the wrong file.
   const handleCursorLineChange = useCallback((line: number) => {
+    openLineReference.current = line;
     if (!selectedFile || !isAsciiDocFile(selectedFile.nodeName)) return;
     const { nodeId } = selectedFile;
     if (lineDebounceReference.current) clearTimeout(lineDebounceReference.current);
@@ -133,6 +151,7 @@ export function useEditorRestoration({
     // Prefer the file's own per-file remembered line; fall back to the line stored on the
     // single last-selection entry for projects last visited before the per-file map existed.
     const line = readCursorLine(stored.nodeId) ?? stored.line;
+    openLineReference.current = line;
     if (line !== undefined) setRestoredLine({ nodeId: stored.nodeId, line });
     selectFile(stored.nodeId, stored.nodeName, stored.path, stored.nodeType);
   }, []);
@@ -154,5 +173,5 @@ export function useEditorRestoration({
     clearSelection();
   }, [contentState.notFound, clearLastSelection, pruneCursor, clearSelection, selectedFile]);
 
-  return { handleSelectFile, handleCursorLineChange, initialLine };
+  return { handleSelectFile, handleDocumentReplaced, handleCursorLineChange, initialLine };
 }

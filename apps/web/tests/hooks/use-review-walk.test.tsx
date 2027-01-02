@@ -18,6 +18,7 @@ const B: FileToReview = { id: 'f2', name: 'b.adoc', path: '/b.adoc' };
 const onFocus = jest.fn();
 const onOpenFile = jest.fn();
 const onReload = jest.fn();
+const NONE_DECIDED: ReadonlySet<string> = new Set();
 
 /** What a test sets: the selected one by its id. */
 type Given = Partial<ReviewWalkOptions> & { activeThreadId?: string | null };
@@ -41,7 +42,9 @@ function withAll({ activeThreadId = null, ...options }: Omit<ReviewWalkOptions, 
 
 function start(changes: Given = {}) {
   const first = {
-    projectId: 'p1', fileId: 'f1', documentId: 'd1', filter: FIRST_REVIEW_FILTER, userId: 'me', threadIds: ['t1', 't2'], status: 'ready' as const, passage: null, activeThreadId: null, activePlaced: true, onFocus, onReload, onOpenFile, ...changes,
+    projectId: 'p1', fileId: 'f1', documentId: 'd1', filter: FIRST_REVIEW_FILTER, userId: 'me', decidedIds: NONE_DECIDED,
+    threadIds: ['t1', 't2'], status: 'ready' as const, passage: null, activeThreadId: null, activePlaced: true,
+    onFocus, onReload, onOpenFile, ...changes,
   };
   const hook = renderHook((options: ReviewWalkOptions) => useReviewWalk(options), { initialProps: withAll(first) });
   return { ...hook, change: (next: Given) => hook.rerender(withAll({ ...first, ...next })) };
@@ -52,6 +55,9 @@ beforeEach(() => {
   mockNext.mockReset().mockResolvedValue(B);
   document.body.innerHTML = '';
 });
+
+/** The toolbar's Next, told apart from the one it replaces by its id. */
+const button = (id: string) => `<button data-review-step="1" id="${id}">Next</button>`;
 
 describe('useReviewWalk', () => {
   it.each([
@@ -73,7 +79,7 @@ describe('useReviewWalk', () => {
     const fileId = B.id;
     const { result, change } = start({ activeThreadId });
     await act(async () => result.current.step(delta));
-    expect(mockNext).toHaveBeenCalledWith({ projectId: 'p1', fileId: 'f1', delta, filter: FIRST_REVIEW_FILTER, userId: 'me' });
+    expect(mockNext).toHaveBeenCalledWith({ projectId: 'p1', fileId: 'f1', delta, filter: FIRST_REVIEW_FILTER, userId: 'me', decidedIds: NONE_DECIDED });
     expect(onOpenFile).toHaveBeenCalledWith(B);
     // The page still shows the document that was left, then the new one before its places are known.
     change({ fileId });
@@ -129,6 +135,39 @@ describe('useReviewWalk', () => {
     expect(mockNext).toHaveBeenCalledTimes(2);
     expect(onOpenFile).toHaveBeenCalledWith(B);
     expect(result.current.canStep).toBe(true);
+  });
+
+  it('has nothing while the only one is being decided, and it again when that failed', async () => {
+    mockNext.mockResolvedValue(null);
+    const decidedIds = new Set(['s1']);
+    const { result, change } = start({ allThreadIds: ['s1'], threadIds: [], activeThreadId: 's1', decidedIds });
+    await act(async () => result.current.step(1));
+    expect(onFocus).not.toHaveBeenCalled();
+    expect(result.current.canStep).toBe(false);
+    change({ allThreadIds: ['s1'], threadIds: ['s1'], activeThreadId: 's1', decidedIds: NONE_DECIDED });
+    expect(result.current.canStep).toBe(true);
+    await act(async () => result.current.step(1));
+    expect(onFocus).toHaveBeenCalledWith('s1');
+  });
+
+  it('can step again when a decision on suggestions of other files failed', async () => {
+    mockNext.mockResolvedValue(null);
+    const { result, change } = start({ threadIds: [], decidedIds: new Set(['elsewhere']) });
+    await act(async () => result.current.step(1));
+    expect(result.current.canStep).toBe(false);
+    change({ threadIds: [], decidedIds: NONE_DECIDED });
+    expect(result.current.canStep).toBe(true);
+  });
+
+  it('searches again, for what is open then, when a decision ended while it found nothing', async () => {
+    const search = Promise.withResolvers<FileToReview | null>();
+    mockNext.mockReturnValueOnce(search.promise);
+    const { result, change } = start({ threadIds: [], decidedIds: new Set(['elsewhere']) });
+    act(() => result.current.step(1));
+    change({ threadIds: [], decidedIds: NONE_DECIDED });
+    await act(async () => search.resolve(null));
+    expect(mockNext).toHaveBeenLastCalledWith(expect.objectContaining({ decidedIds: NONE_DECIDED }));
+    expect(onOpenFile).toHaveBeenCalledWith(B);
   });
 
   it('says when the other files could not be read', async () => {
@@ -249,13 +288,107 @@ describe('useReviewWalk', () => {
     expect(onOpenFile).not.toHaveBeenCalled();
   });
 
-  it('stops waiting when the file it opened has nothing left', async () => {
-    const { result, change } = start({ activeThreadId: 't2' });
-    await act(async () => result.current.step(1));
-    change({ fileId: 'f2', documentId: 'd2', threadIds: [] });
-    change({ fileId: 'f2', documentId: 'd2', threadIds: ['late'] });
-    expect(onFocus).not.toHaveBeenCalled();
-    expect(mockNext).toHaveBeenCalledTimes(1);
+  describe('when the file it opened turns out to have nothing left', () => {
+    const C: FileToReview = { id: 'f3', name: 'c.adoc', path: '/c.adoc' };
+    const inB = { fileId: 'f2', documentId: 'd2', threadIds: [] };
+    const inC = { fileId: 'f3', documentId: 'd3', threadIds: [] };
+    /** Steps out of the first file into B, whose comments are not read yet. */
+    async function enterB(delta = 1) {
+      const hook = start({ activeThreadId: delta > 0 ? 't2' : 't1' });
+      await act(async () => hook.result.current.step(delta));
+      hook.change({ ...inB, status: 'loading' });
+      return hook;
+    }
+
+    it.each([
+      [1, 'n1'],
+      [-1, 'n2'],
+    ])('goes on by %i into the one after it, once the list is read', async (delta, target) => {
+      const { change } = await enterB(delta);
+      mockNext.mockResolvedValue(C);
+      await act(async () => {});
+      expect(mockNext).toHaveBeenCalledTimes(1);
+      await act(async () => change({ ...inB, decidedIds: new Set(['s1']) }));
+      expect(mockNext).toHaveBeenLastCalledWith(expect.objectContaining({ fileId: 'f2', delta }));
+      expect(onOpenFile).toHaveBeenLastCalledWith(C);
+      change({ ...inC, threadIds: ['n1', 'n2'] });
+      expect(onFocus).toHaveBeenCalledTimes(1);
+      expect(onFocus).toHaveBeenCalledWith(target);
+    });
+
+    it('says that there is nothing when no other file has any', async () => {
+      const { result, change } = await enterB();
+      mockNext.mockResolvedValue(null);
+      await act(async () => change(inB));
+      expect(result.current.canStep).toBe(false);
+      expect(onOpenFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not select what arrives in the file after the step has ended', async () => {
+      const { result, change } = await enterB();
+      mockNext.mockResolvedValue(null);
+      await act(async () => change(inB));
+      expect(result.current.canStep).toBe(false);
+      const searches = mockNext.mock.calls.length;
+      await act(async () => change({ ...inB, threadIds: ['late'] }));
+      expect(onFocus).not.toHaveBeenCalled();
+      expect(mockNext).toHaveBeenCalledTimes(searches);
+    });
+
+    it('ends after one round when the server keeps naming files that show nothing', async () => {
+      const { result, change } = await enterB();
+      mockNext.mockImplementation(async ({ fileId }) => (fileId === 'f2' ? C : B));
+      await act(async () => change(inB));
+      await act(async () => change(inC));
+      expect(onOpenFile.mock.calls).toEqual([[B], [C]]);
+      expect(result.current.canStep).toBe(false);
+    });
+
+    it('goes back into one it passed when something was added since', async () => {
+      const { change } = await enterB();
+      mockNext.mockImplementation(async ({ fileId }) => (fileId === 'f2' ? C : B));
+      await act(async () => change(inB));
+      act(() => events.onReviewItemsChanged?.({ type: 'review-items-changed', documentId: null }));
+      await act(async () => change(inC));
+      expect(onOpenFile.mock.calls).toEqual([[B], [C], [B]]);
+      change({ ...inB, threadIds: ['new'] });
+      expect(onFocus).toHaveBeenCalledWith('new');
+    });
+
+    it.each<[string, Given]>([
+      ['selected one', { ...inB, selected: { id: 'x' } }],
+      ['started to answer a passage', { ...inB, passage: {} }],
+      ['opened another file', { ...inC, threadIds: ['x'] }],
+    ])('goes no further once the person %s, before or during the search', async (_what, happened) => {
+      const before = await enterB();
+      before.change({ ...happened, status: 'loading' });
+      await act(async () => before.change(happened));
+      expect(mockNext).toHaveBeenCalledTimes(1);
+      before.unmount();
+
+      onOpenFile.mockClear();
+      const during = await enterB();
+      const search = Promise.withResolvers<FileToReview | null>();
+      mockNext.mockReturnValue(search.promise);
+      during.change(inB);
+      during.change(happened);
+      await act(async () => search.resolve(C));
+      expect(onOpenFile.mock.calls).toEqual([[B]]);
+      expect(onFocus).not.toHaveBeenCalled();
+    });
+
+    it('keeps the focus on its button over all the files it passes', async () => {
+      document.body.innerHTML = button('a');
+      document.querySelector('button')?.focus();
+      const { change } = await enterB();
+      mockNext.mockResolvedValue(C);
+      document.body.innerHTML = button('b');
+      await act(async () => change(inB));
+      expect(document.activeElement?.id).toBe('b');
+      document.body.innerHTML = button('c');
+      change({ ...inC, threadIds: ['n1'] });
+      expect(document.activeElement?.id).toBe('c');
+    });
   });
 
   it('does not leave a file in which something is written but not sent', async () => {

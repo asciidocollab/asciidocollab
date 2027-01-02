@@ -51,6 +51,7 @@ jest.mock('@/components/pdf-preview-panel', () => ({
 
 // The text of a file that has no shared document; null for one that has.
 let mockPlainText: string | null = null;
+const mockSelectFile = jest.fn();
 jest.mock('@/hooks/use-file-selection', () => ({
   useFileSelection: () => ({
     selectedFile: { nodeId: 'n1', nodeName: 'doc.adoc', nodeType: 'file', path: '/doc.adoc' },
@@ -58,7 +59,7 @@ jest.mock('@/hooks/use-file-selection', () => ({
       content: mockPlainText, isLoading: false, error: null, isBinary: false, notFound: false,
       collab: mockPlainText === null ? { yjsStateId: 'y1', role: mockCollabRole } : null,
     },
-    selectFile: jest.fn(),
+    selectFile: mockSelectFile,
     clearSelection: jest.fn(),
   }),
 }));
@@ -89,9 +90,9 @@ jest.mock('@/hooks/use-file-tree-events', () => ({
   },
 }));
 
-let mockPresence: { enabled: boolean; onProjectDeleted?: () => void } = { enabled: false };
+let mockPresence: { enabled: boolean; cursorLine?: number | null; onProjectDeleted?: () => void } = { enabled: false };
 jest.mock('@/hooks/use-project-presence', () => ({
-  useProjectPresence: (options: { enabled: boolean; onProjectDeleted?: () => void }) => {
+  useProjectPresence: (options: typeof mockPresence) => {
     mockPresence = options;
     return new Map();
   },
@@ -137,6 +138,7 @@ jest.mock('@/hooks/use-last-selection', () => ({
     readLastSelection: () => null,
     rememberFile: jest.fn(),
     rememberLine: jest.fn(),
+    rememberCursorLine: jest.fn(),
     clearLastSelection: jest.fn(),
   }),
 }));
@@ -153,12 +155,16 @@ jest.mock('react-resizable-panels', () => ({
   PanelResizeHandle: () => <div />,
 }));
 
+let mockMoveCursorTo: ((line: number) => void) | undefined;
+
 // Capture the props the editor receives.
 jest.mock('@/components/editor/asciidoc-editor', () => ({
-  AsciiDocEditor: ({ content, canEdit, collab, connectionState, refusalNotice }: {
-    content: string; canEdit: boolean; collab?: { role: string } | null; connectionState?: string;
+  AsciiDocEditor: ({ content, canEdit, collab, connectionState, refusalNotice, onCursorLineChange }: {
+    content: string; onCursorLineChange?: (line: number) => void; canEdit: boolean; collab?: { role: string } | null; connectionState?: string;
     refusalNotice?: React.ReactNode;
-  }) => (
+  }) => {
+    mockMoveCursorTo = onCursorLineChange;
+    return (
     <div
       data-testid="editor"
       data-can-edit={String(canEdit)}
@@ -169,7 +175,8 @@ jest.mock('@/components/editor/asciidoc-editor', () => ({
       {refusalNotice}
       {content}
     </div>
-  ),
+    );
+  },
 }));
 
 const defaultProps = {
@@ -403,6 +410,28 @@ describe('ProjectEditorLayout — a file whose editing session is turned away', 
 
 const strips = () => screen.queryAllByText(/This project was deleted/);
 
+test('ProjectEditorLayout — a file whose document was replaced is opened again', async () => {
+  mockConnectionState = 'refused';
+  mockRefusal = 'file-deleted';
+  const found = { yjsStateId: 'y2', documentId: 'd1', role: 'observer' };
+  mockGetCollabInfo.mockResolvedValue(found);
+  render(<ProjectEditorLayout {...defaultProps} />);
+  await waitFor(() => { expect(mockSelectFile).toHaveBeenCalledWith('n1', 'doc.adoc', '/doc.adoc', 'file', found); });
+});
+
+test('ProjectEditorLayout — others no longer see the line of a document that was replaced', async () => {
+  const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
+  act(() => { mockMoveCursorTo?.(7); });
+  expect(mockPresence.cursorLine).toBe(7);
+
+  mockConnectionState = 'refused';
+  mockRefusal = 'file-deleted';
+  mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y2', documentId: 'd1', role: 'observer' });
+  rerender(<ProjectEditorLayout {...defaultProps} />);
+
+  await waitFor(() => { expect(mockPresence.cursorLine).toBeNull(); });
+});
+
 describe('ProjectEditorLayout — a project that is deleted while it is open', () => {
   test('says so once, leads back to the projects and takes no more typing', () => {
     render(<ProjectEditorLayout {...defaultProps} />);
@@ -522,6 +551,7 @@ describe('ProjectEditorLayout — a file that is deleted while it is open', () =
   beforeEach(() => {
     mockConnectionState = 'refused';
     mockRefusal = 'file-deleted';
+    mockGetCollabInfo.mockResolvedValue(null);
   });
 
   test('keeps its text on the page, to be copied but not typed in, and keeps the project open', () => {

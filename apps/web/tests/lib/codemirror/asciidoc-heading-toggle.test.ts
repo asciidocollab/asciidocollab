@@ -114,9 +114,48 @@ describe('setHeadingLevel and the cursor', () => {
     expect(next.doc.toString()).toBe('= Doc\n\n=== ');
     expect(next.selection.main.head).toBe(next.doc.length);
   });
+});
 
-  it('leaves an example block delimiter, which has no space after its marks, to be prefixed like any line', () => {
-    expect(choose('= Doc\n\n‸====', 2)).toBe('= Doc\n\n== ====');
+describe('setHeadingLevel on the lines around a block', () => {
+  it.each([
+    ['the first line of an example block', '‸====\nexample\n===='],
+    ['the last line of an example block', '====\nexample\n====‸'],
+    ['a first line with a space after it', '==== ‸\nexample\n===='],
+    ['a last line with a space after it', '====\nexample\n==== ‸'],
+    ['the line of an admonition block', '[NOTE]\n====‸\nexample\n===='],
+    ['the line of a block that is not closed yet', 'Text.\n\n====‸'],
+    ['the line of a listing', '----‸\ncode\n----'],
+    ['a first line with a space after it in a sidebar', '****\n==== ‸\nexample\n====\n****'],
+    ['a first line with a space after it in another example block', '====\n===== ‸\nx\n=====\n===='],
+    ['a first line with a space after it above a block that is not closed', '==== ‸\nexample\n====\n\n====\nmore'],
+    ['a line with a space after it that opens a block down to the next one', 'Text.\n\n==== ‸\n\n====\nexample\n===='],
+    ['the line of a listing in an example block', '====\n----\ncode\n--‸--\n===='],
+    ['the line of a table', '|===‸\n|a\n|==='],
+    ['the first line of a comment', '////‸\nhidden\n////'],
+    ['the last line of a comment', '////\nhidden\n////‸'],
+    ['the line that opens a source block between `--`', '[source]\n‸--\ncode\n--'],
+    ['the line that closes one, with a blank at its end', '[source]\n--\ncode\n--‸ '],
+    ['the line that closes a comment between `--`', '[comment]\n--\nhidden\n--‸'],
+  ])('leaves %s as it is', (_what, source) => {
+    const state = asciidocState(source);
+    for (const level of [1, 2, 3, 4, 5]) expect(state.update(setHeadingLevel(state, level)).docChanged).toBe(false);
+  });
+
+  it('still makes a heading of the text in the block', () => {
+    expect(choose('====\nexa‸mple\n====', 2)).toBe('====\n== example\n====');
+    expect(choose('////\nhid‸den\n////', 2)).toBe('////\n== hidden\n////');
+  });
+
+  it.each([4, 5, 6])('gives a heading of level %i a title to type over, as its markers alone would open a block', (level) => {
+    for (const source of ['Text.\n\n‸\n\n====\nexample\n====', 'Text.\n\n== ‸\n\n====\nexample\n====', 'Text.\n\n ‸\n\n====\nexample\n====']) {
+      const state = asciidocState(source);
+      const next = state.update(setHeadingLevel(state, level)).state;
+      expect(next.doc.toString()).toBe(`Text.\n\n${'='.repeat(level)} Section title\n\n====\nexample\n====`);
+      expect(next.sliceDoc(next.selection.main.from, next.selection.main.to)).toBe('Section title');
+      expect(headingLevelAt(next)).toBe(level);
+      const lower = next.update(setHeadingLevel(next, 2)).state;
+      expect(lower.doc.toString()).toBe('Text.\n\n== Section title\n\n====\nexample\n====');
+    }
   });
 });
 

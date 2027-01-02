@@ -489,7 +489,10 @@ export function useEditorMount({
       }
       const head = update.state.selection.main.head;
       const line = update.state.doc.lineAt(head);
-      onCursorChange({ line: line.number, col: head - line.from + 1, totalLines: update.state.doc.lines });
+      // Before the shared text arrives, the cursor stands on line 1 of nothing: no line to report or remember.
+      if (!collabActive || collabTextArrivedReference.current) {
+        onCursorChange({ line: line.number, col: head - line.from + 1, totalLines: update.state.doc.lines });
+      }
 
       // Selection-driven preview sync: follow the caret in the preview when it moves WITHOUT an edit
       // (a click, keyboard navigation, or selecting text). Skipped on `docChanged` so plain typing

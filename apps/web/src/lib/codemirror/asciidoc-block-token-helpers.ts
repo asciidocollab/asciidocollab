@@ -162,7 +162,7 @@ export function startsListMarker(input: PeekInput, offset: number): boolean {
   if (code === STAR) {
     let n = 0;
     while (input.peek(offset + n) === STAR) n++;
-    return input.peek(offset + n) === SPACE; // `* `, `** ` … (checklist is `* [x] `, also a space)
+    return isSpaceOrTab(input.peek(offset + n)); // `* `, `** ` … (checklist is `* [x] `, also a space)
   }
   if (code === DASH) {
     return input.peek(offset + 1) === SPACE; // single `- ` only; `--`/`----` are delimiters
@@ -753,6 +753,57 @@ function lineWraps(input: PeekInput, position = 0): boolean {
   return !(first === DOT && input.peek(back + 1) !== SPACE && input.peek(back + 1) !== DOT);
 }
 
+/** The start of a line that a preprocessor directive is alone on, and that of a comment line. */
+const CONDITIONAL_LINE_RE = /^(?:ifn?def|ifeval|endif)::/;
+const COMMENT_LINE_RE = /^\/\/(?!\/)/;
+
+/** A line with nothing but the start of a table cell (`a|`). */
+const EMPTY_CELL_RE = /^[^\s|]*\|\s*$/;
+
+/** The offset of the line above the one at `offset`, which is not the first. */
+function lineAbove(input: PeekInput, offset: number): number {
+  let at = offset - 1;
+  while (input.peek(at - 1) !== NEWLINE && input.peek(at - 1) !== -1) at--;
+  return at;
+}
+
+/** The line above with text of its own, past conditional directives and comments, which are gone before any block is read. */
+function aboveDirectives(input: PeekInput): { line: PeekInput; isPastCondition: boolean } | null {
+  let at = 0;
+  let isPastCondition = false;
+  while (input.peek(at - 1) === NEWLINE) {
+    at = lineAbove(input, at);
+    const text = lineAt(input, at);
+    const isConditional = CONDITIONAL_LINE_RE.test(text);
+    if (!isConditional && !COMMENT_LINE_RE.test(text)) return { line: { peek: (offset) => input.peek(at + offset) }, isPastCondition };
+    isPastCondition ||= isConditional;
+  }
+  return null;
+}
+
+/** Whether the line at the cursor is text of a paragraph: no title, marker or empty cell, and a break only below such text. */
+function isParagraphLine(input: PeekInput): boolean {
+  const offset = input.peek(-1) === -1 ? 0 : lineAbove(input, 0);
+  if (offset < 0 && setextTitleLevel({ peek: (at) => input.peek(offset + at) }) !== null) return false;
+  if (isBreakLine(input, APOSTROPHE, 3) || isBreakLine(input, LANGLE, 3) || isMarkdownBreakLine(input)) {
+    const above = aboveDirectives(input);
+    return above !== null && isParagraphLine(above.line);
+  }
+  return !EMPTY_CELL_RE.test(lineAt(input, 0)) && continuesInline(input, 0) && lineWraps(input);
+}
+
+/**
+ * Whether the text of a paragraph stands above the line at the cursor with conditional directives alone in between, or
+ * comments as well. The line then goes on with that text.
+ *
+ * @param input - The look-ahead view over the input, at a line start.
+ * @returns `true` when the line is a further one of a paragraph.
+ */
+export function isTextPastDirective(input: PeekInput): boolean {
+  const above = aboveDirectives(input);
+  return above !== null && above.isPastCondition && isParagraphLine(above.line);
+}
+
 /** An attribute entry, `:name: value` or either way to unset one. */
 const ATTRIBUTE_ENTRY_RE = /^:!?[\p{L}\p{N}_][\p{L}\p{N}_-]*!?:(?:\s|$)/u;
 
@@ -1074,7 +1125,64 @@ function bracketedLength(input: PeekInput, stops: CellStops | undefined, memo?: 
 }
 
 /**
- * Tells the `]` that closes a footnote: the first no backslash escapes and no link, cross-reference, anchor,
+ * The length of an attribute list `[…]` at the cursor, which holds no newline and no bracket of its own.
+ *
+ * @param input - The look-ahead view (cursor on the `[`).
+ * @returns The length, brackets included, or 0 when none stands there.
+ */
+export function roleAttributeLength(input: PeekInput): number {
+  for (let offset = 1; offset < 120; offset++) {
+    const code = input.peek(offset);
+    if (code === RBRACK) return offset > 1 ? offset + 1 : 0;
+    if (code === NEWLINE || code === -1 || code === LBRACK) return 0;
+  }
+  return 0;
+}
+
+/** The marks that a role in front of them belongs to. */
+const ROLE_MARKS = new Set([STAR, UNDERSCORE, BACKTICK, HASH, PLUS]);
+
+/**
+ * The length of a role that belongs to the formatting span behind it (`[.role]#text#`).
+ *
+ * @param input - The look-ahead view (cursor on the `[`).
+ * @param stops - The open tables' cell separators, when the cursor sits in a table cell.
+ * @param memo - The parse's scan memo and the cursor's absolute position.
+ * @returns The length of the role alone, or 0 when no span follows one.
+ */
+function spanRoleLength(input: PeekInput, stops: CellStops | undefined, memo?: { memo: SpanScanMemo; position: number }): number {
+  const length = input.peek(-1) === BACKSLASH ? 0 : roleAttributeLength(input);
+  const mark = input.peek(length);
+  const span: PeekInput = { peek: (offset) => input.peek(length + offset) };
+  if (length === 0) return 0;
+  if (mark === TILDE || mark === CARET) return scanScriptMark(span, mark, stops) === null ? 0 : length;
+  const spanMemo = memo && { memo: memo.memo, position: memo.position + length };
+  return ROLE_MARKS.has(mark) && scanInlineMark(span, mark, input.peek(-1), stops, spanMemo) !== null ? length : 0;
+}
+
+/**
+ * Tells the `]` that closes the text of a link or another macro: the first no backslash escapes, but for the one of a
+ * role. Asciidoctor replaces formatting first, so a role is gone when it looks for the end of the text.
+ *
+ * @param input - The look-ahead view (cursor on the macro's name).
+ * @param stops - The open tables' cell separators, when the cursor sits in a table cell.
+ * @param memo - The parse's scan memo and the cursor's absolute position.
+ * @returns The test, called for each offset of the text in turn.
+ */
+function textCloser(input: PeekInput, stops: CellStops | undefined,
+  memo?: { memo: SpanScanMemo; position: number }): (at: number) => boolean {
+  let roleEnd = 0;
+  return (at) => {
+    if (at < roleEnd) return false;
+    if (input.peek(at) === LBRACK) {
+      roleEnd = at + spanRoleLength({ peek: (offset) => input.peek(at + offset) }, stops, memo && { memo: memo.memo, position: memo.position + at });
+    }
+    return input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH;
+  };
+}
+
+/**
+ * Tells the `]` that closes a footnote: the first no backslash escapes and no role, link, cross-reference, anchor,
  * passthrough or other macro in the footnote's text holds.
  *
  * @param input - The look-ahead view (cursor on the footnote's name).
@@ -1095,7 +1203,8 @@ function footnoteCloser(input: PeekInput, stops: CellStops | undefined,
       return false;
     }
     if (code === LANGLE || code === LBRACK) {
-      macroEnd = at + bracketedLength(ahead, stops, memo === undefined ? undefined : { memo: memo.memo, position: memo.position + at });
+      const aheadMemo = memo && { memo: memo.memo, position: memo.position + at };
+      macroEnd = at + (bracketedLength(ahead, stops, aheadMemo) || (code === LBRACK ? spanRoleLength(ahead, stops, aheadMemo) : 0));
       return false;
     }
     if (MACROS_IN_FOOTNOTES.some((name) => startsWithAt(input, at, name))) {
@@ -1109,7 +1218,7 @@ function footnoteCloser(input: PeekInput, stops: CellStops | undefined,
 
 /**
  * An inline macro at the cursor, `name:target[text]`, as Asciidoctor matches one: its text runs to the
- * first `]` no backslash escapes, which may sit on a later line of the same paragraph. The keyboard and
+ * first `]` that no backslash escapes and no role ends with, which may sit on a later line of the same paragraph. The keyboard and
  * button macros stay on their line, as Asciidoctor reads them, and are left to the grammar.
  *
  * @param input - The look-ahead view (cursor on the macro name's first letter).
@@ -1155,10 +1264,12 @@ export function inlineMacroAt(input: PeekInput, stops: CellStops | undefined,
     }
     return { length: at + 1, kind };
   }
-  const closer = rememberedCloser(input, open, `${kind === 'footnote' ? 'footnote' : 'macro'}]${stops ?? ''}`, memo,
-    kind === 'footnote' ? footnoteCloser(input, stops, memo)
-      : (at): boolean => input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH,
-    (at) => endsCellAt(input, at, stops));
+  // Asciidoctor takes a formula and a passthrough out of the text before it replaces any formatting.
+  const isRaw = kind === 'stem' || name === 'pass';
+  const closes: (at: number) => boolean = isRaw
+    ? (at): boolean => input.peek(at) === RBRACK && input.peek(at - 1) !== BACKSLASH
+    : (kind === 'footnote' ? footnoteCloser : textCloser)(input, stops, memo);
+  const closer = rememberedCloser(input, open, `${isRaw ? 'raw' : kind}]${stops ?? ''}`, memo, closes, (at) => endsCellAt(input, at, stops));
   if (closer === null || (kind === 'stem' && closer === open)) return null;
   return { length: closer + 1, kind };
 }
@@ -1215,11 +1326,12 @@ function opensInnerMark(input: PeekInput, mark: number, end: number): boolean {
  *   cell, so no span crosses it.
  * @param memo - The parse's scan memo and the cursor's absolute position, so a run of unclosed marks
  *   costs one scan, not one per mark.
- * @param edge - The char standing outside the input, when it is text nested in another span.
+ * @param edge - The char standing before the input, when it is text nested in another span.
+ * @param edgeAfter - The char standing behind it.
  * @returns The {@link InlineMarkSpan} to consume, or `null` when no valid span forms here.
  */
 export function scanInlineMark(input: PeekInput, mark: number, before: number, stops?: CellStops,
-  memo?: { memo: SpanScanMemo; position: number }, edge = -1): InlineMarkSpan | null {
+  memo?: { memo: SpanScanMemo; position: number }, edge = -1, edgeAfter = edge): InlineMarkSpan | null {
   const endsCell = (offset: number): boolean => endsCellAt(input, offset, stops);
   // ── Unconstrained `XX…XX` (doubled mark) — matches anywhere, including mid-word. ──
   if (input.peek(1) === mark) {
@@ -1246,7 +1358,7 @@ export function scanInlineMark(input: PeekInput, mark: number, before: number, s
     if (run % 2 === 0) return false;
     const beforeClose = input.peek(offset - 1);
     const next = input.peek(offset + 1);
-    const afterClose = next === -1 ? edge : next;
+    const afterClose = next === -1 ? edgeAfter : next;
     return beforeClose !== SPACE && beforeClose !== TAB && beforeClose !== NEWLINE &&
       (isSpaceOrEdge(afterClose) || isConstrainedCloseBoundary(afterClose, mark));
   }, endsCell);

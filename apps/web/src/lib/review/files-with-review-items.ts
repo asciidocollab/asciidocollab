@@ -21,13 +21,13 @@ async function filesWithDiscussion(projectId: string, filter: ReviewFilter, user
   return items.flatMap((item) => (item.parentId === undefined && matchesReviewFilter(item, filter, userId) ? item.fileNodeId ?? [] : []));
 }
 
-async function filesWithSuggestions(projectId: string): Promise<string[]> {
+async function filesWithSuggestions(projectId: string, decidedIds: ReadonlySet<string>): Promise<string[]> {
   const files: string[] = [];
   let cursor: string | null = null;
   do {
     const page = await reviewQueueApi.queue(projectId, { cursor, limit: PAGE_SIZE });
     for (const entry of page.entries) {
-      if (entry.kind !== 'suggestion' || WHOLE_FILE_OPERATIONS.has(entry.suggestion.op)) continue;
+      if (entry.kind !== 'suggestion' || WHOLE_FILE_OPERATIONS.has(entry.suggestion.op) || decidedIds.has(entry.suggestion.id)) continue;
       if (entry.suggestion.fileId !== null) files.push(entry.suggestion.fileId);
     }
     cursor = page.nextCursor;
@@ -75,6 +75,8 @@ export interface FileSearch {
   filter: ReviewFilter;
   /** That person. */
   userId: string;
+  /** Suggestions that do not count, as they are being decided; the server may still list them. */
+  decidedIds: ReadonlySet<string>;
 }
 
 /**
@@ -85,11 +87,11 @@ export interface FileSearch {
  * @returns The file, or null when no other has any.
  * @throws {Error} When a list could not be read: half an answer would skip files unnoticed.
  */
-export async function nextFileToReview({ projectId, fileId, delta, filter, userId }: FileSearch): Promise<FileToReview | null> {
+export async function nextFileToReview({ projectId, fileId, delta, filter, userId, decidedIds }: FileSearch): Promise<FileToReview | null> {
   const [tree, discussed, suggested] = await Promise.all([
     fetchProjectFileTree(projectId),
     wantsDiscussion(filter) ? filesWithDiscussion(projectId, filter, userId) : [],
-    wantsSuggestions(filter) ? filesWithSuggestions(projectId) : [],
+    wantsSuggestions(filter) ? filesWithSuggestions(projectId, decidedIds) : [],
   ]);
   const files = filesOf(tree);
   const ids = new Set([...discussed, ...suggested]);

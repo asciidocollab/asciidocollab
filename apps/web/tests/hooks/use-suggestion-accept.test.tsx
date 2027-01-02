@@ -314,6 +314,60 @@ describe('accepting', () => {
   });
 });
 
+describe('which suggestions are as good as gone', () => {
+  const nothingDone = { accepted: [], acceptedFiles: [], outdated: [], skipped: [] };
+  const left = [{ id: 'm', reason: 'missing' }, { id: 'c', reason: 'changed' }, { id: 'u', reason: 'unavailable' }];
+
+  it.each<[string, 'accept' | 'reject', unknown, string[]]>([
+    [
+      'accepted', 'accept',
+      { ...accepted('a'), acceptedFiles: [{ id: 'f', fileId: 'f2', path: 'x.png' }], outdated: [{ id: 'o', current: null }], skipped: left },
+      ['a', 'f', 'm'],
+    ],
+    ['rejected', 'reject', { rejected: ['a', 'f'], skipped: left }, ['a', 'f', 'm']],
+  ])('are all sent while the answer is awaited, then those %s or missing', async (_what, decision, body, gone) => {
+    const held = Promise.withResolvers<Partial<Response>>();
+    fetchMock.mockReturnValue(held.promise);
+    const result = start();
+    expect([...result.current.decidedIds]).toEqual([]);
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = result.current[decision](seen('a', 'f', 'o', 'm', 'c', 'u'));
+    });
+    expect([...result.current.decidedIds]).toEqual(['a', 'f', 'o', 'm', 'c', 'u']);
+    await act(async () => {
+      held.resolve(answer(body));
+      await done;
+    });
+    expect([...result.current.decidedIds].toSorted()).toEqual(gone);
+  });
+
+  it.each(['accept', 'reject'] as const)('are none of those a failed %s did not reach, and all earlier ones', async (decision) => {
+    fetchMock.mockResolvedValueOnce(answer(accepted('first')));
+    const result = start();
+    await act(() => result.current.accept(seen('first')));
+    fetchMock.mockRejectedValue(new Error('offline'));
+    await act(() => result.current[decision](seen('first', 's1')));
+    expect([...result.current.decidedIds]).toEqual(['first']);
+  });
+
+  it('are those of the requests answered before one failed', async () => {
+    fetchMock.mockResolvedValueOnce(answer({ ...nothingDone, accepted: accepted('s0').accepted })).mockRejectedValueOnce(new Error('offline'));
+    const result = start();
+    await act(() => result.current.accept(seen(...Array.from({ length: DECIDED_SUGGESTIONS_MAX + 1 }, (_, index) => `s${index}`))));
+    expect([...result.current.decidedIds]).toEqual(['s0']);
+  });
+
+  it('stay so when the change is undone, which gives the text back but not the suggestion', async () => {
+    fetchMock.mockResolvedValueOnce(answer(accepted('s1'))).mockResolvedValueOnce(answer({ undone: 1, left: [] }));
+    const result = start();
+    await act(() => result.current.accept(seen('s1')));
+    const before = result.current.decidedIds;
+    await act(() => result.current.undo());
+    expect(result.current.decidedIds).toBe(before);
+  });
+});
+
 describe('rejecting', () => {
   it('sends the versions shown and the reason, without blanks around it', async () => {
     fetchMock.mockResolvedValue(answer({ rejected: ['s1'], skipped: [] }));

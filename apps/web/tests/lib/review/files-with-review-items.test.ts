@@ -6,8 +6,8 @@ import { suggestionDto } from '../../helpers/suggestions';
 
 const fetchMock = jest.fn();
 
-function next(fileId: string, delta: number, filter: Partial<ReviewFilter> = {}) {
-  return nextFileToReview({ projectId: 'p1', fileId, delta, filter: { ...FIRST_REVIEW_FILTER, ...filter }, userId: 'me' });
+function next(fileId: string, delta: number, filter: Partial<ReviewFilter> = {}, decidedIds: ReadonlySet<string> = new Set()) {
+  return nextFileToReview({ projectId: 'p1', fileId, delta, filter: { ...FIRST_REVIEW_FILTER, ...filter }, userId: 'me', decidedIds });
 }
 
 function item(id: string, fileNodeId?: string, changes: Partial<ReviewItemDto> = {}): ReviewItemDto {
@@ -53,6 +53,14 @@ describe('nextFileToReview', () => {
   it('leaves out what has no place in a text: whole files and deleted ones', async () => {
     serve([item('i1', 'gone')], [[suggestionDto({ op: 'REPLACE_BINARY', fileId: 'f2' }), suggestionDto({ id: 's2', fileId: null })]]);
     expect(await next('f1', 1)).toBeNull();
+  });
+
+  it('passes over a file whose suggestions are all being decided, not one with another left', async () => {
+    const pages = [[suggestionDto({ fileId: 'f2' }), suggestionDto({ id: 's2', fileId: 'f3' }), suggestionDto({ id: 's3', fileId: 'f3' })]];
+    serve([], pages);
+    expect(await next('f1', 1, {}, new Set(['s1', 's2']))).toMatchObject({ id: 'f3' });
+    serve([], pages);
+    expect(await next('f1', 1, {}, new Set(['s1', 's2', 's3']))).toBeNull();
   });
 
   it('goes on from the start when the open file is no longer in the project', async () => {

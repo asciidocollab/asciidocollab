@@ -4,8 +4,8 @@ import type { DocumentRooms } from './extensions/deleted-documents.js';
  * Looks from time to time for open rooms whose document no longer exists, and disconnects everyone from them. The
  * API and the git worker tell of their deletions at once; this is for those whose message did not arrive.
  *
- * A document has to be gone at two looks in a row: the demo project is deleted and built again under the same ids,
- * and one look may fall in between.
+ * A document has to be gone at two looks in a row: one look may fall in the moment in which the demo project is built
+ * again, and its pages would be told that the project was deleted.
  *
  * @param rooms - Finds such rooms and ends their sessions.
  * @param intervalMs - How often to look.

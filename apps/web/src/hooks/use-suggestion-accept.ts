@@ -5,6 +5,7 @@ import {
   DECIDED_SUGGESTIONS_MAX,
   UNDO_ACCEPT_BODY_MAX_BYTES,
   type AcceptSuggestionsResultDto,
+  type SkippedSuggestionDto,
   type SuggestionDto,
   type UndoAcceptSuggestionsInput,
 } from '@asciidocollab/shared';
@@ -56,6 +57,11 @@ export interface SuggestionDecisions {
   dismiss: () => void;
   /** The text now at the place of each suggestion an accept found outdated; null when nobody knows. */
   currentTexts: ReadonlyMap<string, string | null>;
+  /**
+   * The suggestions being decided now, and those a decision found or made gone. A list read before that still has
+   * them; no decision brings one back, so their ids stay here.
+   */
+  decidedIds: ReadonlySet<string>;
 }
 
 type UndoChange = UndoAcceptSuggestionsInput['changes'][number];
@@ -133,6 +139,11 @@ function sum(counts: readonly number[]): number {
   return counts.reduce((total, count) => total + count, 0);
 }
 
+/** The skipped ones that no longer exist; the others are still open. */
+function missing(skipped: readonly SkippedSuggestionDto[]): string[] {
+  return skipped.filter(({ reason }) => reason === 'missing').map(({ id }) => id);
+}
+
 function changesToUndo(answers: readonly AcceptSuggestionsResultDto[]): UndoChange[] {
   return answers.flatMap(({ accepted }) =>
     accepted.map(({ fileId, range, text, replaced }) => ({ fileId, range, expected: text, replacement: replaced })),
@@ -152,6 +163,8 @@ export function useSuggestionAccept(projectId: string, onDecided?: () => void): 
   const [canUndo, setCanUndo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [currentTexts, setCurrentTexts] = useState<ReadonlyMap<string, string | null>>(new Map());
+  const gone = useRef<ReadonlySet<string>>(new Set());
+  const [decidedIds, setDecidedIds] = useState(gone.current);
   const undoable = useRef<UndoChange[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deciding = useRef(false);
@@ -201,9 +214,23 @@ export function useSuggestionAccept(projectId: string, onDecided?: () => void): 
     } finally {
       deciding.current = false;
       setBusy(false);
+      // Whatever was sent but not decided is open again.
+      setDecidedIds(gone.current);
       onDecidedReference.current?.();
     }
   }, []);
+
+  /** Sends a decision on suggestions, and keeps which of them are gone after it. */
+  const sendDecision = useCallback(
+    async <R,>(items: readonly SeenSuggestion[], send: (batch: SeenSuggestion[]) => Promise<R>, goneAfter: (answer: R) => string[]) => {
+      const seen = items.map(({ id, updatedAt }) => ({ id, updatedAt }));
+      setDecidedIds(new Set([...gone.current, ...seen.map(({ id }) => id)]));
+      const sent = await sendBatches(inBatches(seen), send);
+      gone.current = new Set([...gone.current, ...sent.answers.flatMap((answer) => goneAfter(answer))]);
+      return sent;
+    },
+    [],
+  );
 
   /** Shows a notice, for as long as Undo is offered when it has nothing the person has to read. */
   const announce = useCallback(
@@ -224,8 +251,11 @@ export function useSuggestionAccept(projectId: string, onDecided?: () => void): 
   const accept = useCallback(
     (items: readonly SeenSuggestion[]) =>
       decide(async () => {
-        const seen = items.map(({ id, updatedAt }) => ({ id, updatedAt }));
-        const { answers, error } = await sendBatches(inBatches(seen), (batch) => suggestionsApi.accept(projectId, { items: batch }));
+        const { answers, error } = await sendDecision(
+          items,
+          (batch) => suggestionsApi.accept(projectId, { items: batch }),
+          ({ accepted, acceptedFiles, skipped }) => [...[...accepted, ...acceptedFiles].map(({ id }) => id), ...missing(skipped)],
+        );
         const outdated = answers.flatMap((answer) => answer.outdated);
         if (outdated.length > 0) {
           setCurrentTexts((known) => new Map([...known, ...outdated.map(({ id, current }): [string, string | null] => [id, current])]));
@@ -235,19 +265,22 @@ export function useSuggestionAccept(projectId: string, onDecided?: () => void): 
         const unreached = left.filter(({ reason }) => reason === 'unavailable').length;
         announce({ kind: 'accepted', applied, outdated: outdated.length, skipped: left.length - unreached, unreached, error }, changesToUndo(answers));
       }),
-    [announce, decide, projectId],
+    [announce, decide, projectId, sendDecision],
   );
 
   const reject = useCallback(
     (items: readonly SeenSuggestion[], reason = '') =>
       decide(async () => {
-        const seen = items.map(({ id, updatedAt }) => ({ id, updatedAt }));
         const why = reason.trim() === '' ? {} : { reason: reason.trim() };
-        const { answers, error } = await sendBatches(inBatches(seen), (batch) => suggestionsApi.reject(projectId, { items: batch, ...why }));
+        const { answers, error } = await sendDecision(
+          items,
+          (batch) => suggestionsApi.reject(projectId, { items: batch, ...why }),
+          ({ rejected, skipped }) => [...rejected, ...missing(skipped)],
+        );
         const rejected = sum(answers.map((answer) => answer.rejected.length));
         announce({ kind: 'rejected', rejected, skipped: sum(answers.map((answer) => answer.skipped.length)), error }, []);
       }),
-    [announce, decide, projectId],
+    [announce, decide, projectId, sendDecision],
   );
 
   const undo = useCallback(
@@ -285,5 +318,5 @@ export function useSuggestionAccept(projectId: string, onDecided?: () => void): 
     [announce, decide, endOffer, projectId],
   );
 
-  return { projectId, accept, reject, undo, canUndo, busy, notice, dismiss, currentTexts };
+  return { projectId, accept, reject, undo, canUndo, busy, notice, dismiss, currentTexts, decidedIds };
 }

@@ -20,7 +20,9 @@ import {
   wordBeforeMacro, wordBeforeSeparator,
   endsTermLineText,
   isUnderTermText,
+  isTextPastDirective,
   passthroughLength,
+  roleAttributeLength,
   startsBlockAttributesAt,
   startsCalloutMarker,
   listMarkerKey,
@@ -433,11 +435,14 @@ function isOpenFenceLine(input: InputStream, offset: number): boolean {
 /**
  * The char outside a nested text that a mark at its edge abuts. Asciidoctor reads bold, code and passthroughs before
  * the marks that hold them turn into tags, so the `_` of `_*a*_` stands against the `*`; a highlight, a
- * later one, sees no mark there.
+ * later one, sees no mark there. Curved quotes are entities by the time all marks but the bold ones are read, so those
+ * stand against the `;` of `&#8220;`.
  */
-function edgeAt(stack: Stack, mark: number): number {
+function edgeAt(stack: Stack, mark: number, side: 'edge' | 'edgeAfter' = 'edge'): number {
   const context: BlockContext = stack.context;
-  return mark === STAR || mark === BACKTICK || mark === PLUS ? (context.edge ?? -1) : -1;
+  const edge = context[side] ?? -1;
+  if (edge === SEMICOLON) return mark === STAR || mark === PLUS ? -1 : SEMICOLON;
+  return mark === STAR || mark === BACKTICK || mark === PLUS ? edge : -1;
 }
 
 /** Whether the line at `offset` is the next item of a list that is still open. */
@@ -572,16 +577,6 @@ function startsStyledBody(input: InputStream, verbatim: boolean, sectionsAllowed
 /** Whether the line at `offset` is a `+` alone (trailing spaces aside). */
 function isPlusLine(input: InputStream, offset: number): boolean {
   return input.peek(offset) === PLUS && isBlankLine(input, offset + 1);
-}
-
-/** The length of an attribute list `[…]` at the cursor (no newline or nested bracket inside), or `0`. */
-function roleAttributeLength(input: InputStream): number {
-  for (let offset = 1; offset < 120; offset++) {
-    const code = input.peek(offset);
-    if (code === RBRACK) return offset > 1 ? offset + 1 : 0;
-    if (code === NEWLINE || code === -1 || code === LBRACK) return 0;
-  }
-  return 0;
 }
 
 /**
@@ -819,6 +814,14 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
     return false;
   }
 
+  /** Whether the marker of an item stands at the cursor, at the start of a line or a cell, where a list may start. */
+  function opensItem(input: InputStream, stack: Stack): boolean {
+    const { inVerse, inVerseBlock } = stack.context;
+    if (!startsListMarker(input, 0) || !stack.canShift(unorderedMarker)) return false;
+    if (inVerse || inVerseBlock || readsAsParagraph(input, stack)) return false;
+    return listState(stack.context) !== LIST_NONE || !isTextPastDirective(input);
+  }
+
   /**
    * Whether the line at the cursor is a paragraph's text whatever construct it looks like: the
    * definition of a term with no text on its own line, or the body a style above makes a paragraph.
@@ -962,7 +965,7 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
           return acceptBlockToken(input, stack, isDone ? checkDoneMarker : checkTodoMarker);
         }
       }
-      if (afterStar === SPACE) {
+      if (afterStar === SPACE || afterStar === TAB) {
         for (let index = 0; index <= count; index++) input.advance();
         return acceptBlockToken(input, stack, unorderedMarker);
       }
@@ -1362,7 +1365,8 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       const token = mark === PLUS ? passthroughMarkToken : (mark === HASH ? roleSpanToken : emphasisTokens.get(mark));
       const view = { peek: (offset: number): number => input.peek(rolePrefix + offset) };
       const span = token !== undefined && stack.canShift(token)
-        ? scanInlineMark(view, mark, input.peek(-1), cellStops, { memo: scanMemo(input).memo, position: input.pos + rolePrefix }, edgeAt(stack, mark))
+        ? scanInlineMark(view, mark, input.peek(-1), cellStops, { memo: scanMemo(input).memo, position: input.pos + rolePrefix },
+          edgeAt(stack, mark), edgeAt(stack, mark, 'edgeAfter'))
         : null;
       if (token !== undefined && span !== null) {
         input.advance(rolePrefix + span.length);
@@ -1416,13 +1420,20 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
     // A line that belongs to the open block, or that starts a description-list term (`` `code`:: ``),
     // is read by the line-start branches first.
     const startsOwnLine = startsOwnLineAt(input, stack);
-    // A fence, a thematic break or a `#` title opening a line is read as that, not as marks.
-    const opensBlock = isLineStart(input) &&
-      (startsDelimitedBlock(input) || isMarkdownBreakLine(input) || markdownTitleMarkerLength(input) > 0);
+    // The start of an AsciiDoc cell's text is a line start for its first block (`a|* item` is a list).
+    const startsAsciidocCell = tableAt?.innermost === true && stack.canShift(unorderedMarker) &&
+      !stack.canShift(paragraphLineToken) && (input.peek(-1) === tableAt.table.separator.codePointAt(0) ||
+        input.peek(-1) === SPACE || input.peek(-1) === TAB);
+    // A fence, a thematic break or a `#` title opening a line is read as that, not as marks. So is the marker of an item
+    // (`** one **two**`), but for a further line of a paragraph, or of a verse, where no list starts.
+    const opensBlock = (isLineStart(input) &&
+      (startsDelimitedBlock(input) || isMarkdownBreakLine(input) || markdownTitleMarkerLength(input) > 0)) ||
+      ((isLineStart(input) || startsAsciidocCell) && opensItem(input, stack));
     if (emphasis !== undefined && !startsOwnLine && !opensBlock) {
       const token = emphasis;
       if (stack.canShift(token)) {
-        const span = scanInlineMark(input, input.next, input.peek(-1), cellStops, scanMemo(input), edgeAt(stack, input.next));
+        const span = scanInlineMark(input, input.next, input.peek(-1), cellStops, scanMemo(input),
+          edgeAt(stack, input.next), edgeAt(stack, input.next, 'edgeAfter'));
         if (span !== null) {
           for (let index = 0; index < span.length; index++) input.advance();
           input.acceptToken(token);
@@ -1450,10 +1461,6 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       return;
     }
 
-    // The start of an AsciiDoc cell's text is a line start for its first block (`a|* item` is a list).
-    const startsAsciidocCell = tableAt?.innermost === true && stack.canShift(unorderedMarker) &&
-      !stack.canShift(paragraphLineToken) && (input.peek(-1) === tableAt.table.separator.codePointAt(0) ||
-        input.peek(-1) === SPACE || input.peek(-1) === TAB);
     if (!isLineStart(input) && !startsAsciidocCell) return;
     if (input.next === -1) return;
 

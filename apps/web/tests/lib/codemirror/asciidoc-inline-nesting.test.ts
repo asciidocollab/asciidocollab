@@ -45,6 +45,9 @@ describe('text the checkers read in nested markup', () => {
     ['A.footnote:[See https://x.org[the *site*], `code` too.]\n', ['A.', 'See the site, Code too.']],
     ['See.footnote:[Read xref:a.adoc[the guide\\] now] first.]\n', ['See.', 'Read the guide] now first.']],
     ['A *bold footnote:[In _it_.] end*.\n', ['A bold end.', 'In it.']],
+    ['Say "`run `npmci` now`" twice.\n', ['Say "`run Code now`" twice.']],
+    ["Say '`see link:x.html[the page] now`' twice.\n", ["Say '`see the page now`' twice."]],
+    ['Say ((run `npmci`)) twice.\n', ['Say run Code twice.']],
   ])('%j reads as %j', (source, expected) => {
     expect(prose(source)).toEqual(expected);
   });
@@ -53,6 +56,72 @@ describe('text the checkers read in nested markup', () => {
     const source = 'A footnote:[see *this* now] b.\n';
     expect(drawnAt(source, 'this', 'color')).toBe(drawnAt(source, 'see', 'color'));
     expect(drawnAt(source, 'this', 'font-weight')).toBeDefined();
+  });
+});
+
+test.each([
+  ['an index term', 'See ((a *bold* term)) now.\n'],
+  ['the text of an anchor', 'See [[id,a *bold* term]]now.\n'],
+  ['curved quotes', 'See "`a *bold* term`" now.\n'],
+])('a bold word in %s is bold in the editor and keeps the color around it', (_where, source) => {
+  expect(nodesAt(source, 'bold')).toContain('Bold');
+  expect(drawnAt(source, 'bold', 'color')).toBe(drawnAt(source, 'a *', 'color'));
+  expect(drawnAt(source, 'bold', 'font-weight')).toBeDefined();
+});
+
+test.each(['"`_word_`"', '"`#word#`"', "'`_word_ b`'"])('a single mark right after a curved quote is text: %s', (source) => {
+  expect(nodesAt(`See ${source} now.\n`, 'word')[0]).toBe('InlineText');
+});
+
+describe('a line that starts with several stars', () => {
+  test.each([
+    ['an item below another', '* a\n** Press **Save** now\n'],
+    ['an item with more stars', '*** Press **Save** now\n'],
+    ['a checklist item', '** [x] Press **Save** now\n'],
+    ['an item below one with a dash', '- a\n** Press **Save** now\n'],
+    ['an item in a table cell', '|===\na|** Press **Save** now\n|===\n'],
+    ['an item in a block', '====\n** Press **Save** now\n====\n'],
+    ['an item with a tab behind its marker', '**\tPress **Save** now\n'],
+  ])('is %s: only the words between two marks are bold', (_what, source) => {
+    expect(nodesAt(source, 'Press')).not.toContain('Bold');
+    expect(drawnAt(source, 'Press', 'font-weight')).toBe(drawnAt('* Press now\n', 'Press', 'font-weight'));
+    expect(nodesAt(source, 'Save')).toContain('Bold');
+    expect(nodesAt(source, 'now')).not.toContain('Bold');
+  });
+
+  test.each([
+    ['below a list item', '* x\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['after an empty line', 'text\n\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a block title', '.Title\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['at the start of the document', 'ifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a thematic break', "'''\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n"],
+    ['below a Markdown break', '* * *\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a page break', '<<<\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below an underlined title', 'Title\n~~~~~\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below the start of a cell', '|===\na|\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n|===\n'],
+    ['below a comment', '// note\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+  ])('is an item past a condition %s', (_what, source) => {
+    expect(nodesAt(source, ' a ')).not.toContain('Bold');
+  });
+
+  test.each([
+    ['a further line of a paragraph', 'text\n** a ** b\n'],
+    ['the text of an item', '. ** a ** b\n'],
+    ['a plain table cell', '|===\n|** a ** b\n|===\n'],
+    ['a verse', '[verse]\n** a ** b\n'],
+    ['a verse block', '[verse]\n____\n** a ** b\n____\n'],
+    ['a further line of a verse', '[verse]\ntext\n** a ** b\n'],
+    ['a paragraph with a condition in it', 'text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a paragraph with a comment and a condition in it', 'text\n// note\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a cell with text and a condition in it', '|===\na|text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n|===\n'],
+    ['a paragraph with three quotes in it', "text\n'''\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with two breaks in it', "text\n'''\n<<<\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with a comment and a break in it', "text\n// note\n'''\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n"],
+    ['a paragraph with a break in a condition', "text\nifdef::x[]\n'''\nendif::[]\n** a ** b\n"],
+    ['a paragraph with a Markdown break in it', 'text\n* * *\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a paragraph with two conditions in it', 'text\nifdef::asciidoctor[]\nifndef::x[]\n** a ** b\nendif::[]\nendif::[]\n'],
+  ])('is no item in %s', (_what, source) => {
+    expect(nodesAt(source, ' a ')).toContain('Bold');
   });
 });
 

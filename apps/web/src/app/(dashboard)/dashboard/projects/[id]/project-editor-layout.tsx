@@ -251,6 +251,11 @@ export function ProjectEditorLayout({
     cursorLine: currentLine,
     gitProgress: gitOperation ? `${gitOperation.id}:${gitOperation.state}` : null,
     savedRevision: changedFileNodeId === selectedFile?.nodeId ? renameRefreshNonce : 0,
+    onDocumentReplaced: (found) => {
+      // The cursor line belongs to the document that is gone.
+      setCurrentLine(null);
+      handleDocumentReplaced(found);
+    },
   });
   // For copying what nothing can save any more.
   const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
@@ -326,11 +331,12 @@ export function ProjectEditorLayout({
     () => sortThreadsByDocumentOrder(reviewItems.threads, reviewItems.ranges).map((thread) => thread.root.id),
     [reviewItems.threads, reviewItems.ranges],
   );
-  // Those of them Previous and Next stop at.
+  // Those of them Previous and Next stop at. One being decided is listed until the answer is in and the list read again.
+  const { decidedIds } = suggestionDecisions;
   const threadIdsInOrder = useMemo(() => {
     const counted = new Set(reviewItems.threads.filter(({ root }) => matchesReviewFilter(root, reviewFilter, userId)).map(({ root }) => root.id));
-    return allThreadIds.filter((id) => counted.has(id));
-  }, [allThreadIds, reviewItems.threads, reviewFilter, userId]);
+    return allThreadIds.filter((id) => counted.has(id) && !decidedIds.has(id));
+  }, [allThreadIds, reviewItems.threads, reviewFilter, userId, decidedIds]);
   // The filter takes cards out of the panel, and a half-written reply would go with its card.
   const changeReviewFilter = useCallback((next: ReviewFilter) => {
     const writing = new Set(threadsWithUnsentText());
@@ -421,7 +427,7 @@ export function ProjectEditorLayout({
 
   // Last-selection restoration, cursor-line persistence, and the stale-memory
   // cleanup for a missing restored file.
-  const { handleSelectFile, handleCursorLineChange, initialLine } = useEditorRestoration({
+  const { handleSelectFile, handleDocumentReplaced, handleCursorLineChange, initialLine } = useEditorRestoration({
     userId, projectId, selectedFile, contentState, selectFile, clearSelection, revealRequest, resetReveal,
   });
 
@@ -441,6 +447,7 @@ export function ProjectEditorLayout({
     userId,
     allThreadIds,
     threadIds: threadIdsInOrder,
+    decidedIds,
     status: withoutSession ? 'failed' : settledStatus,
     selected: selectedThread,
     passage: pendingAnchor,

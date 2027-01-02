@@ -95,18 +95,14 @@ interface DemoFileSpecBase {
 
 /**
  * A text file: becomes a collaborative `Document` (editable in the CodeMirror
- * editor, seeded into Yjs from the file store on first open). The document,
- * content and Yjs-state ids are required so the seeder never invents them.
+ * editor, seeded into Yjs from the file store on first open). Its content and its
+ * shared state get new ids each time the demo is built, as both are others then.
  */
 export interface DemoTextFileSpec extends DemoFileSpecBase {
   /** Discriminant: a collaborative text document. */
   readonly kind: 'text';
   /** Fixed UUID v4 of the backing `Document`. */
   readonly documentId: string;
-  /** Fixed UUID v4 of the document's content pointer. */
-  readonly contentId: string;
-  /** Fixed UUID v4 of the document's Yjs state pointer. */
-  readonly yjsStateId: string;
 }
 
 /** A binary asset such as an image, served by the image endpoint. Carries no document ids. */
@@ -146,8 +142,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: '35816081-53df-444b-8299-501b96cf9bef',
-    contentId: 'bd872ebd-b6b8-4ab5-9084-7ce24be786d1',
-    yjsStateId: '634bd01e-06f4-4560-8f8f-34b1ac22f507',
     isMain: true,
   },
   {
@@ -159,8 +153,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: '2a4ec64b-2797-4cc2-af69-80c2c85d5ed6',
-    contentId: '7b9b5928-5b45-4cb1-a43e-ee634bfeeacb',
-    yjsStateId: 'd54fa4ab-ae17-4dc8-af90-697888425017',
   },
   {
     id: '729a81fe-1eea-4ab6-9fe1-a1274e99b6d0',
@@ -171,8 +163,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: 'd07c5844-9ed8-4d41-853a-90f0994ffcda',
-    contentId: '1c5423a7-25de-4dc9-8421-2dedc85c8925',
-    yjsStateId: '03f1eab2-a09e-46f0-8d11-f214452194da',
   },
   {
     id: '01514c9a-f4f8-4a39-aba2-a28b4043554b',
@@ -183,8 +173,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: 'fd0b6995-ea15-4ac8-9a27-225a99e356db',
-    contentId: '46febbe7-cd7b-4a05-861b-a7fdc6b4af4b',
-    yjsStateId: '48ebcde3-47fa-4782-b2db-b4f8bdba3251',
   },
   {
     id: '02ce708a-cd26-4fb7-97d6-c0b4158b7b77',
@@ -195,8 +183,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: 'c7279193-9c0a-4086-90ad-8dacf964c376',
-    contentId: 'acd14f60-9ada-41f5-aa61-de47d5b29527',
-    yjsStateId: '640877ae-5f92-4b6f-bc7e-f62de5154778',
   },
   {
     id: '2ff01bbb-ef4c-4341-9f57-c6956da81d8b',
@@ -207,8 +193,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: 'cf91d8b9-2875-48a4-8edb-d94282e132b7',
-    contentId: '9e6406ba-b207-402c-ae0f-bee1613f9f75',
-    yjsStateId: 'fd9753fe-242f-4754-821e-ca2dd3d1190c',
   },
   {
     id: 'b80721ce-30d6-4174-a179-4e1311f90206',
@@ -219,8 +203,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: 'c643f52f-4153-44c3-b9b1-af75c223a8d0',
-    contentId: 'cd3bcddf-efc2-4879-b99a-8f06ebcbb46b',
-    yjsStateId: '9eb98316-43d4-46f6-a2a1-afdff87543d5',
   },
   {
     id: '1a869438-2912-4aa8-96c0-3e53a50f7a75',
@@ -231,8 +213,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: '2d85eec0-5083-4a05-8b7c-73caf739d000',
-    contentId: '32b9f72d-a5b9-480d-9e8d-92746b64b7eb',
-    yjsStateId: 'c008abff-bc09-46fc-815c-942dc91d5f2c',
   },
   {
     id: '4916d7b1-4eb5-417c-b18f-dae02b0a3cbc',
@@ -243,8 +223,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/asciidoc',
     kind: 'text',
     documentId: '0ea2aef6-fa13-46b4-b099-76a93c5b3867',
-    contentId: '1f88dfae-b51c-4706-93a1-16f45429ac70',
-    yjsStateId: '93a5017e-2774-4c15-817a-8da7ae61f575',
   },
   {
     id: 'c887483f-32d2-4534-b518-a04d42fe0cd6',
@@ -255,8 +233,6 @@ export const DEMO_FILES: readonly DemoFileSpec[] = [
     mimeType: 'text/yaml',
     kind: 'text',
     documentId: 'f5ffa1f1-6544-4457-8999-4b36a57bfd50',
-    contentId: '78465af8-a6cd-4beb-9655-bdafdc0d687c',
-    yjsStateId: 'bc2d58ee-e740-4a7d-bc20-388c35d80326',
   },
   {
     id: 'a4e964cb-9a9e-424a-88e1-34ab7f3d2e96',

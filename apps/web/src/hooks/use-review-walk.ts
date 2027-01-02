@@ -22,8 +22,10 @@ export interface ReviewWalkOptions {
   userId: string;
   /** The ids of all the document's comments and suggestions, in document order. */
   allThreadIds: readonly string[];
-  /** Those of them that pass the filter, in the same order. */
+  /** Those of them a step stops at, in the same order: they pass the filter and are not being decided. */
   threadIds: readonly string[];
+  /** The suggestions of the project that are being decided or gone, which no step stops at. */
+  decidedIds: ReadonlySet<string>;
   /** Whether they are all known, each with its place in the text; until then their order is not final. */
   status: ReviewThreadsStatus;
   /** The one selected now, or null; a new object for each selection. */
@@ -83,7 +85,11 @@ interface PendingStep {
     /** Whether the step's own button had the focus; the toolbar it is in is replaced with the editor. */
     refocus: boolean;
   } | null;
+  /** The files it found empty on its way, each with the count of news at that time. */
+  passed: ReadonlyMap<string | null, number>;
 }
+
+const NONE_PASSED: PendingStep['passed'] = new Map();
 
 /**
  * Finds what a step is started with: its button in the toolbar, or in the panel where the file has no such toolbar, or
@@ -107,7 +113,7 @@ function firstOf(threadIds: readonly string[], delta: number): string | undefine
  * @returns The step and what is known of it.
  */
 export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
-  const { projectId, fileId, documentId, filter, allThreadIds, threadIds, status, selected, passage, activePlaced, onFocus } = options;
+  const { projectId, fileId, documentId, filter, allThreadIds, threadIds, decidedIds, status, selected, passage, activePlaced, onFocus } = options;
   const activeThreadId = selected?.id ?? null;
   const [nothing, setNothing] = useState(false);
   const [problem, setProblem] = useState<ReviewWalkProblem | null>(null);
@@ -159,9 +165,14 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     news.current += 1;
     setNothing(false);
   };
+  // A decision that failed opens its suggestions again, also those of other files, and no event tells of that.
+  useEffect(() => {
+    news.current += 1;
+    setNothing(false);
+  }, [decidedIds]);
   useFileTreeEvents(projectId, { onReviewItemsChanged: maybeSomething, onConnected: maybeSomething });
 
-  const leaveFile = useCallback(async (delta: number) => {
+  const leaveFile = useCallback(async (delta: number, passed: PendingStep['passed'] = NONE_PASSED) => {
     const { projectId: project, fileId: here, documentId: from, filter: wanted, userId } = now.current;
     if (here === null) return;
     const search = ++latest.current;
@@ -172,8 +183,10 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
       // What was added during a search may be missing from its answer, so finding nothing then does not count.
       do {
         known = news.current;
-        next = await nextFileToReview({ projectId: project, fileId: here, delta, filter: wanted, userId });
+        next = await nextFileToReview({ projectId: project, fileId: here, delta, filter: wanted, userId, decidedIds: now.current.decidedIds });
         if (search !== latest.current) return;
+        // Back at a file that was empty, with no news since: the server names files that show nothing, so the round ends.
+        if (next !== null && passed.get(next.id) === news.current) next = null;
       } while (next === null && known !== news.current);
       if (next === null) {
         const startOver = firstOf(now.current.threadIds, delta);
@@ -181,7 +194,7 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
         else now.current.onFocus(startOver);
       } else if (hasUnsentText()) setProblem('unsent');
       else {
-        setPending({ delta, fileId: next.id, entering: { from, refocus } });
+        setPending({ delta, fileId: next.id, entering: { from, refocus }, passed });
         now.current.onOpenFile(next);
       }
     } catch {
@@ -194,12 +207,15 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     if (pending === null || pending.fileId !== fileId || status === 'loading') return;
     if (pending.entering !== null && documentId === pending.entering.from) return;
     setPending(null);
+    if (status === 'failed') {
+      setProblem('unreadable');
+      return;
+    }
+    if (pending.entering?.refocus && document.activeElement === document.body) stepButton(pending.delta)?.focus();
     const target = firstOf(threadIds, pending.delta);
-    if (status === 'failed') setProblem('unreadable');
-    else if (target !== undefined) {
-      onFocus(target);
-      if (pending.entering?.refocus && document.activeElement === document.body) stepButton(pending.delta)?.focus();
-    } else if (pending.entering === null) void leaveFile(pending.delta);
+    // What the search found here may have been decided since; the step then goes on to the next file.
+    if (target === undefined) void leaveFile(pending.delta, new Map(pending.passed).set(fileId, news.current));
+    else onFocus(target);
   }, [pending, fileId, documentId, status, threadIds, onFocus, leaveFile]);
 
   const step = useCallback((delta: number) => {
@@ -208,7 +224,7 @@ export function useReviewWalk(options: ReviewWalkOptions): ReviewWalk {
     setProblem(null);
     if (at.status !== 'ready') {
       if (at.status === 'failed') at.onReload();
-      setPending({ delta, fileId: at.fileId, entering: null });
+      setPending({ delta, fileId: at.fileId, entering: null, passed: NONE_PASSED });
       return;
     }
     setPending(null);
