@@ -119,7 +119,6 @@ export ASCIIDOCOLLAB_AUTH_SESSION_ENCRYPTION_KEY="Y2ktdGVzdC1lbmNyeXB0aW9uLWtleS
 e2e_git_env "${E2E_GIT_WORKER_PORT:-4110}" "${E2E_GIT_REMOTE_PORT:-4120}"
 e2e_mcp_env "${E2E_MCP_PORT:-4105}" "http://localhost:${WEB_PORT}" "http://localhost:${API_PORT}"
 export ASCIIDOCOLLAB_AUTH_COOKIE_SECURE="false"
-export ASCIIDOCOLLAB_AUTH_EMAIL_PROVIDER="smtp"
 export ASCIIDOCOLLAB_AUTH_EMAIL_ENABLED="true"
 export ASCIIDOCOLLAB_AUTH_EMAIL_FROM="noreply@asciidocollab.local"
 export ASCIIDOCOLLAB_AUTH_SMTP_HOST="localhost"

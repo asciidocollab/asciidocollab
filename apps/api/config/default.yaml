@@ -63,11 +63,9 @@ auth:
     hibpApiUrl: "https://api.pwnedpasswords.com/range"
 
   email:
-    provider: smtp
     smtpHost: ""
     smtpPort: 587
     smtpUser: ""
-    sesRegion: ""
 
   invitation:
     rateLimitMax: 10

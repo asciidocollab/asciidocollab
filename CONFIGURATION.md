@@ -128,12 +128,11 @@ certificates — see the mTLS section of [`docker/README.md`](docker/README.md).
 Email is not optional: account verification, invitations and password resets all
 depend on it. Only [verifying addresses](#verifying-email-addresses) can be turned off.
 
-| Variable                                                         | Purpose                     |
-|------------------------------------------------------------------|-----------------------------|
-| `ASCIIDOCOLLAB_AUTH_EMAIL_PROVIDER`                              | `smtp`, `sendgrid` or `ses` |
-| `ASCIIDOCOLLAB_AUTH_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | SMTP relay settings         |
-| `ASCIIDOCOLLAB_AUTH_SENDGRID_API_KEY`                            | SendGrid credentials        |
-| `ASCIIDOCOLLAB_AUTH_SES_REGION`                                  | AWS SES region              |
+| Variable                                                         | Purpose                                                |
+|------------------------------------------------------------------|--------------------------------------------------------|
+| `ASCIIDOCOLLAB_AUTH_SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD` | The mail server, and the account to sign in to it with |
+
+Email is sent over SMTP. For a service such as SendGrid or Amazon SES, enter its SMTP address and credentials here.
 
 For local development, `scripts/dev.sh` starts [Mailpit](https://mailpit.axllent.org)
 and captures everything at `http://localhost:8025`; nothing reaches real addresses.

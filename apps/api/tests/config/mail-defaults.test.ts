@@ -52,6 +52,16 @@ describe('the mails we send', () => {
     expect(auth.email.templates.emailChangedNotice.html).toBe(DEFAULT_MAILS.addressChanged);
   });
 
+  it('has no setting for a mail service besides SMTP, because nothing would read it', () => {
+    setupTestEnvironment();
+    process.env.ASCIIDOCOLLAB_GIT_CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32).toString('base64');
+    loadConfig(path.resolve(__dirname, '../../config'));
+
+    expect(Object.keys(getConfig().auth.email).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'enabled', 'from', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpUser', 'templates',
+    ]);
+  });
+
   it('leaves out the small print when there is nothing to say in it', () => {
     expect(mailHtml({ preview: 'p', title: 't', paragraphs: ['Hello'] })).not.toContain('border-top');
   });
