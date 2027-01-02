@@ -323,9 +323,6 @@ USER node
 # `migrate deploy` applies only the committed migrations in prisma/migrations/ and
 # skips those already applied. Do not use `db push`: it computes its own schema
 # diff and can drop a column.
-#
-# A database first created with `db push` needs a one-time baseline: see
-# "Upgrading" in docker/README.md.
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 # ─── web (Next.js standalone) ─────────────────────────────────────────────────

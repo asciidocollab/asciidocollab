@@ -687,7 +687,7 @@
       "description": {
         "txt": "Users, projects, sessions and the git work queue."
       },
-      "technology": "PostgreSQL 18",
+      "technology": "PostgreSQL 19",
       "tags": [],
       "color": "state",
       "shape": "cylinder",

@@ -202,7 +202,7 @@ const POSTGRES_READY = Wait.forAll([
  *   failure that retrying cannot fix.
  */
 export async function startTestContainer(): Promise<TestContainer> {
-  const image = new GenericContainer('postgres:16-alpine')
+  const image = new GenericContainer('postgres:19-alpine')
     .withEnvironment({ POSTGRES_USER: 'test', POSTGRES_PASSWORD: 'test', POSTGRES_DB: 'test' })
     .withExposedPorts(5432)
     .withWaitStrategy(POSTGRES_READY);

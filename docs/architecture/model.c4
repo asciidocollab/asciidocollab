@@ -508,7 +508,7 @@ model {
     // -------------------------------------------------------------- stores --
 
     postgres = store 'PostgreSQL' {
-      technology 'PostgreSQL 18'
+      technology 'PostgreSQL 19'
       summary 'Users, projects, sessions and the git work queue.'
       description 'Users, projects, the file tree, sessions, review comments and suggestions, the audit log, the git work queue, and the grants, tokens and pending actions of agents.'
     }

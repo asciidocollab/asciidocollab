@@ -421,7 +421,7 @@
       },
       "tags": [],
       "notation": "Where state lives",
-      "technology": "PostgreSQL 18",
+      "technology": "PostgreSQL 19",
       "kind": "store",
       "x": 980,
       "y": 540,

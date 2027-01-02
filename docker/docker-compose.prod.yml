@@ -37,7 +37,7 @@ services:
   # database to the host and the LAN.
   postgres:
     # Pinned by digest; docker/Dockerfile says how to refresh one.
-    image: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     networks: [backend]
     environment:
@@ -82,8 +82,7 @@ services:
   # `prisma migrate deploy` applies only the committed migrations in
   # packages/db/prisma/migrations/. It computes no schema diff of its own, so it
   # drops a column only if a migration says so. Take a backup before a schema
-  # change. A database first created with `db push` needs a one-time baseline: see
-  # "Upgrading" in README.md.
+  # change.
   migrate:
     build: {<<: *build, target: migrate}
     image: asciidocollab/migrate:latest
@@ -622,7 +621,7 @@ services:
   # The only service that may publish ports.
   caddy:
     # Pinned by digest; docker/Dockerfile says how to refresh one.
-    image: caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     networks:
       edge:

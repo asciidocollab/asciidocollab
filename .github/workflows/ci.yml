@@ -87,7 +87,7 @@ jobs:
     # silently skip, or a schema change with no migration would reach production.
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: asciidocollab
           POSTGRES_PASSWORD: asciidocollab
