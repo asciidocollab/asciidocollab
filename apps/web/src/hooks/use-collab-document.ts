@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import { buildAwarenessUser, type AwarenessUserIdentity } from '@/lib/collab/awareness-user';
@@ -13,6 +13,7 @@ import {
   type SessionFile,
   type SessionRefusal,
 } from '@/lib/collab/document-session';
+import { isProjectEnd, type ProjectEnd } from '@/lib/collab/session-end';
 import { acquireSession, releaseSession, subscribeToSessions } from '@/lib/collab/document-sessions';
 
 export type { CollabProvider, ConnectionState, CreateCollabProvider, SessionRefusal } from '@/lib/collab/document-session';
@@ -35,6 +36,14 @@ export interface UseCollabDocumentOptions {
   createProvider?: CreateCollabProvider;
 }
 
+/** A project that is over for this person. */
+export interface EndedProject {
+  /** Which one. */
+  readonly projectId: string;
+  /** Why. */
+  readonly end: ProjectEnd;
+}
+
 /** Output of {@link useCollabDocument}. */
 export interface UseCollabDocumentResult {
   /** The shared Y.Doc, or null when disabled/not yet created. */
@@ -48,11 +57,13 @@ export interface UseCollabDocumentResult {
   /** Why the session was turned away, while `connectionState` is `refused`; otherwise null. */
   refusal: SessionRefusal | null;
   /**
-   * The project of a session that ended because its project was deleted; otherwise null.
+   * The project of a session that ended with its whole project, and why; otherwise null.
    */
-  deletedProjectId: string | null;
+  endedProject: EndedProject | null;
   /** Whether `doc` has held the file's text since it was opened; before that it is an empty document. */
   hasSynced: boolean;
+  /** Whether the server takes no changes from this user, as it said when it last let them in. */
+  readOnly: boolean;
 }
 
 /**
@@ -99,7 +110,11 @@ export function useCollabDocument(options: UseCollabDocumentOptions): UseCollabD
     awareness?.setLocalStateField('user', buildAwarenessUser(user));
   }, [awareness, user?.userId, user?.name, user?.avatarKey]);
 
-  const deletedProjectId = session && view.refusal === 'project-deleted' ? session.options.projectId : null;
+  const sessionProjectId = session?.options.projectId;
+  const endedProject = useMemo(
+    () => (sessionProjectId !== undefined && isProjectEnd(view.refusal) ? { projectId: sessionProjectId, end: view.refusal } : null),
+    [sessionProjectId, view.refusal],
+  );
 
-  return { doc: session?.doc ?? null, deletedProjectId, provider: session?.provider ?? null, awareness, ...view };
+  return { doc: session?.doc ?? null, endedProject, provider: session?.provider ?? null, awareness, ...view };
 }

@@ -1,8 +1,9 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/project-editor-layout';
-import type { ConnectionState, SessionRefusal, UseCollabDocumentOptions } from '@/hooks/use-collab-document';
-import type { CollabAuthRole, GitOperationStatusDto } from '@asciidocollab/shared';
+import type { ConnectionState, EndedProject, SessionRefusal, UseCollabDocumentOptions } from '@/hooks/use-collab-document';
+import type { ProjectEnd } from '@/lib/collab/session-end';
+import type { GitOperationStatusDto } from '@asciidocollab/shared';
 
 // the offline read-only fallback and mid-session role
 // demotion are derived in the layout (research D6, EditorMode). These tests
@@ -10,12 +11,17 @@ import type { CollabAuthRole, GitOperationStatusDto } from '@asciidocollab/share
 // selection, and assert the props the editor receives.
 
 let mockConnectionState: ConnectionState = 'synced';
-let mockCollabRole: CollabAuthRole = 'editor';
 let mockRefusal: SessionRefusal | null = null;
-/** The project whose deletion ended the editing session. */
-let mockDeletedProjectId: string | null = null;
+/** What the collaboration server said the user may do, when it let them in. */
+let mockReadOnly = false;
+/** The project whose end ended the editing session. */
+let mockEndedProject: EndedProject | null = null;
 let mockHasSynced = true;
 let mockRetrySignal: string | null | undefined;
+const mockMembersChangedHandlers = new Set<() => void>();
+/** Loads the page's own data again. */
+const mockRefresh = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 const mockContentChangedHandlers = new Set<(event: { fileNodeId: string }) => void>();
 
 const mockGit: { operation: GitOperationStatusDto | null; openConflicts: jest.Mock } = {
@@ -57,7 +63,7 @@ jest.mock('@/hooks/use-file-selection', () => ({
     selectedFile: { nodeId: 'n1', nodeName: 'doc.adoc', nodeType: 'file', path: '/doc.adoc' },
     contentState: {
       content: mockPlainText, isLoading: false, error: null, isBinary: false, notFound: false,
-      collab: mockPlainText === null ? { yjsStateId: 'y1', role: mockCollabRole } : null,
+      collab: mockPlainText === null ? { yjsStateId: 'y1', role: 'editor' } : null,
     },
     selectFile: mockSelectFile,
     clearSelection: jest.fn(),
@@ -69,7 +75,7 @@ jest.mock('@/hooks/use-collab-document', () => ({
     mockRetrySignal = retrySignal;
     return {
       doc: {}, awareness: {}, connectionState: mockConnectionState, refusal: mockRefusal, hasSynced: mockHasSynced,
-      deletedProjectId: mockDeletedProjectId,
+      endedProject: mockEndedProject, readOnly: mockReadOnly,
     };
   },
 }));
@@ -85,12 +91,16 @@ jest.mock('@/app/(dashboard)/dashboard/projects/[id]/use-project-git', () => {
   };
 });
 jest.mock('@/hooks/use-file-tree-events', () => ({
-  useFileTreeEvents: (_projectId: string, handlers: { onContentChanged?: (event: { fileNodeId: string }) => void }) => {
+  useFileTreeEvents: (
+    _projectId: string,
+    handlers: { onContentChanged?: (event: { fileNodeId: string }) => void; onMembersChanged?: () => void },
+  ) => {
+    if (handlers.onMembersChanged) mockMembersChangedHandlers.add(handlers.onMembersChanged);
     if (handlers.onContentChanged) mockContentChangedHandlers.add(handlers.onContentChanged);
   },
 }));
 
-let mockPresence: { enabled: boolean; cursorLine?: number | null; onProjectDeleted?: () => void } = { enabled: false };
+let mockPresence: { enabled: boolean; cursorLine?: number | null; onProjectEnd?: (end: ProjectEnd) => void } = { enabled: false };
 jest.mock('@/hooks/use-project-presence', () => ({
   useProjectPresence: (options: typeof mockPresence) => {
     mockPresence = options;
@@ -194,9 +204,11 @@ const defaultProps = {
 
 beforeEach(() => {
   mockConnectionState = 'synced';
-  mockCollabRole = 'editor';
   mockRefusal = null;
-  mockDeletedProjectId = null;
+  mockReadOnly = false;
+  mockEndedProject = null;
+  mockRefresh.mockReset();
+  mockMembersChangedHandlers.clear();
   mockHasSynced = true;
   mockUnsent = null;
   mockContentChangedHandlers.clear();
@@ -246,7 +258,7 @@ describe('ProjectEditorLayout — a file with no shared document', () => {
 
 describe('ProjectEditorLayout — observer role (integration)', () => {
   test('an observer gets a read-only collab editor', () => {
-    mockCollabRole = 'observer';
+    mockReadOnly = true;
     mockConnectionState = 'synced';
 
     render(<ProjectEditorLayout {...defaultProps} />);
@@ -257,43 +269,80 @@ describe('ProjectEditorLayout — observer role (integration)', () => {
   });
 });
 
-describe('ProjectEditorLayout — mid-session role demotion', () => {
-  test('a reconnect that re-checks the role to observer flips the editor read-only', async () => {
-    mockConnectionState = 'synced';
-    mockCollabRole = 'editor';
-    mockGetCollabInfo.mockResolvedValue({ yjsStateId: 'y1', role: 'observer' });
+const editor = () => screen.getByTestId('editor');
 
+describe('ProjectEditorLayout — a role that changes while the file is open', () => {
+  test('an editor who became a viewer reads on, from the moment their session is back', () => {
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
-    expect(screen.getByTestId('editor')).toHaveAttribute('data-collab-role', 'editor');
+    expect(editor()).toHaveAttribute('data-collab-role', 'editor');
+    expect(mockRefresh).not.toHaveBeenCalled();
 
-    // Simulate a drop then restore: reconnecting → synced triggers the role re-check.
-    mockConnectionState = 'reconnecting';
+    mockConnectionState = 'refused';
+    mockRefusal = 'access-changed';
     rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(editor()).toHaveAttribute('data-can-edit', 'false');
+    expect(editor()).toHaveTextContent(/being checked/);
+
     mockConnectionState = 'synced';
+    mockRefusal = null;
+    mockReadOnly = true;
     rerender(<ProjectEditorLayout {...defaultProps} />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('editor')).toHaveAttribute('data-collab-role', 'observer');
-    });
-    expect(mockGetCollabInfo).toHaveBeenCalledWith('p1', 'n1');
+    expect(editor()).toHaveAttribute('data-collab-role', 'observer');
+    // The buttons of the page follow once it has loaded the role.
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
-  test('a failed role re-check on reconnect keeps the current role (server still rejects observer writes)', async () => {
-    mockConnectionState = 'synced';
-    mockCollabRole = 'editor';
-    mockGetCollabInfo.mockRejectedValue(new Error('network'));
+  test('a viewer who became an editor writes once the page has loaded the role, without a reload', () => {
+    mockReadOnly = true;
+    const viewer = { ...defaultProps, canEdit: false, canModifyFiles: false, canManageDictionary: false };
+    const { rerender } = render(<ProjectEditorLayout {...viewer} />);
+    expect(editor()).toHaveAttribute('data-can-edit', 'false');
+    expect(mockRefresh).not.toHaveBeenCalled();
 
-    const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
-    expect(screen.getByTestId('editor')).toHaveAttribute('data-collab-role', 'editor');
-
-    mockConnectionState = 'reconnecting';
+    mockReadOnly = false;
+    rerender(<ProjectEditorLayout {...viewer} />);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
     rerender(<ProjectEditorLayout {...defaultProps} />);
-    mockConnectionState = 'synced';
-    rerender(<ProjectEditorLayout {...defaultProps} />);
+    expect(editor()).toHaveAttribute('data-can-edit', 'true');
+    expect(editor()).toHaveAttribute('data-collab-role', 'editor');
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
 
-    await waitFor(() => expect(mockGetCollabInfo).toHaveBeenCalledWith('p1', 'n1'));
-    // The re-check rejected, so the role is unchanged (the editor stays editable).
-    expect(screen.getByTestId('editor')).toHaveAttribute('data-collab-role', 'editor');
+  test('a session that is not there yet says nothing about the role', () => {
+    mockConnectionState = 'connecting';
+    render(<ProjectEditorLayout {...defaultProps} canEdit={false} canModifyFiles={false} />);
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  test('the page loads the role again when a member changed, also with no session', () => {
+    mockPlainText = '= Plain';
+    render(<ProjectEditorLayout {...defaultProps} />);
+    act(() => { for (const announce of mockMembersChangedHandlers) announce(); });
+    mockPlainText = null;
+    expect(mockRefresh).toHaveBeenCalled();
+  });
+});
+
+describe('ProjectEditorLayout — a person who is no member of the project any more', () => {
+  test('is told once, keeps the text to copy it, and can do nothing else with it', () => {
+    mockConnectionState = 'refused';
+    mockRefusal = 'no-access';
+    mockEndedProject = { projectId: 'p1', end: 'no-access' };
+    render(<ProjectEditorLayout {...defaultProps} />);
+    const strip = within(screen.getByTestId('collab-banner-refused'));
+    expect(strip.getByText(/no longer have access to this project/)).toBeInTheDocument();
+    expect(strip.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(strip.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/dashboard');
+    expect(screen.getByTestId('editor')).toHaveAttribute('data-can-edit', 'false');
+    expect(screen.getByTestId('editor')).toHaveAttribute('data-has-notice', 'false');
+    expect(mockPresence.enabled).toBe(false);
+  });
+
+  test('is told with no file open too', () => {
+    render(<ProjectEditorLayout {...defaultProps} />);
+    act(() => { mockPresence.onProjectEnd?.('no-access'); });
+    expect(screen.getByText(/no longer have access to this project/)).toBeInTheDocument();
+    expect(mockPresence.enabled).toBe(false);
   });
 });
 
@@ -438,7 +487,7 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
     expect(strips()).toHaveLength(0);
     expect(mockPresence.enabled).toBe(true);
 
-    act(() => { mockPresence.onProjectDeleted?.(); });
+    act(() => { mockPresence.onProjectEnd?.('project-deleted'); });
 
     expect(strips()).toHaveLength(1);
     const strip = within(screen.getByTestId('collab-banner-refused'));
@@ -451,7 +500,7 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
   test('says so once when the editing session is what ended', () => {
     mockConnectionState = 'refused';
     mockRefusal = 'project-deleted';
-    mockDeletedProjectId = 'p1';
+    mockEndedProject = { projectId: 'p1', end: 'project-deleted' };
     mockUnsent = 'waiting';
     render(<ProjectEditorLayout {...defaultProps} />);
     expect(strips()).toHaveLength(1);
@@ -467,12 +516,12 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
   test('stays said when another file is opened, whichever connection heard of it', () => {
     mockConnectionState = 'refused';
     mockRefusal = 'project-deleted';
-    mockDeletedProjectId = 'p1';
+    mockEndedProject = { projectId: 'p1', end: 'project-deleted' };
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     // The next file has a session of its own, which knows nothing yet.
     mockConnectionState = 'connecting';
     mockRefusal = null;
-    mockDeletedProjectId = null;
+    mockEndedProject = null;
     rerender(<ProjectEditorLayout {...defaultProps} />);
     expect(strips()).toHaveLength(1);
     expect(mockPresence.enabled).toBe(false);
@@ -481,7 +530,7 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
   test('is not said of another project while the ended session is still there', () => {
     mockConnectionState = 'refused';
     mockRefusal = 'project-deleted';
-    mockDeletedProjectId = 'p1';
+    mockEndedProject = { projectId: 'p1', end: 'project-deleted' };
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
     rerender(<ProjectEditorLayout {...defaultProps} projectId="p2" />);
     expect(strips()).toHaveLength(0);
@@ -490,7 +539,7 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
 
   test('is not said of another project opened next', () => {
     const { rerender } = render(<ProjectEditorLayout {...defaultProps} />);
-    act(() => { mockPresence.onProjectDeleted?.(); });
+    act(() => { mockPresence.onProjectEnd?.('project-deleted'); });
     rerender(<ProjectEditorLayout {...defaultProps} projectId="p2" />);
     expect(strips()).toHaveLength(0);
   });
@@ -500,7 +549,7 @@ describe('ProjectEditorLayout — a project that is deleted while it is open', (
     try {
       mockConnectionState = 'refused';
       mockRefusal = 'project-deleted';
-      mockDeletedProjectId = 'p1';
+      mockEndedProject = { projectId: 'p1', end: 'project-deleted' };
       mockHasSynced = false;
       mockGetDocumentContent.mockRejectedValue(new Error('Forbidden'));
       render(<ProjectEditorLayout {...defaultProps} />);

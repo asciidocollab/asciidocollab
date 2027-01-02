@@ -1,6 +1,7 @@
 import type { EndAgentGrant } from '../../services/end-agent-grant';
 import { UserId } from '../../value-objects/ids/user-id';
 import type { ProjectEventPublisher } from '../../ports/events/project-event-publisher';
+import type { CollaborativeAccessChecker } from '../../ports/storage/collaborative-access-checker';
 import type { Logger } from '../../ports/observability/logger';
 import type { Clock } from '../../ports/time/clock';
 import { UserRepository } from '../../ports/user/user.repository';
@@ -11,6 +12,7 @@ import { CannotRemoveLastAdminError } from '../../errors/members/cannot-remove-l
 import { UserNotFoundError } from '../../errors/auth/user-not-found';
 import { DomainError } from '../../errors/domain-error';
 import { Result } from '../../types/result';
+import { recheckOpenAccess } from '../recheck-open-access';
 import { auditEntryOf } from '../audit-recording';
 
 /** What the removal of a user changed for the administrator. */
@@ -26,6 +28,7 @@ export class RemoveUserUseCase {
    * @param userRemoval - Removes the account with everything that hangs on it, in one step.
    * @param endAgentGrant - Ends what the person's agents have open.
    * @param events - Tells the person's projects that their members changed.
+   * @param access - Ends what the person has open, and gives the administrator the rights of an owner in theirs.
    * @param clock - Time of the removal.
    * @param logger - Receives what failed after the account was gone.
    */
@@ -34,6 +37,7 @@ export class RemoveUserUseCase {
     private readonly userRemoval: UserRemoval,
     private readonly endAgentGrant: EndAgentGrant,
     private readonly events: ProjectEventPublisher,
+    private readonly access: CollaborativeAccessChecker,
     private readonly clock: Clock,
     private readonly logger?: Logger,
   ) {}
@@ -92,6 +96,8 @@ export class RemoveUserUseCase {
 
   /** The account is gone by now, so a failure is logged and the removal still counts. */
   private async closeWhatWasOpen(actorId: UserId, targetId: UserId, removed: RemovedAccount): Promise<void> {
+    void recheckOpenAccess(this.access, { userId: targetId }, this.logger);
+    for (const { id } of removed.takenOver) void recheckOpenAccess(this.access, { userId: actorId, projectId: id }, this.logger);
     try {
       // Whoever holds an event stream of these projects is asked again for the membership.
       for (const projectId of removed.memberOf) this.events.publish(projectId, { type: 'members-changed' });

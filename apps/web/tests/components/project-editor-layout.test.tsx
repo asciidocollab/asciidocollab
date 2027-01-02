@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 // ── Heavy dependency mocks ───────────────────────────────────────────────────
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));

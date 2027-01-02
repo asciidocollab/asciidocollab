@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { GitOperationKind } from '@asciidocollab/shared';
 import { Button } from '@/components/ui/button';
 import { CopyTextButton } from '@/components/editor/copy-text-button';
-import { isDeletion } from '@/lib/collab/deleted-project';
+import { isProjectEnd, isSessionEnd } from '@/lib/collab/session-end';
 import type { SessionRefusal } from '@/hooks/use-collab-document';
 
 interface SessionRefusedNoticeProperties {
@@ -48,15 +48,21 @@ function operationName(kind: GitOperationKind | null): string {
   }
 }
 
+/** What is said of every refusal that does not depend on what git is doing. */
+const EXPLANATIONS: Readonly<Record<Exclude<SessionRefusal, 'git-operation'>, string>> = {
+  'file-deleted': 'This file was deleted. Nothing in it can be edited or saved any more.',
+  'project-deleted': 'This project was deleted. Nothing in it can be edited or saved any more.',
+  'no-access': 'You no longer have access to this project. Nothing in it can be edited or saved from here any more.',
+  'signed-out': 'You are signed out. This file is read-only; sign in again in another tab, and editing returns by itself.',
+  'other-user': 'Somebody else is signed in in this browser now. This file is read-only; sign in again in another tab, and editing returns by itself.',
+  'access-changed': 'Your access to this project is being checked. This file is read-only for a moment.',
+  'not-accepted':
+    'The collaboration server is not accepting this editing session. This file is read-only; the page keeps trying, and editing returns by itself.',
+  'text-missing': MISSING_TEXT,
+};
+
 function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: SessionRefusedNoticeProperties): string {
-  if (refusal === 'file-deleted') return 'This file was deleted. Nothing in it can be edited or saved any more.';
-  if (refusal === 'project-deleted') return 'This project was deleted. Nothing in it can be edited or saved any more.';
-  if (refusal === 'not-accepted') {
-    return 'The collaboration server is not accepting this editing session. This file is read-only; the page keeps trying, and editing returns by itself.';
-  }
-  if (refusal === 'text-missing') {
-    return MISSING_TEXT;
-  }
+  if (refusal !== 'git-operation') return EXPLANATIONS[refusal];
   const operation = operationName(operationKind);
   if (!awaitsDecision) {
     return `${operation} is running. This file is read-only until it finishes, then editing returns by itself.`;
@@ -67,12 +73,12 @@ function explain({ refusal, operationKind, awaitsDecision, onOpenConflicts }: Se
 
 /**
  * Tells somebody who opened a file why they cannot type in it right now and what ends that. Nothing
- * here needs a reload: the page asks for the editing session again until it gets one. A deletion is
- * final: a file's text can still be copied, and a project's page leads back to the other projects.
+ * here needs a reload: the page asks for the editing session again until it gets one. A deletion and
+ * the end of somebody's access are final: a file's text can still be copied, and a project's page leads back to the other projects.
  */
 export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties) {
   const { refusal, awaitsDecision, keepsTyping, getText, onOpenConflicts } = properties;
-  const isGone = isDeletion(refusal);
+  const isGone = isSessionEnd(refusal);
   // The text of a deleted file or a missing one is nowhere but on this page, whether or not the last of it was sent.
   const isOnlyHere = isGone || refusal === 'text-missing';
   const mayBeCopied = isOnlyHere || (keepsTyping && refusal !== 'git-operation');
@@ -86,7 +92,7 @@ export function SessionRefusedNotice(properties: SessionRefusedNoticeProperties)
         {refusal === 'text-missing' && getText && ' Copy the text first: this page still has it.'}
       </span>
       {mayBeCopied && getText && <CopyTextButton getText={getText} />}
-      {refusal === 'project-deleted' && (
+      {isProjectEnd(refusal) && (
         <Button asChild size="compact" variant="outline">
           <Link href="/dashboard">Back to projects</Link>
         </Button>

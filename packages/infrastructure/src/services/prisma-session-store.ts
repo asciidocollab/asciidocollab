@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import type { SessionStore } from '@fastify/session';
+import { UserId } from '@asciidocollab/domain';
 import { SessionEncryption } from './session-encryption';
 
 /** The parts of a session the store reads. */
@@ -16,6 +17,8 @@ interface StorableSession {
    * nobody when null. Never stored itself.
    */
   loadedOwner?: string | null;
+  /** Set by {@link PrismaSessionStore.get}: when the session runs out as it is stored, in milliseconds. Never stored itself. */
+  storedUntil?: number;
 }
 
 /**
@@ -40,10 +43,13 @@ export class PrismaSessionStore implements SessionStore {
   /**
    * @param prisma - The Prisma client instance.
    * @param encryption - AES-256-GCM service that encrypts and decrypts stored session data.
+   * @param onEnded - Told once a session of somebody was ended, for what they still have open. Not told of one that
+   *   ran out.
    */
   constructor(
     private readonly prisma: PrismaClient,
     private readonly encryption: SessionEncryption,
+    private readonly onEnded: (userId: UserId) => void = () => {},
   ) {}
 
   /**
@@ -61,7 +67,7 @@ export class PrismaSessionStore implements SessionStore {
       const owner = writtenOwner === undefined ? loadedOwner : writtenOwner;
       const expiresAt = session.cookie?.expires ?? new Date(Date.now() + 86_400_000);
 
-      const rawData = JSON.stringify(content);
+      const rawData = JSON.stringify({ ...content, storedUntil: undefined });
       const encryptedData = this.encryption.encrypt(rawData);
 
       const data = {
@@ -116,8 +122,11 @@ export class PrismaSessionStore implements SessionStore {
       const rawData = typeof record.data === 'string' ? record.data : JSON.stringify(record.data);
       const decryptedData = this.encryption.decrypt(rawData);
       const session: import('fastify').Session = JSON.parse(decryptedData);
-      // The session plugin copies this onto the session it later passes to `set`.
-      const loaded: import('fastify').Session & StorableSession = Object.assign(session, { loadedOwner: record.userId });
+      // The session plugin copies these onto the session it later passes to `set`.
+      const loaded: import('fastify').Session & StorableSession = Object.assign(session, {
+        loadedOwner: record.userId,
+        storedUntil: record.expiresAt.getTime(),
+      });
       callback(null, loaded);
     } catch (error) {
       callback(error, null);
@@ -132,7 +141,9 @@ export class PrismaSessionStore implements SessionStore {
    */
   async destroy(sessionId: string, callback: (error?: unknown) => void): Promise<void> {
     try {
+      const session = await this.prisma.session.findUnique({ where: { sid: sessionId }, select: { userId: true } });
       await this.prisma.session.deleteMany({ where: { sid: sessionId } });
+      if (session?.userId) this.onEnded(UserId.create(session.userId));
       callback();
     } catch (error) {
       callback(error);

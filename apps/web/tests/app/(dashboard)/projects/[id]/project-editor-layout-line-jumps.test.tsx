@@ -10,6 +10,7 @@ import { indexOf } from '../../../../lib/codemirror/helpers/index-of';
 // Every way to ask for a line, with the real file tree, the real selection of a file and the real cursor: what
 // counts is the line the cursor is in, in the file that is then open.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Ana Costa', email: 'ana@example.com' }),
 }));

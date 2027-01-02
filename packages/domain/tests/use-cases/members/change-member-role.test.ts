@@ -1,3 +1,5 @@
+import { InMemoryCollaborativeAccessChecker } from '../../ports/storage/in-memory-collaborative-access-checker';
+import { InMemoryProjectEventPublisher } from '../../ports/events/in-memory-project-event-publisher';
 import { ChangeMemberRoleUseCase } from '../../../src/use-cases/members/change-member-role';
 import { InMemoryProjectMemberRepository } from '../../ports/project/in-memory-project-member.repository';
 import { InMemoryAuditLogRepository } from '../../ports/admin/in-memory-audit-log.repository';
@@ -16,6 +18,8 @@ describe('ChangeMemberRoleUseCase', () => {
   let projectRepo: InMemoryProjectRepository;
   let projectMemberRepo: InMemoryProjectMemberRepository;
   let auditLogRepo: InMemoryAuditLogRepository;
+  let events: InMemoryProjectEventPublisher;
+  let access: InMemoryCollaborativeAccessChecker;
   let useCase: ChangeMemberRoleUseCase;
 
   const ownerId = UserId.create('550e8400-e29b-41d4-a716-446655440000');
@@ -29,7 +33,9 @@ describe('ChangeMemberRoleUseCase', () => {
     projectRepo = new InMemoryProjectRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new ChangeMemberRoleUseCase(projectRepo, projectMemberRepo, auditLogRepo);
+    events = new InMemoryProjectEventPublisher();
+    access = new InMemoryCollaborativeAccessChecker();
+    useCase = new ChangeMemberRoleUseCase(projectRepo, projectMemberRepo, auditLogRepo, events, access);
 
     const project = new Project(
       projectId, ProjectName.create('Test Project'), null, [], null,
@@ -145,9 +151,32 @@ describe('ChangeMemberRoleUseCase', () => {
   test('a failed audit write does NOT fail the operation and is logged', async () => {
     const throwingAudit = { save: jest.fn().mockRejectedValue(new Error('audit db down')) } as never;
     const logger = { warn: jest.fn() };
-    useCase = new ChangeMemberRoleUseCase(projectRepo, projectMemberRepo, throwingAudit, logger);
+    useCase = new ChangeMemberRoleUseCase(projectRepo, projectMemberRepo, throwingAudit, events, access, logger);
     const result = await useCase.execute(ownerId, projectId, viewerId, Role.create('editor'));
     expect(result.success).toBe(true);
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  test('what the member has open goes on with the new role, which is stored by then, and the project is told', async () => {
+    let roleWhenChecked: string | undefined;
+    access = new InMemoryCollaborativeAccessChecker(async () => {
+      const member = await projectMemberRepo.findByCompositeKey(projectId, editorId);
+      roleWhenChecked = member?.role.value;
+      return { success: true, value: undefined };
+    });
+    useCase = new ChangeMemberRoleUseCase(projectRepo, projectMemberRepo, auditLogRepo, events, access);
+
+    await useCase.execute(ownerId, projectId, editorId, Role.create('viewer'));
+
+    expect(access.checked).toEqual([{ userId: editorId.value, projectId: projectId.value }]);
+    expect(roleWhenChecked).toBe('viewer');
+    expect(events.published).toEqual([{ projectId: projectId.value, event: { type: 'members-changed' } }]);
+  });
+
+  test('a refused change leaves everything open as it is', async () => {
+    await useCase.execute(editorId, projectId, viewerId, Role.create('editor'));
+    await useCase.execute(ownerId, projectId, ownerId, Role.create('viewer'));
+    expect(access.checked).toEqual([]);
+    expect(events.published).toEqual([]);
   });
 });

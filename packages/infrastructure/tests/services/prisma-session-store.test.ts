@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { Email } from '@asciidocollab/domain';
+import { Email, UserId } from '@asciidocollab/domain';
 import { PrismaSessionStore } from '../../src/services/prisma-session-store';
 import { SessionEncryption } from '../../src/services/session-encryption';
 import { PrismaUserRepository } from '../../src/persistence/user/prisma-user.repository';
@@ -11,7 +11,7 @@ import { randomUUID } from 'crypto';
 const KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const DAY_MS = 86_400_000;
 
-type StoredSession = { cookie?: { expires?: Date | null }; userId?: string; loadedOwner?: string | null };
+type StoredSession = { cookie?: { expires?: Date | null }; userId?: string; loadedOwner?: string | null; storedUntil?: number };
 
 /**
  * Runs `set` and resolves with the arguments the callback received — the array itself, so that a
@@ -148,7 +148,9 @@ describe('PrismaSessionStore', () => {
       await setSession(store, 'sid-loaded', { cookie: { expires: new Date(Date.now() + 60_000) } });
       const expires = new Date(Date.now() + 120_000);
 
-      const callbackArguments = await setSession(store, 'sid-loaded', { cookie: { expires }, userId, loadedOwner: null });
+      const callbackArguments = await setSession(store, 'sid-loaded', {
+        cookie: { expires }, userId, loadedOwner: null, storedUntil: expires.getTime(),
+      });
 
       expect(callbackArguments).toEqual([]);
       const row = await client.session.findUniqueOrThrow({ where: { sid: 'sid-loaded' } });
@@ -243,7 +245,9 @@ describe('PrismaSessionStore', () => {
       const [error, result] = await getSession(store, 'sid-roundtrip');
 
       expect(error).toBeNull();
-      expect(result).toEqual({ cookie: { expires: expires.toISOString() }, userId, loadedOwner: userId });
+      expect(result).toEqual({
+        cookie: { expires: expires.toISOString() }, userId, loadedOwner: userId, storedUntil: expires.getTime(),
+      });
     });
 
     it('returns the session for the requested sid, not another one', async () => {
@@ -260,7 +264,7 @@ describe('PrismaSessionStore', () => {
 
       const [, result] = await getSession(store, 'sid-wanted');
 
-      expect(result).toEqual({ marker: 'wanted', loadedOwner: null });
+      expect(result).toEqual({ marker: 'wanted', loadedOwner: null, storedUntil: expect.any(Number) });
     });
 
     it('calls back with a null result when the sid is unknown', async () => {
@@ -405,10 +409,27 @@ describe('PrismaSessionStore', () => {
       expect(await client.session.count()).toBe(1);
     });
 
+    it('says whose session it ended, and nothing of one that was nobody\'s or is not stored', async () => {
+      const userId = await saveUser();
+      const onEnded = jest.fn();
+      const telling = new PrismaSessionStore(client, encryption, onEnded);
+      const cookie = { expires: new Date(Date.now() + 60_000) };
+      await setSession(telling, 'sid-of-somebody', { cookie, userId });
+      await setSession(telling, 'sid-of-nobody', { cookie });
+
+      await destroySession(telling, 'sid-of-nobody');
+      await destroySession(telling, 'sid-absent');
+      expect(onEnded).not.toHaveBeenCalled();
+      await destroySession(telling, 'sid-of-somebody');
+
+      expect(onEnded.mock.calls).toEqual([[UserId.create(userId)]]);
+    });
+
     it('calls back with the error when the delete fails', async () => {
       const deleteError = new Error('deleteMany refused');
       const failingClient = {
         session: {
+          findUnique: jest.fn(async () => null),
           deleteMany: jest.fn(async () => {
             throw deleteError;
           }),

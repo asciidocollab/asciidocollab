@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
-  awarenessIdTakenMessage, COLLAB_FILE_DELETED, COLLAB_PROJECT_DELETED, COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_TEXT_MISSING, type CollabDocumentInfo,
+  awarenessIdTakenMessage, COLLAB_ACCESS_CHANGED, COLLAB_FILE_DELETED, COLLAB_OTHER_USER, COLLAB_PROJECT_DELETED,
+  COLLAB_REFUSED_DURING_GIT_OPERATION, COLLAB_SIGNED_OUT, COLLAB_TEXT_MISSING, type CollabDocumentInfo,
 } from '@asciidocollab/shared';
 import {
   abandonAllSessions,
@@ -242,7 +243,7 @@ describe('a project that is deleted while a file of it is open', () => {
 
   test.each([
     ['the project can not be asked for', () => mockGetProject.mockRejectedValue(new TypeError('Failed to fetch'))],
-    ['the user was taken out of the project', () => mockGetProject.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))],
+    ['the user is signed out', () => mockGetProject.mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'No'))],
     ['the project is there', () => mockGetProject.mockResolvedValue({ data: {} })],
   ])('is not claimed when %s', async (_name, answer) => {
     mockGetCollabInfo.mockRejectedValue(new Error('Forbidden'));
@@ -252,6 +253,74 @@ describe('a project that is deleted while a file of it is open', () => {
     await jest.advanceTimersByTimeAsync(2000);
     expect(session.view.refusal).toBe('not-accepted');
     expect(provider.timesAsked).toBe(1);
+    releaseSession(session);
+  });
+});
+
+/** An open file with a word the server has not seen, whose session the server then ends to have it asked again. */
+function changeAccess() {
+  const opened = open();
+  opened.provider.connect();
+  opened.provider.accept();
+  opened.provider.type('typed last');
+  opened.provider.end(COLLAB_ACCESS_CHANGED);
+  return opened;
+}
+
+describe('a session of somebody whose access changed', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('takes no typing until it is back, asks at once, and then knows what they may do', () => {
+    const { session, provider } = changeAccess();
+    expect(session.view).toMatchObject({ connectionState: 'refused', refusal: 'access-changed', readOnly: false });
+    expect(provider.timesAsked).toBe(1);
+
+    provider.drop();
+    provider.connect();
+    provider.acceptReadOnly();
+    expect(session.view).toMatchObject({ connectionState: 'synced', refusal: null, readOnly: true });
+
+    provider.end(COLLAB_ACCESS_CHANGED);
+    provider.connect();
+    provider.accept();
+    expect(session.view).toMatchObject({ connectionState: 'synced', refusal: null, readOnly: false });
+    expect(session.unsent).toBe(false);
+    releaseSession(session);
+  });
+
+  test('ends for good once they are no member any more, and keeps what was typed last', async () => {
+    mockGetCollabInfo.mockRejectedValue(new Error('Forbidden'));
+    mockGetProject.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'));
+    render(<HeldTextNotice userId="ada" />);
+    const { session, provider } = changeAccess();
+    await act(async () => { provider.refuse(); await jest.advanceTimersByTimeAsync(120_000); });
+    expect(session.view).toMatchObject({ connectionState: 'refused', refusal: 'no-access' });
+    expect(provider.disconnected).toBe(true);
+    provider.end(COLLAB_ACCESS_CHANGED);
+    expect(provider.timesAsked).toBe(1);
+
+    act(() => releaseSession(session));
+    expect(getHeldTexts()).toMatchObject([{ fileName: 'guide.adoc', state: 'no-access' }]);
+    expect(notice()).toHaveTextContent('Your access to “guide.adoc” ended before what you typed last in it was saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['signed out', COLLAB_SIGNED_OUT, 'signed-out'],
+    ['signed in as somebody else', COLLAB_OTHER_USER, 'other-user'],
+  ])('goes on asking while the browser is %s, and comes back with the text', async (_how, reason, refusal) => {
+    const { session, provider } = changeAccess();
+    provider.refuse(reason);
+    expect(session.view).toMatchObject({ connectionState: 'refused', refusal });
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(provider.timesAsked).toBe(2);
+    expect(mockGetProject).not.toHaveBeenCalled();
+    provider.connect();
+    provider.accept();
+    expect(session.view).toMatchObject({ connectionState: 'synced', refusal: null });
+    expect(session.text()).toBe('typed last');
     releaseSession(session);
   });
 });

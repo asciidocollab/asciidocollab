@@ -1,4 +1,4 @@
-import { startOrphanedRoomWatchdog } from '../src/watchdog';
+import { startConnectionChecks, startOrphanedRoomWatchdog } from '../src/watchdog';
 
 const INTERVAL_MS = 100;
 
@@ -24,5 +24,23 @@ describe('the watchdog of rooms without a document', () => {
 
   it('leaves a room alone whose document is back at the next look', async () => {
     expect(await endedAfterEach([['p/demo'], [], ['p/demo']])).toEqual([[], [], []]);
+  });
+});
+
+describe('the regular check of open connections', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('asks once in each interval, and not again while a round still runs', async () => {
+    const rounds: (() => void)[] = [];
+    const checkAll = jest.fn(() => new Promise<number>((resolve) => { rounds.push(() => resolve(0)); }));
+    const timer = startConnectionChecks({ checkAll }, INTERVAL_MS);
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS * 3);
+    expect(checkAll).toHaveBeenCalledTimes(1);
+
+    rounds[0]();
+    await jest.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(checkAll).toHaveBeenCalledTimes(2);
+    clearInterval(timer);
   });
 });

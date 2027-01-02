@@ -9,6 +9,7 @@ import { tooltipOf } from '../../../../helpers/tooltip';
 // each git flow publishes, the dialogs those controls open, and the refresh fan-out a commit triggers.
 // Every git hook and panel is stubbed so a test decides the state the header is asked to render.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));

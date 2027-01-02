@@ -1,10 +1,11 @@
-import { ApplyOutcomeUnknownError, CollaborativeDocumentUnavailableError, ProjectId, TextChangedError, YjsStateId } from '@asciidocollab/domain';
+import { ApplyOutcomeUnknownError, CollaborativeDocumentUnavailableError, ProjectId, TextChangedError, UserId, YjsStateId } from '@asciidocollab/domain';
 import {
   HttpCollaborativeContentEditor,
   COLLAB_APPLY_EDITS_PATH,
   COLLAB_READ_CONTENT_PATH,
   COLLAB_APPLY_FULL_CONTENT_PATH,
   COLLAB_CLOSE_DELETED_DOCUMENTS_PATH,
+  COLLAB_CHECK_ACCESS_PATH,
   COLLAB_CLOSE_PROJECT_PATH,
   COLLAB_FLUSH_WRITEBACKS_PATH,
   COLLAB_FLUSH_WRITEBACKS_TIMEOUT_MS,
@@ -328,6 +329,30 @@ describe('HttpCollaborativeContentEditor', () => {
       const result = await editor.saveContent(projectId, yjsStateId, saved);
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error).toBeInstanceOf(ApplyOutcomeUnknownError);
+    });
+  });
+
+  describe('checkAccess', () => {
+    const userId = UserId.create('550e8400-e29b-41d4-a716-446655440009');
+
+    it.each([
+      ['in one project', projectId, { userId: userId.value, projectId: projectId.value }],
+      ['everywhere', undefined, { userId: userId.value }],
+    ])('asks for what the person has open %s', async (_where, where, body) => {
+      const fetchMock = jest.fn().mockResolvedValue(Response.json({ closed: 1 }));
+      const editor = new HttpCollaborativeContentEditor({ baseUrl: 'http://127.0.0.1:4003/', fetch: fetchMock });
+
+      expect(await editor.checkAccess(userId, where)).toEqual({ success: true, value: undefined });
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`http://127.0.0.1:4003${COLLAB_CHECK_ACCESS_PATH}`);
+      expect(JSON.parse(init.body)).toEqual(body);
+    });
+
+    it('answers with an error when the collaboration server refuses', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(new Response(null, { status: 500 }));
+      const editor = new HttpCollaborativeContentEditor({ baseUrl: 'http://127.0.0.1:4003', fetch: fetchMock });
+      expect(await editor.checkAccess(userId)).toEqual({ success: false, error: new Error('check-access failed with status 500') });
     });
   });
 

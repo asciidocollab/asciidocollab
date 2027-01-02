@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Email, Timestamps, User, UserId } from '@asciidocollab/domain';
+import { Email, ProjectMember, Role, Timestamps, User, UserId } from '@asciidocollab/domain';
 import { startTestContainer, stopTestContainer } from '@asciidocollab/testing';
 import { buildServer } from '../src/index';
+import { createInternalServer } from '../src/internal-server';
 import { auditLogsRoute } from '../src/routes/admin/audit-logs';
 import { adminSettingsRoute } from '../src/routes/admin/settings';
 import { usersRoute } from '../src/routes/admin/users';
@@ -66,6 +67,18 @@ describe('Ending the sessions of a user', () => {
     await app.close();
     await stopTestContainer(testContext);
   });
+
+  /** Lets the session of a user run out a minute from now. */
+  async function endInAMinute(user: User): Promise<Date> {
+    const expiresAt = new Date(Date.now() + 60_000);
+    await app.prisma.session.updateMany({ where: { userId: user.id.value }, data: { expiresAt } });
+    return expiresAt;
+  }
+
+  async function storedEnd(user: User): Promise<Date | undefined> {
+    const session = await app.prisma.session.findFirst({ where: { userId: user.id.value } });
+    return session?.expiresAt;
+  }
 
   async function createUser(isAdmin: boolean, emailVerified = true): Promise<User> {
     const id = UserId.create(randomUUID());
@@ -299,6 +312,138 @@ describe('Ending the sessions of a user', () => {
     expect(await changeEmail(user)).toBe(200);
 
     expect(await statusOfMe(headers)).toBe(200);
+  });
+
+  describe('what the user still has open', () => {
+    /** Each call for a check: whose, where, and how many sessions they had by then. */
+    let checks: { userId: string; projectId?: string; sessions: number }[];
+
+    beforeEach(() => {
+      checks = [];
+      jest.spyOn(app.stores.collaborativeContentEditor, 'checkAccess').mockImplementation(async (userId, projectId) => {
+        const sessions = await app.prisma.session.count({ where: { userId: userId.value } });
+        checks.push({ userId: userId.value, ...(projectId && { projectId: projectId.value }), sessions });
+        return { success: true, value: undefined };
+      });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    const arrived = async (count: number): Promise<void> => {
+      while (checks.length < count) await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    test.each<[string, number, (user: User, headers: SignedIn) => Promise<number>]>([
+      ['signing out', 1, async (_user, headers) => {
+        const response = await app.inject({ method: 'POST', url: '/auth/logout', headers });
+        return response.statusCode;
+      }],
+      ['resetting the password', 0, resetPassword],
+      ['losing administrator rights', 0, revokeAdmin],
+    ])('%s has it checked everywhere, once the sessions are gone', async (_how, left, end) => {
+      const user = await createUser(true);
+      const headers = await signIn(user);
+      await signIn(user);
+
+      expect(await end(user, headers)).toBe(200);
+
+      await arrived(1);
+      expect(checks.filter(({ userId }) => userId === user.id.value)).toEqual([{ userId: user.id.value, sessions: left }]);
+    });
+
+    test('changing the password has it checked, while the session it was changed from goes on', async () => {
+      const user = await createUser(false);
+      await signIn(user);
+      expect(await changePassword(user)).toBe(200);
+      await arrived(1);
+      expect(checks[0]).toEqual({ userId: user.id.value, sessions: 1 });
+    });
+
+    test('removing the user has it checked', async () => {
+      const admin = await signIn(await createUser(true));
+      const user = await createUser(false);
+      await signIn(user);
+      const removed = await app.inject({ method: 'DELETE', url: `/admin/users/${user.id.value}`, headers: admin });
+      expect(removed.statusCode).toBe(200);
+      await arrived(1);
+      expect(checks).toEqual([{ userId: user.id.value, sessions: 0 }]);
+    });
+
+    test('a new sign-in in the same browser has it checked for who was signed in there, and a first one for nobody', async () => {
+      const first = await createUser(false);
+      const browser = await signIn(first);
+      expect(checks).toEqual([]);
+      await signIn(await createUser(false), PASSWORD, browser);
+      await arrived(1);
+      expect(checks).toEqual([{ userId: first.id.value, sessions: 0 }]);
+    });
+
+    test('a collaboration server that is down changes nothing for the user', async () => {
+      jest.spyOn(app.stores.collaborativeContentEditor, 'checkAccess').mockRejectedValue(new Error('down'));
+      const headers = await signIn(await createUser(false));
+      const response = await app.inject({ method: 'POST', url: '/auth/logout', headers });
+      expect(response.statusCode).toBe(200);
+      expect(await statusOfMe(headers)).toBe(401);
+    });
+  });
+
+  describe('a session and the questions of the collaboration server', () => {
+    let internal: Awaited<ReturnType<typeof createInternalServer>>;
+    const room = `/internal/collab/auth/presence?projectId=${randomUUID()}`;
+
+    beforeAll(async () => {
+      const { prisma, repos, services, config, fileTreeEventBus } = app;
+      internal = await createInternalServer({ prisma, repos, services, config, fileTreeEventBus });
+    });
+
+    afterAll(() => internal.close());
+
+    beforeEach(() => {
+      jest.spyOn(app.repos.projectMember, 'findByCompositeKey').mockImplementation(
+        async (projectId, userId) => new ProjectMember(projectId, userId, Role.create('editor')),
+      );
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    test('a new connection lets the session last longer, as every other request does', async () => {
+      const user = await createUser(false);
+      const headers = await signIn(user);
+      const end = await endInAMinute(user);
+
+      const response = await internal.inject({ method: 'GET', url: room, headers });
+
+      expect(response.json()).toMatchObject({ userId: user.id.value });
+      expect(response.json().sessionMsLeft).toBeGreaterThan(60_000);
+      const longer = await storedEnd(user);
+      expect(longer?.getTime()).toBeGreaterThan(end.getTime());
+    });
+
+    test('a question about one that is open does not, and says how long the session lasts', async () => {
+      const user = await createUser(false);
+      const headers = await signIn(user);
+      const end = await endInAMinute(user);
+
+      const response = await internal.inject({ method: 'GET', url: `${room}&openFor=${user.id.value}`, headers });
+
+      const { sessionMsLeft } = response.json();
+      expect(sessionMsLeft).toBeGreaterThan(0);
+      expect(sessionMsLeft).toBeLessThanOrEqual(60_000);
+      expect(await storedEnd(user)).toEqual(end);
+    });
+
+    test('once the session is over, or is that of somebody else, the answer is still about the person of the connection', async () => {
+      const user = await createUser(false);
+      const url = `${room}&openFor=${user.id.value}`;
+      const headers = await signIn(user);
+      await app.inject({ method: 'POST', url: '/auth/logout', headers });
+      const signedOut = await internal.inject({ method: 'GET', url, headers });
+      const somebodyElse = await internal.inject({ method: 'GET', url, headers: await signIn(await createUser(false)) });
+      for (const response of [signedOut, somebodyElse]) {
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ userId: user.id.value, sessionMsLeft: null });
+      }
+    });
   });
 
   describe('while that user is signing in', () => {

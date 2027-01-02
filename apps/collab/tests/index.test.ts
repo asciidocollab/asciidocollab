@@ -9,6 +9,7 @@ describe('apps/collab graceful shutdown', () => {
   let mockEditServerClose: jest.Mock;
   let mockReleaseIdleJournals: jest.Mock;
   let mockExpirePresence: jest.Mock;
+  let mockCheckConnections: jest.Mock;
   let mockClosePresence: jest.Mock;
   let shutdownFns: Array<() => Promise<void>>;
 
@@ -26,6 +27,7 @@ describe('apps/collab graceful shutdown', () => {
     mockPrisma = { $disconnect: jest.fn().mockResolvedValue(undefined) };
     mockEditServerClose = jest.fn((callback: () => void) => callback());
     mockExpirePresence = jest.fn().mockResolvedValue({ sessions: 0, claims: 0 });
+    mockCheckConnections = jest.fn().mockResolvedValue(0);
     mockClosePresence = jest.fn().mockResolvedValue(undefined);
     mockReleaseIdleJournals = jest.fn().mockResolvedValue({ journals: 0, activity: 0 });
 
@@ -35,6 +37,7 @@ describe('apps/collab graceful shutdown', () => {
         collaborationSessionRepo: mockCollaborationSessionRepo,
         prisma: mockPrisma,
         deletedDocuments: { findDeleted: jest.fn().mockResolvedValue([]), end: jest.fn().mockResolvedValue(0) },
+        openConnections: { checkAll: mockCheckConnections },
         live: { releaseIdleJournals: { execute: mockReleaseIdleJournals }, updatePresence: { expire: mockExpirePresence } },
         agentPresence: { close: mockClosePresence },
         config: {

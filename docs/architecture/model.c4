@@ -363,7 +363,7 @@ model {
         #trust-boundary
         technology 'HTTP, port 4003, mutual TLS'
         summary 'Reads and edits documents through Yjs.'
-        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. Gives the API the texts of many documents that are not the ones it has, without opening a closed one. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity. Disconnects everyone from a deleted project, and from files that were deleted.'
+        description 'Lets the API and the git worker read and edit a document through Yjs instead of behind its back. Gives the API the texts of many documents that are not the ones it has, without opening a closed one. For agents: versioned reads, anchored edits, anchoring and applying suggestions and undoing an accept, the changes since a version, agent presence and activity. Disconnects everyone from a deleted project, and from files that were deleted. Asks the API again what somebody may do in what they have open, when it says that this changed.'
       }
 
       liveDocGateway = module 'yjs-live-document-gateway' {

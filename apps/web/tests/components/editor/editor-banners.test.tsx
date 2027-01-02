@@ -148,6 +148,24 @@ describe('SessionRefusedNotice', () => {
     expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/dashboard');
   });
 
+  test('somebody who is no member any more is told so, can copy the text, and is led back to the projects', () => {
+    render(<SessionRefusedNotice refusal="no-access" operationKind={null} awaitsDecision={false} keepsTyping getText={() => 'typed'} />);
+    expect(shown()).toMatch(/You no longer have access to this project\. Nothing in it can be edited or saved from here any more\. What you typed last was not saved/);
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/dashboard');
+  });
+
+  test.each([
+    ['signed-out', /You are signed out\..*sign in again in another tab, and editing returns by itself/],
+    ['other-user', /Somebody else is signed in in this browser now\..*sign in again in another tab/],
+  ] as const)('%s: says what brings editing back, and that the typing waits for it', (refusal, expected) => {
+    render(<SessionRefusedNotice refusal={refusal} operationKind={null} awaitsDecision={false} keepsTyping getText={() => 'typed'} />);
+    expect(shown()).toMatch(expected);
+    expect(shown()).toMatch(/keep this page open and it is saved then/);
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   test('only a deleted project leads back to the projects', () => {
     render(<SessionRefusedNotice refusal="file-deleted" operationKind={null} awaitsDecision={false} keepsTyping={false} />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();

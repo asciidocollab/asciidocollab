@@ -11,6 +11,7 @@ import { ProjectEditorLayout } from '@/app/(dashboard)/dashboard/projects/[id]/p
 // selection-to-comment, reattach), the prev/next thread walk, and the cross-document jump from the
 // project-wide task list. Collaboration is stubbed so a test decides which document is bound.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));

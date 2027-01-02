@@ -142,8 +142,8 @@ export interface AgentEditMarkedEventDto {
 }
 
 /**
- * Emitted via SSE when someone left the project or was removed from it. It names nobody; a removed
- * member's own stream ends.
+ * Emitted via SSE when someone left the project, was removed from it or got another role. It names nobody; a
+ * removed member's own stream ends.
  */
 export interface MembersChangedEventDto {
   /** Discriminator identifying this as a change to the project's members. */

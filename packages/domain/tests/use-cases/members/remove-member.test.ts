@@ -1,3 +1,4 @@
+import { InMemoryCollaborativeAccessChecker } from '../../ports/storage/in-memory-collaborative-access-checker';
 import { InMemoryProjectEventPublisher } from '../../ports/events/in-memory-project-event-publisher';
 import { agentRevocationWorld } from '../../services/agent-revocation-world';
 import { RemoveMemberUseCase } from '../../../src/use-cases/members/remove-member';
@@ -28,15 +29,17 @@ describe('RemoveMemberUseCase', () => {
   const projectId = ProjectId.create('660e8400-e29b-41d4-a716-446655440001');
   const otherProjectId = ProjectId.create('660e8400-e29b-41d4-a716-446655440002');
   let events: InMemoryProjectEventPublisher;
+  let access: InMemoryCollaborativeAccessChecker;
   let agents: Awaited<ReturnType<typeof agentRevocationWorld>>;
 
   beforeEach(async () => {
     agents = await agentRevocationWorld();
     events = new InMemoryProjectEventPublisher();
+    access = new InMemoryCollaborativeAccessChecker();
     projectRepo = new InMemoryProjectRepository();
     projectMemberRepo = new InMemoryProjectMemberRepository();
     auditLogRepo = new InMemoryAuditLogRepository();
-    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events);
+    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events, access);
 
     const project = new Project(
       projectId, ProjectName.create('Test Project'), null, [], null,
@@ -199,7 +202,7 @@ describe('RemoveMemberUseCase', () => {
 
   test('removes the member, announces and audits it, and logs, when the second pass over their agents fails', async () => {
     const warnings: string[] = [];
-    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events, { warn: (message) => warnings.push(message) });
+    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events, access, { warn: (message) => warnings.push(message) });
     const markProjectRemoved = agents.grants.markProjectRemoved.bind(agents.grants);
     let passes = 0;
     agents.grants.markProjectRemoved = async (...arguments_) => {
@@ -285,9 +288,31 @@ describe('RemoveMemberUseCase', () => {
   test('a failed audit write does NOT fail the operation and is logged', async () => {
     const throwingAudit = { save: jest.fn().mockRejectedValue(new Error('audit db down')) } as never;
     const logger = { warn: jest.fn() };
-    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, throwingAudit, agents.endAgentGrant, events, logger);
+    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, throwingAudit, agents.endAgentGrant, events, access, logger);
     const result = await useCase.execute(ownerId, projectId, editorId);
     expect(result.success).toBe(true);
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  test('has the access to what the member has open checked once the membership is gone, and only when it is', async () => {
+    let membershipWhenChecked: ProjectMember | null | undefined;
+    access = new InMemoryCollaborativeAccessChecker(async () => {
+      membershipWhenChecked = await projectMemberRepo.findByCompositeKey(projectId, editorId);
+      return { success: true, value: undefined };
+    });
+    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events, access);
+
+    await useCase.execute(editorId, projectId, viewerId);
+    expect(access.checked).toEqual([]);
+
+    await useCase.execute(ownerId, projectId, editorId);
+    expect(access.checked).toEqual([{ userId: editorId.value, projectId: projectId.value }]);
+    expect(membershipWhenChecked).toBeNull();
+  });
+
+  test('a collaboration server that does not answer does not hold up the removal', async () => {
+    access = new InMemoryCollaborativeAccessChecker(() => new Promise(() => {}));
+    useCase = new RemoveMemberUseCase(projectRepo, projectMemberRepo, auditLogRepo, agents.endAgentGrant, events, access);
+    expect(await useCase.execute(ownerId, projectId, editorId)).toEqual({ success: true, value: undefined });
   });
 });

@@ -185,6 +185,8 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
       request.server.repos.project,
       request.server.repos.projectMember,
       request.server.repos.auditLog,
+      request.server.projectEvents,
+      request.server.stores.collaborativeContentEditor,
       requestLogger(request),
     );
 
@@ -228,6 +230,7 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
       request.server.repos.auditLog,
       request.server.agent.endAgentGrant,
       request.server.projectEvents,
+      request.server.stores.collaborativeContentEditor,
       requestLogger(request),
     );
 

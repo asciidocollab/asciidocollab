@@ -1,15 +1,13 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { useCollabDocument, type ConnectionState, type SessionRefusal } from '@/hooks/use-collab-document';
+import { useEffect, useState } from 'react';
+import { useCollabDocument, type ConnectionState, type EndedProject, type SessionRefusal } from '@/hooks/use-collab-document';
 import { useUnsentState } from '@/hooks/use-unsent-text';
 import { useProjectPresence } from '@/hooks/use-project-presence';
 import { useReplacedDocument } from '@/hooks/use-replaced-document';
 import { useCurrentUser } from '@/contexts/current-user-context';
 import { getDocumentContent } from '@/lib/api/file-content';
 import { MISSING_TEXT } from '@/components/editor/session-refused-notice';
-import { isDeletion } from '@/lib/collab/deleted-project';
-import { getCollabDocumentInfo } from '@/lib/api/collab';
-import type { CollabAuthRole } from '@asciidocollab/shared';
+import { isProjectEnd, isSessionEnd, type ProjectEnd } from '@/lib/collab/session-end';
 import type { SelectedFile, SelectedFileCollab, FileContentState } from '@/hooks/use-file-selection';
 import type { CollabBinding } from '@/components/editor/asciidoc-editor';
 
@@ -43,11 +41,13 @@ interface ManagedCollab {
   editorCanEdit: boolean;
   /** Content to render instead of contentState.content (read-only, while there is no session). */
   editorContentOverride: string | null | undefined;
-  /** Whether the project was deleted while it was open: nothing in it can be edited or saved any more. */
-  projectDeleted: boolean;
+  /** Why the project ended for this person while it was open, or null. Nothing in it can be edited or saved then. */
+  projectEnd: ProjectEnd | null;
+  /** What the server lets this person do in the open file, or null until it has said so. */
+  sessionMayWrite: boolean | null;
   /** Collaboration connection state for the editor's status banner, or undefined for a file without a document. */
   editorConnectionState: ConnectionState | undefined;
-  /** Why the server turned the editing session away, or null when it did not or the project is gone. */
+  /** Why the server turned the editing session away, or null when it did not or the project ended. */
   editorRefusal: SessionRefusal | null;
   /** True when there is no session and the document has typing the server has not received. */
   editorKeepsTyping: boolean;
@@ -56,9 +56,6 @@ interface ManagedCollab {
   /** True while neither the synced document nor the saved text is there to be shown. */
   editorPending: boolean;
 }
-
-/** The states a session that had synced can fall into; its user's role is checked again afterwards. */
-const SESSION_LOST_STATES: ReadonlySet<ConnectionState> = new Set(['reconnecting', 'offline', 'refused']);
 
 /** How long to wait before the saved text is read again after a failed attempt. */
 const CONTENT_RETRY_MS = 5000;
@@ -71,7 +68,7 @@ function loadFailure(isGone: boolean, refusal: SessionRefusal | null): string {
 }
 
 /**
- * Collaboration orchestration for the open file: the Yjs binding, mid-session role enforcement
+ * Collaboration orchestration for the open file: the Yjs binding, the role the server gave its session,
  * the read-only fallback while there is no session, project-wide presence (feature 024), and the
  * editor props derived from the resulting collaboration mode (research D6 / EditorMode).
  */
@@ -89,7 +86,7 @@ export function useManagedCollab({
   // on the collab path (a backing collaborative document); otherwise this hook stays inert.
   const currentUser = useCurrentUser();
   const collabInfo = contentState.collab;
-  const { doc, awareness, connectionState, refusal, hasSynced, deletedProjectId: sessionDeletedProjectId } = useCollabDocument({
+  const { doc, awareness, connectionState, refusal, hasSynced, readOnly, endedProject: endedBySession } = useCollabDocument({
     projectId,
     yjsStateId: collabInfo?.yjsStateId ?? '',
     enabled: collabInfo != null,
@@ -108,19 +105,19 @@ export function useManagedCollab({
 
   // Heard from the open file's session or from the presence room, which is joined with no file open too.
   // It is remembered here, because opening another file replaces the session that knew.
-  const [deletedProjectId, setDeletedProjectId] = useState<string | null>(null);
+  const [endedProject, setEndedProject] = useState<EndedProject | null>(null);
   useEffect(() => {
-    if (sessionDeletedProjectId !== null) setDeletedProjectId(sessionDeletedProjectId);
-  }, [sessionDeletedProjectId]);
-  const projectDeleted = deletedProjectId === projectId || sessionDeletedProjectId === projectId;
-  const isGone = projectDeleted || isDeletion(refusal);
+    if (endedBySession !== null) setEndedProject(endedBySession);
+  }, [endedBySession]);
+  const projectEnd = [endedProject, endedBySession].find((ended) => ended?.projectId === projectId)?.end ?? null;
+  const isGone = projectEnd !== null || isSessionEnd(refusal);
 
   // Feature 024: project-wide open-file presence for the file tree. Joins a lightweight presence
   // room to publish which file this user has open and observe which files others have open.
   const presenceByFile = useProjectPresence({
     projectId,
-    enabled: !projectDeleted,
-    onProjectDeleted: () => setDeletedProjectId(projectId),
+    enabled: projectEnd === null,
+    onProjectEnd: (end) => setEndedProject({ projectId, end }),
     user: { userId: currentUser.userId, name: currentUser.displayName, avatarKey: currentUser.avatarKey },
     // "Open" means a collaborative document is open in the editor — gate on collabInfo so a selected
     // folder (or a legacy/non-collab file) is never advertised as the viewer's open file.
@@ -128,27 +125,9 @@ export function useManagedCollab({
     cursorLine,
   });
 
-  // Mid-session role enforcement (edge case "permission change mid-session"): the role
-  // is re-checked on reconnect, so a user demoted to viewer flips to read-only without a reload.
-  const [liveRole, setLiveRole] = useState<CollabAuthRole | null>(null);
-  useEffect(() => {
-    setLiveRole(collabInfo?.role ?? null);
-  }, [collabInfo?.yjsStateId, collabInfo?.role]);
-  const previousConnectionReference = useRef<ConnectionState>(connectionState);
-  useEffect(() => {
-    const previous = previousConnectionReference.current;
-    previousConnectionReference.current = connectionState;
-    if (collabInfo && selectedFile && SESSION_LOST_STATES.has(previous) && connectionState === 'synced') {
-      getCollabDocumentInfo(projectId, selectedFile.nodeId)
-        .then((info) => { if (info) setLiveRole(info.role); })
-        .catch(() => { /* keep the current role; the server still rejects observer writes */ });
-    }
-  }, [connectionState, collabInfo, selectedFile?.nodeId, projectId]);
-  const effectiveRole: CollabAuthRole = liveRole ?? collabInfo?.role ?? 'editor';
-
   const collabBinding: CollabBinding | null =
     collabInfo && doc && awareness
-      ? { doc, awareness, connectionState, role: effectiveRole, yjsStateId: collabInfo.yjsStateId, documentId: collabInfo.documentId }
+      ? { doc, awareness, connectionState, role: readOnly ? 'observer' : 'editor', yjsStateId: collabInfo.yjsStateId, documentId: collabInfo.documentId }
       : null;
   // Not open for editing: the server cannot be reached, or it turned the session away.
   const noSession = collabInfo != null && (connectionState === 'offline' || connectionState === 'refused');
@@ -200,10 +179,10 @@ export function useManagedCollab({
   // Editor props derived from the collaboration mode (research D6 / EditorMode).
   const editorCollab = documentReady ? collabBinding : null;
   // Typing is saved through the shared document alone, so an editor without one never takes any.
-  const editorCanEdit = collabInfo != null && !noSession && !projectDeleted && canEdit;
+  const editorCanEdit = collabInfo != null && !noSession && projectEnd === null && canEdit;
   const editorContentOverride = showsSavedText ? savedText : undefined;
-  // Presence can hear of the deletion before the editing session does.
-  const sessionState = projectDeleted ? 'refused' : connectionState;
+  // Presence can hear of the end before the editing session does.
+  const sessionState = projectEnd === null ? connectionState : 'refused';
   const editorConnectionState = collabInfo ? sessionState : undefined;
   const editorContentError = savedTextMissing && savedTextFailed ? loadFailure(isGone, refusal) : null;
   const editorPending =
@@ -216,9 +195,10 @@ export function useManagedCollab({
     editorCanEdit,
     editorContentOverride,
     editorConnectionState,
-    projectDeleted,
-    // The page says that a project was deleted, never the editor's own banner.
-    editorRefusal: collabInfo && !projectDeleted && refusal !== 'project-deleted' ? refusal : null,
+    projectEnd,
+    sessionMayWrite: collabInfo && connectionState === 'synced' ? !readOnly : null,
+    // The page says that a whole project ended, never the editor's own banner.
+    editorRefusal: collabInfo && projectEnd === null && !isProjectEnd(refusal) ? refusal : null,
     editorKeepsTyping: keepsTyping,
     editorContentError,
     editorPending,

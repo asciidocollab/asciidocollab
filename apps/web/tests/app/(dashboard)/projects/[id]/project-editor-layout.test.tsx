@@ -6,6 +6,7 @@ import type { ActiveProjectAgentDto } from '@asciidocollab/shared';
 import type { FileTreeEventDto } from '@asciidocollab/shared';
 import type { FileTreeNode } from '@/components/file-tree/types';
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com', avatarKey: null }),
 }));

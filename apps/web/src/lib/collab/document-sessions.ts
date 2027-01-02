@@ -1,7 +1,7 @@
 import type * as Y from 'yjs';
 import { collabRoomName } from '@/lib/editor-config';
-import { isDeletion } from '@/lib/collab/deleted-project';
-import { DocumentSession, type DocumentSessionOptions, type SessionFile } from '@/lib/collab/document-session';
+import { isSessionEnd } from '@/lib/collab/session-end';
+import { DocumentSession, type DocumentSessionOptions, type SessionFile, type SessionRefusal } from '@/lib/collab/document-session';
 
 /*
  * Every open document session of this page. One document has at most one, so an edit can never end up in
@@ -13,14 +13,17 @@ import { DocumentSession, type DocumentSessionOptions, type SessionFile } from '
 /** How far unsent text has got: on its way to the server, or held up until it can be sent. */
 export type UnsentState = 'sending' | 'waiting';
 
+/** Why a text can never be sent: its file is gone, or not for this person any more. */
+type EndedState = 'deleted' | 'no-access';
+
 /** Typed text that is not in any open editor and that the server does not have. */
 export interface HeldText {
   /** Identifies the entry to {@link discardHeldText} and {@link readHeldText}. */
   readonly id: string;
   /** The file it was typed in. */
   readonly fileName: string;
-  /** `waiting` gets through by itself, `blocked` needs the server to change its mind, `deleted` never does. */
-  readonly state: 'waiting' | 'blocked' | 'deleted';
+  /** `waiting` gets through by itself, `blocked` needs the server to change its mind, `deleted` and `no-access` never do. */
+  readonly state: 'waiting' | 'blocked' | EndedState;
 }
 
 interface Entry {
@@ -30,12 +33,15 @@ interface Entry {
   abandoned: boolean;
 }
 
+/** The refusals that do not end by themselves. */
+const BLOCKING: ReadonlySet<SessionRefusal | null> = new Set<SessionRefusal>(['not-accepted', 'text-missing', 'signed-out', 'other-user']);
+
 const NOTHING_HELD: readonly HeldText[] = [];
 
 const entries = new Map<string, Entry>();
 const entriesByDocument = new WeakMap<Y.Doc, Entry>();
-/** Text of deleted files. Nothing is connected for it any more; it is only there to be copied. */
-const undeliverable = new Map<string, { fileName: string; text: string }>();
+/** Text of files that were deleted or are closed to this person. Nothing is connected for it any more; it is only there to be copied. */
+const undeliverable = new Map<string, { fileName: string; text: string; state: EndedState }>();
 const listeners = new Set<() => void>();
 let heldTexts: readonly HeldText[] = NOTHING_HELD;
 let nextUndeliverableId = 1;
@@ -45,12 +51,12 @@ function askBeforeLeaving(event: Event): void {
 }
 
 function listHeldTexts(): HeldText[] {
-  const held: HeldText[] = [...undeliverable].map(([id, { fileName }]) => ({ id, fileName, state: 'deleted' }));
+  const held: HeldText[] = [...undeliverable].map(([id, { fileName, state }]) => ({ id, fileName, state }));
   for (const [id, { session, users }] of entries) {
     // Connected and accepted, it is on its way: not worth mentioning after every quick file switch.
-    const onItsWay = session.view.connectionState === 'synced' && !session.readOnly;
+    const onItsWay = session.view.connectionState === 'synced' && !session.view.readOnly;
     if (users > 0 || onItsWay) continue;
-    const blocked = session.readOnly || session.view.refusal === 'not-accepted' || session.view.refusal === 'text-missing';
+    const blocked = session.view.readOnly || BLOCKING.has(session.view.refusal);
     held.push({ id, fileName: session.options.file?.name ?? 'a file', state: blocked ? 'blocked' : 'waiting' });
   }
   return held;
@@ -60,12 +66,15 @@ function update(): void {
   for (const [room, entry] of entries) {
     const { session } = entry;
     if (entry.users > 0) continue;
-    const gone = isDeletion(session.view.refusal);
-    if (session.unsent && !entry.abandoned && !gone) continue;
-    if (session.unsent && !entry.abandoned) {
-      undeliverable.set(`deleted-${nextUndeliverableId}`, {
+    const { refusal } = session.view;
+    const end = isSessionEnd(refusal) ? refusal : null;
+    const isKept = session.unsent && !entry.abandoned;
+    if (isKept && end === null) continue;
+    if (isKept) {
+      undeliverable.set(`ended-${nextUndeliverableId}`, {
         fileName: session.options.file?.name ?? 'a file',
         text: session.text(),
+        state: end === 'no-access' ? 'no-access' : 'deleted',
       });
       nextUndeliverableId += 1;
     }
@@ -175,18 +184,18 @@ export function subscribeToSessions(listener: () => void): () => void {
 export function unsentStateOf(sharedDocument: Y.Doc | null | undefined): UnsentState | null {
   const session = sharedDocument ? entriesByDocument.get(sharedDocument)?.session : undefined;
   if (!session?.unsent) return null;
-  return session.view.connectionState === 'synced' && !session.readOnly ? 'sending' : 'waiting';
+  return session.view.connectionState === 'synced' && !session.view.readOnly ? 'sending' : 'waiting';
 }
 
 /**
  * Whether the server still keeps the text of an open document.
  *
  * @param sharedDocument - The document of an open editor.
- * @returns False when its file or project was deleted, or its text is missing there; true also without a session.
+ * @returns False when its file or project was deleted or is closed to this person, or its text is missing there; true also without a session.
  */
 export function isKeptByServer(sharedDocument: Y.Doc | null | undefined): boolean {
   const refusal = (sharedDocument && entriesByDocument.get(sharedDocument)?.session.view.refusal) ?? null;
-  return refusal !== 'text-missing' && !isDeletion(refusal);
+  return refusal !== 'text-missing' && !isSessionEnd(refusal);
 }
 
 /**

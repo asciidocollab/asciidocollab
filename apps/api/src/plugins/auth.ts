@@ -31,7 +31,16 @@ function settleSessionCookie(reply: FastifyReply, isStored: boolean): void {
   for (const cookie of kept) reply.header('set-cookie', cookie);
 }
 
-async function authPlugin(app: FastifyInstance): Promise<void> {
+/** How the sessions of a server are kept. */
+export interface AuthPluginOptions {
+  /**
+   * Whether each request lets its session last longer; the configuration decides when left out. A server whose
+   * requests do not all come from somebody using the app sets it to false, and its routes save the session.
+   */
+  rolling?: boolean;
+}
+
+async function authPlugin(app: FastifyInstance, { rolling }: AuthPluginOptions): Promise<void> {
   await app.register(fastifyCookie);
 
   const store = app.services?.prismaSessionStore;
@@ -54,7 +63,7 @@ async function authPlugin(app: FastifyInstance): Promise<void> {
       sameSite: isValidSameSite(app.config.auth.session.cookie.sameSite),
     },
     saveUninitialized: app.config.auth.session.cookie.saveUninitialized,
-    rolling: app.config.auth.session.cookie.rolling,
+    rolling: rolling ?? app.config.auth.session.cookie.rolling,
   });
 
   if (store) {

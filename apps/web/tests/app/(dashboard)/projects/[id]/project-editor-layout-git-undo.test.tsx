@@ -11,6 +11,7 @@ import { ApiError } from '@/lib/api/transport';
 // hooks below CAPTURE the `onSucceeded` callback `use-project-git.ts` wraps, so a test can fire it
 // directly rather than driving the real hook's operation polling.
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('@/contexts/current-user-context', () => ({
   useCurrentUser: () => ({ userId: 'u-test', displayName: 'Test User', email: 't@example.com' }),
 }));

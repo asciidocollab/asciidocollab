@@ -84,6 +84,13 @@ export class DeletedProjectsExtension implements Extension, ProjectRooms {
   }
 }
 
-function isRoomOf({ name }: Pick<Document, 'name'>, projectId: string): boolean {
-  return name === presenceRoomName(projectId) || name.startsWith(`${projectId}/`);
+/**
+ * Tells whether a room belongs to a project: its presence room or one of its documents.
+ *
+ * @param room - Anything that carries the room's name.
+ * @param projectId - An open document, or as much of one as is known before it is open.
+ * @returns True when it does.
+ */
+export function isRoomOf(room: Pick<Document, 'name'>, projectId: string): boolean {
+  return room.name === presenceRoomName(projectId) || room.name.startsWith(`${projectId}/`);
 }

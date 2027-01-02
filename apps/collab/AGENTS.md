@@ -100,6 +100,16 @@ neither a state nor a file (`text_missing`), and the page asks again. There is n
 that the text never comes back. A connection refused
 because its document is gone is logged at info.
 
+**Access that changes while something is open:** once it is stored, the API calls `POST /internal/collab/check-access`
+with the person, and the project when only their membership changed; without one, sign-ins of theirs ended.
+`extensions/open-connections.ts` asks the same auth routes again, with `openFor`, and closes each connection whose
+answer is another one (`access_changed`). The browser then connects anew, so there is one place that decides. A round
+once a minute asks about every open connection, for a call that did not arrive; it stops at the first answer the API does
+not give. `sessionMsLeft` is null in an answer when the sign-in is over. The round closes such a connection only when the
+sign-in had time left at the answer before: one that ran out leaves the document open. To ask never renews a session. Somebody who joins
+while a call comes in is asked about once more. The page names its person in the address (`?user=`), so text typed by one
+is never sent as somebody else after a sign-in in another tab (`other_user`).
+
 **A change that is allowed at one path only**, such as an agent's edit, goes through
 `LiveDocumentGateway.transactAt`: it holds the file's row while the change is made, and makes none when the file is
 elsewhere. Load the room before the row is held, because loading queries the database. What fails before the change began

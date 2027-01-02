@@ -23,7 +23,7 @@ import {
   MagicByteMediaTypeSniffer,
   StrictSvgValidator,
 } from '@asciidocollab/infrastructure';
-import type { EmailSender, UploadContentChecks } from '@asciidocollab/domain';
+import type { EmailSender, UploadContentChecks, UserId } from '@asciidocollab/domain';
 import type { getConfig } from '../config';
 import { GitCredentialRenewal } from '../lib/git-credential-renewal';
 import { withFrontendUrl } from '../lib/mail-template';
@@ -37,6 +37,12 @@ export interface CreateServicesInput {
   prisma: PrismaClient | undefined;
   /** Absolute path to the common-password list file. */
   commonPasswordsPath: string;
+  /**
+   * Told once a session of somebody was ended.
+   *
+   * @param userId - Whose session it was.
+   */
+  onSessionsEnded?: (userId: UserId) => void;
 }
 
 /**
@@ -47,7 +53,7 @@ export interface CreateServicesInput {
  * @returns The services container decorated onto the Fastify instance.
  */
 export function createServices(input: CreateServicesInput): AppContainer['services'] {
-  const { appConfig, prisma, commonPasswordsPath } = input;
+  const { appConfig, prisma, commonPasswordsPath, onSessionsEnded } = input;
 
   const passwordHasher = new Argon2PasswordHasher({
     memoryCost: appConfig.auth.password.hashMemory,
@@ -92,7 +98,7 @@ export function createServices(input: CreateServicesInput): AppContainer['servic
   });
 
   const prismaSessionStore = prisma
-    ? new PrismaSessionStore(prisma, sessionEncryption)
+    ? new PrismaSessionStore(prisma, sessionEncryption, onSessionsEnded)
     : undefined;
 
   // A dedicated encryption instance, keyed with the dedicated git.credentialEncryptionKey

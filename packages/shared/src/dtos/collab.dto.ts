@@ -1,8 +1,17 @@
 /** Role assigned to a WebSocket connection by the collaboration auth endpoint. */
 export type CollabAuthRole = 'editor' | 'observer';
 
+/** What both auth endpoints say about the browser behind a connection. */
+interface CollabSessionAnswer {
+  /**
+   * How long the browser stays signed in without a further request, in milliseconds; null when it is not signed in as
+   * this user any more. That is only answered about a connection that is open already, as nobody else gets one.
+   */
+  sessionMsLeft: number | null;
+}
+
 /** Response body returned by GET /internal/collab/auth/document (a document room connection). */
-export interface CollabDocumentAuthResponse {
+export interface CollabDocumentAuthResponse extends CollabSessionAnswer {
   /** The role assigned to the connecting user for this document. */
   role: CollabAuthRole;
   /** The authenticated user's id — used by the collab server for per-user connection limits and audit. */
@@ -13,7 +22,7 @@ export interface CollabDocumentAuthResponse {
  * Response body returned by GET /internal/collab/auth/presence (a project presence-room connection).
  * Presence is read-only awareness, so there is no collaboration role — only the authenticated user.
  */
-export interface CollabPresenceAuthResponse {
+export interface CollabPresenceAuthResponse extends CollabSessionAnswer {
   /** The authenticated user's id — used by the collab server for awareness identity and audit. */
   userId: string;
 }

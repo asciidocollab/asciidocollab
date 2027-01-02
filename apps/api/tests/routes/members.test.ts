@@ -55,6 +55,8 @@ function buildTestServer(rateLimitMax = 100) {
   });
   decorateApp(app, 'config', { auth: { emailVerification: { required: true } }, project: { memberAdd: { rateLimitMax, rateLimitWindow: 60_000 } } });
   decorateApp(app, 'agent', { endAgentGrant: { removeMember: jest.fn().mockResolvedValue([]) } });
+  decorateApp(app, 'projectEvents', { publish: jest.fn() });
+  decorateApp(app, 'stores', { collaborativeContentEditor: { checkAccess: jest.fn(async () => ({ success: true, value: undefined })) } });
   app.register(memberRoutes);
   return app;
 }

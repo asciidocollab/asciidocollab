@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { presenceRoomName, type AgentAwarenessUser, type PresenceAwarenessState } from '@asciidocollab/shared';
-import { COLLAB_URL } from '@/lib/editor-config';
+import { collabUrlFor } from '@/lib/editor-config';
+import { connectAnew } from '@/lib/collab/connect-anew';
 import { buildAwarenessUser, type AwarenessUser, type AwarenessUserIdentity } from '@/lib/collab/awareness-user';
 import type { ParticipantPresence } from '@/hooks/use-collab-presence';
-import { deletionThatEnded, isProjectDeleted } from '@/lib/collab/deleted-project';
+import { endOf, findProjectEnd, isAccessChange, isProjectEnd, type ProjectEnd } from '@/lib/collab/session-end';
 import {
   keepOwnAwarenessId, type AwarenessChanges, type AwarenessIdEvent, type AwarenessIdEvents, type MovableAwareness,
 } from '@/lib/collab/own-awareness-id';
@@ -80,15 +81,22 @@ export interface PresenceProvider extends AwarenessIdEvents {
    * @returns Anything; ignored.
    */
   off(event: PresenceEvent, handler: (payload?: unknown) => void): unknown;
+  /** Asks the server for the room again, over a new connection. */
+  askAgain(): void;
   /** Closes the connection and releases resources. */
   destroy(): void;
 }
 
+/** How long to wait before a room that was refused is asked for again. */
+const ASK_AGAIN_MS = 15_000;
+
 /** Factory that builds a presence-room provider; injectable for tests. */
 export type CreatePresenceProvider = (arguments_: { url: string; name: string; document: Y.Doc }) => PresenceProvider;
 
-const defaultCreatePresenceProvider: CreatePresenceProvider = ({ url, name, document }) =>
-  new HocuspocusProvider({ url, name, document });
+const defaultCreatePresenceProvider: CreatePresenceProvider = ({ url, name, document }) => {
+  const provider = new HocuspocusProvider({ url, name, document });
+  return Object.assign(provider, { askAgain: () => connectAnew(provider) });
+};
 
 /** Inputs to {@link useProjectPresence}. */
 export interface UseProjectPresenceOptions {
@@ -106,8 +114,12 @@ export interface UseProjectPresenceOptions {
    * Absent or null ⇒ no cursor-line entry published.
    */
   cursorLine?: number | null;
-  /** Called when the project turns out to be deleted; the caller then sets `enabled` to false. */
-  onProjectDeleted?: () => void;
+  /**
+   * Called when the project turns out to be over for this person; the caller then sets `enabled` to false.
+   *
+   * @param end - Why.
+   */
+  onProjectEnd?: (end: ProjectEnd) => void;
   /** Overrides the provider factory in tests. */
   createProvider?: CreatePresenceProvider;
 }
@@ -179,7 +191,7 @@ function byFileEqual(a: Map<string, ParticipantPresence[]>, b: Map<string, Parti
  * content.
  */
 export function useProjectPresence(options: UseProjectPresenceOptions): ReadonlyMap<string, ParticipantPresence[]> {
-  const { projectId, enabled, user, openFileNodeId, cursorLine, onProjectDeleted, createProvider } = options;
+  const { projectId, enabled, user, openFileNodeId, cursorLine, onProjectEnd, createProvider } = options;
   const userId = user?.userId;
   const name = user?.name;
   const avatarKey = user?.avatarKey ?? null;
@@ -188,8 +200,8 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
   // Updated every render (mirrors use-collab-document) so a factory swapped after mount is honoured.
   const createProviderReference = useRef<CreatePresenceProvider>(defaultCreatePresenceProvider);
   createProviderReference.current = createProvider ?? defaultCreatePresenceProvider;
-  const onProjectDeletedReference = useRef(onProjectDeleted);
-  onProjectDeletedReference.current = onProjectDeleted;
+  const onProjectEndReference = useRef(onProjectEnd);
+  onProjectEndReference.current = onProjectEnd;
   const awarenessReference = useRef<PresenceAwareness | null>(null);
   // The latest open file, read by the connect effect so a reconnect republishes it without waiting
   // for the next file switch.
@@ -204,7 +216,7 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
       return;
     }
     const document = new Y.Doc();
-    const provider = createProviderReference.current({ url: COLLAB_URL, name: presenceRoomName(projectId), document });
+    const provider = createProviderReference.current({ url: collabUrlFor(userId), name: presenceRoomName(projectId), document });
     const awareness = provider.awareness;
     awarenessReference.current = awareness;
     if (!awareness) {
@@ -228,19 +240,25 @@ export function useProjectPresence(options: UseProjectPresenceOptions): Readonly
     awareness.on('change', update);
     const stopKeepingId = keepOwnAwarenessId(document, awareness, provider);
     let hasLeft = false;
+    let askAgainTimer: ReturnType<typeof setTimeout> | undefined;
     const handleClose = (payload?: unknown): void => {
-      if (deletionThatEnded(payload) === 'project-deleted') onProjectDeletedReference.current?.();
+      const end = endOf(payload);
+      if (isProjectEnd(end)) onProjectEndReference.current?.(end);
+      else if (isAccessChange(payload)) provider.askAgain();
     };
-    // Somebody who was offline during the deletion is only refused when they are back.
+    // The server does not say why, and somebody who was offline when the project ended for them was not told.
     const handleRefused = (): void => {
-      void isProjectDeleted(projectId).then((isDeleted) => {
-        if (isDeleted && !hasLeft) onProjectDeletedReference.current?.();
+      clearTimeout(askAgainTimer);
+      askAgainTimer = setTimeout(() => provider.askAgain(), ASK_AGAIN_MS);
+      void findProjectEnd(projectId).then((end) => {
+        if (end !== null && !hasLeft) onProjectEndReference.current?.(end);
       });
     };
     provider.on('close', handleClose);
     provider.on('authenticationFailed', handleRefused);
     return () => {
       hasLeft = true;
+      clearTimeout(askAgainTimer);
       provider.off('close', handleClose);
       provider.off('authenticationFailed', handleRefused);
       stopKeepingId();

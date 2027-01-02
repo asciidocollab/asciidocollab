@@ -11,6 +11,22 @@ const DOC_ID = '550e8400-e29b-41d4-a716-446655440004';
 const DOCUMENT_URL = `/internal/collab/auth/document?projectId=${PROJECT_ID}&yjsStateId=${YJS_STATE_ID}`;
 const PRESENCE_URL = `/internal/collab/auth/presence?projectId=${PROJECT_ID}`;
 
+/** How long the session of the tests lasts, in milliseconds. */
+const MAX_AGE = 300_000;
+
+/** The session of a request of the browser where the user is signed in. */
+function signedInSession(emailVerified = true) {
+  return { userId: USER_ID, emailVerified, cookie: { maxAge: MAX_AGE }, save: jest.fn(async () => {}) };
+}
+
+/** A signed-in session as the store hands it over: it runs out in a minute if nobody uses it. */
+const loadedSession = (userId: string) => ({ ...signedInSession(), userId, storedUntil: Date.now() + 60_000 });
+
+/** The settings the routes read. */
+const configWith = (required: boolean, rolling = true) => ({
+  auth: { emailVerification: { required }, session: { cookie: { rolling } } },
+});
+
 const mockDocument = {
   id: { value: DOC_ID },
   fileNodeId: { value: FILE_NODE_ID },
@@ -27,12 +43,15 @@ function buildTestServer(options: {
   activeGitOperation?: { kind: string } | null;
   emailVerified?: boolean;
   verificationRequired?: boolean;
+  rolling?: boolean;
+  session?: object;
 } = {}) {
-  const { authenticated = true, memberRole = 'editor', fileNodeProjectId = PROJECT_ID, emailVerified = true, verificationRequired = true } = options;
+  const { authenticated = true, memberRole = 'editor', fileNodeProjectId = PROJECT_ID, emailVerified = true, verificationRequired = true, rolling = true } = options;
+  const session = options.session ?? (authenticated ? signedInSession(emailVerified) : {});
   const app = Fastify();
 
   app.addHook('preHandler', async (request) => {
-    Object.assign(request, { session: authenticated ? { userId: USER_ID, emailVerified } : {} });
+    Object.assign(request, { session });
   });
 
   const member = memberRole === null ? null : { role: { value: memberRole } };
@@ -50,7 +69,7 @@ function buildTestServer(options: {
     },
   });
 
-  decorateApp(app, 'config', { auth: { emailVerification: { required: verificationRequired } } });
+  decorateApp(app, 'config', configWith(verificationRequired, rolling));
 
   app.register(collabAuthRoute);
   return app;
@@ -73,12 +92,87 @@ describe.each([['document', DOCUMENT_URL], ['presence', PRESENCE_URL]])('a %s ro
   });
 });
 
+describe.each([['document', DOCUMENT_URL], ['presence', PRESENCE_URL]])('a %s room and the session', (_room, url) => {
+  const openUrl = `${url}&openFor=${USER_ID}`;
+
+  test('a new connection uses the session, so it lasts longer', async () => {
+    const session = loadedSession(USER_ID);
+    const app = buildTestServer({ session });
+    const response = await app.inject({ method: 'GET', url });
+    expect(session.save).toHaveBeenCalledTimes(1);
+    expect(response.json().sessionMsLeft).toBe(MAX_AGE);
+    await app.close();
+  });
+
+  test('a new connection leaves a session alone that lasts a fixed time', async () => {
+    const session = loadedSession(USER_ID);
+    const app = buildTestServer({ session, rolling: false });
+    const response = await app.inject({ method: 'GET', url });
+    expect(session.save).not.toHaveBeenCalled();
+    expect(response.json().sessionMsLeft).toBeLessThanOrEqual(60_000);
+    expect(response.json().sessionMsLeft).toBeGreaterThan(0);
+    await app.close();
+  });
+
+  test('a session without an end of its own has no time left to count on', async () => {
+    const app = buildTestServer({ session: { ...signedInSession(), cookie: {} } });
+    for (const asked of [url, openUrl]) {
+      const response = await app.inject({ method: 'GET', url: asked });
+      expect(response.json().sessionMsLeft).toBe(0);
+    }
+    await app.close();
+  });
+
+  test('a question about an open connection does not use the session, and says how long it lasts', async () => {
+    const session = loadedSession(USER_ID);
+    const app = buildTestServer({ session });
+    const response = await app.inject({ method: 'GET', url: openUrl });
+    expect(response.statusCode).toBe(200);
+    expect(session.save).not.toHaveBeenCalled();
+    expect(response.json().sessionMsLeft).toBeLessThanOrEqual(60_000);
+    expect(response.json().sessionMsLeft).toBeGreaterThan(0);
+    await app.close();
+  });
+
+  test.each([
+    ['nobody is signed in any more', {}],
+    ['somebody else is signed in', loadedSession('550e8400-e29b-41d4-a716-446655440077')],
+  ])('an open connection while %s: still about its own person, with no session', async (_who, session) => {
+    const app = buildTestServer({ session });
+    const response = await app.inject({ method: 'GET', url: openUrl });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ userId: USER_ID, sessionMsLeft: null });
+    await app.close();
+  });
+
+  test('an open connection of somebody who is no member any more → 403', async () => {
+    const app = buildTestServer({ memberRole: null });
+    const response = await app.inject({ method: 'GET', url: openUrl });
+    expect(response.statusCode).toBe(403);
+    await app.close();
+  });
+
+  test('an open connection goes on while git is at work', async () => {
+    const app = buildTestServer({ activeGitOperation: { kind: 'PULL' } });
+    const response = await app.inject({ method: 'GET', url: openUrl });
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  test('a person who is not given by id → 400', async () => {
+    const app = buildTestServer();
+    const response = await app.inject({ method: 'GET', url: `${url}&openFor=somebody` });
+    expect(response.statusCode).toBe(400);
+    await app.close();
+  });
+});
+
 describe('GET /internal/collab/auth/document', () => {
   test('editor → 200 { role: "editor", userId }', async () => {
     const app = buildTestServer({ memberRole: 'editor' });
     const response = await app.inject({ method: 'GET', url: DOCUMENT_URL });
     expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body)).toEqual({ role: 'editor', userId: USER_ID });
+    expect(JSON.parse(response.body)).toEqual({ role: 'editor', userId: USER_ID, sessionMsLeft: MAX_AGE });
   });
 
   test('findByCompositeKey is called with (projectId, userId) — args not swapped', async () => {
@@ -96,14 +190,14 @@ describe('GET /internal/collab/auth/document', () => {
     const app = buildTestServer({ memberRole: 'owner' });
     const response = await app.inject({ method: 'GET', url: DOCUMENT_URL });
     expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body)).toEqual({ role: 'editor', userId: USER_ID });
+    expect(JSON.parse(response.body)).toEqual({ role: 'editor', userId: USER_ID, sessionMsLeft: MAX_AGE });
   });
 
   test('viewer → 200 { role: "observer" }', async () => {
     const app = buildTestServer({ memberRole: 'viewer' });
     const response = await app.inject({ method: 'GET', url: DOCUMENT_URL });
     expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body)).toEqual({ role: 'observer', userId: USER_ID });
+    expect(JSON.parse(response.body)).toEqual({ role: 'observer', userId: USER_ID, sessionMsLeft: MAX_AGE });
   });
 
   test('unauthenticated → 401', async () => {
@@ -127,7 +221,7 @@ describe('GET /internal/collab/auth/document', () => {
     };
     const app = Fastify({ loggerInstance: recordingLogger });
     app.addHook('preHandler', async (request) => {
-      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
+      Object.assign(request, { session: signedInSession() });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn().mockResolvedValue(null) },
@@ -135,7 +229,7 @@ describe('GET /internal/collab/auth/document', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
-    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
+    decorateApp(app, 'config', configWith(true));
     app.register(collabAuthRoute);
 
     await app.inject({ method: 'GET', url: DOCUMENT_URL });
@@ -166,7 +260,7 @@ describe('GET /internal/collab/auth/document', () => {
   test('unknown yjsStateId (document not found) → 403', async () => {
     const app = Fastify();
     app.addHook('preHandler', async (request) => {
-      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
+      Object.assign(request, { session: signedInSession() });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn().mockResolvedValue(null) },
@@ -174,7 +268,7 @@ describe('GET /internal/collab/auth/document', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
-    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
+    decorateApp(app, 'config', configWith(true));
     app.register(collabAuthRoute);
     const response = await app.inject({ method: 'GET', url: DOCUMENT_URL });
     expect(response.statusCode).toBe(403);
@@ -212,7 +306,7 @@ describe('GET /internal/collab/auth/presence', () => {
     const app = buildTestServer({ memberRole: 'viewer' });
     const response = await app.inject({ method: 'GET', url: PRESENCE_URL });
     expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body)).toEqual({ userId: USER_ID });
+    expect(JSON.parse(response.body)).toEqual({ userId: USER_ID, sessionMsLeft: MAX_AGE });
   });
 
   test('does not perform a document lookup', async () => {
@@ -256,7 +350,7 @@ describe('GET /internal/collab/auth/presence', () => {
     };
     const app = Fastify({ loggerInstance: recordingLogger });
     app.addHook('preHandler', async (request) => {
-      Object.assign(request, { session: { userId: USER_ID, emailVerified: true } });
+      Object.assign(request, { session: signedInSession() });
     });
     decorateApp(app, 'repos', {
       document: { findByYjsStateId: jest.fn() },
@@ -264,7 +358,7 @@ describe('GET /internal/collab/auth/presence', () => {
       projectMember: { findByCompositeKey: jest.fn().mockResolvedValue(null) },
       gitOperation: { findActiveOperation: jest.fn().mockResolvedValue(null) },
     });
-    decorateApp(app, 'config', { auth: { emailVerification: { required: true } } });
+    decorateApp(app, 'config', configWith(true));
     app.register(collabAuthRoute);
 
     await app.inject({ method: 'GET', url: PRESENCE_URL });

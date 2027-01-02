@@ -56,6 +56,7 @@ import { EditorSymbolRefactor } from '@/components/editor/editor-symbol-refactor
 import { findSymbolUsages, renameSymbol } from '@/lib/api/projects';
 import { continuingStoppedRenames } from '@/lib/api/stopped-renames';
 import { useProjectEditorState } from '@/app/(dashboard)/dashboard/projects/[id]/use-project-editor-state';
+import { useAccessRefresh } from '@/app/(dashboard)/dashboard/projects/[id]/use-access-refresh';
 import { useManagedCollab } from '@/app/(dashboard)/dashboard/projects/[id]/use-managed-collab';
 import { COLLAB_YTEXT_KEY } from '@/lib/editor-config';
 import { ConnectionBanner } from '@/components/editor/editor-banners';
@@ -228,12 +229,13 @@ export function ProjectEditorLayout({
   const { statusByFileNodeId } = git;
   const gitOperation = git.activeGitOperation;
 
-  // Collaboration orchestration for the open file: the Yjs binding, mid-session role enforcement,
+  // Collaboration orchestration for the open file: the Yjs binding, the role of its session,
   // offline read-only fallback, presence (feature 024), and the derived editor
   // props (research D6 / EditorMode).
   const {
     presenceByFile,
-    projectDeleted,
+    projectEnd,
+    sessionMayWrite,
     editorCollab,
     collabUnavailable,
     editorCanEdit,
@@ -257,6 +259,7 @@ export function ProjectEditorLayout({
       handleDocumentReplaced(found);
     },
   });
+  useAccessRefresh({ projectId, mayWrite: canModifyFiles, sessionMayWrite });
   // For copying what nothing can save any more.
   const getEditorText = editorCollab ? () => editorCollab.doc.getText(COLLAB_YTEXT_KEY).toString() : undefined;
   const openConflicts = useCallback(() => git.setConflictPanelOpen(true), [git.setConflictPanelOpen]);
@@ -732,12 +735,12 @@ export function ProjectEditorLayout({
       )}
 
       <EditorStatusBanners git={git} pipeline={pipeline} />
-      {projectDeleted && (
+      {projectEnd !== null && (
         <ConnectionBanner
           connectionState="refused"
           refusalNotice={
             <SessionRefusedNotice
-              refusal="project-deleted"
+              refusal={projectEnd}
               operationKind={null}
               awaitsDecision={false}
               keepsTyping={editorKeepsTyping}
