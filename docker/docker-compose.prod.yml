@@ -120,9 +120,8 @@ services:
       ASCIIDOCOLLAB_API_FRONTEND_URL: https://${ADC_DOMAIN:?run ./docker/generate-secrets.sh first}
       ASCIIDOCOLLAB_API_CORS_ORIGINS: https://${ADC_DOMAIN}
 
-      # Must stay set and off: apps/api/config/production.yaml turns it on, while
-      # Caddy already terminates TLS and redirects public HTTP traffic to HTTPS. With
-      # the api's own redirect on, web's server rendering calls http://api:4000, is
+      # Must stay off: Caddy already terminates TLS and redirects public HTTP traffic
+      # to HTTPS. With the api's own redirect on, web's server rendering calls http://api:4000, is
       # sent to https://api:4000 and fails the TLS handshake, because that port speaks
       # plain HTTP.
       ASCIIDOCOLLAB_API_HTTPS_REDIRECT: "false"

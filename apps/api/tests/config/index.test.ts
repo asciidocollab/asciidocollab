@@ -24,6 +24,7 @@ describe('loadConfig', () => {
   afterEach(() => {
     if (originalNodeEnvironment === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnvironment;
+    delete process.env.ASCIIDOCOLLAB_AGENT_INTERNAL_SECRET;
   });
 
   it('layers the environment file over default.yaml', () => {
@@ -49,6 +50,15 @@ describe('loadConfig', () => {
     loadConfig(directory);
 
     expect(getConfig().api.port).toBe(4444);
+  });
+
+  it('believes no forwarded header and redirects nothing in production until somebody says so', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.ASCIIDOCOLLAB_AGENT_INTERNAL_SECRET = 's'.repeat(32);
+
+    loadConfig(path.resolve(__dirname, '../../config'));
+
+    expect(getConfig().api).toMatchObject({ trustProxy: false, httpsRedirect: false });
   });
 
   it('loads from an empty directory without touching the current values', () => {
