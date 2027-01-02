@@ -81,6 +81,13 @@ describe('AsciiDocPreview click-to-source and link following', () => {
     expect(onNavigateToSource).toHaveBeenCalledWith(3, undefined);
   });
 
+  it.each(['0.5', '7.5', 'x'])('ignores a line that is no whole number (%s)', (line) => {
+    const onNavigateToSource = jest.fn();
+    renderPreview(`<p id="b1" data-source-line="${line}">Body</p>`, onNavigateToSource);
+    fireEvent.click(previewPage().querySelector('#b1')!);
+    expect(onNavigateToSource).not.toHaveBeenCalled();
+  });
+
   it('does not navigate when the clicked block has no source line', () => {
     const onNavigateToSource = jest.fn();
     renderPreview('<p id="b1">Body</p>', onNavigateToSource);

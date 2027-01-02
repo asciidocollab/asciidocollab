@@ -53,18 +53,7 @@ import {
 import { reportError } from '@/lib/browser-console';
 import { folderForImages } from '@/lib/codemirror/image-folder';
 import { withPauses } from '@/lib/steps';
-
-/**
- * Clamps a remembered 1-based line number to the document's valid range — the "closest
- * valid line" rule, applied when restoring a cursor that may exceed the current document length.
- *
- * @param line - The remembered 1-based line number.
- * @param totalLines - The document's current line count.
- * @returns A line number within `[1, totalLines]`.
- */
-function clampToValidLine(line: number, totalLines: number): number {
-  return Math.min(Math.max(line, 1), totalLines);
-}
+import { clampToValidLine } from '@/lib/codemirror/valid-line';
 
 /** Stable empty default for the inherited-attributes prop (avoids a new map identity per render). */
 

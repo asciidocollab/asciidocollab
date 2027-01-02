@@ -46,6 +46,7 @@ import { EditorStatusBar } from '@/components/editor/editor-status-bar';
 import type { ConnectionState } from '@/hooks/use-collab-document';
 import { useEditorPreferences, type ThemeEditorView } from '@/hooks/use-editor-preferences';
 import { useEditorUndo } from '@/hooks/use-editor-undo';
+import { clampToValidLine } from '@/lib/codemirror/valid-line';
 import { applyThemeEdit, type ThemeChangeResult } from '@/lib/theme-editing/apply-theme-edit';
 import type { ThemeEdit } from '@/lib/theme-editing/plan-theme-edit';
 import { notAcceptedText, refusalText, settingTitle } from '@/lib/theme-editing/setting-text';
@@ -240,7 +241,7 @@ export function ThemeEditor({
     // It measured nothing while it was hidden.
     view.requestMeasure();
     if (target === undefined || !isTextThere) return;
-    const { from, to } = view.state.doc.line(Math.min(target.line, view.state.doc.lines));
+    const { from, to } = view.state.doc.line(clampToValidLine(target.line, view.state.doc.lines));
     view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
     view.focus();
     setTarget(undefined);

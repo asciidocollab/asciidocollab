@@ -165,6 +165,11 @@ describe('the two views of a theme', () => {
       expect(lineOfCursor()).toBe('  font-size: 12');
     });
 
+    it.each([[0, 'extends: default'], [1000, '']])('is the nearest line there is (%s)', (line, shown) => {
+      open({ initialLine: line });
+      expect(lineOfCursor()).toBe(shown);
+    });
+
     it('leaves the view that was chosen when nothing is asked for', () => {
       open();
       expect(yaml()).toHaveClass('hidden');

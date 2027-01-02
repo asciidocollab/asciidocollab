@@ -605,7 +605,7 @@ export function AsciiDocPreview({
       const sourced = event.target.closest('[data-source-line]');
       if (isHtmlElement(sourced) && !isSelectionDragClick(sourced)) {
         const line = Number(sourced.dataset['sourceLine']);
-        if (Number.isFinite(line) && line > 0) {
+        if (Number.isSafeInteger(line) && line > 0) {
           onNavigateToSourceReference.current?.(line, sourced.dataset['sourceFile'] ?? shownFileReference.current);
         }
       }
