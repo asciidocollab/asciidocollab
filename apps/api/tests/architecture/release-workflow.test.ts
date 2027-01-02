@@ -353,7 +353,7 @@ describe('the scripts of a release', () => {
 
   const cleanLockfile = { results: [{ packages: [{ package: { name: 'yjs', version: '1.0.0', ecosystem: 'npm' } }, { package: { name: 'prawn', version: '1.0.0', ecosystem: 'RubyGems' } }] }] };
 
-  function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = [], lockfile: unknown = cleanLockfile) {
+  function scan(found: unknown, exit: number, nodeReleases: { version: string; security: boolean }[] = [], lockfile: unknown = cleanLockfile, images = ['api', 'web']) {
     writeFileSync(path.join(work, 'report.json'), JSON.stringify(found));
     writeFileSync(path.join(work, 'lockfile.json'), JSON.stringify(lockfile));
     writeFileSync(path.join(work, 'node.json'), JSON.stringify(nodeReleases));
@@ -366,7 +366,7 @@ describe('the scripts of a release', () => {
       { mode: 0o755 },
     );
     writeFileSync(path.join(work, 'bin/osv-scanner'), `#!/usr/bin/env bash\necho "scanner log" >&2\n[ "$2" = source ] && { cat ${work}/lockfile.json; exit; }\ncat ${work}/report.json; exit ${exit}\n`, { mode: 0o755 });
-    return spawnSync('bash', [path.join(REPO, 'scripts/release/scan-images.sh'), 'layout', 'api', 'web'], {
+    return spawnSync('bash', [path.join(REPO, 'scripts/release/scan-images.sh'), 'layout', ...images], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${path.join(work, 'bin')}:${process.env.PATH}` },
     });
@@ -499,6 +499,14 @@ describe('the scripts of a release', () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('malware: 2.');
       expect(result.stdout).not.toContain('::warning::');
+    });
+
+    it('fails when the Go programs of the git worker were not read', () => {
+      const result = scan(report(), 0, [], cleanLockfile, ['git-worker']);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('The scan of git-worker failed.');
+      const withGo = { results: [...report().results, { packages: [{ package: { name: 'stdlib', version: '1.27.5', ecosystem: 'Go' } }] }] };
+      expect(scan(withGo, 0, [], cleanLockfile, ['git-worker']).status).toBe(0);
     });
 
     it('fails when an image could not be scanned, or only its Alpine or its npm packages were', () => {

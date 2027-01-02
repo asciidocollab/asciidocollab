@@ -58,8 +58,11 @@ scan Gemfile.lock RubyGems source --lockfile "$ROOT/packages/asciidoc-pdf/ruby/G
 
 for image in "$@"; do
   skopeo copy --quiet "oci:$LAYOUT:$image" "docker-archive:$work/image.tar:$image:scan"
+  ecosystems="Alpine npm"
+  # Git LFS is a Go program, and no other image has to have one.
+  [ "$image" != git-worker ] || ecosystems+=" Go"
   # Without the second plugin the scanner leaves out the npm packages in an image.
-  scan "$image" "Alpine npm" image --archive "$work/image.tar" --config "$CONFIG" --x-plugins artifact --x-plugins javascript/packagejson
+  scan "$image" "$ecosystems" image --archive "$work/image.tar" --config "$CONFIG" --x-plugins artifact --x-plugins javascript/packagejson
   rm "$work/image.tar"
 
   node="$(skopeo inspect --config "oci:$LAYOUT:$image" | jq -er '.config.Env[] | select(startswith("NODE_VERSION=")) | ltrimstr("NODE_VERSION=")')"
