@@ -397,10 +397,9 @@ export class CloneProjectUseCase {
    *
    * Only the main file is a stored column, and it is the reason for the second
    * write: it is a foreign key to a row that did not exist when the project row
-   * was written, the same two-step a newly created project goes through. It is
-   * translated through the tree's identity map rather than copied, so repointing
-   * or deleting the source's main file afterwards reaches nothing the copy
-   * depends on.
+   * was written. It is translated through the tree's identity map rather than
+   * copied, so repointing or deleting the source's main file afterwards reaches
+   * nothing the copy depends on.
    *
    * The root folder is set on the entity and goes no further, because there is no
    * column for it — `toPersistenceProject` does not write one and every project

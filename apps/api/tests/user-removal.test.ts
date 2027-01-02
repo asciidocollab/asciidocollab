@@ -136,12 +136,21 @@ describe('DELETE /admin/users/:id with a real database', () => {
     const projects = await hold((transaction) => transaction.$executeRaw`SELECT 1 FROM "Project" FOR UPDATE`);
     const removing = remove(leaver, headers);
     await waitForBlockedStatements(1);
+    const isStoring = Promise.withResolvers<void>();
+    const store = app.repos.project.create.bind(app.repos.project);
+    // Past the check of the sign-in, which would refuse somebody who is removed as well.
+    const storing = jest.spyOn(app.repos.project, 'create').mockImplementation((...project) => {
+      isStoring.resolve();
+      return store(...project);
+    });
     const creating = create('Exhibition in Spring', own);
+    await isStoring.promise;
     await projects.release();
 
     const [removal, creation] = [await removing, await creating];
     expect([removal.statusCode, creation.statusCode]).toEqual([200, 401]);
     expect(await app.prisma.project.findMany({ select: { id: true } })).toEqual([{ id: handbook }]);
+    storing.mockRestore();
   });
 
   const create = (name: string, headers: { cookie: string }) =>

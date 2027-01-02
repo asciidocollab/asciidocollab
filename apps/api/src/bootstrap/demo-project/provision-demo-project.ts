@@ -232,7 +232,7 @@ async function createDemoProject(deps: DemoProjectDeps, projectId: ProjectId): P
   try {
     // 1. The project row first (FileNode.projectId FKs it). mainFileNodeId is set
     //    in a second save AFTER the file nodes exist, because that column FKs
-    //    FileNode.id — the exact two-step create-project performs.
+    //    FileNode.id.
     const project = new Project(projectId, ProjectName.create(DEMO_PROJECT_NAME), DEMO_PROJECT_DESCRIPTION, [
       ...DEMO_PROJECT_TAGS,
     ], null);
