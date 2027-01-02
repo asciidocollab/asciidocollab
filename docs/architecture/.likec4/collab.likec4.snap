@@ -51,7 +51,7 @@
       }
     ]
   },
-  "hash": "sJE5bdq71I9mR2XWEeFBJo4sFA0WZIunfs0adxLFcg8",
+  "hash": "x_o9D-uZlzsgT2_vLTOX56BD2nJypdDMmw6lcGB-Twg",
   "bounds": {
     "x": -1000,
     "y": -470,
@@ -178,6 +178,7 @@
       "level": 0,
       "children": [
         "asciidocollab.collab.wsServer",
+        "asciidocollab.collab.openConnections",
         "asciidocollab.collab.authHook",
         "asciidocollab.collab.changeNotifier",
         "asciidocollab.collab.connectionLimit",
@@ -195,6 +196,7 @@
       ],
       "outEdges": [
         "1u1rl7c",
+        "1isrfnm",
         "sp4hxt",
         "16nt6av",
         "1j7j8f6",
@@ -310,6 +312,42 @@
         "x": 28,
         "y": 56,
         "width": 265,
+        "height": 65
+      }
+    },
+    {
+      "id": "asciidocollab.collab.openConnections",
+      "parent": "asciidocollab.collab",
+      "level": 1,
+      "children": [],
+      "inEdges": [
+        "6851b6"
+      ],
+      "outEdges": [
+        "1isrfnm"
+      ],
+      "title": "open-connections",
+      "modelRef": "asciidocollab.collab.openConnections",
+      "shape": "rectangle",
+      "color": "quiet",
+      "style": {
+        "opacity": 15,
+        "size": "md"
+      },
+      "description": {
+        "txt": "Asks again what people may do in what they have open."
+      },
+      "tags": [],
+      "notation": "Module",
+      "kind": "module",
+      "x": 1640,
+      "y": -80,
+      "width": 320,
+      "height": 180,
+      "labelBBox": {
+        "x": 26,
+        "y": 56,
+        "width": 267,
         "height": 65
       }
     },
@@ -532,6 +570,7 @@
       "children": [],
       "inEdges": [
         "1u1rl7c",
+        "1isrfnm",
         "sp4hxt"
       ],
       "outEdges": [
@@ -576,6 +615,7 @@
       ],
       "outEdges": [
         "qpnoky",
+        "6851b6",
         "17n8rd0"
       ],
       "title": "Internal edit server",
@@ -848,6 +888,57 @@
       "isCustomized": true
     },
     {
+      "id": "1isrfnm",
+      "source": "asciidocollab.collab.openConnections",
+      "target": "asciidocollab.api",
+      "label": "asks again who may stay in a room",
+      "points": [
+        [
+          1800,
+          -80
+        ],
+        [
+          1800,
+          -80
+        ],
+        [
+          1800,
+          -320
+        ],
+        [
+          1800,
+          -320
+        ],
+        [
+          1800,
+          -320
+        ],
+        [
+          1568,
+          -320
+        ],
+        [
+          1568,
+          -320
+        ]
+      ],
+      "labelBBox": {
+        "x": 1570,
+        "y": -356,
+        "width": 229,
+        "height": 25
+      },
+      "parent": null,
+      "relations": [
+        "1jc3bpw"
+      ],
+      "color": "gray",
+      "line": "solid",
+      "head": "normal",
+      "kind": "calls",
+      "isCustomized": true
+    },
+    {
       "id": "1g6623t",
       "source": "asciidocollab.collab.wsServer",
       "target": "asciidocollab.collab.changeNotifier",
@@ -1094,36 +1185,36 @@
       "points": [
         [
           1560,
-          -300
+          -420
         ],
         [
           1560,
-          -300
+          -420
         ],
         [
-          1800,
-          -300
+          2040,
+          -420
         ],
         [
-          1800,
-          -300
+          2040,
+          -420
         ],
         [
-          1800,
-          -300
+          2040,
+          -420
         ],
         [
-          1800,
+          2040,
           332
         ],
         [
-          1800,
+          2040,
           332
         ]
       ],
       "labelBBox": {
-        "x": 1613,
-        "y": -345,
+        "x": 1740,
+        "y": -465,
         "width": 135,
         "height": 42
       },
@@ -1175,6 +1266,44 @@
       "line": "solid",
       "head": "normal",
       "kind": "calls",
+      "isCustomized": true
+    },
+    {
+      "id": "6851b6",
+      "source": "asciidocollab.collab.editServer",
+      "target": "asciidocollab.collab.openConnections",
+      "label": "has open access checked through",
+      "points": [
+        [
+          1840,
+          340
+        ],
+        [
+          1840,
+          340
+        ],
+        [
+          1840,
+          108
+        ],
+        [
+          1840,
+          108
+        ]
+      ],
+      "labelBBox": {
+        "x": 1611,
+        "y": 216,
+        "width": 224,
+        "height": 25
+      },
+      "parent": "asciidocollab.collab",
+      "relations": [
+        "q0709n"
+      ],
+      "color": "gray",
+      "line": "solid",
+      "head": "normal",
       "isCustomized": true
     },
     {
