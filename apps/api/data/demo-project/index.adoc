@@ -12,17 +12,16 @@ The AsciiDoCollab Team <hello@asciidocollab.example>
 :tour-edition: 2
 
 // The document header above lives ONLY in this root file. Each chapter is a
-// plain include that begins at a section heading (==), so every chapter slots
-// neatly beneath this level-0 title. This file is the project's "main file" —
-// see the Collaborating chapter for why that designation matters.
+// plain include that begins at a section heading (==), so it fits under this
+// level-0 title. This file is the project's "main file": the Collaborating
+// chapter says what that does.
 
 // Start the welcome text on a new page in the PDF. `<<<` is a page break.
 <<<
 
-Welcome to {product-name} — a browser-based, real-time collaborative AsciiDoc
-editor with a live HTML preview and in-browser PDF export. This guided tour is
-itself an {product-name} project: read it to learn AsciiDoc *and* to learn how
-to drive the app.
+{product-name} is an AsciiDoc editor in the browser, where several people write in
+the same document and see the finished page beside it. This tour is a project in
+{product-name} itself. It teaches you AsciiDoc and how to use the app.
 
 NOTE: This file includes the chapters. To read them all here, select *Show included
 files* above the preview, or open them one by one from the `chapters` folder.
@@ -30,12 +29,11 @@ files* above the preview, or open them one by one from the `chapters` folder.
 .Official AsciiDoc resources
 [TIP]
 ====
-This tour covers the essentials, but AsciiDoc has much more. The authoritative
-references (each opens in a new tab):
+AsciiDoc has much more than this tour covers. These open in a new tab:
 
-* The AsciiDoc Language, the official specification — https://asciidoc.org[asciidoc.org^]
-* Asciidoctor documentation — https://docs.asciidoctor.org[docs.asciidoctor.org^]
-* AsciiDoc syntax quick reference — https://docs.asciidoctor.org/asciidoc/latest/syntax-quick-reference/[Quick Reference^]
+* The AsciiDoc Language, the official specification: https://asciidoc.org[asciidoc.org^]
+* Asciidoctor documentation: https://docs.asciidoctor.org[docs.asciidoctor.org^]
+* AsciiDoc syntax quick reference: https://docs.asciidoctor.org/asciidoc/latest/syntax-quick-reference/[Quick Reference^]
 ====
 
 include::chapters/01-welcome.adoc[]

@@ -40,7 +40,7 @@ AsciiDoCollab doesn't have these today.
 
 == Try it
 
-You need a server with Docker. A domain name and an email account that can send mail are useful, but it xref:self-host.adoc#without-domain[works without a domain] and xref:self-host.adoc#without-email[without email] too. You can also try it on your own computer first.
+You need a server with Docker. It works best with a domain name and an email account that can send mail, but you can run it xref:self-host.adoc#without-domain[without a domain] and xref:self-host.adoc#without-email[without email]. You can also try it on your own computer first.
 
 [.actions]
 xref:self-host.adoc[Run it with Docker,role=button primary] xref:writing.adoc[See how it works,role=button]

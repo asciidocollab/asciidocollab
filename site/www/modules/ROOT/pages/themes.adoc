@@ -34,7 +34,7 @@ image::themes-completion.webp["The list of settings for code blocks, with their 
 
 == Use it for the whole project
 
-If the project has one theme file, it is used by itself. If it has several, an owner chooses one in the project's settings. Until then the first by path is used. Everyone who exports a PDF from the project then gets the same look.
+If the project has one theme file, the export uses it. If it has several, an owner chooses one in the project's settings; until then the export uses the first by path. Everyone who exports a PDF from the project then gets the same look.
 
 .Limits today
 ****

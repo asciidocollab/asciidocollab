@@ -98,7 +98,8 @@ before the instance is reachable by anyone else.
 
 Invitations, password resets and changes of an email address are sent by email. You can do without them:
 
-1. Leave the SMTP host, user and password in `docker/.env` empty, and add `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED=false`.
+1. Leave the SMTP host, user and password in `docker/.env` empty, and add
+   `ASCIIDOCOLLAB_AUTH_EMAIL_VERIFICATION_REQUIRED=false`.
    Nobody has to confirm an address then. Three people an hour can register from one address, and an office often shares
    one. To let in more, raise `ASCIIDOCOLLAB_AUTH_REGISTRATION_RATE_LIMIT_MAX` well above their number: an attempt that
    the server refuses, for example because the password is too common, counts too.
@@ -323,9 +324,9 @@ memory; a restart ends every session, and assistants reconnect. Its protected re
 
 An assistant can send files up to the upload limit, as people can. They travel as base64, a third larger, so the edge
 allows `/mcp` bodies of 28 MiB, and 25 MB elsewhere. If you raise the upload limit, raise both `max_size` values in
-`Caddyfile`, and do it again after an upgrade, which replaces that file. If an administrator
-saved a *Max Upload Size* under *Administrator Settings*, the lower of that and `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES`
-counts, so raise both. Then apply the changes:
+`Caddyfile`, and do it again after an upgrade, which replaces that file. If an administrator saved a *Max Upload Size*
+under *Administrator Settings*, the lower of that and `ASCIIDOCOLLAB_STORAGE_MAX_UPLOAD_BYTES` counts, so raise both.
+Then apply the changes:
 
 ```bash
 docker compose -f docker/docker-compose.prod.yml up -d

@@ -1,11 +1,8 @@
 # =============================================================================
-# AsciiDoCollab — "Showcase" PDF theme (Asciidoctor-PDF)
+# AsciiDoCollab: the "Showcase" PDF theme (Asciidoctor PDF)
 # -----------------------------------------------------------------------------
-# A polished, corporate-grade theme that ships with the bundled demo project. It
-# is deliberately restrained: one navy accent, one teal for links, a warm sidebar
-# and generous whitespace. The goal is a document that looks publication-ready in
-# a screenshot without any custom fonts (so it renders identically on every
-# install — no font files to mount, no WOFF2 conversion step).
+# The theme of the demo project: one navy accent, one teal for links, a warm sidebar
+# and wide margins. It uses no fonts of its own, so it looks the same on every install.
 #
 # WHY `extends: default`:
 #   Inheriting the vendored default theme means every key we DON'T override keeps
@@ -97,7 +94,7 @@ conum:
   font-color: 1A4E8A
 
 # --- Block quotes -------------------------------------------------------------
-# A navy left rule and a muted attribution line — a classic pull-quote look.
+# A navy left rule and a muted attribution line.
 quote:
   border-color: 1A4E8A
   border-left-width: 3

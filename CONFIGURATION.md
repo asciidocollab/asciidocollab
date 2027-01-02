@@ -1233,8 +1233,8 @@ Failed sign-ins have their own setting, `ASCIIDOCOLLAB_FAILED_SIGN_IN_RETENTION_
 
 `docker/` sets all of this. Without Docker, set `ASCIIDOCOLLAB_API_TRUST_PROXY` to the address of your proxy, and to the
 address of the web server if that runs on another machine or in another container. It takes addresses and CIDR ranges,
-separated by commas. If a proxy is missing there,
-the API takes its address for the visitor's and the connection for plain HTTP:
+separated by commas. If a proxy is missing there, the API takes its address for the visitor's and the connection for
+plain HTTP:
 
 - everybody is signed out 30 minutes after signing in, also while they work;
 - limits count all visitors as one, so five attempts to sign in within 15 minutes are allowed for everybody together;
@@ -1261,8 +1261,7 @@ one address.
 
 ## Everything else
 
-More settings of the API. Times are in milliseconds. With Docker, only the last two are
-passed on from `docker/.env`.
+Times are in milliseconds. With Docker, `docker/.env` passes on only the last two.
 
 | Variable                                         | Default    | Purpose                                                        |
 |--------------------------------------------------|------------|----------------------------------------------------------------|

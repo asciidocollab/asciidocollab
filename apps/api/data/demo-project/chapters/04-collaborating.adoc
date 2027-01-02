@@ -1,60 +1,53 @@
 [#collaborating]
 == Collaborating in {product-name}
 
-Writing together is the whole point. This chapter explains how many people edit
-the same project at once, and the tools that keep a large document navigable.
+This chapter explains how several people edit the same project at once, and how you
+find your way in a large document.
 
 .Diagram of the {product-name} editing workflow
 image::images/workflow.svg[Diagram of the AsciiDoCollab editing workflow,width=520]
 
-The diagram above traces the flow: several authors type into their own
-CodeMirror editors, their keystrokes flow through the Yjs CRDT layer and the
-collaboration server, and the merged result fans out to everyone's live HTML
-preview and to in-browser PDF export.
+What each author types goes to the collaboration server, which sends it to everyone
+else in the file. Everyone then has the same text in the editor, in the preview and in
+the PDF export.
 
 === Real-time editing without merge conflicts
 
-Every collaborator sees the same document update character by character. This is
-powered by *CRDTs*footnote:crdt-note[CRDT — Conflict-free Replicated Data Type: a
-data structure whose concurrent edits always converge to the same result without a
-central lock.], so two people can type in the same paragraph at the same time and
-the edits simply merge — there is no "save", no locking, and no merge conflict to
-resolve.
+Everyone in a file sees what the others type, character by character. Two people can
+type in the same paragraph at the same time, and both edits stay. {product-name} uses a
+CRDTfootnote:crdt-note[Conflict-free Replicated Data Type: everyone who received the same
+edits has the same text, in whatever order the edits arrived.] for this, so nobody has to
+lock a file or resolve a conflict.
 
-Presence is built in:
+You also see where the others are:
 
-* You see each collaborator's *live cursor* and selection, in their own color.
-* The file tree shows *who has which file open*, so you can tell at a glance
-  where your teammates are working.
+* Each person's cursor and selection have a color of their own.
+* The file tree shows who has which file open.
 
-NOTE: Because this demo is read-only (you are a viewer — see
-<<roles,Roles: who can do what>>), you will not see other cursors here. In a
-project where you have the editor role, they appear the moment someone else
-joins.
+NOTE: Nobody can edit this tour (see <<roles,Roles: who can do what>>), so you see no
+other cursors here. In your own projects they appear when somebody opens the same file.
 
 [#outline-search]
 === Finding your way: outline and search
 
-Two tabs sit alongside *Files* in the left rail:
+The left panel has two more tabs beside *Files*:
 
-Outline:: A live table of contents built from your headings. Click any entry to
-jump straight to it in the editor. It tracks the whole document across every
-included file.
-Search:: Project-wide find, with find-and-replace. It searches across all files
-at once, not just the open one.
+Outline:: The headings of the whole document, those of included files too. Select one
+to go there in the editor.
+Search:: Finds and replaces text in all files of the project.
 
-=== Main-file intelligence
+=== What the main file is for
 
-Once an owner designates a <<main-file,main file>>, {product-name} understands
-your project as a single connected document and offers:
+Once an owner chooses a <<main-file,main file>>, {product-name} treats the files it
+includes as one document:
 
-* *Cross-document attribute resolution* — an attribute defined in `index.adoc`
-  (like `+{product-name}+`) resolves correctly inside any included chapter.
-* *Go-to-definition on xrefs* — hold kbd:[Ctrl] and click an `+<<anchor>>+` to
-  jump to its target, even in another file.
-* *Go to Symbol* — jump to any heading or anchor in the project by name.
-* *Rename / Refactor* — rename an anchor or attribute and every reference across
-  every file updates together. If renaming an attribute would change what the page
+* *Attributes*: a chapter shows the value of an attribute such as `+{product-name}+`
+  that `index.adoc` sets.
+* *Cross-references*: hold kbd:[Ctrl] and click an `+<<anchor>>+` to go to its target,
+  also in another file.
+* *Go to Symbol*: go to any heading or anchor in the project by its name.
+* *Refactor*: rename an anchor or an attribute, and every reference to it in every file
+  changes with it. If renaming an attribute would change what the page
   shows, the editor refuses and says where.
 
 TIP: Without a main file, these features start from the file you have open and
@@ -64,11 +57,9 @@ chapter whichever one you open.
 [#review]
 === Comments, tasks and suggestions
 
-Reviewers do not have to edit prose to give feedback. Editors and owners can
-attach *review comments* to specific spans of the document and convert them into
-*tasks* to track follow-up. Comments live in a side rail anchored to the text
-they discuss, so a conversation stays pinned to the exact sentence it is about —
-even as the surrounding document changes. Type `@` in a comment to name a member,
+Editors and owners can comment on a passage without changing it, and turn a comment
+into a *task* for somebody. The comments are in the panel at the right. Each one stays
+with its passage when the text around it changes. Type `@` in a comment to name a member,
 who is then notified.
 
 To propose other wording without changing the text, select the passage and choose
@@ -83,5 +74,4 @@ comments, all tasks, your own tasks or suggestions, and *Include resolved* adds
 what is already done. The comments panel lists the same selection for the
 open file. With *Accept all* and *Reject all* you choose between this file and the whole project.
 
-You have now met the collaboration model. The next chapter covers getting your
-work out of the browser: <<exporting,exporting and themes>>.
+The next chapter is about <<exporting,exporting and themes>>.

@@ -3,10 +3,9 @@
 [#git]
 == Working with Git
 
-Real-time editing keeps your team in sync inside {product-name}. When you also
-want your project in a Git repository — for backup, release history, or to share
-it with people who work outside the app — {product-name} connects a project to a
-remote and lets you commit, pull, and push without leaving the editor.
+You can connect a project to a Git repository, as a backup, for its history, or to
+share it with people who don't use {product-name}. You then commit, pull and push from
+the editor.
 
 NOTE: This tour is not connected to a repository, so you see no Git controls here.
 In a connected project they are in the header above the editor. An owner connects
@@ -39,13 +38,13 @@ A GitLab or GitHub Enterprise server of your own works too, once your
 {product-name} administrator has allowed its address.
 
 You authorize {product-name} with an *access token* that you create on the
-provider. The connect dialog links straight to each provider's official guide so
-you can generate the right kind of credential (each opens in a new tab):
+provider. The dialog links to the guide for it. These are the guides of each provider,
+and they open in a new tab:
 
-* GitHub — https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens[personal access token^]
-* GitLab — https://docs.gitlab.com/user/profile/personal_access_tokens/[personal access token^]
-* Bitbucket Cloud — https://support.atlassian.com/bitbucket-cloud/docs/create-an-api-token/[API token^]
-* Bitbucket Data Center — https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html[HTTP access token^]
+* GitHub: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens[personal access token^]
+* GitLab: https://docs.gitlab.com/user/profile/personal_access_tokens/[personal access token^]
+* Bitbucket Cloud: https://support.atlassian.com/bitbucket-cloud/docs/create-an-api-token/[API token^]
+* Bitbucket Data Center: https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html[HTTP access token^]
 
 TIP: If your {product-name} administrator has enabled *guided OAuth* for a
 provider, a *Connect with…* button appears in the Connect dialog and you can
@@ -58,10 +57,9 @@ deployment sets it up, so if you do not see the button, use the access token abo
 Once a project is connected, the header shows its branch and how many commits wait to
 be pushed or pulled. Beside them is the button for what comes next:
 
-Commit:: Bundle your latest edits into a commit with a message. This is your
-save-point in the repository's history.
-Pull:: Bring down changes teammates have pushed to the remote.
-Push:: Send your commits up to the remote so others can pull them.
+Commit:: Records your changes in the history, with a message.
+Pull:: Brings in what others have pushed to the remote.
+Push:: Sends your commits to the remote, where others can pull them.
 
 The *Git* menu has the rest, such as the history. In the file tree, the color of a file's name says whether
 it is new or modified, and a dot marks a folder that holds changes.
@@ -70,27 +68,22 @@ it is new or modified, and a dot marks a folder that holds changes.
 === Branches
 
 The branch switcher in the header shows the branch you are on and lets you move
-between branches — or *create a new one* — without touching a command line. Switch
-branches to review a colleague's work, or start a branch to draft a change in
-isolation before you merge it back.
+to another one or create one. Switch to a colleague's branch to read their work, or
+start one of your own for a change that is not ready for everyone.
 
 [#git-history]
 === History and blame
 
-Two views help you understand how the document got to its current state:
-
-History:: Browse the project's commits over time — who changed what, and when.
-Blame:: A per-file toggle that annotates every line in the editor gutter with the
-author of its most recent change, so you can see the story behind a single
-paragraph inline as you read.
+History:: Lists the commits of the project: who changed what, and when.
+Blame:: Shows beside each line of the open file who changed it last. You turn it on and
+off for the file.
 
 [#git-conflicts]
 === Resolving merge conflicts
 
-Most sync is uneventful. Only two actions can ever *conflict* — a *pull* and a
-*branch switch* — because both replay remote changes on top of your own. When that
-happens, {product-name} pauses the project in a *conflict state*: editing is held
-until the conflict is settled, so nothing is lost.
+A pull or a branch switch can bring in a change to something that you changed too. Git
+then can't decide which version is right. Nobody can edit the project until somebody has
+resolved the conflict.
 
 You resolve the conflict one file at a time:
 
@@ -111,4 +104,4 @@ the same, as long as nobody has changed the project since. The button goes away
 with your next Git action, or when you reload the page.
 ====
 
-Next chapter: <<ai-agents,working with AI agents>>.
+The next chapter is about <<ai-agents,working with AI agents>>.

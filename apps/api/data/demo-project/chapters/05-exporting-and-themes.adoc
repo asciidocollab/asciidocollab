@@ -3,34 +3,31 @@
 [#exporting]
 == Exporting and themes
 
-Turning your live document into a polished PDF, and the two rendering features
-that make {product-name} feel alive — syntax highlighting and live math.
+This chapter is about the PDF and HTML export, and about code, formulas and diagrams
+in your document.
 
 [#pdf-export]
-=== In-browser PDF export
+=== PDF export in the browser
 
-{product-name} exports to PDF *entirely in your browser*. There is no server
-round-trip: a WebAssembly build of Asciidoctor-PDF (via ruby.wasm) runs locally,
-so your content never has to leave the page to become a document.
+Your browser makes the PDF itself, with Asciidoctor PDF. Your document is not uploaded
+to be converted.
 
-Each project carries its own *render configuration*, which an owner sets in
-project settings:
+An owner sets how the PDF looks in the project's settings:
 
-.Per-project render options
+.Export settings of a project
 [cols="1,2",options="header"]
 |===
 | Option | What it controls
 
-| PDF theme | The visual style — fonts, colors, page margins.
+| PDF theme | Fonts, colors and page margins.
 | Page size | For example A4 or Letter.
-| Table of contents | Whether a TOC is generated, and how deep.
+| Table of contents | Whether there is one, and how deep it goes.
 | Section numbering | Whether headings are numbered.
-| Custom attributes | Document attributes injected at render time.
+| Custom attributes | Attributes that the export sets in the document.
 |===
 
-IMPORTANT: This tour ships a custom PDF theme at `theme/showcase-theme.yml`. When
-you export this project, that theme — not the Asciidoctor default — styles the
-result.
+NOTE: This tour has a PDF theme of its own, `theme/showcase-theme.yml`. Export the tour
+to see it.
 
 Open the theme to change it. The *Design* view has a control for each setting,
 beside a sample document that shows the change. The *YAML* view shows the same file
@@ -39,11 +36,10 @@ as text.
 *Export to HTML* makes one file with everything in it, or a zip with the images in
 their own folder. An owner chooses which in the project settings.
 
-=== Syntax-highlighted code
+=== Code in colors
 
-Code blocks use `----` delimiters with a `[source,LANGUAGE]` attribute, and a
-`.Caption` gives them a title. The preview highlights them live, in many
-languages:
+Code stands between two `----` lines, under `[source,LANGUAGE]`. A `.Caption` line gives
+it a title:
 
 .Ruby
 [source,ruby]
@@ -62,7 +58,7 @@ export function renderPreview(doc: string): string {
 }
 ----
 
-.YAML — an excerpt of a PDF theme
+.YAML, from a PDF theme
 [source,yaml]
 ----
 base:
@@ -75,16 +71,15 @@ heading:
 .Bash
 [source,bash]
 ----
-# There is nothing to install to export — it all runs in the browser.
+# Nothing to install: the export runs in the browser.
 echo "Open the project, then choose Export to PDF."
 ----
 
 [#code-callouts]
 === Callouts (conums)
 
-*Callouts*, or conums, annotate specific lines of a code block with numbered
-markers, explained in a list below. This is one of AsciiDoc's most useful
-teaching tools:
+Callouts, or conums, are numbers on the lines of a code block. The list below the block
+explains them:
 
 [source,typescript]
 ----
@@ -94,31 +89,30 @@ const doc = new Doc();                 // <1>
 const text = doc.getText("index.adoc"); // <2>
 text.insert(0, "= Hello, collaborators!"); // <3>
 ----
-<1> Create the shared CRDT document — the single source of truth.
+<1> Create the shared document.
 <2> Get the shared text type for one file in the project.
-<3> Insert content; every connected collaborator receives this change.
+<3> Insert text. Everyone who is connected receives it.
 
-=== Live STEM / math
+=== Formulas
 
-With `:stem:` set in the document header, {product-name} renders mathematical
-notation live in the preview. Write inline math with `+stem:[...]+`, such as
-stem:[sqrt(4) = 2] or the mass-energy relation stem:[E = m c^2]. For a
-displayed equation, use a `[stem]` block:
+Set `:stem:` in the document header, and the preview and the PDF draw your formulas.
+Write inline math with `+stem:[...]+`, such as
+stem:[sqrt(4) = 2] or stem:[E = m c^2]. For a
+formula on a line of its own, use a `[stem]` block:
 
 [stem]
 ++++
 sum_(i=1)^n i = (n(n+1)) / 2
 ++++
 
-And a fraction, rendered on its own line:
+And one with fractions:
 
 [stem]
 ++++
 f(x) = (1) / (sqrt(2 pi sigma^2)) e^(-((x - mu)^2) / (2 sigma^2))
 ++++
 
-TIP: The notation above is AsciiMath. It renders the same way in the live HTML
-preview and in the exported PDF, so what you draft is what you ship. For LaTeX, write
+TIP: The notation above is AsciiMath. For LaTeX, write
 `:stem: latexmath` in the header.
 
 === Diagrams
@@ -138,16 +132,15 @@ For the whole document, set `:mermaid-theme:` or `:mermaid-config:` in the heade
 
 === Other useful blocks
 
-An `[example]` block frames a worked illustration:
+An `[example]` block has a frame:
 
 .A minimal chapter file
 [example]
 ====
-A chapter is just a `==` heading and its content — no document header. That is
-what makes it safe to `include::[]`.
+A chapter that you include has a `==` heading and its text, and no document header.
 ====
 
-A *listing* block shows literal text verbatim (here, a file tree):
+A listing block shows text as you typed it, such as this file tree:
 
 ----
 demo-project/
@@ -158,13 +151,11 @@ demo-project/
     workflow.svg
 ----
 
-And a *literal* block, indented or marked with `+....+`, preserves spacing exactly:
+A literal block, indented or between two `+....+` lines, keeps every space:
 
 ....
-main file  ->  include tree  ->  cross-file intelligence
+index.adoc  ->  chapters/01-welcome.adoc
+            ->  chapters/02-asciidoc-essentials.adoc
 ....
 
-=== Where to go next
-
-Your document is written, collaborated on, and exported. The next chapter puts it
-under version control: <<git,working with Git>>.
+The next chapter is about <<git,working with Git>>.

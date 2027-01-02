@@ -8,7 +8,7 @@ video::{media}/export.mp4[poster={media}/export.jpg,width=1280,height=800]
 
 == A PDF for print and email
 
-The PDF can have a cover and a table of contents. It has page numbers, and your images, citations, diagrams and formulas. It is made by Asciidoctor PDF, the converter you would run on the command line, inside your browser. Your document is not uploaded to be converted.
+The PDF has page numbers, your images, citations, diagrams and formulas, and a cover and a table of contents if you want them. Asciidoctor PDF, the converter you would run on the command line, makes it inside your browser. Your document is not uploaded to be converted.
 
 image::export-pdf.webp["Three pages of an exported PDF: the cover, a page with text and a page with formulas.",1113,516]
 

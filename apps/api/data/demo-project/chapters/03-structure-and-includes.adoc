@@ -1,16 +1,14 @@
 [#structure]
 == Structure and includes
 
-Real documents are rarely one file. This chapter shows how {product-name}
-assembles a book from many chapters, how tables work, and how content can adapt
-itself with conditional regions.
+A long document is easier to work on as several files. This chapter shows how to put
+them together, how to write tables, and how to leave parts out with conditions.
 
 [#main-file]
 === Includes and the main file
 
-The `include::[]` directive pulls another file in at that exact spot. This very
-document is built that way — `index.adoc` holds the header, a short
-introduction and lines like these:
+The `include::[]` directive puts another file in its place. This tour is made that
+way. Its `index.adoc` has the header, a short introduction and lines like these:
 
 [source,asciidoc]
 ----
@@ -21,29 +19,28 @@ introduction and lines like these:
 \include::chapters/03-structure-and-includes.adoc[]
 ----
 
-NOTE: The leading backslash above only escapes the directives so they display as
-example code instead of being executed. In a real document you write them without
-the backslash. Paths are resolved *relative to the including file*: because
-`index.adoc` sits at the project root, it uses `include::chapters/01-welcome.adoc[]`,
-whereas a file already inside `chapters/` would include a sibling with just
+NOTE: The backslash keeps the directives in this example from including the files.
+Leave it out in your own document. A path starts from the folder of the file with the
+`include`. Because `index.adoc` is in the top folder, it uses `include::chapters/01-welcome.adoc[]`,
+while a file in `chapters/` includes its neighbor with
 `include::01-welcome.adoc[]`.
 
 IMPORTANT: Leave an empty line between two includes. Without it, the title of the
 second chapter can become part of the text above it.
 
-Each included file has *no* level-0 `=` title, and its headings start at `==`, so
-it slots cleanly under the root document's title.
+An included chapter has no `=` title of its own. Its headings start at `==`, under
+the title of `index.adoc`.
 
-The file you point the project at is called the *main file*. Designating one
-tells {product-name} which file is the root of the include tree, so
-attributes, cross-file `+<<xrefs>>+` and Rename cover the whole document whichever
-chapter is open. See <<collaborating>> for the full list.
+The file that includes the others is the *main file*. Once an owner chooses it in the
+project's settings, attributes, cross-file `+<<xrefs>>+` and *Refactor* cover the whole document whichever
+chapter is open. <<collaborating>> has the full list.
 
 [#tables]
 === Tables
 
-Tables are delimited with `|===`. A `[cols]` spec sets relative column widths,
-`options="header"` promotes the first row, and a `.Title` line adds a caption:
+A table stands between two `|===` lines. `[cols]` sets how wide the columns are
+compared with each other, `options="header"` makes the first row the header, and a
+`.Title` line adds a caption:
 
 .Panels of the project editor
 [cols="1,2,3",options="header"]
@@ -56,16 +53,16 @@ Tables are delimited with `|===`. A `[cols]` spec sets relative column widths,
 
 | Editor
 | Center
-| Write AsciiDoc with live syntax highlighting.
+| Write AsciiDoc.
 
 | Preview
 | Right
-| See rendered HTML update as you type.
+| See the finished page as you type.
 |===
 
 A cell can itself contain AsciiDoc when you prefix it with `a|`:
 
-.A cell with rich AsciiDoc content
+.Cells with AsciiDoc in them
 [cols="1,2",options="header"]
 |===
 | Feature | Details
@@ -79,20 +76,16 @@ a| The five kinds are:
 * WARNING
 * CAUTION
 
-...and rendered right inside a table cell.
-
 | Export
-a| Produces a PDF *in your browser* — no server round-trip. See
-<<exporting,Exporting and themes>>.
+a| Makes the PDF in your browser. See <<exporting,Exporting and themes>>.
 |===
 
 ==== Formatting a whole column
 
-You rarely want to mark up every cell by hand. The `cols` spec can style an
-*entire column* by appending a *style operator* to that column's width. Here the
-second column is monospaced simply because its spec is `1m`:
+A letter behind the width of a column sets the style of all its cells. Here the second
+column is monospaced, because it says `1m`:
 
-.Keyboard shortcuts — the whole second column is monospaced by `cols="1,1m"`
+.Keyboard shortcuts, with `cols="1,1m"`
 [cols="1,1m",options="header"]
 |===
 | Action | Shortcut
@@ -102,11 +95,11 @@ second column is monospaced simply because its spec is `1m`:
 | Refactor (rename, find usages) | Ctrl+Shift+R
 |===
 
-The style operators you can append to a column width are:
+These are the letters:
 
 [cols="1h,3",options="header"]
 |===
-| Operator | Meaning
+| Letter | Meaning
 
 | `d` | Default (normal paragraph text)
 | `s` | *Strong* (bold)
@@ -124,9 +117,8 @@ monospaced second column.
 
 === Conditional regions
 
-AsciiDoc can include or drop content based on whether an attribute is set.
-Because `:tour-edition:` is defined in the header, the region below renders;
-if it were undefined, it would vanish:
+A part of a document can depend on whether an attribute is set. The header sets
+`:tour-edition:`, so this part shows:
 
 ifdef::tour-edition[]
 NOTE: You are reading edition *{tour-edition}* of this tour. This sentence exists
@@ -134,7 +126,7 @@ only because `tour-edition` is defined.
 endif::[]
 
 ifndef::draft[]
-This line appears because the `draft` attribute is *not* set — that is what
+This line appears because the `draft` attribute is not set, which
 `ifndef` checks.
 endif::[]
 
@@ -144,9 +136,6 @@ ifeval::[{tour-edition} == 2]
 TIP: `ifeval` evaluated `+{tour-edition} == 2+` as true, so this tip shows.
 endif::[]
 
-Conditional regions are perfect for maintaining one source with several
-outputs — for example a public edition and an internal edition — from the same
-files.
+With conditions you can keep a public and an internal edition in the same files.
 
-Next: what makes {product-name} come alive — real-time
-<<collaborating,collaboration>>.
+The next chapter is about <<collaborating,working together>>.
