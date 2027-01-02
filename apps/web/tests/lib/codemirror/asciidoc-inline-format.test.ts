@@ -470,3 +470,36 @@ describe('the quoted words of a link', () => {
     expect(active('link:x["`a *wo‸rd*`",role=r]')).toEqual(['bold']);
   });
 });
+
+describe('a style that ends in the words of a link, with the same style later in the text', () => {
+  test.each([
+    ['bold', '‸https://a.org[the manual‸] before *starting* the pump.'],
+    ['bold', 'Read ‸<<install,the guide‸>> and press *Start* now.'],
+    ['italic', 'See ‸link:a.html[the page‸] and _then_ go.'],
+    ['bold', 'A ‸pump ((valve‸)) needs *oil* daily.'],
+    ['bold', 'A ‸note.footnote:[See‸ it.] Then *go*.'],
+    ['bold', 'Read ‸link:a.html[an _old_ page‸] and *then* go.'],
+  ] as const)('is removed by the second press of %s in %j', (format, source) => {
+    const first = asciidocState(source);
+    const pressed = first.update(toggleInlineFormatChange(first, format) ?? {}).state;
+    expect([...activeInlineFormats(pressed)]).toEqual([format]);
+    expect(pressed.update(toggleInlineFormatChange(pressed, format) ?? {}).state.doc.toString()).toBe(first.doc.toString());
+  });
+
+  test('still keeps the pair that is in the words, also when that is in another style', () => {
+    expect(toggle('*se‸e link:x[a *bold* c] now*', 'bold').doc).toBe('see link:x[a *bold* c] now');
+    expect(toggle('*se‸e link:x[a _b *bold*_ c] now*', 'bold').doc).toBe('see link:x[a _b *bold*_ c] now');
+  });
+});
+
+test.each([
+  '[source,subs="+quotes"]\n----\nfoo [.red]#b‸ar#\n----',
+  ':warn: see [.red]#a ‸text‸ b# now\n\n{warn}',
+])('a highlight that would break a role span is not written where the tree has no text: %j', (source) => {
+  expect(toggleInlineFormatChange(asciidocState(source), 'highlight')).toBeNull();
+});
+
+test('code at the end of quoted link words is code before the mark that opens a new window', () => {
+  expect(active('link:https://a.org["Run `np‸mci`^",role=ext]')).toEqual(['monospace']);
+  expect(active('link:https://a.org["`np‸mci`^",role=ext]')).toEqual([]);
+});

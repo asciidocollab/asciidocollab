@@ -90,9 +90,23 @@ describe('a line that starts with several stars', () => {
   });
 
   test.each([
+    ['below a list item', '* x\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['after an empty line', 'text\n\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['below a block title', '.Title\nifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+    ['at the start of the document', 'ifdef::asciidoctor[]\n** a **b** c\nendif::[]\n'],
+  ])('is an item past a condition %s', (_what, source) => {
+    expect(nodesAt(source, ' a ')).not.toContain('Bold');
+  });
+
+  test.each([
     ['a further line of a paragraph', 'text\n** a ** b\n'],
     ['the text of an item', '. ** a ** b\n'],
     ['a plain table cell', '|===\n|** a ** b\n|===\n'],
+    ['a verse', '[verse]\n** a ** b\n'],
+    ['a verse block', '[verse]\n____\n** a ** b\n____\n'],
+    ['a further line of a verse', '[verse]\ntext\n** a ** b\n'],
+    ['a paragraph with a condition in it', 'text\nifdef::asciidoctor[]\n** a ** b\nendif::[]\n'],
+    ['a paragraph with two conditions in it', 'text\nifdef::asciidoctor[]\nifndef::x[]\n** a ** b\nendif::[]\nendif::[]\n'],
   ])('is no item in %s', (_what, source) => {
     expect(nodesAt(source, ' a ')).toContain('Bold');
   });

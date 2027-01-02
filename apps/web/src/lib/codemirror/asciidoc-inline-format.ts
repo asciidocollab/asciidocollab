@@ -1,9 +1,10 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { Command } from '@codemirror/view';
 import { ensureSyntaxTree, language } from '@codemirror/language';
-import type { Parser } from '@lezer/common';
+import type { Parser, SyntaxNode, Tree } from '@lezer/common';
 import { pairedStyle, readingInside, readInline, type InlineReading } from './asciidoc-inline-reading';
 import { textAround, textsAround } from './asciidoc-text-range';
+import { showEditorNotice } from './editor-notice';
 import { enclosingBlock, isVerbatimAt } from './asciidoc-verbatim';
 
 /** The six inline styles the toolbar can apply and remove. */
@@ -73,7 +74,14 @@ const ROLE_SPAN_NODE = 'RoleSpan';
 const ROLE_BEFORE_RE = /(?<!\\)\[[^[\]]+\]$/;
 
 /** How long a press of a button waits for the document to be read up to the selected text, in milliseconds. */
-const PRESS_WAITS = 5000;
+const PRESS_WAITS = 500;
+
+/** Said when that was not enough. */
+const UNREAD_MESSAGE = 'The editor is still reading this document. Please try again in a moment.';
+
+/** A cell of a table whose cells a `|` starts, and a line with the start of one. */
+const TABLE_CELL_RE = /TableCell$/;
+const CELL_START_RE = /(?<!\\)\|/;
 
 /** The mark of any style. */
 const MARK_RE = /[*_`#~^]/;
@@ -163,7 +171,7 @@ function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolea
 }
 
 /**
- * Whether the main selection meets a role span in any text it touches.
+ * Whether the main selection meets a role span in any text it touches, or on its lines where the tree has no text.
  *
  * @param state - Editor state asked.
  * @param parser - The document's AsciiDoc parser.
@@ -171,7 +179,10 @@ function meetsRoleSpan(reading: InlineReading, from: number, to: number): boolea
  */
 function selectionMeetsRoleSpan(state: EditorState, parser: Parser): boolean {
   const { from, to } = state.selection.main;
-  return textsAround(state, { from, to }).some((text) => meetsRoleSpan(readInline(parser, state.sliceDoc(text.from, text.to), text.from), from, to));
+  const texts = textsAround(state, { from, to });
+  // A listing may have its marks read as well (`subs="+quotes"`), and so may an attribute that is used in a text.
+  const read = texts.length > 0 ? texts : [{ from: state.doc.lineAt(from).from, to: state.doc.lineAt(to).to }];
+  return read.some((text) => meetsRoleSpan(readInline(parser, state.sliceDoc(text.from, text.to), text.from), from, to));
 }
 
 /**
@@ -222,11 +233,31 @@ export function inlineFormatAt(state: EditorState, format: InlineFormat): Inline
   return activeInlineFormatSpans(state).get(format) ?? null;
 }
 
-/** The end of the lines around `position` up to a blank one. A role span may go on to any of them. */
-function paragraphEnd({ doc }: EditorState, position: number): number {
-  let line = doc.lineAt(position);
-  while (line.text.trim() !== '' && line.number < doc.lines) line = doc.line(line.number + 1);
-  return line.to;
+/** Whether `position` is in a table cell, in the blocks that one holds too. */
+function isInTableCell(tree: Tree, position: number): boolean {
+  let node: SyntaxNode | null = tree.resolveInner(position, -1);
+  while (node !== null && !TABLE_CELL_RE.test(node.name)) node = node.parent;
+  return node !== null;
+}
+
+/**
+ * Reads the document up to the end of the selected text, which a role span may go on to: up to a blank line, or in a table
+ * up to the line with the next cell. A table may have no blank line for thousands of rows.
+ *
+ * @param state - Editor state read.
+ * @returns Whether it is read now; `false` when that takes too long.
+ */
+function readSelectedText(state: EditorState): boolean {
+  const { doc, selection: { main: { to } } } = state;
+  let line = doc.lineAt(to);
+  const tree = ensureSyntaxTree(state, line.to, PRESS_WAITS);
+  if (tree === null) return false;
+  const isInCell = isInTableCell(tree, to);
+  while (line.text.trim() !== '' && line.number < doc.lines) {
+    line = doc.line(line.number + 1);
+    if (isInCell && CELL_START_RE.test(line.text)) break;
+  }
+  return ensureSyntaxTree(state, line.to, PRESS_WAITS) !== null;
 }
 
 /**
@@ -244,7 +275,7 @@ function paragraphEnd({ doc }: EditorState, position: number): number {
  */
 export function toggleInlineFormatChange(state: EditorState, format: InlineFormat): TransactionSpec | null {
   const parser = state.facet(language)?.parser;
-  if (parser !== undefined && ensureSyntaxTree(state, paragraphEnd(state, state.selection.main.to), PRESS_WAITS) === null) return null;
+  if (parser !== undefined && !readSelectedText(state)) return null;
   const span = inlineFormatAt(state, format);
   if (span !== null) {
     return {
@@ -266,11 +297,15 @@ export function toggleInlineFormatChange(state: EditorState, format: InlineForma
  *
  * @param format - Style toggled.
  * @returns The command; it handles the key unless the editor is read-only or the style cannot be written there, where
- * it changes nothing.
+ * it changes nothing. It changes nothing either where the document is not read yet, and says so.
  */
 export function toggleInlineFormat(format: InlineFormat): Command {
   return (view) => {
     if (view.state.readOnly) return false;
+    if (view.state.facet(language) !== null && !readSelectedText(view.state)) {
+      showEditorNotice(view, view.state.selection.main.head, UNREAD_MESSAGE);
+      return true;
+    }
     const change = toggleInlineFormatChange(view.state, format);
     if (change === null) return false;
     view.dispatch(change);

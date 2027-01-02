@@ -6,7 +6,7 @@ import { parser } from './asciidoc-parser.js';
 import { cellBlockContext } from './asciidoc-block-context';
 import { createNestedContext } from './asciidoc-block-context-logic';
 import { asciidocHighlightTags, SPAN_TAGS, TITLE_TAGS } from './asciidoc-highlight-tags';
-import { nestDataCell, nestInlineMarkup, QUOTED_WORDS } from './asciidoc-inline-nesting';
+import { nestDataCell, nestInlineMarkup, QUOTED_WINDOW_WORDS, QUOTED_WORDS } from './asciidoc-inline-nesting';
 import { nestSourceBody } from './asciidoc-source-highlight';
 
 const LANGUAGE_DATA = { commentTokens: { line: '//' } };
@@ -19,9 +19,12 @@ const italicContext = createNestedContext('_'.codePointAt(0) ?? -1);
 // Asciidoctor writes an opening curved quote as `&#8220;` before it reads most marks.
 const quoteContext = createNestedContext(';'.codePointAt(0) ?? -1);
 
+const QUOTE = '"'.codePointAt(0) ?? -1;
+
 /** What stands against the text in a node, where that changes which marks open and close at its ends. */
 const EDGE_CONTEXTS = new Map([
-  ['Italic', italicContext], ['SmartQuote', quoteContext], [QUOTED_WORDS, createNestedContext('"'.codePointAt(0) ?? -1)],
+  ['Italic', italicContext], ['SmartQuote', quoteContext], [QUOTED_WORDS, createNestedContext(QUOTE)],
+  [QUOTED_WINDOW_WORDS, createNestedContext(QUOTE, '^'.codePointAt(0))],
 ]);
 
 /** The parsers for text nested in formatting spans, by the names of the spans around it. */

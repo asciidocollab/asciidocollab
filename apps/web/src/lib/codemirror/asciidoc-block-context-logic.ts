@@ -171,14 +171,18 @@ export interface BlockContext {
   readonly outerLists: readonly ListChain[];
   /** Whether the line is in a verse paragraph, which runs on over fences and attribute lines. */
   readonly inVerse: boolean;
-  /** The char standing just outside a nested text, at both its ends; absent in a document. */
+  /** Whether the innermost open block is a verse (`[verse]` above `____`), whose lines are all text. */
+  readonly inVerseBlock: boolean;
+  /** The char standing just before a nested text; absent in a document. */
   readonly edge?: number;
+  /** The char standing just behind it. */
+  readonly edgeAfter?: number;
   /** The context's hash; the five plain header states hash to their own number. */
   readonly hash: number;
 }
 
 const HEADER_CONTEXTS: readonly BlockContext[] = [0, 1, 2, 3, 4].map((header) => ({
-  header, frames: [], pending: null, verbatim: null, list: NO_LIST, outerLists: [], inVerse: false, hash: header,
+  header, frames: [], pending: null, verbatim: null, list: NO_LIST, outerLists: [], inVerse: false, inVerseBlock: false, hash: header,
 }));
 
 /**
@@ -194,16 +198,17 @@ export function headerContext(header: number): BlockContext {
 
 /** A context from its parts, hashed once (FNV-1a over its serialised form, kept clear of `0`–`4`). */
 function contextOf(header: number, frames: readonly Frame[], pending: PendingAttributes | null,
-  verbatim: string | DataTableFrame | null, list = NO_LIST, outerLists: readonly ListChain[] = [], inVerse = false): BlockContext {
+  verbatim: string | DataTableFrame | null, list = NO_LIST, outerLists: readonly ListChain[] = [], inVerse = false,
+  inVerseBlock = false): BlockContext {
   if (frames.length === 0 && pending === null && verbatim === null && list.state === LIST_NONE && !inVerse) return headerContext(header);
-  const key = JSON.stringify([header, frames, pending, verbatim, list, outerLists, inVerse]);
+  const key = JSON.stringify([header, frames, pending, verbatim, list, outerLists, inVerse, inVerseBlock]);
   let hash = 0x81_1C_9D_C5;
   for (let index = 0; index < key.length; index++) {
     hash ^= key.codePointAt(index) ?? 0;
     hash = Math.imul(hash, 0x01_00_01_93);
   }
   hash >>>= 0;
-  return { header, frames, pending, verbatim, list, outerLists, inVerse, hash: hash < 5 ? hash + 5 : hash };
+  return { header, frames, pending, verbatim, list, outerLists, inVerse, inVerseBlock, hash: hash < 5 ? hash + 5 : hash };
 }
 
 /**
@@ -886,7 +891,7 @@ export function createBlockContextLogic(T: Record<string, number>, start = HEADE
         const list = fence === null ? leftList(state.list) : enteredList(state.list);
         // A comment block is dropped, so the attributes above it still describe the block below.
         const pending = term === commentBlockDelim ? state.pending : null;
-        return contextOf(frames.length === 0 ? BODY : state.header, frames, pending, opened, list, state.outerLists);
+        return contextOf(frames.length === 0 ? BODY : state.header, frames, pending, opened, list, state.outerLists, false, state.inVerseBlock);
       }
       // Nothing inside a verbatim block's body is a block.
       if (state.verbatim !== null) {
@@ -894,12 +899,12 @@ export function createBlockContextLogic(T: Record<string, number>, start = HEADE
         if (table === null || (term !== dataCellMark && term !== dataRowEndToken)) return state;
         const isRowFull = table.column + 1 >= table.styles.length;
         const next = { ...table, row: isRowFull ? 1 : table.row, column: isRowFull ? 0 : table.column + 1 };
-        return contextOf(state.header, frames, state.pending, next, state.list, state.outerLists);
+        return contextOf(state.header, frames, state.pending, next, state.list, state.outerLists, false, state.inVerseBlock);
       }
       const canonical = opensBlock.get(term);
       if (canonical !== undefined) {
         return contextOf(BODY, [...frames, readFence(input, canonical)], null, null, NO_LIST,
-          [...state.outerLists, enteredList(state.list)]);
+          [...state.outerLists, enteredList(state.list)], false, term === quoteDelim && pendingStyle(state) === 'verse');
       }
       if (term === tableDelim) {
         // An attribute line right under a bulleted or numbered item's text is read as that text.
@@ -923,7 +928,7 @@ export function createBlockContextLogic(T: Record<string, number>, start = HEADE
       // Most tokens change nothing: keep the very same context rather than build and hash a new one.
       const inVerse = isInVerseAfter(state, term, pending, stream);
       if (header === state.header && pending === state.pending && list === state.list && inVerse === state.inVerse) return state;
-      return contextOf(header, frames, pending, state.verbatim, list, state.outerLists, inVerse);
+      return contextOf(header, frames, pending, state.verbatim, list, state.outerLists, inVerse, state.inVerseBlock);
     },
     // Kept strict (the default) so a cached tree node from a different header position, block depth,
     // table column or pending block attributes is never reused during an incremental reparse.
@@ -942,10 +947,11 @@ function readCellSpecText(input: InputStream, separator: string): string {
  * Build the context tracker for text nested in a formatting span. No block opens in it, so its context
  * never changes; it only names the char at the text's ends, which the nested parse cannot see.
  *
- * @param edge - The char outside the text.
+ * @param edge - The char before the text.
+ * @param edgeAfter - The char behind it, when that is another one.
  * @returns The tracker for the nested parser.
  */
-export function createNestedContext(edge: number): ContextTracker<BlockContext> {
-  const start: BlockContext = { ...headerContext(BODY), edge };
+export function createNestedContext(edge: number, edgeAfter = edge): ContextTracker<BlockContext> {
+  const start: BlockContext = { ...headerContext(BODY), edge, edgeAfter };
   return new ContextTracker<BlockContext>({ start, hash: (context) => context.hash });
 }

@@ -753,6 +753,29 @@ function lineWraps(input: PeekInput, position = 0): boolean {
   return !(first === DOT && input.peek(back + 1) !== SPACE && input.peek(back + 1) !== DOT);
 }
 
+/** The start of a line that a preprocessor directive is alone on. */
+const CONDITIONAL_LINE_RE = /^(?:ifn?def|ifeval|endif)::/;
+
+/**
+ * Whether the text of a paragraph stands above the line at the cursor with conditional directives alone in between. They are
+ * resolved before any block is read, so the line goes on with that text.
+ *
+ * @param input - The look-ahead view over the input, at a line start.
+ * @returns `true` when the line is a further one of a paragraph.
+ */
+export function isTextPastDirective(input: PeekInput): boolean {
+  let at = 0;
+  let isPast = false;
+  for (;;) {
+    if (input.peek(at - 1) !== NEWLINE) return false;
+    at--;
+    while (input.peek(at - 1) !== NEWLINE && input.peek(at - 1) !== -1) at--;
+    if (!CONDITIONAL_LINE_RE.test(lineAt(input, at))) break;
+    isPast = true;
+  }
+  return isPast && continuesInline(input, at) && lineWraps({ peek: (offset) => input.peek(at + offset) });
+}
+
 /** An attribute entry, `:name: value` or either way to unset one. */
 const ATTRIBUTE_ENTRY_RE = /^:!?[\p{L}\p{N}_][\p{L}\p{N}_-]*!?:(?:\s|$)/u;
 
@@ -1275,11 +1298,12 @@ function opensInnerMark(input: PeekInput, mark: number, end: number): boolean {
  *   cell, so no span crosses it.
  * @param memo - The parse's scan memo and the cursor's absolute position, so a run of unclosed marks
  *   costs one scan, not one per mark.
- * @param edge - The char standing outside the input, when it is text nested in another span.
+ * @param edge - The char standing before the input, when it is text nested in another span.
+ * @param edgeAfter - The char standing behind it.
  * @returns The {@link InlineMarkSpan} to consume, or `null` when no valid span forms here.
  */
 export function scanInlineMark(input: PeekInput, mark: number, before: number, stops?: CellStops,
-  memo?: { memo: SpanScanMemo; position: number }, edge = -1): InlineMarkSpan | null {
+  memo?: { memo: SpanScanMemo; position: number }, edge = -1, edgeAfter = edge): InlineMarkSpan | null {
   const endsCell = (offset: number): boolean => endsCellAt(input, offset, stops);
   // ── Unconstrained `XX…XX` (doubled mark) — matches anywhere, including mid-word. ──
   if (input.peek(1) === mark) {
@@ -1306,7 +1330,7 @@ export function scanInlineMark(input: PeekInput, mark: number, before: number, s
     if (run % 2 === 0) return false;
     const beforeClose = input.peek(offset - 1);
     const next = input.peek(offset + 1);
-    const afterClose = next === -1 ? edge : next;
+    const afterClose = next === -1 ? edgeAfter : next;
     return beforeClose !== SPACE && beforeClose !== TAB && beforeClose !== NEWLINE &&
       (isSpaceOrEdge(afterClose) || isConstrainedCloseBoundary(afterClose, mark));
   }, endsCell);

@@ -1,5 +1,5 @@
 import { NodeProp, type Parser, type SyntaxNodeRef, type Tree } from '@lezer/common';
-import { inlineTextRange, spanTextRange, type TextBounds } from './asciidoc-inline-nesting';
+import { inlineTextRange, SPAN_MARKS, spanTextRange, type TextBounds } from './asciidoc-inline-nesting';
 
 /** A text with the tree of the styles and links in it: a line, or the text inside one of its nodes. */
 export interface InlineReading {
@@ -130,6 +130,20 @@ function styleAt(parser: Parser, text: string, start: number, name: string): Sty
   return found;
 }
 
+/** Whether a style with the marks of `name`, in the words that `reading` holds or in a style there, has one at `mark`. */
+function hasMarkAt(reading: InlineReading | null, name: string, mark: number): boolean {
+  let isFound = false;
+  reading?.tree.iterate({
+    enter(node) {
+      const from = reading.base + node.from;
+      const to = reading.base + node.to;
+      isFound ||= from <= mark && mark < to && (SPAN_MARKS[node.name] === SPAN_MARKS[name] || hasMarkAt(readingInside(reading, node), name, mark));
+      return !isFound;
+    },
+  });
+  return isFound;
+}
+
 /** `text` with letters in place of the words of `links`, so that no markup is left in them. */
 function withPlainWords(text: string, links: readonly InlineLink[]): string {
   let plain = '';
@@ -146,7 +160,8 @@ function withPlainWords(text: string, links: readonly InlineLink[]): string {
  *
  * In `*see link:x[a *bold* c] now*` Asciidoctor takes the first two stars for a pair, and so does the tree. Taking away
  * those two would leave half of each style behind: the pair of the first star is the last one. It is found by reading the
- * text once more with no markup in the words of the link, and only for a style that ends in such words.
+ * text once more with no markup in the words of the link, and only for a style that ends at the mark of another in such
+ * words: in `*link:x[the page*] and *then*` the words hold one star, which is that of the style around them.
  *
  * @param parser - The document's AsciiDoc parser.
  * @param reading - The reading the style is in.
@@ -158,9 +173,10 @@ export function pairedStyle(parser: Parser, reading: InlineReading, node: Syntax
   let { text } = reading;
   let style: StyleNode = { ...asRead, inside: readingInside({ ...reading, base: 0 }, node) };
   let links = crossedLinks(parser, text, style);
+  const isAnothersMark = (): boolean => links.length > 0 && hasMarkAt(links[0].reading, node.name, style.to - 1);
   const words = links.at(0)?.reading ?? null;
   const crossed = words && { ...words, base: reading.base + words.base };
-  while (links.length > 0) {
+  while (isAnothersMark()) {
     text = withPlainWords(text, links);
     const next = styleAt(parser, text, node.from, node.name);
     if (next === null) return { range: asRead, crossed };

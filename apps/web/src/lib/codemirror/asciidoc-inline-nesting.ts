@@ -10,7 +10,7 @@ export interface TextBounds {
 }
 
 /** The formatting spans whose text is parsed for the markup inside it, and the mark each is written with. */
-const SPAN_MARKS: Readonly<Record<string, string>> = {
+export const SPAN_MARKS: Readonly<Record<string, string>> = {
   Bold: '*', Italic: '_', Monospace: '`', Highlight: '#', RoleSpan: '#', Subscript: '~', Superscript: '^',
 };
 
@@ -65,6 +65,9 @@ const CURVED_RE = /^`[^]+`$/;
 
 /** Names the quotation marks around the words of a link (`link:a["the words",role=b]`). */
 export const QUOTED_WORDS = 'QuotedWords';
+
+/** Names them where the `^` that opens the link in a new window stands before the second one. */
+export const QUOTED_WINDOW_WORDS = 'QuotedWindowWords';
 
 /** A label in quotes, in which a backslash goes before a quotation mark that does not end it. */
 const QUOTED_RE = /^"((?:[^"\\]|\\.)*)"/;
@@ -190,10 +193,11 @@ export function nestDataCell(node: SyntaxNodeRef, input: Input, inlineParser: ()
   };
 }
 
-/** What stands right around the text of a node named `name`, which has `opening` in front of it. */
-function edgeOf(name: string, opening: string): string {
+/** What stands right around the text of a node named `name`, which has `opening` in front of it and `closing` behind it. */
+function edgeOf(name: string, opening: string, closing: string): string {
   if (opening.endsWith('"`')) return 'SmartQuote';
-  return opening.endsWith('"') ? QUOTED_WORDS : name;
+  if (!opening.endsWith('"')) return name;
+  return closing.startsWith('^') ? QUOTED_WINDOW_WORDS : QUOTED_WORDS;
 }
 
 /**
@@ -214,5 +218,6 @@ export function nestInlineMarkup(node: SyntaxNodeRef, input: Input, parserFor: (
   const span = input.read(node.from, node.to);
   const range = inlineTextRange(node.name, span);
   if (range === null || range.from >= range.to || !MARKUP_RE.test(span.slice(range.from, range.to))) return null;
-  return { parser: parserFor(node.name, edgeOf(node.name, span.slice(0, range.from))), overlay: [{ from: node.from + range.from, to: node.from + range.to }] };
+  const edge = edgeOf(node.name, span.slice(0, range.from), span.slice(range.to));
+  return { parser: parserFor(node.name, edge), overlay: [{ from: node.from + range.from, to: node.from + range.to }] };
 }

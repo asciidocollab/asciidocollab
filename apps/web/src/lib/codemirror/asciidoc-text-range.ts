@@ -6,7 +6,7 @@ import { isQuotedDataCell, type TextBounds } from './asciidoc-inline-nesting';
 
 /** The blocks whose text holds styles: a paragraph, an item, a title, the author line, a table cell. */
 const TEXT_BLOCK_RE =
-  /^(?:Paragraph|QuoteParagraph|Admonition\w*Paragraph|\w+ListItem|Check\w+Item|DescriptionList|DocumentTitle|Heading\d|BlockTitle|AuthorLine|RevisionLine|\w*Cell)$/;
+  /^(?:Paragraph|QuoteParagraph|Admonition\w*Paragraph|\w+ListItem|Check\w+Item|DescriptionList|DocumentTitle|Heading\d|BlockTitle|(?:Author|Revision)Line|\w*Cell)$/;
 
 /** The cells that hold blocks with texts of their own. In a table of delimited data those blocks are a tree of their own. */
 const CELL_WITH_BLOCKS = 'AsciidocTableCell';

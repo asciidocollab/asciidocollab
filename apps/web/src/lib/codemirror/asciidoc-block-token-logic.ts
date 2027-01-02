@@ -20,6 +20,7 @@ import {
   wordBeforeMacro, wordBeforeSeparator,
   endsTermLineText,
   isUnderTermText,
+  isTextPastDirective,
   passthroughLength,
   roleAttributeLength,
   startsBlockAttributesAt,
@@ -437,10 +438,11 @@ function isOpenFenceLine(input: InputStream, offset: number): boolean {
  * later one, sees no mark there. Curved quotes are entities by the time all marks but the bold ones are read, so those
  * stand against the `;` of `&#8220;`.
  */
-function edgeAt(stack: Stack, mark: number): number {
+function edgeAt(stack: Stack, mark: number, side: 'edge' | 'edgeAfter' = 'edge'): number {
   const context: BlockContext = stack.context;
-  if (context.edge === SEMICOLON) return mark === STAR || mark === PLUS ? -1 : SEMICOLON;
-  return mark === STAR || mark === BACKTICK || mark === PLUS ? (context.edge ?? -1) : -1;
+  const edge = context[side] ?? -1;
+  if (edge === SEMICOLON) return mark === STAR || mark === PLUS ? -1 : SEMICOLON;
+  return mark === STAR || mark === BACKTICK || mark === PLUS ? edge : -1;
 }
 
 /** Whether the line at `offset` is the next item of a list that is still open. */
@@ -810,6 +812,14 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       if (level !== null && acceptBlockToken(input, stack, setextTitleTokens[level])) return true;
     }
     return false;
+  }
+
+  /** Whether the marker of an item stands at the cursor, at the start of a line or a cell, where a list may start. */
+  function opensItem(input: InputStream, stack: Stack): boolean {
+    const { inVerse, inVerseBlock } = stack.context;
+    if (!startsListMarker(input, 0) || !stack.canShift(unorderedMarker)) return false;
+    if (inVerse || inVerseBlock || readsAsParagraph(input, stack)) return false;
+    return listState(stack.context) !== LIST_NONE || !isTextPastDirective(input);
   }
 
   /**
@@ -1355,7 +1365,8 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       const token = mark === PLUS ? passthroughMarkToken : (mark === HASH ? roleSpanToken : emphasisTokens.get(mark));
       const view = { peek: (offset: number): number => input.peek(rolePrefix + offset) };
       const span = token !== undefined && stack.canShift(token)
-        ? scanInlineMark(view, mark, input.peek(-1), cellStops, { memo: scanMemo(input).memo, position: input.pos + rolePrefix }, edgeAt(stack, mark))
+        ? scanInlineMark(view, mark, input.peek(-1), cellStops, { memo: scanMemo(input).memo, position: input.pos + rolePrefix },
+          edgeAt(stack, mark), edgeAt(stack, mark, 'edgeAfter'))
         : null;
       if (token !== undefined && span !== null) {
         input.advance(rolePrefix + span.length);
@@ -1414,14 +1425,15 @@ export function createBlockTokenLogic(T: Record<string, number>): (input: InputS
       !stack.canShift(paragraphLineToken) && (input.peek(-1) === tableAt.table.separator.codePointAt(0) ||
         input.peek(-1) === SPACE || input.peek(-1) === TAB);
     // A fence, a thematic break or a `#` title opening a line is read as that, not as marks. So is the marker of an item
-    // (`** one **two**`), but for a further line of a paragraph, where no list starts.
+    // (`** one **two**`), but for a further line of a paragraph, or of a verse, where no list starts.
     const opensBlock = (isLineStart(input) &&
       (startsDelimitedBlock(input) || isMarkdownBreakLine(input) || markdownTitleMarkerLength(input) > 0)) ||
-      ((isLineStart(input) || startsAsciidocCell) && startsListMarker(input, 0) && stack.canShift(unorderedMarker));
+      ((isLineStart(input) || startsAsciidocCell) && opensItem(input, stack));
     if (emphasis !== undefined && !startsOwnLine && !opensBlock) {
       const token = emphasis;
       if (stack.canShift(token)) {
-        const span = scanInlineMark(input, input.next, input.peek(-1), cellStops, scanMemo(input), edgeAt(stack, input.next));
+        const span = scanInlineMark(input, input.next, input.peek(-1), cellStops, scanMemo(input),
+          edgeAt(stack, input.next), edgeAt(stack, input.next, 'edgeAfter'));
         if (span !== null) {
           for (let index = 0; index < span.length; index++) input.advance();
           input.acceptToken(token);
